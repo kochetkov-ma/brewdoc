@@ -239,3 +239,4 @@ See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.8.0/
 - [BrewPage MCP server](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server): npm package `brewpage-mcp` for publishing to BrewPage from MCP clients.
 - [claude-brewcode](https://github.com/kochetkov-ma/claude-brewcode): plugin suite for Claude Code, with [documentation](https://doc-claude.brewcode.app). Its brewdoc plugin is a different tool from this brewdoc CLI.
 - [brewcode.app](https://brewcode.app): home site of the Brew projects.
+- [Yasna](https://yasna.bot): a personal AI assistant for work and family in Telegram and MAX.
