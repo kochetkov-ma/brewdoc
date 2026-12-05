@@ -94,7 +94,7 @@ jobs:
           version: "0.12.21"
           python-version: "3.12.14"
           cache-suffix: ${{ runner.os }}-${{ runner.arch }}-uv0.12.21-py3.12.14-${{ hashFiles('uv.lock') }}
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24.21.0"
           registry-url: https://registry.npmjs.org
@@ -247,7 +247,7 @@ jobs:
           version: "0.12.21"
           python-version: "3.12.14"
           cache-suffix: ${{ runner.os }}-${{ runner.arch }}-uv0.12.21-py3.12.14-${{ hashFiles('uv.lock') }}
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         if: matrix.target != 'windows-x64'
         with:
           node-version: "24.21.0"
