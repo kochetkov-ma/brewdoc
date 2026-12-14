@@ -69,6 +69,20 @@ def tls_receipt(result: subprocess.CompletedProcess) -> dict:
     return receipt
 
 
+def invalid_tls_probe(binary: Path, work: Path, environment: dict) -> dict:
+    """Use an independent endpoint once if the first probe cannot reach TLS."""
+    def probe(url: str) -> subprocess.CompletedProcess:
+        return subprocess.run([str(binary), '--url', url, '--timeout', '30'],
+                              cwd=work, env=environment, capture_output=True, timeout=35)
+
+    result = probe('https://self-signed.badssl.com/')
+    stage = json.loads(result.stdout.splitlines()[0])['acquisition']['refusal_stage']
+    if result.returncode == 1 and stage in ('dns', 'connect', 'timeout'):
+        logging.getLogger(__name__).warning('Frozen TLS probe could not reach TLS: refusal_stage=%s; trying backup', stage)
+        result = probe('https://expired.rootca1.demo.amazontrust.com/')
+    return tls_receipt(result)
+
+
 def zip_xml_refusal_case(work: Path) -> tuple[Path, Path, dict]:
     """Create a valid DOCX one member beyond the approved archive-entry bound."""
     source, output = work / 'zip-member-limit.docx', work / 'zip-member-output.md'
@@ -1177,9 +1191,7 @@ def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Pat
         public_receipt = json.loads(public.stdout.splitlines()[0])
         if not public_receipt['file_ok'] or public_receipt['acquisition']['capture_status'] != 'static':
             raise ValueError('Frozen valid HTTPS acquisition failed')
-        invalid = subprocess.run([str(binary), '--url', 'https://self-signed.badssl.com/', '--timeout', '30'],
-                                 cwd=work, env=environment, capture_output=True, timeout=35)
-        invalid_receipt = tls_receipt(invalid)
+        invalid_receipt = invalid_tls_probe(binary, work, environment)
         js = subprocess.run([str(binary), '--url', 'https://example.org/', '--render-js', '--timeout', '5'],
                             cwd=work, env=environment, capture_output=True, timeout=10)
         js_receipt = json.loads(js.stdout.splitlines()[0])
