@@ -528,7 +528,8 @@ def test_native_verify_logs_tls_probe_stage_before_preserving_refusal(tmp_path, 
     monkeypatch.setattr(BUILDER, 'command', lambda arguments, **kwargs:
                         subprocess.CompletedProcess(arguments, 0, commands[tuple(arguments[1:])], b''))
     receipts = iter([{'file_ok': False, 'units': 0}, {
-        'acquisition': {'refusal_stage': 'dns'}, 'reason': 'private remote diagnostic'}])
+        'acquisition': {'refusal_stage': 'dns'}, 'reason': 'private remote diagnostic'}, {
+        'acquisition': {'refusal_stage': 'connect'}, 'reason': 'private remote diagnostic'}])
     calls = []
 
     def run(arguments, **kwargs):
@@ -542,9 +543,36 @@ def test_native_verify_logs_tls_probe_stage_before_preserving_refusal(tmp_path, 
     with pytest.raises(ValueError, match='^Frozen invalid TLS certificate was not refused at TLS$'):
         BUILDER.verify(tmp_path, bundle, output, 'macos-arm64', smoke=True)
     # THEN the existing error remains and the real call path reports only the safe stage
-    assert (calls[-1], caplog.messages) == (
+    assert (calls[-2:], caplog.messages) == ([
         ['--url', 'https://self-signed.badssl.com/', '--timeout', '30'],
-        ['Frozen TLS probe failed: exit=1 refusal_stage=dns']), 'native verification exposes the refusal stage without remote diagnostics'
+        ['--url', 'https://expired.rootca1.demo.amazontrust.com/', '--timeout', '30'],
+    ], ['Frozen TLS probe could not reach TLS: refusal_stage=dns; trying backup',
+        'Frozen TLS probe failed: exit=1 refusal_stage=connect'])
+
+
+@pytest.mark.parametrize('first_code,first_stage,expected_calls', [
+    (1, 'connect', 2), (1, 'timeout', 2), (1, 'tls', 1), (0, None, 1), (1, 'status', 1),
+])
+def test_native_invalid_tls_probe_only_falls_back_before_handshake(
+        tmp_path, monkeypatch, first_code, first_stage, expected_calls):
+    calls = []
+
+    def run(arguments, **kwargs):
+        calls.append(arguments)
+        code, stage = (first_code, first_stage) if len(calls) == 1 else (1, 'tls')
+        return subprocess.CompletedProcess(arguments, code, json.dumps({
+            'acquisition': {'refusal_stage': stage},
+        }).encode(), b'')
+
+    monkeypatch.setattr(BUILDER.subprocess, 'run', run)
+    if first_code == 0 or first_stage == 'status':
+        with pytest.raises(ValueError, match='Frozen invalid TLS certificate was not refused at TLS'):
+            BUILDER.invalid_tls_probe(tmp_path / 'brewdoc', tmp_path, {})
+    else:
+        assert BUILDER.invalid_tls_probe(tmp_path / 'brewdoc', tmp_path, {}) == {
+            'acquisition': {'refusal_stage': 'tls'},
+        }
+    assert len(calls) == expected_calls
 
 
 def test_tls_probe_reports_observed_stage_without_remote_diagnostics(caplog):

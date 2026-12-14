@@ -136,23 +136,15 @@ rendering concise notes. Keep public byte/consumer gates when shortening text.
 Full lifecycle details belong in [INSTALL.md](INSTALL.md); retain usable installation
 commands in release notes. Format contracts belong in [FORMATS.md](FORMATS.md).
 
-Native verification retains three external HTTPS probes. Static acquisition and
-JavaScript capture use `https://example.org/`; invalid-certificate refusal uses
-`https://self-signed.badssl.com/`. A local HTTPS fixture cannot exercise these frozen
-CLI paths: URL acquisition refuses loopback/private DNS destinations and connected
-peers, and admits only standard HTTP(S) ports. Keep that policy intact.
-
-The two `example.org` probes remain because they verify valid HTTPS and JavaScript
-capture on supported native targets. Unsupported targets require a prerequisites
-refusal before HTTP. DNS, connection, proxy,
-deadline or external-service failures can fail these probes. The invalid-certificate
-probe still requires exit 1 and refusal at `tls`; its failure logs only the observed
-exit code and a known refusal stage. A failure at `dns`, `connect` or `timeout`
-does not establish a certificate-validation defect. Existing acquisition budgets
-remain 30 seconds for static/TLS and 5 seconds for JavaScript, with process ceilings
-of 35 and 10 seconds. Issue #53 measured no stable external-host lag to justify a probe retry.
-Acquisition itself never re-sends a request; it only tries the next validated address after a
-TCP connect failure.
+Native verification uses `https://example.org/` for static HTTPS and supported
+JavaScript capture. Unsupported JavaScript targets must refuse before HTTP.
+The invalid-certificate check requires exit 1 with refusal at `tls`. If
+`self-signed.badssl.com` cannot reach TLS (DNS, connect or timeout), it tries
+Amazon Trust Services' independent `expired.rootca1.demo.amazontrust.com` once.
+An accepted certificate or a second network failure fails verification.
+Acquisition budgets remain 30 seconds per static/TLS probe and 5 for JavaScript
+(process ceilings: 35 and 10 seconds). The shipped CLI keeps its public-address
+and standard-port restrictions and never re-sends a request.
 
 Draft staging retains the release ID returned by GitHub creation. The `stage-publish`
 controller carries it through final staging, publication and public-byte verification,
