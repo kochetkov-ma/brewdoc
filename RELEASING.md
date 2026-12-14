@@ -125,11 +125,13 @@ uv run --locked --extra render-js pytest -q
 node --test npm/test/launcher.test.cjs
 ```
 
-Use development Python 3.12.14 (`.python-version`) and exact maintained tool pins. Verify final wheel and
+Use Python 3.12.14 (`.python-version`) and Node 24.21.0 ([tool pins](.github/distribution.json)). Verify final wheel and
 sdist installations outside the source checkout; source tests do not prove installability.
 CI runs small API/CLI/install/native/npm smoke checks plus four actual Windows
 source DNS lifecycle cases. Full Python/corpus/Node suites remain local. Native
 proof covers three hosts; npm proof covers Linux/macOS. At most two heavy jobs run.
+Root `AGENTS.md` and `CLAUDE.md` alone take the docs path on PR and main: scope
+and status checks only, no release artifacts. Tag a fully verified producer commit.
 
 The guide helper validates version, targets, asset hashes and availability before
 rendering concise notes. Keep public byte/consumer gates when shortening text.
