@@ -69,7 +69,8 @@ TLS, requests and byte budgets are validated. The default waiting budget is 30
 seconds. JS uses installed/bundled components and may preserve valid partial
 content on timing-only expiry; hard failures refuse. Ordinary requests use GET;
 only the narrow credential-free HN Algolia XHR POST exception is admitted.
-Bare --render-js means always; --render-js auto runs JS only on a JavaScript shell page.
+Bare --render-js means always. --render-js auto runs JS on detected shells, including
+short pages where inline scripts write content markup with document.write or document.writeln.
 Prefer --render-js auto for unknown pages: always runs JS on every page and can hit
 an engine quota on a page that static mode reads. Pages that need more than the
 bounded engine refuse, such as crates.io. A shell page whose static HTML embeds at

@@ -23,7 +23,7 @@ import zlib
 from collections.abc import Iterator
 from html import escape
 from pathlib import Path, PurePosixPath
-from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit, urlunsplit
 
 import truststore
 
@@ -64,6 +64,9 @@ _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
                             "challenges.cloudflare.com/turnstile"})
 # An empty app root is shell evidence only below this visible text length.
 _SHELL_TEXT_LIMIT = 200
+_CONTENT_WRITE = re.compile(
+    r"""(?:^|[;{])\s*document\.write(?:ln)?\s*\(\s*["'`]\s*<"""
+    r"(?i:article|section|main|div|p|h[1-6]|ul|ol|li|table|tr|blockquote)(?=[\s>])")
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
 _APP_ROOTS = "#root, #app, #__next, #__nuxt"
 # A shell converts its JSON-LD and noscript text only from this many characters.
@@ -533,7 +536,7 @@ def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -
         message = email.message.Message()
         message["content-disposition"] = _header(headers, "content-disposition") or ""
         try:
-            name = message.get_filename() or urlsplit(url).path.rpartition("/")[2]
+            name = message.get_filename() or unquote(urlsplit(url).path.rpartition("/")[2])
         except (TypeError, ValueError) as exc:
             raise _error("URL content disposition refused", "media") from exc
         suffix = PurePosixPath(name).suffix.lower()
@@ -737,7 +740,8 @@ def _acquisition(render_js: bool) -> dict:
             "challenge": None, "charset": None, "charset_source": None, "render_js": None}
 
 
-def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0) -> str | None:
+def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
+                auto: bool = False) -> str | None:
     """Name a captcha, bot challenge or login page, or return "shell" for a JavaScript-only page.
     `blocked` is a non-2xx status, where DataDome or QRATOR evidence is definitive."""
     parser = htmltext.LexborHTMLParser(html)
@@ -759,6 +763,9 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
     empty_root = any(not node.text(strip=True) for node in parser.css(_APP_ROOTS))
+    writes = auto and any("src" not in node.attributes
+                          and ((node.attributes.get("type") or "").strip().lower() or "text/javascript") in _SCRIPT_TYPES
+                          and _CONTENT_WRITE.search(node.text()) for node in scripts)
     parser.strip_tags(["script", "style", "noscript", "template"])
     visible = len(" ".join((parser.body.text(separator=" ") if parser.body else "").split()))
     if visible >= _PAGE_TEXT_LIMIT:
@@ -769,7 +776,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
                          or any(message in lowered() for message in _NO_JAVASCRIPT))
     found = (name for name, markers in _WEAK_CHALLENGES.items()
              if any(marker in lowered() for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
-    return next(found, "shell" if shell else None)
+    return next(found, "shell" if shell or (writes and visible < _SHELL_TEXT_LIMIT) else None)
 
 
 def _plain(text: str) -> str:
@@ -804,10 +811,12 @@ def _embedded_snapshot(html: str) -> str | None:
              or meta('meta[property="og:title"]'))
     description = meta('meta[name="description"]') or meta('meta[property="og:description"]')
     texts = []
-    for node in parser.css('script[type="application/ld+json"], noscript'):
+    for node in parser.css("script[type], noscript"):
         if node.tag == "noscript":
             blocks = (" ".join(block.text(separator=" ").split()) for block in node.css(_NOSCRIPT_BLOCKS))
             texts += (text for text in blocks if not any(note in text.lower() for note in _NOSCRIPT_NOTES))
+            continue
+        if (node.attributes.get("type") or "").partition(";")[0].strip().lower() != "application/ld+json":
             continue
         try:
             texts += list(_json_ld_texts(json.loads(node.text())))
@@ -897,7 +906,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             source, acquisition["charset"], acquisition["charset_source"] = htmltext._decode_html(
                 response["body"], label)
             stage = "challenge"
-            check = _page_check(source, final_url, response["headers"])
+            check = _page_check(source, final_url, response["headers"], auto=render_js == "auto")
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
             del response
             if check not in (None, "shell"):

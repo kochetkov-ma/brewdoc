@@ -34,6 +34,30 @@ IDLE = {'requests': 0, 'timers': 0, 'modules': 0, 'promises': 0, 'jobs': False}
 FAILED = 'https://fixture.test/data?token=[redacted]'
 
 
+@pytest.mark.parametrize(('mode', 'script', 'status', 'text'), [
+    ('auto', '<script>for(const x of ["A","B"]){ document.write("<div>"+x+"</div>") }</script>',
+     'settled', 'Catalog\n\nA\n\nB\n'),
+    ('auto', '<script type="Text/JavaScript">document.writeln(\'<p>New</p>\')</script>',
+     'settled', 'Catalog\n\nNew\n'),
+    (False, '<script>document.write("<p>New</p>")</script>', 'static', 'Catalog\n'),
+    ('auto', '<script type="text/template">document.write("<p>New</p>")</script>', 'static', 'Catalog\n'),
+    ('auto', '<script>document.write("<img src=tracking>")</script>', 'static', 'Catalog\n'),
+    ('auto', '<script>// document.write("<p>New</p>")</script>', 'static', 'Catalog\n'),
+])
+def test_auto_runs_inline_content_writes_only_for_short_scripted_pages(monkeypatch, mode, script, status, text):
+    # GIVEN a short catalog without an app root
+    body = ('<html><body><p>Catalog</p>' + script + '</body></html>').encode()
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    assert body.count(b'Catalog') == 1, 'one static label must precede the script'
+    # WHEN the installed worker can render the page from one response
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+    # THEN only executable markup writes in auto mode add text
+    acquisition = receipt['acquisition']
+    assert (code, acquisition['capture_status'], acquisition['counts']['requests'], markdown) == (
+        0, status, 1, text,
+    ), 'auto must recognize content writes while static and inert cases remain unchanged'
+
+
 def _paragraph(html):
     """Return the text of the single synthetic result paragraph."""
     return re.fullmatch(r'.*<p id="result">(.*?)</p>.*', html, re.S).group(1)

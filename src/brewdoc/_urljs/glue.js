@@ -711,6 +711,20 @@
     for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node'])
       globalThis[key] = view[key];
     Object.defineProperty(document, 'readyState', { value: 'loading', writable: true });
+    // Keep handler assignments in listener order even when a page replaces the callback.
+    for (const [target, type] of [[pageDocument, 'readystatechange'], [pageWindow, 'load']]) {
+      let handler = null;
+      const invoke = event => handler.call(target, event);
+      defineProperty(target, 'on' + type, {
+        configurable: true, enumerable: true, get: () => handler,
+        set(value) {
+          const next = typeof value === 'function' ? value : null;
+          if (!handler && next) target.addEventListener(type, invoke);
+          if (handler && !next) target.removeEventListener(type, invoke);
+          handler = next;
+        }
+      });
+    }
     Object.defineProperty(document, 'baseURI', { value: url, writable: true });
     globalThis.location = { ...parse(locationJSON), toString() { return this.href; } };
     Object.defineProperty(globalThis, 'history', { value: Object.freeze({ length: 1, state: null }) });
@@ -741,6 +755,7 @@
       writeBuffer += parts.join('');
       if (writeBuffer.length > 8 * 1048576) { violation = true; throw new RangeError('document.write byte bound'); }
     };
+    pageDocument.writeln = (...parts) => pageDocument.write(...parts, '\n');
     globalThis.fetch = (input, options) => fetch(input, options);
     globalThis.Headers = Headers;
     globalThis.Response = Response;
@@ -920,13 +935,18 @@
     });
   };
   globalThis.__smallModules = () => pendingModules;
+  const readyState = state => {
+    pageDocument.readyState = state;
+    try { pageDocument.dispatchEvent(new pageEvent('readystatechange')); }
+    catch (reason) { errors.push(String(reason)); }
+  };
   globalThis.__smallReady = () => {
-    pageDocument.readyState = 'interactive';
-    try { pageDocument.dispatchEvent(new pageEvent('DOMContentLoaded')); }
+    readyState('interactive');
+    try { pageDocument.dispatchEvent(new pageEvent('DOMContentLoaded', { bubbles: true })); }
     catch (reason) { errors.push(String(reason)); }
   };
   globalThis.__smallLoaded = () => {
-    pageDocument.readyState = 'complete';
+    readyState('complete');
     try { dispatchLoad(new pageEvent('load')); } catch (reason) { errors.push(String(reason)); }
   };
 })();

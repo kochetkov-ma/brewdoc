@@ -57,10 +57,21 @@ ENCODINGS = {suffix: "utf-8" for suffix in
              (".ods", ".xls", ".xlsb", ".xlsm", ".xlsx", ".odt", ".odp", ".eml")}
 RENDERABLE = [(rel, ENCODINGS.get(Path(rel).suffix.lower(), "ascii"))
               for rel in fixture_files(SUPPORTED)
-              if rel != SCAN and Path(rel).suffix.lower() not in {".html", ".epub", ".md", ".txt"}]
+              if Path(rel).suffix.lower() not in {".html", ".epub", ".md", ".txt", ".pdf"}]
 TEXT_FIXTURES = fixture_files((".md", ".txt"))
 HTML_FIXTURES = fixture_files((".html",))
 EPUB_FIXTURES = fixture_files((".epub",))
+PDF_FIXTURES = [rel for rel in fixture_files((".pdf",)) if rel != SCAN]
+PDF_READABLE_SHA256 = {
+    "pdf/arxiv-2302.13971v1.pdf": "d732f87eef012cc5ab9260e62eb9db2b8791e1288e9bde634e90e02b18432a0d",
+    "pdf/arxiv-2305.18290v3.pdf": "77e982b39ea9b700b3ef96ea0a16fb6d9514908cd80cbf845c65f4a2a8efc32b",
+    "pdf/arxiv-2402.00838v4.pdf": "8ec9ab7eb2b0d498e0365c418eb20c9c07ecac203f3cf9be4165d9ede047eddc",
+    "pdf/eia-steo-table1.pdf": "c07b05b448b8d515bbbc521554d602b6344ab5b8d192579cd02a14f12f8dd638",
+    "pdf/fbi-nics-background-checks-2015-11.pdf": "c6c62350979ddc5dfd87ac3b22c4fc8570e63d60e5113c055a80f940c4d7a8b5",
+    "pdf/federal-register-2020-17221.pdf": "c6b03abdea5ad304df9beb79fdfb04d560d42be11e8331323f3014abde1d6e97",
+    "pdf/nist-sp800-145.pdf": "63f0be26558f11656a39ec8cee1aadc4bbc6a22f23b4c50693030c4688407759",
+    "pdf/us-senate-expenditures.pdf": "2588869407a72264e388fb2ba70837e4cf56d440dc1bd2a983a96d9e5506925d",
+}
 
 
 def snapshot(rc: int, line: dict) -> dict:
@@ -76,23 +87,42 @@ def refusal(rel: str) -> tuple[int, str, str, str]:
     return rc, line["route"], line["reason"], markdown
 
 
-@pytest.mark.parametrize("rel,encoding", RENDERABLE)
-def test_a_supported_fixture_renders_deterministically_to_its_snapshot(rel, encoding, tmp_path):
-    # GIVEN a real document of a supported format and its recorded receipt
+def checked_rendering(rel, encoding, tmp_path):
+    """Compare both public renders and the published bytes."""
     path = FIXTURES / rel
     out = tmp_path / (path.name + ".md")
     assert out.exists() is False, "the legacy destination must start absent"
-    # WHEN it is rendered twice
     rc, line, first = service.run(path, out)
     second = service.run(path)[2]
-    # THEN the selected receipt fields match and both renders preserve the route's encoding
-    assert snapshot(rc, line) == RECEIPTS[rel], "receipt drifted for %s: %s" % (rel, line["reason"])
     assert (second.encode("utf-8"), out.read_bytes()) == (first.encode("utf-8"), first.encode("utf-8")), (
         "complete inspected renders and --out must preserve identical UTF-8 bytes for %s" % rel)
     first_readable = readable_markdown(first).encode(encoding)
     second_readable = readable_markdown(second).encode(encoding)
     assert (second_readable, rendering_bytes(out.read_bytes())) == (first_readable, first_readable), (
         "both renders and --out must preserve identical bytes for %s" % rel)
+    return snapshot(rc, line), first_readable
+
+
+@pytest.mark.parametrize("rel,encoding", RENDERABLE)
+def test_a_supported_fixture_renders_deterministically_to_its_snapshot(rel, encoding, tmp_path):
+    # GIVEN a licensed source and its recorded receipt
+    expected = RECEIPTS[rel]
+    # WHEN both renders and published bytes match in the expected encoding
+    receipt, _ = checked_rendering(rel, encoding, tmp_path)
+    # THEN the selected receipt fields are unchanged
+    assert receipt == expected, "receipt drifted for %s" % rel
+
+
+@pytest.mark.parametrize("rel", PDF_FIXTURES)
+def test_pdf_fixture_preserves_reviewed_utf8_bytes_and_receipt(rel, tmp_path):
+    # GIVEN an independent readable hash for every licensed text-layer PDF
+    assert sorted(PDF_READABLE_SHA256) == PDF_FIXTURES, "reviewed evidence must cover all text-layer PDFs"
+    # WHEN rendering twice and strictly decoding the published UTF-8 bytes
+    receipt, readable = checked_rendering(rel, "utf-8", tmp_path)
+    # THEN the complete readable projection matches the source review
+    assert (receipt, hashlib.sha256(readable).hexdigest()) == (
+        RECEIPTS[rel], PDF_READABLE_SHA256[rel],
+    ), "reviewed PDF receipt or Markdown drifted"
 
 
 @pytest.mark.parametrize("rel", TEXT_FIXTURES)

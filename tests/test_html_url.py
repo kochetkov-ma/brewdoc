@@ -1050,13 +1050,16 @@ def test_main_document_fetch_accepts_a_document_body_over_the_page_cap(htmlurl, 
         "the main document must not be refused by the 8 MiB page cap"
 
 
-def test_redirect_to_an_octet_stream_document_routes_by_the_final_url_suffix(htmlurl, monkeypatch, tmp_path):
+@pytest.mark.parametrize("target", [
+    "/files/report.pdf", "/files/budget%202026%2Epdf", "/files/%E6%B8%AC%E5%AE%9A.%50%44%46",
+], ids=["literal", "escaped-dot", "escaped-extension"])
+def test_redirect_to_an_octet_stream_document_routes_by_the_final_url_suffix(htmlurl, monkeypatch, tmp_path, target):
     # GIVEN a download URL redirecting to an octet-stream PDF path
     url = "https://example.com/download"
-    final = "https://example.com/files/report.pdf"
+    final = "https://example.com" + target
     body = pdf_bytes(tmp_path)
     name, (code, receipt, markdown) = converted(tmp_path, url, ".pdf", body)
-    calls = serve(htmlurl, monkeypatch, {url: moved("/files/report.pdf"), final: ok((OCTET,), body)})
+    calls = serve(htmlurl, monkeypatch, {url: moved(target), final: ok((OCTET,), body)})
     assert code == 0, "the synthetic PDF must convert as a local file"
     # WHEN static URL acquisition follows the redirect
     result = htmlurl._run_url(url)
@@ -1937,12 +1940,13 @@ def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_be
     captcha_shell(AWS_WAF_SDK), SLOGAN_SHELL, NOISE_SHELL,
     NOISE_SHELL.replace('"@type": "Organization"', '"@type": ["Thing", "Organization"]'), BROKEN_LD_SHELL,
     article_shell("x" * 199), quote_shell("x" * 60, "y" * 60), deep_shell("x" * 200),
+    article_shell("x" * 200).replace("application/ld+json", "application/ld+json-extra"),
 ], ids=["crates-enable-javascript", "hn-empty-root", "vue-russian-message", "next-empty-root",
         "empty-root-150-visible", "empty-root-199-visible", "enable-javascript-900-visible",
         "recaptcha-v3-host-on-shell", "hcaptcha-host-on-shell", "turnstile-host-on-shell", "aws-waf-sdk-on-shell",
         "embedded-tagline-and-javascript-block-only", "embedded-site-noise-only", "embedded-site-type-list-only",
         "embedded-broken-json-ld", "embedded-199-chars", "embedded-nested-quote-counted-once",
-        "embedded-text-before-too-deep-json-ld"])
+        "embedded-text-before-too-deep-json-ld", "unrelated-script-type"])
 def test_static_shell_page_refuses_at_javascript_required_and_names_the_auto_retry(htmlurl, monkeypatch, html):
     # GIVEN a 200 JavaScript shell: little visible text, a script and an empty root or enable-JS message
     calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
@@ -2063,10 +2067,12 @@ def test_javascript_modes_refuse_a_shell_that_the_engine_did_not_fill(htmlurl, m
     (AIRBNB_SHELL, AIRBNB_DATA), (SOUNDCLOUD_SHELL, SOUNDCLOUD_DATA),
     (article_shell("x" * 200), '<html><head><title>Notes</title></head><body><h1>Notes</h1><p>%s</p></body></html>'
      % ("x" * 200)),
+    (article_shell("café " * 41).replace("application/ld+json", " Application/LD+JSON ; charset=utf-8"),
+     '<html><head><title>Notes</title></head><body><h1>Notes</h1><p>%s</p></body></html>' % ("café " * 41).strip()),
     (quote_shell(*LESSON), '<html><head><title>Quote</title></head><body><h1>Quote</h1><p>%s</p><p>%s</p></body>'
      '</html>' % LESSON),
 ], ids=["json-ld-listing", "noscript-track", "json-ld-200-chars-beside-broken-block",
-        "noscript-nested-quote-mentioning-javascript"])
+        "json-ld-mime-parameters", "noscript-nested-quote-mentioning-javascript"])
 def test_static_shell_with_embedded_page_text_converts_a_partial_embedded_data_snapshot(
         htmlurl, monkeypatch, tmp_path, html, snapshot):
     # GIVEN a static shell whose JSON-LD or noscript blocks carry at least 200 chars of page text

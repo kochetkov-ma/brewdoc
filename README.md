@@ -176,7 +176,8 @@ brewdoc --url "https://hn.algolia.com/?q=rust" --render-js auto --out search.md
 brewdoc --url https://example.com/article --no-links --out article.md
 ```
 
-Bare `--render-js` means `always`; `--render-js auto` runs JS only when the static page is a JavaScript shell.
+Bare `--render-js` means `always`. `--render-js auto` runs JS on detected shells, including
+short pages where inline scripts write content markup with `document.write` or `document.writeln`.
 Prefer `--render-js auto` for unknown pages: `always` runs JS on every page and can hit an engine quota on a
 page that static mode reads. Pages that need more than the bounded engine refuse, such as crates.io.
 A shell page whose static HTML embeds at least 200 characters of JSON-LD or noscript text converts that

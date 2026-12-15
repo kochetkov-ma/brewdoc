@@ -134,28 +134,43 @@ Inspection is separate in the receipt and retrievable report; no supplement is a
 
 ## PDF
 
-Region order: fully ruled table; unfinished ruling recovered from baselines on its structural
-grid; horizontal head/foot rules; unruled tabular band as layout-preserved text; captioned
-Table N cropped to the next blank band; two-column prose split at the density gutter; plain lines.
-Images/figures and their drawn text and page-spanning tables are not carried.
+The CLI and `run()` preserve decoded Unicode in PDF text, captions and tables. The direct
+`render_pdf()` wrapper retains its ASCII output. The text layer can include clipped or
+overprinted text and can lack reliable character mappings. BrewDoc performs no OCR and
+does not reconstruct images, figures or text drawn only inside them.
+
+BrewDoc processes each page independently. Separate grids can share an enclosing frame.
+Physical rules take precedence over inferred alignment. Within ruled tables, glyphs are
+assigned to cells before words are joined. Repeated alignment across records can supply
+missing boundaries. A space inside a value alone does not create a column.
+
+Empty fields keep their positions, including entirely empty structural columns. Merged
+cells show their text once in the first covered row and column, leaving the other positions
+empty. Each header tier occupies a separate row. Distinct records can share a ruled band,
+and wrapped text can continue within a record. Tables and rows never join across pages.
+
+When competing table interpretations claim the same glyphs or cell assignments fail
+validation, BrewDoc preserves the affected text in a layout block. The page number and
+reason appear in Markdown **Known omissions** and the receipt's `not_carried` list.
+`--body-only` keeps the receipt disclosure. Ambiguous source layouts can still affect
+reading order, table structure and mathematical notation.
+
+Horizontal rules and nearby captions such as Table N can identify partially ruled tables.
+An unambiguous local caption stays with its table, separate from neighboring prose.
+Repeated centered fields can keep their own column beside numeric records. Unruled
+tabular bands can remain layout text. Prose columns split at gaps in text density.
 Prose, layout and caption text split words at glyph gaps above 0.15 of the font size
 (pdfplumber `x_tolerance_ratio=0.15`), so tightly kerned text such as LaTeX output keeps its spaces.
 Characters that are not upright (rotated stamps, margin labels such as arXiv identifiers) are
 dropped from that text and from its tallies. Rotated column headers inside detected tables stay
 in their cells and keep their reading order.
-For tables crossing pages, columns recover but wrapped rows stay separate.
 Sub/superscripts are folded into the line. Broken font ligatures are counted/folded, not guessed.
+Physically contiguous unchanged ASCII letters retain one display token in math blocks.
 
 In a mixed document, textless pages retain their anchors. Markdown Known omissions names
 each original page with no extractable text and whether image/vector drawing objects are
-present. These facts do not identify scans, blank pages or lost text; no OCR is performed.
-They do not change the receipt's static omissions. A nonempty wholly textless PDF still refuses.
-
-Selected recovery keeps unique adjacent table captions beside independent prose, repeated
-centered text fields beside numeric records, and one ruled group label in its first covered
-record with empty continuations. Physically contiguous unchanged ASCII letters retain one
-display token in math blocks. Ambiguous geometry retains the existing route; these fixes
-do not establish general table, reading-order or mathematical fidelity.
+present. These facts do not identify scans, blank pages or lost text and do not add
+textless-page notes to the receipt. A nonempty wholly textless PDF still refuses.
 
 ## Static HTML
 
@@ -447,7 +462,7 @@ The response Content-Type picks the route; magic bytes must match:
 | application/vnd.ms-excel | .xls | OLE header |
 | OpenDocument spreadsheet, text, presentation; application/epub+zip | .ods .odt .odp .epub | ZIP with first member `mimetype` |
 | message/rfc822; text/plain; text/markdown | .eml .txt .md | none |
-| application/octet-stream | Content-Disposition filename suffix, else the final URL path suffix | that suffix's magic |
+| application/octet-stream | Content-Disposition filename suffix, else the suffix of the percent-decoded last path segment of the final URL | that suffix's magic |
 
 octet-stream admits only .pdf, .docx, .pptx, .xlsx, .xlsm, .xlsb, .xls, .ods, .odt, .odp and
 .epub. A missing or duplicate Content-Type, a duplicate Content-Disposition, any other type
@@ -489,7 +504,9 @@ capture the same check runs on the captured DOM, and a remaining shell refuses w
 Since 0.7.1, a page that is still a shell, statically or after JS capture, first tries its static
 HTML's embedded data. The title is `head title`, else `og:title`; the description is the
 `description` meta, else `og:description`. Body text comes in document order from JSON-LD and
-noscript. JSON-LD objects with `@type` give string headline, name, description, articleBody,
+noscript. The script type `application/ld+json` matches case-insensitively, ignoring
+surrounding whitespace and parameters such as `charset=utf-8`.
+JSON-LD objects with `@type` give string headline, name, description, articleBody,
 text and reviewBody fields, HTML removed. Objects whose `@type`, a string or a list, names WebSite,
 Organization, BreadcrumbList, ListItem or SearchAction are skipped with their children; an invalid
 or too deeply nested JSON-LD block is ignored whole. Noscript gives the text of innermost h1-h4, p,
@@ -522,13 +539,23 @@ unsupported ABIs refuse. Execution is a separate process without filesystem/shel
 browser state; native limits are not an OS sandbox against engine vulnerabilities. Documents are
 never passed to JS: their capture status is `not_applied` with `always` and `static` with `auto`.
 
-Bare `--render-js` means `--render-js always`: JS runs on every HTML page. Since 0.7.0,
-`--render-js auto` acquires statically and runs JS on the already decoded page, with no second
-request, only when the page check finds a JavaScript shell; otherwise the static snapshot
-converts. Both modes check JS prerequisites before HTTP, and challenge or login pages refuse
-before any script runs. Receipt `render_js` is `auto`, `always` or null; `mode` names what ran.
+Without `--render-js`, scripts stay inert. Bare `--render-js` means `--render-js always`
+and runs JS on every admitted HTML page. `--render-js auto` runs JS on a detected shell
+using the already decoded HTML, without fetching the main page again. Other pages stay static.
+Both modes check JS prerequisites before HTTP, and challenge or login pages refuse before
+any script runs. Receipt `render_js` is `auto`, `always` or null. `mode` names what ran.
 Prefer `auto` for unknown pages: `always` runs scripts even on pages that convert statically,
 and such a page can hit an engine quota and refuse.
+
+In `auto` mode only, pages with fewer than 200 visible characters have an extra shell check.
+BrewDoc looks for a direct `document.write` or `document.writeln` statement in an inline
+classic script whose first argument starts with quoted markup such as `"<p>"` or `"<article>"`.
+This check applies to the initial HTML only and does not override challenge detection.
+
+The engine starts with `document.readyState` set to `loading`. It dispatches
+`readystatechange` at `interactive`, then `DOMContentLoaded` bubbles from the document
+to the window. At `complete`, another `readystatechange` precedes the window's `load` event.
+Both `document.onreadystatechange` and `window.onload` work alongside event listeners.
 
 The finite subset supports DOM mutations, classic scripts, relative/dynamic module imports,
 Promise jobs, function timers, animation frames, GET fetch and async GET XHR. Only async XHR
