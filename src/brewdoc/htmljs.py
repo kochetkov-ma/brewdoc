@@ -649,7 +649,7 @@ def _worker(channel, parent_pid):
     try:
         record = _receive(channel)
         result = _guarded_call(lambda: _capture(record['source'], record['url'], channel,
-                               float(record['soft_window']), float(record['deadline']), record['content_targets']),
+                               float(record['soft_window']), float(record['deadline']), record.get('content_targets', ())),
                                protect=True)
         _send(channel, {'kind': 'result', 'result': result})
     except Exception as exc:
