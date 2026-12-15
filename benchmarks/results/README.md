@@ -1,4 +1,15 @@
-# Full-run results
+# Benchmark results
+
+## Reviewed comparisons
+
+| Versions | Selection | Execution per pass and version | Source review |
+|---|---|---|---|
+| [0.8.0 and 0.9.0](0.9.0/README.md) | 55 public inputs across 15 extensions, two passes each | 54 conversions and one expected scan refusal | [29 → 30 successes, 26 → 25 warnings, no failures](0.9.0/quality.md) |
+
+This comparison publishes the findings and source references. Raw captures remain local.
+The historical bundle below uses its own frozen selection and review scope.
+
+## Historical full-run bundles
 
 Reviewed full-run bundles are versioned on the `benchmark` branch. Each row
 links to the summary, actual Markdown, portable capture/receipt records,
@@ -8,7 +19,7 @@ source annotations and measured context for one completed run.
 |---|---|---|---|---|
 | [20260913-133006](20260913-133006/README.md) | brewdoc 0.1.0; [56102bd](https://github.com/kochetkov-ma/brewdoc/commit/56102bd20e0e05d9fea104c88d241f7cc682c291) | 31 public inputs; 2 passes; 62 captures | 8 success, 15 warning, 8 failure | Local capture/review gate complete; PDF fidelity fails |
 
-The measured revision is `56102bd20e0e05d9fea104c88d241f7cc682c291`, taken
+The 0.1.0 measured revision is `56102bd20e0e05d9fea104c88d241f7cc682c291`, taken
 from the frozen run context. The publication commit identifies the shared bundle,
 not a newly measured converter. [context.json](20260913-133006/context.json)
 records source fingerprints, input identity, versions and commands;

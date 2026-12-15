@@ -74,6 +74,8 @@ def _line(route: Route, file_ok: bool, reason: str, path, tally: dict | None = N
             "broken_ligature_words": tally["broken_ligature_words"],
             "not_carried": list(route.not_carried)}
     if file_ok:
+        if route.name == "pdf":
+            line["not_carried"].extend(tally.get("_pdf_omissions", ()))
         line.update({"artifacts": list(artifacts), "markdown_schema": route.markdown_schema,
                      "unit_keys": list(unit_keys)})
         if selected_sheets is not None:

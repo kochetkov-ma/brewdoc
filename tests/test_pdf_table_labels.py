@@ -125,6 +125,7 @@ def test_ruled_group_stub_belongs_once_to_first_covered_record(tmp_path, cell_ow
     ]), "the enclosing ruled group must assign Family to 7B exactly once and preserve every value"
     assert len(re.sub(r"[|\s]", "", "".join(content[:1] + content[2:]))) == source_count, "every source glyph must survive once in the complete table"
     assert sorted(re.sub(r"[|\s]", "", "".join(content[:1] + content[2:]))) == sorted("".join(source).replace(" ", "")), "the emitted table must retain exactly the source glyph multiset"
+    assert len(cell_ownership) == 1, "the only ruled group must be resolved once"
     assert [assigned for assigned, _ in cell_ownership] == [expected for _, expected in cell_ownership], "each extraction must assign every original source glyph object to exactly one final cell"
 
 
@@ -231,6 +232,7 @@ def test_olmo_source_and_centered_type_keep_five_fields(cell_ownership):
     ]), "the visually reviewed source has five fields, six complete records and one Total with empty Type"
     assert (len(tables), tally["text_regions"], tally["columns_split"], tally["dropped"], margins) == (
         2, 5, 1, dict.fromkeys(common.DROP_KEYS, 0), []), "field repair must preserve page regions, table count and zero glyph drops"
+    assert len(cell_ownership) == 2, "both OLMo tables must be resolved once"
     assert [assigned for assigned, _ in cell_ownership] == [expected for _, expected in cell_ownership], "each extraction must assign every original source glyph object to exactly one final cell"
     table_index = blocks.index(("table", tables[1]))
     assert re.sub(r"\s", "", "".join(blocks[table_index + 1][1])) == (
@@ -261,6 +263,7 @@ def test_llama_ruled_stub_keeps_every_table8_record_without_an_extra_row(cell_ow
     ], "the reviewed source has four LLaMA records and no independent LLaMA-only record"
     assert (len(tables), tally["text_regions"], tally["columns_split"], tally["dropped"], margins) == (
         2, 4, 1, dict.fromkeys(common.DROP_KEYS, 0), []), "stub repair must preserve other page regions and zero glyph drops"
+    assert len(cell_ownership) == 2, "both LLaMA tables must be resolved once"
     assert [assigned for assigned, _ in cell_ownership] == [expected for _, expected in cell_ownership], "each extraction must assign every original source glyph object to exactly one final cell"
     table_index = blocks.index(("table", tables[1]))
     assert [re.sub(r"\s", "", blocks[index][1][0]) for index in (table_index + 1, table_index + 2)] == [

@@ -22,6 +22,7 @@ HELPER = Path(__file__).resolve().parents[1] / ".github/workflows/verify_install
 SPEC = importlib.util.spec_from_file_location("verify_install", HELPER)
 verification = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verification)
+PROJECT_VERSION = verification.tomllib.loads((HELPER.parents[2] / "pyproject.toml").read_text())["project"]["version"]
 _COMPLETE_INSPECTION_CACHE = None
 
 
@@ -38,7 +39,7 @@ def complete_inspection_packet():
         spec.loader.exec_module(builder)
         with tempfile.TemporaryDirectory(prefix="brewdoc-delivery-fixture-") as temporary:
             root = Path(temporary)
-            version = verification.tomllib.loads((checkout / "pyproject.toml").read_text())["project"]["version"]
+            version = PROJECT_VERSION
             source_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout).decode().strip()
             control = {"version": version, "source_sha": source_sha, "modules": controls["modules"],
                        "cases": builder.inspection_cases(checkout, root / "sources")}
@@ -159,7 +160,7 @@ def module_pair(tmp_path):
     checkout.mkdir()
     (bundle / "dist").mkdir(parents=True)
     (checkout / "pyproject.toml").write_text(
-        "[project]\nname='brewdoc'\nversion='0.8.0'\n[build-system]\nrequires=[]\n"
+        f"[project]\nname='brewdoc'\nversion='{PROJECT_VERSION}'\n[build-system]\nrequires=[]\n"
         "[tool.uv]\nbuild-constraint-dependencies=[]\n")
     modules = {"brewdoc/__init__.py": b"__all__=['run']\n", "brewdoc/epub.py": b"# epub\n",
                "brewdoc/nested/reader.py": b"value=1\n"}
@@ -190,7 +191,7 @@ def write_module_pair(bundle, wheel_rows, sdist_rows):
             archive.writestr(name, payload)
     with tarfile.open(bundle / "dist/brewdoc.tar.gz", "w:gz") as archive:
         for name, payload in sdist_rows:
-            member = name if isinstance(name, tarfile.TarInfo) else tarfile.TarInfo("brewdoc-0.8.0/src/" + name)
+            member = name if isinstance(name, tarfile.TarInfo) else tarfile.TarInfo(f"brewdoc-{PROJECT_VERSION}/src/{name}")
             member.size = len(payload)
             archive.addfile(member, io.BytesIO(payload))
 
@@ -260,7 +261,7 @@ def test_preparation_seals_complete_current_modules_and_fixture_authority_in_bot
 @pytest.mark.parametrize("archive", ["wheel", "sdist"])
 @pytest.mark.parametrize("name", ["/foreign.py", "C:/foreign.py", "brewdoc\\alias.py", "brewdoc//alias.py",
                                   "brewdoc/./alias.py", "brewdoc/../alias.py", "foreign.py",
-                                  "brewdoc-0.8.0.data/purelib/brewdoc/epub.py"])
+                                  f"brewdoc-{PROJECT_VERSION}.data/purelib/brewdoc/epub.py"])
 def test_archive_original_names_cannot_alias_installable_modules(tmp_path, monkeypatch, archive, name):
     # GIVEN a valid source pair with one original foreign or noncanonical archive occurrence
     checkout, bundle, modules = module_pair(tmp_path)
@@ -286,7 +287,7 @@ def test_linked_or_special_archive_members_refuse_before_export(tmp_path, monkey
     linked_zip = zipfile.ZipInfo(wheel_name)
     linked_zip.create_system = 3
     linked_zip.external_attr = ({"fifo": stat.S_IFIFO}.get(kind, stat.S_IFLNK) | 0o777) << 16
-    linked_tar = tarfile.TarInfo("brewdoc-0.8.0/src/" + wheel_name.rstrip("/"))
+    linked_tar = tarfile.TarInfo(f"brewdoc-{PROJECT_VERSION}/src/" + wheel_name.rstrip("/"))
     linked_tar.type = {"hardlink": tarfile.LNKTYPE}.get(kind, tarfile.SYMTYPE)
     linked_tar.linkname = "epub.py"
     additions = {"wheel": (rows + [(linked_zip, b"epub.py")], rows),
@@ -352,11 +353,11 @@ def test_sdist_requires_one_trusted_root_and_allows_nonpackage_python_tests(tmp_
     # GIVEN a complete package plus a legitimate test file under the expected distribution root
     checkout, bundle, modules = module_pair(tmp_path)
     rows = list(modules.items())
-    test = tarfile.TarInfo("brewdoc-0.8.0/tests/test_example.py")
+    test = tarfile.TarInfo(f"brewdoc-{PROJECT_VERSION}/tests/test_example.py")
     write_module_pair(bundle, rows, rows + [(test, b"pass\n")])
     assert verification.check_module_sources(checkout, bundle) == verification.module_sources(checkout), "sdist test files must not become package modules"
     # WHEN an additional original member names a foreign distribution root
-    foreign = tarfile.TarInfo("foreign-0.8.0/tests/test_example.py")
+    foreign = tarfile.TarInfo(f"foreign-{PROJECT_VERSION}/tests/test_example.py")
     write_module_pair(bundle, rows, rows + [(foreign, b"pass\n")])
     # THEN a nonpackage file cannot introduce a second source root
     with pytest.raises(ValueError, match="Distribution member has a foreign source root"):

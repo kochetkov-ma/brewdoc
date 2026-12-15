@@ -609,7 +609,7 @@ def test_two_renders_of_one_document_are_identical(tmp_path):
 
 def test_the_cli_usage_states_its_contract(monkeypatch, capsys):
     # GIVEN a wide, colourless terminal, so argparse prints usage on one plain line
-    monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.setenv("COLUMNS", "240")
     monkeypatch.setenv("PYTHON_COLORS", "0")
     # WHEN a caller asks for --help
     with pytest.raises(SystemExit) as raised:
@@ -617,21 +617,21 @@ def test_the_cli_usage_states_its_contract(monkeypatch, capsys):
     usage = capsys.readouterr().out.partition("\n")[0]
     # THEN it exits 0 and usage lists exactly the documented options
     assert (raised.value.code, usage) == (
-        0, "usage: brewdoc [-h] [--url URL] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
+        0, "usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
            "[--body-only] [--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] [document]",
     ), "the CLI surface must expose repeatable sheet and artifact requests"
 
 
 def test_cli_without_a_document_returns_usage_two_on_stdout(monkeypatch, capsys):
     # GIVEN a wide, colourless terminal and no document or self-check request
-    monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.setenv("COLUMNS", "240")
     monkeypatch.setenv("PYTHON_COLORS", "0")
     # WHEN the CLI entry is invoked without arguments
     code = main([])
     captured = capsys.readouterr()
     # THEN usage is the entire stdout, stderr is empty and the return value is two
     assert (code, captured.out, captured.err) == (
-        2, "usage: brewdoc [-h] [--url URL] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
+        2, "usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
            "[--body-only] [--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] [document]\n", "",
     ), "an omitted document must keep the non-raising stdout usage contract"
 

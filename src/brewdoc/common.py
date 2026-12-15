@@ -426,7 +426,7 @@ _MARKUP_ROUTES = ("html", "epub", "eml")
 
 def _markdown_encoding(route: str) -> str:
     """Unicode routes use UTF-8; other adapters retain strict ASCII."""
-    return "utf-8" if route in ("html", "epub", "sheet", "text", "eml", "odt", "odp") else "ascii"
+    return "utf-8" if route in ("html", "epub", "sheet", "text", "eml", "odt", "odp", "pdf") else "ascii"
 
 
 def _markdown_bytes(text: str) -> int:

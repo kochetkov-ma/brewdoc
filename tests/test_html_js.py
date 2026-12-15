@@ -104,9 +104,33 @@ def test_serializer_tampering_or_caught_heap_denial_publishes_labelled_initial_h
     }, 'Forged or heap-denied capture must publish the initial page, never the forged or partial JS DOM.'
 
 
+def test_readiness_callbacks_populate_the_snapshot_in_document_order():
+    # GIVEN a page whose only text comes from document and window readiness callbacks
+    script = (
+        'const p=document.querySelector("p");p.textContent=document.readyState;'
+        'document.addEventListener("readystatechange",()=>p.append("|"+document.readyState));'
+        'document.onreadystatechange=function(e){p.append("|"+this.readyState+":"+e.type)};'
+        'document.addEventListener("DOMContentLoaded",()=>p.append("|document"));'
+        'window.addEventListener("DOMContentLoaded",e=>p.append("|window:"+e.target.readyState));'
+        'window.onload=()=>p.append("|stale");'
+        'window.onload=function(e){p.append("|"+this.document.readyState+":"+e.type)};'
+    )
+    source = '<html><body><p>pending</p><script>' + script + '</script></body></html>'
+    assert source.count('>pending<') == 1, 'one placeholder must await JavaScript'
+    # WHEN the installed worker advances through interactive and complete
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=10)
+    # THEN the bubbling event reaches window once and only the active load handler runs
+    text = 'loading|interactive|interactive:readystatechange|document|window:interactive|complete|complete:readystatechange|complete:load'
+    assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending']) == (
+        source.replace('>pending<', '>' + text + '<'), 'settled', [], IDLE,
+    ), 'readiness callbacks must see their corresponding state before the snapshot freezes'
+
+
 @pytest.mark.parametrize('script', [
     'document.addEventListener("DOMContentLoaded",()=>{throw new Error("private")})',
     'window.addEventListener("load",()=>{throw new Error("private")})',
+    'document.addEventListener("readystatechange",()=>{throw new Error("private")},{once:true})',
+    'window.onload=()=>{throw new Error("private")}',
 ])
 def test_ordinary_listener_error_retains_useful_partial_dom(script):
     # GIVEN useful content and an ordinary failing listener.
