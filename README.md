@@ -5,35 +5,72 @@
 [![Release](https://img.shields.io/github/v/release/kochetkov-ma/brewdoc)](https://github.com/kochetkov-ma/brewdoc/releases/latest)
 [![MIT](https://img.shields.io/github/license/kochetkov-ma/brewdoc)](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/LICENSE)
 
-Fast, deterministic document-to-Markdown conversion for agent systems. Easy to install. No model weights, OCR or external services.
+**BrewDoc converts documents to Markdown and reports what it left out.** Each conversion
+returns a JSON receipt. Independent source inspection lets you retrieve original artifacts
+and check findings that the readable text omits. Local files convert deterministically
+offline after installation, with no model weights, browser or runtime downloads.
 
-Local conversion runs offline after installation, with no runtime component downloads.
-Supported documents become Markdown and a JSON receipt with independent source inspection.
-See [formats and limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/FORMATS.md).
-Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/FORMATS.md#zipxml-reader-limits)
-for DOCX/PPTX and workbook metadata/artifacts. Excessive work refuses before output
-writes; native workbook values and total process memory remain outside those bounds.
+The [15 supported extensions](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/FORMATS.md)
+cover PDF, DOCX, PPTX, ODT, ODP, EPUB, EML, HTML, XLSX, XLSM, XLSB, XLS, ODS, MD and TXT.
+PDFs need a text layer. BrewDoc does no OCR. For websites, `--url` enables network access.
+JavaScript and linked stylesheets are separate opt-ins.
 
-Version 0.5.0 added ODT/ODP text and tables, selected MIME email bodies and exact UTF-8
-Markdown/text pass-through. It preserved workbook Unicode and exposed datetime precision,
-and selected one DOCX compatibility fallback.
-It also added textless PDF page facts and selected caption, table and math-spacing fixes.
-Version 0.6.0 writes cleaner Markdown with minimal escaping, adds `--body-only`, accepts
-documents through `--url`, decodes legacy HTML charsets and falls back to the whole page in
-article mode.
-Version 0.7.0 added `--render-js auto` and HTML `--no-links`, refuses captcha, login and
-JavaScript shell pages with a plain reason, reports HTTP status, redirects and charset in URL
-receipts, decodes mislabelled HTML charsets by fallback and writes code and image links as
-standard Markdown links.
-Version 0.7.1 checks `--url` TLS against the operating system trust store, converts the title,
-description, JSON-LD and noscript text of some JavaScript shell pages as a partial result, and
-names AWS WAF challenges.
-Version 0.8.0 added static inspection for all 15 supported extensions, exact payload retrieval,
-and source findings alongside readable text. It preserves scripts as literal data without running them.
-Version 0.9.0 preserves decoded PDF Unicode in the CLI and `run()`, separates ruled tables
-and keeps merged headers and empty fields in place. Ambiguous grids fall back to layout
-text with a receipt notice. URL conversion adds optional same-origin stylesheet fetching
-and recognizes more pages that fill empty containers after loading.
+[Install](#install) · [Examples](#usage) · [Python API](#python-api) · [Websites](#explicit-url-acquisition)
+
+## What survives conversion?
+
+We ran each tool twice on the same [55 public files](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/benchmarks/results/0.9.0/README.md)
+across all 15 extensions, without requesting OCR, cloud conversion or an LLM. These files
+also serve as regression tests.
+
+| Check | BrewDoc 0.9.0 | [Xberg 1.5.5](https://pypi.org/project/xberg/1.5.5/) | [Microsoft MarkItDown 0.1.10](https://pypi.org/project/markitdown/0.1.10/) |
+|---|---:|---:|---:|
+| Core documents with nonblank output | 12/13 | 12/13 | 12/13 |
+| Feature probes with nonblank output | 42/42 | 39/42 | 31/42 |
+| **All files with nonblank output** | **54/55** | **51/55** | **43/55** |
+| Sheet names kept as level-two headings in 22 workbooks | 54/54 | 33/54 | 24/54 |
+| Government PDFs with the expected Markdown table width | 3/3 | 1/3 | 0/3 |
+| MD and TXT files preserved byte for byte | 2/2 | 0/2 | 1/2 |
+| Non-ASCII text runs preserved literally in one multilingual DOCX | 0/3 | 3/3 | 3/3 |
+
+Nonblank output can consist of headings or metadata alone. All three tools returned
+nonblank output for the same 12 core files. BrewDoc refused the image-only scan. The other
+two tools returned empty text. A matching table width alone cannot verify cell values.
+DOCX and PPTX still fold readable text to ASCII. See the [per-format comparison](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/benchmarks/results/0.9.0/comparison.md)
+and [performance measurements](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/benchmarks/results/0.9.0/performance.md).
+
+**New in 0.9.0.** The CLI and `run()` preserve decoded PDF Unicode and separate ruled
+tables while keeping merged headers and empty cells in place. Ambiguous grids fall back
+to layout text with a receipt notice. The EIA energy table went from 17 columns in 0.8.0
+to the source's 16, preserving all 330 values. In our [source review](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/benchmarks/results/0.9.0/quality.md)
+that change brought the number of files without a material issue from 29 to 30.
+The remaining 25 received warnings, including the scan.
+
+On [six live JavaScript examples](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/benchmarks/results/0.9.0/websites.md),
+automatic rendering improved from 40/122 to 64/122 visible fields during 0.9.0 development.
+It recovered all 12 product names and prices on one catalog page. Three examples still
+missed every measured field. Use `--fetch-css` to check supported same-origin stylesheets.
+
+<details>
+<summary>Earlier versions and compatibility</summary>
+
+- **0.8.0** added static inspection for all 15 extensions, exact payload retrieval and source
+  findings alongside readable text. Inspection treats scripts as literal data.
+- **0.7.1** added operating-system TLS trust for URLs, partial extraction from page titles,
+  descriptions, JSON-LD and noscript content, and AWS WAF detection.
+- **0.7.0** added `--render-js auto`, HTML `--no-links`, explicit captcha, login and script
+  shell refusals, HTTP status, redirect and charset reporting, fallback decoding for
+  mislabelled HTML and standard Markdown links for code and images.
+- **0.6.0** added minimal Markdown escaping, `--body-only`, document URLs, legacy HTML
+  charset support and whole-page fallback in article mode.
+- **0.5.0** added ODT and ODP text and tables, selected MIME bodies, exact UTF-8 MD and
+  TXT pass-through, workbook Unicode and datetime precision, DOCX compatibility fallback,
+  textless PDF page reporting and fixes for captions, tables and math spacing.
+- **0.4.1** added [ZIP/XML limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/FORMATS.md#zipxml-reader-limits)
+  for DOCX, PPTX and workbook metadata and artifacts. Excessive work is refused before
+  output writes. Native workbook values and total process memory remain outside these limits.
+
+</details>
 
 ## Install
 

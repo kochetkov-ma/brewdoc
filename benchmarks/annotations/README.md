@@ -16,22 +16,22 @@ formats and local hashes retain their meanings. Added fields are:
 | `provenance_kind` | `public` for an input obtained from a public Internet source; `generated` for an input created by a recorded generator. |
 | `source_url` | Original provenance URL, which can be a landing page or a direct file. |
 | `download_url` | Observed direct download link. It does not claim to reconstruct an undocumented historical download. |
-| `source_verification` | Dated HTTP method/status, effective URL, downloaded hash/size and `match`, `mismatch` or `unavailable` result. |
+| `source_verification` | Verification method and evidence, with a `match`, `mismatch` or `unavailable` result. The method distinguishes an HTTP check from a retained fixture hash and size. |
 | `sha256`, `size_bytes` | Identity of the stored input bytes, independent of the current remote response. |
 | `annotation_path` | Repository-relative path to an existing annotation bound to the same input hash. |
 
-All 49 current inputs are `public`; none were generated for this corpus. The
-20 Calamine examples and 10 document or presentation examples are public
-upstream fixtures. Five MDN HTML examples use
-`origin_kind: upstream_learning_example`. EPUBCheck adds one public parser fixture.
-Their `feature_probe` group is separate from provenance.
+All 55 current inputs are `public`. The 42 `feature_probe` inputs comprise 20 Calamine
+fixtures, 10 DOCX/PPTX examples, one EPUBCheck fixture, three Tika email and OpenDocument
+examples, two UTF-8 documents and six MDN HTML examples. The MDN examples use
+`origin_kind: upstream_learning_example`. Selection group and provenance are separate.
 The `core` group holds 13 original documents, including the Apache HTML reference
 and Herland EPUB novel.
 All inputs already appear in the test suite, so neither group is held out.
 Private company documents and private source-derived test shapes are prohibited.
 
-A source match requires a completed HTTP 200 GET with both hash and size equal
-to the stored input. HEAD accessibility alone is insufficient. A mismatch or
+For 48 inputs a completed HTTP 200 GET matched both stored hash and size.
+Five more match retained [source records](../../tests/fixtures/SOURCES.md)
+without a fresh download. HEAD accessibility alone is insufficient. A mismatch or
 unavailable source never authorizes replacing an input. The USPTO endpoint
 regenerates CreationDate: its remote SHA differs while a bounded comparison
 shows all other bytes and decoded page images equal. That remains a byte
@@ -41,16 +41,18 @@ shows all other bytes and decoded page images equal. That remains a byte
 
 Annotation `schema_version` is 1. Required document fields are `document_id`,
 `source_sha256`, `title`, `topics`, `language`, `annotation_scope`,
-`review_status`, `limitations`, and exactly one of `pages`, `sheets`, `chapters`
-or `slides`.
+`review_status`, `limitations`, and exactly one of `pages`, `sheets`, `chapters`,
+`slides` or `source_text`.
 `document_id` and `source_sha256` must match the manifest. Enumerate every
 page, sheet, main-story chapter, declared slide, HTML body or EPUB spine item in
 source order, including empty sheets, image-only pages, hidden and empty slides.
 
 `annotation_scope` is `all_pages`, `all_sheets`, `main_story`, `all_slides`,
-`full_body` for HTML or `declared_spine` for EPUB.
-`review_status` is `complete` or `partial`; state what was inspected and what
-remains uncertain.
+`full_body` for HTML, `declared_spine` for EPUB, `declared_text_body` for ODT,
+`declared_slide_and_master_footer` for ODP, `root_message` for EML or
+`opaque_utf8_text` for MD and TXT.
+`review_status` is `complete`, `complete within declared scope` or `partial`.
+State what was inspected and what remains uncertain.
 Completeness refers to the declared annotation work. It does not imply successful
 extraction or a full visual review unless the recorded review methods establish
 that. Explicit uncertainty is preferable to an invented count or location.
@@ -132,7 +134,7 @@ Record exclusions for head content, comments, scripts, styles, explicitly hidden
 subtrees and graphical SVG geometry. Preserve SVG title/desc/text and other
 source-declared fallback text when present. Do not infer external CSS, browser-created controls,
 interaction values or computed disabled state. Limitations state the inspection
-method and its uncertainty. These six sources do not cover every control,
+method and its uncertainty. These seven sources do not cover every control,
 encoding refusal, malformed tree or resource boundary; synthetic unit cases
 remain separate. `complete` describes source inspection, not successful conversion.
 
