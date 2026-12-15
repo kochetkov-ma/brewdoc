@@ -1,6 +1,7 @@
 """DOCX fallback selection preserves independent repetition and ordinary content."""
 
 import hashlib
+import json
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -9,9 +10,10 @@ import zipfile
 import pytest
 
 import brewdoc
+from brewdoc.cli import main
 from inspection_contract import rendering_result
 from test_contract import NOT_APPLICABLE, schema_two, zero_tally
-from test_documents import STRICT, TRANSITIONAL, docx, paragraph, paragraph_xml
+from test_documents import STRICT, TRANSITIONAL, cell, docx, paragraph, paragraph_xml
 
 
 MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -196,6 +198,41 @@ def test_deep_selected_fallbacks_do_not_depend_on_python_recursion(tmp_path):
         "selected fallback traversal must remain iterative at valid XML depths")
 
 
+@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
+def test_docx_unicode_reaches_api_stdout_and_file_with_ascii_wrapper(tmp_path, capsysbinary, namespace):
+    # GIVEN a heading, fallback paragraph and table with distinct Unicode forms
+    content = alternative(choice(textbox("Wrong")), fallback(textbox("Москва café e\u0301")))
+    table = ("<w:tbl><w:tr>" + cell("城市") + cell("文字") + "</w:tr><w:tr>"
+             + cell("東京") + cell("𐌲") + "</w:tr></w:tbl>")
+    source = paragraph("Δείγμα", "Heading1") + paragraph_xml(content) + table
+    path = docx(tmp_path / "sample.docx", source, namespace)
+    out = tmp_path / "sample.md"
+    assert source.count("<w:tc>") == 4, "four cells must supply distinct Unicode values"
+    # WHEN rendering through the service, both CLI modes and the compatibility wrapper
+    result = brewdoc.run(path)
+    stdout_code = main([str(path)])
+    line, _, payload = capsysbinary.readouterr().out.partition(b"\n")
+    file_code = main([str(path), "--out", str(out)])
+    file_line = capsysbinary.readouterr().out
+    legacy = brewdoc.render_doc(path)
+    # THEN UTF-8 bytes determine the body digest and both CLI projections match the service
+    expected = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Δείγμα"\n\n'
+                "Москва café e\u0301\n\n| 城市 | 文字 |\n| --- | --- |\n| 東京 | 𐌲 |\n")
+    assert rendering_result(result) == expected_result(path, expected, label="Δείγμα", tables=1), (
+        "Unicode must survive the contents, heading, fallback and table with zero replacements")
+    _, receipt, markdown = result
+    assert (stdout_code, json.loads(line), payload, file_code, json.loads(file_line), out.read_bytes()) == (
+        0, receipt, markdown.encode("utf-8"), 0, dict(receipt, out=str(out)), markdown.encode("utf-8")
+    ), "CLI stdout and --out must match the service byte for byte"
+    label = "&#916;&#949;&#943;&#947;&#956;&#945;"
+    ascii_body = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "%s"\n\n'
+                  "?????? cafe e?\n\n| ?? | ?? |\n| --- | --- |\n| ?? | ? |\n") % label
+    _, old_receipt, old_markdown = expected_result(path, ascii_body, label=label, tables=1, non_ascii=20)
+    assert legacy == (old_markdown, {**zero_tally(), "chapters": 1, "tables": 1, "text_regions": 1,
+                                     "dropped": old_receipt["dropped"]}), (
+        "direct render_doc must preserve ASCII output and count each replacement")
+
+
 @pytest.mark.corpus
 def test_licensed_textbox_alternative_renders_once_with_exact_receipt():
     # GIVEN the unchanged Apache-2.0 Tika fixture with two representations of one textbox
@@ -223,11 +260,11 @@ def test_licensed_textbox_alternative_renders_once_with_exact_receipt():
         "Number bullet 1\n\nNumber bullet 2\n\nNumber bullet 3\n\nKeyword1 Keyword2\n\n"
         "This is a hyperlink\n\nSubject is here\n\n"
         "| Row 1 Col 1 | Row 1 Col 2 | Row 1 Col 3 |\n| --- | --- | --- |\n"
-        "| Row 2 Col 1 | Row 2 Col 2 | Row 2 Col 3 |\n\nSuddenly some Japanese text:\n\n????????????\n\n"
-        "(GHQ)\n\nAnd then some Gothic text:\n\n??????\n\nHere is a citation:\n\n(Kramer)\n\n"
+        "| Row 2 Col 1 | Row 2 Col 2 | Row 2 Col 3 |\n\nSuddenly some Japanese text:\n\nゾルゲと尾崎、淡々と最期\n\n"
+        "（ＧＨＱ）\n\nAnd then some Gothic text:\n\n𐌲𐌿𐍄𐌹𐍃𐌺\n\nHere is a citation:\n\n(Kramer)\n\n"
         "Figure 1 This is a caption for Figure 1\n\nRow 1 column 1\n\nRow 2 column 1\n\n"
         "Row 1 column 2\n\nRow 2 column 2\n")
     assert actual == expected_result(
-        path, expected_body, regions=28, tables=1, non_ascii=18,
+        path, expected_body, regions=28, tables=1,
         shown_name="tika-testWORD_various.docx"), (
         "the licensed duplicate must disappear without dropping independent document text or changing counters")

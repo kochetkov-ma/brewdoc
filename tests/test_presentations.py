@@ -249,6 +249,35 @@ def test_grouped_text_preserves_paragraph_run_tab_break_order_and_sanitises(tmp_
     }, "only the unsupported CJK character must count as an ASCII-path loss"
 
 
+def test_presentation_service_preserves_unicode_across_slide_and_notes(tmp_path):
+    # GIVEN a multilingual slide with grouped text, a table, picture metadata and notes
+    parts = base_parts([("rId1", "slides/one.xml", False)])
+    parts["deck/slides/one.xml"] = slide(
+        shape("Title", paragraph("Café"), placeholder="title"),
+        group(shape("Body", paragraph("Привет 東京"))),
+        table([[("Имя", {}), ("東京", {})]]),
+        picture("rImage", linked=True, name="Фото", title="Тест", descr="夜"))
+    parts["deck/slides/_rels/one.xml.rels"] = relationships(
+        relationship("rImage", "image", "https://example.invalid/photo.png", "External"),
+        relationship("rNotes", "notesSlide", "../notesSlides/notes.xml"))
+    parts["deck/notesSlides/notes.xml"] = notes(
+        shape("Notes", paragraph("Пока"), placeholder="body"))
+    path = pptx(tmp_path / "unicode.pptx", parts)
+    out = tmp_path / "unicode.md"
+
+    # WHEN the service publishes the presentation
+    code, receipt, markdown = rendering_result(brewdoc.run(path, out=out), out)
+
+    # THEN the readable projection itself preserves Unicode without replacement losses
+    assert (code, receipt["dropped"], body(markdown)) == (
+        0, zero_tally()["dropped"],
+        '<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Café"\n\nПривет 東京\n\n'
+        '| Имя | 東京 |\n| --- | --- |\n\n'
+        'Image: name="Фото"; size=120x80 EMU; alt="夜"; caption="Тест"; '
+        'source=external; bytes=unknown\n\nSpeaker notes:\nПока\n'
+    ), "slide fields and notes must retain their exact Unicode text in UTF-8 output"
+
+
 def test_tables_keep_empty_and_merge_continuation_cells_aligned(tmp_path):
     # GIVEN a DrawingML table with ordinary, empty, horizontal and vertical continuation cells
     slides = [("rId1", "slides/table.xml", False)]
@@ -679,16 +708,17 @@ def test_real_pptx_fixtures_render_twice_and_match_out(
     source = Path(__file__).parent / "fixtures" / "pptx" / name
     out = tmp_path / (name + ".md")
 
-    # WHEN the fixture is rendered twice and once through the service --out path
+    # WHEN the fixture is rendered directly and through both service output paths
     first = render_presentation(source)
     second = render_presentation(source)
+    expected = rendering_result(brewdoc.run(source))[2]
     code, receipt, returned_markdown = rendering_result(brewdoc.run(source, out=out), out)
 
     # THEN the adapter is deterministic and exact feature counts survive the output transaction
     assert first == second, "a real presentation must render byte-identically on repeated reads"
     markdown, tally = first
     assert (code, receipt["file_ok"], receipt["units"], returned_markdown,
-            rendering_bytes(out.read_bytes()).decode("ascii"), tally["slides"], tally["tables"],
+            rendering_bytes(out.read_bytes()).decode("utf-8"), tally["slides"], tally["tables"],
             markdown.count("Image: "), markdown.count("Speaker notes:")) == (
-        0, True, slides, markdown, markdown, slides, tables, images, notes_count,
+        0, True, slides, expected, expected, slides, tables, images, notes_count,
     ), "real fixtures must preserve slide count, feature evidence and exact --out Markdown"

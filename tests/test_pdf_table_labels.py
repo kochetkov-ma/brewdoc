@@ -9,6 +9,7 @@ import pdfplumber
 import pytest
 
 from inspection_contract import rendering_result
+from test_pdf_cells import grid, line
 
 from brewdoc import common, pdf, selfcheck, service
 
@@ -164,6 +165,33 @@ def test_wrapped_cell_continuation_remains_on_its_original_record(tmp_path):
         0, expected_receipt("wrapped.pdf"), ["| Model | Size | A | B | C |", "| --- | --- | --- | --- | --- |",
         "| Long Family | 7B | 11 | 12 | 13 |", "|  | 13B | 21 | 22 | 23 |",
         "|  | 33B | 31 | 32 | 33 |", "|  | 65B | 41 | 42 | 43 |"]), "a genuine wrapped cell must retain its complete first-record text"
+
+
+@pytest.mark.parametrize("base,x,y,size,expected", [
+    pytest.param("-", 83.33, 695, 7, "-^12", id="raised-note"),
+    pytest.param("-", 83.33, 690, 10, "-12", id="negative-value"),
+    pytest.param("-", 83.33, 690, 7, "-12", id="small-aligned-digits"),
+    pytest.param("1e-", 94.45, 695, 7, "1e-12", id="exponent"),
+])
+def test_standalone_dash_distinguishes_raised_notes_from_negative_digits(tmp_path, base, x, y, size, expected):
+    # GIVEN digit runs with the same decoded content and different vertical positions
+    path = tmp_path / "note.pdf"
+    drawing = (grid((60, 160, 260), (725, 705, 675)) + line(711, (70, "Score"), (170, "Name"))
+               + selfcheck._text_op(80, 690, base) + selfcheck._text_op(x, y, "12", size)
+               + selfcheck._text_op(170, 690, "Jar"))
+    path.write_bytes(selfcheck.synthetic_pdf([drawing]))
+    with pdfplumber.open(path) as document:
+        page = document.pages[0].crop((60, 87, 160, 117))
+        text = page.extract_text()
+        assert text == base + "12", "plain extraction must join the characters without superscript markup"
+        # WHEN the complete cell is folded from its source glyphs
+        actual = pdf._fold_subscripts(page, page.bbox, text, page.chars)
+    code, receipt, markdown = rendering_result(service.run(path))
+    # THEN only the raised note after a standalone dash needs a marker
+    assert actual == expected, "a footnote must stay distinguishable from a signed number or exponent"
+    assert (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1")) == (
+        0, 1, ["| Score | Name |", "| --- | --- |", f"| {expected} | Jar |"],
+    ), "the physical cell must retain the complete folded result"
 
 
 def math_chars(last_changes=None):

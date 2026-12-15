@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 from brewdoc.common import (BrewdocError, Rendered, Route, _ZipBudget, _assemble,
@@ -153,7 +154,7 @@ def _text_body(node: ET.Element) -> ET.Element | None:
     return next((child for child in node if _local_name(child.tag) == "txBody"), None)
 
 
-def _paragraph_lines(paragraph: ET.Element, tally: dict) -> list[str]:
+def _paragraph_lines(paragraph: ET.Element, clean: Callable[[str], str]) -> list[str]:
     """Preserve run order while turning DrawingML tabs and breaks into plain lines."""
     lines, current = [], []
     for element in paragraph.iter():
@@ -166,18 +167,18 @@ def _paragraph_lines(paragraph: ET.Element, tally: dict) -> list[str]:
             lines.append("".join(current))
             current = []
     lines.append("".join(current))
-    return [text for text in (sanitise(line, tally).strip() for line in lines) if text]
+    return [text for line in lines if (text := clean(line).strip())]
 
 
-def _shape_lines(shape: ET.Element, tally: dict) -> list[str]:
-    """Read direct text-body paragraphs through the shared ASCII path."""
+def _shape_lines(shape: ET.Element, clean: Callable[[str], str]) -> list[str]:
+    """Read direct text-body paragraphs in document order."""
     body = _text_body(shape)
     if body is None:
         return []
     lines = []
     for paragraph in body:
         if _local_name(paragraph.tag) == "p":
-            lines.extend(_paragraph_lines(paragraph, tally))
+            lines.extend(_paragraph_lines(paragraph, clean))
     return lines
 
 
@@ -189,18 +190,18 @@ def _placeholder_type(shape: ET.Element) -> str | None:
     return placeholder.attrib.get("type") if placeholder is not None else None
 
 
-def _title_shape(tree: ET.Element, tally: dict) -> tuple[ET.Element | None, str]:
+def _title_shape(tree: ET.Element, clean: Callable[[str], str]) -> tuple[ET.Element | None, str]:
     """Select the first non-empty title placeholder and its sanitized label."""
     for shape in _shape_nodes(tree):
         if _local_name(shape.tag) != "sp" or _placeholder_type(shape) not in TITLE_PLACEHOLDERS:
             continue
-        lines = _shape_lines(shape, tally)
+        lines = _shape_lines(shape, clean)
         if lines:
             return shape, " ".join(lines)
     return None, "Untitled"
 
 
-def _table_rows(table: ET.Element, tally: dict) -> list[list[str]]:
+def _table_rows(table: ET.Element, clean: Callable[[str], str]) -> list[list[str]]:
     """Keep DrawingML row and cell order while blanking merge continuations."""
     rows = []
     for row in table:
@@ -214,20 +215,20 @@ def _table_rows(table: ET.Element, tally: dict) -> list[list[str]]:
                     or cell.attrib.get("vMerge", "").lower() in TRUE_VALUES):
                 cells.append("")
                 continue
-            lines = _shape_lines(cell, tally)
+            lines = _shape_lines(cell, clean)
             cells.append(" ".join(lines))
         rows.append(cells)
     return rows
 
 
-def _clean_attribute(value: str | None, tally: dict, default: str) -> str:
-    """Normalize emitted XML metadata to one ASCII line."""
+def _clean_attribute(value: str | None, clean: Callable[[str], str], default: str) -> str:
+    """Normalize emitted XML metadata to one line."""
     text = default if value is None or value == "" else value
-    return sanitise(text, tally).replace("\n", " ").strip()
+    return clean(text).replace("\n", " ").strip()
 
 
 def _picture_line(picture: ET.Element, package: zipfile.ZipFile,
-                  slide_part: str, relationships: tuple[ET.Element, ...], tally: dict,
+                  slide_part: str, relationships: tuple[ET.Element, ...], clean: Callable[[str], str],
                   budget: _ZipBudget) -> str:
     """Describe one picture from OOXML metadata without decoding or fetching pixels."""
     properties = next((item for item in picture.iter() if _local_name(item.tag) == "cNvPr"), None)
@@ -249,22 +250,22 @@ def _picture_line(picture: ET.Element, package: zipfile.ZipFile,
     transform = _child(shape_properties, "xfrm") if shape_properties is not None else None
     extent = _child(transform, "ext") if transform is not None else None
     cx = _clean_attribute(extent.attrib.get("cx") if extent is not None else None,
-                          tally, "unknown")
+                          clean, "unknown")
     cy = _clean_attribute(extent.attrib.get("cy") if extent is not None else None,
-                          tally, "unknown")
+                          clean, "unknown")
     name = _clean_attribute(properties.attrib.get("name") if properties is not None else None,
-                            tally, "none")
+                            clean, "none")
     alt = _clean_attribute(properties.attrib.get("descr") if properties is not None else None,
-                           tally, "none")
+                           clean, "none")
     caption = _clean_attribute(properties.attrib.get("title") if properties is not None else None,
-                               tally, "none")
+                               clean, "none")
     return ('Image: name="%s"; size=%sx%s EMU; alt="%s"; caption="%s"; '
             'source=%s; bytes=%s' % (name, cx, cy, alt, caption, source, byte_count))
 
 
 def _notes_block(package: zipfile.ZipFile, slide_part: str,
                  relationships: tuple[ET.Element, ...], tally: dict,
-                 budget: _ZipBudget) -> tuple | None:
+                 budget: _ZipBudget, clean: Callable[[str], str]) -> tuple | None:
     """Read one optional notes part and retain only body-placeholder text."""
     notes = [item for item in relationships if item.attrib.get("Type") in NOTES_TYPES]
     if not notes:
@@ -283,7 +284,7 @@ def _notes_block(package: zipfile.ZipFile, slide_part: str,
     lines = []
     for shape in _shape_nodes(tree):
         if _local_name(shape.tag) == "sp" and _placeholder_type(shape) == "body":
-            lines.extend(_shape_lines(shape, tally))
+            lines.extend(_shape_lines(shape, clean))
     if not lines:
         return None
     tally["text_regions"] += 1
@@ -293,7 +294,7 @@ def _notes_block(package: zipfile.ZipFile, slide_part: str,
 def _slide_blocks(tree: ET.Element, title_shape: ET.Element | None,
                   package: zipfile.ZipFile, slide_part: str,
                   relationships: tuple[ET.Element, ...], tally: dict,
-                  budget: _ZipBudget) -> list[tuple]:
+                  budget: _ZipBudget, clean: Callable[[str], str]) -> list[tuple]:
     """Render supported shape-tree children in XML order, then append speaker notes."""
     blocks = []
     for shape in _shape_nodes(tree):
@@ -301,28 +302,32 @@ def _slide_blocks(tree: ET.Element, title_shape: ET.Element | None,
             continue
         name = _local_name(shape.tag)
         if name == "sp":
-            lines = _shape_lines(shape, tally)
+            lines = _shape_lines(shape, clean)
             if lines:
                 tally["text_regions"] += 1
                 blocks.append(("text", lines))
         elif name == "pic":
             tally["text_regions"] += 1
             blocks.append(("text", [_picture_line(
-                shape, package, slide_part, relationships, tally, budget)]))
+                shape, package, slide_part, relationships, clean, budget)]))
         elif name == "graphicFrame":
             table = next((item for item in shape.iter() if _local_name(item.tag) == "tbl"), None)
             if table is not None:
                 tally["tables"] += 1
-                blocks.append(("table", _table_rows(table, tally)))
-    notes = _notes_block(package, slide_part, relationships, tally, budget)
+                blocks.append(("table", _table_rows(table, clean)))
+    notes = _notes_block(package, slide_part, relationships, tally, budget, clean)
     if notes is not None:
         blocks.append(notes)
     return blocks
 
 
-def _render_presentation(path: Path, _sheets=None) -> Rendered:
+def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> Rendered:
     """Render every declared slide after validating each required OPC boundary."""
     tally = new_tally()
+
+    def clean(text: str) -> str:
+        return sanitise(text, tally, preserve_unicode=preserve_unicode)
+
     budget = _ZipBudget()
     units = []
     with reading(path, "presentation"), zipfile.ZipFile(path) as package:
@@ -355,12 +360,12 @@ def _render_presentation(path: Path, _sheets=None) -> Rendered:
             slide_relationships = _optional_relationships(
                 package, _relationship_part(slide_part), budget)
             tree = _shape_tree(slide, "slide", slide_part)
-            title_shape, title = _title_shape(tree, tally)
+            title_shape, title = _title_shape(tree, clean)
             blocks = _slide_blocks(tree, title_shape, package, slide_part,
-                                   slide_relationships, tally, budget)
+                                   slide_relationships, tally, budget, clean)
             units.append((ordinal, title, blocks))
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(declarations), units, tally,
-                     not_carried=ROUTE.not_carried)
+                     not_carried=ROUTE.not_carried, preserve_unicode=preserve_unicode)
 
 
 ROUTE = Route("presentation", "slide", (".pptx",), _render_presentation,
@@ -370,5 +375,5 @@ ROUTE = Route("presentation", "slide", (".pptx",), _render_presentation,
 
 
 def render_presentation(path) -> tuple[str, dict]:
-    """Render declared slides in presentation order with stable slide keys."""
-    return _render_presentation(Path(path))[:2]
+    """Render declared slides with legacy ASCII folding and stable slide keys."""
+    return _render_presentation(Path(path), preserve_unicode=False)[:2]

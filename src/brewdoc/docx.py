@@ -47,7 +47,7 @@ def _doc_elements(node):
             stack.append(iter(element))
 
 
-def _doc_lines(node, tally: dict) -> list[str]:
+def _doc_lines(node, tally: dict, *, preserve_unicode: bool) -> list[str]:
     """Read descendant Word text with tabs as spaces and breaks as lines.
     Sanitise through the shared tally and omit empty lines."""
     lines, current = [], []
@@ -60,7 +60,7 @@ def _doc_lines(node, tally: dict) -> list[str]:
             lines.append("".join(current))
             current = []
     lines.append("".join(current))
-    return [text for text in (sanitise(line, tally).strip() for line in lines) if text]
+    return [text for line in lines if (text := sanitise(line, tally, preserve_unicode=preserve_unicode).strip())]
 
 
 def _doc_label(node) -> str:
@@ -91,7 +91,7 @@ def _doc_span(cell) -> int:
         return 1
 
 
-def _doc_rows(table, tally: dict) -> list[list[str]]:
+def _doc_rows(table, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
     """Keep direct Word rows/cells in order; flatten nested text, pad spans and omit empty rows."""
     rows = []
     for row in table:
@@ -101,14 +101,14 @@ def _doc_rows(table, tally: dict) -> list[list[str]]:
         for cell in row:
             if not _word_tag(cell, "tc"):
                 continue
-            cells.append(" ".join(_doc_lines(cell, tally)))
+            cells.append(" ".join(_doc_lines(cell, tally, preserve_unicode=preserve_unicode)))
             cells += [""] * (_doc_span(cell) - 1)
         if any(cell for cell in cells):
             rows.append(cells)
     return rows
 
 
-def _render_doc(path: Path, _sheets=None) -> Rendered:
+def _render_doc(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> Rendered:
     """Render body paragraphs and tables as ordered heading chapters; close the ZIP before assembly."""
     tally = new_tally()
     budget = _ZipBudget()
@@ -121,12 +121,12 @@ def _render_doc(path: Path, _sheets=None) -> Rendered:
     chapters, heading, blocks = [], DOC_BODY, []
     for node in body:
         if _word_tag(node, "tbl"):
-            rows = _doc_rows(node, tally)
+            rows = _doc_rows(node, tally, preserve_unicode=preserve_unicode)
             if rows:
                 tally["tables"] += 1
                 blocks.append(("table", rows))
         elif _word_tag(node, "p"):
-            lines = _doc_lines(node, tally)
+            lines = _doc_lines(node, tally, preserve_unicode=preserve_unicode)
             if not lines:
                 continue
             if HEADING_STYLE_RE.fullmatch(_doc_style(node)):
@@ -141,7 +141,7 @@ def _render_doc(path: Path, _sheets=None) -> Rendered:
     units = [(ordinal, heading, chapter_blocks)
              for ordinal, (heading, chapter_blocks) in enumerate(chapters, 1)]
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(units), units, tally,
-                     not_carried=ROUTE.not_carried)
+                     not_carried=ROUTE.not_carried, preserve_unicode=preserve_unicode)
 
 
 ROUTE = Route("doc", "chapter", (".docx",), _render_doc,
@@ -151,5 +151,5 @@ ROUTE = Route("doc", "chapter", (".docx",), _render_doc,
 
 
 def render_doc(path) -> tuple[str, dict]:
-    """(Markdown, tally) for a .docx: one anchored chapter per Word heading, else `Body`."""
-    return _render_doc(Path(path))[:2]
+    """Return legacy ASCII Markdown and tally for a DOCX file."""
+    return _render_doc(Path(path), preserve_unicode=False)[:2]

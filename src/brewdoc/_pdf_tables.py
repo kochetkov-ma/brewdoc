@@ -506,7 +506,8 @@ def resolve(page, table: Component, fold_subscripts) -> Resolved:
                     continue
                 text = _cell_text(chars, spaces)
                 folded = fold_subscripts(page, table.bbox, text, chars)
-                if folded != text and len(folded.split()) < len(text.split()) and len(_lines(chars)) == 1:
+                if folded != text and (folded == text[:1] + "^" + text[1:]
+                                       or len(folded.split()) < len(text.split()) and len(_lines(chars)) == 1):
                     text = folded
                 row[col] = text
                 ids[col] = tuple(c["_source_index"] for c in chars)

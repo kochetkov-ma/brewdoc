@@ -574,6 +574,15 @@ def test_charset_fallback_decodes_local_html_and_discloses_only_fallback_codecs(
         pytest.param('<blockquote></blockquote><blockquote><p>First</p></blockquote>'
                      '<blockquote><p>Second</p></blockquote>',
                      '> First\n\n> Second\n', 2, 0, id="quote-adjacent-and-empty-container"),
+        pytest.param('<table><tr><th>Mass (10<sup>24</sup>kg)</th><th>Density (kg/m<sup>3</sup>)</th>'
+                     '<th>Gravity (m/s<sup>2</sup>)</th><th>Distance (10<sup>6</sup>km)</th></tr>'
+                     '<tr><td>1024</td><td>3</td><td>2</td><td>106</td></tr></table>',
+                     '| Mass (10²⁴kg) | Density (kg/m³) | Gravity (m/s²) | Distance (10⁶km) |\n'
+                     '| --- | --- | --- | --- |\n| 1024 | 3 | 2 | 106 |\n', 0, 1, id="superscript-units"),
+        pytest.param('<p>10<sup>-12</sup> 10<sup>+5</sup> 10<sup>&minus;9</sup> 2<sup>nd</sup>'
+                     '<sup hidden>42</sup></p><pre>10&lt;sup&gt;24&lt;/sup&gt;</pre><code>v<sup>2</sup></code>',
+                     '10⁻¹² 10⁺⁵ 10⁻⁹ 2nd\n\n```\n10<sup>24</sup>\n```\n\n```\nv2\n```\n',
+                     3, 0, id="superscript-signed-prose-and-literal-controls"),
         pytest.param('<p>Before</p><table><caption>Measurements &amp; 東京</caption>'
                      '<thead><tr><th rowspan="2">Kind</th><th colspan="2">Values</th></tr>'
                      '<tr><th>Low</th><th>High</th></tr></thead>'
