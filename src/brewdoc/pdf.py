@@ -825,6 +825,14 @@ def _fold_subscripts(source, box, text: str, chars=None) -> str:
     lines = sorted({round(char["top"], 1) for char in ink if char["size"] >= SUBSCRIPT * body})
     if not small or not lines:
         return text
+    # A raised note on a dash would otherwise read as a negative value.
+    dash, *digits = sorted(ink, key=lambda char: char["x0"])
+    mark = dash.get("_source_text", dash["text"])
+    if (len(mark) == 1 and unicodedata.category(mark) == "Pd"
+            and text == dash["text"] + "".join(c["text"] for c in digits)
+            and all(c["text"].isdecimal() and c["size"] < SUBSCRIPT * dash["size"] and c["x0"] >= dash["x1"]
+                    and c["bottom"] < (dash["top"] + dash["bottom"]) / 2 for c in digits)):
+        return text[0] + "^" + text[1:]
     reach = max(min(abs(char["top"] - line) for line in lines) for char in small) + 0.5
     pitch = min((later - earlier for earlier, later in zip(lines, lines[1:])), default=reach + 1)
     if reach >= pitch:

@@ -35,6 +35,7 @@ _BREAKS = _BLOCKS | _HEADINGS | {"ul", "ol", "li", "blockquote"}
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
 _LAYOUT_BLOCKS = _HEADINGS | {"p", "div", "ul", "ol", "table", "blockquote", "pre"}
 _SPACE = re.compile(r"[ \t\r\n\f]+")
+_SUPERSCRIPT = str.maketrans("0123456789+-−", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
 _LANDMARKS = frozenset({"nav", "header", "footer", "aside"})
 _LANDMARK_ROLES = frozenset({"navigation", "banner", "contentinfo", "complementary"})
 # Concrete WAI-ARIA 1.2 roles; abstract roles are invalid in `role` and are skipped like unknown tokens.
@@ -57,7 +58,11 @@ _MARKDOWN_BYTE_LIMIT = 64 * 1048576
 
 def _node_text(node) -> str:
     """Escape one text node with collapsed whitespace, keeping meaningful Unicode."""
-    return _escape_markdown_text(_SPACE.sub(" ", node.text()), preserve_unicode=True)
+    text = _SPACE.sub(" ", node.text())
+    if (node.parent.tag == "sup" and node.prev is None and node.next is None
+            and re.fullmatch(r"[+−-]?[0-9]+", text.strip())):
+        text = text.translate(_SUPERSCRIPT)
+    return _escape_markdown_text(text, preserve_unicode=True)
 
 
 def _hidden(node) -> bool:

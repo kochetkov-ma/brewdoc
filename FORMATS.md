@@ -164,7 +164,10 @@ Prose, layout and caption text split words at glyph gaps above 0.15 of the font 
 Characters that are not upright (rotated stamps, margin labels such as arXiv identifiers) are
 dropped from that text and from its tallies. Rotated column headers inside detected tables stay
 in their cells and keep their reading order.
-Sub/superscripts are folded into the line. Broken font ligatures are counted/folded, not guessed.
+Subscripts and superscripts usually fold into the line. In a table cell, a standalone
+dash followed by smaller, visibly raised digits keeps a caret before the digits.
+For example, `-^7` marks a raised note while a baseline `-7` remains a negative value.
+Broken font ligatures are counted and folded where recognized.
 Physically contiguous unchanged ASCII letters retain one display token in math blocks.
 
 In a mixed document, textless pages retain their anchors. Markdown Known omissions names
@@ -227,7 +230,10 @@ a local brewdoc.receipt/1 adds `charset_fallback` with the charset name, such as
 `"windows-1251"`; a late meta is not a fallback. URL receipts report `charset` and
 `charset_source` instead.
 
-Prose/headings/lists/emphasis retain recovered DOM order. Pre and inline code outside tables
+Prose/headings/lists/emphasis retain recovered DOM order. In prose and table cells,
+a `sup` element containing one plain text node of ASCII digits with an optional leading
+`+`, `-` or `−` uses Unicode superscripts. For example, `10<sup>24</sup>` becomes `10²⁴`.
+Pre and inline code outside tables
 become literal fences longer than any source backtick run; angle brackets, ampersands, whitespace,
 LF/tabs and repeated spaces are retained. Inline layout is omitted. Cell code uses
 `Code: text="..."` with escaped literals; LF/tab/CR become &#10;/&#9;/&#13;.
@@ -735,6 +741,11 @@ and `render_js must be None, False, True, "auto" or "always"`. Hard refusal pres
 destinations. Route structure/Markdown limits apply.
 
 ## Container documents
+
+Since 0.9.1, the CLI and `run()` preserve decoded Unicode in DOCX headings, paragraphs
+and tables, and in PPTX slide text, tables, picture metadata and speaker notes.
+Control-character, ligature and whitespace cleanup still applies. Generated Markdown
+uses UTF-8 bytes. Direct `render_doc()` and `render_presentation()` retain ASCII output.
 
 DOCX accepts Transitional/Strict WordprocessingML. Main-story paragraphs/tables retain order;
 Title/Heading1-Heading9 start chapters. Tabs become spaces; line breaks remain. Nested tables flatten

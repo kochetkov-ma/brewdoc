@@ -107,7 +107,7 @@ None.
 
 def schema_two(path: Path, body: str, **fields) -> str:
     """Return the whole expected schema 2 document for `path` around route `body`."""
-    source, rendered = path.read_bytes(), body.encode("ascii")
+    source, rendered = path.read_bytes(), body.encode("utf-8" if fields["route"] == "doc" else "ascii")
     return SCHEMA_TWO.format(
         **fields, body=body, source_bytes=len(source), body_bytes=len(rendered),
         source_sha256=hashlib.sha256(source).hexdigest(),

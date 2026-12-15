@@ -51,21 +51,12 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_features": [
-    "Use `--fetch-css` with `--url` to check supported display rules in same-origin stylesheets without installing a browser.",
-    "Capture delayed content when an inline script fills an empty container on a short page. For Python installs use `brewdoc[render-js]==0.9.0` on a supported host.",
-    "Read more single-page apps with hash change events, temporary session storage and basic screen-width media queries."
-  ],
+  "release_features": [],
   "release_fixes": [
-    "Preserve decoded PDF Unicode in the CLI and `run()`. Direct `render_pdf()` calls retain ASCII output.",
-    "Separate ruled PDF tables and preserve empty fields, merged labels and header tiers. Ambiguous tables fall back to layout text with a receipt notice.",
-    "Run document and window readiness handlers and keep hidden content, marked ad slots and supported consent overlays from masking a site's main content."
+    "Preserve DOCX and PPTX Unicode in the CLI and `run()` and calculate body size and SHA-256 from the emitted UTF-8 bytes. Direct `render_doc()` and `render_presentation()` calls retain ASCII output.",
+    "Keep numeric superscripts in static HTML, including units such as m² and powers such as 10²⁴.",
+    "Distinguish raised footnote digits after a standalone dash in PDF tables from negative numbers."
   ],
-  "release_examples": [
-    "brewdoc --url https://books.toscrape.com/ --fetch-css --out catalog.md",
-    "brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md"
-  ],
-  "release_pr": 86,
   "releases": {
     "0.2.0": {
       "source_sha": "dc1f0c7fdedeec024840127ed989e1f58416762a",

@@ -54,7 +54,7 @@ def fixture_files(suffixes=None) -> list[str]:
 
 
 ENCODINGS = {suffix: "utf-8" for suffix in
-             (".ods", ".xls", ".xlsb", ".xlsm", ".xlsx", ".odt", ".odp", ".eml")}
+             (".docx", ".pptx", ".ods", ".xls", ".xlsb", ".xlsm", ".xlsx", ".odt", ".odp", ".eml")}
 RENDERABLE = [(rel, ENCODINGS.get(Path(rel).suffix.lower(), "ascii"))
               for rel in fixture_files(SUPPORTED)
               if Path(rel).suffix.lower() not in {".html", ".epub", ".md", ".txt", ".pdf"}]
@@ -65,7 +65,7 @@ PDF_FIXTURES = [rel for rel in fixture_files((".pdf",)) if rel != SCAN]
 PDF_READABLE_SHA256 = {
     "pdf/arxiv-2302.13971v1.pdf": "d732f87eef012cc5ab9260e62eb9db2b8791e1288e9bde634e90e02b18432a0d",
     "pdf/arxiv-2305.18290v3.pdf": "77e982b39ea9b700b3ef96ea0a16fb6d9514908cd80cbf845c65f4a2a8efc32b",
-    "pdf/arxiv-2402.00838v4.pdf": "8ec9ab7eb2b0d498e0365c418eb20c9c07ecac203f3cf9be4165d9ede047eddc",
+    "pdf/arxiv-2402.00838v4.pdf": "6524c96ff593c3f7201383ac2875648e117c974c015bcbd032bad3c3b55c94c8",
     "pdf/eia-steo-table1.pdf": "c07b05b448b8d515bbbc521554d602b6344ab5b8d192579cd02a14f12f8dd638",
     "pdf/fbi-nics-background-checks-2015-11.pdf": "c6c62350979ddc5dfd87ac3b22c4fc8570e63d60e5113c055a80f940c4d7a8b5",
     "pdf/federal-register-2020-17221.pdf": "c6b03abdea5ad304df9beb79fdfb04d560d42be11e8331323f3014abde1d6e97",
