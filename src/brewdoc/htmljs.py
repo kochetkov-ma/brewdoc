@@ -41,18 +41,27 @@ _FALLBACKS = {'timing': 'initial_html_timeout_fallback', 'heap': 'initial_html_h
               'dom': 'initial_html_dom_fallback', 'timers': 'initial_html_timer_fallback'}
 
 
+def _script_kind(media, nomodule):
+    """Keep initial detection and worker execution on the same module-capable policy."""
+    from .htmlurl import _SCRIPT_TYPES
+    kind = (media or '').strip('\t\n\f\r ').lower()
+    if kind == 'module':
+        return 'module'
+    return 'script' if not nomodule and (not kind or kind in _SCRIPT_TYPES) else None
+
+
 def _content_writes(parser, scripts):
     """Find direct markup writes and their initially visible, empty containers."""
-    from .htmlurl import _SCRIPT_TYPES, htmltext
+    from .htmlurl import htmltext
     writes = deferred = False
     targets = set()
     for script in scripts:
         attrs = script.attributes
-        kind = (attrs.get('type') or '').strip().lower()
-        if kind not in ('', 'module') and kind not in _SCRIPT_TYPES:
+        kind = _script_kind(attrs.get('type'), 'nomodule' in attrs)
+        if not kind:
             continue
         if 'src' in attrs:
-            if (attrs.get('src') or '').strip() and 'async' not in attrs and 'nomodule' not in attrs:
+            if (attrs.get('src') or '').strip() and 'async' not in attrs:
                 deferred |= kind == 'module' or 'defer' in attrs
             continue
         source = script.text()
@@ -72,7 +81,7 @@ def _content_writes(parser, scripts):
                 targets.add('#' + name if by_id else name)
 
     def empty(node):
-        return (not node.text(strip=True) and all(child.tag == '-text' for child in htmltext._children(node))
+        return (not node.text(strip=True) and all(child.tag in ('-text', '-comment') for child in htmltext._children(node))
                 and not htmltext._hidden(node) and not any(map(htmltext._dropped, htmltext._ancestors(node))))
 
     if deferred:
@@ -682,7 +691,7 @@ def _worker(channel, parent_pid):
 def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
     from ._urljs.native import Context, NativeError
-    from .htmlurl import URLTimeoutError, _SCRIPT_TYPES
+    from .htmlurl import URLTimeoutError
     import resource
     started = time.monotonic()
     soft_end = started + soft_window
@@ -794,44 +803,43 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             nonlocal unfetched
             found = json.loads(call('Scripts'))
             for script in found:
-                script['type'] = script['type'].strip('\t\n\f\r ').lower()
-            accepted = [script for script in sorted(found, key=lambda item: bool(item['defer']) or item['type'] == 'module')
-                        if script['type'] in ('', 'module') or script['type'] in _SCRIPT_TYPES]
+                script['kind'] = _script_kind(script['type'], script['nomodule'])
+            accepted = sorted((script for script in found if script['kind']),
+                              key=lambda item: item['defer'] or item['kind'] == 'module')
             for position, script in enumerate(accepted):
                 text = script['text']
                 name = urlunsplit(parsed._replace(fragment='')) + '#inline-' + str(script['index'])
                 success = False
-                aborted = False
+                module = script['kind'] == 'module'
                 if script['src']:
                     if time.monotonic() >= soft_end:
                         # Unfetched sources stay pending requests; later scripts never run out of order.
                         unfetched += sum(bool(item['src']) for item in accepted[position:])
                         break
-                    response = request({'url': script['src'], 'kind': 'module' if script['type'] == 'module' else 'script'})
+                    response = request({'url': script['src'], 'kind': script['kind']})
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
                         call('ScriptDone', script['index'], 0)
                         continue
                     text, name = response['body'], response['url']
                 unfetched_before = unfetched
-                try:
+                active = not module
+                if active:
                     call('StartScript', script['index'])
-                    native.eval(text, name, module=script['type'] == 'module',
-                                meta_url=url if not script['src'] else name)
+                try:
+                    native.eval(text, name, module=module, meta_url=url if not script['src'] else name)
+                    if active:
+                        active = False
+                        call('EndScript')
                     drain()
                     success = True
                 except NativeError as exc:
-                    aborted = exc.timing
                     if exc.timing or exc.resource:
                         raise
+                    if active:
+                        call('EndScript')
                     if unfetched == unfetched_before:
                         errors.append({'category': 'script_execution_failed', 'resource_url': None})
-                except URLTimeoutError:
-                    aborted = True
-                    raise
-                finally:
-                    if not aborted:
-                        call('EndScript')
                 call('ScriptDone', script['index'], int(success))
             return len(found)
         scripts()

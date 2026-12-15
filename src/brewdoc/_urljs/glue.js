@@ -934,7 +934,7 @@
       if (seenScripts.has(node)) continue;
       seenScripts.add(node);
       const index = scriptNodes.push(node) - 1;
-      found.push({index, type: node.type || '', src: node.getAttribute('src'),
+      found.push({index, type: node.type || '', src: node.getAttribute('src'), nomodule: node.hasAttribute('nomodule'),
         text: node.textContent, async: node.hasAttribute('async'), defer: node.hasAttribute('defer')});
     }
     return controlJSON(found);

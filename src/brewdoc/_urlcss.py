@@ -46,11 +46,13 @@ def stylesheet_hrefs(parser, *, scripting=False) -> list[str] | None:
         return None
 
 
-def _plain_css(css):
+def _plain_css(css, *, keep_strings=False):
     def replace(token):
         if len(token[0]) == 1:
             raise ValueError
-        return "\0" if token[0].startswith("/*") else "?"
+        if token[0].startswith("/*"):
+            return "\0"
+        return token[0] if keep_strings else "?"
 
     if "\\" in css or "\0" in css:
         raise ValueError
@@ -60,7 +62,7 @@ def _plain_css(css):
         if re.search(r"[\w-]\0+[\w-]", css):
             raise ValueError
         css = css.replace("\0", "")
-    if "*/" in css or "@import" in css.lower():
+    if not keep_strings and ("*/" in css or "@import" in css.lower()):
         raise ValueError
     return css
 
@@ -125,6 +127,14 @@ def _specificity(selector):
 
 def apply_display(parser, external=None, *, scripting=False) -> bool:
     """Apply one ordered cascade, falling back to embedded rules on incomplete external evidence."""
+    # Normalize inline winners for shell detection and the inline-only snapshot renderer.
+    for node in parser.css('[style*="/*"]'):
+        inline = node.attributes["style"]
+        if len(inline) <= MAX_CSS and re.search(r"display|visibility", inline, re.I):
+            try:
+                node.attrs["style"] = _plain_css(inline, keep_strings=True)
+            except ValueError:
+                continue
     winners = {}
     size = selectors = matches = 0
     try:
@@ -173,13 +183,10 @@ def apply_display(parser, external=None, *, scripting=False) -> bool:
             current = _display(_plain_css(inline))
         except ValueError:
             continue
-        # Snapshot rendering reads inline declarations without interpreting CSS comments.
         if current and current[0] >= rank[0]:
-            if "/*" not in inline:
-                continue
-            value = current[1]
+            continue
         if value == "none":
             node.attrs["hidden"] = ""
-        elif current and (current[1] == "none" or "/*" in inline):
+        elif current and current[1] == "none":
             node.attrs["style"] = f"{inline};display:{value}!important"
     return True

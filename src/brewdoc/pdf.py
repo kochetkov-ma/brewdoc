@@ -388,9 +388,16 @@ def _page_tables(page, physical=None) -> list:
         claimed.update(table.eligible)
     remaining = page.filter(lambda obj: obj["object_type"] != "char" or obj["_source_index"] not in claimed)
     horizontal = _horizontal_tables(remaining)
-    words = page.extract_words(**WORD_GAP) if horizontal else []
+    words = remaining.extract_words(**WORD_GAP) if horizontal else []
+    bounds = [table.bbox for table in physical] + [table._brewdoc_bounds for table in horizontal]
     for table in horizontal:
-        xs, ys = _table_grid(page, table, words)
+        # Exterior fields may extend to the next independent grid, never through it.
+        left, top, right, bottom = table._brewdoc_bounds
+        neighbors = [b for b in bounds if b[1] < bottom and b[3] > top]
+        start = max((b[2] for b in neighbors if b[2] <= left), default=page.bbox[0])
+        stop = min((b[0] for b in neighbors if b[0] >= right), default=page.bbox[2])
+        local = [word for word in words if _inside(word, (start, top, stop, bottom))]
+        xs, ys = _table_grid(remaining, table, local)
         if len(xs) < 3:
             continue
         bbox = (xs[0], ys[0], xs[-1], ys[-1])

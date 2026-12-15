@@ -33,8 +33,14 @@ pytestmark = native_supported
      "static", ""),
     ('<p id="stock"></p><script>document.getElementById("stock").textContent==="Change"</script>',
      "static", ""),
+    ('<main id="shop"> <!--placeholder--> </main><script type=module>'
+     'document.getElementById("shop").textContent+="Modern";</script>', "settled", "Modern"),
+    ('<main id="shop"><img src="/image"></main><script type=module>'
+     'document.getElementById("shop").textContent+="Modern";</script>', "static", ""),
+    ('<main id="shop"></main><script nomodule>document.getElementById("shop").textContent+="Legacy";</script>',
+     "static", ""),
 ], ids=["module", "text", "coerce", "clear", "clear-null", "clear-newline", "module-inner-text",
-        "filled", "inert", "comment", "comparison"])
+        "filled", "inert", "comment", "comparison", "comment-placeholder", "element-placeholder", "legacy-only"])
 def test_auto_recognizes_empty_inline_script_targets(monkeypatch, snippet, status, text):
     # GIVEN one inline script beside an ordinary container
     body = f'<html><body>{snippet}</body></html>'.encode()
@@ -47,6 +53,49 @@ def test_auto_recognizes_empty_inline_script_targets(monkeypatch, snippet, statu
     assert (code, acquisition["capture_status"], acquisition["counts"]["requests"], markdown.strip()) == (
         0, status, 1, text,
     ), "inline detection must preserve both the selected mode and visible content"
+
+
+@pytest.mark.parametrize("legacy", [
+    '<script nomodule>document.getElementById("shop").textContent+="Legacy";</script>',
+    '<script nomodule src="/legacy.js"></script>',
+], ids=["inline", "external"])
+def test_module_capture_skips_legacy_fallback_before_fetch(monkeypatch, legacy):
+    # GIVEN a module with a classic fallback for browsers lacking module support
+    body = ('<main id="shop"></main><script type=module>document.getElementById("shop").textContent+="Modern";'
+            '</script>' + legacy).encode()
+    observed = serve(htmlurl, monkeypatch, {
+        URL: ok((HTML_TYPE,), body),
+        "https://fixture.test/legacy.js": ok((("Content-Type", "text/javascript"),),
+                                             b'document.getElementById("shop").textContent+="Legacy"'),
+    })
+    assert observed == [], "script discovery must not start a request"
+    # WHEN rendering with module support
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
+    # THEN neither legacy acquisition nor execution can duplicate content
+    assert (code, receipt["acquisition"]["capture_status"], observed, markdown) == (
+        0, "settled", [URL], "Modern\n",
+    ), "nomodule fallback scripts must stay inert in the module-capable worker"
+
+
+@pytest.mark.parametrize("attrs,script,expected", [
+    ('type="module"', 'document.getElementById("shop").textContent=String(document.currentScript===null)', "true"),
+    ('', 'Promise.resolve().then(()=>{document.getElementById("shop").textContent=String(document.currentScript===null)})',
+     "true"),
+    ('type="module"', 'try{document.write("<p>Leak</p>")}catch(e){document.getElementById("shop").textContent="Blocked"}',
+     "Blocked"),
+    ('', 'document.getElementById("shop").textContent=document.currentScript.localName', "script"),
+], ids=["module", "microtask", "module-write", "classic"])
+def test_current_script_is_available_only_during_synchronous_classic_code(monkeypatch, attrs, script, expected):
+    # GIVEN a script whose output depends on the active classic script
+    body = f'<html><body><main id="shop"></main><script {attrs}>{script}</script></body></html>'.encode()
+    monkeypatch.setattr(htmlurl, "_fetch", lambda url, **options: _html_response(body, **options))
+    assert body.count(b'<main id="shop"></main>') == 1, "the initial target must be empty"
+    # WHEN rendering the module or classic script and draining its jobs
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
+    # THEN only synchronous classic code receives the element and buffered writer
+    assert (code, receipt["acquisition"]["capture_status"], markdown.strip()) == (
+        0, "settled", expected,
+    ), "modules and deferred jobs must not inherit the active classic script"
 
 
 @pytest.mark.parametrize("script,expected,callbacks", [

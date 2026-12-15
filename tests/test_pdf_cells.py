@@ -40,6 +40,24 @@ def test_independent_grids_retain_the_empty_strip_between_them(tmp_path, drawing
     ), "both physical grids must retain an independent header"
 
 
+@pytest.mark.parametrize("gap", [1, 2, 3])
+def test_side_by_side_grids_keep_their_vertical_gap(tmp_path, gap):
+    # GIVEN two adjacent grids whose aligned horizontal rules stop at the gap
+    drawing = (grid((60, 140, 220), (700, 672, 644)) + grid((220 + gap, 300 + gap, 380 + gap), (700, 672, 644))
+               + line(682, (66, "Tray"), (146, "Count"), (228, "Stop"), (308, "Gate"))
+               + line(654, (66, "Blue"), (146, "23"), (228, "West"), (308, "14")))
+    path = tmp_path / "adjacent.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([drawing]))
+    assert source_lines(path) == ["Tray Count Stop Gate", "Blue 23 West 14"], "the tables share both baselines"
+    # WHEN rendering gaps within the default snap tolerance
+    code, receipt, markdown = service.run(path)
+    # THEN the separate grids retain independent headers
+    assert (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1")) == (
+        0, 2, ["| Tray | Count |", "| --- | --- |", "| Blue | 23 |",
+               "| Stop | Gate |", "| --- | --- |", "| West | 14 |"],
+    ), "an empty vertical strip keeps the grids independent"
+
+
 def test_exterior_fields_stop_at_a_neighbouring_closed_grid(tmp_path):
     # GIVEN an open body beside an independent fully ruled table sharing its baselines
     drawing = (grid((60, 140, 220), (700, 680)) + rule(140, 620, 0.5, 60) + rule(60, 620, 160)
@@ -109,6 +127,18 @@ def test_divider_coverage_changes_inside_one_physical_band(tmp_path, start, heig
 
 
 @pytest.mark.parametrize("drawing,source,expected", [
+    pytest.param(
+        grid((80, 180, 280), (700, 680, 660)) + line(686, (90, "Item"), (190, "Amount"))
+        + line(666, (90, "Glass Jar"), (190, "12 345")).replace("10 Tf", "10 Tf 50 Tz"),
+        ["Item Amount", "Glass Jar 12 345"],
+        ["| Item | Amount |", "| --- | --- |", "| Glass Jar | 12 345 |"], id="C1-condensed-spaces"),
+    pytest.param(
+        grid((80, 180, 280, 380), (700, 680, 600)) + line(686, (90, "Lot"), (190, "Stock"), (290, "Ordered"))
+        + line(666, (117.215, "Alpha"), (190, "19")) + line(646, (119.715, "Beta"), (290, "8"))
+        + line(626, (111.935, "Lambda"), (190, "20")),
+        ["Lot Stock Ordered", "Alpha 19", "Beta 8", "Lambda 20"],
+        ["| Lot | Stock | Ordered |", "| --- | --- | --- |", "| Alpha | 19 |  |", "| Beta |  | 8 |",
+         "| Lambda | 20 |  |"], id="R1-centred-alternating-blanks"),
     pytest.param(
         grid((60, 220, 300), (700, 680, 660, 640)) + rule(140, 680, .5, 20)
         + line(686, (70, "Item"), (150, "Rate"), (230, "Total"))

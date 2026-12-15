@@ -84,26 +84,35 @@ def _connected(cells):
         yield sorted(group, key=lambda box: (box[1], box[0]))
 
 
-def _separate_rows(page, cells):
-    """Undo snapping across whitespace between complete rules where verticals also stop."""
+def _separate_rules(page, cells, axis):
+    """Undo snapping across gaps between multi-cell rules where perpendiculars also stop."""
+    along = 1 - axis
+    axes = (("x0", "x1", "h"), ("top", "bottom", "v"))
+    near, far, cross = axes[axis]
+    low, high, _ = axes[along]
     bars = defaultdict(set)
     for obj in page.rects + page.lines:
-        if obj["height"] <= SNAP < obj["width"]:
-            bars[obj["x0"], obj["x1"]].add((obj["top"], obj["bottom"]))
+        if obj[far] - obj[near] <= SNAP < obj[high] - obj[low]:
+            bars[obj[low], obj[high]].add((obj[near], obj[far]))
     for (left, right), spans in bars.items():
         ordered = sorted(spans)
-        for (start, bottom), (top, end) in zip(ordered, ordered[1:]):
-            if not 0 < top - bottom <= SNAP:
+        for (start, before), (after, end) in zip(ordered, ordered[1:]):
+            if not 0 < after - before <= SNAP:
                 continue
-            if any(e["orientation"] == "v" and left - SNAP <= e["x0"] <= right + SNAP
-                   and e["top"] < bottom and e["bottom"] > top for e in page.edges):
+            if any(e["orientation"] == cross and left - SNAP <= e[low] <= right + SNAP
+                   and e[near] < before and e[far] > after for e in page.edges):
                 continue
-            for index, (a, y, b, stop) in enumerate(cells):
-                if left - SNAP <= a and b <= right + SNAP:
-                    if start < stop < end:
-                        cells[index] = (a, y, b, (start + bottom) / 2)
-                    elif start < y < end:
-                        cells[index] = (a, (top + end) / 2, b, stop)
+            affected = [i for i, c in enumerate(cells) if left - SNAP <= c[along] and c[along + 2] <= right + SNAP
+                        and (start < c[axis] < end or start < c[axis + 2] < end)]
+            if not any(left + SNAP < cells[i][along] < right - SNAP for i in affected):
+                continue
+            for i in affected:
+                box = list(cells[i])
+                if start < box[axis + 2] < end:
+                    box[axis + 2] = (start + before) / 2
+                else:
+                    box[axis] = (after + end) / 2
+                cells[i] = tuple(box)
 
 
 def _physical_cells(page):
@@ -123,13 +132,19 @@ def _physical_cells(page):
             page = page.filter(lambda obj: obj["object_type"] != "rect"
                                or (obj["x0"], obj["top"], obj["x1"], obj["bottom"]) not in separate)
     finder = page.debug_tablefinder()
-    _separate_rows(page, finder.cells)
+    for axis in (0, 1):
+        _separate_rules(page, finder.cells, axis)
     return sorted(set(finder.cells) | separate), finder.edges
 
 
 def _local_cells(cells):
     """Remove enclosing frames without dropping their descendants or siblings."""
+    xs = {x: i for i, x in enumerate(_intervals(cells, 0))}
+    ys = {y: i for i, y in enumerate(_intervals(cells, 1))}
     for left, top, right, bottom in cells:
+        if xs[right] == xs[left] + 1 and ys[bottom] == ys[top] + 1:
+            yield left, top, right, bottom
+            continue
         inner = [c for c in cells if left <= c[0] and top <= c[1] and right >= c[2] and bottom >= c[3]
                  and c != (left, top, right, bottom)]
         if len(inner) < 2 or not any(_connected(inner)):
@@ -240,7 +255,7 @@ def _extend(cells, edges, positions, others):
             if not band or (len(rules) < 2 and y < bottom):
                 continue
             for a, b in ((start, min(c[0] for c in band)), (max(c[2] for c in band), end)):
-                if b - a > SNAP:
+                if b - a > SNAP and not any(c[0] < b and c[2] > a and c[1] < stop and c[3] > y for c in others):
                     cells.append((a, y, b, stop))
     if ys[-1] > bottom and _intervals(cells, 0) == xs:
         # Exterior fields repeat on the same record baselines as the open body.
@@ -405,11 +420,12 @@ def _records(cells, table):
 
     def independent(a, b):
         common = rows[a].keys() & rows[b].keys()
+        if lines[b][0]["bottom"] - lines[a][0]["bottom"] > height * 1.25:
+            return len(common) >= 2 or any(_aligned((rows[a][col][0]["x0"], rows[a][col][-1]["x1"]),
+                                                    (rows[b][col][0]["x0"], rows[b][col][-1]["x1"])) for col in common)
         if len(common) < 2:
             return any(abs(rows[a][col][0]["x0"] - rows[b][col][0]["x0"]) <= height / 100
                        for col in common)
-        if lines[b][0]["bottom"] - lines[a][0]["bottom"] > height * 1.25:
-            return True
         # Compare tightly set records at sub-glyph precision to allow PDF coordinate rounding.
         return sum(min(abs(rows[a][col][0]["x0"] - rows[b][col][0]["x0"]),
                        abs(rows[a][col][-1]["x1"] - rows[b][col][-1]["x1"])) <= height / 100
@@ -439,11 +455,20 @@ def _records(cells, table):
     return [records[i] for i in sorted(records)]
 
 
-def _cell_text(chars):
+def _cell_text(chars, spaces):
     """Font changes shift tops within one baseline. Keep script gaps relative to its body size."""
+    def spaced(line):
+        # A narrow printed space still separates words. A script may occupy a reserved gap.
+        markers = []
+        for a, b in zip(line, line[1:]):
+            start, stop = a["_source_index"] + 1, b["_source_index"]
+            if start < stop and all(i in spaces for i in range(start, stop)):
+                markers.append(spaces[start])
+        return line + markers
+
     rotated = [c["matrix"][1] > 0 for c in chars if not c["upright"]]
     if rotated:
-        words = extract_words(chars, x_tolerance_ratio=0.2, char_dir_rotated="btt" if all(rotated) else None)
+        words = extract_words(spaced(chars), x_tolerance_ratio=0.2, char_dir_rotated="btt" if all(rotated) else None)
     else:
         words = []
         lines = _lines(chars)
@@ -461,13 +486,15 @@ def _cell_text(chars):
                 lines.remove(line)
         for line in lines:
             height = max(c["size"] for c in line)
-            words.extend(extract_words(line, x_tolerance=height * 0.2, y_tolerance=height))
+            words.extend(extract_words(spaced(sorted(line, key=lambda c: c["x0"])),
+                                       x_tolerance=height * 0.2, y_tolerance=height))
     return " ".join(word["text"] for word in words)
 
 
 def resolve(page, table: Component, fold_subscripts) -> Resolved:
     """Rebuild words only from glyphs assigned to a single final cell."""
     bands = defaultdict(list)
+    spaces = {c["_source_index"]: c for group in table.glyphs.values() for c in group if c["text"].isspace()}
     for cell in table.cells:
         bands[cell[1]].append(cell)
     matrix, owned = [], []
@@ -477,7 +504,7 @@ def resolve(page, table: Component, fold_subscripts) -> Resolved:
             for col, chars in record.items():
                 if not chars:
                     continue
-                text = _cell_text(chars)
+                text = _cell_text(chars, spaces)
                 folded = fold_subscripts(page, table.bbox, text, chars)
                 if folded != text and len(folded.split()) < len(text.split()) and len(_lines(chars)) == 1:
                     text = folded

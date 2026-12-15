@@ -6,7 +6,7 @@ import pytest
 
 from brewdoc import cli, htmlurl
 from inspection_contract import rendering_result, rendering_stdout
-from test_html_url import CLOUDFLARE, PAGE, moved, ok, page_hop, scripted, serve
+from test_html_url import CLOUDFLARE, PAGE, Connection, Response, moved, ok, page_hop, scripted, serve
 
 
 CSS = (("Content-Type", "text/css; charset=UTF-8"),)
@@ -169,6 +169,37 @@ def test_stylesheet_redirects_never_replay_a_request(monkeypatch, links, resourc
     assert (code, text, calls, acquisition["counts"]["requests"], acquisition["capture_status"]) == (
         0, expected, requests, len(requests), status,
     ), "redirects and fragment references must not repeat a page or stylesheet request"
+
+
+@pytest.mark.parametrize("page, hrefs, expected, status", [
+    (PAGE, ["/café.css", "/caf%C3%A9.css"], ["/page", "/caf%C3%A9.css"], "static"),
+    ("https://example.com/café", ["/caf%C3%A9"], ["/caf%C3%A9"], "partial"),
+    (PAGE, ["/app.css?q=é", "/app.css?q=%C3%A9", "/app.css?q=B"],
+     ["/page", "/app.css?q=%C3%A9", "/app.css?q=B"], "static"),
+], ids=["sheet", "document", "query"])
+def test_stylesheet_cache_matches_actual_request_targets(monkeypatch, page, hrefs, expected, status):
+    # GIVEN the same wire resource appears in literal and percent-encoded forms
+    html = "".join(f'<link rel="stylesheet" href="{href}">' for href in hrefs) + SHOP
+    replies = iter([(html.encode(), (("Content-Type", "text/html"),)), *[(RULE, CSS)] * len(hrefs)])
+    connections = []
+
+    def connect(*args):
+        response = Response(*next(replies))
+        response.status = 200
+        connections.append(Connection(response))
+        return connections[-1]
+
+    monkeypatch.setattr(htmlurl, "_resolve", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(htmlurl, "_connect", connect)
+    assert connections == [], "no requests should precede acquisition"
+    # WHEN rendering the page and its same-origin stylesheets
+    code, line, _ = htmlurl._run_url(page, fetch_css=True, body_only=True)
+    # THEN cache identity ignores spelling differences while preserving distinct query values
+    acquisition = line["acquisition"]
+    assert (code, [c.requests[0][1] for c in connections], acquisition["counts"]["requests"],
+            acquisition["capture_status"], acquisition["final_url"]) == (
+        0, expected, len(expected), status, page,
+    ), "each wire target must be requested once without rewriting the reported document URL"
 
 
 @pytest.mark.parametrize("mode", ["always", "auto"])

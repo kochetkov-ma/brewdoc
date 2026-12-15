@@ -461,6 +461,17 @@ def _candidates(addresses: tuple[str, ...]) -> list[str]:
     return [value for pair in itertools.zip_longest(same, other) for value in pair if value][:_CONNECT_ATTEMPTS]
 
 
+def _request_target(parts) -> str:
+    return urlunsplit(("", "", quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~"),
+                       quote(parts.query, safe="/%?:@!$&'()*+,;=-._~"), ""))
+
+
+def _request_key(url: str) -> tuple[str, str]:
+    """Use the exact origin and wire target of an already validated URL."""
+    parts = urlsplit(url)
+    return "%s://%s" % parts[:2], _request_target(parts)
+
+
 def _request(url: str, deadline: float, accept: str, origin: str | None = None,
              requested_with: bool = False, *, search_body: bytes | None = None, limit: int | None = None) -> dict:
     """Perform one pinned request with bounded response buffers and owned cleanup."""
@@ -486,8 +497,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         watchdog = threading.Timer(max(0, deadline - time.monotonic()), lambda: _interrupt_socket(stream))
         watchdog.daemon = True
         watchdog.start()
-        target = urlunsplit(("", "", quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~"),
-                            quote(parts.query, safe="/%?:@!$&'()*+,;=-._~"), ""))
+        target = _request_target(parts)
         headers = {"Host": parts.netloc, "User-Agent": _USER_AGENT, "Accept": accept,
                    "Accept-Encoding": "gzip", "Connection": "close"}
         if origin is not None and origin != "%s://%s" % (parts.scheme, parts.netloc):
@@ -623,16 +633,17 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
         for hop in range(6):
             if kind == "css":
                 current = current.partition("#")[0]
-                if origin != "%s://%s" % urlsplit(current)[:2]:
+                key = _request_key(current)
+                if origin != key[0]:
                     raise _error("URL stylesheet origin refused", "url", URLPolicyError)
                 cache = budget.setdefault("css_cache", {})
-                if current in cache:
-                    if cache[current] is None:
+                if key in cache:
+                    if cache[key] is None:
                         raise _error("URL stylesheet request repeated", "redirect", URLPolicyError)
                     for alias in redirects:
-                        cache[alias] = cache[current]
-                    return cache[current]
-                cache[current] = None
+                        cache[_request_key(alias)] = cache[key]
+                    return cache[key]
+                cache[key] = None
             if outgoing is None:
                 _remaining(deadline)
             if budget["accepted_requests"] >= _REQUEST_LIMIT:
@@ -701,7 +712,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                              "redirects": tuple(redirects)})
             if kind == "css":
                 for resource in (*redirects, current):
-                    cache[resource] = response
+                    cache[_request_key(resource)] = response
             return response
     except BrewdocError as exc:
         exc.resource_url = current
@@ -737,9 +748,9 @@ def _page_base(parser, final_url: str, *, normalize: bool = False) -> str:
     return final_url
 
 
-def _sheet_url(base: str, href: str) -> str | None:
+def _sheet_url(base: str, href: str) -> tuple[str, str] | None:
     try:
-        return _validate_url(urljoin(base, href)).partition("#")[0]
+        return _request_key(_validate_url(urljoin(base, href)))
     except (ValueError, URLPolicyError):
         return None
 
@@ -755,20 +766,20 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
     origin = "%s://%s" % urlsplit(final_url)[:2]
     sheets = {}
     for href in hrefs:
-        url = _sheet_url(base, href)
-        if not url or "%s://%s" % urlsplit(url)[:2] != origin:
+        key = _sheet_url(base, href)
+        if not key or key[0] != origin:
             return {}
-        sheets[url] = ""
+        sheets.setdefault(key, urljoin(base, href))
         if len(sheets) > 4:
             return {}
     now = time.monotonic()
     stop = now + min(1.0, (deadline - now) / 4)
     try:
-        for url in sheets:
+        for key, url in sheets.items():
             reply = _fetch(url, kind="css", deadline=stop, budget=budget, origin=origin)
             if not 200 <= reply["status"] < 300:
                 return {}
-            sheets[url] = reply["body"].decode("utf-8-sig")
+            sheets[key] = reply["body"].decode("utf-8-sig")
     except BrewdocError:
         return {}
     return sheets
@@ -779,7 +790,7 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
     if sheets:
         if not apply_display(parser, lambda href: sheets.get(_sheet_url(base, href)), scripting=scripting):
             sheets.clear()
-    elif re.search("<style", html, re.I):
+    elif "/*" in html or re.search("<style", html, re.I):
         apply_display(parser, scripting=scripting)
     if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
         return False
@@ -1056,7 +1067,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if fetch_css and check in (None, "shell") and re.search("<link", source, re.I):
                 parser = htmltext.LexborHTMLParser(source)
                 scripting = render_js == "always" or (render_js == "auto" and check == "shell")
-                budget["css_cache"] = dict.fromkeys(u.partition("#")[0] for u in (*response["redirects"], final_url))
+                budget["css_cache"] = dict.fromkeys(map(_request_key, (*response["redirects"], final_url)))
                 styles = _stylesheets(parser, final_url, budget, deadline, scripting)
                 if styles:
                     targets = [] if render_js else None

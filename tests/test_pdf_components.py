@@ -8,6 +8,7 @@ import pytest
 from brewdoc import pdf, selfcheck, service
 from inspection_contract import rendering_result
 from test_contract import PDF_NOT_CARRIED, zero_tally
+from test_pdf_cells import grid as ruled_grid, line
 from test_pdf_regressions import rule, source_lines, symbol_pdf, text_op
 
 
@@ -100,6 +101,29 @@ def test_short_bands_respect_independent_column_flow(tmp_path, drawing, source, 
     code, _, markdown = rendering_result(service.run(path))
     # THEN a column continues below a blank gap when the source places its continuation before the other column
     assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected), "preserve independent reading order"
+
+
+@pytest.mark.parametrize("extra", ["", ruled_grid((310, 390, 470, 530), (700, 680, 660, 640))],
+                         ids=["horizontal-neighbor", "closed-neighbor"])
+def test_horizontal_record_anchors_do_not_entangle_neighboring_tables(tmp_path, extra):
+    # GIVEN independent grids sharing all their baselines
+    def instrument(x, label):
+        return ("".join(rule(x, y, 220) for y in (700, 680, 640))
+                + line(686, (x + 8, label), (x + 88, "Min"), (x + 168, "Max"))
+                + line(666, (x + 8, "Low"), (x + 88, "11"), (x + 168, "12"))
+                + line(646, (x + 8, "High"), (x + 88, "21"), (x + 168, "22")))
+
+    path = tmp_path / "adjacent.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([instrument(60, "Lamp") + instrument(310, "Lens") + extra]))
+    assert source_lines(path) == ["Lamp Min Max Lens Min Max", "Low 11 12 Low 11 12", "High 21 22 High 21 22"], (
+        "the source must contain both sets of records on the same three baselines")
+    # WHEN anchoring columns from the unclaimed words
+    code, receipt, markdown = rendering_result(service.run(path))
+    # THEN each rule group keeps its own records, without orphaned values
+    rows = ["| --- | --- | --- |", "| Low | 11 | 12 |", "| High | 21 | 22 |"]
+    assert (code, receipt["tables"], receipt["text_regions"], selfcheck.chapter_lines(markdown, "Page 1")) == (
+        0, 2, 0, ["| Lamp | Min | Max |", *rows, "| Lens | Min | Max |", *rows],
+    ), "neighboring fields must not become exterior columns of another grid"
 
 
 def test_equal_width_horizontal_rules_do_not_join_distant_records(tmp_path):

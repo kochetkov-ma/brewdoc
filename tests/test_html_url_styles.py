@@ -2,8 +2,10 @@
 
 import pytest
 
-from brewdoc import _urlcss, htmltext
+from brewdoc import _urlcss, htmltext, htmlurl
+from inspection_contract import rendering_result
 from test_html import supported_html
+from test_html_url import PAGE, page_hop, serve
 
 
 pytestmark = supported_html
@@ -79,6 +81,25 @@ def test_commented_inline_winner_survives_snapshot_serialization(inline, hidden)
     snapshot = htmltext.LexborHTMLParser(parser.html)
     # THEN the original cascade winner determines visibility
     assert htmltext._hidden(snapshot.css_first("p")) == hidden, "comments must not reverse the winning display value"
+
+
+@pytest.mark.parametrize("inline, expected", [
+    ("display:none;display:/**/block", "Table\n\n£22\n"),
+    ("display:none/**/", "Table\n"),
+    ("display:none!important;display:/**/block!important", "Table\n\n£22\n"),
+    ("display:none/**/!important;display:block", "Table\n"),
+    ("visibility:hidden/**/", "Table\n"),
+    ("visibility:hidden;visibility:/**/visible", "Table\n\n£22\n"),
+], ids=["visible", "hidden", "visible-important", "hidden-important", "visibility-hidden", "visibility-visible"])
+def test_inline_comments_do_not_require_a_matching_stylesheet(monkeypatch, inline, expected):
+    # GIVEN a price with only inline CSS
+    html = f'<main><p>Table</p><p class="price" style="{inline}">£22</p></main>'
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
+    assert calls == [], "HTML must not be requested before conversion"
+    # WHEN rendering a static URL
+    code, _, body = rendering_result(htmlurl._run_url(PAGE, body_only=True))
+    # THEN the inline cascade alone determines the visible price
+    assert (code, calls, body) == (0, [PAGE], expected), "comments must not mask a winning display or visibility value"
 
 
 @pytest.mark.parametrize("scripting, hrefs, hidden", [
