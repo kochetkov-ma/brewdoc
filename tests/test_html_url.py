@@ -2062,6 +2062,25 @@ def test_url_snapshot_respects_embedded_display_rules(htmlurl, monkeypatch, shee
     ), "visibility must respect cascade order, active media and uncertainty"
 
 
+@pytest.mark.parametrize("initial, rendered, expected", [
+    ("", "A" * 200, (0, "settled", "Enable JavaScript\n\n" + "A" * 200 + "\n")),
+    ("A" * 200, "A" * 200, (1, "refused", "")),
+    ("", "A" * 199, (1, "refused", "")),
+    ("", "A" * 200 + '<div id="root"></div>', (1, "refused", "")),
+    ("", "A" * 200 + " Please enable cookies", (1, "refused", "")),
+], ids=["content", "unchanged", "minimal", "empty-root", "challenge"])
+def test_auto_accepts_substantial_new_content_beside_a_stale_notice(htmlurl, monkeypatch, initial, rendered, expected):
+    # GIVEN a static JS notice remains in the DOM while the app loads
+    header = '<script src="/app.js"></script><p>Enable JavaScript</p>'
+    source = header + initial
+    events = scripted(htmlurl, monkeypatch, {PAGE: page_hop(source)}, header + rendered)
+    assert events == [], "the shell check must start before rendering"
+    # WHEN inspecting the captured body against the original text
+    code, line, text = rendering_result(htmlurl._run_url(PAGE, render_js="auto", body_only=True))
+    # THEN genuine shell and challenge evidence still takes priority
+    assert (code, line["acquisition"]["capture_status"], text) == expected, "only useful new content clears a notice"
+
+
 def test_auto_renders_a_shell_that_also_loads_a_recaptcha_script(htmlurl, monkeypatch, tmp_path):
     # GIVEN an SPA shell with an empty root that also loads reCAPTCHA v3, and a capture that fills it
     html = captcha_shell(RECAPTCHA_V3)

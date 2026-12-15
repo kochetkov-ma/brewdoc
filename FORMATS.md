@@ -55,7 +55,7 @@ brewdoc file.pdf --artifact inspection/report=inspection.json --out file.md
 
 Use the report's artifact inventory to choose an exact payload key, then request
 `--artifact KEY=PATH` or call `read_document_artifact(path, key)`.
-`--artifact` works on every supported route; `--sheet` remains workbook-only.
+`--artifact` works on every supported local route. `--sheet` remains workbook-only.
 All requests and output collisions are validated before writes. If readable conversion fails,
 including a textless PDF, available requested inspection artifacts can still be written.
 The receipt retains the readable refusal and an existing Markdown destination stays untouched.
@@ -435,13 +435,28 @@ credentials or a non-default port refuses. The default clean body retains source
 Local files and static capture do not execute scripts.
 
 URL shell checks and readable output ignore hidden text without changing the HTML sent to JS.
-BrewDoc uses neither a browser nor Readability. It checks embedded `<style>` rules for `display`
-at 1024 CSS pixels, with tag, ID, class, tag-plus-ID or tag-plus-class selectors and comma
-lists. It respects source order, specificity, inline styles and `!important`. Media support
-covers screen/all and a single min/max-width in integer pixels. Print rules stay inactive.
-Unsupported display rules or media disable this extra check. Limits are 65,536 CSS
-characters, 64 selectors and 4,096 matches. Exceeding any limit skips the whole check.
-External stylesheets are never fetched.
+BrewDoc uses neither a browser nor Readability. By default it checks embedded `<style>` rules
+for `display` at 1024 CSS pixels. It supports comma lists and up to three combinations of
+tags, IDs and classes per selector, connected by spaces or `>`. Source order, specificity,
+inline styles and `!important` apply. Media support covers screen/all and a single
+min/max-width in integer pixels. Limits are 65,536 CSS characters, 64 active display
+selectors of up to 256 characters each and 4,096 matches. Unsupported display rules,
+ambiguous media or excess work disable the stylesheet check.
+
+`--fetch-css` opts into linked stylesheets for URL HTML without requiring JS. It ignores
+alternate, disabled, non-CSS and inactive links, including print styles. Up to four distinct
+stylesheet URLs from the initial HTML may be fetched. Links resolve against the document
+base and must keep the final page's origin through redirects. When JS is already selected,
+links inside `noscript` are ignored. Repeated links and redirect targets reuse cached
+responses in source order, ignoring fragments. Redirect loops and references back to the
+page or its redirects stop CSS acquisition. No imports, images or fonts are fetched.
+Only UTF-8 `text/css` is accepted, with 64 KiB total decoded CSS including redirect bodies.
+Each transferred and decompressed response must fit the remaining allowance.
+The fetch budget is one quarter of the remaining timeout, capped at one second.
+Applying the linked set removes `stylesheets` from `unsupported_resources`. If acquisition
+or application fails, BrewDoc falls back to embedded rules, marks the capture partial
+and records `stylesheet_unavailable` with a null `resource_url` when the error list has
+space. Non-HTML documents skip stylesheet acquisition.
 
 URL cleanup also skips `ins.adsbygoogle` with both `data-ad-client` and `data-ad-slot`,
 `itemscope` elements typed as schema.org `WPAdBlock` (HTTP or HTTPS), and
@@ -517,7 +532,9 @@ enable-JavaScript message, or an empty `#root`, `#app`, `#__next` or `#__nuxt` e
 hCaptcha, reCAPTCHA and Turnstile hosts: such a page is a shell, not a challenge; other weak
 evidence, including `gokuProps`, still names a challenge. Static acquisition refuses it at
 `javascript_required` with `URL page needs JavaScript; retry with --render-js auto`. After JS
-capture the same check runs on the captured DOM, and a remaining shell refuses with
+capture, the same enable-JavaScript notice alone no longer signals a shell if the visible
+body gained at least 200 non-whitespace characters and no app root remains empty.
+Challenge checks still take precedence. A remaining shell refuses with
 `URL page content was not produced by the bounded JavaScript engine`.
 
 Since 0.7.1, a page that is still a shell, statically or after JS capture, first tries its static
@@ -567,11 +584,14 @@ Prefer `auto` for unknown pages: `always` runs scripts even on pages that conver
 and such a page can hit an engine quota and refuse.
 
 On pages with fewer than 200 visible characters, `auto` also detects inline classic scripts
-that write quoted markup such as `"<p>"` via `document.write` or `document.writeln`, or assign
-or append it to an empty visible container's `innerHTML`. The latter requires a direct
+writing quoted markup such as `"<p>"` via `document.write` or `document.writeln`. Inline
+classic scripts and modules can also assign or append quoted markup to `innerHTML` or text
+to `textContent` or `innerText` on an empty visible container. This check requires a direct
 `document.getElementById` or `document.querySelector` call with a literal ID or simple
-class selector. More than 16 distinct selectors disable this check. Names are limited to
-256 ASCII characters. These checks cover initial HTML only and never override challenges.
+class selector. More than 16 distinct selectors disable the container check. Names are limited
+to 256 ASCII characters. With no visible body text and exactly one empty visible `main`
+element, an external deferred script or module can also trigger `auto` unless marked `async`
+or `nomodule`. These checks cover initial HTML only and never override challenges.
 
 The engine starts with `document.readyState` set to `loading`. It dispatches
 `readystatechange` at `interactive`, then `DOMContentLoaded` bubbles from the document
@@ -590,7 +610,7 @@ a hard refusal.
 
 Capture normally finishes with no host request in flight or queued, no newly added script,
 no queued Promise job and no one-shot timer due within 500 ms. In both `auto` and `always`,
-a later one-shot callback matching the short-page `innerHTML` check can keep capture open
+a later one-shot callback matching the short-page container check can keep capture open
 only while at least one of its targets remains empty and the timer is due before the soft deadline.
 Other late timers, intervals, animation frames, unresolved promises and pending modules do
 not hold capture open. Pending work makes the capture partial. At the soft window,
@@ -615,11 +635,14 @@ Script and module responses and `<script type>` values accept every WHATWG JavaS
 essence, such as `text/javascript`, `application/x-javascript` or `text/jscript`, in any ASCII
 case. Other `type` values stay inert; other response types are a refused media type as above.
 
-Read-only history and HTTP(S) anchor components provide limited compatibility. innerWidth starts
-at 1024 CSS pixels, is writable through window/global and resets next capture. Inline style reads
-mark partial without CSS/layout computation. Temporary localStorage starts empty, is discarded
-without storage events and marks partial on any access. Its 200-key/65,536 UTF-8-byte key/value
-quota is hard. Host requests validate destinations; cross-origin API bodies require accepted CORS.
+Changing `location.hash` updates the fragment and queues a window `hashchange` event
+without navigation. History is read-only. LinkeDOM provides `MutationObserver`.
+`innerWidth` starts at 1024 CSS pixels, is writable through window/global and resets next
+capture. Inline style reads mark partial without CSS/layout computation.
+`localStorage` and `sessionStorage` use separate empty stores discarded after capture.
+They share a hard limit of 200 keys and 65,536 UTF-8 bytes for keys and values. Any access
+marks the capture partial with `ephemeral_storage_only`. There are no storage events.
+Host requests validate destinations. Cross-origin API bodies require accepted CORS.
 No authenticated fetch, arbitrary request headers or cookie model. Scripts follow parsing;
 async/defer/event order is approximate. Layout/iframes/workers/WebSockets/media/browser CSP
 enforcement are outside the subset.
@@ -628,8 +651,12 @@ Shims: `self` is window; `document.currentScript` is the running classic script 
 `document.cookie` reads "" and ignores writes; `console` log/info/warn/error/debug do nothing.
 `URL` and `URLSearchParams` accept absolute http(s) URLs or relative ones against an http(s)
 base; other schemes throw TypeError, and only href, pathname, search and hash are writable.
-There is no crypto, MessageChannel, IntersectionObserver or matchMedia. 0.7.0 adds no browser
-API shims: on the 2026-10 bench they recovered no page. Known limits: crates.io calls
+The document reports `hidden=false` and `visibilityState="visible"`. Root `clientWidth`
+tracks `innerWidth`. `matchMedia` checks screen/all and a single min/max-width in integer
+pixels against the current width. Print and unsupported queries return false. Listeners
+receive no change events. `requestIdleCallback` uses a cancellable zero-delay timer under
+the same quotas, with `didTimeout=false` and up to 50 ms reported by `timeRemaining()`.
+There is no crypto, MessageChannel or IntersectionObserver. Known limits: crates.io calls
 `new URL('a://')`, so with `auto` or `always` it refuses at `javascript_required` with
 `URL page content was not produced by the bounded JavaScript engine`; bundlephobia needs crypto
 and keeps its server-rendered content. A shell page whose content needs more than the bounded
@@ -698,8 +725,9 @@ remain brewdoc.receipt/1. Exit 0 partial means valid conversion, not complete JS
 primary-content recovery. Frozen conversion is deterministic; live acquisition is mutable. No 90%
 coverage or general browser compatibility is claimed.
 
---url with a document/self-check, --render-js without --url or with a value other than `auto` or
-`always`, invalid timeout or explicit timeout without --url produce exit 2 before acquisition.
+Combining `--url` with a document or self-check, using `--fetch-css`, `--render-js` or
+`--timeout` without `--url`, or passing an invalid timeout or JS mode produces exit 2
+before acquisition.
 --url with --sheet/--artifact refuses at `options` with exit 1 before HTTP. --article with a
 document response refuses at `options` with the document route. The internal URL entry refuses
 a `render_js` value other than None, False, True, `"auto"` or `"always"` at `options` with exit 1

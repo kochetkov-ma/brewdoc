@@ -4,7 +4,7 @@
 
 Local conversion after installation is offline and downloads no runtime components.
 Supported formats and readable-file constraints are defined in FORMATS.md.
-Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.7.1/FORMATS.md#zipxml-reader-limits)
+Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/FORMATS.md#zipxml-reader-limits)
 for DOCX/PPTX and workbook metadata/artifacts, with refusal before output writes.
 Native workbook values and total process memory are outside those bounds.
 
@@ -20,13 +20,17 @@ charset in URL receipts, decodes mislabelled HTML charsets by fallback and write
 image links as standard Markdown links. Version 0.7.1 checks --url TLS against the
 operating system trust store, converts embedded title, description, JSON-LD and noscript
 text of some JavaScript shell pages as a partial result and names AWS WAF challenges.
+Version 0.8.0 added independent static inspection and exact artifact retrieval.
+Version 0.9.0 preserves decoded PDF Unicode in the CLI and run(), separates ruled tables
+and reports ambiguous grids preserved as layout text in not_carried. Direct render_pdf()
+retains ASCII output.
 FORMATS.md owns the limits.
 
-- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.7.1/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.
-- [CLI/API and receipts](https://github.com/kochetkov-ma/brewdoc/blob/v0.7.1/README.md): deterministic Markdown and machine-readable results, including article mode introduced in 0.4.0.
-- [Format limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.7.1/FORMATS.md): supported/refused inputs, omissions, resource budgets and package compatibility evidence.
+- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.
+- [CLI/API and receipts](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/README.md): deterministic Markdown and machine-readable results, including article mode introduced in 0.4.0.
+- [Format limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/FORMATS.md): supported/refused inputs, omissions, resource budgets and package compatibility evidence.
 - [Latest release](https://github.com/kochetkov-ma/brewdoc/releases/latest): concise features, actual assets and channel availability.
-- Installation examples select 0.7.1. Use a channel listed as available in [that release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.1). npm targets Linux x64/glibc and macOS ARM64; Windows uses GitHub native or Python.
+- Installation examples select 0.9.0. Use a channel listed as available in [that release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.0). npm targets Linux x64/glibc and macOS ARM64; Windows uses GitHub native or Python.
 - When listed as available in the release, `kochetkov-ma/brew/brewdoc` installs the complete bundle on macOS 15+ ARM64 or Linux x64/system glibc 2.35+; see installation for lifecycle commands.
 
 ## CLI and API
@@ -39,8 +43,9 @@ brewdoc --self-check
 ```
 
 Conversion prints a JSON receipt first; without --out, Markdown follows on stdout.
-Paths resolve against the caller's directory; --out creates parents. --sheet and
---artifact are repeatable and workbook-only. Parsed documents use brewdoc.markdown/2;
+Paths resolve against the caller's directory; --out creates parents. Repeat --sheet
+for workbook sheets and --artifact for listed artifacts on supported local routes.
+Parsed documents use brewdoc.markdown/2.
 UTF-8 MD/TXT use brewdoc.markdown/passthrough/1 with exact bytes, no envelope and zero units.
 --body-only (API body_only=True) drops the title, metadata, omissions, contents and unit
 anchors; unit headings stay only for several units and the receipt is unchanged.
@@ -59,6 +64,8 @@ Local run/render APIs and self-check never acquire URLs.
 
 ```sh
 brewdoc --url https://example.com --render-js --timeout 30 --out page.md
+brewdoc --url https://books.toscrape.com/ --fetch-css --out catalog.md
+brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md
 brewdoc --url https://arxiv.org/pdf/1706.03762 --out attention.md
 brewdoc --url https://example.com --render-js auto --no-links --out page.md
 ```
@@ -69,9 +76,10 @@ TLS, requests and byte budgets are validated. The default waiting budget is 30
 seconds. JS uses installed/bundled components and may preserve valid partial
 content on timing-only expiry; hard failures refuse. Ordinary requests use GET;
 only the narrow credential-free HN Algolia XHR POST exception is admitted.
+--fetch-css opts into same-origin stylesheets for URL HTML without requiring JS or a browser.
 Bare --render-js means always. --render-js auto runs JS on detected shells, including
-short pages where inline scripts write markup via document.write, document.writeln
-or an empty container's innerHTML.
+short pages where inline scripts write markup or fill empty visible containers.
+On a textless page with one empty main, a deferred script or module can also trigger capture.
 Prefer --render-js auto for unknown pages: always runs JS on every page and can hit
 an engine quota on a page that static mode reads. Pages that need more than the
 bounded engine refuse, such as crates.io. A shell page whose static HTML embeds at
@@ -85,7 +93,7 @@ See the format limits for supported JS runtimes and prerequisite refusals.
 ## Article mode
 
 Introduced in 0.4.0; use a channel listed as available in the release. Python JS capture
-needs `brewdoc[render-js]==0.7.1`; supported standalone bundles include its prerequisites.
+needs `brewdoc[render-js]==0.9.0`; supported standalone bundles include its prerequisites.
 
 ```sh
 brewdoc page.html --article --out article.md
@@ -104,7 +112,7 @@ article. With no rendered candidate, the whole clean page renders and the receip
 replacement or inferred author/date metadata. When content is selected, receipt `not_carried`
 and Markdown Known omissions include
 `body content outside the selected article or main subtree; complete page coverage is not claimed`.
-See [the article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.7.1/FORMATS.md#article-selection).
+See [the article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/FORMATS.md#article-selection).
 
 [Earlier source-package CI](https://github.com/kochetkov-ma/brewdoc/actions/runs/38431645006) passed on
 Ubuntu 22.04 x64/glibc with CPython 3.13.15, macOS 15 ARM64 and Windows Server 2025 x64
@@ -114,7 +122,7 @@ tested patches. CPython 3.12.14 retains local macOS full-suite and existing CI s
 These results predate the 0.5.0 changes.
 Source-package checks are separate from standalone binaries; other OS/minor combinations,
 free-threaded CPython and other architectures remain untested here.
-See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.7.1/FORMATS.md#python-package-compatibility).
+See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.0/FORMATS.md#python-package-compatibility).
 
 ## Related projects
 

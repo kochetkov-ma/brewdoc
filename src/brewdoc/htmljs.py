@@ -29,8 +29,9 @@ _WRITES = re.compile(
     r"""//[^\r\n\u2028\u2029]*|/\*[\s\S]*?(?:\*/|$)|"""
     + ''.join(rf"""{q}[^{q}\\]*(?:\\[\s\S][^{q}\\]*)*(?:{q}|$)|""" for q in "'\"`")
     + r"""(?:^|[;{]|=>)\s*document\.(?=(?:(getElementById|querySelector)\s*\(\s*(['"`])"""
-      r"""([#.]?[A-Za-z_][A-Za-z0-9_-]{0,255})\2\s*\)\s*\.innerHTML\s*\+?=|write(?:ln)?\s*\()"""
-      r"""\s*['"`]\s*<([A-Za-z][A-Za-z0-9]*)(?=[\s>]))""")
+      r"""([#.]?[A-Za-z_][A-Za-z0-9_-]{0,255})\2\s*\)\s*\.(innerHTML|textContent|innerText)\s*\+?=(?!=)|write(?:ln)?\s*\()"""
+      r"""(?!\s*(?:null|"\s*"|'\s*'|`\s*`)\s*(?:$|[;)}\r\n\u2028\u2029]))"""
+      r"""(?:\s*['"`]\s*<([A-Za-z][A-Za-z0-9]*)(?=[\s>]))?)""")
 _CONTENT_TAGS = frozenset('article section main div p span h1 h2 h3 h4 h5 h6 ul ol li table tr blockquote'.split())
 STACK_LIMIT = 1048576
 _SIGNAL_PREREQUISITE = False
@@ -43,33 +44,46 @@ _FALLBACKS = {'timing': 'initial_html_timeout_fallback', 'heap': 'initial_html_h
 def _content_writes(parser, scripts):
     """Find direct markup writes and their initially visible, empty containers."""
     from .htmlurl import _SCRIPT_TYPES, htmltext
-    writes = False
+    writes = deferred = False
     targets = set()
     for script in scripts:
-        kind = (script.attributes.get('type') or '').strip().lower()
-        if 'src' in script.attributes or (kind and kind not in _SCRIPT_TYPES):
+        attrs = script.attributes
+        kind = (attrs.get('type') or '').strip().lower()
+        if kind not in ('', 'module') and kind not in _SCRIPT_TYPES:
+            continue
+        if 'src' in attrs:
+            if (attrs.get('src') or '').strip() and 'async' not in attrs and 'nomodule' not in attrs:
+                deferred |= kind == 'module' or 'defer' in attrs
             continue
         source = script.text()
         if 'document.' not in source:
             continue
         for match in _WRITES.finditer(source):
-            method, _, name, tag = match.groups()
-            if not tag or tag.lower() not in _CONTENT_TAGS:
+            method, _, name, prop, tag = match.groups()
+            if prop not in ('textContent', 'innerText') and (not tag or tag.lower() not in _CONTENT_TAGS):
                 continue
             if not method:
-                writes = True
+                writes |= kind != 'module'
                 continue
             by_id = method == 'getElementById'
             if by_id == name.startswith(('#', '.')):
                 continue
             if len(targets) <= 16:
                 targets.add('#' + name if by_id else name)
+
+    def empty(node):
+        return (not node.text(strip=True) and all(child.tag == '-text' for child in htmltext._children(node))
+                and not htmltext._hidden(node) and not any(map(htmltext._dropped, htmltext._ancestors(node))))
+
+    if deferred:
+        mains = parser.css('main')
+        deferred = len(mains) == 1 and empty(mains[0])
     if len(targets) > 16:
-        return writes, []
-    return writes, [selector for selector in sorted(targets) if (node := parser.css_first(selector)) is not None
-            and node.tag in ('main', 'section', 'div', 'article', 'ul', 'ol', 'table', 'tbody', 'p', 'span')
-            and not node.text(strip=True) and all(child.tag == '-text' for child in htmltext._children(node))
-            and not htmltext._hidden(node) and not any(map(htmltext._dropped, htmltext._ancestors(node)))]
+        targets.clear()
+    containers = ('main', 'section', 'div', 'article', 'ul', 'ol', 'table', 'tbody', 'p', 'span')
+    eligible = [selector for selector in sorted(targets) if (node := parser.css_first(selector)) is not None
+                and node.tag in containers and empty(node)]
+    return writes, eligible, deferred
 
 
 def _capture_errors(errors: list[dict], limit: int) -> list[dict]:

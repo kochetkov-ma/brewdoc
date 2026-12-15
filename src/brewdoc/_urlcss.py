@@ -3,10 +3,11 @@
 import re
 
 
-_SELECTOR = re.compile(r"([a-zA-Z][\w-]*)?([.#][a-zA-Z_][\w-]*)?", re.ASCII)
+_COMPOUND = re.compile(r"(?:[a-zA-Z][\w-]*)?(?:[.#][a-zA-Z_][\w-]*)*", re.ASCII)
+_LITERAL = re.compile(r"""/\*.*?(?:\*/|\Z)|"[^"\r\n]*"|'[^'\r\n]*'|['"]""", re.S)
 _WIDTH = re.compile(r"(?:(?:screen|all)\s+and\s*)?\(\s*(min|max)-width\s*:\s*([0-9]{1,6})px\s*\)")
 _DISPLAY = re.compile(r"(none|block|inline|inline-block|flex|grid|table|table-row|table-cell|list-item)\s*(!\s*important)?")
-_MAX_CSS = 64 * 1024
+MAX_CSS = 64 * 1024
 _MAX_SELECTORS = 64
 _MAX_MATCHES = 4096
 
@@ -23,10 +24,43 @@ def _active(media):
     raise ValueError
 
 
+def _href(node):
+    attrs = node.attributes
+    rel = (attrs.get("rel") or "").lower().split()
+    if ("stylesheet" not in rel or "alternate" in rel or "disabled" in attrs
+            or (attrs.get("type") or "text/css").strip().lower() != "text/css"
+            or not _active(attrs.get("media") or "")):
+        return None
+    return (attrs.get("href") or "").strip() or None
+
+
+def _sources(parser, selector, scripting):
+    return parser.css(f":is({selector}):not(noscript *)" if scripting else selector)
+
+
+def stylesheet_hrefs(parser, *, scripting=False) -> list[str] | None:
+    """Preserve repeated link positions, returning None for ambiguous eligibility."""
+    try:
+        return [href for node in _sources(parser, "link[rel][href]", scripting) if (href := _href(node))]
+    except ValueError:
+        return None
+
+
 def _plain_css(css):
-    if "/*" in css:
-        css = re.sub(r"/\*.*?(?:\*/|\Z)", " ", css, flags=re.S)
-    if any(token in css for token in ("*/", "\\", '"', "'")):
+    def replace(token):
+        if len(token[0]) == 1:
+            raise ValueError
+        return "\0" if token[0].startswith("/*") else "?"
+
+    if "\\" in css or "\0" in css:
+        raise ValueError
+    css = _LITERAL.sub(replace, css)
+    # Comments cannot add descendant whitespace or fuse identifier tokens.
+    if "\0" in css:
+        if re.search(r"[\w-]\0+[\w-]", css):
+            raise ValueError
+        css = css.replace("\0", "")
+    if "*/" in css or "@import" in css.lower():
         raise ValueError
     return css
 
@@ -80,47 +114,72 @@ def _rules(css):
         raise ValueError
 
 
-def apply_display(parser):
-    """Represent supported stylesheet winners before higher-priority inline declarations."""
+def _specificity(selector):
+    if len(selector) > 256:
+        raise ValueError
+    parts = re.split(r"\s*>\s*|\s+", selector, flags=re.ASCII)
+    if len(parts) > 3 or not all(part and _COMPOUND.fullmatch(part) for part in parts):
+        raise ValueError
+    return selector.count("#"), selector.count("."), sum(part[0].isalpha() for part in parts)
+
+
+def apply_display(parser, external=None, *, scripting=False) -> bool:
+    """Apply one ordered cascade, falling back to embedded rules on incomplete external evidence."""
     winners = {}
     size = selectors = matches = 0
     try:
-        for style in parser.css("style"):
-            attrs = style.attributes
-            if (attrs.get("type") or "text/css").strip().lower() != "text/css":
-                continue
-            css = style.text()
+        sources = "style" if external is None else "style, link[rel][href]"
+        for style in _sources(parser, sources, scripting):
+            if style.tag == "link":
+                href = _href(style)
+                if href is None:
+                    continue
+                css = external(href)
+                if css is None:
+                    raise ValueError
+            else:
+                attrs = style.attributes
+                if (attrs.get("type") or "text/css").strip().lower() != "text/css":
+                    continue
+                css = style.text()
             size += len(css)
-            if size > _MAX_CSS:
-                return
+            if size > MAX_CSS:
+                raise ValueError
             lowered = css.lower()
-            if "display" not in lowered and "all" not in lowered and "\\" not in css:
+            if not any(key in lowered for key in ("display", "all", "\\", "@import")):
                 continue
-            if not _active(attrs.get("media") or ""):
+            if style.tag == "link":
+                css = re.sub(r'^@charset "(?i:utf-8)";', "", css)
+            elif not _active(attrs.get("media") or ""):
                 continue
             for selector, (important, value) in _rules(_plain_css(css)):
                 selectors += 1
-                match = _SELECTOR.fullmatch(selector)
-                if selectors > _MAX_SELECTORS or not selector or not match:
-                    return
-                rank = (important, "#" in selector, "." in selector, bool(match[1]))
+                if selectors > _MAX_SELECTORS:
+                    raise ValueError
+                rank = (important, _specificity(selector))
                 for node in parser.css(selector):
                     matches += 1
                     if matches > _MAX_MATCHES:
-                        return
+                        raise ValueError
                     if node.mem_id not in winners or rank >= winners[node.mem_id][0]:
                         winners[node.mem_id] = (rank, node, value)
     except ValueError:
-        return
+        if external is not None:
+            apply_display(parser, scripting=scripting)
+        return False
     for rank, node, value in winners.values():
         inline = node.attributes.get("style") or ""
         try:
             current = _display(_plain_css(inline))
         except ValueError:
             continue
+        # Snapshot rendering reads inline declarations without interpreting CSS comments.
         if current and current[0] >= rank[0]:
-            continue
+            if "/*" not in inline:
+                continue
+            value = current[1]
         if value == "none":
             node.attrs["hidden"] = ""
-        elif current and current[1] == "none":
-            node.attrs["style"] = f"display:{value}!important;{inline}"
+        elif current and (current[1] == "none" or "/*" in inline):
+            node.attrs["style"] = f"{inline};display:{value}!important"
+    return True

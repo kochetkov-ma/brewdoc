@@ -89,7 +89,7 @@
   let queryAll;
   let queryOne;
   let pageEvent;
-  let dispatchLoad;
+  let dispatchWindow;
   let currentScript;
   let writeBuffer = '';
   let pendingModules = 0;
@@ -371,13 +371,11 @@
     return bytes;
   }
 
-  function installStorage() {
+  function installStorage(property, quota) {
     const stored = new Map();
     const reserved = new Set(['getItem', 'setItem', 'removeItem', 'clear', 'key', 'length']);
-    let bytes = 0;
-    let used = false;
     const touch = () => {
-      if (!used) { used = true; errors.push({ category: 'ephemeral_storage_only' }); }
+      if (!quota.used) { quota.used = true; errors.push({ category: 'ephemeral_storage_only' }); }
     };
     const dataKey = value => {
       if (typeof value === 'symbol') throw new TypeError('storage symbol key unsupported');
@@ -390,20 +388,22 @@
       const key = dataKey(name);
       const text = asString(value);
       const existing = stored.has(key);
-      const proposed = bytes + utf8Bytes(text) - (existing ? utf8Bytes(stored.get(key)) : 0) +
+      const proposed = quota.bytes + utf8Bytes(text) - (existing ? utf8Bytes(stored.get(key)) : 0) +
         (existing ? 0 : utf8Bytes(key));
-      if ((!existing && stored.size >= 200) || proposed > 65536) {
+      if ((!existing && quota.keys >= 200) || proposed > 65536) {
         violation = true;
         throw new RangeError('storage quota exceeded');
       }
       stored.set(key, text);
-      bytes = proposed;
+      if (!existing) quota.keys++;
+      quota.bytes = proposed;
     };
     const removeItem = name => {
       touch();
       const key = dataKey(name);
       if (stored.has(key)) {
-        bytes -= utf8Bytes(key) + utf8Bytes(stored.get(key));
+        quota.bytes -= utf8Bytes(key) + utf8Bytes(stored.get(key));
+        quota.keys--;
         stored.delete(key);
       }
     };
@@ -411,7 +411,7 @@
     const methods = {
       getItem(name) { touch(); return stored.get(dataKey(name)) ?? null; },
       setItem, removeItem,
-      clear() { touch(); stored.clear(); bytes = 0; },
+      clear() { touch(); for (const key of stored.keys()) removeItem(key); },
       key(index) {
         touch();
         const value = asNumber(index);
@@ -441,7 +441,7 @@
       },
       defineProperty: unsupported, setPrototypeOf: unsupported, preventExtensions: unsupported
     });
-    defineProperty(globalThis, 'localStorage', { configurable: true, get() { touch(); return storage; } });
+    defineProperty(globalThis, property, { configurable: true, get() { touch(); return storage; } });
   }
 
   function anchorURL(value, baseText) {
@@ -645,7 +645,7 @@
       writePattern.lastIndex = 0;
       let match;
       while (targets.length < contentTargets.size && (match = executePattern(writePattern, source))) {
-        if (!match[1]) continue;
+        if (!match[1] || (match[4] === 'innerHTML' && !match[5])) continue;
         const selector = match[1] === 'getElementById' ? '#' + match[3] : match[3];
         if (contentTargets.has(selector) && !targets.includes(selector)) targets.push(selector);
       }
@@ -661,7 +661,9 @@
     baseURL = url;
     contentTargets = new Set(targetsJSON ? parse(targetsJSON) : []);
     if (contentTargets.size) writePattern = new RegExp(pattern, 'g');
-    installStorage();
+    const storageQuota = { bytes: 0, keys: 0, used: false };
+    installStorage('localStorage', storageQuota);
+    installStorage('sessionStorage', storageQuota);
     globalThis.window = globalThis.self = view;
     globalThis.document = view.document;
     Object.defineProperty(view.document, 'currentScript', { get: () => currentScript ?? null });
@@ -724,12 +726,14 @@
     queryAll = pageDocument.querySelectorAll.bind(pageDocument);
     queryOne = pageDocument.querySelector.bind(pageDocument);
     pageEvent = view.Event;
-    dispatchLoad = view.dispatchEvent.bind(view);
-    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node'])
+    dispatchWindow = view.dispatchEvent.bind(view);
+    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver'])
       globalThis[key] = view[key];
     Object.defineProperty(document, 'readyState', { value: 'loading', writable: true });
+    defineProperty(pageDocument, 'hidden', { value: false });
+    defineProperty(pageDocument, 'visibilityState', { value: 'visible' });
     // Keep handler assignments in listener order even when a page replaces the callback.
-    for (const [target, type] of [[pageDocument, 'readystatechange'], [pageWindow, 'load']]) {
+    for (const [target, type] of [[pageDocument, 'readystatechange'], [pageWindow, 'load'], [pageWindow, 'hashchange']]) {
       let handler = null;
       const invoke = event => handler.call(target, event);
       defineProperty(target, 'on' + type, {
@@ -744,6 +748,25 @@
     }
     Object.defineProperty(document, 'baseURI', { value: url, writable: true });
     globalThis.location = { ...parse(locationJSON), toString() { return this.href; } };
+    const pageURL = url.split('#', 1)[0];
+    let fragment = location.hash;
+    defineProperty(location, 'hash', {
+      get: () => fragment,
+      set(value) {
+        const raw = asString(value).replace(/[^\x21-\x7e]|["<>`]/gu, encodeURL);
+        const next = raw && !raw.startsWith('#') ? '#' + raw : raw;
+        if (next === fragment) return;
+        const oldURL = pageURL + fragment, newURL = pageURL + next;
+        setTimer(() => {
+          const event = new pageEvent('hashchange');
+          event.oldURL = oldURL;
+          event.newURL = newURL;
+          dispatchWindow(event);
+        });
+        fragment = next;
+        this.href = newURL;
+      }
+    });
     Object.defineProperty(globalThis, 'history', { value: Object.freeze({ length: 1, state: null }) });
     const anchorPrototype = view.HTMLAnchorElement.prototype;
     const href = Object.getOwnPropertyDescriptor(anchorPrototype, 'href');
@@ -767,6 +790,21 @@
     };
     globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false };
     globalThis.innerWidth = 1024;
+    if (pageDocument.documentElement)
+      defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });
+    globalThis.matchMedia = query => {
+      const media = asString(query).trim().toLowerCase();
+      const width = /^(?:(?:screen|all)\s+and\s*)?\(\s*(min|max)-width\s*:\s*([0-9]{1,6})px\s*\)$/.exec(media);
+      const result = new view.EventTarget();
+      result.media = media;
+      defineProperty(result, 'matches', { get() {
+        if (!width) return media === '' || media === 'screen' || media === 'all';
+        return width[1] === 'min' ? hostGlobal.innerWidth >= +width[2] : hostGlobal.innerWidth <= +width[2];
+      } });
+      result.addListener = listener => result.addEventListener('change', listener);
+      result.removeListener = listener => result.removeEventListener('change', listener);
+      return result;
+    };
     pageDocument.write = (...parts) => {
       if (!currentScript) throw new Error('document.write outside initial classic script unsupported');
       writeBuffer += parts.join('');
@@ -784,6 +822,15 @@
     // Frames are due at once so one always runs on the next pump pass, which never waits for them.
     globalThis.requestAnimationFrame = callback => setTimer(callback, 0, false, [clock], true);
     globalThis.cancelAnimationFrame = globalThis.clearTimeout;
+    const now = Date.now.bind(Date);
+    globalThis.requestIdleCallback = callback => {
+      if (typeof callback !== 'function') throw new NativeTypeError('idle callback required');
+      return setTimer(() => {
+        const end = now() + 50;
+        callback({ didTimeout: false, timeRemaining: () => Math.max(0, end - now()) });
+      });
+    };
+    globalThis.cancelIdleCallback = globalThis.clearTimeout;
     globalThis.AbortController = class {
       constructor() { this.signal = new EventTarget(); this.signal.aborted = false; }
       abort() { this.signal.aborted = true; this.signal.dispatchEvent(new Event('abort')); }
@@ -976,6 +1023,6 @@
   };
   globalThis.__smallLoaded = () => {
     readyState('complete');
-    try { dispatchLoad(new pageEvent('load')); } catch (reason) { errors.push(String(reason)); }
+    try { dispatchWindow(new pageEvent('load')); } catch (reason) { errors.push(String(reason)); }
   };
 })();

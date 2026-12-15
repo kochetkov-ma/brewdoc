@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "UTF-8 .md/.txt pass through unchanged")
     parser.add_argument("--url", help="acquire one public HTTP(S) HTML page or supported document "
                                      "instead of a local document")
+    parser.add_argument("--fetch-css", action="store_true",
+                        help="check same-origin stylesheets for hidden content on --url HTML pages")
     parser.add_argument("--timeout", type=_timeout_seconds, metavar="SECONDS",
                         help="maximum waiting for one --url call and JS; positive finite seconds "
                              "within supported clock range, default 30")
@@ -91,6 +93,8 @@ def main(argv=None) -> int:
         parser.error("--url cannot be combined with a local document or --self-check")
     if args.render_js and args.url is None:
         parser.error("--render-js requires --url")
+    if args.fetch_css and args.url is None:
+        parser.error("--fetch-css requires --url")
     if args.timeout is not None and args.url is None:
         parser.error("--timeout requires --url")
     if args.article and args.self_check:
@@ -108,7 +112,7 @@ def main(argv=None) -> int:
             args.url, args.out, render_js=args.render_js,
             timeout=_DEFAULT_TIMEOUT if args.timeout is None else args.timeout,
             sheets=args.sheet, artifact_outputs=args.artifact, article=args.article,
-            body_only=args.body_only, links=args.links)
+            body_only=args.body_only, links=args.links, **({"fetch_css": True} if args.fetch_css else {}))
     elif not args.document:
         parser.print_usage()
         return EXIT_USAGE

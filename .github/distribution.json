@@ -52,16 +52,20 @@
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
   "release_features": [
-    "Inspect original source bytes independently of readable conversion for all 15 supported extensions, with a deterministic JSON report and exact retrievable artifacts.",
-    "Expose discovered links and literal code as inert content, including source findings omitted from the readable projection."
+    "Use `--fetch-css` with `--url` to check supported display rules in same-origin stylesheets without installing a browser.",
+    "Capture delayed content when an inline script fills an empty container on a short page. For Python installs use `brewdoc[render-js]==0.9.0` on a supported host.",
+    "Read more single-page apps with hash change events, temporary session storage and basic screen-width media queries."
   ],
   "release_fixes": [
-    "Keep source cell addresses and sparse positions in workbook output, with typed values, formulas and cached results retained in inspection.",
-    "Retain requested inspection artifacts when readable conversion refuses, while leaving existing Markdown output untouched."
+    "Preserve decoded PDF Unicode in the CLI and `run()`. Direct `render_pdf()` calls retain ASCII output.",
+    "Separate ruled PDF tables and preserve empty fields, merged labels and header tiers. Ambiguous tables fall back to layout text with a receipt notice.",
+    "Run document and window readiness handlers and keep hidden content, marked ad slots and supported consent overlays from masking a site's main content."
   ],
   "release_examples": [
-    "brewdoc file.pdf --artifact inspection/report=inspection.json --out file.md"
+    "brewdoc --url https://books.toscrape.com/ --fetch-css --out catalog.md",
+    "brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md"
   ],
+  "release_pr": 86,
   "releases": {
     "0.2.0": {
       "source_sha": "dc1f0c7fdedeec024840127ed989e1f58416762a",

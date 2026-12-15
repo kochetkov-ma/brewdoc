@@ -29,7 +29,7 @@ import truststore
 
 from brewdoc.common import BrewdocError
 from brewdoc._standalone import child_command
-from brewdoc._urlcss import apply_display
+from brewdoc._urlcss import MAX_CSS, apply_display, stylesheet_hrefs
 from brewdoc import htmltext
 from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, ROUTES, WORKBOOK_ONLY, _html_receipt_route,
                              _line, run)
@@ -44,7 +44,8 @@ _MAX_TIMEOUT = min(threading.TIMEOUT_MAX, (2**31 - 1) / 1000)
 _TIMEOUT_RANGE_REASON = "URL timeout exceeds supported clock range (maximum %s seconds)" % _MAX_TIMEOUT
 _SOFT_WINDOW = 12.0
 _USER_AGENT = "brewdoc URL acquisition"
-_ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "script": "text/javascript, application/javascript",
+_ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css",
+           "script": "text/javascript, application/javascript",
            "module": "text/javascript, application/javascript", "api": "*/*"}
 # WHATWG MIME Sniffing JavaScript MIME type essences.
 _SCRIPT_TYPES = frozenset({"application/ecmascript", "application/javascript", "application/x-ecmascript",
@@ -461,7 +462,7 @@ def _candidates(addresses: tuple[str, ...]) -> list[str]:
 
 
 def _request(url: str, deadline: float, accept: str, origin: str | None = None,
-             requested_with: bool = False, *, search_body: bytes | None = None) -> dict:
+             requested_with: bool = False, *, search_body: bytes | None = None, limit: int | None = None) -> dict:
     """Perform one pinned request with bounded response buffers and owned cleanup."""
     parts = urlsplit(url)
     candidates = _candidates(_resolve(parts.hostname, 443 if parts.scheme == "https" else 80, deadline))
@@ -505,7 +506,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         headers = tuple(response.getheaders())
         types = [value.partition(";")[0].strip().lower() for key, value in headers if key.lower() == "content-type"]
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
-        entity, body = _read_response(response, deadline, _AGGREGATE_LIMIT if document else None)
+        entity, body = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit)
         _remaining(deadline)
         return {"status": response.status, "headers": headers, "entity": entity, "body": body}
     except (OSError, http.client.HTTPException, zlib.error) as exc:
@@ -557,7 +558,8 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
         content_type = _header(headers, "content-type")
         if content_type is None:
             raise _error("URL content type missing", "media")
-        if content_type.partition(";")[0].strip().lower() not in _SCRIPT_TYPES:
+        types = ("text/css",) if kind == "css" else _SCRIPT_TYPES
+        if content_type.partition(";")[0].strip().lower() not in types:
             raise _error("URL %s content type refused" % kind, "media")
         suffix, label = None, _charset(headers)
     try:
@@ -566,7 +568,7 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
         elif suffix in (".txt", ".md"):
             htmltext._decode_bytes(body, label)
         elif suffix is None and label is not None and htmltext._codec(label)[0] != "UTF-8":
-            raise BrewdocError("URL script charset must resolve to UTF-8")
+            raise BrewdocError("URL resource charset must resolve to UTF-8")
         elif suffix is None:
             body.decode("utf-8")
     except (BrewdocError, UnicodeDecodeError) as exc:
@@ -619,6 +621,18 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     response = None
     try:
         for hop in range(6):
+            if kind == "css":
+                current = current.partition("#")[0]
+                if origin != "%s://%s" % urlsplit(current)[:2]:
+                    raise _error("URL stylesheet origin refused", "url", URLPolicyError)
+                cache = budget.setdefault("css_cache", {})
+                if current in cache:
+                    if cache[current] is None:
+                        raise _error("URL stylesheet request repeated", "redirect", URLPolicyError)
+                    for alias in redirects:
+                        cache[alias] = cache[current]
+                    return cache[current]
+                cache[current] = None
             if outgoing is None:
                 _remaining(deadline)
             if budget["accepted_requests"] >= _REQUEST_LIMIT:
@@ -629,12 +643,16 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 _remaining(deadline)
                 budget["decoded_bytes"] += len(outgoing)
             budget["accepted_requests"] += 1
-            if outgoing is not None:
+            cap = _AGGREGATE_LIMIT if kind == "html" else _BODY_LIMIT
+            if kind == "css":
+                cap = MAX_CSS - budget.get("css_bytes", 0)
+                response = _request(current, deadline, _ACCEPT[kind], origin, limit=cap)
+                budget["css_bytes"] = MAX_CSS - cap + len(response["body"])
+            elif outgoing is not None:
                 response = _request(current, deadline, _ACCEPT[kind], origin, search_body=outgoing)
             else:
                 response = _request(current, deadline, _ACCEPT[kind], origin,
                                     requested_with and origin == "%s://%s" % urlsplit(current)[:2])
-            cap = _AGGREGATE_LIMIT if kind == "html" else _BODY_LIMIT
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _error("URL response byte limit exceeded", "bytes", URLResourceError)
             budget["decoded_bytes"] += len(response["body"])
@@ -681,6 +699,9 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                              "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
                              "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
                              "redirects": tuple(redirects)})
+            if kind == "css":
+                for resource in (*redirects, current):
+                    cache[resource] = response
             return response
     except BrewdocError as exc:
         exc.resource_url = current
@@ -702,10 +723,64 @@ def _has_page_text(body) -> bool:
     return False
 
 
-def _url_visibility(parser, html: str, *, checking: bool = False) -> bool:
-    """Apply embedded display rules and report any newly hidden ad slots or consent overlays."""
-    if re.search("<style", html, re.I):
-        apply_display(parser)
+def _page_base(parser, final_url: str, *, normalize: bool = False) -> str:
+    """Resolve the same first base for stylesheet lookup and snapshot links."""
+    base = parser.css_first("base[href]")
+    if base is not None:
+        try:
+            target = _validate_url(urljoin(final_url, base.attributes["href"]))
+            if normalize:
+                base.attrs["href"] = target
+            return target
+        except (ValueError, URLSyntaxError):
+            pass
+    return final_url
+
+
+def _sheet_url(base: str, href: str) -> str | None:
+    try:
+        return _validate_url(urljoin(base, href)).partition("#")[0]
+    except (ValueError, URLPolicyError):
+        return None
+
+
+def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scripting: bool) -> dict | None:
+    """Return absent, incomplete (empty) or complete first-party styles for this page."""
+    hrefs = stylesheet_hrefs(parser, scripting=scripting)
+    if hrefs is None:
+        return {}
+    if not hrefs:
+        return None
+    base = _page_base(parser, final_url)
+    origin = "%s://%s" % urlsplit(final_url)[:2]
+    sheets = {}
+    for href in hrefs:
+        url = _sheet_url(base, href)
+        if not url or "%s://%s" % urlsplit(url)[:2] != origin:
+            return {}
+        sheets[url] = ""
+        if len(sheets) > 4:
+            return {}
+    now = time.monotonic()
+    stop = now + min(1.0, (deadline - now) / 4)
+    try:
+        for url in sheets:
+            reply = _fetch(url, kind="css", deadline=stop, budget=budget, origin=origin)
+            if not 200 <= reply["status"] < 300:
+                return {}
+            sheets[url] = reply["body"].decode("utf-8-sig")
+    except BrewdocError:
+        return {}
+    return sheets
+
+
+def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False) -> bool:
+    """Apply display rules and report newly hidden ad slots or consent overlays."""
+    if sheets:
+        if not apply_display(parser, lambda href: sheets.get(_sheet_url(base, href)), scripting=scripting):
+            sheets.clear()
+    elif re.search("<style", html, re.I):
+        apply_display(parser, scripting=scripting)
     if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
         return False
     slots = parser.css('ins.adsbygoogle[data-ad-client][data-ad-slot],'
@@ -730,18 +805,11 @@ def _url_visibility(parser, html: str, *, checking: bool = False) -> bool:
     return bool(marked)
 
 
-def _snapshot(html: str, final_url: str) -> tuple[bytes, str]:
+def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False) -> tuple[bytes, str]:
     """Normalize URL-only declarations and inert relative targets through the HTML parser."""
     parser = htmltext.LexborHTMLParser(html)
-    _url_visibility(parser, html)
-    base = final_url
-    bases = parser.css("base[href]")
-    if bases:
-        try:
-            base = _validate_url(urljoin(final_url, bases[0].attributes["href"]))
-            bases[0].attrs["href"] = base
-        except (ValueError, URLSyntaxError):
-            pass
+    base = _page_base(parser, final_url, normalize=True)
+    _url_visibility(parser, html, sheets=sheets, base=base, scripting=scripting)
     for node in parser.css("meta[charset]"):
         node.attrs["charset"] = "utf-8"
     for node in parser.css("meta[http-equiv]"):
@@ -781,10 +849,12 @@ def _acquisition(render_js: bool) -> dict:
 
 
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
-                auto: bool = False, content_targets: list[str] | None = None) -> str | None:
+                auto: bool = False, content_targets: list[str] | None = None, sheets=None, parser=None,
+                scripting=False, shell_text=None) -> str | None:
     """Name a captcha, bot challenge or login page, or return "shell" for a JavaScript-only page.
     `blocked` is a non-2xx status, where DataDome or QRATOR evidence is definitive."""
-    parser = htmltext.LexborHTMLParser(html)
+    if parser is None:
+        parser = htmltext.LexborHTMLParser(html)
     lowered = functools.cache(html.lower)
     fields = {(key.lower(), value.strip().lower()) for key, value in headers}
     title = " ".join(node.text().lower() for node in parser.css("head title"))
@@ -802,13 +872,14 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return "login"
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
-    noise = _url_visibility(parser, html, checking=True)
-    writes, targets = False, []
+    noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
+                            base=_page_base(parser, url) if sheets else None)
+    writes, targets, deferred = False, [], False
     if scripts and (auto or content_targets is not None):
         from .htmljs import _content_writes
-        writes, targets = _content_writes(parser, scripts)
+        writes, targets, deferred = _content_writes(parser, scripts)
     parser.strip_tags(["script", "style", "template"])
-    if noise or "hidden" in lowered() or "style" in lowered():
+    if noise or sheets or "hidden" in lowered() or "style" in lowered():
         for node in reversed(parser.css("[hidden], [aria-hidden], [style]")):
             if node.tag not in ("html", "body") and htmltext._hidden(node):
                 node.decompose()
@@ -829,12 +900,23 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if content_targets is not None and targets and visible < _SHELL_TEXT_LIMIT:
         content_targets.extend(targets)
     notices = "\n".join((title, text, fallback)).lower()
-    shell = scripts and ((visible < _SHELL_TEXT_LIMIT and any(not n.text(strip=True) for n in parser.css(_APP_ROOTS)))
-                         or any(message in notices for message in _NO_JAVASCRIPT))
+    notice = next((message for message in _NO_JAVASCRIPT if message in notices), None)
+    shell = scripts and (notice or (visible < _SHELL_TEXT_LIMIT and any(
+        not n.text(strip=True) for n in parser.css(_APP_ROOTS))))
     found = (name for name, markers in _WEAK_CHALLENGES.items()
              if any(marker in (notices if name == "generic" else lowered())
                     for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
-    return next(found, "shell" if shell or (auto and (writes or targets) and visible < _SHELL_TEXT_LIMIT) else None)
+    if challenge := next(found, None):
+        return challenge
+    bootstrap = auto and ((writes or targets) and visible < _SHELL_TEXT_LIMIT or deferred and not visible)
+    if scripts and notice and shell_text is not None:
+        size = len("".join(text.split()))
+        if not shell_text:
+            shell_text.append((notice, size))
+        elif (shell_text[0][0] == notice and size - shell_text[0][1] >= _SHELL_TEXT_LIMIT
+              and all(n.text(strip=True) for n in parser.css(_APP_ROOTS))):
+            shell = False
+    return "shell" if shell or bootstrap else None
 
 
 def _plain(text: str) -> str:
@@ -899,7 +981,7 @@ def _page_refusal(check: str, status: int, *, rendered: bool = False) -> Brewdoc
     return error
 
 
-def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets=None,
+def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets=None, fetch_css: bool = False,
              artifact_outputs=None, timeout: int | float = _DEFAULT_TIMEOUT,
              article: bool = False, body_only: bool = False, links: bool = True) -> tuple[int, dict, str]:
     """Acquire a frozen URL snapshot, then reuse local conversion and output transactions.
@@ -925,6 +1007,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         stage = "options"
         if not known:
             raise BrewdocError('render_js must be None, False, True, "auto" or "always"')
+        if type(fetch_css) is not bool:
+            raise BrewdocError("fetch_css must be True or False")
         if sheets is not None or artifact_outputs:
             raise BrewdocError(WORKBOOK_ONLY)
         stage = "url"
@@ -964,9 +1048,23 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             source, acquisition["charset"], acquisition["charset_source"] = htmltext._decode_html(
                 response["body"], label)
             stage = "challenge"
-            targets = []
+            targets = [] if render_js else None
+            shell_text = [] if render_js else None
+            styles = None
             check = _page_check(source, final_url, response["headers"], auto=render_js == "auto",
-                                content_targets=targets if render_js else None)
+                                content_targets=targets, scripting=render_js == "always", shell_text=shell_text)
+            if fetch_css and check in (None, "shell") and re.search("<link", source, re.I):
+                parser = htmltext.LexborHTMLParser(source)
+                scripting = render_js == "always" or (render_js == "auto" and check == "shell")
+                budget["css_cache"] = dict.fromkeys(u.partition("#")[0] for u in (*response["redirects"], final_url))
+                styles = _stylesheets(parser, final_url, budget, deadline, scripting)
+                if styles:
+                    targets = [] if render_js else None
+                    shell_text = [] if render_js else None
+                    check = _page_check(source, final_url, response["headers"], auto=render_js == "auto",
+                                        content_targets=targets, sheets=styles, parser=parser,
+                                        scripting=scripting, shell_text=shell_text)
+                del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
             del response
             if check not in (None, "shell"):
@@ -1020,7 +1118,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if len(acquisition["errors"]) < 16:
                         acquisition["errors"].append({"category": "csp_policy_unsupported", "resource_url": None})
                 del capture
-                if (check := _page_check(source, final_url, ())) not in (None, "shell"):
+                check = _page_check(source, final_url, (), sheets=styles, scripting=True, shell_text=shell_text)
+                if check not in (None, "shell"):
                     raise _page_refusal(check, acquisition["http_status"], rendered=True)
             else:
                 acquisition["capture_status"] = "static"
@@ -1036,8 +1135,15 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 snapshot_kind = "embedded_data"
             del static
             stage = "snapshot"
-            snapshot, base = _snapshot(source, final_url)
+            snapshot, base = _snapshot(source, final_url, sheets=styles, scripting=snapshot_kind == "javascript_dom")
             del source
+            if styles:
+                acquisition["unsupported_resources"].remove("stylesheets")
+            elif styles is not None:
+                acquisition["capture_status"] = "partial"
+                acquisition["error_count"] += 1
+                if len(acquisition["errors"]) < 16:
+                    acquisition["errors"].append({"category": "stylesheet_unavailable", "resource_url": None})
             acquisition["effective_base_url"] = _display_url(base)
         acquisition["snapshot"] = {"kind": snapshot_kind,
                                     "bytes": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
