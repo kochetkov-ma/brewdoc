@@ -29,6 +29,7 @@ import truststore
 
 from brewdoc.common import BrewdocError
 from brewdoc._standalone import child_command
+from brewdoc._urlcss import apply_display
 from brewdoc import htmltext
 from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, ROUTES, WORKBOOK_ONLY, _html_receipt_route,
                              _line, run)
@@ -64,9 +65,6 @@ _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
                             "challenges.cloudflare.com/turnstile"})
 # An empty app root is shell evidence only below this visible text length.
 _SHELL_TEXT_LIMIT = 200
-_CONTENT_WRITE = re.compile(
-    r"""(?:^|[;{])\s*document\.write(?:ln)?\s*\(\s*["'`]\s*<"""
-    r"(?i:article|section|main|div|p|h[1-6]|ul|ol|li|table|tr|blockquote)(?=[\s>])")
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
 _APP_ROOTS = "#root, #app, #__next, #__nuxt"
 # A shell converts its JSON-LD and noscript text only from this many characters.
@@ -691,9 +689,51 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
         raise
 
 
+def _has_page_text(body) -> bool:
+    """Navigation alone cannot replace the only readable content on a consent page."""
+    pending, landmarks = [body], {}
+    while pending:
+        node = pending.pop()
+        if node.tag == "-text":
+            if node.text().strip():
+                return True
+        elif node.tag != "-comment" and not htmltext._dropped(node) and not htmltext._page_landmark(node, landmarks):
+            pending.extend(htmltext._children(node))
+    return False
+
+
+def _url_visibility(parser, html: str, *, checking: bool = False) -> bool:
+    """Apply embedded display rules and report any newly hidden ad slots or consent overlays."""
+    if re.search("<style", html, re.I):
+        apply_display(parser)
+    if not any(marker in html for marker in ("adsbygoogle", "WPAdBlock", "onetrust-banner-sdk")):
+        return False
+    slots = parser.css('ins.adsbygoogle[data-ad-client][data-ad-slot],'
+                       '[itemscope][itemtype~="https://schema.org/WPAdBlock"],'
+                       '[itemscope][itemtype~="http://schema.org/WPAdBlock"],'
+                       '#onetrust-banner-sdk[role=dialog][aria-modal=true]')
+    if not slots or len(slots) > 64 or parser.body is None:
+        return False
+    marked = []
+    for node in slots:
+        if ("hidden" in node.attributes or node.tag in ("html", "body")
+                or node.css_first('main,[itemtype~="https://schema.org/Product"],'
+                                  '[itemtype~="http://schema.org/Product"]') is not None
+                or any(htmltext._role(child) == "main" for child in node.css("[role]"))):
+            continue
+        node.attrs["hidden"] = ""
+        marked.append(node)
+    if marked and not checking and not _has_page_text(parser.body):
+        for node in marked:
+            del node.attrs["hidden"]
+        return False
+    return bool(marked)
+
+
 def _snapshot(html: str, final_url: str) -> tuple[bytes, str]:
     """Normalize URL-only declarations and inert relative targets through the HTML parser."""
     parser = htmltext.LexborHTMLParser(html)
+    _url_visibility(parser, html)
     base = final_url
     bases = parser.css("base[href]")
     if bases:
@@ -741,11 +781,11 @@ def _acquisition(render_js: bool) -> dict:
 
 
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
-                auto: bool = False) -> str | None:
+                auto: bool = False, content_targets: list[str] | None = None) -> str | None:
     """Name a captcha, bot challenge or login page, or return "shell" for a JavaScript-only page.
     `blocked` is a non-2xx status, where DataDome or QRATOR evidence is definitive."""
     parser = htmltext.LexborHTMLParser(html)
-    lowered = functools.cache(html.lower)  # Content pages return before needing it; it costs about half a parse.
+    lowered = functools.cache(html.lower)
     fields = {(key.lower(), value.strip().lower()) for key, value in headers}
     title = " ".join(node.text().lower() for node in parser.css("head title"))
     if ("cf-mitigated", "challenge") in fields or (
@@ -762,21 +802,39 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return "login"
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
-    empty_root = any(not node.text(strip=True) for node in parser.css(_APP_ROOTS))
-    writes = auto and any("src" not in node.attributes
-                          and ((node.attributes.get("type") or "").strip().lower() or "text/javascript") in _SCRIPT_TYPES
-                          and _CONTENT_WRITE.search(node.text()) for node in scripts)
-    parser.strip_tags(["script", "style", "noscript", "template"])
-    visible = len(" ".join((parser.body.text(separator=" ") if parser.body else "").split()))
+    noise = _url_visibility(parser, html, checking=True)
+    writes, targets = False, []
+    if scripts and (auto or content_targets is not None):
+        from .htmljs import _content_writes
+        writes, targets = _content_writes(parser, scripts)
+    parser.strip_tags(["script", "style", "template"])
+    if noise or "hidden" in lowered() or "style" in lowered():
+        for node in reversed(parser.css("[hidden], [aria-hidden], [style]")):
+            if node.tag not in ("html", "body") and htmltext._hidden(node):
+                node.decompose()
+    body = parser.body
+    shown = body is not None and not htmltext._hidden(body) and not htmltext._hidden(parser.root)
+    # Keep fallback notices for shell detection without counting them as rendered content.
+    fallback = ""
+    if "<noscript" in lowered():
+        if shown:
+            fallback = " ".join(node.text(separator=" ") for node in body.css("noscript"))
+        parser.strip_tags(["noscript"])
+    text = " ".join(body.text(separator=" ").split()) if shown else ""
+    visible = len(text)
     if visible >= _PAGE_TEXT_LIMIT:
         return None
     if ("server", "ddos-guard") in fields:
         return "ddos-guard"
-    shell = scripts and ((empty_root and visible < _SHELL_TEXT_LIMIT)
-                         or any(message in lowered() for message in _NO_JAVASCRIPT))
+    if content_targets is not None and targets and visible < _SHELL_TEXT_LIMIT:
+        content_targets.extend(targets)
+    notices = "\n".join((title, text, fallback)).lower()
+    shell = scripts and ((visible < _SHELL_TEXT_LIMIT and any(not n.text(strip=True) for n in parser.css(_APP_ROOTS)))
+                         or any(message in notices for message in _NO_JAVASCRIPT))
     found = (name for name, markers in _WEAK_CHALLENGES.items()
-             if any(marker in lowered() for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
-    return next(found, "shell" if shell or (writes and visible < _SHELL_TEXT_LIMIT) else None)
+             if any(marker in (notices if name == "generic" else lowered())
+                    for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
+    return next(found, "shell" if shell or (auto and (writes or targets) and visible < _SHELL_TEXT_LIMIT) else None)
 
 
 def _plain(text: str) -> str:
@@ -906,7 +964,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             source, acquisition["charset"], acquisition["charset_source"] = htmltext._decode_html(
                 response["body"], label)
             stage = "challenge"
-            check = _page_check(source, final_url, response["headers"], auto=render_js == "auto")
+            targets = []
+            check = _page_check(source, final_url, response["headers"], auto=render_js == "auto",
+                                content_targets=targets if render_js else None)
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
             del response
             if check not in (None, "shell"):
@@ -937,7 +997,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
 
                 soft_window = max(0.0, started + acquisition["soft_window_seconds"] - time.monotonic())
                 try:
-                    capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window)
+                    capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window,
+                                            **({"content_targets": targets} if targets else {}))
                 except URLTimeoutError:
                     capture = htmljs._initial_capture(source, soft_window)
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")

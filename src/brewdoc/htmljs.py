@@ -6,6 +6,7 @@ import ctypes
 import json
 import math
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -23,12 +24,52 @@ BYTE_LIMIT = 8 * 1048576
 IPC_LIMIT = 18 * 1048576
 PROCESS_LIMIT = 256 * 1048576
 SETTLE_MS = 500
+# Consume comments and quoted literals before matching statements, both here and in QuickJS.
+_WRITES = re.compile(
+    r"""//[^\r\n\u2028\u2029]*|/\*[\s\S]*?(?:\*/|$)|"""
+    + ''.join(rf"""{q}[^{q}\\]*(?:\\[\s\S][^{q}\\]*)*(?:{q}|$)|""" for q in "'\"`")
+    + r"""(?:^|[;{]|=>)\s*document\.(?=(?:(getElementById|querySelector)\s*\(\s*(['"`])"""
+      r"""([#.]?[A-Za-z_][A-Za-z0-9_-]{0,255})\2\s*\)\s*\.innerHTML\s*\+?=|write(?:ln)?\s*\()"""
+      r"""\s*['"`]\s*<([A-Za-z][A-Za-z0-9]*)(?=[\s>]))""")
+_CONTENT_TAGS = frozenset('article section main div p span h1 h2 h3 h4 h5 h6 ul ol li table tr blockquote'.split())
 STACK_LIMIT = 1048576
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
 # Typed child stop causes -> parent-labelled original HTML; any other error refuses.
 _FALLBACKS = {'timing': 'initial_html_timeout_fallback', 'heap': 'initial_html_heap_fallback',
               'dom': 'initial_html_dom_fallback', 'timers': 'initial_html_timer_fallback'}
+
+
+def _content_writes(parser, scripts):
+    """Find direct markup writes and their initially visible, empty containers."""
+    from .htmlurl import _SCRIPT_TYPES, htmltext
+    writes = False
+    targets = set()
+    for script in scripts:
+        kind = (script.attributes.get('type') or '').strip().lower()
+        if 'src' in script.attributes or (kind and kind not in _SCRIPT_TYPES):
+            continue
+        source = script.text()
+        if 'document.' not in source:
+            continue
+        for match in _WRITES.finditer(source):
+            method, _, name, tag = match.groups()
+            if not tag or tag.lower() not in _CONTENT_TAGS:
+                continue
+            if not method:
+                writes = True
+                continue
+            by_id = method == 'getElementById'
+            if by_id == name.startswith(('#', '.')):
+                continue
+            if len(targets) <= 16:
+                targets.add('#' + name if by_id else name)
+    if len(targets) > 16:
+        return writes, []
+    return writes, [selector for selector in sorted(targets) if (node := parser.css_first(selector)) is not None
+            and node.tag in ('main', 'section', 'div', 'article', 'ul', 'ol', 'table', 'tbody', 'p', 'span')
+            and not node.text(strip=True) and all(child.tag == '-text' for child in htmltext._children(node))
+            and not htmltext._hidden(node) and not any(map(htmltext._dropped, htmltext._ancestors(node)))]
 
 
 def _capture_errors(errors: list[dict], limit: int) -> list[dict]:
@@ -374,7 +415,7 @@ def _host_response(request, fetch, document_url, base_url):
             'url': final_url, 'redirected': final_url != url}
 
 
-def render(source, final_url, fetch, deadline, *, soft_window):
+def render(source, final_url, fetch, deadline, *, soft_window, content_targets=()):
     """Acquire child-requested resources and return a bounded frozen DOM."""
     from .htmlurl import URLPolicyError, URLResourceError, URLTimeoutError
     _check_runtime(deadline=deadline)
@@ -415,7 +456,7 @@ def render(source, final_url, fetch, deadline, *, soft_window):
     watchdog.start()
     try:
         _send(parent, {'source': source, 'url': final_url, 'soft_window': soft_window,
-                       'deadline': deadline})
+                       'deadline': deadline, 'content_targets': content_targets})
         base_url = final_url
         while True:
             now = time.monotonic()
@@ -608,7 +649,8 @@ def _worker(channel, parent_pid):
     try:
         record = _receive(channel)
         result = _guarded_call(lambda: _capture(record['source'], record['url'], channel,
-                               float(record['soft_window']), float(record['deadline'])), protect=True)
+                               float(record['soft_window']), float(record['deadline']), record['content_targets']),
+                               protect=True)
         _send(channel, {'kind': 'result', 'result': result})
     except Exception as exc:
         from .htmlurl import URLTimeoutError
@@ -623,7 +665,7 @@ def _worker(channel, parent_pid):
         channel.close()
 
 
-def _capture(source, url, channel, soft_window, deadline=None):
+def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
     from ._urljs.native import Context, NativeError
     from .htmlurl import URLTimeoutError, _SCRIPT_TYPES
@@ -681,10 +723,12 @@ def _capture(source, url, channel, soft_window, deadline=None):
             if rss * (1 if sys.platform == 'darwin' else 1024) > PROCESS_LIMIT:
                 raise BrewdocError('JS resource process memory limit exceeded')
             return value
-        def inspect_pending():
+        def inspect_pending(timers=None):
             """Observe actual pending work without running completion callbacks."""
+            if timers is None:
+                timers = json.loads(call('Timers'))
             modules = native.pending_modules
-            return {'requests': int(call('Pending')) + unfetched, 'timers': len(json.loads(call('Timers'))),
+            return {'requests': int(call('Pending')) + unfetched, 'timers': len(timers),
                     'modules': modules if modules else None if unknown_modules else 0,
                     'promises': native.pending_promises, 'jobs': bool(native.lib.JS_IsJobPending(native.runtime))}
         def finish(pending, *, timed=False):
@@ -714,7 +758,7 @@ def _capture(source, url, channel, soft_window, deadline=None):
         while pending_parse:
             pending_parse = int(call('ParseResume'))
         call('ParseEnd')
-        call('Boot', url, json.dumps(location))
+        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern)
         booted = True
         if int(call('Policy')):
             errors.append({'category': 'csp_policy_unsupported', 'resource_url': None})
@@ -804,13 +848,21 @@ def _capture(source, url, channel, soft_window, deadline=None):
                     raise NativeError('timer callback limit exceeded', resource=True, fallback='timers')
                 call('RunTimer', timer['id'], int(now))
                 drain()
-            pending = inspect_pending()
-            # Intervals, frames, later one-shot timers, unresolved promises and modules never hold capture open.
-            blocking = (pending['requests'] or queue or added or pending['jobs']
-                        or any(not timer['repeat'] and not timer['frame'] and timer['due'] <= now + SETTLE_MS
-                               for timer in json.loads(call('Timers'))))
-            if not blocking or time.monotonic() >= soft_end:
+            timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))
+            pending = inspect_pending(timers)
+            if time.monotonic() >= soft_end:
                 return finish(pending)
+            if not (pending['requests'] or queue or added or pending['jobs']):
+                one_shots = [t for t in timers if not t['repeat'] and not t['frame']]
+                due = min((t['due'] for t in one_shots), default=math.inf)
+                if due > now + SETTLE_MS:
+                    if not any(t['content'] and started + t['due'] / 1000 < soft_end for t in one_shots):
+                        return finish(pending)
+                    # Wake for the next one-shot without spinning through idle frames and intervals.
+                    time.sleep(max(0, started + due / 1000 - time.monotonic()))
+                    if time.monotonic() >= soft_end:
+                        return finish(pending)
+                    continue
             if not queue and not added:
                 time.sleep(0.005)
     except (NativeError, URLTimeoutError) as exc:

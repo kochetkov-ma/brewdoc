@@ -224,7 +224,7 @@ brewdoc --url https://example.com --render-js auto --out page.md
 ```
 
 Bare `--render-js` means `always`. `auto` runs JS on detected shells, including short pages
-where inline scripts write content markup with `document.write` or `document.writeln`.
+where inline scripts write markup via `document.write`, `document.writeln` or an empty container's `innerHTML`.
 Prefer `auto` for unknown pages: `always` runs JS on every page and can hit an engine
 quota on a page that static mode reads.
 No Node/browser/driver/engine downloads occur during conversion. Explicit --url

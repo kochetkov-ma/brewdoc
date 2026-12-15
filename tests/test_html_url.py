@@ -2013,6 +2013,55 @@ def test_javascript_modes_render_a_static_shell_once_from_the_decoded_source(
     ), "JS must run from the already decoded page and record render_js"
 
 
+@pytest.mark.parametrize("placeholder", [
+    '<div id="app"></div><span hidden>{}</span>',
+    '<div id="app"><span aria-hidden="true">{}</span></div>',
+    '<div id="app"><span style="display:none">{}</span></div>',
+    '<style>.old{{display:none}}</style><div id="app"><span class="old">{}</span></div>',
+], ids=["sibling", "aria", "inline", "stylesheet"])
+def test_hidden_placeholders_do_not_mask_an_empty_app(htmlurl, monkeypatch, placeholder):
+    # GIVEN enough hidden text to exceed the shell threshold
+    html = placeholder.format("x" * 240) + '<script>start()</script>'
+    events = scripted(htmlurl, monkeypatch, {PAGE: page_hop(html)}, '<p>Actual news</p>')
+    assert html.count("x" * 240) == 1, "the placeholder must be present in the fetched source"
+    # WHEN auto checks the visible document
+    code, receipt, markdown = rendering_result(htmlurl._run_url(PAGE, render_js="auto", body_only=True))
+    # THEN the runtime receives the original source exactly once
+    assert (code, receipt["acquisition"]["capture_status"], markdown, events) == (
+        0, "settled", "Actual news\n", ["runtime", PAGE, ("render", html, PAGE)],
+    ), "hidden text must not prevent the app from starting"
+
+
+@pytest.mark.parametrize("sheet, inline, expected", [
+    ("@media screen and (min-width:800px){.compact{display:none}}", "", "Desktop\n"),
+    ("@media (max-width:799px){.compact{display:none}}", "", "Desktop\n\nMobile\n"),
+    (".compact{display:none!important}", "display:block", "Desktop\n"),
+    (".compact{display:none!important}", "display:block!important", "Desktop\n\nMobile\n"),
+    (".compact{display:none} #item{display:block}", "", "Desktop\n\nMobile\n"),
+    (".unused, p.compact{display:none}", "", "Desktop\n"),
+    ("#item{display:block} #item{display:none}", "", "Desktop\n"),
+    (".compact{display:block!important}", "display:none", "Desktop\n\nMobile\n"),
+    (".compact{display:none} @supports (display:grid){.compact{display:grid}}", "", "Desktop\n\nMobile\n"),
+    (".compact{display:none}" * 65, "", "Desktop\n\nMobile\n"),
+    ("/* .compact{display:none} */", "", "Desktop\n\nMobile\n"),
+    (".compact{display:none}", "/* note */ display:block", "Desktop\n\nMobile\n"),
+    (".compact{background-image:url(foo;display:none;bar)}", "", "Desktop\n\nMobile\n"),
+    (r".compact{display:none}</style><style>#item{d\69 splay:block}", "", "Desktop\n\nMobile\n"),
+], ids=["desktop", "mobile", "important", "inline", "specificity", "compound", "order", "unhide",
+        "unknown", "budget", "comment", "inline-comment", "embedded-semicolon", "escaped-override"])
+def test_url_snapshot_respects_embedded_display_rules(htmlurl, monkeypatch, sheet, inline, expected):
+    # GIVEN two versions of the same content and their embedded CSS
+    html = f'<style>{sheet}</style><p>Desktop</p><p id="item" class="compact" style="{inline}">Mobile</p>'
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
+    assert calls == [], "the request must start with an empty network trace"
+    # WHEN a static URL is converted at the existing capture width
+    code, receipt, markdown = rendering_result(htmlurl._run_url(PAGE, body_only=True))
+    # THEN only proven hidden content is suppressed without fetching more resources
+    assert (code, receipt["acquisition"]["mode"], markdown, calls) == (
+        0, "static", expected, [PAGE],
+    ), "visibility must respect cascade order, active media and uncertainty"
+
+
 def test_auto_renders_a_shell_that_also_loads_a_recaptcha_script(htmlurl, monkeypatch, tmp_path):
     # GIVEN an SPA shell with an empty root that also loads reCAPTCHA v3, and a capture that fills it
     html = captcha_shell(RECAPTCHA_V3)

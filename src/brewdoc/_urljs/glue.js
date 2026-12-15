@@ -26,6 +26,10 @@
   const isArray = Array.isArray.bind(Array);
   const asObject = Object;
   const asString = String;
+  const functionSource = Function.call.bind(Function.prototype.toString);
+  const executePattern = Function.call.bind(RegExp.prototype.exec);
+  let writePattern;
+  let contentTargets;
   const asNumber = Number;
   const finiteNumber = Number.isFinite.bind(Number);
   const truncate = Math.trunc.bind(Math);
@@ -635,15 +639,28 @@
     if (timers.size >= 200) { violation = true; throw new RangeError('timer count exceeded'); }
     const id = nextId++;
     const milliseconds = Math.max(0, Math.min(2147483647, Number(delay) || 0));
-    timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame });
+    const targets = [];
+    if (writePattern && !repeat && !frame && !currentScript?.hasAttribute('src')) {
+      const source = functionSource(callback);
+      writePattern.lastIndex = 0;
+      let match;
+      while (targets.length < contentTargets.size && (match = executePattern(writePattern, source))) {
+        if (!match[1]) continue;
+        const selector = match[1] === 'getElementById' ? '#' + match[3] : match[3];
+        if (contentTargets.has(selector) && !targets.includes(selector)) targets.push(selector);
+      }
+    }
+    timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame, targets });
     return id;
   }
 
-  globalThis.__smallBoot = (url, locationJSON) => {
+  globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern) => {
     if (parseState !== 'ready') failParsing(new Error('initial parser view is not ready'));
     const view = parsedView;
     parsedView = undefined;
     baseURL = url;
+    contentTargets = new Set(targetsJSON ? parse(targetsJSON) : []);
+    if (contentTargets.size) writePattern = new RegExp(pattern, 'g');
     installStorage();
     globalThis.window = globalThis.self = view;
     globalThis.document = view.document;
@@ -894,7 +911,19 @@
     if (record.error) state.reject(error(record.name || 'TypeError', record.error));
     else state.resolve(new Response(record));
   };
-  globalThis.__smallTimers = () => controlJSON([...timers].map(([id, timer]) => ({ id, due: timer.due, repeat: timer.repeat, frame: timer.frame })));
+  globalThis.__smallTimers = checkContent => {
+    const empty = create(null);
+    const needsContent = selector => {
+      if (!hasOwn(empty, selector)) {
+        const node = queryOne(selector);
+        empty[selector] = !!node && !node.firstElementChild && !node.textContent.trim();
+      }
+      return empty[selector];
+    };
+    return controlJSON([...timers].map(([id, { due, repeat, frame, targets }]) => ({
+      id, due, repeat, frame, content: !!checkContent && targets.some(needsContent)
+    })));
+  };
   globalThis.__smallRunTimer = (id, now) => {
     clock = now;
     const timer = timers.get(id);

@@ -43,6 +43,15 @@ FAILED = 'https://fixture.test/data?token=[redacted]'
     ('auto', '<script type="text/template">document.write("<p>New</p>")</script>', 'static', 'Catalog\n'),
     ('auto', '<script>document.write("<img src=tracking>")</script>', 'static', 'Catalog\n'),
     ('auto', '<script>// document.write("<p>New</p>")</script>', 'static', 'Catalog\n'),
+    ('auto', '<div id="rows"></div><script>// setTimeout(()=>{ document.getElementById("rows").innerHTML='
+     '"<p>Late</p>" },850);\ndocument.querySelector("p").textContent="Wrong";</script>', 'static', 'Catalog\n'),
+    ('auto', '<div id="rows"></div><script>document.addEventListener("DOMContentLoaded",()=>{'
+     'setTimeout(()=>{ document.getElementById("rows").innerHTML="<p>Late</p>" },850)});</script>',
+     'settled', 'Catalog\n\nLate\n'),
+    ('auto', '<div id="rows"></div><script>/* {document.querySelector("#rows").innerHTML="<p>Late</p>"} */'
+     'document.querySelector("p").textContent="Wrong";</script>', 'static', 'Catalog\n'),
+    ('auto', '<div id="rows"></div><script>const sample=\'{document.querySelector("#rows").innerHTML="<p>Late</p>"}\';'
+     'document.querySelector("p").textContent="Wrong";</script>', 'static', 'Catalog\n'),
 ])
 def test_auto_runs_inline_content_writes_only_for_short_scripted_pages(monkeypatch, mode, script, status, text):
     # GIVEN a short catalog without an app root
@@ -56,6 +65,73 @@ def test_auto_runs_inline_content_writes_only_for_short_scripted_pages(monkeypat
     assert (code, acquisition['capture_status'], acquisition['counts']['requests'], markdown) == (
         0, status, 1, text,
     ), 'auto must recognize content writes while static and inert cases remain unchanged'
+
+
+@pytest.mark.parametrize(('mode', 'target', 'lookup', 'delay', 'status', 'callbacks', 'result'), [
+    ('auto', '', 'getElementById("rows")', 850, 'settled', 1, 'Carbide'),
+    ('always', '', 'querySelector("#rows")', 850, 'settled', 1, 'Carbide'),
+    ('auto', '', 'querySelector("#rows")', 50, 'settled', 1, 'Carbide'),
+    ('always', 'Stock', 'getElementById("rows")', 850, 'partial', 0, 'Stock'),
+    ('auto', 'Stock', 'getElementById("rows")', 850, 'static', 0, 'Stock'),
+    ('auto', '', 'getElementById("rows")', 15000, 'partial', 0, ''),
+])
+def test_delayed_writes_wait_only_for_empty_targets_within_the_soft_window(monkeypatch, mode, target, lookup, delay,
+                                                                          status, callbacks, result):
+    # GIVEN a short visible catalog with hidden text exceeding the shell threshold
+    body = ('<html><body><span hidden>' + 'x' * 240 + '</span>'
+            f'<h1>Catalog</h1><div id="rows">{target}</div><script>'
+            f'setTimeout(function() {{ document.{lookup}.innerHTML += "<p>Carbide</p>" }}, {delay});'
+            '</script></body></html>').encode()
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    assert (body.count(b'setTimeout'), body.count(b'x')) == (1, 240), 'one delayed write beside hidden text'
+    # WHEN rendering under a finite soft window
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
+    # THEN a filled target or out-of-budget timer remains untouched
+    acquisition = receipt['acquisition']
+    assert (code, acquisition['capture_status'], acquisition['counts']['timer_callbacks'], markdown.strip()) == (
+        0, status, callbacks, ('### Catalog\n\n' + result).strip(),
+    ), 'only a plausible missing content timer should extend settling'
+
+
+@pytest.mark.parametrize(('initial', 'fill'), [
+    ('A', ''), ('', 'document.getElementById("aux").textContent="A";'),
+], ids=['populated-first-target', 'first-target-filled-before-settle'])
+def test_later_empty_target_keeps_a_multi_write_timer_active(monkeypatch, initial, fill):
+    # GIVEN one callback updating an existing label before supplying the missing records
+    body = (f'<html><body><h1>Catalog</h1><div id="aux">{initial}</div><div id="rows"></div><script>'
+            'setTimeout(()=>{ document.getElementById("aux").innerHTML="<p>Aux</p>";'
+            ' document.getElementById("rows").innerHTML="<p>Late</p>" },850);'
+            f'{fill}</script></body></html>').encode()
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    assert body.count(b'innerHTML') == 2, 'the second markup write supplies the missing text'
+    # WHEN settling the short page with both writes in one timer
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='auto', body_only=True, timeout=6))
+    # THEN a populated first destination cannot mask the empty second one
+    acquisition = receipt['acquisition']
+    assert (code, acquisition['capture_status'], acquisition['counts']['timer_callbacks'], markdown) == (
+        0, 'settled', 1, '### Catalog\n\nAux\n\nLate\n',
+    ), 'all eligible destinations must participate in the wait decision'
+
+
+@pytest.mark.parametrize('script', [
+    'setTimeout(()=>{ document.getElementById("rows").innerHTML="<p>Late</p>" },850);'
+    'document.getElementById("rows").textContent="Ready";',
+    'function unused(){ document.getElementById("rows").innerHTML="<p>Late</p>" }'
+    'setTimeout(()=>document.querySelector("h1").textContent="Late",850);',
+    'setInterval(()=>{ document.getElementById("rows").innerHTML="<p>Late</p>" },850);',
+], ids=['filled-before-settle', 'unrelated-timer', 'interval'])
+def test_nonblocking_timers_stay_pending_beside_an_inline_content_writer(monkeypatch, script):
+    # GIVEN an initially empty target and delayed work that cannot establish initial content
+    body = ('<html><body><h1>Catalog</h1><div id="rows"></div><script>' + script + '</script></body></html>').encode()
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    assert body.count(b'innerHTML') == 1, 'one candidate write must be present in the source'
+    # WHEN settling the rendered page
+    code, receipt, _ = htmlurl._run_url(URL, render_js='auto')
+    # THEN the pending work must not hold the capture open
+    acquisition = receipt['acquisition']
+    assert (code, acquisition['capture_status'], acquisition['counts']['timer_callbacks'], acquisition['pending']) == (
+        0, 'partial', 0, {**IDLE, 'timers': 1},
+    ), 'only a one-shot callback targeting the still-empty container may hold the capture open'
 
 
 def _paragraph(html):

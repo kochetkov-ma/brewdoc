@@ -290,7 +290,8 @@ aside landmarks outside main or article content.
 
 Comments/head/scripts/styles/templates/active embeds are excluded. Direct hidden,
 aria-hidden=true and effective inline display:none/visibility:hidden omit entire subtrees.
-Inline declarations respect supported values/order/!important; stylesheets are not evaluated.
+Inline declarations respect supported values/order/!important. Local HTML ignores stylesheets.
+[URL acquisition](#url-acquisition) also checks a subset of embedded display rules.
 Unknown nonexcluded elements retain children. SVG title/description/text, canvas fallback and
 body noscript remain; graphical SVG, canvas pixels, MathML, active media and dynamic content are
 omitted. This is static conversion, not browser-complete extraction.
@@ -433,6 +434,22 @@ credentials or a non-default port refuses. The default clean body retains source
 `--article` selects content under the [article contract](#article-selection).
 Local files and static capture do not execute scripts.
 
+URL shell checks and readable output ignore hidden text without changing the HTML sent to JS.
+BrewDoc uses neither a browser nor Readability. It checks embedded `<style>` rules for `display`
+at 1024 CSS pixels, with tag, ID, class, tag-plus-ID or tag-plus-class selectors and comma
+lists. It respects source order, specificity, inline styles and `!important`. Media support
+covers screen/all and a single min/max-width in integer pixels. Print rules stay inactive.
+Unsupported display rules or media disable this extra check. Limits are 65,536 CSS
+characters, 64 selectors and 4,096 matches. Exceeding any limit skips the whole check.
+External stylesheets are never fetched.
+
+URL cleanup also skips `ins.adsbygoogle` with both `data-ad-client` and `data-ad-slot`,
+`itemscope` elements typed as schema.org `WPAdBlock` (HTTP or HTTPS), and
+`#onetrust-banner-sdk[role=dialog][aria-modal=true]`. This filter requires a body and at most
+64 matches. It protects `html`, `body` and containers holding `main`, a main landmark or a schema.org
+`Product`. If no readable body text would remain, the snapshot keeps these ad or consent
+elements. Their text still does not count toward shell detection.
+
 Only public destinations/default ports 80/443 pass. All DNS answers, peers and redirects are
 validated. Since 0.7.1, TLS verifies certificates/hostnames with the operating system verifier
 through truststore 0.10.5: Security framework on macOS, CryptoAPI on Windows, OpenSSL default
@@ -490,7 +507,9 @@ evidence counts only when the visible body text, without script, style, noscript
 under 1,000 characters: `Server: ddos-guard`, `/.well-known/ddos-guard/`, `token.awswaf.com` or
 `gokuProps` (aws-waf, since 0.7.1; such as IMDb or Binance pages answered with HTTP 202), hCaptcha,
 reCAPTCHA or Turnstile hosts, and phrases such as "checking your browser", "please enable cookies"
-or "Проверяем браузер" (generic).
+or "Проверяем браузер" (generic). Generic challenge phrases and enable-JavaScript notices
+are checked in the title, visible body text and non-hidden body `noscript` text. This
+fallback text does not count toward the visible character limits.
 
 A page with that little text and at least one script is a JavaScript shell when it holds an
 enable-JavaScript message, or an empty `#root`, `#app`, `#__next` or `#__nuxt` element and under
@@ -547,10 +566,12 @@ any script runs. Receipt `render_js` is `auto`, `always` or null. `mode` names w
 Prefer `auto` for unknown pages: `always` runs scripts even on pages that convert statically,
 and such a page can hit an engine quota and refuse.
 
-In `auto` mode only, pages with fewer than 200 visible characters have an extra shell check.
-BrewDoc looks for a direct `document.write` or `document.writeln` statement in an inline
-classic script whose first argument starts with quoted markup such as `"<p>"` or `"<article>"`.
-This check applies to the initial HTML only and does not override challenge detection.
+On pages with fewer than 200 visible characters, `auto` also detects inline classic scripts
+that write quoted markup such as `"<p>"` via `document.write` or `document.writeln`, or assign
+or append it to an empty visible container's `innerHTML`. The latter requires a direct
+`document.getElementById` or `document.querySelector` call with a literal ID or simple
+class selector. More than 16 distinct selectors disable this check. Names are limited to
+256 ASCII characters. These checks cover initial HTML only and never override challenges.
 
 The engine starts with `document.readyState` set to `loading`. It dispatches
 `readystatechange` at `interactive`, then `DOMContentLoaded` bubbles from the document
@@ -567,10 +588,13 @@ rewritten. Search UTF-8 body is limited to 16,384 bytes, JSON depth four and 256
 entries. Unsupported options keep partial content without sending; security/resource overflow is
 a hard refusal.
 
-Capture finishes when the page is quiet: no host request in flight or queued, no newly added
-script, no queued Promise job and no one-shot timer due within 500 ms. Repeating timers, animation
-frames, later timers, unresolved promises and pending modules do not hold capture open; such a
-capture ends partial. At the soft window, requests not yet served stay pending. Since 0.7.0 no
+Capture normally finishes with no host request in flight or queued, no newly added script,
+no queued Promise job and no one-shot timer due within 500 ms. In both `auto` and `always`,
+a later one-shot callback matching the short-page `innerHTML` check can keep capture open
+only while at least one of its targets remains empty and the timer is due before the soft deadline.
+Other late timers, intervals, animation frames, unresolved promises and pending modules do
+not hold capture open. Pending work makes the capture partial. At the soft window,
+requests not yet served stay pending. Since 0.7.0 no
 initial or page-inserted script source fetch and no module import starts after the soft window:
 the unfetched sources and imports count as pending requests, later scripts of that batch do not
 run, and an import failed this way adds no `script_execution_failed`. Animation frames
