@@ -2,9 +2,9 @@
 
 BrewDoc converts supported documents to Markdown offline after installation. Keep conversion deterministic. PDF extraction uses available text and structure but not OCR.
 
-Code is in `src/brewdoc/`, tests in `tests/`. BrewDoc supports Python 3.12+.
+Code is in `src/brewdoc/`, tests in `tests/`. BrewDoc supports Python 3.12+. Local and URL HTML conversion requires CPython 3.12–3.14.
 
-- With Python from `.python-version` and Node 24.21.0, run `uv run --locked --extra render-js pytest -q` and `node --test npm/test/launcher.test.cjs` locally. [CI](.github/workflows/ci.yml) runs smoke checks, not these full suites.
+- With Python from `.python-version` and Node 24.21.0, prepare the locked test environment with `uv sync --locked --group dev --extra render-js`. Run `uv run --locked --extra render-js pytest -q` and `node --test npm/test/launcher.test.cjs` locally. [CI](.github/workflows/ci.yml) runs smoke checks.
 - Load [usage](README.md), [formats and limits](FORMATS.md), [installation](INSTALL.md), [benchmark method](benchmarks/METHODOLOGY.md) and [release procedure](RELEASING.md) only as needed.
 - Use actual release assets to verify channel-specific claims.
 - Preserve PDF Unicode in the CLI and `run()` and ASCII compatibility in `render_pdf()`.
