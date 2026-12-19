@@ -1,7 +1,7 @@
 # Installation
 
-These examples select 0.10.0. Use a channel listed as available in
-[that release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.10.0).
+The Python commands install 0.10.1 from PyPI. For standalone downloads, npm and
+Homebrew, use channels listed as available in the [0.10.0 release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.10.0).
 X.Y.Z marks an exact published update version to replace.
 After installation, local conversion and self-check need no network or runtime downloads.
 
@@ -25,8 +25,9 @@ Version 0.9.1 preserves DOCX Unicode in the CLI and `run()` without additional d
 
 Python packages require Python 3.12+. Local and URL HTML require CPython 3.12-3.14;
 other `--url` documents do not.
-Base dependencies are pdfplumber, python-calamine and `truststore==0.10.5`, which checks
-`--url` TLS certificates with the operating system trust store. HTML uses the conditional parser:
+All Python installs include pdfplumber, python-calamine and `truststore==0.10.5`, which
+checks `--url` TLS certificates with the operating system trust store. Python and platform
+markers select the [JavaScript engine](#optional-javascript-capture) and HTML parser.
 
 ```text
 selectolax==1.0.2; python_version < '3.15' and platform_python_implementation == 'CPython'
@@ -43,7 +44,7 @@ Linux/macOS:
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install "brewdoc==0.10.0"
+.venv/bin/python -m pip install "brewdoc==0.10.1"
 .venv/bin/python -c "from importlib.metadata import version; print(version('brewdoc'))"
 .venv/bin/brewdoc --self-check
 .venv/bin/brewdoc file.pdf --out file.md
@@ -53,7 +54,7 @@ Windows PowerShell:
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install "brewdoc==0.10.0"
+.\.venv\Scripts\python.exe -m pip install "brewdoc==0.10.1"
 .\.venv\Scripts\python.exe -c "from importlib.metadata import version; print(version('brewdoc'))"
 .\.venv\Scripts\brewdoc.exe --self-check
 .\.venv\Scripts\brewdoc.exe file.pdf --out file.md
@@ -64,7 +65,7 @@ Update with the same environment's Python and an exact published version:
 Remove with `.venv/bin/python -m pip uninstall brewdoc` on Unix or
 `.\.venv\Scripts\python.exe -m pip uninstall brewdoc` in PowerShell. Dependencies
 remain; remove the dedicated environment when no longer needed. Keep inputs/output outside it.
-For a container recipe using installed Python: `RUN pip install brewdoc==0.10.0`.
+For a container recipe using installed Python: `RUN pip install brewdoc==0.10.1`.
 
 ### uv
 
@@ -72,8 +73,8 @@ Requires installed [uv](https://docs.astral.sh/uv/getting-started/installation/)
 uv can obtain Python when needed. Temporary invocations:
 
 ```sh
-uvx --python 3.12 --from "brewdoc==0.10.0" brewdoc --self-check
-uvx --python 3.12 --from "brewdoc==0.10.0" brewdoc file.pdf --out file.md
+uvx --python 3.12 --from "brewdoc==0.10.1" brewdoc --self-check
+uvx --python 3.12 --from "brewdoc==0.10.1" brewdoc file.pdf --out file.md
 ```
 
 uvx uses a cached environment, creates no persistent PATH command and needs no
@@ -83,7 +84,7 @@ uninstall. Choose another exact version on the next invocation to update.
 For a persistent tool:
 
 ```sh
-uv tool install --python 3.12 "brewdoc==0.10.0"
+uv tool install --python 3.12 "brewdoc==0.10.1"
 uv tool update-shell
 ```
 
@@ -97,7 +98,7 @@ Replace X.Y.Z first. Remove with `uv tool uninstall brewdoc`.
 Requires installed [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) and Python 3.12.
 
 ```sh
-pipx install --python 3.12 "brewdoc==0.10.0"
+pipx install --python 3.12 "brewdoc==0.10.1"
 pipx ensurepath
 ```
 
@@ -216,10 +217,14 @@ the managed keg. Other installations on PATH can still provide a `brewdoc` comma
 
 ## Optional JavaScript capture
 
-Python installs use `brewdoc[render-js]==0.10.0` instead of the base package in the
-chosen install command. It includes `quickjs-ng==0.18.0.2` and bundled LinkeDOM 0.18.14.
-JS needs CPython 3.12-3.14 on macOS ARM64 or 64-bit glibc Linux x86_64/aarch64.
-Windows, macOS Intel, musl and 32-bit systems refuse before requests.
+With 0.10.1, the [plain pip install](#pip) selects `quickjs-ng==0.18.0.2` on
+CPython 3.12-3.14 for macOS arm64 and Linux x86_64 or aarch64. BrewDoc bundles
+LinkeDOM 0.18.14. Existing commands using `brewdoc[render-js]` still work.
+The extra adds no dependencies.
+
+On Linux the package marker cannot distinguish musl from glibc. It selects the engine
+on both, but execution requires 64-bit glibc. JavaScript requests on Windows, Intel
+Macs, musl and 32-bit systems fail before any HTTP request.
 Standalone bundles include admitted JS components on Linux x64 and macOS ARM64.
 
 For an unfamiliar website, start with `--render-js auto`. BrewDoc runs JavaScript
@@ -238,8 +243,8 @@ capped at 12 seconds, and extra time cannot add missing browser features.
 
 No Node/browser/driver/engine downloads occur during conversion. Explicit --url
 fetches the requested page or document and page resources under the [URL policy](FORMATS.md#url-acquisition).
-From source, use `uv sync --locked --extra render-js` and
-`uv run --locked --extra render-js brewdoc --url URL --render-js auto`.
+From source, use `uv sync --locked` and
+`uv run --locked brewdoc --url URL --render-js auto`.
 
 ## npm and npx
 

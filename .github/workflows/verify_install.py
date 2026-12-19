@@ -1099,8 +1099,19 @@ def check_js_refusal(receipt: dict) -> None:
         raise ValueError("Unavailable JS prerequisite refusal changed")
 
 
-def probe_js(enabled: bool) -> dict:
-    """Check installed optional capture or its explicit platform/dependency refusal."""
+def probe_js(render_js: bool) -> dict:
+    """Require the same default engine selection with and without the compatibility extra."""
+    if render_js and "render-js" not in importlib.metadata.metadata("brewdoc").get_all("Provides-Extra", ()):
+        raise ValueError("Installed distribution lacks the render-js compatibility extra")
+    machine = platform.machine()
+    enabled = (platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 15)
+               and ((sys.platform == "darwin" and machine == "arm64")
+                    or (sys.platform == "linux" and machine in {"x86_64", "aarch64"})))
+    return _probe_installed_js(enabled)
+
+
+def _probe_installed_js(enabled: bool) -> dict:
+    """Check bounded capture or the exact refusal before HTTP."""
     import brewdoc
     from brewdoc import BrewdocError
     from brewdoc.htmljs import _check_runtime
@@ -1112,7 +1123,7 @@ def probe_js(enabled: bool) -> dict:
     packages = {item.metadata["Name"].lower().replace("_", "-")
                 for item in importlib.metadata.distributions()}
     if ("quickjs-ng" in packages) != enabled:
-        raise ValueError("Base-only/optional native dependency isolation changed")
+        raise ValueError("Installed quickjs-ng dependency differs from the platform marker")
     footprint = installed_url_runtime(enabled)
     if not enabled or not supported:
         try:
@@ -1447,7 +1458,7 @@ def main() -> None:
     parser.add_argument("mode", choices=("prepare", "prepare-runtime", "verify", "probe", "seal-inspection", "probe-inspection"))
     parser.add_argument("--checkout", type=Path, default=Path.cwd())
     parser.add_argument("--bundle", type=Path, default=Path.cwd())
-    parser.add_argument("--render-js", action="store_true", help="Probe the isolated optional installation")
+    parser.add_argument("--render-js", action="store_true", help="Probe the render-js compatibility installation")
     parser.add_argument("--smoke", action="store_true", help="Use two synthetic probes and only base installations")
     parser.add_argument("--expected-python", help="Require this exact normal-GIL CPython patch")
     parser.add_argument("--target", choices=tuple(TARGETS), help="Require this native runtime target")

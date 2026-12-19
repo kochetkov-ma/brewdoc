@@ -744,6 +744,33 @@ def test_runtime_preparation_copies_the_built_pair_without_changing_root_smoke(t
         "preparing runtime compatibility must preserve the root smoke and seal unchanged distribution bytes"
 
 
+@pytest.mark.parametrize("system,machine,implementation,version,expected", [
+    ("darwin", "arm64", "CPython", (3, 12), True),
+    ("linux", "x86_64", "CPython", (3, 13), True),
+    ("linux", "aarch64", "CPython", (3, 14), True),
+    ("darwin", "x86_64", "CPython", (3, 14), False),
+    ("win32", "AMD64", "CPython", (3, 13), False),
+    ("linux", "x86_64", "CPython", (3, 15), False),
+    ("linux", "aarch64", "PyPy", (3, 12), False),
+])
+def test_default_and_compatibility_extra_require_the_same_engine(monkeypatch, system, machine, implementation,
+                                                              version, expected):
+    # GIVEN the compatibility extra and an isolated platform identity
+    from email.message import Message
+
+    metadata = Message()
+    metadata["Provides-Extra"] = "render-js"
+    monkeypatch.setattr(verification.importlib.metadata, "metadata", lambda name: metadata)
+    monkeypatch.setattr(verification, "sys", types.SimpleNamespace(platform=system, version_info=version))
+    monkeypatch.setattr(verification.platform, "machine", lambda: machine)
+    monkeypatch.setattr(verification.platform, "python_implementation", lambda: implementation)
+    monkeypatch.setattr(verification, "_probe_installed_js", lambda enabled: enabled)
+    # WHEN probing ordinary and compatibility installs
+    results = [verification.probe_js(extra) for extra in (False, True)]
+    # THEN both probes enforce the supported platform marker
+    assert results == [expected, expected], "the compatibility extra must not change native dependencies"
+
+
 @pytest.mark.parametrize("enabled,error,code,stderr,expected_error", [
     (False, "JS engine failed unexpectedly", 1, b"", "Unavailable JS runtime refusal changed"),
     (True, "JS guarded stack prerequisite unavailable", 1, b"", "Unavailable JS runtime refusal changed"),
@@ -751,7 +778,7 @@ def test_runtime_preparation_copies_the_built_pair_without_changing_root_smoke(t
     (True, "JS installed native prerequisites unsupported", 1, b"warning", "CLI exit, receipt, Markdown placement or stderr changed"),
 ])
 def test_optional_refusal_probe_rejects_wrong_direct_reason_exit_or_stderr(monkeypatch, enabled, error, code, stderr, expected_error):
-    # GIVEN a Windows optional or missing-extra result with an incorrect direct/console verdict
+    # GIVEN a missing engine or an unsupported installed binary with a wrong refusal
     import brewdoc
     from brewdoc import htmljs
 
@@ -774,7 +801,7 @@ def test_optional_refusal_probe_rejects_wrong_direct_reason_exit_or_stderr(monke
     # WHEN the complete optional-runtime probe consumes the observations
     # THEN an unrelated native error or incorrect CLI response cannot pass
     with pytest.raises(ValueError, match="^" + expected_error + "$"):
-        verification.probe_js(enabled)
+        verification._probe_installed_js(enabled)
 
 
 def test_subprocess_environment_keeps_cache_but_removes_source_and_interpreter_overrides(monkeypatch):
