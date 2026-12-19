@@ -3,12 +3,14 @@
 Link version-specific INSTALL.md for practical lifecycle instructions; historical
 0.2.0/0.3.0/0.3.1 tags lack that file and link their own README instead. Never change
 release tags/package bytes merely to revise notes.
-Current installation examples select 0.10.0. List a channel as available only after
-its publication and consumer acceptance.
+The 0.10.1 patch publishes only to PyPI. Verify a plain `python -m pip install "brewdoc==0.10.1"`
+and the compatible `[render-js]` extra. The Git tag identifies the source and triggers
+the release workflow. Keep the GitHub release, native downloads, npm and Homebrew at
+0.10.0. List a channel as available only after publication and consumer acceptance.
 
 ## Release format
 
-Use this format for release 0.5.0 and later.
+Use this format for GitHub releases from 0.5.0 onward. The examples below use 0.10.0.
 Leave historical release bodies, tags and packages unchanged. The existing
 admission, publication and consumer gates below still apply.
 

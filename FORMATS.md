@@ -1,9 +1,9 @@
 # Formats
 
 Supported extensions cover the profiles below, not every possible file. Readable PDF needs a text layer;
-unreadable, malformed and unsupported input is refused by name. Base dependencies are pdfplumber,
-python-calamine and `truststore==0.10.5` for `--url` TLS; static HTML adds its conditional native
-parser. Other routes use those or stdlib.
+unreadable, malformed and unsupported input is refused by name. Python installs include pdfplumber,
+python-calamine and `truststore==0.10.5` for `--url` TLS. The HTML parser and JavaScript
+engine have conditional dependencies. Other routes use those or stdlib.
 
 ## Supported readable projections
 
@@ -638,7 +638,10 @@ the wait budget. A longer timeout can help when a connection or download runs ou
 time. It can extend the JS window only up to the 12-second cap. The default already
 reaches that cap. Extra time cannot add unsupported browser features.
 
-`--render-js` requires `brewdoc[render-js]` with `quickjs-ng==0.18.0.2` and bundled LinkeDOM 0.18.14.
+Since PyPI 0.10.1, plain `brewdoc` selects `quickjs-ng==0.18.0.2` on CPython 3.12-3.14
+for macOS arm64 and Linux x86_64 or aarch64. The Linux marker also matches musl.
+`brewdoc[render-js]` remains a compatibility alias with no extra dependencies.
+The engine uses bundled LinkeDOM 0.18.14. JavaScript execution still requires `--render-js`.
 No Node/browser/runtime downloads. Native ABI/resource prerequisites are checked before HTTP.
 JS requires macOS ARM64 or 64-bit glibc Linux x86_64/aarch64; Windows, macOS Intel, musl, 32-bit and
 unsupported ABIs refuse. Execution is a separate process without filesystem/shell APIs or reused

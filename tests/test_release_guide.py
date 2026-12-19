@@ -184,6 +184,30 @@ def test_guide_command_and_version_drift_refuses(release, text):
         guide.check_document(text, "1.2.3", policy)
 
 
+@pytest.mark.parametrize("stale", [
+    "brewdoc[render-js]==0.10.0", "brewdoc@0.10.1", "/releases/download/v0.10.1/SHA256SUMS",
+    "/releases/download/v0.10.0/brewdoc-0.10.1-linux-x64.tar.gz", f"{guide.REPOSITORY}/blob/v0.10.0/INSTALL.md",
+])
+def test_pypi_patch_keeps_downloads_and_npm_on_previous_release(release, capsys, stale):
+    # GIVEN a Python-only patch with older native and npm packages
+    checkout = release[0]
+    (checkout / "pyproject.toml").write_text('[project]\nversion = "0.10.1"\n', encoding="utf-8")
+    (checkout / "src/brewdoc/__init__.py").write_text('__version__ = "0.10.1"\n', encoding="utf-8")
+    (checkout / "README.md").write_text(f"brewdoc==0.10.1 {guide.REPOSITORY}/blob/v0.10.1/INSTALL.md")
+    (checkout / "llms.txt").write_text("brewdoc@0.10.0")
+    install = checkout / "INSTALL.md"
+    install.write_text("/releases/download/v0.10.0/brewdoc-0.10.0-linux-x64.tar.gz")
+    argv = ["check", "--checkout", str(checkout)]
+    assert guide.main(argv) == 0, "each channel must accept its actual release"
+    # WHEN a maintained guide names the wrong version for a channel
+    install.write_text(stale)
+    with pytest.raises(SystemExit) as refusal:
+        guide.main(argv)
+    # THEN a release on one channel cannot change another channel's instructions
+    assert (refusal.value.code, capsys.readouterr().err) == (
+        1, "Release guide refused: Maintained guide flag, version or asset differs\n"), "reject channel drift"
+
+
 def test_complete_release_checksum_inventory_admits_native_and_npm_assets(release):
     # GIVEN release staging with one checksum list for every published asset
     checkout, native, npm, _availability = release

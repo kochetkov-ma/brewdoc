@@ -293,17 +293,20 @@ end
 '''
 
 
-def check_document(text: str, version: str, policy: dict) -> None:
+def check_document(text: str, version: str, policy: dict, *, maintained: bool = False) -> None:
     """Refuse stale versions, unsupported assets and a nonexistent CLI flag."""
-    specs = re.findall(r"brewdoc(?:\[render-js\])?(?:==|@)(\d+\.\d+\.\d+)", text)
+    # Only PyPI and source guides advance for the 0.10.1 patch.
+    bundle = "0.10.0" if maintained and version == "0.10.1" else version
+    specs = re.findall(r"brewdoc(?:\[render-js\])?(==|@)(\d+\.\d+\.\d+)", text)
     guides = re.findall(re.escape(REPOSITORY) + r"/blob/v(\d+\.\d+\.\d+)/(?:INSTALL|README|FORMATS)\.md", text)
     downloads = re.findall(r"/releases/download/v(\d+\.\d+\.\d+)/([^\s)\"'`]+)", text)
-    assets = {f"brewdoc-{version}-{target}.{facts['archive']}" for target, facts in policy["targets"].items()}
-    assets.update({f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz",
+    assets = {f"brewdoc-{bundle}-{target}.{facts['archive']}" for target, facts in policy["targets"].items()}
+    assets.update({f"brewdoc-{bundle}-py3-none-any.whl", f"brewdoc-{bundle}.tar.gz",
                    "SHA256SUMS", "binaries.json", "npm-manifest.json", "release-manifest.json"})
-    assets.update(f"{name}-{version}.tgz" for name in (*policy["npm"]["packages"].values(), policy["npm"]["name"]))
-    if ("brewdoc --version" in text or any(found != version for found in (*specs, *guides))
-            or any(tag != version or name not in assets for tag, name in downloads)):
+    assets.update(f"{name}-{bundle}.tgz" for name in (*policy["npm"]["packages"].values(), policy["npm"]["name"]))
+    if ("brewdoc --version" in text or any(found != version for found in guides)
+            or any(found != (bundle if operator == "@" else version) for operator, found in specs)
+            or any(tag != bundle or name not in assets for tag, name in downloads)):
         raise ValueError("Maintained guide flag, version or asset differs")
 
 
@@ -323,7 +326,7 @@ def main(argv=None) -> int:
         policy = read_json(args.checkout / ".github/distribution.json")
         if args.mode == "check":
             for name in ("README.md", "INSTALL.md", "llms.txt"):
-                check_document((args.checkout / name).read_text(encoding="utf-8"), version, policy)
+                check_document((args.checkout / name).read_text(encoding="utf-8"), version, policy, maintained=True)
             return 0
         if args.native_manifest is None or args.npm_manifest is None or args.output is None:
             parser.error("render requires --native-manifest, --npm-manifest and --output")
