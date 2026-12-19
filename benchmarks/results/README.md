@@ -11,7 +11,7 @@ The historical bundle below uses its own frozen selection and review scope.
 
 ## Historical full-run bundles
 
-Reviewed full-run bundles are versioned on the `benchmark` branch. Each row
+Reviewed full-run bundles are versioned in this directory. Each row
 links to the summary, actual Markdown, portable capture/receipt records,
 source annotations and measured context for one completed run.
 

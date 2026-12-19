@@ -13,8 +13,9 @@ For a complete run, follow the [baseline methodology](METHODOLOGY.md): freeze
 the context, capture all 55 inputs twice, compare observations and review source
 content. Immutable raw results live in `.codex/reports/<UTC>_baseline-results/`.
 Selected completed full runs have reviewed portable bundles in
-`benchmarks/results/<run-id>/`, versioned on the `benchmark` branch. Browse the
-[full-run registry](results/README.md) for summaries and actual outputs.
+`benchmarks/results/<run-id>/` in the repository. Browse the
+[results registry](results/README.md) for reviewed comparisons, historical bundles
+and actual outputs included in those bundles.
 
 The `core` group contains 9 government/research PDFs, 2 Census workbooks,
 1 Apache HTML reference and the Herland EPUB novel.

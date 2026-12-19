@@ -221,8 +221,9 @@ description and separate new result tree.
 
 Keep two storage layers. The local `.codex/reports/<UTC>_baseline-results/` tree
 is the authoritative raw evidence and remains unchanged. A reviewed, portable
-bundle in `benchmarks/results/<run-id>/` is versioned on the `benchmark` branch;
-the [full-run registry](results/README.md) links its summary and actual outputs.
+bundle in `benchmarks/results/<run-id>/` is versioned in the repository.
+The [results registry](results/README.md) links reviewed comparisons and historical
+bundles with their summaries and actual outputs.
 
 Select a completed full run explicitly for sharing. It must account for all 55
 inputs in every pass, including refusals and failures, and retain provenance,
