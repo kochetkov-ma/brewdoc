@@ -36,7 +36,7 @@ def document_package():
 
 @pytest.mark.parametrize("filename,payload", [(b"note.md", b"# Embedded\n"),
                                               (b"file.pdf", b"%PDF-1.7\n%%EOF"),
-                                              (b"file.docx", document_package())])
+                                              (b"file.docx", document_package())], ids=["markdown", "pdf", "docx"])
 def test_embedded_package_preserves_metadata_and_exact_payload(filename, payload):
     # GIVEN an embedded Package object with independent source metadata.
     wrapper, offset = package(payload, filename)

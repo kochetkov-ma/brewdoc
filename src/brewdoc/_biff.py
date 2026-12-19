@@ -18,7 +18,7 @@ from brewdoc._biff_legacy import (legacy_formula, legacy_defined_name, legacy_ex
                                 legacy_external_name, legacy_codepage, legacy_cached_values,
                                 parse_legacy_cell, legacy_row, biff_array_definition,
                                 biff_table_definition)
-from brewdoc._excel_formula import decode_formula
+from brewdoc._excel_formula import _column, decode_formula
 from brewdoc._officeart import (_hyperlink as _office_hyperlink, inspect_biff_object,
                                inspect_officeart, _object_formula)
 
@@ -107,15 +107,6 @@ class _Cursor:
     def number(self, kind: str):
         """Read one little-endian scalar."""
         return struct.unpack("<" + kind, self.take(struct.calcsize("<" + kind)))[0]
-
-
-def _column(number: int) -> str:
-    text = ""
-    while number >= 0:
-        number, remainder = divmod(number, 26)
-        text = chr(65 + remainder) + text
-        number -= 1
-    return text
 
 
 def _address(row: int, column: int) -> str:
@@ -932,6 +923,9 @@ def _emit_cells(cells, merges, shared, tables, sheet, name, state, context, docu
         if sheet["name"] is None:
             location.update(sheet_name_state="not_stored", display_sheet=sheet["display_name"],
                             source_bof_offset=sheet["offset"])
+        if cell["value_type"] == "number" and not math.isfinite(cell["value"]):
+            context.problem(document, "cells", "non-finite BIFF numeric value", location)
+            continue
         merge = next((item for item in merges if item[0] <= row <= item[1] and item[2] <= column <= item[3]), None)
         cell.update(merge_origin=_address(merge[0], merge[2]) if merge else None,
                     merge_range=_address(merge[0], merge[2]) + ":" + _address(merge[1], merge[3]) if merge else None)

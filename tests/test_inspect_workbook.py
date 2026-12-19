@@ -1,8 +1,12 @@
 """Exact native workbook metadata absent from calamine's cached-value projection."""
 
+import hashlib
 import io
+import json
 import struct
+import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 
 import pytest
 from xml.sax.saxutils import escape
@@ -10,7 +14,8 @@ from xml.sax.saxutils import escape
 import brewdoc
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
-from brewdoc._inspection_workbook import _shift_formula, inspect_workbook
+from brewdoc._inspection_workbook import _inspect_ods, _shift_formula, inspect_workbook
+from brewdoc.inspection import inspection_markdown, readable_projection
 from test_workbook_fidelity import fidelity_book
 
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
@@ -19,13 +24,16 @@ XML_SST_RELATION = ('<Relationship Id="strings" '
                     'Target="sharedStrings.xml"/>').encode()
 
 
-def _inspect(data, name="source.xlsx", *, limits=None):
+def _inspect(data, name="source.xlsx", *, limits=None, parents=()):
     """Run the workbook overlay on occurrence-preserving admitted member bytes."""
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         members = tuple((ordinal, info.filename, archive.read(info))
                         for ordinal, info in enumerate(archive.infolist(), 1))
     context = InspectionContext(limits=limits)
-    document = context.document(data, name, parent=None, location={"kind": "source"})
+    parent = None
+    for package in parents:
+        parent = context.document(package, "parent.ods", parent=parent, location={"kind": "source"})
+    document = context.document(data, name, parent=parent, location={"kind": "source"})
     inspect_workbook(data, name, context, document, members=members)
     return context
 
@@ -295,6 +303,75 @@ def _ods(rows):
     return output.getvalue()
 
 
+@pytest.mark.corpus
+def test_ods_hidden_selection_summarizes_visible_blanks_without_changing_report(tmp_path):
+    # GIVEN one styled repeat after the sentence in Visible!A5
+    path = Path(__file__).parent / "fixtures/ods/calamine-any_sheets.ods"
+    table = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
+    with zipfile.ZipFile(path) as archive:
+        sheet = ET.fromstring(archive.read("content.xml")).find(".//" + table + "table")
+    cell = sheet.findall(table + "table-row")[4][1]
+    assert (hashlib.sha256(path.read_bytes()).hexdigest(), sheet.get(table + "name"), cell.tag, cell.attrib) == (
+        "1aef869b5e34ad735010ca37a27fcf081824fd45d2af351542a74d03e3fed01d", "Visible", table + "table-cell",
+        {table + "number-columns-repeated": "16383", table + "style-name": "ce1"},
+    ), "the source must explicitly repeat the styled blank from B5 to XFD5"
+    # WHEN only Hidden is selected and the original inspection evidence is saved
+    artifact = tmp_path / "report.json"
+    code, receipt, markdown = brewdoc.run(path, sheets=["Hidden"], artifact_outputs={"inspection/report": artifact})
+    payload = artifact.read_bytes()
+    findings = json.loads(payload)["findings"]
+    appended = markdown[len(readable_projection(markdown)):]
+    # THEN only the supplement folds all 16,383 records in their original position
+    assert (code, receipt["inspection"]["findings"], len(payload), hashlib.sha256(payload).hexdigest()) == (
+        0, 16432, 11653292, "54586c517ca067688504161e5d2d74e110f6c7f7977d0992fd3a2d44f2d5c96a",
+    ), "selection and presentation must preserve the full ordered report"
+    assert len(appended.encode()) <= 24 * 1024, "the bound supplement must fit in 24 KiB"
+    summary = dict(findings[38], kind="explicit blank cells B5:XFD5 (16383)", details={
+        "document": "document/000001", "first": "finding/000039", "last": "finding/016421",
+        "range": "B5:XFD5", "count": 16383, "shared": findings[38]["details"],
+    })
+    assert appended.split("\n", 2)[2] == inspection_markdown({
+        "findings": findings[:38] + [summary] + findings[16421:],
+    }), "all 49 other items must surround one summary with original location and shared details"
+
+
+def _unchanged(rows):
+    return rows
+
+
+def _summarized_row(rows):
+    return [rows[0], dict(rows[1], kind="explicit blank cells A1:P1 (16)", details={
+        "document": "document/000001", "first": "finding/000002", "last": "finding/000017",
+        "range": "A1:P1", "count": 16, "shared": rows[1]["details"],
+    }), *rows[17:]]
+
+
+@pytest.mark.parametrize("width,parents,records,display,fences", [
+    pytest.param(15, (), _unchanged, _unchanged, 15, id="short"),
+    pytest.param(16, (), _unchanged, _summarized_row, 1, id="complete"),
+    pytest.param(16, (_ods(""),), _unchanged, _unchanged, 16, id="embedded"),
+    pytest.param(16, (), lambda rows: rows[:8] + rows[9:], _unchanged, 15, id="missing-H1"),
+    pytest.param(16, (), lambda rows: rows + [dict(rows[8], id="finding/000020")],
+                 _unchanged, 17, id="duplicate-H1-after-repeat"),
+])
+def test_ods_supplement_folds_only_root_repeats_with_safe_fences(width, parents, records, display, fences):
+    # GIVEN a native repeat whose style can close a normal Markdown fence
+    repeat = f'<table:table-cell table:style-name="```" table:number-columns-repeated="{width}"/>'
+    source = _ods("<table:table-row>" + repeat + "</table:table-row>")
+    report = _inspect(source, "source.ods", parents=parents).report({})
+    assert [row["location"]["cell"] for row in report["findings"][1:width + 1]] == [
+        letter + "1" for letter in "ABCDEFGHIJKLMNOP"[:width]
+    ], "the original repeat must start after the sheet finding with H1 at index eight"
+    # WHEN the admitted sequence has a gap, duplicate or unambiguous addresses
+    report["findings"] = records(report["findings"])
+    expected = inspection_markdown({"findings": display(report["findings"])})
+    markdown = inspection_markdown(report)
+    # THEN only complete and unambiguous root repeats may share one fenced item
+    assert (markdown, markdown.count("\n````json\n"), markdown.count("\n````\n")) == (
+        expected, fences, fences,
+    ), "unsafe repeats must remain verbatim and style text cannot close a fence"
+
+
 def test_ods_source_repeats_formula_error_visibility_and_merge_are_addressed():
     # GIVEN repeated empty rows and columns preceding source cells and a formula error
     data = _ods('<table:table-column table:number-columns-repeated="3" table:visibility="collapse"/>'
@@ -343,6 +420,28 @@ def test_unreadable_native_cell_evidence_cannot_claim_complete(tmp_path, source,
             if item["capability"] in ("cells", "formulas")} == {
         "cells": cell_status, "formulas": formula_status,
     }, "native parse failures must not be overwritten by a final complete coverage update"
+
+
+@pytest.mark.parametrize("axis", ["rows", "columns"])
+@pytest.mark.parametrize("span", [-1, 0])
+def test_ods_invalid_spans_stop_before_endpoint_conversion(monkeypatch, axis, span):
+    # GIVEN an invalid span at A1 and a bounded lookup that cannot loop on negative columns
+    attribute = f'table:number-{axis}-spanned="{span}"'
+    data = _ods(f'<table:table-row><table:table-cell {attribute}/></table:table-row>')
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        content = archive.read("content.xml")
+    assert content.count(attribute.encode()) == 1, "one malformed span must reach native inspection"
+    monkeypatch.setattr("brewdoc._inspection_workbook.column_letters", {1: "A"}.__getitem__)
+    context = InspectionContext()
+    document = context.document(data, "source.ods", parent=None, location={"kind": "source"})
+    # WHEN inspecting the original content member
+    _inspect_ods(((2, "content.xml", content),), context, document)
+    # THEN the invalid span leaves a coverage gap without inventing a cell
+    assert (_cells(context), context.coverage[document, "cells"]) == ({}, {
+        "document": document, "capability": "cells", "status": "unavailable",
+        "reason": "invalid ODS cell span",
+        "locations": [{"kind": "package", "part": "content.xml", "member_ordinal": 2}],
+    }), "nonpositive spans must stop the sheet before constructing an endpoint"
 
 
 def test_ods_repeated_populated_cells_share_the_operation_record_limit():
@@ -439,6 +538,38 @@ def test_embedded_odf_directory_uses_native_caches_and_preserves_original_scope(
              if item["kind"] == "named-expression"]) == (
         {}, 0, [("of:=1+2", "Object A/content.xml")],
     ), "semantic overlay must not retain or inventory the already admitted bytes a second time"
+
+
+def test_xls_parent_cache_preserves_same_address_in_embedded_ods(tmp_path):
+    # GIVEN an XLS Book stream and a second stream with a different Inputs!A1 value
+    from test_biff import compound_book, record, stream
+
+    child = _ods('<table:table-row><table:table-cell office:value-type="float" office:value="97"/>'
+                 '</table:table-row>')
+    standalone = _cells(_inspect(child, "nested.ods"))["A1"]
+    assert (standalone["location"]["qualified_cell"], standalone["details"]["value"]) == (
+        "'Inputs'!A1", 97.0), "the child must expose its own numeric cache"
+    number = record(0x0203, struct.pack("<HHHd", 0, 0, 0, 1.0))
+    parent = bytearray(compound_book(stream(number, sheet_name="Inputs")))
+    # Add eight regular sectors starting at sector 10 and link the Book's right sibling.
+    struct.pack_into("<8I", parent, 512 + 4 * 10, *range(11, 18), 0xFFFFFFFE)
+    struct.pack_into("<I", parent, 1024 + 128 + 72, 2)
+    entry = 1024 + 256
+    label = "nested.ods\0".encode("utf-16le")
+    parent[entry:entry + len(label)] = label
+    struct.pack_into("<HBBIII", parent, entry + 64, len(label), 2, 0, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF)
+    struct.pack_into("<IQ", parent, entry + 116, 10, 4096)
+    parent.extend(child.ljust(4096, b"\0"))
+    path = tmp_path / "parent.xls"
+    path.write_bytes(parent)
+    # WHEN the parent's typed caches are applied after recursive child inspection
+    report = brewdoc.inspect_document(path)
+    cells = [item for item in report["findings"] if item["kind"] == "cell"]
+    # THEN each occurrence keeps its own value and the child's complete native evidence
+    assert ([(item["document"], item["location"]["qualified_cell"], item["details"]["value"])
+             for item in cells], cells[-1]["details"]) == ([
+        ("document/000001", "'Inputs'!A1", 1.0), ("document/000002", "'Inputs'!A1", 97.0),
+    ], standalone["details"]), "parent and child cache coordinates must stay document-local"
 
 
 def test_xls_vba_project_marker_without_directory_cannot_claim_complete_macros():

@@ -1503,8 +1503,10 @@ def page(text):
     ("text/html; charset=windows-1251", "<p>Привет</p>".encode(), PRIVET_HTML, "UTF-8", "fallback"),
     ("text/html; charset=utf-8", ("<p>" + "мир " * 50).encode() + b"\xff</p>", page("мир " * 50 + "\ufffd"),
      "UTF-8", "fallback"),
+    ("text/html", b"<meta http-equiv><p>visible",
+     b'<html><head><meta http-equiv=""></head><body><p>visible</p></body></html>', "UTF-8", "default"),
 ], ids=["header", "meta", "default", "bom", "undeclared-windows-1251", "header-windows-1251-on-utf8-body",
-        "utf8-with-one-invalid-byte"])
+        "utf8-with-one-invalid-byte", "valueless-http-equiv"])
 def test_url_html_receipt_names_the_decoding_charset_and_its_source_without_local_fallback_key(
         htmlurl, monkeypatch, tmp_path, content_type, body, snapshot, charset, source):
     # GIVEN an HTML response and the local conversion of its expected UTF-8 snapshot
@@ -1941,12 +1943,13 @@ def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_be
     NOISE_SHELL.replace('"@type": "Organization"', '"@type": ["Thing", "Organization"]'), BROKEN_LD_SHELL,
     article_shell("x" * 199), quote_shell("x" * 60, "y" * 60), deep_shell("x" * 200),
     article_shell("x" * 200).replace("application/ld+json", "application/ld+json-extra"),
+    '<meta name="description" content><noscript>enable javascript</noscript><script></script>',
 ], ids=["crates-enable-javascript", "hn-empty-root", "vue-russian-message", "next-empty-root",
         "empty-root-150-visible", "empty-root-199-visible", "enable-javascript-900-visible",
         "recaptcha-v3-host-on-shell", "hcaptcha-host-on-shell", "turnstile-host-on-shell", "aws-waf-sdk-on-shell",
         "embedded-tagline-and-javascript-block-only", "embedded-site-noise-only", "embedded-site-type-list-only",
         "embedded-broken-json-ld", "embedded-199-chars", "embedded-nested-quote-counted-once",
-        "embedded-text-before-too-deep-json-ld", "unrelated-script-type"])
+        "embedded-text-before-too-deep-json-ld", "unrelated-script-type", "valueless-description"])
 def test_static_shell_page_refuses_at_javascript_required_and_names_the_auto_retry(htmlurl, monkeypatch, html):
     # GIVEN a 200 JavaScript shell: little visible text, a script and an empty root or enable-JS message
     calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})

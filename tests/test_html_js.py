@@ -217,6 +217,32 @@ def test_host_apis_preserve_created_content_and_settle(script, resources, expect
     ), 'The proved host API must preserve its useful content and settle.'
 
 
+@pytest.mark.parametrize('before,after', [('owner.abort();', ''), ('', 'owner.abort();')],
+                         ids=['already-aborted', 'queued-abort'])
+def test_aborted_fetch_rejects_without_reaching_the_host(before, after):
+    # GIVEN a cancelled fetch followed by an independent live request.
+    source = ('<html><body><p>pending</p><script>const owner=new AbortController();' + before +
+              'fetch("/drop",{signal:owner.signal}).catch(e=>document.querySelector("p").textContent=e.name);' +
+              after + 'fetch("/keep");</script></body></html>')
+    requests = []
+
+    def fetch(request):
+        requests.append(request)
+        return {'body': b'ok'}
+
+    assert source.count('owner.abort();') == 1, 'The signal must be aborted exactly once.'
+    # WHEN the worker drains the request queue.
+    captured = render(source, 'https://fixture.test/', fetch, time.monotonic() + 10, soft_window=10)
+    # THEN the page observes cancellation and only the live request reaches the parent.
+    assert (requests, captured) == (
+        [{'url': 'https://fixture.test/keep', 'kind': 'api', 'origin': 'https://fixture.test', 'requested_with': False}],
+        {'html': source.replace('>pending<', '>AbortError<'), 'capture_status': 'settled', 'errors': [],
+         'error_count': 0, 'pending': IDLE, 'counts': {'promise_jobs': 1, 'timer_callbacks': 0},
+         'engine': 'QuickJS-ng 0.17.0', 'dom_bundle': 'LinkeDOM 0.18.13',
+         'soft_window_seconds': 10, 'unsupported': list(OMISSIONS)},
+    ), 'Cancellation must reject the fetch, skip transport and leave the queue settled.'
+
+
 def test_dynamic_script_element_runs_and_stays_in_the_snapshot():
     # GIVEN a page that appends one parent-served script element.
     source = '<html><body><p id="result">pending</p><script>const s=document.createElement("script");s.src="/chunk.js";document.body.appendChild(s)</script></body></html>'

@@ -223,6 +223,49 @@ def test_all_alternatives_headers_and_inline_bytes_are_preserved():
     assert embedded == [], "unknown images must remain opaque without invented recursive inspection"
 
 
+@pytest.mark.parametrize("prefix,suffix,path", [
+    (b"\r\n", b"", "1"),
+    (b"\r", b"", "1"),
+    (b"Content-Type: multipart/mixed; boundary=b\n\n--b\n\n", b"\n--b--\n", "1.1"),
+])
+def test_headerless_mime_part_keeps_payload_and_link_offsets(prefix, suffix, path):
+    # GIVEN an empty header section followed by a body with another blank line
+    body = b"Hello https://hello.invalid\r\n\r\nTail"
+    source = prefix + body + suffix
+    assert source.count(body) == 1, "the part must contain a single copy of the body"
+    # WHEN inspection locates the first blank line
+    context, _, _ = inspect(source)
+    # THEN the leading separator alone is removed, also inside multipart messages
+    assert [(item["kind"], item["location"]["mime_path"], item["text"], context.payloads.get(item["artifact"]),
+             item["target"], item["location"].get("byte_start"), item["location"].get("byte_end"))
+            for item in context.findings[-2:]] == [
+        ("mime-text", path, body.decode("ascii"), body, None, None, None),
+        ("text_url", path, None, None, "https://hello.invalid", 6, 27),
+    ], "the complete original payload must own the link at its exact byte offsets"
+
+
+@pytest.mark.parametrize("first,second,invalid", [
+    ("bad", "valid@example.org", 1),
+    ("valid@example.org", "bad", 2),
+])
+def test_repeated_headers_keep_defects_on_their_own_occurrence(first, second, invalid):
+    # GIVEN two recipient headers with one malformed address
+    source = f"To: {first}\r\nTo: {second}\r\n\r\nHi".encode("ascii")
+    assert source.count(b"To: ") == 2, "the message must contain both recipient headers"
+    # WHEN inspection validates each original value
+    context, _, _ = inspect(source)
+    headers = [(item["location"]["header_ordinal"], item["text"], item["details"])
+               for item in context.findings[:2]]
+    coverage = context.coverage["document/000001", "text"]
+    # THEN the valid occurrence survives and only the malformed one limits coverage
+    expected = {"bad": (None, {"raw": "bad", "decoding_error": "malformed header: InvalidHeaderDefect"}),
+                "valid@example.org": ("valid@example.org", {"raw": "valid@example.org"})}
+    assert (headers, coverage["status"], coverage["locations"]) == (
+        [(1, *expected[first]), (2, *expected[second])], "partial",
+        [{"kind": "mime", "mime_path": "1", "content_id": None, "header_name": "To", "header_ordinal": invalid}],
+    ), "header order must not transfer defects between recipients"
+
+
 @pytest.mark.parametrize("media", ["message/rfc822", "message/global"])
 def test_nested_messages_and_supported_attachments_recurse_with_exact_bytes(media):
     # GIVEN an attached message encoded as base64

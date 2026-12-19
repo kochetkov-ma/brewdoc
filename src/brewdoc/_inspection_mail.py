@@ -170,7 +170,8 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
     try:
         context.check("nesting", depth + max(0, len(context.active_hashes) - 1), location)
         context.check("payload_bytes", len(raw), location)
-        separator = re.search(rb"\r\n\r\n|\n\n|\r\r", raw)
+        # A headerless part starts with the separator's single blank line.
+        separator = re.match(rb"\r\n?|\n", raw) or re.search(rb"\r\n\r\n|\n\n|\r\r", raw)
         header_end = separator.start() if separator else len(raw)
         body_start = separator.end() if separator else len(raw)
         count = sum(1 for _ in re.finditer(rb"(?m)^[^ \t\r\n][^:\r\n]*:", raw[:header_end]))
@@ -188,7 +189,7 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
                 context.check("decoded_bytes", context.consumed["decoded_bytes"] + len(original) * 4, header_location)
                 text = _decoded_header(value)
                 context.charge("decoded_bytes", len(text.encode("utf-8")), header_location)
-                parsed = headers[header_name]
+                parsed = headers.policy.header_fetch_parse(header_name, value)
                 if parsed.defects:
                     raise ValueError("malformed header: " + ", ".join(type(item).__name__ for item in parsed.defects))
                 context.finding(document, "text", "mime-header", header_location,

@@ -1,3 +1,6 @@
+import hashlib
+import re
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -111,6 +114,76 @@ def cell(text: str, span="", prefix="w") -> str:
     return "<%s:tc>%s%s</%s:tc>" % (prefix, span, paragraph(text, prefix=prefix), prefix)
 
 
+@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
+def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, namespace):
+    # GIVEN independent blocks, inline wrappers and alternatives inside one outer table
+    nested = ("<w:tbl><w:tr>" + cell("A") + cell("B") + "</w:tr><w:tr>"
+              + cell("") + cell("B") + "</w:tr></w:tbl>")
+    rows = [
+        paragraph("before") + nested + paragraph("after"),
+        "<w:p><w:r><w:t>inter</w:t></w:r><w:hyperlink><w:r><w:t>na</w:t></w:r></w:hyperlink>"
+        "<w:r><w:t>tional</w:t></w:r></w:p>" + paragraph("42"),
+        paragraph_xml("<w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:t>c</w:t><w:cr/><w:t>d</w:t>")
+        + paragraph("") + paragraph("  ") + paragraph("e"),
+        "<m:AlternateContent><m:Choice>" + paragraph("wrong") + "</m:Choice>"
+        "<m:Fallback><w:tbl><w:tr>" + cell("kept") + cell("again") + "</w:tr></w:tbl></m:Fallback>"
+        "<m:Fallback>" + paragraph("later") + "</m:Fallback></m:AlternateContent>",
+        paragraph_xml("<w:t>ab</w:t><m:AlternateContent><m:Choice><w:t>wrong</w:t></m:Choice>"
+                      "</m:AlternateContent><w:t>cd</w:t>"),
+        paragraph_xml('<w:t>in</w:t><x:p xmlns:x="urn:other"><x:t>wrong</x:t><w:t>line</w:t></x:p>'),
+    ]
+    source = ('<w:tbl xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+              '<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>'
+              + paragraph("café") + paragraph("東京") + "</w:tc>" + cell("|") + "</w:tr>"
+              + "".join(f"<w:tr><w:tc>{content}</w:tc></w:tr>" for content in rows) + "</w:tbl>")
+    path = docx(tmp_path / "cells.docx", source.replace("w:", "word:"), namespace, "word")
+    assert source.count("<w:tbl") == 3, "one outer table and two nested tables"
+    # WHEN rendering through the Unicode service and ASCII wrapper
+    code, receipt, markdown = rendering_result(brewdoc.run(path))
+    legacy, tally = brewdoc.render_doc(path)
+    # THEN only nonempty groups separate, with one outer span and one escaped pipe
+    expected = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
+                "| café 東京 |  | \\| |\n| --- | --- | --- |\n"
+                "| before A B B after |  |  |\n| international 42 |  |  |\n"
+                "| a b c d e |  |  |\n| kept again |  |  |\n| abcd |  |  |\n| inline |  |  |\n")
+    counts = {**zero_tally(), "chapters": 1, "tables": 1}
+    assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["dropped"],
+            body(markdown), body(legacy), tally) == (
+        0, 1, 1, 0, counts["dropped"], expected, expected.replace("café 東京", "cafe ??"),
+        {**counts, "dropped": {**counts["dropped"], "non_ascii_replaced": 2}},
+    ), "flatten blocks once without splitting words or expanding inner dimensions"
+
+
+@pytest.mark.corpus
+@pytest.mark.parametrize("stem,digest,table_count,headings,regions,table", [
+    ("tika-testWORD", "67797f5691cb5346201f1c40000a959f9f08d05d0b4493b4291e8d5f16e81e65", 2,
+     ["Sample Word Document Title", "Heading Level 1", "Heading Level 2", "Heading Level 3"], 10,
+     "| This is a table |  |\n| --- | --- |\n|  | Nested table More of our nested table |\n"
+     "| The table has things in it |  |\n"),
+    ("poi-deep-table-cell", "31c5bfe1f68c98699cb356891de2e02fe223f633706d666c430ca79fd2cdf6bb",
+     5000, ["Body"], 0, "| " + " ".join(f"Nested level {i}" for i in range(5000)) + " |\n| --- |\n"),
+    ("libreoffice-negative-cell-margin-twips",
+     "874b4a87e9230f42383ca7f15077081b4f9733d3d5c45bf8c0411f48b91b1108", 1, ["Body"], 0,
+     "| Party time |  |  |\n| --- | --- | --- |\n"
+     "| Full Legal Name: | Appalatian Leather Co. -hereinafter Foo- | Spaghetti Hurling Inc. -hereinafter Baa |\n"),
+], ids=["tika", "deep", "sibling"])
+def test_docx_corpus_preserves_cell_boundaries(stem, digest, table_count, headings, regions, table):
+    # GIVEN licensed package bytes and physical Word tables including nested levels
+    path = Path(__file__).parent / "fixtures/docx" / (stem + ".docx")
+    with zipfile.ZipFile(path) as package:
+        root = ET.fromstring(package.read("word/document.xml"))
+    assert (hashlib.sha256(path.read_bytes()).hexdigest(), len(list(root.iter(f"{{{TRANSITIONAL}}}tbl")))) == (
+        digest, table_count), "fixture and nesting must match the reviewed XML"
+    # WHEN projecting the readable chapters
+    code, receipt, markdown = rendering_result(brewdoc.run(path))
+    chapters = body(markdown)
+    # THEN all rows and empty positions remain in the final chapter
+    assert (code, receipt["units"], receipt["tables"], receipt["text_regions"],
+            re.findall(r'^## Chapter \d+: "(.*)"$', chapters, re.M),
+            "".join(re.findall(r"^\|.*\n", chapters.rsplit("## Chapter ", 1)[1], re.M))) == (
+        0, len(headings), 1, regions, headings, table), "preserve chapter order and every block in its outer cell"
+
+
 def test_docx_keeps_main_story_paragraph_and_table_order(tmp_path):
     # GIVEN paragraph, table, and paragraph blocks in main-story order
     table = "<w:tbl><w:tr>%s%s</w:tr></w:tbl>" % (cell("A"), cell("B"))
@@ -127,6 +200,23 @@ def test_docx_keeps_main_story_paragraph_and_table_order(tmp_path):
     assert (tally["chapters"], tally["tables"], tally["text_regions"]) == (1, 1, 2), (
         "the ordered synthetic document must count one chapter, one table, and two text regions"
     )
+
+
+@pytest.mark.parametrize("first,second", [("Body", "Next"), ("First", "Body"), ("Body", "Body")])
+def test_docx_preserves_empty_chapters_explicitly_named_body(tmp_path, first, second):
+    # GIVEN consecutive headings without intervening or trailing prose
+    source = paragraph(first, "Heading1") + paragraph(second, "Heading1")
+    path = docx(tmp_path / "headings.docx", source)
+    assert source.count('w:val="Heading1"') == 2, "both chapters must have explicit heading styles"
+    # WHEN rendering through the service and the legacy adapter
+    code, receipt, markdown = rendering_result(brewdoc.run(path))
+    legacy, tally = brewdoc.render_doc(path)
+    # THEN each heading owns a chapter even when its label matches the implicit default
+    expected = (f'<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "{first}"\n\n'
+                f'<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "{second}"\n')
+    assert (code, receipt["unit_keys"], body(markdown), body(legacy), tally) == (
+        0, ["chapter/000001", "chapter/000002"], expected, expected, {**zero_tally(), "chapters": 2},
+    ), "keep both explicit headings in source order"
 
 
 def test_docx_recognizes_only_title_and_heading_one_through_nine(tmp_path):

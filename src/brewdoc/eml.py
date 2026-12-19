@@ -74,9 +74,13 @@ def _message_parts(message: EmailMessage):
 def _header_text(raw: str) -> str:
     """Decode encoded words strictly and unfold without address or date normalization."""
     unfolded = re.sub(r"\r\n|\r|\n", "", raw)
-    for encoded in re.finditer(r"=\?[^?]+\?[bB]\?([^?]*)\?=", unfolded):
+    for word in re.finditer(r"=\?[^?]+\?([bBqQ])\?([^?]*)\?=", unfolded):
+        if word[1].lower() == "q":
+            if re.search(r"=(?![0-9A-Fa-f]{2})", word[2]):
+                raise BrewdocError("EML header quoted-printable unreadable: invalid escape")
+            continue
         try:
-            base64.b64decode(encoded[1], validate=True)
+            base64.b64decode(word[2], validate=True)
         except (binascii.Error, ValueError) as exc:
             raise BrewdocError("EML header base64 unreadable: %s" % exc) from exc
     fragments = []

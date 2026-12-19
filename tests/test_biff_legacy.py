@@ -60,6 +60,19 @@ def test_legacy_formula_decodes_byte_strings_and_reference_flag_locations(versio
     assert result == '("café"&C5)', "legacy references must not use the BIFF8 column flag layout"
 
 
+@pytest.mark.parametrize("tokens,extra,expected", [
+    (b"\x17\x04\xf0\x9d\x84\x9e", b"", '"𝄞"'),
+    (b"\x20" + bytes(7), b"\x01\x01\x00\x02\x04\xf0\x9d\x84\x9e", '{"𝄞"}'),
+])
+def test_legacy_formula_preserves_surrogate_pairs_in_strings_and_arrays(tokens, extra, expected):
+    # GIVEN one supplementary character stored as four UTF-8 bytes
+    assert (tokens + extra)[-4:] == "𝄞".encode(), "source bytes must encode the entire musical symbol"
+    # WHEN legacy tokens are converted to BIFF8 Unicode fields
+    actual = legacy_formula(tokens, extra, version=5, codepage=legacy_codepage(65001))
+    # THEN both UTF-16 code units belong to the same literal
+    assert actual == expected, "the decoded literal must retain the full character"
+
+
 @pytest.mark.parametrize("version", [2, 3, 4, 5])
 def test_legacy_relative_shared_references_sign_extend_native_row_and_column_widths(version):
     # GIVEN native negative row and column offsets from cell D6

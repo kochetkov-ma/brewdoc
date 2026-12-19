@@ -7,7 +7,7 @@ import statistics
 import unicodedata
 from collections import Counter
 from copy import copy
-from itertools import groupby
+from itertools import groupby, pairwise
 from pathlib import Path
 
 import pdfplumber
@@ -15,14 +15,14 @@ from pdfminer.pdfinterp import PDFPageInterpreter
 from pdfminer.pdftypes import resolve1, stream_value
 from pdfminer.utils import apply_matrix_pt, get_bound
 from pdfplumber.page import PDFPageAggregatorWithMarkedContent
-from pdfplumber.utils import extract_text, get_bbox_overlap
+from pdfplumber.utils import extract_text, extract_words, get_bbox_overlap
 from pdfplumber.utils.exceptions import PdfminerException
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
-from brewdoc._pdf_tables import SUBSCRIPT, WORD_GAP, Component, Resolved, components, resolve
+from brewdoc._pdf_tables import SUBSCRIPT, WORD_GAP, Component, Resolved, components, paired_component, resolve
 from brewdoc.common import (CID_RE, BrewdocError, Rendered, Route, _assemble, head_key, new_tally,
                             reading, sanitise)
 
@@ -64,7 +64,7 @@ def _line_chars(line) -> list:
 
 
 def _gaps(chars) -> list[float]:
-    return [b["x0"] - a["x1"] for a, b in zip(chars, chars[1:]) if b["x0"] - a["x1"] > 0]
+    return [b["x0"] - a["x1"] for a, b in pairwise(chars) if b["x0"] - a["x1"] > 0]
 
 
 def space_unit(lines) -> float:
@@ -119,7 +119,7 @@ def aligned_columns(band, unit: float) -> int:
     starts, threshold = [], max(4.0, WIDE_GAP * unit)
     for line in band:
         chars = _line_chars(line)
-        starts.append([b["x0"] for a, b in zip(chars, chars[1:]) if b["x0"] - a["x1"] >= threshold])
+        starts.append([b["x0"] for a, b in pairwise(chars) if b["x0"] - a["x1"] >= threshold])
     flat = sorted(x for line in starts for x in line)
     shared, cluster = 0, []
     for x in flat + [None]:
@@ -134,14 +134,14 @@ def aligned_columns(band, unit: float) -> int:
 
 def _prose_gutters(band, width: float) -> list[float]:
     """Find repeated prose-column starts without treating numeric columns as page flow."""
-    chars = [char for line in band for char in _line_chars(line)]
-    if len(chars) < GUTTER_MIN_CHARS or sum(char.get("_source_text", char["text"]).isdigit() for char in chars) > len(chars) * 0.12:
+    lines = [_line_chars(line) for line in band]
+    count = sum(map(len, lines))
+    if count < GUTTER_MIN_CHARS or sum(
+            c.get("_source_text", c["text"]).isdigit() for line in lines for c in line) > count * 0.12:
         return []
-    gaps = []
-    for index, line in enumerate(band):
-        for left, right in zip(_line_chars(line), _line_chars(line)[1:]):
-            if right["x0"] - left["x1"] >= max(8, width * 0.015):
-                gaps.append((right["x0"], left["x1"], index))
+    threshold = max(8, width * 0.015)
+    gaps = [(right["x0"], left["x1"], index) for index, line in enumerate(lines)
+            for left, right in pairwise(line) if right["x0"] - left["x1"] >= threshold]
     clusters = []
     for gap in sorted(gaps):
         if not clusters or gap[0] - clusters[-1][0][0] > COLUMN_TOLERANCE:
@@ -154,11 +154,11 @@ def _prose_gutters(band, width: float) -> list[float]:
             continue
         gutter = (min(gap[0] for gap in group) + max(gap[1] for gap in group)) / 2
         # A series of numeric values beside prose labels reads across each row.
-        if all(next(char for char in _line_chars(band[row]) if char["x0"] >= gutter)["text"].isdigit()
+        if all(next(char for char in lines[row] if char["x0"] >= gutter)["text"].isdigit()
                for row in rows):
             continue
         # A left segment that is a bare integer on every line is a line-number rail, not a column.
-        if not all("".join(char["text"] for char in _line_chars(band[row]) if char["x1"] <= gutter).isdigit()
+        if not all("".join(char["text"] for char in lines[row] if char["x1"] <= gutter).isdigit()
                    for row in rows):
             gutters.append(gutter)
     return gutters
@@ -179,7 +179,7 @@ def _bands(lines) -> list[list]:
         return []
     pitch = statistics.median([line["bottom"] - line["top"] for line in lines]) or 1.0
     bands = [[lines[0]]]
-    for previous, current in zip(lines, lines[1:]):
+    for previous, current in pairwise(lines):
         if current["top"] - previous["bottom"] > BLANK_BAND * pitch:
             bands.append([current])
         else:
@@ -205,7 +205,7 @@ def _tabular_run(flags: list[bool]) -> tuple[int, int]:
 def _prose_runs(entry):
     """Separate overlapping source runs before geometric sorting interleaves their letters."""
     chars = entry["chars"]
-    if not any(left["_source_index"] > right["_source_index"] for left, right in zip(chars, chars[1:])):
+    if not any(left["_source_index"] > right["_source_index"] for left, right in pairwise(chars)):
         return [entry["text"]]
     source = {char["_source_index"]: char for char in chars}
     runs = [[]]
@@ -215,7 +215,7 @@ def _prose_runs(entry):
             runs.append([])
         runs[-1].append(char)
     if any(min(first[-1]["x1"], second[-1]["x1"]) - max(first[0]["x0"], second[0]["x0"])
-           >= min(first[0]["size"], second[0]["size"]) for first, second in zip(runs, runs[1:])):
+           >= min(first[0]["size"], second[0]["size"]) for first, second in pairwise(runs)):
         return [extract_text(run, **WORD_GAP) for run in runs]
     return [entry["text"]]
 
@@ -320,9 +320,96 @@ def _column_bands(lines, width):
     return groups
 
 
+def _prose_field(column):
+    """Keep repeated numeric values with their labels even when units follow the amount."""
+    numbers = sum(bool(re.match(r"(?:[A-Z]{2,3})?\W*\d", value)) for value in column)
+    if numbers * 2 >= len(column):
+        return False
+    return sum(sum(any(c.isalpha() for c in word) for word in value.split()) >= 2 for value in column) >= 2
+
+
+def _unique_gap(rows) -> tuple[float, float] | None:
+    """Require one continuous gap at least a median glyph height wide."""
+    chars = sorted((c for row in rows for c in row), key=lambda c: c["x0"])
+    if not chars:
+        return None
+    height = statistics.median(c["height"] for c in chars)
+    end, gap = chars[0]["x1"], None
+    for char in chars:
+        if char["x0"] - end >= height:
+            if gap is not None:
+                return None
+            gap = end, char["x0"]
+        end = max(end, char["x1"])
+    return gap
+
+
+def _inner_gutter(rows) -> float | None:
+    """Verify aligned prose on baselines occupied on both sides of the gap."""
+    gap = _unique_gap(rows)
+    if gap is None:
+        return None
+    cut = sum(gap) / 2
+    pairs = [([c for c in row if c["x1"] <= cut], [c for c in row if c["x0"] >= cut])
+             for row in rows if row and row[0]["x1"] <= cut <= row[-1]["x0"]]
+    aligned = sum(right[0]["x0"] - gap[1] <= COLUMN_TOLERANCE for _, right in pairs)
+    if len(pairs) < 3 or aligned * 3 < 2 * len(pairs):
+        return None
+    fields = [[" ".join(w["text"] for w in extract_words(side, **WORD_GAP)) for side in pair] for pair in pairs]
+    if _numeric_records(fields) >= MIN_TABULAR_LINES or not all(map(_prose_field, zip(*fields))):
+        return None
+    return cut
+
+
+def _table_title(band, box, width):
+    """A distinct centered line following all column runs belongs above the adjacent wide grid."""
+    if box is None or box[2] - box[0] < WIDE_TABLE * width or len(band) < 3:
+        return False
+    line = band[-1]
+    height = line["bottom"] - line["top"]
+    ink = _line_chars(line)
+    if (not ink or abs(line["x0"] + line["x1"] - box[0] - box[2]) > 2 * COLUMN_TOLERANCE
+            or not 0 <= box[1] - line["bottom"] <= height
+            or line["top"] - max(row["bottom"] for row in band[:-1]) < height * 0.4
+            or max(_gaps(ink), default=0) >= height):
+        return False
+    previous = {(c["fontname"], round(c["size"], 1)) for c in _line_chars(band[-2])}
+    return (all((c["fontname"], round(c["size"], 1)) not in previous for c in ink)
+            and min(c["_source_index"] for c in ink) > max(
+                c["_source_index"] for row in band[:-1] for c in row["chars"]))
+
+
+def _column_crops(crop, rows, cuts):
+    bounds = [crop.bbox[0], *cuts, crop.bbox[2]]
+    top, bottom = rows[0]["top"] - 1, max(line["bottom"] for line in rows) + 1
+    ids = {c["_source_index"] for line in rows for c in line["chars"]}
+    for left, right in pairwise(bounds):
+        part = crop.filter(lambda obj: obj["object_type"] != "char" or (
+            obj["_source_index"] in ids and left <= (obj["x0"] + obj["x1"]) / 2 < right))
+        column = _crop(part, left, top, right, bottom, narrow=True)
+        if column is not None and column.chars:
+            yield column
+
+
+def _prose_columns(crop, rows, gutters, recover):
+    """Commit a second cut only if every physical glyph reaches exactly one crop."""
+    if recover and len(rows) >= 3:
+        ink = [_line_chars(row) for row in rows]
+        left = _inner_gutter([[c for c in row if c["x1"] <= gutters[0]] for row in ink])
+        right = _inner_gutter([[c for c in row if c["x0"] >= gutters[0]] for row in ink])
+        cuts = sorted(x for x in (left, gutters[0], right) if x is not None)
+        if len(cuts) == 2:
+            parts = list(_column_crops(crop, rows, cuts))
+            eligible = {c["_source_index"] for row in ink for c in row}
+            owned = [c["_source_index"] for part in parts for c in part.chars if c["text"].strip()]
+            if len(owned) == len(eligible) and set(owned) == eligible:
+                return parts, len(cuts)
+    return _column_crops(crop, rows, gutters), len(gutters)
+
+
 def _text_region(page, crop, tally: dict, margins: list[str],
                  columns: list[float] | None = None, split: bool = True, *,
-                 preserve_unicode: bool = True) -> list[tuple]:
+                 preserve_unicode: bool = True, next_table=None) -> list[tuple]:
     """Render bands in column order while preserving the prepared crop's object exclusions."""
     # Bands first, then a gutter search inside each: a two-column half usually sits under a
     # full-width abstract or table, and a whole-page histogram sees the two mixed.
@@ -333,22 +420,23 @@ def _text_region(page, crop, tally: dict, margins: list[str],
     for band in (_column_bands(lines, page.width) if split else _bands(lines)):
         # A wide unlined table's column whitespace looks like a gutter; alignment across the
         # band tells them apart.
-        tabular = aligned_columns(band, unit) >= MIN_SHARED_COLUMNS
-        chars = [char for line in band for char in line["chars"]]
         gutters = _prose_gutters(band, page.width) if split else []
-        if not gutters and split and not tabular:
+        recover = len(gutters) == 1 and not columns and not any(TABLE_CAPTION_RE.match(row["text"]) for row in band)
+        title = band[-1] if gutters and band[-1] is lines[-1] and _table_title(band, next_table, page.width) else None
+        if not gutters and split and aligned_columns(band, unit) < MIN_SHARED_COLUMNS:
+            chars = [char for line in band for char in line["chars"]]
             gutter = detect_gutter(chars, page.width)
             if gutter is not None and sum(line["x1"] > gutter for line in band) >= MIN_TABULAR_LINES:
                 gutters = [gutter]
 
         def spanning(line):
             """End a column run when its proposed gutter cuts continuous text."""
-            if not gutters:
+            if not gutters or line is title:
                 return True
             ink = _line_chars(line)
             return any(line["x0"] < x < line["x1"] and not any(
                 left["x1"] <= x <= right["x0"] and right["x0"] - left["x1"] > left["size"] * 0.6
-                for left, right in zip(ink, ink[1:])) for x in gutters)
+                for left, right in pairwise(ink)) for x in gutters)
 
         for across, entries in groupby(band, spanning):
             rows = list(entries)
@@ -357,17 +445,11 @@ def _text_region(page, crop, tally: dict, margins: list[str],
                 blocks += _band_blocks(page, rows, flags, tally, margins, columns, crop,
                                        preserve_unicode=preserve_unicode)
                 continue
-            tally["columns_split"] += len(gutters)
-            bounds = [crop.bbox[0], *gutters, crop.bbox[2]]
-            top, bottom = rows[0]["top"] - 1, max(line["bottom"] for line in rows) + 1
-            ids = {c["_source_index"] for line in rows for c in line["chars"]}
-            for left, right in zip(bounds, bounds[1:]):
-                part = crop.filter(lambda obj: obj["object_type"] != "char" or (
-                    obj["_source_index"] in ids and left <= (obj["x0"] + obj["x1"]) / 2 < right))
-                column = _crop(part, left, top, right, bottom, narrow=True)
-                if column is not None and column.chars:
-                    blocks += _text_region(page, column, tally, margins, columns, split=False,
-                                           preserve_unicode=preserve_unicode)
+            parts, splits = _prose_columns(crop, rows, gutters, recover)
+            tally["columns_split"] += splits
+            for column in parts:
+                blocks += _text_region(page, column, tally, margins, columns, split=False,
+                                       preserve_unicode=preserve_unicode)
     return blocks
 
 
@@ -376,7 +458,7 @@ def _inside(char, box):
             and box[1] <= (char["top"] + char["bottom"]) / 2 < box[3])
 
 
-def _page_tables(page, physical=None) -> list:
+def _page_tables(page, physical=None, math_boxes=()) -> list:
     """Resolve physical claims first and use text alignment only for unclaimed records."""
     kept, claimed = [], set()
     if physical is None:
@@ -387,7 +469,7 @@ def _page_tables(page, physical=None) -> list:
         kept.append((table.bbox, table.eligible, table.resolved))
         claimed.update(table.eligible)
     remaining = page.filter(lambda obj: obj["object_type"] != "char" or obj["_source_index"] not in claimed)
-    horizontal = _horizontal_tables(remaining)
+    horizontal, paired = _horizontal_tables(remaining)
     words = remaining.extract_words(**WORD_GAP) if horizontal else []
     bounds = [table.bbox for table in physical] + [table._brewdoc_bounds for table in horizontal]
     for table in horizontal:
@@ -410,7 +492,46 @@ def _page_tables(page, physical=None) -> list:
             continue
         kept.append((bbox, eligible, table.resolved))
         claimed.update(eligible)
+    reserved = [*math_boxes, *(box for box, _, _ in kept)]
+    for table in _paired_tables(page, paired, reserved):
+        if not table.eligible.isdisjoint(claimed):
+            continue
+        result = resolve(page, table, _fold_subscripts, one_per_band=True)
+        if not result.ambiguous:
+            kept.append((table.bbox, table.eligible, result))
+            claimed.update(table.eligible)
     return sorted(kept, key=lambda item: (item[0][1], item[0][0]))
+
+
+def _competing_rule(edge, box):
+    left, top, right, bottom = box
+    if edge["orientation"] == "v":
+        return (edge["height"] > RULE_SNAP and left < edge["x0"] < right
+                and edge["top"] < bottom and edge["bottom"] > top)
+    return (edge["width"] > RULE_SNAP and left < edge["x1"] and edge["x0"] < right
+            and top + RULE_SNAP < edge["top"] < bottom - RULE_SNAP
+            and (abs(edge["x0"] - left) > RULE_SNAP or abs(edge["x1"] - right) > RULE_SNAP))
+
+
+def _paired_tables(page, candidates, reserved):
+    """Keep caption evidence outside the candidate's glyph and rule footprint."""
+    if not candidates:
+        return
+    lines = page.extract_text_lines(**WORD_GAP)
+    if not lines:
+        return
+    reach = BLANK_BAND * statistics.median(line["bottom"] - line["top"] for line in lines)
+    captions = [line for line in lines if TABLE_CAPTION_RE.match(line["text"])]
+    for box, ys in candidates:
+        if (any(get_bbox_overlap(box, other) for other in reserved)
+                or any(get_bbox_overlap(box, other) for other, _ in candidates if other is not box)
+                or any(_competing_rule(edge, box) for edge in page.edges)):
+            continue
+        left, top, right, bottom = box
+        adjacent = sum(line["x0"] < right and left < line["x1"] and (
+            0 <= top - line["bottom"] <= reach or 0 <= line["top"] - bottom <= reach) for line in captions)
+        if table := paired_component(page, box, ys, adjacent == 1):
+            yield table
 
 
 def _horizontal_bounds(page, group):
@@ -423,23 +544,23 @@ def _horizontal_bounds(page, group):
     if not chars:
         return
     reach = BLANK_BAND * statistics.median(c["height"] for c in chars)
-    start = tops[0]
-    for top, bottom in zip(tops, tops[1:]):
+    start = 0
+    for index, (top, bottom) in enumerate(pairwise(tops)):
         if bottom - top <= reach:
             continue
         inside = [c for c in chars if top <= (c["top"] + c["bottom"]) / 2 < bottom]
         if inside and min(c["top"] for c in inside) - top <= reach and bottom - max(
                 c["bottom"] for c in inside) <= reach:
             continue
-        if start < top:
-            yield left, start, right, top
-        start = bottom
-    if start < tops[-1]:
-        yield left, start, right, tops[-1]
+        if start < index:
+            yield (left, tops[start], right, top), tops[start:index + 1]
+        start = index + 1
+    if start < len(tops) - 1:
+        yield (left, tops[start], right, tops[-1]), tops[start:]
 
 
-def _horizontal_tables(page) -> list:
-    """Find repeated numeric records between matching horizontal rules without side borders."""
+def _horizontal_tables(page):
+    """Retain local rule positions for paired fields alongside numeric candidates."""
     groups = []
     for edge in page.edges:
         if edge["orientation"] != "h" or edge["width"] <= 0:
@@ -450,15 +571,17 @@ def _horizontal_tables(page) -> list:
             group = []
             groups.append(group)
         group.append(edge)
-    found = []
-    for bbox in (box for group in groups for box in _horizontal_bounds(page, group)):
+    found, paired = [], []
+    for bbox, ys in (item for group in groups for item in _horizontal_bounds(page, group)):
+        if len(ys) >= 4 and bbox[2] - bbox[0] >= WIDE_TABLE * page.width:
+            paired.append((bbox, ys))
         crop = _crop(page, *bbox)
         for table in crop.find_tables(TEXT_TABLE) if crop is not None else []:
             if _numeric_records(table.extract()) < 2:
                 continue
             table._brewdoc_bounds = bbox
             found.append(table)
-    return found
+    return found, paired
 
 
 def _numeric_records(grid) -> int:
@@ -548,7 +671,7 @@ def _body_columns(page, bbox, structural, *, words=None) -> list[float]:
         return []
     intervals = [(statistics.median(anchor[2] for anchor in group), statistics.median(anchor[3] for anchor in group))
                  for group in stable]
-    gaps = [right[0] - left[1] for left, right in zip(intervals, intervals[1:]) if right[0] > left[1]]
+    gaps = [right[0] - left[1] for left, right in pairwise(intervals) if right[0] > left[1]]
     reach = max(height * 4, statistics.median(gaps) * 3) if gaps else height * 4
     intervals = [span for span in intervals if bbox[0] - reach <= span[0] and span[1] <= bbox[2] + reach]
     if len(intervals) < 2:
@@ -563,7 +686,7 @@ def _body_columns(page, bbox, structural, *, words=None) -> list[float]:
     if len(labels) == 1 and len(intervals) >= 3:
         intervals.insert(0, (min(word["x0"] for word in labels[0]), max(word["x1"] for word in labels[0])))
     boundaries = [min(bbox[0], intervals[0][0] - 1)]
-    for left, right in zip(intervals, intervals[1:]):
+    for left, right in pairwise(intervals):
         if left[1] >= right[0]:
             return []
         candidates = [x for x in structural[1:-1] if left[1] < x < right[0]]
@@ -645,9 +768,14 @@ def _math_regions(page) -> list:
         ordinary = sum(char["_source_text"].isalpha() and not _math_font(char["fontname"]) for char in ink)
         if ordinary >= 35 and ordinary >= len(ink) * 0.6:
             prose.append((line["x0"], line["top"], line["x1"], line["bottom"] + 2))
-    chars = [char for char in page.chars if char["upright"] and char["text"].strip()
-             and not any(box[0] <= (char["x0"] + char["x1"]) / 2 <= box[2]
-                         and box[1] <= (char["top"] + char["bottom"]) / 2 <= box[3] for box in prose)]
+    chars = []
+    for char in page.chars:
+        if not char["upright"] or not char["text"].strip():
+            continue
+        x = (char["x0"] + char["x1"]) / 2
+        y = (char["top"] + char["bottom"]) / 2
+        if not any(top <= y <= bottom and left <= x <= right for left, top, right, bottom in prose):
+            chars.append(char)
     if not chars:
         return []
     height = statistics.median(char["height"] for char in chars)
@@ -676,7 +804,7 @@ def _math_regions(page) -> list:
                   and not any(a["fontname"] == b["fontname"] and not _math_font(a["fontname"])
                               and a["text"].isalpha() and b["text"].isalpha()
                               and b["x0"] - a["x1"] > a["size"] * WORD_GAP["x_tolerance_ratio"]
-                              for a, b in zip(ordered, ordered[1:])))
+                              for a, b in pairwise(ordered)))
         if (dominant or label or short_tier or bridge) and (not current or close):
             current.append(tier)
         else:
@@ -834,7 +962,7 @@ def _fold_subscripts(source, box, text: str, chars=None) -> str:
                     and c["bottom"] < (dash["top"] + dash["bottom"]) / 2 for c in digits)):
         return text[0] + "^" + text[1:]
     reach = max(min(abs(char["top"] - line) for line in lines) for char in small) + 0.5
-    pitch = min((later - earlier for earlier, later in zip(lines, lines[1:])), default=reach + 1)
+    pitch = min((later - earlier for earlier, later in pairwise(lines)), default=reach + 1)
     if reach >= pitch:
         return text
     return extract_text(chars, y_tolerance=reach, **WORD_GAP).replace("\n", " ") or text
@@ -957,7 +1085,7 @@ def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
         if not inferred or headed(word) is not None:
             return [word]
         chars, candidates = word["chars"], []
-        for index, (left_char, right_char) in enumerate(zip(chars, chars[1:]), 1):
+        for index, (left_char, right_char) in enumerate(pairwise(chars), 1):
             if (id(left_char), id(right_char)) not in gaps:
                 continue
             fragments = [dict(word, chars=part, x0=min(char["x0"] for char in part),
@@ -980,7 +1108,7 @@ def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
         if header:
             # Contiguous character edges can differ by sub-micropoint rounding residue.
             gaps = {(id(left), id(right)) for word in ordered_words
-                    for left, right in zip(word["chars"], word["chars"][1:])
+                    for left, right in pairwise(word["chars"])
                     if right["x0"] - left["x1"] > 1e-6}
             grouped = []
             for word in ordered_words:
@@ -1004,7 +1132,7 @@ def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
                        or any(left["x1"] <= boundary <= right["x0"]
                               and right["x0"] - left["x1"] <= height * 0.6
                               and re.search(r"[A-Za-z]", left["text"]) and re.search(r"[A-Za-z]", right["text"])
-                              for left, right in zip(ordered_words, ordered_words[1:])))}
+                              for left, right in pairwise(ordered_words)))}
         for word in ordered_words:
             column = column_at(word["x0"] + 1 if inferred else (word["x0"] + word["x1"]) / 2)
             if header and (aim := headed(word)) is not None:
@@ -1233,7 +1361,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False) -> tuple[l
                             and abs(obj["x1"] - bar["x1"]) <= RULE_SNAP for bar in math_bars))
 
     page = page.filter(outside_math)
-    tables = _page_tables(page, physical)
+    tables = _page_tables(page, physical, [box for box, _, _ in mathematics])
     columns, margins = _rule_columns(page), []
     regions = [(bbox, (chars, bars), "math") for bbox, chars, bars in mathematics]
     claimed = {i for _, eligible, _ in tables for i in eligible}
@@ -1283,14 +1411,14 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False) -> tuple[l
                                 (obj["upright"] and obj["_source_index"] not in counted))))
         return _crop(filtered, *box, narrow=residual)
 
-    def text_region(box):
+    def text_region(box, next_table=None):
         """Emit residual upright text; rotated stamps and labels stay out of the reading order."""
         crop = crop_region(box, residual=True)
         if crop is None or not any(c["text"].strip() for c in crop.chars):
             return []
         count_chars(crop.chars)
         return _text_region(page, crop, tally, margins, columns,
-                            preserve_unicode=preserve_unicode)
+                            preserve_unicode=preserve_unicode, next_table=next_table)
 
     def object_block(box, cells, kind):
         """Emit one table or math object and account for its source characters once."""
@@ -1337,7 +1465,8 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False) -> tuple[l
                 break
             group.append(item)
             bottom = max(bottom, item[0][3])
-        blocks = text_region((box[0], box[1], box[2], top))
+        next_table = group[0][0] if len(group) == 1 and group[0][2] == "table" else None
+        blocks = text_region((box[0], box[1], box[2], top), next_table)
         groups = []
         for item in sorted(group, key=lambda item: item[0][0]):
             if not groups or item[0][0] >= max(other[0][2] for other in groups[-1]):

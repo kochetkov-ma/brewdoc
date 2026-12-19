@@ -625,8 +625,8 @@
   "rc": 0,
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
-  "tables": 2,
-  "text_regions": 163,
+  "tables": 3,
+  "text_regions": 161,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -732,7 +732,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 2,
-  "text_regions": 70,
+  "text_regions": 76,
   "unit_keys": [
    "page/000001",
    "page/000002",

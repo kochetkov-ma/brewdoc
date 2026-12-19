@@ -842,13 +842,38 @@ def test_biff12_rich_value_source_count_and_structure_failures_remain_explicit(s
         "native rich value count and reference failures cannot produce a complete empty report")
 
 
+def _dynamic_array_metadata():
+    """Provide one native XLDAPR cell metadata block."""
+    return (_record(332) + _record(335, struct.pack("<II", 5, 42) + _wide("XLDAPR"))
+            + _record(339, struct.pack("<I", 1) + _wide("XLDAPR")) + _record(52)
+            + _record(4096, b"\0" * 4) + _record(4097) + _record(53) + _record(340)
+            + _record(337, struct.pack("<II", 1, 1)) + _record(51, struct.pack("<IiI", 1, 1, 0))
+            + _record(338) + _record(333))
+
+
+@pytest.mark.parametrize("kind,payload,reason", [
+    (4, b"\x02", "invalid BIFF12 Boolean value"),
+    (2, struct.pack("<I", 0x7FF00000), "non-finite BIFF12 numeric value"),
+])
+def test_biff12_unreadable_cell_never_passes_its_metadata_to_the_next_cell(kind, payload, reason):
+    # GIVEN a dynamic array reference for malformed C5 followed by ordinary D5
+    reference = _record(49, struct.pack("<i", 1))
+    cells = _row(4) + reference + _record(kind, _cell(2, payload)) + _record(5, _cell(3, struct.pack("<d", 42)))
+    assert cells.count(reference) == 1, "only the first cell carries a metadata reference"
+    # WHEN the source reader encounters the invalid value
+    context = _inspect(_members(cells, extra=((5, "xl/metadata.bin", _dynamic_array_metadata()),)))
+    # THEN D5 keeps its own value without inheriting C5's dynamic array flag
+    coverage = context.coverage["document/000001", "cells"]
+    values = [(item["location"]["cell"], item["details"]["value"], "metadata" in item["details"])
+              for item in context.findings if item["kind"] == "cell"]
+    assert (coverage["status"], coverage["reason"], [loc["cell"] for loc in coverage["locations"]], values) == (
+        "partial", reason, ["C5"], [("D5", 42.0, False)]
+    ), "the error and metadata must stay with their physical source cell"
+
+
 def test_biff12_known_dynamic_array_metadata_binds_source_flags_to_the_actual_cell():
     # GIVEN known dynamic-array future metadata has one native block and a source cell reference
-    metadata = (_record(332) + _record(335, struct.pack("<II", 5, 42) + _wide("XLDAPR"))
-                + _record(339, struct.pack("<I", 1) + _wide("XLDAPR")) + _record(52)
-                + _record(4096, b"\0" * 4) + _record(4097) + _record(53) + _record(340)
-                + _record(337, struct.pack("<II", 1, 1)) + _record(51, struct.pack("<IiI", 1, 1, 0))
-                + _record(338) + _record(333))
+    metadata = _dynamic_array_metadata()
     assert metadata.count(_wide("XLDAPR")) == 2, "native type and future-store names agree exactly"
     # WHEN the future block is joined to the following actual source cell
     cells = _row(4) + _record(49, struct.pack("<i", 1)) + _record(5, _cell(2, struct.pack("<d", 42)))

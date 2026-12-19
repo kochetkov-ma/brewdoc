@@ -625,10 +625,12 @@
         request.with_credentials = xhr.with_credentials;
         request.headers_conflict = xhr.headers_conflict;
       }
-      pending.set(id, { resolve, reject, aborted: false });
+      pending.set(id, { resolve, reject });
       options.signal?.addEventListener('abort', () => {
         const state = pending.get(id);
-        if (state) { state.aborted = true; state.reject(error('AbortError', 'request aborted')); pending.delete(id); }
+        if (!state) return;
+        pending.delete(id);
+        state.reject(error('AbortError', 'request aborted'));
       }, { once: true });
       requests.push(request);
     });
@@ -947,14 +949,14 @@
     }
   };
   globalThis.__smallRequests = () => {
-    const active = requests.splice(0).filter(request => !pending.get(request.id)?.aborted);
+    const active = requests.splice(0).filter(request => pending.has(request.id));
     return controlJSON(active);
   };
   globalThis.__smallComplete = serialized => {
     const record = parse(serialized);
     const state = pending.get(record.id);
     pending.delete(record.id);
-    if (!state || state.aborted) return;
+    if (!state) return;
     if (record.error) state.reject(error(record.name || 'TypeError', record.error));
     else state.resolve(new Response(record));
   };

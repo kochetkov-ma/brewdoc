@@ -5,7 +5,8 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
-from statistics import median
+from itertools import pairwise
+from statistics import median, multimode
 
 from pdfplumber.table import DEFAULT_SNAP_TOLERANCE
 from pdfplumber.utils import extract_words
@@ -13,6 +14,7 @@ from pdfplumber.utils import extract_words
 Box = tuple[float, float, float, float]
 SNAP = DEFAULT_SNAP_TOLERANCE
 SUBSCRIPT = 0.75  # Font size relative to the body of a cell.
+CELL_GAP = 0.2  # Maximum within-word gap in em.
 WORD_GAP = {"x_tolerance_ratio": 0.15}  # Preserve tight TeX word gaps.
 
 
@@ -96,7 +98,7 @@ def _separate_rules(page, cells, axis):
             bars[obj[low], obj[high]].add((obj[near], obj[far]))
     for (left, right), spans in bars.items():
         ordered = sorted(spans)
-        for (start, before), (after, end) in zip(ordered, ordered[1:]):
+        for (start, before), (after, end) in pairwise(ordered):
             if not 0 < after - before <= SNAP:
                 continue
             if any(e["orientation"] == cross and left - SNAP <= e[low] <= right + SNAP
@@ -240,7 +242,7 @@ def _extend(cells, edges, positions, others):
         supported = [line for line in records if len({bisect_right(xs, x) for x, _ in line}) >= 2]
         if len(supported) >= 2 and (tails or (
                 len(supported) == len(lines) and all(_aligned(a, b) for a, b in zip(*supported[:2])))):
-            cells.extend((x, bottom, stop, end) for x, stop in zip(xs, xs[1:]))
+            cells.extend((x, bottom, stop, end) for x, stop in pairwise(xs))
     ys = _intervals(cells, 1)
     bounds = [(e["x0"], e["x1"]) for e in horizontal if e["top"] in (top, bottom, ys[-1])]
     if len(bounds) >= 2:
@@ -249,7 +251,7 @@ def _extend(cells, edges, positions, others):
             start = left
         if abs(end - right) <= SNAP:
             end = right
-        for y, stop in zip(ys, ys[1:]):
+        for y, stop in pairwise(ys):
             band = [c for c in cells if c[1] <= y and c[3] >= stop]
             rules = [e for e in horizontal if e["top"] in (y, stop)]
             if not band or (len(rules) < 2 and y < bottom):
@@ -273,12 +275,12 @@ def _extend(cells, edges, positions, others):
             if not all(any(_aligned(column[0], item) for item in column[1:]) for column in columns):
                 continue
             spans = [(min(a for a, _ in column), max(b for _, b in column)) for column in columns]
-            if any(a[1] >= b[0] for a, b in zip(spans, spans[1:])):
+            if any(a[1] >= b[0] for a, b in pairwise(spans)):
                 continue
             cuts = [right if side else spans[0][0]]
-            cuts.extend((a[1] + b[0]) / 2 for a, b in zip(spans, spans[1:]))
+            cuts.extend((a[1] + b[0]) / 2 for a, b in pairwise(spans))
             cuts.append(spans[-1][1] if side else left)
-            cells.extend((a, y, b, stop) for a, b in zip(cuts, cuts[1:]) for y, stop in zip(ys, ys[1:]))
+            cells.extend((a, y, b, stop) for a, b in pairwise(cuts) for y, stop in pairwise(ys))
     if ys[-1] > bottom:
         return _open_body(positions, edges, xs, bottom, ys[-1])
     return positions
@@ -312,7 +314,7 @@ def _partial_tiers(cells, edges, positions):
             cells.remove(cell)
             for (y, dividers), (stop, _) in zip(tiers, [*tiers[1:], (bottom, [])]):
                 cuts = [left, *(x for x in dividers if left < x < right), right]
-                cells.extend((a, y, b, stop) for a, b in zip(cuts, cuts[1:]))
+                cells.extend((a, y, b, stop) for a, b in pairwise(cuts))
 
 
 def _aligned_fields(cells, glyphs):
@@ -387,15 +389,93 @@ def components(page) -> list[Component]:
     return sorted(found, key=lambda item: (item.bbox[1], item.bbox[0]))
 
 
-def _records(cells, table):
+def _cuts_word(chars, edge):
+    """Check both ink and tight gaps where an outer edge could detach a word fragment."""
+    near = []
+    for char in chars:
+        if char["x0"] < edge < char["x1"]:
+            return True
+        gap = char["size"] * CELL_GAP
+        if char["x0"] - gap <= edge <= char["x1"] + gap:
+            near.append(char)
+    return any(a["x1"] <= edge <= b["x0"] and b["x0"] - a["x1"] <= max(a["size"], b["size"]) * CELL_GAP
+               for line in _lines(near) for a, b in pairwise(line))
+
+
+def _paired_split(bands, captioned: bool) -> float | None:
+    """Require two consistently aligned fields wrapping inside each ruled body interval."""
+    if not all(bands):
+        return None
+    header = _lines(bands[0])
+    if len(header) != 1 or len(heads := _runs(header[0])) != 2:
+        return None
+    body = [c for band in bands[1:] for c in band]
+    if not captioned:
+        fonts = {c["fontname"] for c in header[0]}
+        dominant = multimode(c["fontname"] for c in body)
+        if len(fonts) != 1 or len(dominant) != 1 or dominant[0] in fonts:
+            return None
+    em = median(c["size"] for c in body)
+    max_pitch = 1.25 * median(c["height"] for c in body)
+    low, high = heads[0][1], heads[1][0]
+    tails = []
+    for band in bands[1:]:
+        lines = _lines(band)
+        if len(lines) < 2 or any(b[0]["bottom"] - a[0]["bottom"] > max_pitch
+                                 for a, b in pairwise(lines)):
+            return None
+        active = heads
+        for index, line in enumerate(lines):
+            runs = _runs(line)
+            if index >= 2 and len(runs) == 1:
+                active = [head for head in active if abs(runs[0][0] - head[0]) <= SNAP]
+                tails.append(runs[0])
+            if len(runs) != len(active) or any(abs(run[0] - head[0]) > SNAP for run, head in zip(runs, active)):
+                return None
+            if len(runs) == 2:
+                low, high = max(low, runs[0][1]), min(high, runs[1][0])
+    split = (low + high) / 2
+    if high - low <= em or any(a < split < b for a, b in tails):
+        return None
+    return split
+
+
+def paired_component(page, bbox, ys, captioned) -> Component | None:
+    """Admit whole glyphs within ruled bands before assigning them to paired fields."""
+    left, top, right, bottom = bbox
+    positions = []
+    bands = [[] for _ in ys[1:]]
+    ink = [c for c in page.chars if c["text"].strip() and c["top"] < bottom and c["bottom"] > top]
+    if any(c["x0"] < right and c["x1"] > left and (c["top"] < top or c["bottom"] > bottom) for c in ink):
+        return None
+    if _cuts_word(ink, left) or _cuts_word(ink, right):
+        return None
+    for char in page.chars:
+        x, y = _centre(char)
+        if left <= x < right and top <= y < bottom:
+            positions.append((x, y, char))
+            if char["text"].strip():
+                band = bisect_right(ys, y) - 1
+                if not char["upright"] or char["top"] < ys[band] or char["bottom"] > ys[band + 1]:
+                    return None
+                bands[band].append(char)
+    split = _paired_split(bands, captioned)
+    if split is None or any(c["x0"] < split < c["x1"] for band in bands for c in band):
+        return None
+    xs = [left, split, right]
+    cells = [(x, y, stop, end) for y, end in pairwise(ys) for x, stop in pairwise(xs)]
+    eligible = frozenset(c["_source_index"] for _, _, c in positions if c["text"].strip())
+    return Component(cells, xs, ys, eligible, _assign(cells, positions))
+
+
+def _records(cells, table, one_per_band=False):
     """Partition independently populated baselines, retaining centred stubs and wraps."""
     fields = defaultdict(list)
     for cell in cells:
         chars = table.glyphs.get(cell, ())
         column = table.xs.index(cell[0])
-        lines = _lines(chars)
         # A broad band may omit the body dividers of its closed header.
-        if len(lines) > 1 and cell[2] == table.xs[-1] and column == 0:
+        if column == 0 and cell[2] == table.xs[-1] and len(lines := _lines(chars)) > 1:
             runs = [_runs(line) for line in lines]
             if sum(len(row) >= 2 for row in runs) >= 2:
                 for line, spans in zip(lines, runs):
@@ -404,6 +484,8 @@ def _records(cells, table):
                         fields[index].extend(c for c in line if left <= c["x0"] < right)
                 continue
         fields[column].extend(c for c in chars if c["text"].strip())
+    if one_per_band:
+        return [fields]
     starts = {c["_source_index"]: col for col, chars in fields.items() for c in chars}
     lines = _lines(c for chars in fields.values() for c in chars)
     rows = []
@@ -431,7 +513,7 @@ def _records(cells, table):
                        abs(rows[a][col][-1]["x1"] - rows[b][col][-1]["x1"])) <= height / 100
                    for col in common) >= 2
 
-    if not any(independent(a, b) for a, b in zip(anchors, anchors[1:])):
+    if not any(independent(a, b) for a, b in pairwise(anchors)):
         return [fields]
     data = [rows[i] for i in anchors]
     records = dict(zip(anchors, data))
@@ -460,7 +542,7 @@ def _cell_text(chars, spaces):
     def spaced(line):
         # A narrow printed space still separates words. A script may occupy a reserved gap.
         markers = []
-        for a, b in zip(line, line[1:]):
+        for a, b in pairwise(line):
             start, stop = a["_source_index"] + 1, b["_source_index"]
             if start < stop and all(i in spaces for i in range(start, stop)):
                 markers.append(spaces[start])
@@ -468,7 +550,7 @@ def _cell_text(chars, spaces):
 
     rotated = [c["matrix"][1] > 0 for c in chars if not c["upright"]]
     if rotated:
-        words = extract_words(spaced(chars), x_tolerance_ratio=0.2, char_dir_rotated="btt" if all(rotated) else None)
+        words = extract_words(spaced(chars), x_tolerance_ratio=CELL_GAP, char_dir_rotated="btt" if all(rotated) else None)
     else:
         words = []
         lines = _lines(chars)
@@ -487,11 +569,11 @@ def _cell_text(chars, spaces):
         for line in lines:
             height = max(c["size"] for c in line)
             words.extend(extract_words(spaced(sorted(line, key=lambda c: c["x0"])),
-                                       x_tolerance=height * 0.2, y_tolerance=height))
+                                       x_tolerance=height * CELL_GAP, y_tolerance=height))
     return " ".join(word["text"] for word in words)
 
 
-def resolve(page, table: Component, fold_subscripts) -> Resolved:
+def resolve(page, table: Component, fold_subscripts, *, one_per_band=False) -> Resolved:
     """Rebuild words only from glyphs assigned to a single final cell."""
     bands = defaultdict(list)
     spaces = {c["_source_index"]: c for group in table.glyphs.values() for c in group if c["text"].isspace()}
@@ -499,7 +581,7 @@ def resolve(page, table: Component, fold_subscripts) -> Resolved:
         bands[cell[1]].append(cell)
     matrix, owned = [], []
     for top in sorted(bands):
-        for record in _records(bands[top], table):
+        for record in _records(bands[top], table, one_per_band):
             row, ids = [""] * (len(table.xs) - 1), {}
             for col, chars in record.items():
                 if not chars:

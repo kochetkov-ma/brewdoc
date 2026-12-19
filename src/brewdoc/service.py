@@ -16,8 +16,8 @@ from brewdoc.eml import ROUTE as EML_ROUTE
 from brewdoc.epub import ROUTE as EPUB_ROUTE
 from brewdoc.epub import _limit as _epub_limit
 from brewdoc.htmltext import ARTICLE_OMISSION, LINKS_OMISSION, ROUTE as HTML_ROUTE, _html_content
-from brewdoc.inspection import (_inspect_document, inspection_artifacts, inspection_markdown,
-                                inspection_summary)
+from brewdoc.inspection import (_inspect_document, _supplement_separator, inspection_artifacts,
+                                inspection_markdown, inspection_summary)
 from brewdoc.odf import ODP_ROUTE, ODT_ROUTE
 from brewdoc.output import _output_targets, _write_outputs
 from brewdoc.pdf import ROUTE as PDF_ROUTE
@@ -109,11 +109,9 @@ def _append_inspection(markdown: str, supplement: str) -> str:
     if not supplement:
         return markdown
     source = markdown.encode("utf-8")
-    separator = ("" if not markdown or markdown.endswith(("\n\n", "\r\n\r\n"))
-                 else "\n" if markdown.endswith("\n") else "\n\n")
     boundary = "<!-- brewdoc-inspection/1 readable-bytes=%d sha256=%s -->\n" % (
         len(source), hashlib.sha256(source).hexdigest())
-    return markdown + separator + boundary + supplement
+    return markdown + _supplement_separator(markdown) + boundary + supplement
 
 
 def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = False,

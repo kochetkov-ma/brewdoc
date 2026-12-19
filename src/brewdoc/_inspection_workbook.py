@@ -7,6 +7,7 @@ import math
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
 
@@ -26,6 +27,8 @@ XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sha
 XML_SST_RELATIONS = ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings",
                      "http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings")
 CELL_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)\Z")
+MAX_ROW, MAX_COLUMN = 1048576, 16384
+ODS_BLANK_MIN = 16
 FORMULA_TOKEN = re.compile(r'"(?:""|[^"])*"|' + r"'(?:''|[^'])*'|[\w.$?\\\u0080-\U0010ffff]+|\s+|.", re.DOTALL)
 FORMULA_COLUMN = re.compile(r"\$?[A-Za-z]{1,3}\Z")
 FORMULA_ROW = re.compile(r"\$?[1-9][0-9]*\Z")
@@ -49,7 +52,7 @@ def _coordinate(address: str) -> tuple[int, int]:
     for character in match[1].upper():
         column = column * 26 + ord(character) - 64
     row = int(match[2])
-    if column > 16384 or row > 1048576:
+    if column > MAX_COLUMN or row > MAX_ROW:
         raise ValueError("workbook cell address exceeds Excel bounds: %s" % address)
     return row, column
 
@@ -218,7 +221,7 @@ def _shift_formula(formula: str, origin: str, destination: str) -> str:
     def axis(value: str, *, rows: bool) -> str:
         """Shift a relative axis while preserving absolute markers and source bounds."""
         original = int(value.removeprefix("$")) if rows else column(value)
-        maximum = 1048576 if rows else 16384
+        maximum = MAX_ROW if rows else MAX_COLUMN
         if not 1 <= original <= maximum:
             return value
         shifted = original if value.startswith("$") else original + (row_delta if rows else column_delta)
@@ -639,7 +642,8 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
         if hidden:
             context.finding(document, "hidden_structures", "hidden-row", _location(base, sheet, ordinal),
                             row=row_number, repeated=repeat_rows, source_attributes=dict(row.attrib))
-        row_cells = []
+        row_cells, blank_ranges = [], []
+        active = 0
         column = 1
         for cell in row:
             if _local_name(cell.tag) not in ("table-cell", "covered-table-cell"):
@@ -653,40 +657,46 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                 formula = _odf_attr(cell, "formula")
                 metadata = (bool(set(_attrs(cell)) - {"number-columns-repeated"}) or kind != "blank"
                             or _local_name(cell.tag) == "covered-table-cell")
-                row_cells.append((column, repeat_columns, cell, value, kind, error, raw, formula, metadata))
+                if value is None and formula is None and not metadata:
+                    blank_ranges.append((column, repeat_columns, cell))
+                else:
+                    row_cells.append((column, repeat_columns, cell, value, kind, error, raw, formula))
+                    active += repeat_columns
             except ValueError as exc:
                 context.problem(document, ("cells", "formulas"), str(exc), location)
             column += repeat_columns
-        active = sum(count for _column, count, _cell, value, _kind, _error, _raw, formula, metadata in row_cells
-                     if value is not None or formula is not None or metadata)
         context.check("records", context.consumed["records"] + active * repeat_rows,
                       _location(base, sheet, ordinal) | {"row": row_number})
-        for first_column, count, cell, value, kind, error, raw, formula, metadata in row_cells:
-            if value is None and formula is None and not metadata:
-                context.finding(document, "cells", "blank-range",
-                                _location(base, sheet, ordinal, _address(row_number, first_column)),
-                                range=_address(row_number, first_column) + ":"
-                                + _address(row_number + repeat_rows - 1, first_column + count - 1),
-                                value=None, value_type="blank", source_attributes=dict(cell.attrib))
-        row_cells = [item for item in row_cells if item[3] is not None or item[7] is not None or item[8]]
+        for first_column, count, cell in blank_ranges:
+            address = _address(row_number, first_column)
+            context.finding(document, "cells", "blank-range",
+                            _location(base, sheet, ordinal, address),
+                            range=address + ":" + _address(row_number + repeat_rows - 1, first_column + count - 1),
+                            value=None, value_type="blank", source_attributes=dict(cell.attrib))
+        dimensions = {}
         for source_row in range(row_number, row_number + repeat_rows) if row_cells else ():
-            for first_column, count, cell, value, kind, error, raw, formula, metadata in row_cells:
+            for first_column, count, cell, value, kind, error, raw, formula in row_cells:
+                # Defer validation until the first occurrence to retain preceding findings on failure.
+                if cell not in dimensions:
+                    width = int(_odf_attr(cell, "number-columns-spanned", default="1"))
+                    height = int(_odf_attr(cell, "number-rows-spanned", default="1"))
+                    if width < 1 or height < 1:
+                        raise ValueError("invalid ODS cell span")
+                    dimensions[cell] = width, height
+                width, height = dimensions[cell]
+                cache = "not_formula" if formula is None else "missing" if raw is None else "present"
+                repetition = {"row": row_number, "rows": repeat_rows, "column": first_column, "columns": count}
                 for source_column in range(first_column, first_column + count):
                     address = _address(source_row, source_column)
                     location = _location(base, sheet, ordinal, address)
-                    width = int(_odf_attr(cell, "number-columns-spanned", default="1"))
-                    height = int(_odf_attr(cell, "number-rows-spanned", default="1"))
-                    span = address + ":" + _address(source_row + height - 1, source_column + width - 1)
                     if width > 1 or height > 1:
-                        ranges.append(span)
+                        ranges.append(address + ":" + _address(source_row + height - 1, source_column + width - 1))
                     origin, merge_range = _merge(address, ranges)
-                    cache = "not_formula" if formula is None else "missing" if raw is None else "present"
                     _cell_record(context, document, location, value=value, value_type=kind,
                                  formula=formula, cache=cache, error=error, merge_origin=origin,
-                                 merge_range=merge_range, raw_value=raw, source_attributes=dict(cell.attrib),
-                                 source_repetition={"row": row_number, "rows": repeat_rows,
-                                                    "column": first_column, "columns": count})
-                    last_row, last_column = max(last_row, source_row), max(last_column, source_column)
+                                 merge_range=merge_range, raw_value=raw, source_attributes=cell.attrib,
+                                 source_repetition=repetition)
+                last_row, last_column = source_row, max(last_column, first_column + count - 1)
         row_number += repeat_rows
     column = 1
     for node in table.iter():
@@ -790,8 +800,10 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
     else:
         raise ValueError("unsupported workbook inspection suffix: %s" % suffix)
     typed = _cached_values(data, context, document) if contiguous_source else {}
-    for item in context.findings[start:]:
-        if item["kind"] != "cell" or item["details"].get("value_type") in ("error", "blank"):
+    for index in range(start, len(context.findings)):
+        item = context.findings[index]
+        if (item["document"] != document or item["kind"] != "cell"
+                or item["details"].get("value_type") in ("error", "blank")):
             continue
         location = item["location"]
         row, column = _coordinate(location["cell"])
@@ -799,6 +811,125 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
         if key in typed:
             item["details"]["source_cached_value"] = item["details"].get("value")
             item["details"]["value"] = typed[key]
+
+
+def _ods_blank_width(findings: Sequence[dict], start: int, row: int, column: int) -> int:
+    """Prove a complete horizontal XML repeat from consecutive original records."""
+    first = findings[start]
+    location, details = first["location"], first["details"]
+    repeat = details.get("source_repetition")
+    attrs = details.get("source_attributes")
+    if (not isinstance(repeat, dict) or repeat.keys() != {"column", "columns", "row", "rows"}
+            or not all(type(n) is int and n > 0 for n in repeat.values()) or not isinstance(attrs, dict)):
+        return 0
+    width = repeat["columns"]
+    if (column != repeat["column"] or width < ODS_BLANK_MIN or start + width > len(findings)
+            or column + width - 1 > MAX_COLUMN
+            or not repeat["row"] <= row < repeat["row"] + repeat["rows"] <= MAX_ROW + 1):
+        return 0
+    style = attrs.get(f"{{{TABLE_NS}}}style-name")
+    if (not isinstance(style, str) or not style.strip()
+            or attrs != {f"{{{TABLE_NS}}}style-name": style, f"{{{TABLE_NS}}}number-columns-repeated": str(width)}):
+        return 0
+    sheet, ordinal = location.get("sheet"), location.get("sheet_ordinal")
+    member = location.get("member_ordinal")
+    identity = re.fullmatch(r"finding/([0-9]{6,7})", first.get("id") or "")
+    if (not identity or int(identity[1]) < 1 or not isinstance(sheet, str)
+            or type(ordinal) is not int or ordinal < 1 or type(member) is not int or member < 1):
+        return 0
+    base = {"part": "content.xml", "member_ordinal": member}
+    number = int(identity[1])
+    expected = {"document": first["document"], "capability": "cells", "kind": "cell",
+                "component": None, "artifact": None, "text": None, "target": None,
+                "details": {"value_type": "blank", "value": None, "raw_value": "",
+                            "cached_value_state": "not_formula", "formula": None, "error": None,
+                            "merge_origin": None, "merge_range": None,
+                            "source_attributes": attrs, "source_repetition": repeat}}
+    for offset in range(width):
+        item = findings[start + offset]
+        expected["id"] = "finding/%06d" % (number + offset)
+        expected["location"] = _location(base, sheet, ordinal, _address(row, column + offset))
+        if (item != expected or type(item["location"]["sheet_ordinal"]) is not int
+                or type(item["location"]["member_ordinal"]) is not int
+                or any(type(n) is not int for n in item["details"]["source_repetition"].values())):
+            return 0
+    return width
+
+
+def _column_mask(left: int, width: int) -> int:
+    return ((1 << width) - 1) << (left - 1)
+
+
+def _ods_block_span(blocked: dict, sheet: tuple, span: str) -> None:
+    """Mark overlapping column bits on at most two row subtrees per level."""
+    if not isinstance(span, str):
+        raise TypeError("invalid ODS range")
+    first, _, last = span.partition(":")
+    top, left = _coordinate(first)
+    if not last:
+        key = sheet, top + MAX_ROW - 1
+        if key in blocked:
+            blocked[key] |= 1 << (left - 1)
+        return
+    bottom, right = _coordinate(last)
+    if top > bottom or left > right:
+        raise ValueError("invalid ODS range")
+    mask = _column_mask(left, right - left + 1)
+    top, bottom = top + MAX_ROW - 1, bottom + MAX_ROW - 1
+    while top <= bottom:
+        if top % 2 and (sheet, top) in blocked:
+            blocked[sheet, top] |= mask
+        if not bottom % 2 and (sheet, bottom) in blocked:
+            blocked[sheet, bottom] |= mask
+        top, bottom = (top + 1) // 2, (bottom - 1) // 2
+
+
+def _ods_blank_runs(findings: Sequence[dict], *, document: str, suffix: str) -> tuple[range, ...]:
+    """Return source index ranges for unambiguous repeats in the root ODS only."""
+    if suffix != ".ods":
+        return ()
+    candidates, spans = [], []
+    seen, blocked = {}, {}
+    index = 0
+    try:
+        while index < len(findings):
+            start = index
+            item = findings[index]
+            index += 1
+            if (item["document"] != document or item["capability"] != "cells"
+                    or item["kind"] not in ("cell", "blank-range")):
+                continue
+            location, details = item["location"], item["details"]
+            sheet = location["sheet"], location["sheet_ordinal"]
+            if item["kind"] == "blank-range":
+                spans.append((sheet, details["range"]))
+                continue
+            if details.get("merge_range"):
+                spans.append((sheet, details["merge_range"]))
+            width = 0
+            if details.get("value_type") == "blank":
+                row, column = _coordinate(location["cell"])
+                width = _ods_blank_width(findings, start, row, column)
+            if not width:
+                spans.append((sheet, location["cell"]))
+                continue
+            index = start + width
+            # Sparse row tree stores only paths to candidates, even for whole-sheet blank ranges.
+            node = MAX_ROW + row - 1
+            mask = _column_mask(column, width)
+            for shift in range(node.bit_length()):
+                blocked.setdefault((sheet, node >> shift), 0)
+            previous = seen.get((sheet, node), 0)
+            blocked[sheet, node] |= previous & mask
+            seen[sheet, node] = previous | mask
+            candidates.append((range(start, index), sheet, node, mask))
+        if candidates:
+            for sheet, span in spans:
+                _ods_block_span(blocked, sheet, span)
+    except (KeyError, TypeError, ValueError):
+        return ()
+    return tuple(run for run, sheet, node, mask in candidates
+                 if not any(blocked[sheet, node >> n] & mask for n in range(node.bit_length())))
 
 
 def _workbook_cell_findings(path: Path, report: dict | None = None) -> tuple[dict, ...]:

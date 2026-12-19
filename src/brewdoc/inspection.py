@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from brewdoc._inspection_common import (CAPABILITIES, INSPECTION_SCHEMA, ODF_MEDIA_SUFFIXES, REPORT_KEY,
@@ -299,6 +300,13 @@ def _code(text: str, language: str = "text") -> list[str]:
     return [fence + language, text, fence]
 
 
+def _supplement_separator(readable: str) -> str:
+    """Keep the blank line before the inspection marker outside the hashed prefix."""
+    if not readable or readable.endswith(("\n\n", "\r\n\r\n")):
+        return ""
+    return "\n" if readable.endswith("\n") else "\n\n"
+
+
 def readable_projection(markdown: str) -> str:
     """Return only a byte-bound readable prefix; source lookalikes stay unchanged."""
     lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n|\Z)", markdown)
@@ -331,18 +339,42 @@ def readable_projection(markdown: str) -> str:
             readable = prefix.decode("utf-8")
         except UnicodeError:
             continue
-        separator = ("" if not readable or readable.endswith(("\n\n", "\r\n\r\n"))
-                     else "\n" if readable.endswith("\n") else "\n\n")
-        if (markdown[:position] == readable + separator
+        if (markdown[:position] == readable + _supplement_separator(readable)
                 and hashlib.sha256(prefix).hexdigest() == digest):
             return readable
     return markdown
 
 
+def _display_findings(report: dict) -> Iterator[dict]:
+    """Fold complete native repeats before grouping can hide intervening findings."""
+    findings = report["findings"]
+    documents = report.get("documents")
+    if not documents or documents[0]["suffix"] != ".ods":
+        yield from findings
+        return
+
+    from brewdoc._inspection_workbook import _ods_blank_runs
+
+    root = documents[0]
+    offset = 0
+    for run in _ods_blank_runs(findings, document=root["id"], suffix=root["suffix"]):
+        for index in range(offset, run.start):
+            yield findings[index]
+        first, last = findings[run.start], findings[run.stop - 1]
+        span = first["location"]["cell"] + ":" + last["location"]["cell"]
+        yield {**first, "kind": f"explicit blank cells {span} ({len(run)})", "details": {
+            "document": first["document"], "first": first["id"], "last": last["id"],
+            "range": span, "count": len(run), "shared": first["details"],
+        }}
+        offset = run.stop
+    for index in range(offset, len(findings)):
+        yield findings[index]
+
+
 def inspection_markdown(report: dict, *, preserve_unicode: bool = True) -> str:
     """Project findings as inert literals with fences source text cannot close."""
     groups: dict[str, list[dict]] = {"Links": [], "Active content": [], "Extracted content": []}
-    for finding in report["findings"]:
+    for finding in _display_findings(report):
         capability = finding["capability"]
         group = ("Links" if capability in ("links", "external_references") else "Active content"
                  if capability in ("scripts", "actions", "forms", "macros") else "Extracted content")

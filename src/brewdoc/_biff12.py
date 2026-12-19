@@ -7,7 +7,7 @@ import struct
 import xml.etree.ElementTree as ET
 
 from brewdoc._inspection_common import InspectionContext
-from brewdoc._excel_formula import decode_formula
+from brewdoc._excel_formula import _column, decode_formula
 from brewdoc.common import _local_name, _resolve_ooxml_part, _xml_preflight
 
 ERRORS = {0: "#NULL!", 7: "#DIV/0!", 15: "#VALUE!", 23: "#REF!", 29: "#NAME?",
@@ -34,12 +34,7 @@ def _u32(data: bytes, offset: int = 0) -> int:
 def _address(row: int, column: int) -> str:
     if not 0 <= row < 1_048_576 or not 0 <= column < 16_384:
         raise ValueError("BIFF12 cell coordinates exceed the worksheet bounds")
-    name = ""
-    column += 1
-    while column:
-        column, remainder = divmod(column - 1, 26)
-        name = chr(65 + remainder) + name
-    return name + str(row + 1)
+    return _column(column) + str(row + 1)
 
 
 def _wide(data: bytes, offset: int = 0, *, nullable: bool = False) -> tuple[str | None, int]:
@@ -258,6 +253,8 @@ def _cell_value(kind, data, strings):
         raw = _u32(data, 8)
         value = (struct.unpack("<i", data[8:12])[0] >> 2 if raw & 2 else
                  struct.unpack("<d", b"\0\0\0\0" + struct.pack("<I", raw & ~3))[0])
+        if not math.isfinite(value):
+            raise ValueError("non-finite BIFF12 numeric value")
         return (value / 100 if raw & 1 else value), "number", 12
     if kind in (3, 11):
         return ERRORS[data[8]], "error", 9
@@ -1321,6 +1318,7 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                     raise ValueError("cell references an absent source metadata block")
                 pending_metadata[category] = {**metadata[category][index - 1], "reference_location": location}
             elif 1 <= kind <= 11 or kind == 62:
+                cell_metadata, pending_metadata = pending_metadata, {}
                 column = _u32(data)
                 address = _address(row, column)
                 location.update(kind="workbook-cell", cell=address,
@@ -1356,11 +1354,10 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                                 merge_origin=match[0][0].split(":")[0] if match else None,
                                 merge_range=match[0][0] if match else None,
                                 style_reference=_u32(data, 4) & 0xFFFFFF,
-                                **({"metadata": dict(pending_metadata)} if pending_metadata else {}),
+                                **({"metadata": cell_metadata} if cell_metadata else {}),
                                 **({"data_table": table_source} if table_source else {}),
                                 **({"shared_string_index": _u32(data, 8)} if kind == 7 else {}),
                                 **({"rich_text": rich} if rich is not None else {}))
-                pending_metadata.clear()
                 occupied.append((row, column))
             elif kind == 60:
                 first, last = _u32(data), _u32(data, 4)

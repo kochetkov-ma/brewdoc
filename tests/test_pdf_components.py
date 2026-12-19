@@ -1,6 +1,7 @@
 """Independent ruled grids, residual prose and conflicting cell claims."""
 
 import re
+from pathlib import Path
 
 import pdfplumber
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from brewdoc import pdf, selfcheck, service
 from inspection_contract import rendering_result
 from test_contract import PDF_NOT_CARRIED, zero_tally
+from test_inspect_pdf import _pdf
 from test_pdf_cells import grid as ruled_grid, line
 from test_pdf_regressions import rule, source_lines, symbol_pdf, text_op
 
@@ -103,6 +105,100 @@ def test_short_bands_respect_independent_column_flow(tmp_path, drawing, source, 
     assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected), "preserve independent reading order"
 
 
+LEFT = ["Gather the lamps.", "Check each bulb.", "Set them aside."]
+MIDDLE = ["Prepare the stand.", "Tighten the bolts.", "Inspect the feet.", "Level the frame."]
+RIGHT = ["Lift each lamp.", "Slide it in place.", "Check that it fits.", "Attach the cover."]
+LOWER = [["Before moving the assembled lamps,", "disconnect them from the supply."],
+         ["Once the equipment is in place,", "test the lamps for proper operation."]]
+CONTINUED = "".join(text_op(x, 565 - 14 * i, value)
+                    for x, column in zip((60, 315), LOWER) for i, value in enumerate(column))
+TITLE = selfcheck._text_op(279, 640, "SUPPLIES", 12)
+BUDGET = ["Annual budget", "Last year", "$4000", "$5000", "All totals in USD."]
+CURRENT = ["Annual budget", "This year", "$4200", "$5200"]
+NOTES = ["Keep the office informed."] * 12
+
+
+def three_columns(left, middle, right, indent=0):
+    return "".join(text_op(x + indent * (i == 0 and x > 60), 700 - 14 * i, value)
+                   for x, column in zip((60, 230, 405), (left, middle, right))
+                   for i, value in enumerate(column))
+
+
+def currency_column(pattern):
+    amounts = [pattern % n for n in (12, 15, 18, 20)]
+    rows = [f"{label} {amount}" for label, amount in zip(LEFT, amounts)] + [amounts[-1]]
+    return three_columns(LEFT, amounts, RIGHT, 8), [rows, RIGHT], [], 1
+
+
+PROSE = three_columns(LEFT, MIDDLE, RIGHT)
+
+
+@pytest.mark.parametrize("drawing,columns,table,splits", [
+    (three_columns(LEFT, MIDDLE, RIGHT, 8) + CONTINUED, [LEFT, MIDDLE, RIGHT, *LOWER], [], 3),
+    (PROSE + TITLE + grid(56, 632, LAB, 250),
+     [LEFT, MIDDLE, RIGHT, ["SUPPLIES"]], [("table", [list(row) for row in LAB])], 2),
+    (PROSE + TITLE, [LEFT, [*MIDDLE, "SUPPLIES"], RIGHT], [], 2),
+    (three_columns(BUDGET, CURRENT, NOTES),
+     [["Annual budget Annual budget", "Last year This year", "$4000 $4200", "$5000 $5200", BUDGET[-1]], NOTES], [], 1),
+    currency_column("$%d US dollars"),
+    currency_column("EUR %d net cost"),
+    currency_column("-$%d net cost"),
+    currency_column("US$%d net cost"),
+    currency_column("$ %d net cost"),
+    currency_column("USD $%d net cost"),
+], ids=["short-indented", "title-above-table", "centered-prose", "paired-prices", "dollar-unit",
+        "currency-code", "negative", "country-prefix", "spaced-symbol", "code-and-symbol"])
+def test_uneven_columns_preserve_continuations_and_table_titles(tmp_path, drawing, columns, table, splits):
+    # GIVEN three columns and an independent continuation or a centered final line
+    path = tmp_path / "layout.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([drawing]))
+    with pdfplumber.open(path) as document:
+        page = document.pages[0]
+        assert "".join(c["text"] for c in page.chars) == "".join(re.findall(r"\((.*?)\) Tj", drawing)), (
+            "authored source runs and order")
+        # WHEN the renderer infers all boundaries
+        tally = zero_tally()
+        blocks, _ = pdf.render_page(page, tally)
+    # THEN only the title of a nearby wide table follows the final column
+    assert (blocks, tally) == (
+        [("text", column) for column in columns] + table,
+        {**zero_tally(), "tables": len(table), "text_regions": len(columns), "columns_split": splits},
+    ), "read down the columns and resume after each independent band"
+
+
+@pytest.mark.corpus
+def test_federal_register_keeps_each_column_around_the_figure(monkeypatch):
+    # GIVEN five independent runs above and below a raster figure
+    path = Path(__file__).parent / "fixtures/pdf/federal-register-2020-17221.pdf"
+    bounds = [(80, 187), (188, 325), (326, 466), (467, 548), (549, 623)]
+    with pdfplumber.open(path) as document:
+        page = document.pages[6]
+        expected = [[i for i in range(a, b) if page.chars[i]["text"].strip()] for a, b in bounds]
+        groups = [pdfplumber.utils.extract_text(page.chars[a:b], x_tolerance_ratio=0.15).splitlines()
+                  for a, b in bounds]
+        assert ([len(ids) for ids in expected], [len(group) for group in groups], groups[1][-1]) == (
+            [88, 120, 118, 71, 62], [3, 4, 4, 2, 2], "2018–23–51.’’"), "reviewed runs and date"
+        assigned, render = [], pdf._text_lines
+
+        def observe(source, band, *args, **kwargs):
+            assigned.append([c["_source_index"] for line in band for c in line["chars"] if c["text"].strip()])
+            return render(source, band, *args, **kwargs)
+
+        # WHEN the adapter infers the gutters independently above and below the figure
+        tally = zero_tally()
+        with monkeypatch.context() as patch:
+            patch.setattr(pdf, "_text_lines", observe)
+            blocks, _ = pdf.render_page(page, tally, preserve_unicode=True)
+    # THEN only running furniture surrounds the five ordered blocks
+    assert (blocks[1:-1], assigned[1:-1], tally) == (
+        [("text", group) for group in groups], expected, {**zero_tally(), "text_regions": 7, "columns_split": 3},
+    ), "each source glyph must appear in its original column once"
+    code, receipt, markdown = service.run(path)
+    assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["columns_split"],
+            selfcheck.chapter_lines(markdown, "Page 7"), selfcheck.chapter_lines(markdown, "Page 8")) == (
+        0, 15, 2, 76, 23, [line for group in groups for line in group], []), "preserve public order and raster omission"
+
+
 @pytest.mark.parametrize("extra", ["", ruled_grid((310, 390, 470, 530), (700, 680, 660, 640))],
                          ids=["horizontal-neighbor", "closed-neighbor"])
 def test_horizontal_record_anchors_do_not_entangle_neighboring_tables(tmp_path, extra):
@@ -146,6 +242,87 @@ def test_equal_width_horizontal_rules_do_not_join_distant_records(tmp_path):
     assert (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1")) == (
         0, 2, ["| Lamp | Min | Max |", *rows, "Calibration notes.", "| Lens | Min | Max |", *rows],
     ), "horizontal discovery must stay local to each group of records"
+
+
+PAIR_RULES = (700, 680, 640, 600, 560)
+PAIR_CAPTION = "Table 17: Workshop notes"
+PAIR_ROWS = ["| Concern | Remedy |", "| --- | --- |", r"| Loose wire in fuse box | Check \| test test again |",
+             "| Loose wire in fuse | Keep cool always |", "| Loose strap | Try again |"]
+PAIR_FLOW = ["Concern", "Loose wire", "in fuse", "box", "Loose wire", "in fuse", "Loose", "strap",
+             "Remedy", "Check | test", "test again", "Keep", "cool", "always", "Try", "again"]
+SPAN = "A long remark spanning both columns requires its own separate line in the full width."
+
+
+def workshop_pdf(stream):
+    objects = {int(number): data for number, data in
+               re.findall(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", selfcheck.synthetic_pdf([stream]))}
+    objects[3] = objects[3].replace(b"/F1 5 0 R", b"/F1 5 0 R /F2 6 0 R")
+    objects[6] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"
+    return _pdf(objects)
+
+
+@pytest.mark.parametrize("font,caption,rules,extra,tables,expected", [
+    ("F1", text_op(55, 706, PAIR_CAPTION), PAIR_RULES, "", 1, [PAIR_CAPTION, *PAIR_ROWS]),
+    ("F1", text_op(55, 547, PAIR_CAPTION), PAIR_RULES, "", 1, [*PAIR_ROWS, PAIR_CAPTION]),
+    ("F2", "", PAIR_RULES, "", 1, PAIR_ROWS),
+    ("F1", "", PAIR_RULES, "", 0, PAIR_FLOW),
+    ("F2", "", (700, 680, 600, 560), "", 0, PAIR_FLOW),
+    ("F2", "", PAIR_RULES, text_op(80, 564, SPAN), 0, [*PAIR_FLOW, SPAN]),
+    ("F2", "", PAIR_RULES, text_op(214, 586, "third"), 0, [*PAIR_FLOW[:6], "Loose third", *PAIR_FLOW[7:]]),
+    ("F2", "", PAIR_RULES, text_op(95, 698, "Outside"), 0, ["Outside", *PAIR_FLOW]),
+    ("F2", "", PAIR_RULES, text_op(95, 557, "Outside"), 0, [*PAIR_FLOW[:8], "Outside", *PAIR_FLOW[8:]]),
+    ("F2", "", PAIR_RULES, text_op(95, 703, "Outside"), 1, ["Outside", *PAIR_ROWS]),
+    ("F2", "", PAIR_RULES, text_op(95, 552, "Outside"), 1, [*PAIR_ROWS, "Outside"]),
+], ids=["caption-above", "caption-below", "bold", "prose", "missing-rule", "spanning", "rival-gutter",
+        "crossing-top", "crossing-bottom", "clear-top", "clear-bottom"])
+def test_paired_text_requires_unambiguous_wrapped_records(tmp_path, font, caption, rules, extra, tables, expected):
+    # GIVEN shifted and scaled records, drawn right field first with unequal wraps
+    header = (text_op(320, 686, "Remedy") + text_op(80, 686, "Concern")).replace("F1", font)
+    right = [(666, "Check | test"), (655, "test again"), (626, "Keep"), (615, "cool"), (604, "always"),
+             (586, "Try"), (575, "again")]
+    left = [(666, "Loose wire"), (655, "in fuse"), (644, "box"), (626, "Loose wire"), (615, "in fuse"),
+            (586, "Loose"), (575, "strap")]
+    body = "".join(text_op(x, y, value) for x, column in [(320, right), (80, left)] for y, value in column)
+    stream = ("q 0.9 0 0 0.9 23 30 cm\n" + "".join(rule(60, y, 480) for y in rules)
+              + header + body + extra + caption + "Q\n")
+    path = tmp_path / "workshop.pdf"
+    path.write_bytes(workshop_pdf(stream))
+    with pdfplumber.open(path) as document:
+        page = document.pages[0]
+        assert ([round(rect["bottom"], 2) for rect in page.rects], "".join(c["text"] for c in page.chars)) == (
+            [762 - y * 0.9 for y in rules], "".join(re.findall(r"\((.*?)\) Tj", stream))), "rule and glyph order"
+    # WHEN rendering the entire page
+    code, receipt, markdown = service.run(path)
+    # THEN preserve ordinary column flow or emit one row per interval, escaping the pipe just once
+    assert (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1")) == (
+        0, tables, expected), "require both structural and header evidence before claiming prose"
+
+
+OVERFLOW_FLOW = [PAIR_CAPTION, "Question", "Object", "Object", "Answer", "W" * 26, "Change",
+                 "Object Change", "Object Change"]
+
+
+@pytest.mark.parametrize("order,x,caption,first,expected", [
+    (1, 320, [], "Change", ["Question Answer", *(["Object Change"] * 4)]),
+    (-1, 320, [], "Change", ["Question Answer", *(["Object Change"] * 4)]),
+    (1, 320, [PAIR_CAPTION], "W" * 26, OVERFLOW_FLOW),
+    (1, 322.88, [PAIR_CAPTION], "W" * 26, OVERFLOW_FLOW),
+], ids=["tied-fonts", "reversed-tie", "crossing-glyph", "abutting-glyphs"])
+def test_paired_text_rejects_tied_body_fonts_and_clipped_words(tmp_path, order, x, caption, first, expected):
+    # GIVEN equal counts of two body fonts or a captioned field extending beyond its rules
+    stream = "".join(rule(60, y, 480) for y in PAIR_RULES[:4]) + "".join(text_op(55, 706, s) for s in caption)
+    stream += text_op(80, 686, "Question") + text_op(320, 686, "Answer")
+    for y, value in zip((666, 655, 626, 615), (first, "Change", "Change", "Change")):
+        stream += "".join([text_op(80, y, "Object").replace("F1", "F2"), text_op(x, y, value)][::order])
+    path = tmp_path / "mixed.pdf"
+    path.write_bytes(workshop_pdf(stream))
+    assert source_lines(path) == [*caption, "Question Answer", "Object " + first, *(["Object Change"] * 3)], (
+        "each word is complete in the source")
+    # WHEN deciding whether to claim this rectangle
+    code, receipt, markdown = service.run(path)
+    # THEN retain complete words in the original prose flow
+    assert (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1")) == (
+        0, 0, expected), "neither font encounter order nor a partial word establishes a paired record"
 
 
 def test_long_formula_crossing_two_symbol_tiers_stays_in_one_display(tmp_path):

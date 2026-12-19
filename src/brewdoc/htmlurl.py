@@ -37,6 +37,7 @@ from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, ROUTES, WORK
 _BODY_LIMIT = 8 * 1048576
 _AGGREGATE_LIMIT = 32 * 1048576
 _REQUEST_LIMIT = 100
+_RECEIPT_ERROR_LIMIT = 16
 _DEFAULT_TIMEOUT = 30.0
 _SEARCH_KEY_SHA256 = "3f95312b20bf7c1216841a364f20f791c979bf845e00ccb7ba516d45d616ad47"
 _SEARCH_CONTENT_TYPE = "application/x-www-form-urlencoded"
@@ -824,7 +825,7 @@ def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False) -> tup
     for node in parser.css("meta[charset]"):
         node.attrs["charset"] = "utf-8"
     for node in parser.css("meta[http-equiv]"):
-        if node.attributes["http-equiv"].lower() == "content-type":
+        if (node.attributes.get("http-equiv") or "").lower() == "content-type":
             node.attrs["content"] = "text/html; charset=utf-8"
     for selector, attribute in (("a[href]", "href"), ("img[src]", "src")):
         for node in parser.css(selector):
@@ -857,6 +858,14 @@ def _acquisition(render_js: bool) -> dict:
             "refusal_stage": None, "soft_window_seconds": None,
             "soft_window_origin": None, "timeout_seconds": None, "http_status": None, "redirect_count": 0,
             "challenge": None, "charset": None, "charset_source": None, "render_js": None}
+
+
+def _record_partial(acquisition: dict, category: str, resource_url: str | None = None) -> None:
+    """Count every partial capture diagnostic, retaining only the first redacted entries."""
+    acquisition["capture_status"] = "partial"
+    acquisition["error_count"] += 1
+    if len(acquisition["errors"]) < _RECEIPT_ERROR_LIMIT:
+        acquisition["errors"].append({"category": category, "resource_url": resource_url})
 
 
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
@@ -956,7 +965,8 @@ def _embedded_snapshot(html: str) -> str | None:
 
     def meta(selector: str) -> str:
         """Return the first matching meta content on one line."""
-        return next((" ".join(node.attributes.get("content", "").split()) for node in parser.css(selector)), "")
+        node = parser.css_first(selector)
+        return " ".join((node.attributes.get("content") or "").split()) if node is not None else ""
 
     title = (" ".join(" ".join(node.text() for node in parser.css("head title")).split())
              or meta('meta[property="og:title"]'))
@@ -1120,14 +1130,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 acquisition["errors"] = [{"category": error.get("category", "script"),
                                            "resource_url": _display_url(error["resource_url"])
                                            if error.get("resource_url") else None}
-                                          for error in htmljs._capture_errors(errors, 16)]
+                                          for error in htmljs._capture_errors(errors, _RECEIPT_ERROR_LIMIT)]
                 acquisition["pending"] = capture["pending"]
                 acquisition["counts"].update(capture["counts"])
                 if csp:
-                    acquisition["capture_status"] = "partial"
-                    acquisition["error_count"] += 1
-                    if len(acquisition["errors"]) < 16:
-                        acquisition["errors"].append({"category": "csp_policy_unsupported", "resource_url": None})
+                    _record_partial(acquisition, "csp_policy_unsupported")
                 del capture
                 check = _page_check(source, final_url, (), sheets=styles, scripting=True, shell_text=shell_text)
                 if check not in (None, "shell"):
@@ -1138,11 +1145,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if check:  # The last capture is still a shell: convert static embedded data or refuse.
                 if not (source := _embedded_snapshot(static)):
                     raise _page_refusal(check, acquisition["http_status"], rendered=acquisition["engine"] is not None)
-                acquisition["capture_status"] = "partial"
-                acquisition["error_count"] += 1
-                if len(acquisition["errors"]) < 16:
-                    acquisition["errors"].append({"category": "javascript_required",
-                                                  "resource_url": _display_url(final_url)})
+                _record_partial(acquisition, "javascript_required", acquisition["final_url"])
                 snapshot_kind = "embedded_data"
             del static
             stage = "snapshot"
@@ -1151,10 +1154,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if styles:
                 acquisition["unsupported_resources"].remove("stylesheets")
             elif styles is not None:
-                acquisition["capture_status"] = "partial"
-                acquisition["error_count"] += 1
-                if len(acquisition["errors"]) < 16:
-                    acquisition["errors"].append({"category": "stylesheet_unavailable", "resource_url": None})
+                _record_partial(acquisition, "stylesheet_unavailable")
             acquisition["effective_base_url"] = _display_url(base)
         acquisition["snapshot"] = {"kind": snapshot_kind,
                                     "bytes": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}

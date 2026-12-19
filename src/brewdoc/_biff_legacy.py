@@ -287,6 +287,12 @@ def _area_reference(source: _Fields, *, relative=False, row=0, column=0) -> byte
     return first[:2] + last[:2] + first[2:] + last[2:]
 
 
+def _formula_string(source: _Fields, codepage: str, *, array: bool = False) -> bytes:
+    """BIFF8 counts UTF-16 code units, with a wider length field inside arrays."""
+    encoded = source.text(codepage).encode("utf-16le")
+    return struct.pack("<HB" if array else "<BB", len(encoded) // 2, 1) + encoded
+
+
 def _legacy_array(source: _Fields, codepage: str, maximum: int) -> bytes:
     columns, rows = source.number("B"), source.number("H")
     columns = columns or 256
@@ -298,8 +304,7 @@ def _legacy_array(source: _Fields, codepage: str, maximum: int) -> bytes:
     for _ in range(columns * rows):
         kind = source.number("B")
         if kind == 2:
-            text = source.text(codepage)
-            value = struct.pack("<HB", len(text), 1) + text.encode("utf-16le")
+            value = _formula_string(source, codepage, array=True)
         elif kind in (0, 1, 4, 16):
             value = source.take(8)
         else:
@@ -343,8 +348,7 @@ def legacy_formula(tokens: bytes, extra: bytes = b"", *, version: int, codepage:
         elif raw in range(3, 0x17):
             pass
         elif raw == 0x17:
-            text = source.text(codepage)
-            output.extend(struct.pack("<BB", len(text), 1) + text.encode("utf-16le"))
+            output.extend(_formula_string(source, codepage))
         elif raw in (0x1C, 0x1D, 0x1E, 0x1F):
             output.extend(source.take({0x1C: 1, 0x1D: 1, 0x1E: 2, 0x1F: 8}[raw]))
         elif base in (0x21, 0x22, 0x38):

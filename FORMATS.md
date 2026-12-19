@@ -157,8 +157,19 @@ reading order, table structure and mathematical notation.
 
 Horizontal rules and nearby captions such as Table N can identify partially ruled tables.
 An unambiguous local caption stays with its table, separate from neighboring prose.
+Wide tables with a two-field header and at least two horizontally bounded body records
+can retain paired wrapped fields without a vertical divider. Recognition requires consistent
+field starts, a clear gap, closely spaced wrapped lines and a nearby caption or distinct
+header font. Each supported band becomes one record. Missing horizontal record rules,
+competing rules or ambiguous field boundaries can prevent recognition.
+A missing record rule with no visible break can make distinct records indistinguishable
+from an ordinary wrapped record.
 Repeated centered fields can keep their own column beside numeric records. Unruled
-tabular bands can remain layout text. Prose columns split at gaps in text density.
+tabular bands can remain layout text. Prose columns split at gaps in text density, reading
+down each column before moving right. One additional gutter can be recovered in a column
+run when repeated prose and unambiguous glyph assignments support it. A distinct centered
+title immediately above a wide table can remain after the preceding columns. These are
+local layout heuristics and cannot resolve every interleaved or unruled layout.
 Prose, layout and caption text split words at glyph gaps above 0.15 of the font size
 (pdfplumber `x_tolerance_ratio=0.15`), so tightly kerned text such as LaTeX output keeps its spaces.
 Characters that are not upright (rotated stamps, margin labels such as arXiv identifiers) are
@@ -749,7 +760,10 @@ uses UTF-8 bytes. Direct `render_doc()` and `render_presentation()` retain ASCII
 
 DOCX accepts Transitional/Strict WordprocessingML. Main-story paragraphs/tables retain order;
 Title/Heading1-Heading9 start chapters. Tabs become spaces; line breaks remain. Nested tables flatten
-into parent cells; invalid/nonpositive spans use one column. Images/headers/footers/footnotes/comments,
+into parent cells. Within each outer cell, successive nonempty paragraph and nested cell text
+groups are separated by a space. Words split across inline runs stay joined. Inner table
+dimensions and empty inner cell positions are lost. Invalid/nonpositive spans use one column.
+Images/headers/footers/footnotes/comments,
 tracked-change reconstruction, list layout, style inheritance and vertical merge reconstruction are omitted.
 
 For namespace-qualified `mc:AlternateContent`, only the first direct qualified `mc:Fallback`
@@ -827,6 +841,22 @@ rectangle. Source error values, missing cached results and explicit blanks remai
 Merge ranges are retained without inventing values for covered cells. `--sheet` selects
 only the readable projection and legacy artifacts; inspection still reads all source sheets,
 including hidden structures.
+
+For root `.ods` workbooks, complete horizontal repeats of at least 16 identical styled explicit
+blank cells can be summarized. Eligibility uses consecutive, matching native `content.xml`
+cell findings with consecutive addresses and matching repetition details. The recorded source
+attributes must consist of the ODF table namespace's `style-name` and `number-columns-repeated`,
+with a nonempty style. Conflicting findings, merges and incomplete repeats prevent folding.
+The readable grid folds only a safe right tail of at least 16 cells, keeping its first cell
+and an inclusive `Explicit blanks: B5:XFD5 (16383 cells, first shown).` range note, for example.
+Other values or merge boundaries can shorten or prevent folding. Occupied source ranges
+retain their original extent, and absent cells remain distinct from explicit blanks.
+
+The Extracted content supplement independently summarizes each eligible complete repeat,
+including unselected sheets, with its inclusive range, count, first and last finding IDs
+and shared details. The original findings, coverage, limits and receipt inspection counts
+remain intact. Request `--artifact inspection/report=inspection.json` or use
+`read_document_artifact(path, "inspection/report")` to recover the exact full report bytes.
 
 The following table describes the existing workbook artifact API, not native inspection:
 

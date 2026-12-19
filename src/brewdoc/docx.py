@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
+from xml.etree.ElementTree import Element
 
 from brewdoc.common import (BrewdocError, Rendered, Route, _ZipBudget, _assemble,
                             _check_zip_members, _opc_main_part, _xml_part, new_tally,
@@ -13,6 +15,8 @@ from brewdoc.common import (BrewdocError, Rendered, Route, _ZipBudget, _assemble
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 W_STRICT = "{http://purl.oclc.org/ooxml/wordprocessingml/main}"
 W_NAMESPACES = (W, W_STRICT)
+WORD_TAGS = {namespace + name: name for namespace in W_NAMESPACES
+             for name in ("tbl", "tr", "tc", "p", "t", "tab", "br", "cr")}
 MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 DOC_BODY = "Body"                     # the chapter of a document that declares no headings
 HEADING_STYLE_RE = re.compile(r"(?:Heading[1-9]|Title)")
@@ -31,48 +35,53 @@ def _word_value(element) -> str | None:
                  if element.get(namespace + "val") is not None), None)
 
 
-def _doc_elements(node):
-    """Walk descendants in order, selecting only the first direct compatibility fallback."""
-    stack = [iter((node,))]
+def _doc_fragments(node: Element) -> Iterator[tuple[str, Element]]:
+    """Yield text and its enclosing block. Only explicit breaks yield empty strings."""
+    in_cell = _word_tag(node, "tc")
+    stack = [(iter((node,)), node)]
     while stack:
-        element = next(stack[-1], None)
+        children, block = stack[-1]
+        element = next(children, None)
         if element is None:
             stack.pop()
         elif element.tag == MC + "AlternateContent":
             fallback = next((child for child in element if child.tag == MC + "Fallback"), None)
             if fallback is not None:
-                stack.append(iter(fallback))
+                stack.append((iter(fallback), block))
         else:
-            yield element
-            stack.append(iter(element))
+            tag = WORD_TAGS.get(element.tag)
+            # Embedded textbox paragraphs stay inline within their enclosing paragraph.
+            if in_cell and (tag in ("tbl", "tr", "tc") or (tag == "p" and not _word_tag(block, "p"))):
+                block = element
+            elif tag == "t" and element.text:
+                yield element.text, block
+            elif tag == "tab":
+                yield " ", block
+            elif tag in ("br", "cr"):
+                yield "", block
+            stack.append((iter(element), block))
 
 
 def _doc_lines(node, tally: dict, *, preserve_unicode: bool) -> list[str]:
     """Read descendant Word text with tabs as spaces and breaks as lines.
     Sanitise through the shared tally and omit empty lines."""
     lines, current = [], []
-    for element in _doc_elements(node):
-        if _word_tag(element, "t"):
-            current.append(element.text or "")
-        elif _word_tag(element, "tab"):
-            current.append(" ")
-        elif _word_tag(element, "br") or _word_tag(element, "cr"):
+    previous = node
+    for fragment, block in _doc_fragments(node):
+        if current and (block is not previous or not fragment):
             lines.append("".join(current))
             current = []
+        if fragment:
+            current.append(fragment)
+            previous = block
     lines.append("".join(current))
     return [text for line in lines if (text := sanitise(line, tally, preserve_unicode=preserve_unicode).strip())]
 
 
 def _doc_label(node) -> str:
     """Read a heading label without folding semantic Unicode before Markdown escaping."""
-    parts = []
-    for element in _doc_elements(node):
-        if _word_tag(element, "t"):
-            parts.append(element.text or "")
-        elif (_word_tag(element, "tab") or _word_tag(element, "br")
-              or _word_tag(element, "cr")):
-            parts.append(" ")
-    return re.sub(r"\s+", " ", "".join(parts)).strip() or "Untitled"
+    label = "".join(fragment or " " for fragment, _ in _doc_fragments(node))
+    return re.sub(r"\s+", " ", label).strip() or "Untitled"
 
 
 def _doc_style(node) -> str:
@@ -103,7 +112,7 @@ def _doc_rows(table, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
                 continue
             cells.append(" ".join(_doc_lines(cell, tally, preserve_unicode=preserve_unicode)))
             cells += [""] * (_doc_span(cell) - 1)
-        if any(cell for cell in cells):
+        if any(cells):
             rows.append(cells)
     return rows
 
@@ -119,6 +128,7 @@ def _render_doc(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
     if body is None:
         raise BrewdocError("no document body: %s carries no <w:body> in %s" % (path, part))
     chapters, heading, blocks = [], DOC_BODY, []
+    explicit_heading = False
     for node in body:
         if _word_tag(node, "tbl"):
             rows = _doc_rows(node, tally, preserve_unicode=preserve_unicode)
@@ -130,13 +140,14 @@ def _render_doc(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
             if not lines:
                 continue
             if HEADING_STYLE_RE.fullmatch(_doc_style(node)):
-                if blocks or heading != DOC_BODY:
+                if blocks or explicit_heading:
                     chapters.append((heading, blocks))
                 heading, blocks = _doc_label(node), []
+                explicit_heading = True
             else:
                 tally["text_regions"] += 1
                 blocks.append(("text", lines))
-    if blocks or heading != DOC_BODY or not chapters:
+    if blocks or explicit_heading or not chapters:
         chapters.append((heading, blocks))
     units = [(ordinal, heading, chapter_blocks)
              for ordinal, (heading, chapter_blocks) in enumerate(chapters, 1)]

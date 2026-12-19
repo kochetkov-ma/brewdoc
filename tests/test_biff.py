@@ -690,6 +690,27 @@ def test_public_xls_chart_retains_source_formulas_and_exact_cache_positions():
     ], "cache points must use source chart and series positions"
 
 
+@pytest.mark.parametrize("kind,values", [
+    (0x0203, record(0x0203, struct.pack("<HHHd", 0, 0, 0, float("nan")))
+     + record(0x027E, struct.pack("<HHHI", 0, 1, 0, 42 * 4 + 2))),
+    (0x027E, record(0x027E, struct.pack("<HHHI", 0, 0, 0, 0x7FF00000))
+     + record(0x027E, struct.pack("<HHHI", 0, 1, 0, 42 * 4 + 2))),
+    (0x00BD, record(0x00BD, struct.pack("<HHHIHIH", 0, 0, 0, 0x7FF80000, 0, 42 * 4 + 2, 1))),
+])
+def test_nonfinite_biff_number_preserves_following_cell_even_in_same_record(kind, values):
+    # GIVEN a non-finite A1 followed by an integer RK at B1
+    data = stream(values, sheet_name="Data")
+    assert struct.unpack_from("<H", values)[0] == kind, "the first record must use the specified numeric encoding"
+    # WHEN the source reader emits addressed cells
+    context = inspect(data)
+    # THEN the diagnostic belongs to A1 and B1 survives even inside a single MULRK
+    coverage = context.coverage["document/000001", "cells"]
+    cells = [(address, details["value"], type(details["value"])) for address, details in cell_details(context)]
+    assert (coverage["status"], coverage["reason"], [loc["qualified_cell"] for loc in coverage["locations"]], cells) == (
+        "partial", "non-finite BIFF numeric value", ["'Data'!A1"], [("'Data'!B1", 42, int)]
+    ), "one malformed numeric field must leave later source cells intact"
+
+
 def test_biff_cells_keep_offset_error_blank_formula_cache_and_merge():
     # GIVEN explicit C5 error, AA100 formula, metadata blank and a merged range
     cells = record(0x0205, struct.pack("<HHHBB", 4, 2, 0, 7, 1))

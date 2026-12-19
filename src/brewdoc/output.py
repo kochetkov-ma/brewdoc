@@ -23,9 +23,10 @@ def _output_targets(source: Path, out,
             raise BrewdocError("Markdown output aliases the source: %s" % shown if key is None
                                else "artifact output aliases the source: %s=%s" % (key, shown))
         # Casefold + NFC on every filesystem: one plan must not depend on where it runs.
-        folded = unicodedata.normalize("NFC", str(target)).casefold()
+        folded = Path(unicodedata.normalize("NFC", str(target)).casefold())
         for earlier_key, earlier, earlier_folded in seen:
-            if earlier_folded == folded or _same_file(earlier, target):
+            if (folded.is_relative_to(earlier_folded) or earlier_folded.is_relative_to(folded)
+                    or _same_file(earlier, target)):
                 raise BrewdocError("Markdown and artifact outputs collide: %s" % shown
                                    if earlier_key is None else
                                    "artifact outputs collide: %s and %s" % (earlier_key, key))

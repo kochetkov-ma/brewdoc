@@ -317,3 +317,47 @@ def test_dpo_selected_regions_keep_caption_extents_and_neighbor_flow(
     # THEN complete selected blocks, exact cells and all counters preserve the reviewed lane order
     assert (blocks, tally) == (expected, {**zero_tally(), "tables": 1, "text_regions": regions}), (
         "DPO caption ownership must include outlying characters, keep side prose contiguous and resume ordinary flow")
+
+
+@pytest.mark.corpus
+def test_dpo_wrapped_records_keep_each_response_with_its_prompt():
+    # GIVEN six physical cells reviewed independently of table detection
+    path = Path(__file__).parent / "fixtures/pdf/arxiv-2305.18290v3.pdf"
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == DPO_HASH, "reviewed DPO source"
+    xs = (108.548, 305.197, 500.962)
+    ys = (72.399, 88.662, 268.413, 448.313)
+    owned = [{0: tuple(range(a, b)), 1: tuple(range(b, c))}
+             for a, b, c in [(0, 6, 14), (14, 513, 1019), (1019, 1517, 2025)]]
+    with pdfplumber.open(path) as document:
+        page = document.pages[21]
+        assert [(e["orientation"], round(e["top"], 3)) for e in page.edges] == [
+            ("h", y) for y in ys], "four continuous horizontal rules and no vertical rulings"
+        matrix = [[" ".join(page.crop((x, y, right, bottom)).extract_text(x_tolerance_ratio=0.15).splitlines())
+                   for x, right in zip(xs, xs[1:])] for y, bottom in zip(ys, ys[1:])]
+        matrix[2][0] = matrix[2][0].replace("[. . . ]", "[...]")
+        assert [row[1] for row in matrix] == [
+            "Response", "girl " + "when " * 114 + "whenUB " + "when " * 4 + "whenUB " + "when " * 3 + "whenUB",
+            "when an old woman was tripping the" + " when" * 120], "retain every repeated token"
+        tally = common.new_tally()
+        # WHEN the page and public converter infer the table without supplied geometry
+        blocks, margins = pdf.render_page(page, tally, preserve_unicode=True)
+        claims = pdf._page_tables(pdf._pdf_page(page))
+    # THEN two intact records precede the caption, paragraph and subsequent sections
+    caption = ["Table 3: Unlikelihood samples from TL;DR prompts sampled at temperature 1.0. In general, we find unlikelihood",
+               "fails to generate meaningful responses for more complex problems such as summarization and dialogue."]
+    paragraph = ["or dialogue experiment because it produces generally meaningless responses, which we believe is a",
+                 "result of unconstrained likelihood minimization."]
+    assert (blocks[:3], margins, tally) == (
+        [("table", matrix), ("text", caption), ("text", paragraph)], ["22"],
+        {**zero_tally(), "tables": 1, "text_regions": 4}), "paired cells must exclude the caption and paragraph"
+    assert [(ids, result.owned, result.ambiguous) for _, ids, result in claims] == [
+        (frozenset(range(2025)), owned, False)], "every nonspace source ID must belong to exactly one physical cell"
+    code, receipt, markdown = rendering_result(service.run(path))
+    lines = selfcheck.chapter_lines(markdown, "Page 22")
+    assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["columns_split"],
+            receipt["not_carried"], lines[:8], lines.count(caption[0]), lines.count(caption[1]),
+            [line for line in lines if line.startswith("D")]) == (
+        0, 27, 3, 161, 0, PDF_NOT_CARRIED,
+        ["| Prompt | Response |", "| --- | --- |", *[f"| {a} | {b} |" for a, b in matrix[1:]], *caption, *paragraph],
+        1, 1, ["D Additional Empirical Results", "D.1 Performance of Best of N baseline for Various N",
+               "D.2 Sample Responses and GPT-4 Judgments"]), "public page order, counts and disclosures"

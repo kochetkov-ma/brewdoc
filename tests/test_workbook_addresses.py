@@ -10,8 +10,69 @@ import pytest
 
 import brewdoc
 from python_calamine import CalamineWorkbook
+from brewdoc.inspection import readable_projection
 from brewdoc.sheets import _render_book
-from test_workbook_fidelity import fidelity_book
+from test_inspect_workbook import _ods
+from test_workbook_fidelity import FIXTURES, fidelity_book
+
+
+@pytest.mark.corpus
+@pytest.mark.parametrize("selection, ordinals", [
+    (None, (1, 2, 3, 4)), (("Chart", "Visible"), (4, 1)), (("Hidden",), (2,)),
+])
+def test_ods_styled_blank_tail_preserves_full_range_and_selected_ordinals(selection, ordinals):
+    # GIVEN seven values and a styled repeat ending at the last worksheet column
+    path = FIXTURES / "ods/calamine-any_sheets.ods"
+    with zipfile.ZipFile(path) as archive:
+        content = archive.read("content.xml")
+    assert (hashlib.sha256(path.read_bytes()).hexdigest(), content.count(
+        b'<table:table-cell table:number-columns-repeated="16383" table:style-name="ce1"/>')) == (
+        "1aef869b5e34ad735010ca37a27fcf081824fd45d2af351542a74d03e3fed01d", 1,
+    ), "fixture must contain the original single styled repeat"
+    units = {
+        1: '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Visible"\n\n'
+           'Source range: A1:XFD5\n\n| Row | A | B |\n| --- | --- | --- |\n'
+           '| 1 | A1: 1.0 | B1: 2.0 |\n| 2 | A2: 3.0 | B2: 4.0 |\n'
+           '| 3 | A3: 5.0 | B3: 6.0 |\n| 4 |  |  |\n'
+           '| 5 | A5: This workbook contains 4 sheets: Visible, Hidden, VeryHidden and Chart | B5: [blank] |\n\n'
+           'Explicit blanks: B5:XFD5 (16383 cells, first shown).\n',
+        2: '<a id="brewdoc-sheet-000002"></a>\n## Sheet 2: "Hidden"\n',
+        3: '<a id="brewdoc-sheet-000003"></a>\n## Sheet 3: "VeryHidden"\n',
+        4: '<a id="brewdoc-sheet-000004"></a>\n## Sheet 4: "Chart"\n',
+    }
+    # WHEN direct and inspected conversions select the same sheets
+    direct, tally = brewdoc.render_book(path, sheets=selection)
+    code, receipt, markdown = brewdoc.run(path, sheets=selection)
+    # THEN the original extent remains visible with only one addressed representative
+    assert len(direct.encode()) <= 4096, "readable grid must fit within 4 KiB"
+    assert (code, receipt["unit_keys"], tally["tables"], readable_projection(markdown),
+            direct[direct.index('<a id="brewdoc-sheet-'):]) == (
+        0, ["sheet/%06d" % n for n in ordinals], ordinals.count(1), direct,
+        "\n".join(units[n] for n in ordinals),
+    ), "sheet selection must preserve original keys and exact readable content"
+
+
+@pytest.mark.parametrize("width, last, columns, notes", [
+    (15, "Z", "LMNOPQRSTUVWXYZ", ""),
+    (16, "AA", "L", "\nExplicit blanks: L1:AA1 (16 cells, first shown).\n"
+                     "\nExplicit blanks: L2:AA2 (16 cells, first shown).\n"),
+])
+def test_ods_blank_only_rows_keep_distinct_numeric_column_ranges(tmp_path, width, last, columns, notes):
+    # GIVEN two repeated rows with absent columns before the explicit blanks
+    path = tmp_path / "tail.ODS"
+    rows = ('<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="11"/>'
+            f'<table:table-cell table:style-name="s" table:number-columns-repeated="{width}"/></table:table-row>')
+    path.write_bytes(_ods(rows))
+    with zipfile.ZipFile(path) as archive:
+        assert archive.read("content.xml").count(rows.encode()) == 1, "one native row repeat is required"
+    # WHEN the repeat crosses the minimum width and the Z to AA transition
+    direct, _ = brewdoc.render_book(path)
+    # THEN short rows remain expanded and each long row retains its own first cell
+    expected = (f'Source range: L1:{last}2\n\n| Row | ' + " | ".join(columns) + " |\n"
+                + "|" + " --- |" * (len(columns) + 1) + "\n"
+                + "".join(f"| {r} |" + "".join(f" {c}{r}: [blank] |" for c in columns) + "\n"
+                          for r in (1, 2)) + notes)
+    assert direct[direct.index("Source range:"):] == expected, "only complete long repeats may fold"
 
 
 @pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])

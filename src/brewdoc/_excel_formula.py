@@ -544,7 +544,7 @@ class _Reader:
         return struct.unpack("<" + kind, self.take(struct.calcsize("<" + kind)))[0]
 
 
-def _column(number):
+def _column(number: int) -> str:
     text = ""
     while number >= 0:
         number, remainder = divmod(number, 26)

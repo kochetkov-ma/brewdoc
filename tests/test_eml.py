@@ -150,9 +150,10 @@ def test_eml_selects_one_native_body_and_returns_exact_markdown(
     )
 
 
-def test_eml_repeated_headers_keep_fixed_name_order_and_source_spelling(tmp_path):
+@pytest.mark.parametrize("subject", [b"=?utf-8?b?Y2Fmw6k=?=", b"=?utf-8?q?caf=C3=A9?="])
+def test_eml_repeated_headers_keep_fixed_name_order_and_source_spelling(tmp_path, subject):
     # GIVEN reordered, repeated and empty headers plus an encoded Subject
-    raw = (b"Subject: =?utf-8?b?Y2Fmw6k=?=\nTo: first@example.test\n"
+    raw = (b"Subject: " + subject + b"\nTo: first@example.test\n"
            b"From: first@example.test\nCc: copy@example.test\nFrom: second@example.test\n"
            b"To:\nDate: Fri, 11 Jul 2003 21:00:37 -0700\n"
            b"Message-ID: <id@example.test>\nBcc: omitted@example.test\n"
@@ -748,6 +749,8 @@ def test_eml_defect_in_unselected_inline_container_keeps_valid_selected_body(
                  id="header-invalid-declared-bytes"),
     pytest.param("=?utf-8?b?%%%?=", r"EML header base64 unreadable: .*",
                  id="header-invalid-base64"),
+    pytest.param("=?utf-8?Q?bad=ZZ?=", r"EML header quoted-printable unreadable: invalid escape",
+                 id="header-invalid-quoted-printable"),
 ])
 def test_eml_rendered_encoded_header_defect_refuses_without_writes(tmp_path, subject, reason_pattern):
     # GIVEN an invalid rendered Subject and an independently valid selected plain body
