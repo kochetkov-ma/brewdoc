@@ -13,13 +13,14 @@ offline after installation, with no model weights, browser or runtime downloads.
 The [15 supported extensions](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/FORMATS.md)
 cover PDF, DOCX, PPTX, ODT, ODP, EPUB, EML, HTML, XLSX, XLSM, XLSB, XLS, ODS, MD and TXT.
 PDFs need a text layer. BrewDoc does no OCR. For websites, `--url` enables network access.
-JavaScript and linked stylesheets are separate opt-ins.
+In this checkout, `--url` runs JavaScript automatically when the page appears incomplete.
+Use `--no-render-js` to keep scripts off. Linked stylesheets still require `--fetch-css`.
 
 [Install](#install) · [Examples](#usage) · [Python API](#python-api) · [Websites](#explicit-url-acquisition)
 
 **Python package 0.10.1.** A plain install includes the JavaScript engine for
 Windows x64, Linux x64 and ARM64 (including Alpine) and Apple Silicon Macs.
-Scripts still run only when you request `--render-js`.
+That release requires `--render-js auto` to enable automatic script execution.
 
 **New in 0.10.0.** `--render-js auto` recognizes more pages waiting for content.
 BrewDoc can follow same-page URL changes and wait for some delayed updates.
@@ -241,8 +242,9 @@ Existing workbook keys and APIs remain available.
 ## Explicit URL acquisition
 
 `--url` fetches a public HTTP(S) page or supported document before local conversion.
-For an unfamiliar website, start with `--render-js auto`. BrewDoc checks the initial HTML
-and runs scripts only when it detects signs that the page still needs content.
+In this checkout, plain `--url` uses Auto with GET requests only. BrewDoc checks the
+initial HTML and runs scripts only when it detects signs of missing content.
+For published versions through 0.10.1, request Auto explicitly on supported platforms.
 
 ```sh
 brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md
@@ -263,7 +265,8 @@ The `[render-js]` extra remains a compatibility alias.
 For JavaScript on Windows, use the Python package. See the [platform checks](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/FORMATS.md#python-package-compatibility)
 for the test environments and coverage limits.
 
-Omit `--render-js` for static acquisition, the default. Bare `--render-js` means
+For static acquisition, use `--no-render-js` or `--render-js never` in this checkout.
+In releases through 0.10.1, omit `--render-js`. Bare `--render-js` means
 `--render-js always`. It runs scripts on every admitted HTML page and can hit an engine
 quota even when static conversion works. Content-Type and magic bytes select the reader
 for HTML, PDF, Office, OpenDocument, EPUB, EML or text.
@@ -298,9 +301,11 @@ Default inspection findings and `inspection/report` retain the original destinat
 `--timeout` sets one waiting budget, default 30 seconds. A larger value may help a slow
 download. The JavaScript waiting window stays capped at 12 seconds from request start.
 Extra time cannot supply missing browser features. Cleanup and conversion can add time.
-Public destinations, DNS, redirects, TLS, requests and bytes are validated. Ordinary requests use GET;
-JS admits only the narrow credential-free HN Algolia XHR POST exception. Local HTML never fetches or runs scripts.
-Optional JS needs installed/bundled prerequisites, refuses unsupported runtimes before HTTP and downloads no engine.
+Public destinations, DNS, redirects, TLS, requests and bytes are validated.
+Plain `--url` in this checkout checks the engine only when a page needs scripts.
+Explicit `--render-js auto` and `--render-js always` check it before any request.
+Only those explicit modes allow the narrow credential-free HN Algolia search POST.
+Local HTML never fetches or runs scripts. Conversion never downloads a runtime.
 Timing-only expiry can preserve valid partial content; hard failures refuse output. [Full URL/JS limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/FORMATS.md#url-acquisition).
 
 ## Article mode

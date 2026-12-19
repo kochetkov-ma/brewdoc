@@ -1068,7 +1068,8 @@ def _primary_collapsed(states: list[bool], original: str, rendered: str) -> bool
 
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
                 auto: bool = False, content_targets: list[str] | None = None, sheets=None, parser=None,
-                scripting=False, shell_text=None, primary_states=None, linked_views=None, route_url=None) -> str | None:
+                scripting=False, shell_text=None, primary_states=None, linked_views=None, route_url=None,
+                require_content: bool = False) -> str | None:
     """Name a captcha, bot challenge or login page, or return "shell" for a JavaScript-only page.
     `blocked` is a non-2xx status, where DataDome or QRATOR evidence is definitive."""
     if parser is None:
@@ -1122,7 +1123,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     roots = parser.css(_APP_ROOTS) if scripts and visible < _SHELL_TEXT_LIMIT else []
     loading = external and "loading" in lowered()
     sections = []
-    if shown and (roots or targets or deferred or loading or primary_states is not None):
+    if shown and (roots or targets or deferred or loading or primary_states is not None or require_content):
         sections = parser.css("main") or parser.css("article")
     primary = sections[0] if len(sections) == 1 else None
     primary_text = " ".join(primary.text(separator=" ").split()) if primary is not None else text
@@ -1149,6 +1150,9 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
                         for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
         if challenge := next(found, None):
             return challenge
+    if require_content and (not primary_text or re.fullmatch(r"loading\s*(?:…|\.\.\.)", primary_text, re.I)
+                            or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
+        return "shell"
     if not scripts:
         return None
     if len(primary_text) >= _SHELL_TEXT_LIMIT:
@@ -1236,7 +1240,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
              artifact_outputs=None, timeout: int | float = _DEFAULT_TIMEOUT,
              article: bool = False, body_only: bool = False, links: bool = True) -> tuple[int, dict, str]:
     """Acquire a frozen URL snapshot, then reuse local conversion and output transactions.
-    `render_js` "auto" runs JS only on a static shell; True means "always"."""
+    Implicit Auto restricts requests to GET and delays engine checks until a shell needs scripts."""
+    implicit = render_js == "implicit"
+    if implicit:
+        render_js = "auto"
     known = type(render_js) is bool or render_js in (None, "auto", "always")
     render_js = {True: "always", False: None}.get(render_js, render_js) if known else None
     acquisition = _acquisition(render_js == "always") | {"render_js": render_js}
@@ -1269,7 +1276,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         url_hash = hashlib.sha256(requested.encode("utf-8")).hexdigest()
         acquisition.update({"requested_url": _display_url(requested), "url_sha256": url_hash})
         stage = "prerequisites"
-        if render_js:
+        if render_js and not implicit:
             from brewdoc import htmljs
             htmljs._check_runtime(deadline=deadline)
         stage = "connect"
@@ -1328,14 +1335,31 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 raise _page_refusal(check, acquisition["http_status"])
             static = source
             route_url = final_url
-            if render_js == "always" or (check and render_js):
+            run_scripts = render_js == "always" or (render_js == "auto" and check == "shell")
+            snapshot_kind = "static_html"
+            acquisition["capture_status"] = "static"
+            capture = None
+            if run_scripts and implicit:
+                from brewdoc import htmljs
+                stage = "prerequisites"
+                try:
+                    htmljs._check_runtime(deadline=deadline)
+                except URLTimeoutError:
+                    capture = htmljs._initial_capture(source, 0.0)
+                except htmljs.JSUnavailableError:
+                    run_scripts = False
+                    check = _page_check(source, final_url, (), sheets=styles, require_content=True)
+                    if check not in (None, "shell"):
+                        raise _page_refusal(check, acquisition["http_status"])
+                    _record_partial(acquisition, "javascript_unavailable", acquisition["final_url"])
+            if run_scripts:
                 stage = "javascript"
                 acquisition.update(javascript)
 
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
                     if isinstance(request, dict) and request.get("method") == "POST":
-                        if (request.get("kind") != "api" or type(request.get("body")) is not str
+                        if (implicit or request.get("kind") != "api" or type(request.get("body")) is not str
                                 or request.get("origin") != "https://hn.algolia.com"
                                 or htmljs._origin(final_url) != "https://hn.algolia.com"
                                 or request.get("requested_with") is not False
@@ -1352,11 +1376,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                   origin=request.get("origin"), requested_with=request.get("requested_with", False))
 
                 soft_window = max(0.0, started + acquisition["soft_window_seconds"] - time.monotonic())
-                try:
-                    capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window,
-                                            **({"content_targets": targets} if targets else {}))
-                except URLTimeoutError:
-                    capture = htmljs._initial_capture(source, soft_window)
+                if capture is None:
+                    try:
+                        capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window,
+                                                **({"content_targets": targets} if targets else {}))
+                    except URLTimeoutError:
+                        capture = htmljs._initial_capture(source, soft_window)
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
                 source = capture["html"]
@@ -1377,7 +1402,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 del capture
                 rendered_styles = styles.copy() if styles else styles
                 check = _page_check(source, final_url, (), sheets=rendered_styles, scripting=True, route_url=route_url,
-                                    shell_text=shell_text, primary_states=primary_states, linked_views=linked_views)
+                                    shell_text=shell_text, primary_states=primary_states, linked_views=linked_views,
+                                    require_content=implicit and snapshot_kind == "initial_html_timeout_fallback")
                 if check not in (None, "shell"):
                     raise _page_refusal(check, acquisition["http_status"], rendered=True)
                 if (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
@@ -1388,11 +1414,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     _record_partial(acquisition, snapshot_kind)
                 else:
                     styles = rendered_styles
-            else:
-                acquisition["capture_status"] = "static"
-                snapshot_kind = "static_html"
             if check:  # The last capture is still a shell: convert static embedded data or refuse.
                 if not (source := _embedded_snapshot(static)):
+                    if implicit and acquisition["engine"] is None:
+                        raise BrewdocError("JavaScript runtime unavailable")
                     raise _page_refusal(check, acquisition["http_status"], rendered=acquisition["engine"] is not None)
                 _record_partial(acquisition, "javascript_required", acquisition["final_url"])
                 snapshot_kind = "embedded_data"

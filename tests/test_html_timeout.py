@@ -27,14 +27,16 @@ CHAPTER = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Untitled"\n\n'
 SETTLE_BOUND = 3.0
 
 
-@pytest.mark.parametrize("render_js", [False, True], ids=["static", "javascript"])
+@pytest.mark.parametrize("flags,mode", [
+    ([], "implicit"), (["--no-render-js"], None), (["--render-js"], "always"),
+], ids=["default", "static", "javascript"])
 @pytest.mark.parametrize("arguments,expected_timeout", [
     pytest.param([], 30.0, id="default-thirty-seconds"),
     pytest.param(["--timeout", "10"], 10.0, id="explicit-ten-seconds"),
     pytest.param(["--timeout", "0.125"], 0.125, id="fractional-override"),
     pytest.param(["--timeout", "20"], 20.0, id="explicit-twenty-seconds"),
 ])
-def test_url_cli_forwards_each_requests_effective_timeout_once(render_js, arguments, expected_timeout, monkeypatch, capsys):
+def test_url_cli_forwards_each_requests_effective_timeout_once(flags, mode, arguments, expected_timeout, monkeypatch, capsys):
     # GIVEN an observable URL acquisition boundary with an exact ready result.
     calls = []
 
@@ -46,10 +48,10 @@ def test_url_cli_forwards_each_requests_effective_timeout_once(render_js, argume
     monkeypatch.setattr(htmlurl, "_run_url", acquire)
     assert calls == [], "no acquisition may precede CLI validation"
     # WHEN this request selects a default or explicit timeout.
-    code = cli.main(["--url", URL] + ["--render-js"] * render_js + arguments)
-    # THEN both acquisition modes receive exactly one effective per-call value.
+    code = cli.main(["--url", URL, *flags, *arguments])
+    # THEN each acquisition mode receives exactly one effective per-call value.
     assert (code, calls, capsys.readouterr().out) == (
-        0, [(URL, None, {"render_js": {False: None, True: "always"}[render_js], "timeout": expected_timeout,
+        0, [(URL, None, {"render_js": mode, "timeout": expected_timeout,
                         "sheets": None, "artifact_outputs": None, "article": False,
                         "body_only": False, "links": True})],
         json.dumps(RECEIPT, sort_keys=True) + "\n" + MARKDOWN,

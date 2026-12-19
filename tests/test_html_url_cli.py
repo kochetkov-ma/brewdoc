@@ -42,6 +42,10 @@ def _record_url_results(monkeypatch):
     ["--self-check", "--url", URL],
     ["--self-check", "--render-js"],
     ["--render-js", "auto"],
+    ["page.html", "--no-render-js"],
+    ["--self-check", "--no-render-js"],
+    ["--url", URL, "--render-js", "auto", "--no-render-js"],
+    ["--url", URL, "--no-render-js", "--render-js"],
 ])
 def test_invalid_url_mode_combinations_refuse_before_acquisition(arguments, monkeypatch, capsys):
     # GIVEN conflicting URL modes and an observable acquisition boundary
@@ -62,18 +66,19 @@ def test_unknown_render_js_mode_is_an_argparse_error_before_acquisition(monkeypa
     assert calls == [], "acquisition has not started"
     # WHEN parsing the request
     with pytest.raises(SystemExit) as refused:
-        cli.main(["--url", URL, "--render-js", "never"])
+        cli.main(["--url", URL, "--render-js", "bogus"])
     captured = capsys.readouterr()
     # THEN argparse names the allowed modes; quotes vary across 3.12 patch releases
     assert (refused.value.code, calls, captured.out, captured.err.splitlines()[-1].replace("'", "")) == (
-        2, [], "", "brewdoc: error: argument --render-js: invalid choice: never (choose from auto, always)",
+        2, [], "", "brewdoc: error: argument --render-js: invalid choice: bogus (choose from auto, always, never)",
     ), "an unknown JS mode must be a usage error without acquisition"
 
 
 @pytest.mark.parametrize("links", [True, False], ids=["links", "no-links"])
 @pytest.mark.parametrize("flags,render_js", [
-    ([], None), (["--render-js"], "always"), (["--render-js", "auto"], "auto"), (["--render-js", "always"], "always"),
-], ids=["static", "bare-flag", "auto", "always"])
+    ([], "implicit"), (["--no-render-js"], None), (["--render-js"], "always"),
+    (["--render-js", "auto"], "auto"), (["--render-js", "always"], "always"), (["--render-js", "never"], None),
+], ids=["default", "static", "bare-flag", "auto", "always", "never"])
 def test_url_cli_forwards_mode_and_prints_exact_receipt_then_unicode(flags, render_js, links, monkeypatch, capsys):
     # GIVEN an acquisition result with UTF-8 Markdown and a versioned receipt
     calls = []
@@ -85,7 +90,7 @@ def test_url_cli_forwards_mode_and_prints_exact_receipt_then_unicode(flags, rend
 
     monkeypatch.setattr(htmlurl, "_run_url", acquire, raising=False)
     assert calls == [], "the optional boundary must remain lazy until the request"
-    # WHEN requesting explicit static or JS acquisition
+    # WHEN selecting a mode or using the URL default
     arguments = ["--url", URL, *flags] + ["--no-links"] * (not links)
     code = cli.main(arguments)
     # THEN mode is forwarded once and stdout preserves the exact result
@@ -193,6 +198,7 @@ def test_url_cli_writes_a_pdf_document_with_its_pdf_receipt(tmp_path, monkeypatc
     destination.write_bytes(b"previous output\n")
     name, (local_code, receipt, markdown) = converted(tmp_path, url, ".pdf", body)
     monkeypatch.setattr(htmlurl, "_request", lambda *args: ok((("Content-Type", "application/pdf"),), body))
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: pytest.fail("A PDF needs no JS engine"))
     results = _record_url_results(monkeypatch)
     assert local_code == 0, "the synthetic PDF must convert as a local file"
     # WHEN the CLI acquires the URL into an output file
@@ -203,7 +209,8 @@ def test_url_cli_writes_a_pdf_document_with_its_pdf_receipt(tmp_path, monkeypatc
     # THEN stdout is the PDF receipt and the file holds the PDF Markdown
     assert (code, json.loads(rendering_stdout(printed)), rendering_bytes(destination.read_bytes()), actual[2]) == (
         0, dict(receipt, out=str(destination), source=url, receipt_schema="brewdoc.receipt/2",
-                acquisition=document_acquisition(url, url, body, body)), markdown.encode("utf-8"), markdown,
+                acquisition=document_acquisition(url, url, body, body) | {"render_js": "auto"}),
+        markdown.encode("utf-8"), markdown,
     ), "--url must convert a PDF document through the PDF route"
 
 
@@ -218,7 +225,7 @@ def test_url_cli_malformed_disposition_prints_a_media_refusal_instead_of_crashin
     # THEN exit 1 prints the exact media refusal receipt with the redacted URL
     assert (code, calls, capsys.readouterr().out) == (
         1, [SECRET_URL], json.dumps(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN,
-                                            http_status=200),
+                                            http_status=200, render_js="auto"),
                                     ensure_ascii=True, sort_keys=True) + "\n",
     ), "a malformed Content-Disposition must refuse at media, not crash the CLI"
 
@@ -228,7 +235,7 @@ LINKED_PAGE = ('<p>See <a href="https://example.com/docs">docs</a></p>'
 
 
 @supported_html
-@pytest.mark.parametrize("render_js", [False, True], ids=["static", "frozen-js"])
+@pytest.mark.parametrize("render_js,mode", [(False, "auto"), (True, "always")], ids=["static", "frozen-js"])
 @pytest.mark.parametrize("arguments,content,omissions", [
     pytest.param([], "See [docs](https://example.com/docs)\n\n"
                      "[![Home](https://example.com/h.png)](https://example.com/home)\n", [], id="standard-links"),
@@ -236,7 +243,7 @@ LINKED_PAGE = ('<p>See <a href="https://example.com/docs">docs</a></p>'
                  id="no-links"),
 ])
 def test_url_cli_renders_standard_links_or_omits_destinations_with_exact_receipt(
-        tmp_path, monkeypatch, capsys, render_js, arguments, content, omissions):
+        tmp_path, monkeypatch, capsys, render_js, mode, arguments, content, omissions):
     # GIVEN a frozen linked page, its expected snapshot and an existing destination
     out = tmp_path / "replaced.md"
     out.write_bytes(b"replaced")
@@ -247,7 +254,8 @@ def test_url_cli_renders_standard_links_or_omits_destinations_with_exact_receipt
     name = "url-%s.html" % hashlib.sha256(URL.encode()).hexdigest()[:16]
     document = disclosed_document(path, content, 2, omissions).replace("sample.html", name)
     local = dict(expected_receipt(path, out, 2), not_carried=[*HTML_OMISSIONS, *omissions])
-    expected = expected_url_success(local, url_acquisition(body, snapshot, render_js))
+    acquisition = url_acquisition(body, snapshot, render_js)
+    expected = expected_url_success(local, acquisition | {"render_js": mode})
     results = _record_url_results(monkeypatch)
     assert (calls, out.read_bytes()) == ([], b"replaced"), "URL conversion must start without requests"
     # WHEN static or frozen JS CLI conversion runs with or without --no-links
@@ -269,7 +277,7 @@ def test_url_document_with_no_links_refuses_at_options_after_classification(tmp_
     response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
                 "body_bytes": len(body), "body_sha256": sha256(body)}
     expected = dict(refused(ROUTES[".pdf"], url, url, "options", None, final_url=url, response=response,
-                            http_status=200), reason="--no-links is an HTML-only option")
+                            http_status=200, render_js="auto"), reason="--no-links is an HTML-only option")
     assert calls == [], "acquisition starts without a request"
     # WHEN the CLI acquires the document URL
     code = cli.main(["--url", url, "--no-links"])
@@ -284,7 +292,8 @@ def test_url_html_refusal_with_no_links_keeps_the_links_omission(monkeypatch, ca
     calls = []
     hop = ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"%PDF-")
     monkeypatch.setattr(htmlurl, "_request", lambda url, *args: (calls.append(url), hop)[1])
-    expected = dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN, http_status=200),
+    expected = dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN, http_status=200,
+                            render_js="auto"),
                     not_carried=[*HTML_OMISSIONS, LINKS_OMISSION])
     assert calls == [], "acquisition starts without a request"
     # WHEN the CLI acquires the URL without link destinations

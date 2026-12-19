@@ -64,11 +64,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=_timeout_seconds, metavar="SECONDS",
                         help="maximum waiting for one --url call and JS; positive finite seconds "
                              "within supported clock range, default 30")
-    parser.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always"),
-                        help="run bounded JavaScript for --url. Use auto to run only on signs of "
-                             "missing content. The bare flag means always. Omit for static capture "
-                             "(default). Requires CPython 3.12-3.14 on Windows x64, Linux x64/ARM64 "
-                             "or macOS ARM64.")
+    scripts = parser.add_mutually_exclusive_group()
+    scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
+                         help="run bounded JavaScript for --url. Auto (default) uses GET only and runs "
+                              "scripts on signs of missing content. Explicit auto and always require "
+                              "the engine before fetching. The bare flag means always. Use never for "
+                              "static capture. JS requires CPython 3.12-3.14 on Windows x64, "
+                              "Linux x64/ARM64 or macOS ARM64.")
+    scripts.add_argument("--no-render-js", action="store_true",
+                         help="capture --url without running JavaScript")
     parser.add_argument("--article", action="store_true",
                         help="keep main or article content; with none, render the whole clean page "
                              "and set receipt article_fallback: true")
@@ -95,6 +99,8 @@ def main(argv=None) -> int:
         parser.error("--url cannot be combined with a local document or --self-check")
     if args.render_js and args.url is None:
         parser.error("--render-js requires --url")
+    if args.no_render_js and args.url is None:
+        parser.error("--no-render-js requires --url")
     if args.fetch_css and args.url is None:
         parser.error("--fetch-css requires --url")
     if args.timeout is not None and args.url is None:
@@ -110,8 +116,9 @@ def main(argv=None) -> int:
     if args.url is not None:
         from brewdoc.htmlurl import _DEFAULT_TIMEOUT, _run_url
 
+        render_js = args.render_js or "implicit"
         rc, line, markdown = _run_url(
-            args.url, args.out, render_js=args.render_js,
+            args.url, args.out, render_js=None if args.no_render_js or render_js == "never" else render_js,
             timeout=_DEFAULT_TIMEOUT if args.timeout is None else args.timeout,
             sheets=args.sheet, artifact_outputs=args.artifact, article=args.article,
             body_only=args.body_only, links=args.links, **({"fetch_css": True} if args.fetch_css else {}))
