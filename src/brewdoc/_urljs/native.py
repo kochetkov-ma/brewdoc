@@ -8,6 +8,8 @@ import threading
 import time
 from urllib.parse import urljoin, urlsplit
 
+from . import QUICKJS_ENGINE, QUICKJS_PACKAGE
+
 
 class NativeError(RuntimeError):
     """Distinguish trusted timing stops, resource refusal, typed fallbacks and script exceptions."""
@@ -65,8 +67,8 @@ def preflight():
     if system not in ('Darwin', 'Linux') or machine not in ('arm64', 'aarch64', 'x86_64', 'amd64') or (system == 'Darwin' and machine != 'arm64'):
         raise NativeError('JavaScript native ABI is unavailable on this platform')
     try:
-        if importlib.metadata.version('quickjs-ng') != '0.17.0.1':
-            raise NativeError('JavaScript requires quickjs-ng==0.17.0.1')
+        if importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
+            raise NativeError(f'JavaScript requires quickjs-ng=={QUICKJS_PACKAGE}')
         spec = importlib.util.find_spec('_quickjs')
         if spec is None or spec.origin is None:
             raise NativeError('JavaScript requires the installed render-js extra')
@@ -118,7 +120,7 @@ def preflight():
         for name, (result, arguments) in declarations.items():
             function = getattr(library, name)
             function.restype, function.argtypes = result, arguments
-        if library.JS_GetVersion() != b'0.17.0':
+        if library.JS_GetVersion() != QUICKJS_ENGINE.encode('ascii'):
             raise NativeError('JavaScript embedded engine ABI version differs')
         return library
     except (importlib.metadata.PackageNotFoundError, OSError, AttributeError) as error:
@@ -228,7 +230,7 @@ class Context:
             return -1
         return 0
 
-    def _interrupt(self, runtime, opaque):
+    def _interrupt(self, context, opaque):
         """Interrupt on owning-thread CPU budget or wall-clock loading/recovery deadline."""
         self.interrupted = time.thread_time() >= self.deadline or (
             self._active_deadline is not None and time.monotonic() >= self._active_deadline)

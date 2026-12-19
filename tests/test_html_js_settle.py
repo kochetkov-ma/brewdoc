@@ -530,8 +530,8 @@ def _initial_fallback(source, cause):
     """Expected parent-labelled original HTML for one named recovery cause."""
     return _digest({'html': source, 'snapshot_kind': cause, 'capture_status': 'partial',
                     'errors': [{'category': cause, 'resource_url': None}], 'error_count': 1, 'pending': UNKNOWN,
-                    'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.17.0',
-                    'dom_bundle': 'LinkeDOM 0.18.13', 'soft_window_seconds': SOFT_WINDOW, 'unsupported': list(OMISSIONS)})
+                    'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.18.0',
+                    'dom_bundle': 'LinkeDOM 0.18.14', 'soft_window_seconds': SOFT_WINDOW, 'unsupported': list(OMISSIONS)})
 
 
 @pytest.fixture

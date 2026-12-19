@@ -33,7 +33,7 @@ def test_installed_smoke_makes_only_two_fresh_base_installations(tmp_path, monke
     def command(arguments, cwd):
         """Substitute only install/process edges while retaining driver admission."""
         calls.append(arguments)
-        replies = {('uv', '--version'): b'uv 0.12.21', ('git', 'rev-parse'): ('a' * 40).encode()}
+        replies = {('uv', '--version'): b'uv 0.14.0', ('git', 'rev-parse'): ('a' * 40).encode()}
         report = {'verification_scope': 'smoke', 'oracle': [], 'probes': [{'probe': 'epub2'}, {'probe': 'formula'}],
                   'inspection_api': inspection_api, 'inspection': inspection}
         return subprocess.CompletedProcess(arguments, 0, replies.get(tuple(arguments[:2]), json.dumps(report).encode()), b'')
@@ -82,7 +82,7 @@ def test_full_installations_bind_the_same_pair_to_four_independent_expected_runt
     def command(arguments, cwd):
         """Substitute installer processes while retaining artifact/runtime admission."""
         calls.append(arguments)
-        replies = {('uv', '--version'): b'uv 0.12.21', ('git', 'rev-parse'): ('a' * 40).encode()}
+        replies = {('uv', '--version'): b'uv 0.14.0', ('git', 'rev-parse'): ('a' * 40).encode()}
         child = {'runtime': {**identity, **child_change}, 'verification_scope': 'full',
                  'inspection_api': inspection_api, 'inspection': inspection}
         return subprocess.CompletedProcess(arguments, 0, replies.get(tuple(arguments[:2]), json.dumps(child).encode()), b'')

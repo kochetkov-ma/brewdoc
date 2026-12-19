@@ -191,7 +191,7 @@ textless-page notes to the receipt. A nonempty wholly textless PDF still refuses
 Requires CPython 3.12-3.14 and this exact conditional dependency:
 
 ```text
-selectolax==0.4.13; python_version < '3.15' and platform_python_implementation == 'CPython'
+selectolax==1.0.2; python_version < '3.15' and platform_python_implementation == 'CPython'
 ```
 
 Overall Python support stays >=3.12. Other runtimes retain the HTML API/route but refuse with
@@ -585,7 +585,7 @@ soft window of min(12, timeout/2) seconds from request start. Recovery is bounde
 cleanup to another 1.1 seconds. Local conversion/output follow; total CLI duration need not equal
 the wait budget.
 
---render-js requires installed brewdoc[render-js]: QuickJS-ng 0.17.0.1 with bundled LinkeDOM 0.18.13.
+`--render-js` requires `brewdoc[render-js]` with `quickjs-ng==0.18.0.2` and bundled LinkeDOM 0.18.14.
 No Node/browser/runtime downloads. Native ABI/resource prerequisites are checked before HTTP.
 JS requires macOS ARM64 or 64-bit glibc Linux x86_64/aarch64; Windows, macOS Intel, musl, 32-bit and
 unsupported ABIs refuse. Execution is a separate process without filesystem/shell APIs or reused
@@ -923,9 +923,12 @@ runtime. No article selection is applied.
 Named inline parts and attachment names appear in MIME order, with unnamed attachment markers.
 The readable attached-message inventory stops at `message/rfc822`. Attachment payloads,
 nested-message bodies, unselected alternatives and non-body inline resources are omitted
-from that projection. Independent inspection inventories MIME parts and admits recoverable payloads.
-Other headers, including Bcc, routing and signature fields, are omitted. No decryption or
-signature verification occurs.
+from that projection. The readable text also omits Bcc, routing and signature fields.
+No decryption or signature verification occurs.
+
+Independent inspection inventories MIME parts and admits recoverable payloads.
+It recognizes a blank line between headers and body even when adjacent lines use
+different CR, LF or CRLF endings. This preserves the body bytes and link offsets.
 
 The parser admits at most 1,024 retained MIME nodes before constructing the next node.
 Root depth one is checked against a maximum of 64 before body selection. Parser recursion

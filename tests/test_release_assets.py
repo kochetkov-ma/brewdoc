@@ -1712,7 +1712,7 @@ def test_npm_evidence_refuses_a_free_form_pass_without_registry_consumers(tmp_pa
     # WHEN the helper binds normal registry consumers to an exact release
     with pytest.raises(ValueError, match="npm public consumer identity differs"):
         RELEASE.npm_evidence(directory, "linux-x64", manifest, native,
-                             {"node": "24.21.0", "npm": "12.2.0", "packages": []})
+                             {"node": "24.24.0", "npm": "12.2.3", "packages": []})
     # THEN the unsupported success claim remains unchanged
     assert RELEASE.read_json(directory / "npm-public.json") == {"verdict": "PASS"}, "the helper never promotes arbitrary PASS text"
 
@@ -1730,7 +1730,7 @@ def test_npm_evidence_binds_install_npx_provenance_and_cancellation(tmp_path, mo
     names = {"linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}
     packages = [{"target": target, "metadata": {"name": name}, "integrity": "sha512-synthetic"} for target, name in names.items()]
     packages.append({"metadata": {"name": "brewdoc"}, "integrity": "sha512-main"})
-    npm = {"node": "24.21.0", "npm": "12.2.0", "packages": packages}
+    npm = {"node": "24.24.0", "npm": "12.2.3", "packages": packages}
     consumer = {"self_check": 38, "selected_package": names["linux-x64"], "atomic_refusal": True, "help_sha256": "e" * 64,
                 "fixtures": [{"path": row["path"], "markdown_sha256": row["markdown_sha256"]} for row in native["oracle"]]}
     report = {"schema": 1, "verdict": "PASS", "mode": "public", "target": "linux-x64", "version": VERSION,

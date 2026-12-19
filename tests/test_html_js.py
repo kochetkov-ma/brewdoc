@@ -99,8 +99,8 @@ def test_serializer_tampering_or_caught_heap_denial_publishes_labelled_initial_h
         'html': source, 'snapshot_kind': cause, 'capture_status': 'partial',
         'errors': [{'category': cause, 'resource_url': None}], 'error_count': 1,
         'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
-        'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.17.0',
-        'dom_bundle': 'LinkeDOM 0.18.13', 'soft_window_seconds': 0.1, 'unsupported': list(OMISSIONS),
+        'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.18.0',
+        'dom_bundle': 'LinkeDOM 0.18.14', 'soft_window_seconds': 0.1, 'unsupported': list(OMISSIONS),
     }, 'Forged or heap-denied capture must publish the initial page, never the forged or partial JS DOM.'
 
 
@@ -238,7 +238,7 @@ def test_aborted_fetch_rejects_without_reaching_the_host(before, after):
         [{'url': 'https://fixture.test/keep', 'kind': 'api', 'origin': 'https://fixture.test', 'requested_with': False}],
         {'html': source.replace('>pending<', '>AbortError<'), 'capture_status': 'settled', 'errors': [],
          'error_count': 0, 'pending': IDLE, 'counts': {'promise_jobs': 1, 'timer_callbacks': 0},
-         'engine': 'QuickJS-ng 0.17.0', 'dom_bundle': 'LinkeDOM 0.18.13',
+         'engine': 'QuickJS-ng 0.18.0', 'dom_bundle': 'LinkeDOM 0.18.14',
          'soft_window_seconds': 10, 'unsupported': list(OMISSIONS)},
     ), 'Cancellation must reject the fetch, skip transport and leave the queue settled.'
 
@@ -493,8 +493,8 @@ def test_malformed_child_capture_metadata_is_always_a_hard_refusal(change):
     # GIVEN child-controlled metadata that contradicts its declared shape.
     record = {'html': '<html><body>article</body></html>', 'capture_status': 'partial',
               'errors': [], 'error_count': 0, 'pending': {'requests': 0, 'timers': 0, 'modules': 0, 'promises': 0, 'jobs': False},
-              'counts': {'promise_jobs': 0, 'timer_callbacks': 0}, 'engine': 'QuickJS-ng 0.17.0',
-              'dom_bundle': 'LinkeDOM 0.18.13', 'soft_window_seconds': 12, 'unsupported': list(OMISSIONS), **change}
+              'counts': {'promise_jobs': 0, 'timer_callbacks': 0}, 'engine': 'QuickJS-ng 0.18.0',
+              'dom_bundle': 'LinkeDOM 0.18.14', 'soft_window_seconds': 12, 'unsupported': list(OMISSIONS), **change}
     # WHEN the parent validates the private result before receipt assembly.
     with pytest.raises(BrewdocError, match='metadata invalid'):
         _validate_capture(record, 12)

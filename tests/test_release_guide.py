@@ -29,7 +29,7 @@ def release(tmp_path):
     policy = {"schema": 1, "python": "3.12.14", "targets": targets,
               "release_features": ["Accepted conversion"],
               "signing": {"linux": "Checksums", "windows": "Unsigned", "macos": "Ad hoc"},
-              "npm": {"name": "brewdoc", "node": "24.21.0", "npm": "12.2.0", "packages": {
+              "npm": {"name": "brewdoc", "node": "24.24.0", "npm": "12.2.3", "packages": {
                   "linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}}}
     (tmp_path / ".github/distribution.json").write_text(json.dumps(policy), encoding="utf-8")
     native = {"schema": 1, "version": "1.2.3", "source_sha": "a" * 40, "targets": {}}
@@ -60,7 +60,7 @@ def release(tmp_path):
     packages[-1]["metadata"].update(optionalDependencies={name: "1.2.3" for name in names.values()},
                                    brewdocTargets={target: {"package": name} for target, name in names.items()})
     npm = {"schema": 1, "version": "1.2.3", "source_sha": "a" * 40,
-           "node": "24.21.0", "npm": "12.2.0", "packages": packages}
+           "node": "24.24.0", "npm": "12.2.3", "packages": packages}
     availability = {"schema": 1, "version": "1.2.3", "source_sha": "a" * 40, "pypi": {"published": True},
                     "github": {"assets": {row["archive"]["filename"]: {
                         key: row["archive"][key] for key in ("bytes", "sha256")} for row in native["targets"].values()}},

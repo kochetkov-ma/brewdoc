@@ -258,7 +258,7 @@ JS_ENVELOPE = {
                               "websockets", "web_rtc", "navigation", "layout", "canvas",
                               "shadow_roots", "browser_state", "parser_blocking_order",
                               "async_script_order"], "render_js": "always"}
-RAN_ENGINE = {"name": "quickjs-ng", "version": "0.17.0.1", "dom_name": "linkedom", "dom_version": "0.18.13"}
+RAN_ENGINE = {"name": "quickjs-ng", "version": "0.18.0.2", "dom_name": "linkedom", "dom_version": "0.18.14"}
 SETTLED = {"requests": 0, "timers": 0, "modules": 0, "promises": 0, "jobs": False}
 FRAGMENT_SHOWN = "https://example.com/page?q=[redacted]#[redacted]"
 

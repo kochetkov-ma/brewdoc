@@ -25,10 +25,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-LinkeDOM 0.18.13 published worker bundle
-Source: https://registry.npmjs.org/linkedom/-/linkedom-0.18.13.tgz
-Archive SHA256: 816d4b548060b72cdc4a141079bf857a934bba8dd42d745a9e0c40c0fbbce8bb
-Worker SHA256: ea9f1de69b009d210968dd8f4d3f4ecf1095bedf80d389ec83244c1713578288
+LinkeDOM 0.18.14 published worker bundle
+Source: https://registry.npmjs.org/linkedom/-/linkedom-0.18.14.tgz
+Archive SHA256: b7c52080a08ff079dcb83f6fd5ffe315f1af5d197be9fae02d48b5fdc4845c52
+Worker SHA256: 1fac11c0c5d36109adef553fb2b03afe2c790719133d9e8f8ff59b5e28511148
 
 ISC License
 
@@ -46,7 +46,7 @@ LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
 OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
-Bundled dependency notices from the upstream v0.18.13 lock.
+Bundled dependency notices from the upstream v0.18.14 lock.
 The published worker includes selected portions of these dependencies.
 
 boolbase 2.0.0
@@ -93,8 +93,8 @@ Redistributions in binary form must reproduce the above copyright notice, this l
 THIS IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS,
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-cssom 0.5.0
-https://registry.npmjs.org/cssom/-/cssom-0.5.0.tgz
+@acemir/cssom 0.9.32
+https://registry.npmjs.org/@acemir/cssom/-/cssom-0.9.32.tgz
 Copyright (c) Nikita Vasilyev
 
 Permission is hereby granted, free of charge, to any person obtaining
@@ -340,7 +340,7 @@ LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
 OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
-QuickJS-ng engine copyright notice from fixed upstream 0.17.0 header.
+QuickJS-ng engine copyright notice from fixed upstream 0.18.0 header.
 
 QuickJS Javascript Engine
 

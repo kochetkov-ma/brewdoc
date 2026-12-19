@@ -32,8 +32,8 @@ REGISTRY = "https://registry.npmjs.org"
 # Issue #53 measured registry lag up to 16m24s; 20 minutes adds 3m36s of margin.
 REGISTRY_VISIBILITY_TIMEOUT = 20 * 60
 REGISTRY_POLL_INTERVAL = 15
-NODE_VERSION = "24.21.0"
-NPM_VERSION = "12.2.0"
+NODE_VERSION = "24.24.0"
+NPM_VERSION = "12.2.3"
 PACKAGES = {"linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}
 TARGETS = {"linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc", "executable": "binary/brewdoc"},
            "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc"}}

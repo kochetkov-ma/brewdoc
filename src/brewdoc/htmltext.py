@@ -572,7 +572,7 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     if not _SUPPORTED_RUNTIME:
         raise BrewdocError("HTML requires CPython 3.12-3.14")
     if LexborHTMLParser is None:
-        raise BrewdocError("HTML parser unavailable: selectolax 0.4.13: %s" % _PARSER_ERROR)
+        raise BrewdocError("HTML parser unavailable: selectolax 1.0.2: %s" % _PARSER_ERROR)
     if len(decoded_text.encode("utf-8")) > _INPUT_BYTE_LIMIT:
         raise BrewdocError("HTML input byte limit exceeded: %d" % _INPUT_BYTE_LIMIT)
     parser = LexborHTMLParser(decoded_text)

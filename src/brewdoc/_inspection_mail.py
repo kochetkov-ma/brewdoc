@@ -21,6 +21,8 @@ _MAIL_CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms
 _SUPPORTED = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
                         ".ods", ".odt", ".odp", ".html", ".epub", ".eml", ".md", ".txt"))
 _ENCODED_WORD = re.compile(r"=\?([^?]+)\?([bBqQ])\?([^?]*)\?=")
+# Keep CRLF indivisible even when adjacent lines use different endings.
+_HEADER_SEPARATOR = re.compile(rb"(?>\r\n|[\r\n]){2}")
 _MIME_SUFFIXES = {
     "application/pdf": ".pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
@@ -54,7 +56,7 @@ def _embedded_name(data, filename, media_type, charset, location, context):
     elif hinted == ".xls" and len(data) >= 512 and data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         if data[28:30] == b"\xfe\xff" and int.from_bytes(data[30:32], "little") in (9, 12):
             detected = ".xls"
-    elif hinted == ".eml" and re.search(rb"\r?\n\r?\n", data) and re.match(rb"[!-9;-~]+:", data):
+    elif hinted == ".eml" and re.match(rb"[!-9;-~]+:", data) and _HEADER_SEPARATOR.search(data):
         detected = ".eml"
     elif hinted in (".html", ".txt", ".md"):
         context.check("decoded_bytes", context.consumed["decoded_bytes"] + len(data) * 4, location)
@@ -121,18 +123,19 @@ def _multipart_ranges(body: bytes, boundary: str):
     token = boundary.encode("ascii")
     if not token or len(token) > 70 or b"\r" in token or b"\n" in token:
         raise ValueError("invalid MIME boundary")
-    pattern = re.compile(rb"(?m)^--" + re.escape(token) + rb"(--)?[ \t]*(?:\r?\n|$)")
+    pattern = re.compile(rb"--" + re.escape(token) + rb"(--)?[ \t]*(?:\r\n?|\n|\Z)")
     start = None
     closed = False
     for match in pattern.finditer(body):
-        if start is None and match.start():
-            yield "preamble", 0, match.start()
+        offset = match.start()
+        if offset and body[offset - 1] not in b"\r\n":
+            continue
+        if start is None and offset:
+            yield "preamble", 0, offset
         if start is not None:
-            end = match.start()
-            if body[max(start, end - 2):end] == b"\r\n":
-                end -= 2
-            elif body[max(start, end - 1):end] == b"\n":
-                end -= 1
+            end = offset
+            if end > start:
+                end -= 2 if body.endswith(b"\r\n", start, end) else 1
             yield "part", start, end
         if match[1]:
             closed = True
@@ -171,10 +174,10 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
         context.check("nesting", depth + max(0, len(context.active_hashes) - 1), location)
         context.check("payload_bytes", len(raw), location)
         # A headerless part starts with the separator's single blank line.
-        separator = re.match(rb"\r\n?|\n", raw) or re.search(rb"\r\n\r\n|\n\n|\r\r", raw)
+        separator = re.match(rb"\r\n?|\n", raw) or _HEADER_SEPARATOR.search(raw)
         header_end = separator.start() if separator else len(raw)
         body_start = separator.end() if separator else len(raw)
-        count = sum(1 for _ in re.finditer(rb"(?m)^[^ \t\r\n][^:\r\n]*:", raw[:header_end]))
+        count = sum(1 for _ in re.finditer(rb"(?:^|[\r\n])[^ \t\r\n][^:\r\n]*:", raw[:header_end]))
         context.check("records", context.consumed["records"] + count + 2, location)
         headers = BytesHeaderParser(policy=policy.default).parsebytes(raw[:body_start])
         if headers.defects:

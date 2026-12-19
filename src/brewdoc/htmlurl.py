@@ -1124,7 +1124,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 source = capture["html"]
                 acquisition["capture_status"] = ("settled" if capture.get("capture_status") == "settled"
                                                   else "partial")
-                acquisition["engine"].update({"version": "0.17.0.1", "dom_version": "0.18.13"})
+                acquisition["engine"].update({"version": htmljs.QUICKJS_PACKAGE, "dom_version": htmljs.LINKEDOM_VERSION})
                 errors = capture.get("errors", [])
                 acquisition["error_count"] = capture.get("error_count", len(errors))
                 acquisition["errors"] = [{"category": error.get("category", "script"),
