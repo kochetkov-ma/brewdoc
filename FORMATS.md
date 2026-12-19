@@ -758,13 +758,19 @@ and tables, and in PPTX slide text, tables, picture metadata and speaker notes.
 Control-character, ligature and whitespace cleanup still applies. Generated Markdown
 uses UTF-8 bytes. Direct `render_doc()` and `render_presentation()` retain ASCII output.
 
-DOCX accepts Transitional/Strict WordprocessingML. Main-story paragraphs/tables retain order;
-Title/Heading1-Heading9 start chapters. Tabs become spaces; line breaks remain. Nested tables flatten
-into parent cells. Within each outer cell, successive nonempty paragraph and nested cell text
-groups are separated by a space. Words split across inline runs stay joined. Inner table
-dimensions and empty inner cell positions are lost. Invalid/nonpositive spans use one column.
-Images/headers/footers/footnotes/comments,
-tracked-change reconstruction, list layout, style inheritance and vertical merge reconstruction are omitted.
+DOCX accepts Transitional and Strict WordprocessingML. Main-story paragraphs and tables
+retain source order. Title and Heading1 through Heading9 start chapters. Tabs become spaces
+and explicit line breaks remain in prose. Text from nonempty text boxes appears in source
+order, separated by spaces from surrounding text. BrewDoc does not reconstruct the boxes'
+positions on the page. Words split across inline runs stay joined.
+
+Tables retain every row with cells, even when all cells are empty. The first row becomes
+the Markdown header even if blank. A spanning cell puts its text in the first column
+of the span and leaves the rest empty. Invalid or nonpositive spans use one column. Nested tables
+flatten into parent cells. Spaces separate nonempty paragraphs and nested cell text
+within each outer cell. Inner table dimensions and empty inner cell positions are lost.
+The reader omits images, headers, footers, footnotes, comments, tracked-change
+reconstruction, list layout, style inheritance and vertical merge reconstruction.
 
 For namespace-qualified `mc:AlternateContent`, only the first direct qualified `mc:Fallback`
 is read. Choices are skipped; an alternative without a fallback contributes no text.

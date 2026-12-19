@@ -16,7 +16,7 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 W_STRICT = "{http://purl.oclc.org/ooxml/wordprocessingml/main}"
 W_NAMESPACES = (W, W_STRICT)
 WORD_TAGS = {namespace + name: name for namespace in W_NAMESPACES
-             for name in ("tbl", "tr", "tc", "p", "t", "tab", "br", "cr")}
+             for name in ("tbl", "tr", "tc", "p", "txbxContent", "t", "tab", "br", "cr")}
 MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 DOC_BODY = "Body"                     # the chapter of a document that declares no headings
 HEADING_STYLE_RE = re.compile(r"(?:Heading[1-9]|Title)")
@@ -35,10 +35,11 @@ def _word_value(element) -> str | None:
                  if element.get(namespace + "val") is not None), None)
 
 
-def _doc_fragments(node: Element) -> Iterator[tuple[str, Element]]:
-    """Yield text and its enclosing block. Only explicit breaks yield empty strings."""
-    in_cell = _word_tag(node, "tc")
-    stack = [(iter((node,)), node)]
+def _doc_fragments(node: Element) -> Iterator[tuple[str, Element, bool]]:
+    """Join inline runs within each Word block. Only explicit breaks yield empty strings."""
+    current = []
+    previous = (node, False)
+    stack = [(iter((node,)), previous)]
     while stack:
         children, block = stack[-1]
         element = next(children, None)
@@ -50,38 +51,62 @@ def _doc_fragments(node: Element) -> Iterator[tuple[str, Element]]:
                 stack.append((iter(fallback), block))
         else:
             tag = WORD_TAGS.get(element.tag)
-            # Embedded textbox paragraphs stay inline within their enclosing paragraph.
-            if in_cell and (tag in ("tbl", "tr", "tc") or (tag == "p" and not _word_tag(block, "p"))):
-                block = element
-            elif tag == "t" and element.text:
-                yield element.text, block
-            elif tag == "tab":
-                yield " ", block
-            elif tag in ("br", "cr"):
-                yield "", block
+            if tag in ("p", "txbxContent", "tbl", "tr", "tc"):
+                block = (element, block[1] or tag == "txbxContent")
+            elif tag in ("tab", "br", "cr") or (tag == "t" and element.text):
+                line_break = tag in ("br", "cr")
+                if current and (block is not previous or line_break):
+                    yield "".join(current), *previous
+                    current.clear()
+                if line_break:
+                    yield "", *block
+                else:
+                    current.append(" " if tag == "tab" else element.text)
+                    previous = block
             stack.append((iter(element), block))
+    if current:
+        yield "".join(current), *previous
 
 
-def _doc_lines(node, tally: dict, *, preserve_unicode: bool) -> list[str]:
-    """Read descendant Word text with tabs as spaces and breaks as lines.
-    Sanitise through the shared tally and omit empty lines."""
-    lines, current = [], []
-    previous = node
-    for fragment, block in _doc_fragments(node):
-        if current and (block is not previous or not fragment):
-            lines.append("".join(current))
-            current = []
+def _doc_blocks(node: Element, tally: dict, *, preserve_unicode: bool) -> Iterator[str]:
+    """Rejoin host runs across invisible boxes before whitespace cleanup."""
+    pending = []
+    previous = None
+    probe = None
+    for fragment, block, boxed in _doc_fragments(node):
+        if fragment and boxed and block is not previous:
+            if probe is None:
+                probe = new_tally()
+            if not sanitise(fragment, probe, preserve_unicode=preserve_unicode).strip():
+                sanitise(fragment, tally, preserve_unicode=preserve_unicode)
+                continue
+        if pending and (block is not previous or not fragment):
+            yield "".join(pending)
+            pending.clear()
         if fragment:
-            current.append(fragment)
+            pending.append(fragment)
             previous = block
-    lines.append("".join(current))
-    return [text for line in lines if (text := sanitise(line, tally, preserve_unicode=preserve_unicode).strip())]
+        else:
+            yield ""
+            previous = None
+    if pending:
+        yield "".join(pending)
 
 
-def _doc_label(node) -> str:
-    """Read a heading label without folding semantic Unicode before Markdown escaping."""
-    label = "".join(fragment or " " for fragment, _ in _doc_fragments(node))
-    return re.sub(r"\s+", " ", label).strip() or "Untitled"
+def _doc_lines(node, tally: dict, *, preserve_unicode: bool, heading: bool = False) -> list[str]:
+    """Clean each block once against the live tally. Labels retain original Unicode."""
+    lines, current = [], []
+    for fragment in _doc_blocks(node, tally, preserve_unicode=preserve_unicode):
+        if fragment:
+            text = sanitise(fragment, tally, preserve_unicode=preserve_unicode).strip()
+            if text:
+                current.append(fragment.strip() if heading else text)
+        elif current:
+            lines.append(" ".join(current))
+            current.clear()
+    if current:
+        lines.append(" ".join(current))
+    return lines
 
 
 def _doc_style(node) -> str:
@@ -101,7 +126,7 @@ def _doc_span(cell) -> int:
 
 
 def _doc_rows(table, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
-    """Keep direct Word rows/cells in order; flatten nested text, pad spans and omit empty rows."""
+    """Preserve direct rows with cells, including blank rows, and pad horizontal spans."""
     rows = []
     for row in table:
         if not _word_tag(row, "tr"):
@@ -112,7 +137,7 @@ def _doc_rows(table, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
                 continue
             cells.append(" ".join(_doc_lines(cell, tally, preserve_unicode=preserve_unicode)))
             cells += [""] * (_doc_span(cell) - 1)
-        if any(cells):
+        if cells:
             rows.append(cells)
     return rows
 
@@ -136,13 +161,15 @@ def _render_doc(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
                 tally["tables"] += 1
                 blocks.append(("table", rows))
         elif _word_tag(node, "p"):
-            lines = _doc_lines(node, tally, preserve_unicode=preserve_unicode)
+            is_heading = bool(HEADING_STYLE_RE.fullmatch(_doc_style(node)))
+            lines = _doc_lines(node, tally, preserve_unicode=preserve_unicode, heading=is_heading)
             if not lines:
                 continue
-            if HEADING_STYLE_RE.fullmatch(_doc_style(node)):
+            if is_heading:
                 if blocks or explicit_heading:
                     chapters.append((heading, blocks))
-                heading, blocks = _doc_label(node), []
+                heading = re.sub(r"\s+", " ", " ".join(lines)).strip() or "Untitled"
+                blocks = []
                 explicit_heading = True
             else:
                 tally["text_regions"] += 1

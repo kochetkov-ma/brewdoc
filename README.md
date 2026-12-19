@@ -18,9 +18,10 @@ JavaScript and linked stylesheets are separate opt-ins.
 [Install](#install) · [Examples](#usage) · [Python API](#python-api) · [Websites](#explicit-url-acquisition)
 
 **New in 0.9.2.** BrewDoc improves reading order in uneven PDF columns and keeps wrapped
-fields together in two-column tables with clear row boundaries. In DOCX tables, spaces
-separate text from successive paragraphs and nested cells. Long runs of repeated styled
-blanks in ODS can appear as ranges while the inspection report retains each cell.
+fields together in two-column tables with clear row boundaries. DOCX text boxes stay
+separate from surrounding text. DOCX tables keep empty rows and separate the text of
+successive paragraphs and nested cells. Long runs of repeated styled blanks in ODS can
+appear as ranges while the inspection report retains each cell.
 Email inspection preserves body text and link offsets when headers and the following
 blank line use different line endings.
 

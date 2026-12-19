@@ -54,7 +54,7 @@
   "release_features": [],
   "release_fixes": [
     "Read uneven PDF columns in order and keep wrapped fields together in two-column tables with clear row boundaries.",
-    "Separate paragraphs and nested cells inside DOCX tables while keeping words split across formatting runs intact.",
+    "Keep empty DOCX table rows and separate text boxes, paragraphs and nested cells without splitting words across formatting runs.",
     "Summarize long runs of repeated styled blank cells in ODS output while preserving the original inspection findings.",
     "Preserve the full message body and link offsets when inspecting MIME messages with mixed line endings."
   ],

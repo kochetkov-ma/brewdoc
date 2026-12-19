@@ -47,7 +47,7 @@ def alternative(*branches, prefix="mc", namespace=MC):
 
 
 def expected_result(path, rendered_body, *, label="Body", regions=1, tables=0,
-                    non_ascii=0, shown_name="sample.docx"):
+                    non_ascii=0, soft_hyphens=0, shown_name="sample.docx"):
     """Build the existing full receipt and schema from independent expected body bytes."""
     receipt = {
         "file_ok": True, "route": "doc", "reason":
@@ -55,7 +55,7 @@ def expected_result(path, rendered_body, *, label="Body", regions=1, tables=0,
         "source": path.name, "out": None, "receipt_schema": "brewdoc.receipt/1",
         "unit_kind": "chapter", "units": 1, "tables": tables, "text_regions": regions,
         "columns_split": 0, "broken_ligature_words": 0,
-        "dropped": {**zero_tally()["dropped"], "non_ascii_replaced": non_ascii},
+        "dropped": {**zero_tally()["dropped"], "non_ascii_replaced": non_ascii, "soft_hyphens": soft_hyphens},
         "not_carried": OMISSIONS, "artifacts": [], "markdown_schema": "brewdoc.markdown/2",
         "unit_keys": ["chapter/000001"],
     }
@@ -67,6 +67,7 @@ def expected_result(path, rendered_body, *, label="Body", regions=1, tables=0,
         contents='- [Chapter 1: "%s"](#brewdoc-chapter-000001)' % label)
     markdown = markdown.replace("| Dropped non ascii replaced | 0 |",
                                 "| Dropped non ascii replaced | %d |" % non_ascii)
+    markdown = markdown.replace("| Dropped soft hyphens | 0 |", f"| Dropped soft hyphens | {soft_hyphens} |")
     return 0, receipt, markdown
 
 
@@ -119,6 +120,31 @@ def test_nested_fallback_selection_preserves_surrounding_text_order(tmp_path):
         "nested fallbacks must preserve depth-first content order without consuming either Choice")
 
 
+@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
+@pytest.mark.parametrize("left,right", [("", ""), ("\u2003", "\n")], ids=["adjacent", "padded"])
+def test_textbox_boundaries_separate_visible_blocks_without_splitting_runs(tmp_path, namespace, left, right):
+    # GIVEN the same embedded paragraphs in a heading, body paragraph and cell
+    box = (f"<w:txbxContent><w:p><w:r><w:t>{left}in</w:t></w:r><w:r><w:t>side</w:t></w:r></w:p>"
+           + paragraph("box" + right) + "</w:txbxContent>")
+    selected = alternative(choice(textbox("wrong")), fallback(box))
+    content = (f"<w:t>before{left}</w:t>" + selected + f"<w:t>{right}af</w:t>" + textbox(" ")
+               + '<w:t xml:space="preserve">ter </w:t>' + textbox("") + "<w:t>inter</w:t>" + textbox("\u00ad")
+               + alternative(choice(textbox("hidden"))) + "<w:t>national</w:t><w:br/><w:t>end</w:t>")
+    gap = '<w:t xml:space="preserve"> one \u00ad</w:t>' + textbox(" ") + "<w:t>two</w:t>"
+    source = (paragraph_xml(content, "Heading1") + paragraph_xml(content + gap)
+              + "<w:tbl><w:tr><w:tc>" + paragraph_xml(content) + "</w:tc></w:tr></w:tbl>")
+    path = docx(tmp_path / "sample.docx", source, namespace)
+    assert source.count("<mc:Fallback>") == 3, "each context must select one visible textbox"
+    # WHEN rendering the main story
+    actual = rendering_result(brewdoc.run(path))
+    # THEN only the explicit body break starts a new line
+    label = "before inside box after international end"
+    expected = (f'<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "{label}"\n\n'
+                f"before inside box after international\nend one two\n\n| {label} |\n| --- |\n")
+    assert actual == expected_result(path, expected, label=label, tables=1, soft_hyphens=4), (
+        "visible textbox paragraphs separate from their host while empty or skipped boxes contribute nothing")
+
+
 def test_heading_label_uses_the_same_selected_fallback_as_heading_text(tmp_path):
     # GIVEN different Choice and Fallback labels inside a Heading1 paragraph
     content = alternative(choice(textbox("Wrong title")), fallback(textbox("Chosen title")))
@@ -152,7 +178,7 @@ def test_table_cell_text_selects_fallback_without_changing_column_alignment(tmp_
 @pytest.mark.parametrize("source,rendered,regions,textboxes", [
     (paragraph("Repeat") + paragraph("Repeat"), "Repeat\n\nRepeat\n", 2, 0),
     (paragraph_xml(textbox("Repeat")) + paragraph_xml(textbox("Repeat")), "Repeat\n\nRepeat\n", 2, 2),
-    (paragraph_xml(textbox("Repeat") + textbox("Repeat")), "RepeatRepeat\n", 1, 2),
+    (paragraph_xml(textbox("Repeat") + textbox("Repeat")), "Repeat Repeat\n", 1, 2),
 ], ids=["separate-paragraphs", "separate-textbox-paragraphs", "textboxes-in-one-paragraph"])
 def test_identical_independent_paragraphs_and_textboxes_are_retained(tmp_path, source, rendered, regions, textboxes):
     # GIVEN two physically independent repetitions without an alternative wrapper
@@ -170,7 +196,7 @@ def test_identical_independent_paragraphs_and_textboxes_are_retained(tmp_path, s
     (paragraph_xml(textbox("Solo")), "Solo\n"),
     (paragraph_xml('<w:t>one</w:t><w:tab/><w:t>two</w:t><w:br/><w:t>three</w:t>'), "one two\nthree\n"),
     (paragraph_xml(alternative(choice(textbox("Choice")), fallback(textbox("Fallback")), namespace=MC + "/")),
-     "ChoiceFallback\n"),
+     "Choice Fallback\n"),
 ], ids=["ordinary-textbox", "ordinary-text-controls", "near-match-compatibility-namespace"])
 def test_ordinary_content_without_qualified_alternatives_stays_exact(tmp_path, source, rendered):
     # GIVEN a textbox, text controls or lookalike names outside the exact compatibility namespace
@@ -254,7 +280,7 @@ def test_licensed_textbox_alternative_renders_once_with_exact_receipt():
     actual = rendering_result(brewdoc.run(path))
     # THEN the logical textbox appears once while every other body region and receipt field survives
     expected_body = BODY_START + (
-        "Here is a text boxFootnote appears here\n\n"
+        "Here is a text box Footnote appears here\n\n"
         "Bold italic underline superscript subscript strikethrough\n\nitalic\n\nitalic\n\nunderline\n\n"
         "Here is a list:\n\nBullet 1\n\nBullet 2\n\nBullet 3\n\nHere is a numbered list:\n\n"
         "Number bullet 1\n\nNumber bullet 2\n\nNumber bullet 3\n\nKeyword1 Keyword2\n\n"

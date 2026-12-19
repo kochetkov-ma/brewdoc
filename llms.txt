@@ -26,10 +26,11 @@ and reports ambiguous grids preserved as layout text in not_carried. Direct rend
 retains ASCII output.
 Version 0.9.1 preserves DOCX and PPTX Unicode through the CLI and run().
 Direct render_doc() and render_presentation() retain ASCII output.
-Version 0.9.2 improves PDF column order and wrapped table fields, separates paragraphs
-and nested cells in DOCX tables and summarizes repeated styled blanks in ODS without
-losing inspection findings. MIME inspection keeps body text and link offsets across
-mixed line endings at the header boundary.
+Version 0.9.2 improves PDF column order and wrapped table fields. In DOCX, BrewDoc keeps
+empty table rows and inserts spaces between text blocks, including text boxes, paragraphs
+and nested cells. It summarizes repeated styled blanks in ODS without losing inspection
+findings. MIME inspection keeps body text and link offsets across mixed line endings at
+the header boundary.
 FORMATS.md owns the limits.
 
 - [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.

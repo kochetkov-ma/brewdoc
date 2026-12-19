@@ -131,6 +131,7 @@ def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, na
         paragraph_xml("<w:t>ab</w:t><m:AlternateContent><m:Choice><w:t>wrong</w:t></m:Choice>"
                       "</m:AlternateContent><w:t>cd</w:t>"),
         paragraph_xml('<w:t>in</w:t><x:p xmlns:x="urn:other"><x:t>wrong</x:t><w:t>line</w:t></x:p>'),
+        paragraph("wide\u2003") + paragraph("\u2003spaces") + paragraph("raw\n") + paragraph("break"),
     ]
     source = ('<w:tbl xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006">'
               '<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>'
@@ -145,12 +146,14 @@ def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, na
     expected = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
                 "| café 東京 |  | \\| |\n| --- | --- | --- |\n"
                 "| before A B B after |  |  |\n| international 42 |  |  |\n"
-                "| a b c d e |  |  |\n| kept again |  |  |\n| abcd |  |  |\n| inline |  |  |\n")
+                "| a b c d e |  |  |\n| kept again |  |  |\n| abcd |  |  |\n| inline |  |  |\n"
+                "| wide spaces raw break |  |  |\n")
+    ascii_body = expected.replace("café 東京", "cafe ??").replace("wide spaces", "wide? ?spaces")
     counts = {**zero_tally(), "chapters": 1, "tables": 1}
     assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["dropped"],
             body(markdown), body(legacy), tally) == (
-        0, 1, 1, 0, counts["dropped"], expected, expected.replace("café 東京", "cafe ??"),
-        {**counts, "dropped": {**counts["dropped"], "non_ascii_replaced": 2}},
+        0, 1, 1, 0, counts["dropped"], expected, ascii_body,
+        {**counts, "dropped": {**counts["dropped"], "non_ascii_replaced": 4}},
     ), "flatten blocks once without splitting words or expanding inner dimensions"
 
 
@@ -165,7 +168,8 @@ def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, na
     ("libreoffice-negative-cell-margin-twips",
      "874b4a87e9230f42383ca7f15077081b4f9733d3d5c45bf8c0411f48b91b1108", 1, ["Body"], 0,
      "| Party time |  |  |\n| --- | --- | --- |\n"
-     "| Full Legal Name: | Appalatian Leather Co. -hereinafter Foo- | Spaghetti Hurling Inc. -hereinafter Baa |\n"),
+     "| Full Legal Name: | Appalatian Leather Co. -hereinafter Foo- | Spaghetti Hurling Inc. -hereinafter Baa |\n"
+     "|  |  |  |\n"),
 ], ids=["tika", "deep", "sibling"])
 def test_docx_corpus_preserves_cell_boundaries(stem, digest, table_count, headings, regions, table):
     # GIVEN licensed package bytes and physical Word tables including nested levels
@@ -182,6 +186,27 @@ def test_docx_corpus_preserves_cell_boundaries(stem, digest, table_count, headin
             re.findall(r'^## Chapter \d+: "(.*)"$', chapters, re.M),
             "".join(re.findall(r"^\|.*\n", chapters.rsplit("## Chapter ", 1)[1], re.M))) == (
         0, len(headings), 1, regions, headings, table), "preserve chapter order and every block in its outer cell"
+
+
+@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
+def test_docx_preserves_blank_table_rows_and_their_column_spans(tmp_path, namespace):
+    # GIVEN blank rows around data and a second table made entirely of blank cells
+    blank = '<w:tr>' + cell("", '<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>') + '</w:tr>'
+    source = ("<w:tbl>" + blank + "<w:tr>" + cell("A") + "</w:tr>" + blank
+              + "<w:tr>" + cell("B") + "</w:tr>" + blank + "</w:tbl>"
+              + "<w:tbl>" + blank + "<w:tr/>" + blank + "</w:tbl>")
+    path = docx(tmp_path / "blank.docx", source, namespace)
+    assert source.count("<w:gridSpan ") == 5, "five physical blank rows must each span two columns"
+    # WHEN rendering through the public service and legacy adapter
+    code, receipt, markdown = rendering_result(brewdoc.run(path))
+    legacy, tally = brewdoc.render_doc(path)
+    # THEN a row without cells adds nothing and the first physical row stays the header
+    expected = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
+                "|  |  |\n| --- | --- |\n| A |  |\n|  |  |\n| B |  |\n|  |  |\n\n"
+                "|  |  |\n| --- | --- |\n|  |  |\n")
+    assert (code, receipt["tables"], body(markdown), body(legacy), tally) == (
+        0, 2, expected, expected, {**zero_tally(), "chapters": 1, "tables": 2},
+    ), "keep each blank row in place, including every row of an empty table"
 
 
 def test_docx_keeps_main_story_paragraph_and_table_order(tmp_path):
