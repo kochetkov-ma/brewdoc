@@ -8,7 +8,7 @@ its publication and consumer acceptance.
 
 ## Release format
 
-Use this shared Codex and Claude contract for 0.5.0 and every future release.
+Use this format for release 0.5.0 and later.
 Leave historical release bodies, tags and packages unchanged. The existing
 admission, publication and consumer gates below still apply.
 
@@ -130,8 +130,8 @@ sdist installations outside the source checkout; source tests do not prove insta
 CI runs small API/CLI/install/native/npm smoke checks plus four actual Windows
 source DNS lifecycle cases. Full Python/corpus/Node suites remain local. Native
 proof covers three hosts; npm proof covers Linux/macOS. At most two heavy jobs run.
-Root `AGENTS.md` and `CLAUDE.md` alone take the docs path on PR and main: scope
-and status checks only, no release artifacts. Tag a fully verified producer commit.
+Changes limited to `docs/` and the [listed release files](.github/workflows/release_assets.py)
+run only scope and status checks. Tag a fully verified producer commit.
 
 The guide helper validates version, targets, asset hashes and availability before
 rendering concise notes. Keep public byte/consumer gates when shortening text.

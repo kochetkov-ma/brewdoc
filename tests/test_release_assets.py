@@ -102,9 +102,9 @@ def test_ci_artifact_admission_refuses_incomplete_or_unverifiable_sets(change):
 
 
 @pytest.mark.parametrize("paths,expected", [(["docs/architecture.md"], False), (["README.md"], True),
-    (["AGENTS.md"], False), (["CLAUDE.md"], False), (["AGENTS.md", "CLAUDE.md", "docs/guide.md"], False),
-    (["AGENTS.md", "pyproject.toml"], True), (["CLAUDE.md", "src/brewdoc/cli.py"], True),
-    (["src/brewdoc/AGENTS.md"], True), (["AGENTS.md", ".github/workflows/ci.yml"], True),
+    ([".github/workflows/release.yml", ".github/workflows/release_assets.py", "tests/test_release_assets.py"], False),
+    (["RELEASING.md", "pyproject.toml"], True), (["RELEASING.md", ".github/workflows/ci.yml"], True),
+    (["src/brewdoc/RELEASING.md"], True),
     (["RELEASING.md"], False), (["FORMATS.md"], True), (["unknown.md"], True), ([], True),
     (["docs/architecture.md", "src/brewdoc/cli.py"], True), (["docs/../README.md"], True)])
 def test_ci_path_gate_skips_only_proven_nonpackage_documentation(paths, expected):

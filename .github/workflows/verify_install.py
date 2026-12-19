@@ -30,7 +30,13 @@ import zipfile
 
 SUFFIXES = {".pdf", ".docx", ".pptx", ".html", ".epub", ".xlsx", ".xlsm", ".xls", ".xlsb", ".ods",
             ".odt", ".odp", ".eml", ".md", ".txt"}
-PRIVATE_PARTS = {".codex", ".agents", ".claude", ".venv", "docs", "AGENTS.md", "CLAUDE.md"}
+PRIVATE_PARTS = {".codex", ".agents", ".claude", ".venv", "docs"}
+SDIST_MARKDOWN = {
+    "FORMATS.md", "INSTALL.md", "README.md", "RELEASING.md",
+    "LICENSE.md", "LICENSE-APACHE.md", "LICENSE-MIT.md", "LICENSE-ZLIB.md",
+    "CATALOG.md", "METHODOLOGY.md", "comparison.md", "document.md", "performance.md", "quality.md", "websites.md",
+    "SOURCES.md", "calamine-README.md", "pdfplumber-README.md",
+}
 UNICODE_ROUTES = {"html", "epub", "sheet", "text", "odt", "odp", "eml"}
 EPUB_INPUTS = {"tests/fixtures/epub/epubcheck-minimal.epub",
                "tests/fixtures/epub/standardebooks-herland.epub"}
@@ -181,19 +187,24 @@ def archive_member_name(name: str, directory: bool) -> str:
     return value
 
 
+def _check_public_member(name: str, *, sdist: bool) -> None:
+    for part in PurePosixPath(name).parts:
+        if part in PRIVATE_PARTS or (part.lower().endswith(".md") and not (sdist and part in SDIST_MARKDOWN)):
+            raise ValueError("Distribution includes private or local project files")
+
+
 def check_module_sources(checkout: Path, bundle: Path, sealed: dict | None = None) -> dict:
     """Admit original archive occurrences against every current source module."""
     wheel, sdist = distributions(bundle / "dist")
     with zipfile.ZipFile(wheel) as zipped, tarfile.open(sdist) as packed:
         wheel_members = zipped.infolist()
-        if any(PRIVATE_PARTS.intersection(PurePosixPath(item.orig_filename).parts) for item in wheel_members):
-            raise ValueError("Distribution includes private or local project files")
+        for item in wheel_members:
+            _check_public_member(item.orig_filename, sdist=False)
         project = tomllib.loads((checkout / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         root = project.get("name", "brewdoc").replace("-", "_") + "-" + project["version"]
         current, source_members = None, []
         for member in packed:
-            if PRIVATE_PARTS.intersection(PurePosixPath(member.name).parts):
-                raise ValueError("Distribution includes private or local project files")
+            _check_public_member(member.name, sdist=True)
             name = archive_member_name(member.name, member.isdir())
             if not member.isdir() and not member.isfile():
                 raise ValueError("Distribution member is linked or not regular")

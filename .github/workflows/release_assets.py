@@ -32,13 +32,13 @@ CI_ARTIFACTS = ("ci-dist", "ci-native-assets", "ci-npm-release",
                 *("ci-npm-consumer-" + target for target in NPM_TARGETS))
 TOOLS = {"python": "3.12.14", "uv": "0.12.21", "node": "24.21.0", "npm": "12.2.0"}
 LIGHTWEIGHT_FILES = {
-    "AGENTS.md", "CLAUDE.md", "RELEASING.md",
+    "RELEASING.md",
     ".github/workflows/release.yml", ".github/workflows/release_assets.py", "tests/test_release_assets.py",
 }
 
 
 def needs_smoke(paths: list[str]) -> bool:
-    """Skip only documentation, root agent guides and reviewed release controls."""
+    """Skip only documentation under docs/ and reviewed release controls."""
     return not paths or any((not name.startswith("docs/") and name not in LIGHTWEIGHT_FILES) or ".." in Path(name).parts
                             or "\\" in name or name.endswith("/") for name in paths)
 

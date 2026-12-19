@@ -938,20 +938,27 @@ def test_console_output_mode_rejects_altered_written_bytes(tmp_path, monkeypatch
         verification.check_cli(process, (0, receipt, "body\n"), output)
 
 
-def test_private_archive_content_is_rejected_before_export(tmp_path):
-    # GIVEN a wheel containing private task data beside its package
-    dist = tmp_path / "dist"
-    dist.mkdir()
-    with zipfile.ZipFile(dist / "a.whl", "w") as archive:
-        archive.writestr("brewdoc/__init__.py", "__all__ = ['run']\n")
-        archive.writestr(".codex/private.txt", "synthetic sentinel")
-    with tarfile.open(dist / "a.tar.gz", "w:gz"):
-        pass
-    # WHEN producer metadata is prepared
-    (tmp_path / "pyproject.toml").write_text("[project]\nversion = '0.2.0'\n")
-    # THEN private content fails before any dependency export or installation
+@pytest.mark.parametrize("archive,name", [
+    ("wheel", ".codex/private.txt"), ("wheel", "README.md"),
+    ("sdist", "NOTES.md"), ("sdist", "tests/notes.MD"),
+])
+def test_private_archive_content_is_rejected_before_export(tmp_path, archive, name):
+    # GIVEN a valid distribution pair with the public README at the source root
+    checkout, bundle, modules = module_pair(tmp_path)
+    root = f"brewdoc-{PROJECT_VERSION}/"
+    wheel = list(modules.items())
+    sdist = wheel + [(tarfile.TarInfo(root + "README.md"), b"public")]
+    write_module_pair(bundle, wheel, sdist)
+    expected = {path: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                for path, data in modules.items()}
+    assert verification.check_module_sources(checkout, bundle) == expected, "source README preserves all package modules"
+    # WHEN one archive gains a private path or unapproved Markdown file
+    additions = {"wheel": (wheel + [(name, b"private")], sdist),
+                 "sdist": (wheel, sdist + [(tarfile.TarInfo(root + name), b"private")])}
+    write_module_pair(bundle, *additions[archive])
+    # THEN admission fails before dependency export
     with pytest.raises(ValueError, match="^Distribution includes private or local project files$"):
-        verification.prepare(tmp_path, tmp_path)
+        verification.prepare(checkout, bundle)
 
 
 @pytest.mark.parametrize("wheel_epub,sdist_epub", [(False, True), (True, False), (False, False)])
