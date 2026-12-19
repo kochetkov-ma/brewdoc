@@ -51,12 +51,19 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_features": [],
+  "release_features": [
+    "Use `--render-js auto` to detect empty or loading sections and wait for supported delayed updates. Plain `--url` still uses static capture.",
+    "Resolve links and requests across same-page history changes and document base updates.",
+    "Keep meaningful button labels with their surrounding records.",
+    "Explain partial page captures in the first JSON line without adding warnings to the Markdown."
+  ],
   "release_fixes": [
-    "Read uneven PDF columns in order and keep wrapped fields together in two-column tables with clear row boundaries.",
-    "Keep empty DOCX table rows and separate text boxes, paragraphs and nested cells without splitting words across formatting runs.",
-    "Summarize long runs of repeated styled blank cells in ODS output while preserving the original inspection findings.",
-    "Preserve the full message body and link offsets when inspecting MIME messages with mixed line endings."
+    "Keep visible table values under the right headers when a page hides cells.",
+    "Preserve whitespace in visible code examples.",
+    "Recover initial content when a section clears during startup, while checking for changes that would make the original snapshot stale."
+  ],
+  "release_examples": [
+    "brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md"
   ],
   "releases": {
     "0.2.0": {

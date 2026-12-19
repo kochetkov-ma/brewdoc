@@ -3,19 +3,32 @@
 [![PyPI](https://img.shields.io/pypi/v/brewdoc)](https://pypi.org/project/brewdoc/)
 [![CI](https://github.com/kochetkov-ma/brewdoc/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kochetkov-ma/brewdoc/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kochetkov-ma/brewdoc)](https://github.com/kochetkov-ma/brewdoc/releases/latest)
-[![MIT](https://img.shields.io/github/license/kochetkov-ma/brewdoc)](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/LICENSE)
+[![MIT](https://img.shields.io/github/license/kochetkov-ma/brewdoc)](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/LICENSE)
 
 **BrewDoc converts documents to Markdown and reports what it left out.** Each conversion
 returns a JSON receipt. Independent source inspection lets you retrieve original artifacts
 and check findings that the readable text omits. Local files convert deterministically
 offline after installation, with no model weights, browser or runtime downloads.
 
-The [15 supported extensions](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md)
+The [15 supported extensions](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md)
 cover PDF, DOCX, PPTX, ODT, ODP, EPUB, EML, HTML, XLSX, XLSM, XLSB, XLS, ODS, MD and TXT.
 PDFs need a text layer. BrewDoc does no OCR. For websites, `--url` enables network access.
 JavaScript and linked stylesheets are separate opt-ins.
 
 [Install](#install) · [Examples](#usage) · [Python API](#python-api) · [Websites](#explicit-url-acquisition)
+
+**New in 0.10.0.** `--render-js auto` recognizes more pages waiting for content.
+BrewDoc can follow same-page URL changes and wait for some delayed updates.
+HTML tables keep positions for cells marked `aria-hidden="true"`, and code examples
+keep line breaks between blocks. Partial captures now carry a warning in the JSON receipt.
+
+On the [frozen website tests](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/benchmarks/results/0.10.0/websites.md),
+explicit `--render-js auto` recovered 49 of 55 ordered records, up from 29.
+It recovered every expected record on 43 of 49 content pages, up from 24.
+Live pages remained harder. On 28 independently checked live pages, both builds
+recovered every required record exactly on just one page.
+Manual review found enough information for the main task on 13 of the candidate's
+28 pages and material gaps on the other 15.
 
 **New in 0.9.2.** BrewDoc improves reading order in uneven PDF columns and keeps wrapped
 fields together in two-column tables with clear row boundaries. DOCX text boxes stay
@@ -81,7 +94,7 @@ missed every measured field. Use `--fetch-css` to check supported same-origin st
 - **0.5.0** added ODT and ODP text and tables, selected MIME bodies, exact UTF-8 MD and
   TXT pass-through, workbook Unicode and datetime precision, DOCX compatibility fallback,
   textless PDF page reporting and fixes for captions, tables and math spacing.
-- **0.4.1** added [ZIP/XML limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md#zipxml-reader-limits)
+- **0.4.1** added [ZIP/XML limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md#zipxml-reader-limits)
   for DOCX, PPTX and workbook metadata and artifacts. Excessive work is refused before
   output writes. Native workbook values and total process memory remain outside these limits.
 
@@ -89,25 +102,25 @@ missed every measured field. Use `--fetch-css` to check supported same-origin st
 
 ## Install
 
-These examples select 0.9.2. Use a channel listed as available in [that release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.2). Choose one method:
+These examples select 0.10.0. Use a channel listed as available in [that release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.10.0). Choose one method:
 
 ```sh
-python -m pip install "brewdoc==0.9.2"
-uv tool install --python 3.12 "brewdoc==0.9.2"
-pipx install --python 3.12 "brewdoc==0.9.2"
+python -m pip install "brewdoc==0.10.0"
+uv tool install --python 3.12 "brewdoc==0.10.0"
+pipx install --python 3.12 "brewdoc==0.10.0"
 ```
 
 Use a virtual environment for pip. Python 3.12+ is required; local and URL HTML need CPython 3.12-3.14.
-[INSTALL.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/INSTALL.md) covers prerequisites, Windows, uvx, PATH, update and removal.
+[INSTALL.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/INSTALL.md) covers prerequisites, Windows, uvx, PATH, update and removal.
 [Latest release](https://github.com/kochetkov-ma/brewdoc/releases/latest) lists actual assets and channel availability.
 
 ### Standalone downloads
 
-Use downloads listed as available in the release. Python and dependencies are bundled. Verify [SHA256SUMS](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.9.2/SHA256SUMS) and keep the entire extracted directory.
+Use downloads listed as available in the release. Python and dependencies are bundled. Verify [SHA256SUMS](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.10.0/SHA256SUMS) and keep the entire extracted directory.
 
-[![Linux x64 download](https://img.shields.io/badge/Linux_x64-download-blue)](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.9.2/brewdoc-0.9.2-linux-x64.tar.gz)
-[![Windows x64 download](https://img.shields.io/badge/Windows_x64-download-blue)](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.9.2/brewdoc-0.9.2-windows-x64.zip)
-[![macOS ARM64 download](https://img.shields.io/badge/macOS_ARM64-download-blue)](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.9.2/brewdoc-0.9.2-macos-arm64.tar.gz)
+[![Linux x64 download](https://img.shields.io/badge/Linux_x64-download-blue)](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.10.0/brewdoc-0.10.0-linux-x64.tar.gz)
+[![Windows x64 download](https://img.shields.io/badge/Windows_x64-download-blue)](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.10.0/brewdoc-0.10.0-windows-x64.zip)
+[![macOS ARM64 download](https://img.shields.io/badge/macOS_ARM64-download-blue)](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.10.0/brewdoc-0.10.0-macos-arm64.tar.gz)
 
 | Native target | Verification environment | JavaScript |
 |---|---|---|
@@ -117,21 +130,21 @@ Use downloads listed as available in the release. Python and dependencies are bu
 
 Older OSes, Linux musl/ARM64 and macOS Intel are outside this binary set.
 Windows is unsigned; macOS has an ad hoc signature without Developer ID/notarization.
-Linux archives have checksums, without a detached publisher signature. [Download and launch](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/INSTALL.md#standalone).
+Linux archives have checksums, without a detached publisher signature. [Download and launch](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/INSTALL.md#standalone).
 
 ### npm
 
 [![npm](https://img.shields.io/npm/v/brewdoc)](https://www.npmjs.com/package/brewdoc)
 
 npm targets Linux x64/glibc and macOS ARM64. Windows uses the GitHub native download or Python package.
-Use npm/npx only when listed as available in [the release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.2).
-[INSTALL.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/INSTALL.md#npm-and-npx) contains exact-version installation, update and removal instructions.
+Use npm/npx only when listed as available in [the release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.10.0).
+[INSTALL.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/INSTALL.md#npm-and-npx) contains exact-version installation, update and removal instructions.
 
 ### Homebrew
 
 Use `kochetkov-ma/brew/brewdoc` only when the release lists it as available.
 It installs the complete native bundle on macOS 15+ ARM64 or Linux x64 with system
-glibc 2.35+. See [installation and lifecycle](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/INSTALL.md#homebrew).
+glibc 2.35+. See [installation and lifecycle](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/INSTALL.md#homebrew).
 
 ## Usage
 
@@ -153,7 +166,7 @@ Requests and output collisions are validated before writes. Paths resolve agains
 `--out` creates parents. Readable refusal preserves existing Markdown; requested inspection
 artifacts can still be written. Self-check is offline and has its own output.
 `--body-only` drops the readable title, metadata, omissions, contents and unit anchors; unit headings stay
-only for several units. Source findings and the receipt remain. See [body-only output](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md#body-only-output).
+only for several units. Source findings and the receipt remain. See [body-only output](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md#body-only-output).
 
 ## Markdown and receipts
 
@@ -161,10 +174,11 @@ Parsed document output uses `brewdoc.markdown/2`: quoted source title, Metadata,
 Known omissions, Contents, then anchored units. Independent findings follow under Links,
 Active content and Extracted content when present. PDF uses `page/000001`, workbooks `sheet/000001`,
 PPTX/ODP `slide/000001`, and DOCX/EPUB/HTML/ODT/EML `chapter/000001`.
-Empty declared units remain navigable. Escaping is minimal; HTML, EPUB and EML omit form
-controls from their readable projection and write images with alt text as `![alt](src)`.
+Empty declared units remain navigable. HTML, EPUB and EML omit form values and write
+images with alt text as `![alt](src)`. The HTML reader keeps visible
+button labels in content such as paragraphs and table cells. It never clicks buttons.
 Omission notices describe that projection; inspection can recover additional original content.
-See [static inspection](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md#static-inspection) and [Markdown escaping](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md#markdown-escaping).
+See [static inspection](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md#static-inspection) and [Markdown escaping](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md#markdown-escaping).
 Metadata holds source/selection/content hashes, conversion tallies and artifact capabilities;
 it excludes paths, timestamps, permissions and host data. EPUB retains declared publication metadata.
 
@@ -221,13 +235,24 @@ Existing workbook keys and APIs remain available.
 
 ## Explicit URL acquisition
 
-`--url` deliberately acquires a public HTTP(S) page or supported document before local conversion.
-Content-Type and magic bytes pick the route: HTML, PDF, Office, OpenDocument, EPUB, EML or text.
+`--url` fetches a public HTTP(S) page or supported document before local conversion.
+For an unfamiliar website, start with `--render-js auto`. BrewDoc checks the initial HTML
+and runs scripts only when it detects signs that the page still needs content.
+For Python JS capture, install `brewdoc[render-js]==0.10.0`. Supported standalone bundles
+include its prerequisites.
+
+```sh
+brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md
+```
+
+Omit `--render-js` for static acquisition, the default. Bare `--render-js` means
+`--render-js always`. It runs scripts on every admitted HTML page and can hit an engine
+quota even when static conversion works. Content-Type and magic bytes select the reader
+for HTML, PDF, Office, OpenDocument, EPUB, EML or text.
 
 ```sh
 brewdoc --url https://example.com/article --out article.md
 brewdoc --url https://books.toscrape.com/ --fetch-css --out catalog.md
-brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md
 brewdoc --url https://arxiv.org/pdf/1706.03762 --out attention.md
 brewdoc --url https://example.com/article --render-js --timeout 30 --out article.md
 brewdoc --url "https://hn.algolia.com/?q=rust" --render-js auto --out search.md
@@ -238,27 +263,31 @@ URL conversion checks embedded CSS for hidden content. Add `--fetch-css` to chec
 stylesheets from the same origin. This needs no browser or JavaScript installation.
 If the sheets cannot be applied together, the receipt reports a partial capture.
 
-Bare `--render-js` means `always`. `--render-js auto` runs JS on detected shells, including
-short pages where inline scripts write markup or fill empty visible containers.
-On a textless page with one empty `main`, a deferred script or module can also trigger capture.
-Prefer `--render-js auto` for unknown pages: `always` runs JS on every page and can hit an engine quota on a
-page that static mode reads. Pages that need more than the bounded engine refuse, such as crates.io.
-A shell page whose static HTML embeds at least 200 characters of JSON-LD or noscript text converts that
-text as a partial result, such as an Airbnb listing or a SoundCloud track; the receipt keeps a
-`javascript_required` error. Captcha, bot challenge, login and other shell pages refuse at stage `challenge`
-or `javascript_required` with a plain reason; the receipt names the challenge and keeps the HTTP status.
+Auto looks for evidence such as a script filling an empty container on a short page.
+It can miss updates. The JS engine has no browser layout and never scrolls to load more.
+In the receipt's `acquisition` object, check `capture_status`, `snapshot.kind` and `errors`.
+When `capture_status` is `partial`, conversion succeeds with exit 0. The first stdout
+line is still JSON, even with `--out`. Its `reason` ends with
+`. Partial page capture. Some content may be missing.` The warning stays out of Markdown.
+
+For a page still waiting for JavaScript, BrewDoc can return a partial summary if the
+initial HTML supplies at least 200 usable body characters from JSON-LD or `noscript`.
+The receipt records `javascript_required`. Without enough text, the shell refuses.
+Detected challenges and login pages refuse at `challenge`.
+
 `--no-links` (HTML only) keeps link text and omits destinations from the readable projection.
 Default inspection findings and `inspection/report` retain the original destinations.
-`--timeout` is one positive finite waiting budget, default 30 seconds; cleanup/conversion can add time.
+`--timeout` sets one waiting budget, default 30 seconds. A larger value may help a slow
+download. The JavaScript waiting window stays capped at 12 seconds from request start.
+Extra time cannot supply missing browser features. Cleanup and conversion can add time.
 Public destinations, DNS, redirects, TLS, requests and bytes are validated. Ordinary requests use GET;
 JS admits only the narrow credential-free HN Algolia XHR POST exception. Local HTML never fetches or runs scripts.
 Optional JS needs installed/bundled prerequisites, refuses unsupported runtimes before HTTP and downloads no engine.
-Timing-only expiry can preserve valid partial content; hard failures refuse output. [Full URL/JS limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md#url-acquisition).
+Timing-only expiry can preserve valid partial content; hard failures refuse output. [Full URL/JS limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md#url-acquisition).
 
 ## Article mode
 
-Introduced in 0.4.0; use a channel listed as available in the release. For Python JS capture, install
-`brewdoc[render-js]==0.9.2`; supported standalone bundles include its prerequisites.
+Introduced in 0.4.0. Use a channel listed as available in the release.
 
 ```sh
 brewdoc page.html --article --out article.md
@@ -273,7 +302,8 @@ markdown, tally = brewdoc.render_html("page.html", article=True)
 
 Article mode keeps visible `main` (or role main) content, or outer `article` content when no main
 exists; articles outside a main are dropped when one exists. Page-chrome landmarks are skipped, but
-a header inside an article or a nav inside main stays.
+a header inside an article or a nav inside main stays. A sole article
+directly inside a body-level aside can qualify through a multirow data table.
 Peer articles and multiple mains render in DOM order. When no candidate renders, the whole clean
 page renders and the receipt adds `article_fallback: true`; selection never refuses for page
 structure. There is no text scoring. Selection uses the recovered static HTML or frozen JS snapshot,
@@ -281,7 +311,7 @@ without layout or inferred author/date metadata. The source title is unchanged.
 
 When content is selected, the receipt's `not_carried` and Markdown's Known omissions declare:
 `body content outside the selected article or main subtree; complete page coverage is not claimed`.
-The [article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md#article-selection)
+The [article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md#article-selection)
 defines selection, fallback and limits.
 
 [Earlier source-package CI](https://github.com/kochetkov-ma/brewdoc/actions/runs/38431645006) passed on
@@ -292,10 +322,10 @@ tested patches, not a claim about newer versions. These results predate the 0.5.
 CPython 3.12.14 retains the local macOS full-suite baseline and existing CI smoke checks.
 Package evidence is separate from standalone binaries; other OS/minor combinations, free-threaded CPython and other
 architectures remain untested here.
-See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md#python-package-compatibility).
+See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md#python-package-compatibility).
 
-[Format contracts](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/FORMATS.md) | [Corpus](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/benchmarks/CATALOG.md) | [Measurements](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/benchmarks/METHODOLOGY.md) | [Results](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/benchmarks/results/README.md)
-[Releasing](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/RELEASING.md) | [Agent entry point](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/llms.txt) | [MIT license](https://github.com/kochetkov-ma/brewdoc/blob/v0.9.2/LICENSE)
+[Format contracts](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/FORMATS.md) | [Corpus](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/benchmarks/CATALOG.md) | [Measurements](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/benchmarks/METHODOLOGY.md) | [Results](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/benchmarks/results/README.md)
+[Releasing](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/RELEASING.md) | [Agent entry point](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/llms.txt) | [MIT license](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.0/LICENSE)
 
 ## Related projects
 

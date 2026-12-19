@@ -32,15 +32,24 @@ def test_inline_style_access_retains_content_with_explicit_partial_status():
 
 
 @native_supported
-def test_history_read_surface_has_one_ephemeral_entry_and_no_navigation():
-    # GIVEN content depending on the initial history state.
-    source = '<html><body><p>pending</p><script>document.querySelector("p").textContent=[history.length,history.state,typeof history.pushState,typeof history.go].map(String).join(":")</script></body></html>'
-    # WHEN initial history is read without any navigation.
-    captured = htmljs.render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.1)
-    # THEN only the finite initial read surface exists.
-    assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending']) == (
-        source.replace('>pending<', '>1:null:undefined:undefined<'), 'settled', [], IDLE,
-    ), 'History must expose one initial entry and no navigation methods.'
+def test_history_starts_fresh_and_cannot_traverse_previous_entries():
+    # GIVEN a page that records its initial state and creates one local entry.
+    source = ('<html><body><p>pending</p><script>'
+              'const initial=[history.length,history.state,location.pathname];'
+              'history.pushState({page:2},"","next");'
+              'document.querySelector("p").textContent=initial.concat(history.length,history.state.page,'
+              'typeof history.go,typeof history.back,typeof history.forward).map(String).join(":")'
+              '</script></body></html>')
+    requests = []
+    assert source.count('>pending<') == 1, 'Only the initial placeholder may change.'
+    # WHEN two independent captures open the same document.
+    results = [htmljs.render(source, 'https://fixture.test/', requests.append, time.monotonic() + 10, soft_window=10)
+               for _ in range(2)]
+    # THEN neither capture inherits history or requests a navigation.
+    expected = source.replace('>pending<', '>1:null:/:2:2:undefined:undefined:undefined<')
+    assert ([(r['html'], r['capture_status'], r['errors'], r['pending']) for r in results], requests) == (
+        [(expected, 'settled', [], IDLE)] * 2, [],
+    ), 'Every capture must start at the HTTP URL with one null entry and no traversal.'
 
 
 @native_supported

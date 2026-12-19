@@ -401,8 +401,8 @@ ARTICLE_MARKDOWN = (
     "## Artifacts\n\nNone.\n\n## Known omissions\n\n"
     "- dynamic browser content, scripts and stylesheets\n"
     "- graphical SVG content, canvas pixels and MathML semantics\n- active media and embeds\n"
-    "- inline code layout outside tables: rendered as fenced blocks\n- inline code monospace inside table cells\n"
-    "- form controls and their values\n- images without alt text\n"
+    "- inline code styling in headings and inline layout of fenced examples\n- inline code monospace inside table cells\n"
+    "- form controls and values except contextual button labels\n- images without alt text\n"
     "- navigation, header, footer and aside landmarks outside main or article content\n"
     "- body content outside the selected article or main subtree; complete page coverage is not claimed\n\n"
     '<a id="brewdoc-contents"></a>\n## Contents\n\n- [Chapter 1: "Page"](#brewdoc-chapter-000001)\n\n'

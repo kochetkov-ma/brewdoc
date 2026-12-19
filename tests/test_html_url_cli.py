@@ -5,19 +5,20 @@ import json
 
 import pytest
 
-from brewdoc import cli, htmlurl
+from brewdoc import cli, htmljs, htmlurl
 from brewdoc.service import ROUTES
 from inspection_contract import rendering_bytes, rendering_result, rendering_stdout
 from test_html import HTML_OMISSIONS, LINKS_OMISSION, disclosed_document, expected_receipt, supported_html
 from test_html_article import frozen_url, url_acquisition
-from test_html_url import (MALFORMED_DISPOSITION, OCTET, SECRET_SHOWN, SECRET_URL, converted,
-                           document_acquisition, ok, pdf_bytes, refused, serve, sha256)
+from test_html_url import (MALFORMED_DISPOSITION, OCTET, PARTIAL_NOTICE, SECRET_SHOWN, SECRET_URL, SETTLED, converted,
+                           document_acquisition, expected_url_success, ok, page_hop, pdf_bytes, refused, serve, sha256)
 
 
 URL = "https://example.com/article"
 RECEIPT = {"receipt_schema": "brewdoc.receipt/2", "route": "html", "file_ok": True,
            "acquisition": {"mode": "static", "capture_status": "static"}}
 MARKDOWN = "# Article\n\nПривет 世界\n"
+SUMMARY = "html rendered: 1 chapters, 0 tables, 1 text regions, 0 column splits"
 
 
 def _record_url_results(monkeypatch):
@@ -117,6 +118,39 @@ def test_url_out_prints_only_receipt_and_preserves_transaction_path(tmp_path, mo
     ), "URL output must retain the receipt-only stdout contract"
 
 
+@supported_html
+@pytest.mark.parametrize("status,kind,errors,pending,reason", [
+    ("settled", "javascript_dom", [], {}, SUMMARY),
+    ("partial", "javascript_dom", [], {"timers": 1}, SUMMARY + PARTIAL_NOTICE),
+    ("partial", "javascript_dom", ["capture_timeout"], {}, SUMMARY + PARTIAL_NOTICE),
+    ("partial", "initial_html_timeout_fallback", ["initial_html_timeout_fallback"],
+     dict.fromkeys(SETTLED), SUMMARY + PARTIAL_NOTICE),
+], ids=["settled", "pending", "timeout", "original"])
+def test_url_cli_explains_partial_capture_in_first_line_only(monkeypatch, capsys, status, kind, errors, pending, reason):
+    # GIVEN the same readable page with different completion evidence
+    html = "<html><head></head><body><main>Привет 世界</main></body></html>"
+    calls = serve(htmlurl, monkeypatch, {URL: page_hop(html)})
+    evidence = [{"category": category, "resource_url": None} for category in errors]
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
+    monkeypatch.setattr(htmljs, "render", lambda *args, **options: {
+        "html": html, "snapshot_kind": kind, "capture_status": status, "errors": evidence,
+        "pending": SETTLED | pending, "counts": {"promise_jobs": 0, "timer_callbacks": 0},
+    })
+    assert calls == [], "acquisition must wait for the CLI request"
+    # WHEN stdout carries both the receipt and body
+    code = cli.main(["--url", URL, "--render-js", "--body-only"])
+    captured = capsys.readouterr()
+    line, _, body = captured.out.partition("\n")
+    receipt = json.loads(line)
+    acquisition = receipt["acquisition"]
+    # THEN the first line explains uncertainty without changing the source text or inventing a cause
+    assert (code, receipt["file_ok"], receipt["reason"], acquisition["capture_status"],
+            acquisition["snapshot"]["kind"], acquisition["errors"], acquisition["pending"],
+            rendering_bytes(body.encode()), captured.err, calls) == (
+        0, True, reason, status, kind, evidence, SETTLED | pending, "Привет 世界\n".encode(), "", [URL],
+    ), "only a partial capture needs a warning, with its precise evidence preserved"
+
+
 @pytest.mark.parametrize("option,value", [("--sheet", "Calc"), ("--artifact", "malformed")])
 def test_url_workbook_options_refuse_without_http_or_output(option, value, tmp_path, monkeypatch, capsys):
     # GIVEN workbook-only options, a sentinel destination and blocked HTTP seam
@@ -212,8 +246,8 @@ def test_url_cli_renders_standard_links_or_omits_destinations_with_exact_receipt
     path.write_bytes(snapshot)
     name = "url-%s.html" % hashlib.sha256(URL.encode()).hexdigest()[:16]
     document = disclosed_document(path, content, 2, omissions).replace("sample.html", name)
-    expected = dict(expected_receipt(path, out, 2), source=URL, not_carried=[*HTML_OMISSIONS, *omissions],
-                    receipt_schema="brewdoc.receipt/2", acquisition=url_acquisition(body, snapshot, render_js))
+    local = dict(expected_receipt(path, out, 2), not_carried=[*HTML_OMISSIONS, *omissions])
+    expected = expected_url_success(local, url_acquisition(body, snapshot, render_js))
     results = _record_url_results(monkeypatch)
     assert (calls, out.read_bytes()) == ([], b"replaced"), "URL conversion must start without requests"
     # WHEN static or frozen JS CLI conversion runs with or without --no-links

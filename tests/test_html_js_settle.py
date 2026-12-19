@@ -16,7 +16,7 @@ from inspection_contract import rendering_result
 from brewdoc.common import BrewdocError
 from brewdoc.htmljs import OMISSIONS, render
 from test_html_timeout import CHAPTER, URL, _html_response, _replace_worker
-from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, static_page
+from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, static_page
 
 try:
     importlib.metadata.version('quickjs-ng')
@@ -165,8 +165,7 @@ def _js_url(tmp_path, body, snapshot, timeout=10.0, kind='javascript_dom', **cha
     acquisition = static_page(URL, body, snapshot) | JS_ENVELOPE | {
         'engine': RAN_ENGINE, 'soft_window_seconds': timeout / 2, 'timeout_seconds': timeout,
         'snapshot': {'kind': kind, 'bytes': len(snapshot), 'sha256': hashlib.sha256(snapshot).hexdigest()}}
-    return code, (0, dict(local, source=URL, receipt_schema='brewdoc.receipt/2', acquisition=acquisition | changes),
-                  markdown)
+    return code, (0, expected_url_success(local, acquisition | changes), markdown)
 
 
 @pytest.mark.parametrize(('script', 'expected'), [

@@ -31,6 +31,8 @@ ARTICLE_OMISSION = (
 LINKS_OMISSION = "link destinations: omitted by --no-links"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**"}
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+_BUTTON_SCOPES = _HEADINGS | {"article", "main", "section", "li", "p", "figure", "dt", "dd",
+                              "td", "th", "caption"}
 _BREAKS = _BLOCKS | _HEADINGS | {"ul", "ol", "li", "blockquote"}
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
 _LAYOUT_BLOCKS = _HEADINGS | {"p", "div", "ul", "ol", "table", "blockquote", "pre"}
@@ -65,15 +67,15 @@ def _node_text(node) -> str:
     return _escape_markdown_text(text, preserve_unicode=True)
 
 
-def _hidden(node) -> bool:
-    """Apply only source-declared hiding and supported inline CSS precedence."""
+def _display_state(node) -> tuple[str, str]:
+    """Resolve visibility and inline display together so table positions and label boundaries agree."""
     attributes = node.attributes
-    if (node.tag in _EXCLUDED or "hidden" in attributes
-            or (attributes.get("aria-hidden") or "").strip().lower() == "true"):
-        return True
+    if node.tag in _EXCLUDED or "hidden" in attributes:
+        return "removed", ""
+    state = "hidden" if (attributes.get("aria-hidden") or "").strip().lower() == "true" else "visible"
     style = attributes.get("style")
     if not style:
-        return False
+        return state, ""
     effective = {}
     for declaration in style.split(";"):
         name, separator, value = declaration.partition(":")
@@ -89,12 +91,24 @@ def _hidden(node) -> bool:
             continue
         if name not in effective or important or not effective[name][1]:
             effective[name] = (value, important)
-    return (effective.get("display", ("", False))[0] == "none"
-            or effective.get("visibility", ("", False))[0] == "hidden")
+    display = effective.get("display", ("", False))[0]
+    if display == "none":
+        state = "removed"
+    elif effective.get("visibility", ("", False))[0] in ("hidden", "collapse"):
+        state = "hidden"
+    return state, display
+
+
+def _visibility(node) -> str:
+    return _display_state(node)[0]
+
+
+def _hidden(node) -> bool:
+    return _display_state(node)[0] != "visible"
 
 
 def _dropped(node) -> bool:
-    """Leave hidden subtrees and form control subtrees, values included, out of the output."""
+    """Keep control internals out of traversal, including URL startup detection."""
     return node.tag in _CONTROLS or _hidden(node)
 
 
@@ -139,16 +153,35 @@ def _validate_html(parser) -> None:
 
 
 def _literal_text(node) -> str:
-    """Collect included descendant text iteratively without whitespace reduction."""
-    parts, pending = [], [node]
+    """Keep literal whitespace and separate visible block lines in preformatted examples."""
+    parts, pending = [], [(node, 0)]
+    preformatted = node.tag == "pre"
+    breaks = 0
     while pending:
-        current = pending.pop()
-        if current.tag == "-text":
-            parts.append(current.text())
-        elif current.tag == "br":
-            parts.append("\n")
-        elif current.tag != "-comment" and not _dropped(current):
-            pending.extend(reversed(_children(current)))
+        current, closing = pending.pop()
+        if closing:
+            breaks = max(breaks, closing)
+            continue
+        tag = current.tag
+        if tag == "-comment" or tag in _CONTROLS:
+            continue
+        state, display = ("visible", "") if tag == "-text" else _display_state(current)
+        if state != "visible":
+            continue
+        if tag in ("-text", "br"):
+            if breaks and parts:
+                parts.append("\n" * breaks)
+            parts.append("\n" if tag == "br" else current.text())
+            breaks = 0
+            continue
+        if preformatted:
+            # Adjacent block edges share a break. Explicit newlines and br remain separate.
+            separate = display not in ("inline", "inline-block") if display else tag in _BREAKS and tag != "label"
+            if separate:
+                count = 2 if tag == "p" else 1
+                breaks = max(breaks, count)
+                pending.append((current, count))
+        pending.extend((child, 0) for child in reversed(_children(current)))
     return "".join(parts)
 
 
@@ -277,23 +310,27 @@ def _table_layout(table) -> tuple[int, int, list[tuple], list]:
     """Plan origin coordinates and spans without allocating an expanded cell grid."""
     groups, captions = [], []
     for child in _children(table):
-        if child.tag == "-text" or _hidden(child):
+        if child.tag == "-text" or (state := _visibility(child)) == "removed":
             continue
-        if child.tag == "caption":
+        if child.tag == "caption" and state == "visible":
             captions.append(child)
         elif child.tag == "tr":
-            groups.append([child])
+            groups.append([(child, state == "visible")])
         elif child.tag in ("thead", "tbody", "tfoot"):
-            groups.append([row for row in _children(child) if row.tag == "tr" and not _hidden(row)])
+            rows = []
+            for row in _children(child):
+                if row.tag == "tr" and (row_state := _visibility(row)) != "removed":
+                    rows.append((row, state == row_state == "visible"))
+            groups.append(rows)
     origins, active = [], []
     row_index, height, width = 0, sum(map(len, groups)), 0
     for group in groups:
-        for group_row, row in enumerate(group):
+        for group_row, (row, visible) in enumerate(group):
             active = [span for span in active if span[0] > row_index]
             occupied = sorted((start, end) for _end_row, start, end in active)
             column = occupied_index = 0
             for cell in _children(row):
-                if cell.tag not in ("td", "th") or _hidden(cell):
+                if cell.tag not in ("td", "th") or (state := _visibility(cell)) == "removed":
                     continue
                 rowspan = _span(cell, "rowspan", len(group) - group_row)
                 colspan = _span(cell, "colspan", len(group) - group_row)
@@ -307,7 +344,8 @@ def _table_layout(table) -> tuple[int, int, list[tuple], list]:
                 height, width = max(height, row_index + rowspan), max(width, column + colspan)
                 if height * width > _TABLE_CELL_LIMIT:
                     raise BrewdocError("HTML table cells limit exceeded: %d" % _TABLE_CELL_LIMIT)
-                origins.append((cell, row_index, column, rowspan, colspan))
+                if visible and state == "visible":
+                    origins.append((cell, row_index, column, rowspan, colspan))
                 if rowspan > 1:
                     active.append((row_index + rowspan, column, column + colspan))
                 column += colspan
@@ -337,6 +375,92 @@ def _open(contexts: list[dict], parts: list) -> None:
         context["text"] = True
 
 
+def _contextual_button(node, landmarks: dict) -> bool:
+    """Resolve each ancestor's role once per render, even across many wrapped buttons."""
+    if _hidden(node) or _role(node) in ("menuitem", "presentation", "none"):
+        return False
+    contexts = landmarks.setdefault("buttons", {})
+    path, scope = [], "outside"
+    for parent in _ancestors(node):
+        if parent.mem_id in contexts:
+            scope = contexts[parent.mem_id]
+            break
+        path.append(parent)
+    for parent in reversed(path):
+        role = _role(parent)
+        if parent.tag in ("menu", "nav", "dialog") or role in (
+                "menu", "menubar", "toolbar", "dialog", "navigation"):
+            scope = "chrome"
+        elif scope == "outside" and (parent.tag in _BUTTON_SCOPES or role in (
+                "main", "article", "listitem", "heading")):
+            scope = "content"
+        contexts[parent.mem_id] = scope
+    return scope == "content"
+
+
+def _repeats_link(node, label: str) -> bool:
+    """A preview toggle may repeat the linked name immediately before it or its wrapper."""
+    candidates = (node, node.parent) if node.parent.tag in ("div", "span") else (node,)
+    for current in candidates:
+        previous = current.prev
+        while previous is not None and (
+                previous.tag == "-comment" or previous.tag == "-text" and not previous.text().strip()):
+            previous = previous.prev
+        if previous is not None:
+            if previous.tag != "a":
+                return False
+            text = _SPACE.sub(" ", _literal_text(previous)).strip()
+            return _escape_markdown_text(text, preserve_unicode=True) == label
+    return False
+
+
+def _button_label(node, landmarks: dict) -> tuple[str, bool]:
+    """Read an inert label and whether its visible fields form a separate block."""
+    if not _contextual_button(node, landmarks):
+        return "", False
+    parts, images, pending = [], [], list(reversed(_children(node)))
+    while pending:
+        child = pending.pop()
+        if child is None:
+            parts.append("\n")
+            continue
+        tag = child.tag
+        if tag == "-text":
+            parts.append(_node_text(child))
+            continue
+        if tag in ("-comment", "svg", "table") or tag in _CONTROLS:
+            continue
+        state, display = _display_state(child)
+        if state != "visible":
+            continue
+        if tag == "img":
+            images.append((len(parts), child))
+            parts.append("")
+            continue
+        separate = display not in ("inline", "inline-block") if display else tag in _BREAKS
+        if tag == "br" or separate:
+            parts.append("\n")
+            pending.append(None)
+        pending.extend(reversed(_children(child)))
+    text = "".join(parts)
+    label = _SPACE.sub(" ", text).strip()
+    if label and node.attributes.get("aria-controls") and _repeats_link(node, label):
+        return "", False
+    if images:
+        # A thumbnail can repeat just the title of a button that also carries a duration.
+        fields = {_SPACE.sub(" ", part).strip() for part in text.split("\n")}
+        fields.add(label)
+        for index, image in images:
+            alt = _SPACE.sub(" ", image.attributes.get("alt") or "").strip()
+            if alt and _escape_markdown_text(alt, preserve_unicode=True) not in fields:
+                parts[index] = " " + _image(image) + " "
+        text = "".join(parts)
+        label = _SPACE.sub(" ", text).strip()
+    # Keep adjacent records distinct without separating inline actions or split words.
+    text = text.strip(" ")
+    return label, text.startswith("\n") and text.endswith("\n") and "\n" in text.strip()
+
+
 def _cell_text(cell, tables: dict, landmarks: dict) -> str:
     """Render included cell data iteratively, keeping nested tables at their source position."""
     parts, contexts, pending = [], [], [(cell, False)]
@@ -345,6 +469,9 @@ def _cell_text(cell, tables: dict, landmarks: dict) -> str:
         tag = node.tag
         if tag == "-text":
             inline = [_node_text(node)]
+        elif tag == "button":
+            label, _ = _button_label(node, landmarks)
+            inline = [f" {label} "] if label else []
         elif tag == "-comment" or (not leaving and (_dropped(node) or _page_landmark(node, landmarks))):
             continue
         elif tag == "table":
@@ -389,6 +516,9 @@ def _table_layouts(body, starts: set) -> dict:
             expanded += height * width
             if expanded > _TABLE_CELL_LIMIT:
                 raise BrewdocError("HTML table cells limit exceeded: %d" % _TABLE_CELL_LIMIT)
+            # Fully hidden grids consume the expansion budget but emit no rows.
+            if not origins:
+                height = width = 0
             layout = not captions and all(cell.tag == "td" for cell, *_ in origins) and any(
                 _holds(cell, lambda child: child.tag in _LAYOUT_BLOCKS) for cell, *_ in origins)
             layouts[node] = (height, width, origins, captions, outer, layout, reached)
@@ -430,7 +560,7 @@ def _table_rows(table: dict) -> list[list[str]]:
     return rows
 
 
-def _html_blocks(body, tally: dict, tables: dict, landmarks: dict) -> list[tuple]:
+def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_article=None) -> list[tuple]:
     """Walk the recovered body in DOM order without recursive Python calls."""
     blocks, fragments, lists, scopes, contexts = [], [], [], [], []
     heading, prefix = "", ""
@@ -451,11 +581,24 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict) -> list[tuple
     while pending:
         node, leaving = pending.pop()
         tag = node.tag
+        if tag == "aside" and aside_article is not None and node.mem_id == aside_article.parent.mem_id:
+            pending.append((aside_article, False))
+            continue
         if tag == "-text":
             text = _node_text(node)
             if text.strip():
                 _open(contexts, fragments)
             fragments.append(text)
+            continue
+        if tag == "button":
+            label, separate = _button_label(node, landmarks)
+            if separate and not heading and not contexts:
+                flush()
+                fragments.append(label)
+                flush()
+            elif label:
+                _open(contexts, fragments)
+                fragments.append(f" {label} ")
             continue
         if tag == "-comment" or (not leaving and (_dropped(node) or _page_landmark(node, landmarks))):
             continue
@@ -494,8 +637,11 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict) -> list[tuple
                 tally["tables"] += 1
             continue
         if tag in ("pre", "code"):
-            flush()
             literal = _literal_text(node)
+            if tag == "code" and heading and literal == _SPACE.sub(" ", literal).strip():
+                pending.extend((child, False) for child in reversed(_children(node)))
+                continue
+            flush()
             if literal:
                 blocks.append(("block", ["```", *literal.split("\n"), "```"], prefix))
                 tally["text_regions"] += 1
@@ -566,6 +712,23 @@ def _article_roots(body, landmarks: dict) -> list:
     return mains or articles
 
 
+def _aside_table_article(body, tables: dict):
+    """Keep a sole article with a multirow data table, excluding its surrounding sidebar."""
+    for table in body.css("body > aside > article > table"):
+        cells = tables.get(table.mem_id, {}).get("cells", ())
+        if len({row for row, _, _, _, text in cells if text}) < 2:
+            continue
+        article = table.parent
+        # Later tables share these roles or belong to a competing article.
+        if _role(article.parent) not in ("", "complementary") or _role(article) in _LANDMARK_ROLES:
+            return None
+        if _holds(body, lambda n: n.tag == "main" or _role(n) == "main"
+                  or n.tag == "article" and n.mem_id != article.mem_id):
+            return None
+        return article
+    return None
+
+
 def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
                   links: bool = True) -> tuple[str, list]:
     """Render bounded decoded HTML without applying source charset declarations; no links drops each href."""
@@ -585,6 +748,9 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     visible = not any(_hidden(parent) for parent in _ancestors(body))
     roots = _article_roots(body, landmarks) if article and visible else []
     tables = _prepare_tables(_table_layouts(body, {root.mem_id for root in roots}), landmarks)
+    aside_article = _aside_table_article(body, tables) if visible and tables and not roots else None
+    if article and aside_article is not None:
+        roots = [aside_article]
     title = next((label for node in parser.head.css("title")
                   if (label := _SPACE.sub(" ", node.text()).strip())), "Untitled")
     counts = tally["text_regions"], tally["tables"]
@@ -593,7 +759,7 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         tally["article_fallback"] = True
         blocks = []
     if visible and not blocks:
-        blocks = _html_blocks(body, tally, tables, landmarks)
+        blocks = _html_blocks(body, tally, tables, landmarks, aside_article=aside_article)
     return title, blocks
 
 
@@ -622,9 +788,9 @@ ROUTE = Route("html", "chapter", (".html",), _render_html,
               ("dynamic browser content, scripts and stylesheets",
                "graphical SVG content, canvas pixels and MathML semantics",
                "active media and embeds",
-               "inline code layout outside tables: rendered as fenced blocks",
+               "inline code styling in headings and inline layout of fenced examples",
                "inline code monospace inside table cells",
-               "form controls and their values",
+               "form controls and values except contextual button labels",
                "images without alt text",
                "navigation, header, footer and aside landmarks outside main or article content"))
 

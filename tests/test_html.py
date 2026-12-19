@@ -26,9 +26,9 @@ HTML_OMISSIONS = [
     "dynamic browser content, scripts and stylesheets",
     "graphical SVG content, canvas pixels and MathML semantics",
     "active media and embeds",
-    "inline code layout outside tables: rendered as fenced blocks",
+    "inline code styling in headings and inline layout of fenced examples",
     "inline code monospace inside table cells",
-    "form controls and their values",
+    "form controls and values except contextual button labels",
     "images without alt text",
     "navigation, header, footer and aside landmarks outside main or article content",
 ]

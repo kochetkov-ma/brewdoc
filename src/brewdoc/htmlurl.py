@@ -735,18 +735,19 @@ def _has_page_text(body) -> bool:
     return False
 
 
-def _page_base(parser, final_url: str, *, normalize: bool = False) -> str:
+def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: str | None = None) -> str:
     """Resolve the same first base for stylesheet lookup and snapshot links."""
     base = parser.css_first("base[href]")
     if base is not None:
         try:
-            target = _validate_url(urljoin(final_url, base.attributes["href"]))
+            href = base.attributes["href"]
+            target = _validate_url(urljoin(final_url if href else route_url or final_url, href))
             if normalize:
                 base.attrs["href"] = target
             return target
         except (ValueError, URLSyntaxError):
             pass
-    return final_url
+    return route_url or final_url
 
 
 def _sheet_url(base: str, href: str) -> tuple[str, str] | None:
@@ -817,11 +818,33 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
     return bool(marked)
 
 
-def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False) -> tuple[bytes, str]:
+def _hide_inactive_content(parser) -> None:
+    """Keep inactive DOM nodes available to inspection outside the scripted readable view."""
+    for node in parser.css("noscript"):
+        node.attrs["hidden"] = ""
+    for details in parser.css("details:not([open])"):
+        summary = False
+        for child in htmltext._children(details):
+            if child.tag == "summary" and not summary:
+                summary = True
+            elif child.tag == "-text":
+                if child.text().strip():
+                    wrapper = parser.create_node("span")
+                    wrapper.attrs["hidden"] = ""
+                    wrapper.insert_child(child.text())
+                    child.replace_with(wrapper)
+            elif child.tag != "-comment":
+                child.attrs["hidden"] = ""
+
+
+def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_url=None) -> tuple[bytes, str]:
     """Normalize URL-only declarations and inert relative targets through the HTML parser."""
     parser = htmltext.LexborHTMLParser(html)
-    base = _page_base(parser, final_url, normalize=True)
-    _url_visibility(parser, html, sheets=sheets, base=base, scripting=scripting)
+    sheet_base = _page_base(parser, final_url) if sheets else None
+    base = _page_base(parser, final_url, normalize=True, route_url=route_url)
+    _url_visibility(parser, html, sheets=sheets, base=sheet_base, scripting=scripting)
+    if scripting:
+        _hide_inactive_content(parser)
     for node in parser.css("meta[charset]"):
         node.attrs["charset"] = "utf-8"
     for node in parser.css("meta[http-equiv]"):
@@ -868,9 +891,184 @@ def _record_partial(acquisition: dict, category: str, resource_url: str | None =
         acquisition["errors"].append({"category": category, "resource_url": resource_url})
 
 
+def _loading_text(node) -> bool:
+    """Recognize an exact loading label, corroborating a named subject with its section heading."""
+    label = " ".join(node.text().split())
+    match = re.fullmatch(r"loading(?: (.{1,100}?))?\s*(?:…|\.\.\.)", label, re.I)
+    if not match:
+        return False
+    if not match[1]:
+        return True
+    section = next((p for p in htmltext._ancestors(node) if p.tag in ("main", "article")), None)
+    headings = section.css("h1") if section is not None else []
+    return (len(headings) == 1 and not htmltext._hidden(headings[0])
+            and not any(map(htmltext._dropped, htmltext._ancestors(headings[0])))
+            and " ".join(headings[0].text().split()).casefold() == match[1].casefold())
+
+
+def _module_preload(node) -> bool:
+    """Only a standalone preload hint can separate a module from its empty mount."""
+    if node.tag != "link":
+        return False
+    attrs = node.attributes
+    return ((attrs.get("rel") or "").strip("\t\n\f\r ").lower() == "modulepreload"
+            and bool((attrs.get("href") or "").strip()))
+
+
+def _external_startup(scripts) -> tuple[bool, bool]:
+    """Collect external sources and adjacent empty application mounts before stripping scripts."""
+    external = False
+    for script in scripts:
+        attrs = script.attributes
+        if not (attrs.get("src") or "").strip():
+            continue
+        external = True
+        if "async" in attrs or script.parent.tag != "body":
+            continue
+        module = (attrs.get("type") or "").strip().lower() == "module"
+        node = script.prev
+        while node is not None and (node.tag in ("-text", "-comment", "noscript") or module and _module_preload(node)):
+            node = node.prev
+        if (node is not None and ("-" in node.tag or node.tag == "div" and node.attributes.get("id"))
+                and not htmltext._hidden(node) and not node.text(strip=True)
+                and all(child.tag in ("-text", "-comment") for child in htmltext._children(node))):
+            return True, True
+    return external, False
+
+
+def _loading_section(section, text: str) -> bool:
+    """A heading may accompany a pending record, but substantive sibling text rules out bootstrap."""
+    paragraphs = section.css("p")
+    if len(paragraphs) != 1 or not _loading_text(paragraphs[0]):
+        return False
+    label = " ".join(paragraphs[0].text(separator=" ").split())
+    headings = section.css("h1")
+    heading = " ".join(headings[0].text(separator=" ").split()) if len(headings) == 1 else ""
+    return text in ((label + " " + heading).strip(), (heading + " " + label).strip())
+
+
+def _notice_mount(body, *, filled: bool) -> tuple[str, str | None] | None:
+    """Only direct text at the same unique mount can clear a noscript notice on a short page."""
+    mounts = [n for n in htmltext._children(body) if not n.tag.startswith("-")
+              and (n.tag == "main" or "-" in n.tag or n.tag == "div" and n.attributes.get("id"))]
+    if len(mounts) != 1:
+        return None
+    node = mounts[0]
+    if any(not child.tag.startswith("-") for child in htmltext._children(node)):
+        return None
+    value = node.text().strip()
+    if bool(value) != filled or re.match(r"loading\b", value, re.I):
+        return None
+    return node.tag, node.attributes.get("id")
+
+
+def _primary_target(node, membership: dict[int, bool]) -> bool:
+    """Resolve shared ancestors once per primary, including excluded menus and widgets."""
+    path = []
+    included = False
+    while node is not None:
+        key = node.mem_id
+        if key in membership:
+            included = membership[key]
+            break
+        path.append(key)
+        if node.tag in ("nav", "aside", "footer", "button") or htmltext._role(node) in (
+                "button", "navigation", "complementary", "contentinfo"):
+            break
+        node = node.parent
+    for key in path:
+        membership[key] = included
+    return included
+
+
+def _javascript_guide(body, notices: str) -> bool:
+    """Discount a single instructional mention only inside a populated article."""
+    if notices.count("enable javascript") != 1:
+        return False
+    article = body.css_first("article")
+    if article is None:
+        return False
+    heading = article.css_first("h1, h2")
+    if heading is None or not heading.text(strip=True):
+        return False
+    paragraphs = [" ".join(p.text(separator=" ").split()) for p in article.css("p")]
+    return (sum(bool(text) for text in paragraphs) >= 2
+            and any(re.match(r"(?:how|guide) to enable javascript\b", text, re.I) for text in paragraphs))
+
+
+def _filled_notice(parser, title: str, text: str, notice: str, shell_text: list) -> bool:
+    """Compare visible growth only against the original notice on this capture."""
+    size = len("".join(text.split()))
+    mount = None
+    if notice not in (title + "\n" + text.lower()) and parser.body is not None:
+        mount = _notice_mount(parser.body, filled=bool(shell_text))
+    if not shell_text:
+        shell_text.append((notice, size, mount))
+        return False
+    original, initial, key = shell_text[0]
+    filled = key is not None and key == mount and not initial and size > 0
+    return (original == notice and (filled or size - initial >= _SHELL_TEXT_LIMIT)
+            and all(n.text(strip=True) for n in parser.css(_APP_ROOTS)))
+
+
+def _linked_alternative(parser) -> tuple | None:
+    """Compare only sparse, unstructured markup with a labelled noscript link."""
+    body = parser.body
+    if len(" ".join(body.text(separator=" ").split())) >= _PAGE_TEXT_LIMIT:
+        return None
+    # Equal text does not establish unchanged associations in tables, controls or disclosures.
+    for index, node in enumerate(body.traverse()):
+        attrs = node.attributes
+        if index >= 200 or "role" in attrs or "contenteditable" in attrs:
+            return None
+        mount = node.is_element_node and "-" in node.tag and node.parent.tag == "body"
+        if not mount and node.tag not in ("body", "div", "p", "span", "br", "img", "a", "noscript", "-comment"):
+            return None
+    if not any(node.text(strip=True) and htmltext._target(node.attributes["href"])[1]
+               for node in body.css("noscript a[href]")):
+        return None
+    base = parser.css_first("base[href]")
+    href = base.attributes["href"] if base is not None else None
+    head = parser.head.text() if parser.head is not None else ""
+    return href, head, hashlib.sha256(body.html.encode("utf-8")).digest()
+
+
+def _failed_startup(acquisition: dict, views: list) -> bool:
+    """Restore a linked alternative only when a failed script left the original page unchanged."""
+    failures = {"script_resource_failed", "script_execution_failed", "unhandled_promise_rejection"}
+    return (len(views) == 2 and views[0] == views[1] and acquisition["capture_status"] == "partial"
+            and any(error["category"] in failures for error in acquisition["errors"]))
+
+
+def _primary_context(html: str, *, rendered: bool) -> bytes | None:
+    """Compare the untouched document around one primary section, before removing hidden nodes."""
+    parser = htmltext.LexborHTMLParser(html)
+    sections = parser.css("main, article")
+    if len(sections) != 1:
+        return None
+    section = sections[0]
+    if section.css_first("base[href]") is not None:
+        return None
+    if rendered and any(child.is_element_node for child in section.iter()):
+        return None
+    section.inner_html = ""
+    return hashlib.sha256(parser.html.encode("utf-8")).digest()
+
+
+def _primary_collapsed(states: list[bool], original: str, rendered: str) -> bool:
+    """Recheck raw context only for a visible transition from substantive to empty or loading."""
+    if len(states) != 2:
+        return False
+    was_empty, now_empty = states
+    if was_empty or not now_empty:
+        return False
+    context = _primary_context(rendered, rendered=True)
+    return context is not None and context == _primary_context(original, rendered=False)
+
+
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
                 auto: bool = False, content_targets: list[str] | None = None, sheets=None, parser=None,
-                scripting=False, shell_text=None) -> str | None:
+                scripting=False, shell_text=None, primary_states=None, linked_views=None, route_url=None) -> str | None:
     """Name a captcha, bot challenge or login page, or return "shell" for a JavaScript-only page.
     `blocked` is a non-2xx status, where DataDome or QRATOR evidence is definitive."""
     if parser is None:
@@ -882,7 +1080,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
             any(value in title for value in ("just a moment", "attention required"))
             and ("/cdn-cgi/challenge-platform/" in lowered() or "_cf_chl_opt" in lowered())):
         return "cloudflare"
-    if urlsplit(url).path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
+    if urlsplit(route_url or url).path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
         return "yandex-smartcaptcha"
     if blocked and ("captcha-delivery.com" in lowered() or any(key == "x-datadome" for key, _ in fields)):
         return "datadome"
@@ -894,10 +1092,15 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     scripts = parser.css("script")
     noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
                             base=_page_base(parser, url) if sheets else None)
+    if auto and scripts:
+        from .htmljs import _script_kind
+        scripts = [script for script in scripts
+                   if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     if scripts and (auto or content_targets is not None):
         from .htmljs import _content_writes
         writes, targets, deferred = _content_writes(parser, scripts)
+    external, mount = _external_startup(scripts) if auto else (False, False)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
         for node in reversed(parser.css("[hidden], [aria-hidden], [style]")):
@@ -910,33 +1113,60 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if "<noscript" in lowered():
         if shown:
             fallback = " ".join(node.text(separator=" ") for node in body.css("noscript"))
+            if linked_views is not None and "javascript must be enabled" in fallback.lower():
+                if view := _linked_alternative(parser):
+                    linked_views.append(view)
         parser.strip_tags(["noscript"])
     text = " ".join(body.text(separator=" ").split()) if shown else ""
     visible = len(text)
-    if visible >= _PAGE_TEXT_LIMIT:
+    roots = parser.css(_APP_ROOTS) if scripts and visible < _SHELL_TEXT_LIMIT else []
+    loading = external and "loading" in lowered()
+    sections = []
+    if shown and (roots or targets or deferred or loading or primary_states is not None):
+        sections = parser.css("main") or parser.css("article")
+    primary = sections[0] if len(sections) == 1 else None
+    primary_text = " ".join(primary.text(separator=" ").split()) if primary is not None else text
+    if primary is not None:
+        if primary_states is not None and primary_text == text:
+            empty = not text or re.fullmatch(r"loading\s*(?:…|\.\.\.)", text, re.I) is not None
+            primary_states.append(empty)
+        membership = {primary.mem_id: True}
+        if primary_text:
+            roots = [n for n in roots if _primary_target(n, membership)]
+        targets = [selector for selector in targets if _primary_target(parser.css_first(selector), membership)]
+    empty_root = any(not n.text(strip=True) for n in roots)
+    notice = None
+    if visible < _PAGE_TEXT_LIMIT:
+        if ("server", "ddos-guard") in fields:
+            return "ddos-guard"
+        notices = "\n".join((title, text, fallback)).lower()
+        notice = next((message for message in _NO_JAVASCRIPT if message in notices
+                       and not (message == "enable javascript" and shown and _javascript_guide(body, notices))), None)
+        # Additional startup hints must never exempt a page from challenge checks.
+        shell = scripts and (notice or empty_root)
+        found = (name for name, markers in _WEAK_CHALLENGES.items()
+                 if any(marker in (notices if name == "generic" else lowered())
+                        for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
+        if challenge := next(found, None):
+            return challenge
+    if not scripts:
         return None
-    if ("server", "ddos-guard") in fields:
-        return "ddos-guard"
-    if content_targets is not None and targets and visible < _SHELL_TEXT_LIMIT:
+    if len(primary_text) >= _SHELL_TEXT_LIMIT:
+        targets = []
+        loading = False
+    if content_targets is not None:
         content_targets.extend(targets)
-    notices = "\n".join((title, text, fallback)).lower()
-    notice = next((message for message in _NO_JAVASCRIPT if message in notices), None)
-    shell = scripts and (notice or (visible < _SHELL_TEXT_LIMIT and any(
-        not n.text(strip=True) for n in parser.css(_APP_ROOTS))))
-    found = (name for name, markers in _WEAK_CHALLENGES.items()
-             if any(marker in (notices if name == "generic" else lowered())
-                    for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
-    if challenge := next(found, None):
-        return challenge
-    bootstrap = auto and ((writes or targets) and visible < _SHELL_TEXT_LIMIT or deferred and not visible)
-    if scripts and notice and shell_text is not None:
-        size = len("".join(text.split()))
-        if not shell_text:
-            shell_text.append((notice, size))
-        elif (shell_text[0][0] == notice and size - shell_text[0][1] >= _SHELL_TEXT_LIMIT
-              and all(n.text(strip=True) for n in parser.css(_APP_ROOTS))):
-            shell = False
-    return "shell" if shell or bootstrap else None
+    if notice and shell_text is not None and _filled_notice(parser, title, text, notice, shell_text):
+        notice = None
+    if empty_root or notice:
+        return "shell"
+    if not auto or not shown:
+        return None
+    if targets or deferred and not primary_text or mount and not visible:
+        return "shell"
+    if visible < _SHELL_TEXT_LIMIT and (writes or external and "javascript must be enabled" in fallback.lower()):
+        return "shell"
+    return "shell" if loading and primary is not None and _loading_section(primary, primary_text) else None
 
 
 def _plain(text: str) -> str:
@@ -1071,9 +1301,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             stage = "challenge"
             targets = [] if render_js else None
             shell_text = [] if render_js else None
+            primary_states = [] if render_js else None
+            linked_views = [] if render_js else None
             styles = None
             check = _page_check(source, final_url, response["headers"], auto=render_js == "auto",
-                                content_targets=targets, scripting=render_js == "always", shell_text=shell_text)
+                                content_targets=targets, scripting=render_js == "always", shell_text=shell_text,
+                                primary_states=primary_states, linked_views=linked_views)
             if fetch_css and check in (None, "shell") and re.search("<link", source, re.I):
                 parser = htmltext.LexborHTMLParser(source)
                 scripting = render_js == "always" or (render_js == "auto" and check == "shell")
@@ -1082,15 +1315,19 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if styles:
                     targets = [] if render_js else None
                     shell_text = [] if render_js else None
+                    primary_states = [] if render_js else None
+                    linked_views = [] if render_js else None
                     check = _page_check(source, final_url, response["headers"], auto=render_js == "auto",
                                         content_targets=targets, sheets=styles, parser=parser,
-                                        scripting=scripting, shell_text=shell_text)
+                                        scripting=scripting, shell_text=shell_text, primary_states=primary_states,
+                                        linked_views=linked_views)
                 del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
             del response
             if check not in (None, "shell"):
                 raise _page_refusal(check, acquisition["http_status"])
             static = source
+            route_url = final_url
             if render_js == "always" or (check and render_js):
                 stage = "javascript"
                 acquisition.update(javascript)
@@ -1121,6 +1358,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 except URLTimeoutError:
                     capture = htmljs._initial_capture(source, soft_window)
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
+                route_url = capture.get("route_url", final_url)
                 source = capture["html"]
                 acquisition["capture_status"] = ("settled" if capture.get("capture_status") == "settled"
                                                   else "partial")
@@ -1136,9 +1374,19 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if csp:
                     _record_partial(acquisition, "csp_policy_unsupported")
                 del capture
-                check = _page_check(source, final_url, (), sheets=styles, scripting=True, shell_text=shell_text)
+                rendered_styles = styles.copy() if styles else styles
+                check = _page_check(source, final_url, (), sheets=rendered_styles, scripting=True, route_url=route_url,
+                                    shell_text=shell_text, primary_states=primary_states, linked_views=linked_views)
                 if check not in (None, "shell"):
                     raise _page_refusal(check, acquisition["http_status"], rendered=True)
+                if (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
+                        and (_primary_collapsed(primary_states, static, source)
+                             or check is None and _failed_startup(acquisition, linked_views))):
+                    source, check = static, None
+                    snapshot_kind = "initial_html_content_fallback"
+                    _record_partial(acquisition, snapshot_kind)
+                else:
+                    styles = rendered_styles
             else:
                 acquisition["capture_status"] = "static"
                 snapshot_kind = "static_html"
@@ -1149,7 +1397,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 snapshot_kind = "embedded_data"
             del static
             stage = "snapshot"
-            snapshot, base = _snapshot(source, final_url, sheets=styles, scripting=snapshot_kind == "javascript_dom")
+            scripted = snapshot_kind == "javascript_dom"
+            snapshot, base = _snapshot(source, final_url, sheets=styles, scripting=scripted,
+                                       route_url=route_url if scripted else None)
             del source
             if styles:
                 acquisition["unsupported_resources"].remove("stylesheets")
@@ -1174,6 +1424,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             receipt["reason"] = "URL snapshot conversion or output refused"
             acquisition["capture_status"] = "refused"
             acquisition["refusal_stage"] = stage
+        elif acquisition["capture_status"] == "partial":
+            receipt["reason"] += ". Partial page capture. Some content may be missing."
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
         stage = getattr(exc, "acquisition_stage", stage)
         acquisition["capture_status"] = "refused"

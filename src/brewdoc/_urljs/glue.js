@@ -4,6 +4,8 @@
   let clock = 0;
   let frameTime;
   let baseURL = '';
+  let baseElement, baseValue = '', originalURL, hasBase = false;
+  let route;
   const requests = [];
   const pending = new Map();
   const timers = new Map();
@@ -91,6 +93,7 @@
   let pageEvent;
   let dispatchWindow;
   let currentScript;
+  let scriptTargets;
   let writeBuffer = '';
   let pendingModules = 0;
   let violation = false;
@@ -345,12 +348,37 @@
       return parseState === 'paused' ? 1 : 0;
     } catch (reason) { failParsing(reason); }
   };
+  function completeDocument(document) {
+    // LinkeDOM otherwise creates head and body inside the first element of a fragment.
+    const root = document.documentElement;
+    if (!root) return;
+    const explicit = root.localName === 'html';
+    const first = root.firstElementChild;
+    if (explicit && (first?.localName === 'body' ||
+        (first?.localName === 'head' && first.nextElementSibling?.localName === 'body'))) return;
+    const nodes = [...(explicit ? root : document).childNodes];
+    const html = explicit ? root : document.appendChild(document.createElement('html'));
+    const head = nodes.find(node => node.localName === 'head') || document.createElement('head');
+    const body = nodes.find(node => node.localName === 'body') || document.createElement('body');
+    html.append(head, body);
+    let inHead = true;
+    for (const node of nodes) {
+      if (node.nodeType === 10 || node === head) continue;
+      if (node === body) { inHead = false; continue; }
+      if (inHead && node.nodeType === 1)
+        inHead = ['base', 'link', 'meta', 'title', 'style', 'script', 'template'].includes(node.localName);
+      if (node.nodeType === 3 && node.textContent.trim()) inHead = false;
+      (inHead ? head : body).appendChild(node);
+    }
+  }
+
   globalThis.__smallParseEnd = () => {
     if (parseState !== 'drained') failParsing(new Error('initial parser is not drained'));
     parseState = 'failed';
     try {
       if (initialParser) originalEnd.call(initialParser);
       releaseParser();
+      completeDocument(parsedView.document);
       parseState = 'ready';
       return 1;
     } catch (reason) { failParsing(reason); }
@@ -445,17 +473,17 @@
   }
 
   function anchorURL(value, baseText) {
-    const raw = String(value);
+    const raw = asString(value);
     if (raw.length > 8192 || encodeURL(raw).replace(/%[0-9a-f]{2}/gi, '_').length > 8192 ||
         /[\u0000-\u0020\u007f\\]/.test(raw) || /%(?![0-9a-f]{2})/i.test(raw))
       throw new TypeError('anchor URL form unsupported');
     const absolute = text => {
       const match = /^(https?):\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([0-9]{1,5}))?(\/[^?#]*)?(\?[^#]*)?(#.*)?$/i.exec(text);
-      if (!match || Number(match[3] || 0) > 65535) throw new TypeError('anchor URL authority unsupported');
+      if (!match || asNumber(match[3] || 0) > 65535) throw new TypeError('anchor URL authority unsupported');
       const protocol = match[1].toLowerCase() + ':';
       const hostname = match[2].toLowerCase();
-      const port = match[3] && !((protocol === 'https:' && Number(match[3]) === 443) ||
-        (protocol === 'http:' && Number(match[3]) === 80)) ? String(Number(match[3])) : '';
+      const port = match[3] && !((protocol === 'https:' && asNumber(match[3]) === 443) ||
+        (protocol === 'http:' && asNumber(match[3]) === 80)) ? asString(asNumber(match[3])) : '';
       return { protocol, hostname, port, host: hostname + (port ? ':' + port : ''),
         pathname: match[4] || '/', search: match[5] || '', hash: match[6] || '' };
     };
@@ -483,6 +511,118 @@
     parsed.pathname = parts.join('/') || '/';
     parsed.href = parsed.protocol + '//' + parsed.host + parsed.pathname + parsed.search + parsed.hash;
     return parsed;
+  }
+
+  function copyState(value) {
+    // Restrict entries to bounded trees of plain data to avoid getters and lossy coercion.
+    const seen = new Set();
+    const invalid = () => { throw error('DataCloneError', 'unsupported history state'); };
+    let remaining = 1024, bytes = 0;
+    function copy(item, depth) {
+      if (--remaining < 0 || depth > 16) invalid();
+      if (item === null || typeof item === 'boolean' || finiteNumber(item)) return item;
+      if (typeof item === 'string') {
+        if ((bytes += utf8Bytes(item)) > 65536) invalid();
+        return item;
+      }
+      if (typeof item !== 'object' || seen.has(item)) invalid();
+      seen.add(item);
+      const array = isArray(item);
+      const prototype = prototypeOf(item);
+      if (!array && prototype !== asObject.prototype && prototype !== null) invalid();
+      const result = array ? [] : {};
+      for (const key of ownKeys(item)) {
+        if (array && key === 'length') continue;
+        if (typeof key !== 'string' || (bytes += utf8Bytes(key)) > 65536 ||
+            (array && key !== asString(result.length))) invalid();
+        const field = ownDescriptor(item, key);
+        if (!field?.enumerable || !hasOwn(field, 'value')) invalid();
+        defineProperty(result, key, { value: copy(field.value, depth + 1),
+          enumerable: true, writable: true, configurable: true });
+      }
+      if (array && result.length !== item.length) invalid();
+      return result;
+    }
+    return copy(value, 0);
+  }
+
+  // LinkeDOM supplies HTMLBaseElement but does not register it or reflect its href.
+  class DocumentBase extends HTMLBaseElement {
+    constructor(...args) { super(...args); hasBase = true; }
+    set href(value) { this.setAttribute('href', asString(value)); }
+    get href() {
+      const raw = this.getAttribute('href');
+      return raw ? anchorURL(raw, route.href).href : route.href;
+    }
+  }
+  registerHTMLClass('base', DocumentBase);
+  const rawBase = Function.call.bind(Element$1.prototype.getAttribute);
+  function readBase() {
+    if (!hasBase) return '';
+    const node = queryOne('base[href]');
+    const raw = node && rawBase(node, 'href') || '';
+    if (node !== baseElement || raw !== baseValue) {
+      // The snapshot resolves a nonempty href against the HTTP URL. Never guess a later relative base.
+      if (raw && route.href !== originalURL && !/^(?:\/|https?:\/\/)/i.test(raw)) {
+        violation = true;
+        throw new NativeTypeError('ambiguous relative document base');
+      }
+      baseURL = raw ? anchorURL(raw, originalURL).href : '';
+      baseElement = node;
+      baseValue = raw;
+    }
+    return raw;
+  }
+  function requestBase() {
+    const raw = readBase();
+    return baseURL ? { base_href: raw } : { route_url: route.href };
+  }
+  function installHistory(initial) {
+    route = initial;
+    originalURL = initial.href;
+    baseElement = queryOne('base[href]');
+    baseValue = baseElement && rawBase(baseElement, 'href') || '';
+    let length = 1, state = null;
+    const location = {
+      origin: initial.origin,
+      toString() { return route.href; },
+      get hash() { return route.hash; },
+      set hash(value) {
+        const raw = asString(value).replace(/[^\x21-\x7e]|["<>`]/gu, encodeURL);
+        const next = raw && !raw.startsWith('#') ? '#' + raw : raw;
+        if (next === route.hash) return;
+        const oldURL = route.href, newURL = oldURL.split('#', 1)[0] + next;
+        if (utf8Bytes(newURL) > 8192 || /%(?![0-9a-f]{2})/i.test(next)) throw new NativeTypeError('invalid hash');
+        setTimer(() => {
+          const event = new pageEvent('hashchange');
+          event.oldURL = oldURL;
+          event.newURL = newURL;
+          dispatchWindow(event);
+        });
+        route = { ...route, href: newURL, hash: next };
+      }
+    };
+    for (const key of ['href', 'protocol', 'hostname', 'host', 'port', 'pathname', 'search'])
+      defineProperty(location, key, { enumerable: true, get: () => route[key] });
+    defineProperty(hostGlobal, 'location', { value: Object.freeze(location) });
+    defineProperty(pageDocument, 'location', { value: location });
+    defineProperty(pageDocument, 'URL', { get: () => route.href });
+    defineProperty(pageDocument, 'baseURI', { get() { readBase(); return baseURL || route.href; } });
+    function change(data, url, push) {
+      const saved = copyState(data);
+      const next = url == null || url === '' ? route : anchorURL(url, pageDocument.baseURI);
+      if (next.protocol + '//' + next.host !== initial.origin || utf8Bytes(next.href) > 8192 || /\s/.test(next.href))
+        throw error('SecurityError', 'invalid history URL');
+      route = next;
+      state = saved;
+      if (push) length++;
+    }
+    defineProperty(hostGlobal, 'history', { value: Object.freeze({
+      get length() { return length; },
+      get state() { return state; },
+      pushState(data, unused, url) { change(data, url, true); },
+      replaceState(data, unused, url) { change(data, url, false); }
+    }) });
   }
 
   const urlParts = new WeakMap();
@@ -607,11 +747,11 @@
     return true;
   }
 
-  function fetch(input, options = {}, xhr = null) {
+  function fetch(input, options = {}, xhr = null, base = requestBase()) {
     const id = nextId++;
     return new NativePromise((resolve, reject) => {
       if (options.signal?.aborted) { reject(error('AbortError', 'request aborted')); return; }
-      const request = { id, url: String(input), method: String(options.method || 'GET').toUpperCase(),
+      const request = { id, ...base, url: asString(input), method: String(options.method || 'GET').toUpperCase(),
         headers: Object.fromEntries(new Headers(options.headers)), mode: options.mode || 'cors',
         credentials: options.credentials || 'same-origin', redirect: options.redirect || 'follow' };
       request.body_present = options.body !== undefined && options.body !== null;
@@ -644,6 +784,8 @@
     const targets = [];
     if (writePattern && !repeat && !frame && !currentScript?.hasAttribute('src')) {
       const source = functionSource(callback);
+      if (currentScript && scriptTargets && hasOwn(scriptTargets, source))
+        targets.push(scriptTargets[source]);
       writePattern.lastIndex = 0;
       let match;
       while (targets.length < contentTargets.size && (match = executePattern(writePattern, source))) {
@@ -660,9 +802,6 @@
     if (parseState !== 'ready') failParsing(new Error('initial parser view is not ready'));
     const view = parsedView;
     parsedView = undefined;
-    baseURL = url;
-    contentTargets = new Set(targetsJSON ? parse(targetsJSON) : []);
-    if (contentTargets.size) writePattern = new RegExp(pattern, 'g');
     const storageQuota = { bytes: 0, keys: 0, used: false };
     installStorage('localStorage', storageQuota);
     installStorage('sessionStorage', storageQuota);
@@ -727,10 +866,22 @@
     snapshot = pageDocument.toString.bind(pageDocument);
     queryAll = pageDocument.querySelectorAll.bind(pageDocument);
     queryOne = pageDocument.querySelector.bind(pageDocument);
+    // The parent already corroborated each initial loading label against its section.
+    contentTargets = new Map();
+    for (const selector of targetsJSON ? parse(targetsJSON) : []) {
+      const node = queryOne(selector);
+      if (node) contentTargets.set(selector, { node, label: node.textContent.trim() });
+    }
+    if (contentTargets.size) writePattern = new RegExp(pattern, 'g');
     pageEvent = view.Event;
     dispatchWindow = view.dispatchEvent.bind(view);
-    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver'])
+    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver',
+                       'Document', 'Element', 'addEventListener', 'removeEventListener', 'dispatchEvent'])
       globalThis[key] = view[key];
+    let windowName = '';
+    defineProperty(hostGlobal, 'name', {
+      configurable: true, enumerable: true, get() { return windowName; }, set(value) { windowName = `${value}`; }
+    });
     Object.defineProperty(document, 'readyState', { value: 'loading', writable: true });
     defineProperty(pageDocument, 'hidden', { value: false });
     defineProperty(pageDocument, 'visibilityState', { value: 'visible' });
@@ -748,28 +899,7 @@
         }
       });
     }
-    Object.defineProperty(document, 'baseURI', { value: url, writable: true });
-    globalThis.location = { ...parse(locationJSON), toString() { return this.href; } };
-    const pageURL = url.split('#', 1)[0];
-    let fragment = location.hash;
-    defineProperty(location, 'hash', {
-      get: () => fragment,
-      set(value) {
-        const raw = asString(value).replace(/[^\x21-\x7e]|["<>`]/gu, encodeURL);
-        const next = raw && !raw.startsWith('#') ? '#' + raw : raw;
-        if (next === fragment) return;
-        const oldURL = pageURL + fragment, newURL = pageURL + next;
-        setTimer(() => {
-          const event = new pageEvent('hashchange');
-          event.oldURL = oldURL;
-          event.newURL = newURL;
-          dispatchWindow(event);
-        });
-        fragment = next;
-        this.href = newURL;
-      }
-    });
-    Object.defineProperty(globalThis, 'history', { value: Object.freeze({ length: 1, state: null }) });
+    installHistory(parse(locationJSON));
     const anchorPrototype = view.HTMLAnchorElement.prototype;
     const href = Object.getOwnPropertyDescriptor(anchorPrototype, 'href');
     const readHref = element => stringAttribute.get(element, 'href').trim();
@@ -839,6 +969,8 @@
     };
     globalThis.XMLHttpRequest = class extends EventTarget {
       #headersConflict = false;
+      #url;
+      #base;
       constructor() {
         super(); this.readyState = 0; this.status = 0; this.responseType = ''; this.headers = {};
         this.responseText = ''; this.response = ''; this.responseURL = ''; this.timeout = 0;
@@ -854,7 +986,10 @@
       change(state) { this.readyState = state; this.emit('readystatechange'); }
       open(method, url, asynchronous = true) {
         if (!asynchronous) throw new TypeError('synchronous XHR unsupported');
-        this.method = method; this.url = url; this.change(1);
+        this.method = method;
+        this.#url = asString(url);
+        this.#base = requestBase();
+        this.change(1);
       }
       setRequestHeader(name, value) {
         if (this.readyState !== 1) throw new Error('XHR not opened');
@@ -883,9 +1018,9 @@
         this.controller = new AbortController();
         const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
-          fetch(this.url, { method: this.method, headers: this.headers, signal: this.controller.signal,
+          fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
             ...(post ? { body } : {}) }, post ? { with_credentials: credentials,
-              headers_conflict: this.#headersConflict } : null), response => {
+              headers_conflict: this.#headersConflict } : null, this.#base), response => {
             this.status = response.status; this.responseURL = response.url;
             this.responseHeaders = response.headers; this.change(2);
             return response.text();
@@ -909,6 +1044,7 @@
       Object.freeze(prototype);
     for (const constructor of [Object, Array, Map, Set, WeakSet, NativePromise, Promise, Function, JSON])
       Object.freeze(constructor);
+    Object.freeze(DocumentBase.prototype);
     for (const name of ['Node', 'Element', 'Document', 'HTMLElement', 'HTMLScriptElement', 'HTMLAnchorElement',
       'Text', 'Comment', 'DocumentType']) {
       let prototype = view[name]?.prototype;
@@ -921,13 +1057,15 @@
     parseState = 'bound';
   };
 
-  globalThis.__smallBase = () => queryOne('base[href]')?.getAttribute('href') || '';
+  globalThis.__smallBase = readBase;
+  globalThis.__smallBoundBase = () => baseValue;
   globalThis.__smallPolicy = () => {
     for (const node of queryAll('meta[http-equiv]'))
       if (node.getAttribute('http-equiv').toLowerCase() === 'content-security-policy') return 1;
     return 0;
   };
-  globalThis.__smallSetBase = url => { pageDocument.baseURI = url; };
+  globalThis.__smallSetBase = url => { baseURL = url; };
+  globalThis.__smallRoute = () => route.href;
   globalThis.__smallPending = () => pending.size;
   globalThis.__smallViolation = () => violation ? 1 : 0;
   globalThis.__smallScripts = () => {
@@ -960,17 +1098,40 @@
     if (record.error) state.reject(error(record.name || 'TypeError', record.error));
     else state.resolve(new Response(record));
   };
+  function hiddenByStyle(style) {
+    if (!style) return false;
+    // Match htmltext._display_state without allocating an array of all inline declarations.
+    const declaration = /(?:^|;)\s*(display|visibility)\s*:\s*([a-z-]+)\s*(!\s*important\s*)?(?=;|$)/gi;
+    const effective = create(null);
+    let match;
+    while ((match = executePattern(declaration, style))) {
+      const name = match[1].toLowerCase();
+      const value = match[2].toLowerCase();
+      if (!match[3] && effective[name]?.important) continue;
+      const supported = name === 'display'
+        ? /^(none|block|inline|inline-block|flex|grid|table|table-row|table-cell|list-item)$/
+        : /^(hidden|visible|collapse)$/;
+      if (executePattern(supported, value))
+        effective[name] = { important: !!match[3], hidden: value === 'none' || value === 'hidden' || value === 'collapse' };
+    }
+    return effective.display?.hidden || effective.visibility?.hidden;
+  }
+  function needsContent(selector) {
+    const { node, label } = contentTargets.get(selector);
+    if (node !== queryOne(selector) || node.firstElementChild) return false;
+    const text = node.textContent.trim();
+    if (text && text !== label && !/^loading\s*(?:…|\.{3})$/i.test(text)) return false;
+    for (let parent = node; parent; parent = parent.parentElement) {
+      if (parent.hasAttribute('hidden') || parent.getAttribute('aria-hidden')?.trim().toLowerCase() === 'true'
+          || hiddenByStyle(parent.getAttribute('style')))
+        return false;
+    }
+    return true;
+  }
   globalThis.__smallTimers = checkContent => {
-    const empty = create(null);
-    const needsContent = selector => {
-      if (!hasOwn(empty, selector)) {
-        const node = queryOne(selector);
-        empty[selector] = !!node && !node.firstElementChild && !node.textContent.trim();
-      }
-      return empty[selector];
-    };
+    const waiting = create(null);
     return controlJSON([...timers].map(([id, { due, repeat, frame, targets }]) => ({
-      id, due, repeat, frame, content: !!checkContent && targets.some(needsContent)
+      id, due, repeat, frame, content: !!checkContent && targets.some(key => waiting[key] ??= needsContent(key))
     })));
   };
   globalThis.__smallRunTimer = (id, now) => {
@@ -1000,12 +1161,19 @@
     if (parseState !== 'bound') failParsing(new Error('initial parser view is not bound'));
     return snapshot();
   };
-  globalThis.__smallStartScript = index => { currentScript = scriptNodes[index]; };
+  globalThis.__smallStartScript = (index, aliases) => {
+    currentScript = scriptNodes[index];
+    scriptTargets = aliases ? parse(aliases) : null;
+    if (scriptTargets) {
+      for (const [source, selector] of entries(scriptTargets))
+        if (contentTargets.get(selector)?.node !== queryOne(selector)) delete scriptTargets[source];
+    }
+  };
   globalThis.__smallEndScript = () => {
     if (writeBuffer) currentScript.insertAdjacentHTML('afterend', writeBuffer);
-    writeBuffer = ''; currentScript = null;
+    writeBuffer = ''; currentScript = null; scriptTargets = null;
   };
-  globalThis.__smallAbortScript = () => { writeBuffer = ''; currentScript = null; };
+  globalThis.__smallAbortScript = () => { writeBuffer = ''; currentScript = null; scriptTargets = null; };
   globalThis.__smallTrackModule = value => {
     pendingModules++;
     promiseThen(promiseResolve(value), () => { pendingModules--; }, reason => {

@@ -65,8 +65,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="maximum waiting for one --url call and JS; positive finite seconds "
                              "within supported clock range, default 30")
     parser.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always"),
-                        help="execute the optional bounded JS subset for --url, always (bare flag) or auto "
-                             "only for a JavaScript shell page; requires brewdoc[render-js]")
+                        help="run bounded JavaScript for --url. Use auto to run only on signs of "
+                             "missing content. The bare flag means always. Omit for static capture "
+                             "(default). Requires brewdoc[render-js].")
     parser.add_argument("--article", action="store_true",
                         help="keep main or article content; with none, render the whole clean page "
                              "and set receipt article_fallback: true")
