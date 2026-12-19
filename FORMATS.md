@@ -390,7 +390,7 @@ fall back. These fixtures establish bounded behavior, not general website covera
 
 ## Python package compatibility
 
-The [0.10.1 platform workflow](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/.github/workflows/js-platforms.yml)
+The [0.11.0 platform workflow](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/.github/workflows/js-platforms.yml)
 targets standard 64-bit CPython 3.12.14. It installs the wheel without extras and checks
 static output, Auto and Always on a delayed price after a route change. It also checks
 worker cleanup and preservation of an existing output file after a CPU quota refusal.
@@ -402,8 +402,8 @@ worker cleanup and preservation of an existing output file after a CPU quota ref
 | Alpine 3.23 (musl) | x86_64, aarch64 |
 | macOS 15 | arm64 |
 
-These are configured checks for one interpreter version. The 0.10.0 Windows
-standalone executable remains limited to static HTML.
+These are configured checks for one interpreter version. The Windows x64 standalone
+build includes JavaScript in 0.11.0. Its 0.10.0 predecessor supports only static HTML.
 
 ### Historical package checks
 
@@ -655,7 +655,7 @@ the wait budget. A longer timeout can help when a connection or download runs ou
 time. It can extend the JS window only up to the 12-second cap. The default already
 reaches that cap. Extra time cannot add unsupported browser features.
 
-Python package 0.10.1 targets standard 64-bit CPython 3.12-3.14 for JavaScript.
+Python package 0.11.0 targets standard 64-bit CPython 3.12-3.14 for JavaScript.
 On Windows x64, BrewDoc checks the SHA-256 of its bundled QuickJS-NG 0.18.0 DLL
 before loading it. On macOS arm64 and Linux x86_64 or aarch64 with glibc or musl,
 plain `brewdoc` selects `quickjs-ng==0.18.0.2`.
@@ -666,7 +666,7 @@ Execution is a separate process without filesystem/shell APIs or reused
 browser state; native limits are not an OS sandbox against engine vulnerabilities. Documents are
 never passed to JS: their capture status is `not_applied` with `always` and `static` with `auto`.
 
-In this checkout, plain `--url` defaults to Auto with GET requests only. It checks
+Since 0.11.0, plain `--url` defaults to Auto with GET requests only. It checks
 the initial HTML for executable scripts and signs of missing content. On a match,
 it checks the engine and runs JS without refetching the main page. Other pages stay
 static. Use `--no-render-js` or `--render-js never` to disable scripts. Releases

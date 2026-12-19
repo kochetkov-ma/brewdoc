@@ -4,7 +4,7 @@
 
 Local conversion after installation is offline and downloads no runtime components.
 Supported formats and readable-file constraints are defined in FORMATS.md.
-Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/FORMATS.md#zipxml-reader-limits)
+Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#zipxml-reader-limits)
 for DOCX/PPTX and workbook metadata/artifacts, with refusal before output writes.
 Native workbook values and total process memory are outside those bounds.
 
@@ -34,14 +34,15 @@ the header boundary.
 Version 0.10.0 improves Auto detection, delayed content, same-page routing and HTML
 table and code rendering. Partial URL captures now warn in the first JSON line.
 PyPI 0.10.1 includes the JavaScript engine in plain installs on supported platforms.
+Version 0.11.0 makes Auto the default for --url and adds JavaScript to Windows x64 standalone.
 FORMATS.md owns the limits.
 
-- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.
-- [CLI/API and receipts](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/README.md): deterministic Markdown and machine-readable results, including article mode introduced in 0.4.0.
-- [Format limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/FORMATS.md): supported/refused inputs, omissions, resource budgets and package compatibility evidence.
+- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.
+- [CLI/API and receipts](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/README.md): deterministic Markdown and machine-readable results, including article mode introduced in 0.4.0.
+- [Format limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md): supported/refused inputs, omissions, resource budgets and package compatibility evidence.
 - [Latest release](https://github.com/kochetkov-ma/brewdoc/releases/latest): concise features, actual assets and channel availability.
-- Use `python -m pip install "brewdoc==0.10.1"` in a virtual environment. The patch applies only to PyPI.
-- For native downloads, npm and Homebrew check the [0.10.0 release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.10.0). npm targets Linux x64/glibc and macOS ARM64. Windows uses GitHub native or Python.
+- Use `python -m pip install "brewdoc==0.11.0"` in a virtual environment.
+- For native downloads, npm and Homebrew check the [0.11.0 release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.0). npm targets Linux x64/glibc and macOS ARM64. Windows uses GitHub native or Python.
 - When listed as available in the release, `kochetkov-ma/brew/brewdoc` installs the complete bundle on macOS 15+ ARM64 or Linux x64/system glibc 2.35+; see installation for lifecycle commands.
 
 ## CLI and API
@@ -73,18 +74,17 @@ Local run/render APIs and self-check never acquire URLs.
 
 ## Deliberate HTTP acquisition
 
-In this checkout, --url defaults to Auto. Use --no-render-js or --render-js never
+In 0.11.0, --url defaults to Auto. Use --no-render-js or --render-js never
 to disable scripts.
 For releases through 0.10.1, request Auto explicitly with --render-js auto.
-Use Python package 0.10.1
+Use Python package 0.11.0
 with standard 64-bit CPython 3.12-3.14 on Windows x64, macOS ARM64 or Linux x86_64
 or aarch64 with glibc (Debian, Ubuntu) or musl (Alpine). The `[render-js]` extra
-remains a compatibility alias. For JavaScript on Windows use Python. The 0.10.0
-Windows standalone executable supports only static HTML. Standalone and npm
-0.10.0 include the engine on Linux x64 with glibc and macOS ARM64.
+remains a compatibility alias. Windows x64 standalone includes the engine. Standalone and npm
+0.11.0 include the engine on Linux x64 with glibc and macOS ARM64.
 
 ```sh
-brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md
+brewdoc --url https://quotes.toscrape.com/js-delayed/ --out quotes.md
 brewdoc --url https://example.com --render-js --timeout 30 --out page.md
 brewdoc --url https://books.toscrape.com/ --fetch-css --out catalog.md
 brewdoc --url https://arxiv.org/pdf/1706.03762 --out attention.md
@@ -99,7 +99,7 @@ content on timing-only expiry; hard failures refuse. Plain --url uses GET only.
 Explicit --render-js auto and --render-js always check the engine before HTTP
 and allow the narrow credential-free HN Algolia XHR POST exception.
 --fetch-css opts into same-origin stylesheets for URL HTML without requiring JS or a browser.
-Auto runs JS on signs of missing content. In this checkout, plain --url checks
+Auto runs JS on signs of missing content. Plain --url checks
 the engine only when needed. Releases through 0.10.1 default to static capture.
 Bare --render-js means always and can hit an engine quota even on a static page.
 An unresolved shell can yield a partial summary with at least 200 usable body characters
@@ -137,7 +137,7 @@ article. With no rendered candidate, the whole clean page renders and the receip
 replacement or inferred author/date metadata. When content is selected, receipt `not_carried`
 and Markdown Known omissions include
 `body content outside the selected article or main subtree; complete page coverage is not claimed`.
-See [the article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/FORMATS.md#article-selection).
+See [the article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#article-selection).
 
 [Earlier source-package CI](https://github.com/kochetkov-ma/brewdoc/actions/runs/38431645006) passed on
 Ubuntu 22.04 x64/glibc with CPython 3.13.15, macOS 15 ARM64 and Windows Server 2025 x64
@@ -147,7 +147,7 @@ tested patches. CPython 3.12.14 retains local macOS full-suite and existing CI s
 These results predate the 0.5.0 changes.
 Source-package checks are separate from standalone binaries; other OS/minor combinations,
 free-threaded CPython and other architectures remain untested here.
-See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/FORMATS.md#python-package-compatibility).
+See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#python-package-compatibility).
 
 ## Related projects
 
