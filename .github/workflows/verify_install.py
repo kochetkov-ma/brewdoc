@@ -31,6 +31,7 @@ import zipfile
 SUFFIXES = {".pdf", ".docx", ".pptx", ".html", ".epub", ".xlsx", ".xlsm", ".xls", ".xlsb", ".ods",
             ".odt", ".odp", ".eml", ".md", ".txt"}
 PRIVATE_PARTS = {".codex", ".agents", ".claude", ".venv", "docs"}
+WINDOWS_ENGINE = ("brewdoc/_vendor/quickjs-windows-x64.dll", "brewdoc/_vendor/quickjs-windows-x64-LICENSE.txt")
 SDIST_MARKDOWN = {
     "FORMATS.md", "INSTALL.md", "README.md", "RELEASING.md",
     "LICENSE.md", "LICENSE-APACHE.md", "LICENSE-MIT.md", "LICENSE-ZLIB.md",
@@ -224,6 +225,7 @@ def check_module_sources(checkout: Path, bundle: Path, sealed: dict | None = Non
             raise ValueError("Current package module sources differ from the producer")
         for archive, members, is_wheel in ((zipped, wheel_members, True), (packed, source_members, False)):
             seen, modules = set(), {}
+            assets = set(WINDOWS_ENGINE) if (checkout / "src/brewdoc/_vendor").is_dir() else set()
             for member in members:
                 directory = member.is_dir() if is_wheel else member.isdir()
                 raw_name = member.orig_filename if is_wheel else member.name
@@ -245,6 +247,15 @@ def check_module_sources(checkout: Path, bundle: Path, sealed: dict | None = Non
                     if parts[0] != root:
                         raise ValueError("Distribution member has a foreign source root")
                     module = "/".join(parts[2:]) if len(parts) > 2 and parts[1] == "src" else ""
+                if module in WINDOWS_ENGINE:
+                    source = checkout / "src" / module
+                    if module not in assets or directory or source.is_symlink() or not source.is_file():
+                        raise ValueError("Unexpected Windows engine asset")
+                    stream = archive.open(member) if is_wheel else archive.extractfile(member)
+                    with stream:
+                        if stream.read(source.stat().st_size + 1) != source.read_bytes():
+                            raise ValueError("Windows engine or license differs from source")
+                    assets.remove(module)
                 if directory or not name.endswith(".py"):
                     continue
                 if not is_wheel and not module:
@@ -260,6 +271,8 @@ def check_module_sources(checkout: Path, bundle: Path, sealed: dict | None = Non
                 if payload != (checkout / "src" / module).read_bytes():
                     raise ValueError("Distribution module bytes differ from source")
                 modules[module] = current[module]
+            if assets:
+                raise ValueError("Distribution lacks Windows engine or license")
             if modules != current:
                 raise ValueError("Distribution package module membership differs from source")
     return current
@@ -1116,20 +1129,22 @@ def _probe_installed_js(enabled: bool) -> dict:
     from brewdoc import BrewdocError
     from brewdoc.htmljs import _check_runtime
 
-    supported = (sys.platform == "linux" and sys.maxsize > 2**32
-                 and platform.machine().lower() in {"x86_64", "amd64", "aarch64", "arm64"}
-                 and platform.libc_ver()[0] == "glibc") or (
-        sys.platform == "darwin" and platform.machine() == "arm64")
+    windows = (sys.platform == "win32" and sys.maxsize > 2**32 and platform.machine().lower() in {"amd64", "x86_64"}
+               and sys.implementation.name == "cpython" and (3, 12) <= sys.version_info < (3, 15)
+               and not sysconfig.get_config_var("Py_GIL_DISABLED"))
+    musl = getattr(sys.implementation, "_multiarch", "") in {"x86_64-linux-musl", "aarch64-linux-musl"}
+    supported = windows or (enabled and (sys.platform == "darwin" or (
+        sys.platform == "linux" and sys.maxsize > 2**32 and (musl or platform.libc_ver()[0] == "glibc"))))
     packages = {item.metadata["Name"].lower().replace("_", "-")
                 for item in importlib.metadata.distributions()}
     if ("quickjs-ng" in packages) != enabled:
         raise ValueError("Installed quickjs-ng dependency differs from the platform marker")
     footprint = installed_url_runtime(enabled)
-    if not enabled or not supported:
+    if not supported:
         try:
             _check_runtime()
         except BrewdocError as error:
-            expected = ("JS installed native prerequisites unsupported" if enabled else
+            expected = ("JS installed native prerequisites unsupported" if enabled or sys.platform == "win32" else
                         "JS runtime unavailable; install brewdoc[render-js]")
             if str(error) != expected:
                 raise ValueError("Unavailable JS runtime refusal changed") from error

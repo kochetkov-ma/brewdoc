@@ -65,6 +65,9 @@ jobs:
         run: |
           uv build --wheel --no-sources --out-dir "$RUNNER_TEMP/probe"
           cp tests/test_html_js_platforms.py "$RUNNER_TEMP/probe/"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp tests/test_html_js_windows.py "$RUNNER_TEMP/probe/"
+          fi
       - name: Verify ordinary installation and bounded rendering
         shell: bash
         env:
@@ -80,7 +83,7 @@ jobs:
               sys.exit("Unexpected Python version or architecture")'
           "$1" -I -m pip install --disable-pip-version-check ./brewdoc-*.whl pytest==9.2.0
           "$1" -I -m pip check
-          "$1" -I -m pytest -q -rs --junitxml=results.xml test_html_js_platforms.py
+          "$1" -I -m pytest -q -rs --junitxml=results.xml test_html_js_*.py
           "$1" -I -c 'import sys, xml.etree.ElementTree as ET
           root = ET.parse("results.xml")
           if not root.findall(".//testcase") or root.findall(".//skipped"):

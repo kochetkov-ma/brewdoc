@@ -236,6 +236,29 @@ def test_preparation_rejects_incomplete_or_changed_whole_module_membership(tmp_p
         verification.prepare(checkout, bundle)
 
 
+@pytest.mark.parametrize("archive", ["wheel", "sdist"])
+@pytest.mark.parametrize("name", ["quickjs-windows-x64.dll", "quickjs-windows-x64-LICENSE.txt"])
+def test_installation_rejects_changed_windows_engine_or_license(tmp_path, archive, name):
+    # GIVEN both public archives carry the same Windows engine and notice
+    checkout, bundle, modules = module_pair(tmp_path)
+    vendor = checkout / "src/brewdoc/_vendor"
+    vendor.mkdir()
+    for asset in ("quickjs-windows-x64.dll", "quickjs-windows-x64-LICENSE.txt"):
+        (vendor / asset).write_bytes(asset.encode())
+        modules["brewdoc/_vendor/" + asset] = asset.encode()
+    good = list(modules.items())
+    write_module_pair(bundle, good, good)
+    assert verification.check_module_sources(checkout, bundle) == verification.module_sources(checkout), (
+        "the matching archive pair must pass before changing one asset")
+    # WHEN one distribution changes either file
+    modules["brewdoc/_vendor/" + name] = b"changed"
+    bad = list(modules.items())
+    write_module_pair(bundle, *{"wheel": (bad, good), "sdist": (good, bad)}[archive])
+    # THEN Python source equality cannot hide asset drift
+    with pytest.raises(ValueError, match="Windows engine"):
+        verification.check_module_sources(checkout, bundle)
+
+
 @pytest.mark.parametrize("smoke", [False, True])
 def test_preparation_seals_complete_current_modules_and_fixture_authority_in_both_modes(tmp_path, monkeypatch, smoke):
     # GIVEN exact source modules, nested membership and matching distribution bytes
@@ -651,7 +674,7 @@ def test_js_prerequisite_receipt_rejects_wrong_reason_stage_or_requests(change):
     receipt = {"reason": "URL acquisition refused during prerequisites", "file_ok": False,
                "receipt_schema": "brewdoc.receipt/2",
                "acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}
-    # WHEN a missing-extra or Windows JS result is consumed
+    # WHEN a missing or unsupported engine result is consumed
     # THEN another error cannot be accepted as the intended prerequisite refusal
     with pytest.raises(ValueError, match="^Unavailable JS prerequisite refusal changed$"):
         verification.check_js_refusal({**receipt, **change})
@@ -771,6 +794,33 @@ def test_default_and_compatibility_extra_require_the_same_engine(monkeypatch, sy
     assert results == [expected, expected], "the compatibility extra must not change native dependencies"
 
 
+@pytest.mark.parametrize("system,machine,abi,enabled", [
+    ("win32", "AMD64", "win-amd64", False),
+    ("linux", "aarch64", "aarch64-linux-musl", True),
+    ("linux", "x86_64", "x86_64-linux-musl", True),
+])
+def test_installed_engine_executes_platform_module_probe(monkeypatch, system, machine, abi, enabled):
+    # GIVEN a Windows DLL or musl Python package on an admitted interpreter
+    from brewdoc import htmljs
+
+    packages = {False: [], True: [types.SimpleNamespace(metadata={"Name": "quickjs-ng"})]}[enabled]
+    monkeypatch.setattr(verification.sys, "platform", system)
+    monkeypatch.setattr(verification.sys.implementation, "_multiarch", abi, raising=False)
+    monkeypatch.setattr(verification.sysconfig, "get_config_var", lambda name: 0)
+    monkeypatch.setattr(verification.platform, "machine", lambda: machine)
+    monkeypatch.setattr(verification.platform, "libc_ver", lambda: ("", ""))
+    monkeypatch.setattr(verification.importlib.metadata, "distributions", lambda: packages)
+    monkeypatch.setattr(verification, "installed_url_runtime", lambda external: {"external": external})
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda: None)
+    monkeypatch.setattr(htmljs, "render", lambda *args, **kwargs: {
+        "html": '<p id="result">42</p>', "capture_status": "settled"})
+    # WHEN validating a supported installation
+    observed = verification.probe_js(False)
+    # THEN the DLL path needs no external package and both paths require completed rendering
+    assert observed == {"external": enabled, "enabled": True, "supported": True, "capture_status": "settled"}, (
+        "Windows and musl must pass the installed module check")
+
+
 @pytest.mark.parametrize("enabled,error,code,stderr,expected_error", [
     (False, "JS engine failed unexpectedly", 1, b"", "Unavailable JS runtime refusal changed"),
     (True, "JS guarded stack prerequisite unavailable", 1, b"", "Unavailable JS runtime refusal changed"),
@@ -782,7 +832,8 @@ def test_optional_refusal_probe_rejects_wrong_direct_reason_exit_or_stderr(monke
     import brewdoc
     from brewdoc import htmljs
 
-    monkeypatch.setattr(verification.sys, "platform", "win32")
+    monkeypatch.setattr(verification.sys, "platform", "freebsd")
+    monkeypatch.setattr(verification.platform, "machine", lambda: "ARM64")
     packages = {False: [], True: [types.SimpleNamespace(metadata={"Name": "quickjs-ng"})]}[enabled]
     monkeypatch.setattr(verification.importlib.metadata, "distributions", lambda: packages)
     monkeypatch.setattr(verification, "installed_url_runtime", lambda value: {"added_installed_bytes": 1})

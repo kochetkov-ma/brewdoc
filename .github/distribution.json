@@ -19,7 +19,7 @@
       "machine": "AMD64",
       "archive": "zip",
       "verification_floor": "Windows Server 2025 runner",
-      "render_js": false
+      "render_js": true
     },
     "macos-arm64": {
       "runner": "macos-15",
