@@ -1565,7 +1565,7 @@
       "files": [
         {
           "member": "Cargo.toml.orig",
-          "path": "rust-pyo3-file-0.19.0/Cargo.toml.orig",
+          "path": "rust-pyo3-file-0.19.0/Cargo.toml.orig.txt",
           "input_sha256": "a6fcc1de5d39a00b41ce9f85cf172ee286791949d43fad027cec36e29eec4603",
           "sha256": "a6fcc1de5d39a00b41ce9f85cf172ee286791949d43fad027cec36e29eec4603",
           "bytes": 581,
