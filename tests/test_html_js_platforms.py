@@ -1,0 +1,88 @@
+"""Exercise an installed native worker without network access or sibling fixtures."""
+
+import json
+import platform
+import subprocess
+import sys
+
+import pytest
+
+from brewdoc import cli, htmljs, htmlurl
+from brewdoc.inspection import readable_projection
+
+
+pytestmark = pytest.mark.skipif(
+    sys.implementation.name != "cpython" or sys.version_info >= (3, 15) or sys.maxsize < 2**32
+    or (sys.platform, platform.machine().lower()) not in {
+        ("win32", "amd64"), ("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64"),
+    },
+    reason="Native capture requires a supported CPython and platform.",
+)
+PAGE = "https://fixture.test/catalog"
+PRICE = "https://fixture.test/items/price"
+ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
+          "dom_name": "linkedom", "dom_version": "0.18.14"}
+
+
+def _serve(monkeypatch, script):
+    body = ('<html><body><main><p id="offer">Loading...</p></main><script>'
+            + script + '</script></body></html>').encode()
+    responses = {PAGE: ("text/html", body), PRICE: ("text/plain", b"Seat 30 EUR")}
+    calls = []
+
+    def request(url, *args, **kwargs):
+        calls.append(url)
+        media, payload = responses[url]
+        return {"status": 200, "headers": (("Content-Type", media),), "body": payload, "entity": payload}
+
+    monkeypatch.setattr(htmlurl, "_request", request)
+    return calls
+
+
+@pytest.mark.parametrize("flags,status,timers,urls,expected", [
+    ([], "static", 0, [PAGE], "Loading...\n"),
+    (["--render-js", "auto"], "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
+    (["--render-js"], "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
+], ids=["static", "auto", "always"])
+def test_native_worker_renders_a_delayed_price_after_routing(monkeypatch, capsys, flags, status, timers, urls, expected):
+    # GIVEN a loading placeholder and a price available only after a same-origin route change
+    calls = _serve(monkeypatch, 'history.pushState(null,"","/items/");'
+                   'setTimeout(()=>fetch("price").then(r=>r.text()).then(t=>'
+                   'document.getElementById("offer").textContent=t),20)')
+    assert calls == [], "The transport starts unused."
+    # WHEN the CLI selects a page capture mode
+    code = cli.main(["--url", PAGE, "--body-only", *flags])
+    output = capsys.readouterr()
+    line, _, body = output.out.partition("\n")
+    acquisition = json.loads(line)["acquisition"]
+    # THEN only real script execution can request and publish the correct record
+    assert (code, acquisition["capture_status"], acquisition["engine"], acquisition["counts"]["timer_callbacks"],
+            calls, readable_projection(body), output.err) == (
+        0, status, {"static": None, "settled": ENGINE}[status], timers, urls, expected, "",
+    ), "The worker must retain the route, callback and price in the same capture."
+
+
+def test_native_worker_reaps_a_runaway_script_after_a_hard_quota_refusal(monkeypatch, tmp_path):
+    # GIVEN a script that catches a timer quota fault and then spins forever
+    calls = _serve(monkeypatch, 'try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}')
+    destination = tmp_path / "offer.md"
+    destination.write_bytes(b"previous")
+    htmljs._check_runtime()
+    processes = []
+    launch = subprocess.Popen
+
+    def record(*args, **kwargs):
+        child = launch(*args, **kwargs)
+        processes.append(child)
+        return child
+
+    monkeypatch.setattr(subprocess, "Popen", record)
+    assert (destination.read_bytes(), calls) == (b"previous", []), "Preflight must leave output and transport alone."
+    # WHEN native execution reaches its CPU limit
+    code, receipt, body = htmlurl._run_url(PAGE, out=destination, render_js="always")
+    acquisition = receipt["acquisition"]
+    # THEN a hard refusal reaps the worker before returning and leaves the destination intact
+    assert (code, acquisition["capture_status"], acquisition["refusal_stage"], calls, body,
+            destination.read_bytes(), [child.poll() for child in processes]) == (
+        1, "refused", "javascript", [PAGE], "", b"previous", [0],
+    ), "The parent must observe a completed child and withhold the interrupted result."

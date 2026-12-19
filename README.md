@@ -17,8 +17,9 @@ JavaScript and linked stylesheets are separate opt-ins.
 
 [Install](#install) · [Examples](#usage) · [Python API](#python-api) · [Websites](#explicit-url-acquisition)
 
-**PyPI 0.10.1.** A plain Python install now includes the JavaScript engine on
-supported platforms. Scripts still run only when you request `--render-js`.
+**Python package 0.10.1.** A plain install includes the JavaScript engine for
+Windows x64, Linux x64 and ARM64 (including Alpine) and Apple Silicon Macs.
+Scripts still run only when you request `--render-js`.
 
 **New in 0.10.0.** `--render-js auto` recognizes more pages waiting for content.
 BrewDoc can follow same-page URL changes and wait for some delayed updates.
@@ -120,7 +121,7 @@ for channel availability. The 0.10.1 patch applies only to PyPI.
 
 ### Standalone downloads
 
-Use downloads listed as available in the release. Python and dependencies are bundled. Verify [SHA256SUMS](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.10.0/SHA256SUMS) and keep the entire extracted directory.
+Use downloads listed as available in the 0.10.0 release. Python and dependencies are bundled. Verify [SHA256SUMS](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.10.0/SHA256SUMS) and keep the entire extracted directory.
 
 [![Linux x64 download](https://img.shields.io/badge/Linux_x64-download-blue)](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.10.0/brewdoc-0.10.0-linux-x64.tar.gz)
 [![Windows x64 download](https://img.shields.io/badge/Windows_x64-download-blue)](https://github.com/kochetkov-ma/brewdoc/releases/download/v0.10.0/brewdoc-0.10.0-windows-x64.zip)
@@ -242,14 +243,25 @@ Existing workbook keys and APIs remain available.
 `--url` fetches a public HTTP(S) page or supported document before local conversion.
 For an unfamiliar website, start with `--render-js auto`. BrewDoc checks the initial HTML
 and runs scripts only when it detects signs that the page still needs content.
-With `brewdoc==0.10.1`, the standard install includes the engine for CPython 3.12-3.14
-on Apple Silicon Macs and 64-bit glibc Linux (x86_64 or aarch64). The `[render-js]`
-extra remains a compatibility alias. JavaScript execution is unsupported on Windows,
-Intel Macs and musl Linux. Supported standalone bundles include the engine.
 
 ```sh
 brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md
 ```
+
+For the Python package, use standard 64-bit CPython 3.12-3.14 on the targets below.
+The `[render-js]` extra remains a compatibility alias.
+
+| Installation | Static HTML | JavaScript with `--render-js` |
+|---|---|---|
+| Python 0.10.1 on Windows x64 | Yes | Yes |
+| Python 0.10.1 on Debian or Ubuntu (glibc), x64 or ARM64 | Yes | Yes |
+| Python 0.10.1 on Alpine (musl), x64 or ARM64 | Yes | Yes |
+| Python 0.10.1 on macOS ARM64 | Yes | Yes |
+| Standalone 0.10.0 on Windows x64 | Yes | No |
+| Standalone or npm 0.10.0 on Linux x64 (glibc) or macOS ARM64 | Yes | Yes |
+
+For JavaScript on Windows, use the Python package. See the [platform checks](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/FORMATS.md#python-package-compatibility)
+for the test environments and coverage limits.
 
 Omit `--render-js` for static acquisition, the default. Bare `--render-js` means
 `--render-js always`. It runs scripts on every admitted HTML page and can hit an engine

@@ -73,10 +73,12 @@ Local run/render APIs and self-check never acquire URLs.
 
 ## Deliberate HTTP acquisition
 
-For an unfamiliar website, start with `--render-js auto`. The standard Python install
-supports JS on CPython 3.12-3.14 on macOS arm64 and 64-bit glibc Linux x86_64/aarch64.
-The `[render-js]` extra remains a compatibility alias. Windows and musl Linux cannot
-run JS. Supported standalone bundles include the engine.
+For an unfamiliar website, start with `--render-js auto`. Use Python package 0.10.1
+with standard 64-bit CPython 3.12-3.14 on Windows x64, macOS ARM64 or Linux x86_64
+or aarch64 with glibc (Debian, Ubuntu) or musl (Alpine). The `[render-js]` extra
+remains a compatibility alias. For JavaScript on Windows use Python. The 0.10.0
+Windows standalone executable supports only static HTML. Standalone and npm
+0.10.0 include the engine on Linux x64 with glibc and macOS ARM64.
 
 ```sh
 brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md

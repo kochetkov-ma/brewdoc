@@ -1,11 +1,8 @@
 """Check JS capture settle, per-request soft window and ancillary sub-request failures."""
 
 import hashlib
-import importlib.metadata
-import platform
 import re
 import ssl
-import sys
 import threading
 import time
 
@@ -15,15 +12,9 @@ from brewdoc import htmljs, htmlurl
 from inspection_contract import rendering_result
 from brewdoc.common import BrewdocError
 from brewdoc.htmljs import OMISSIONS, render
+from test_html_js import AVAILABLE
 from test_html_timeout import CHAPTER, URL, _html_response, _replace_worker
 from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, static_page
-
-try:
-    importlib.metadata.version('quickjs-ng')
-    AVAILABLE = (sys.platform == 'darwin' and platform.machine() == 'arm64'
-                 or sys.platform == 'linux' and platform.libc_ver()[0] == 'glibc')
-except importlib.metadata.PackageNotFoundError:
-    AVAILABLE = False
 
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason='Optional public native API is unavailable.')
 

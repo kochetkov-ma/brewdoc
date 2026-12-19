@@ -12,7 +12,7 @@ import brewdoc
 from brewdoc import cli, htmljs, htmltext, htmlurl, service
 from test_contract import docx, zero_tally
 from test_html import HTML_OMISSIONS, expected_document, expected_receipt, supported_html
-from test_html_url import expected_url_success
+from test_html_url import RAN_ENGINE, expected_url_success
 
 
 ARTICLE_OMISSION = (
@@ -483,8 +483,7 @@ def url_acquisition(body, snapshot, render_js):
                     ("requests", "timers", "modules", "promises", "jobs")),
                 "unsupported_resources": STATIC_RESOURCES, "soft_window_seconds": None,
                 "soft_window_origin": None},
-        True: {"mode": "javascript", "engine": {"name": "quickjs-ng", "version": "0.18.0.2",
-                "dom_name": "linkedom", "dom_version": "0.18.14"}, "capture_status": "partial",
+        True: {"mode": "javascript", "engine": RAN_ENGINE, "capture_status": "partial",
                "errors": [{"category": "script", "resource_url": None}], "error_count": 1,
                "pending": {"requests": 0, "timers": 0, "modules": 0, "promises": 0, "jobs": False},
                "unsupported_resources": UNIX_RESOURCES, "soft_window_seconds": 12.0,

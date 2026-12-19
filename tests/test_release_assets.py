@@ -545,6 +545,9 @@ def current_release_inputs(tmp_path, monkeypatch, delivery):
         path = native / f"verification/{target}.json"
         report = RELEASE.read_json(path)
         report.update(version=version, source_sha=source_sha, inspection=descriptor["result"])
+        report["javascript"]["acquisition"] = {"capture_status": "settled"}
+        if target == "windows-x64":
+            report["children"]["job"] = {"kind": "ready"}
         RELEASE.write_json(path, report)
     RELEASE.write_json(native / "binaries.json", binaries)
     npm = tmp_path / "current-npm"

@@ -9,6 +9,7 @@ import json
 import select
 import signal
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,7 +20,9 @@ from brewdoc.common import BrewdocError
 try:
     importlib.metadata.version('quickjs-ng')
     AVAILABLE = (sys.platform == 'darwin' and platform.machine() == 'arm64'
-                 or sys.platform == 'linux' and platform.libc_ver()[0] == 'glibc')
+                 or sys.platform == 'linux' and platform.machine() in ('aarch64', 'x86_64')
+                 and (platform.libc_ver()[0] == 'glibc' or getattr(sys.implementation, '_multiarch', '') in
+                      ('aarch64-linux-musl', 'x86_64-linux-musl')))
 except importlib.metadata.PackageNotFoundError:
     AVAILABLE = False
 
@@ -426,6 +429,18 @@ def test_cpu_runaway_script_interrupts_while_wall_clock_stands_still(budget_cont
     assert (caught.value.resource, caught.value.timing) == (False, True), 'Runaway CPU work must interrupt by CPU time.'
 
 
+def _worker_exited(pid):
+    """Minimal Linux images can omit procps or provide BusyBox without ps -p."""
+    if sys.platform == 'linux':
+        try:
+            status = Path(f'/proc/{pid}/stat').read_bytes()
+        except FileNotFoundError:
+            return True
+        return status.rsplit(b') ', 1)[1].split()[0] == b'Z'
+    probe = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True)
+    return (probe.returncode, probe.stdout.strip()[:1], probe.stderr.strip()) in {(0, 'Z', ''), (1, '', '')}
+
+
 def test_parent_death_stops_worker_waiting_for_module(tmp_path):
     # GIVEN a separate controlling process blocked on host module delivery.
     script = tmp_path / 'parent.py'
@@ -452,17 +467,15 @@ module.render('<html><body><p>article</p><script>import("./module.js")</script><
         ready, _, _ = select.select([parent.stdout], [], [], 5)
         assert ready == [parent.stdout], 'The child must reach the native module wait.'
         assert parent.stdout.readline().strip() == 'module_wait', 'The test must kill the parent during module IPC.'
+        assert _worker_exited(child_pid) is False, 'The waiting worker must be visible and alive.'
         # WHEN the controlling process disappears during the native loader wait.
         parent.kill()
         parent.wait(5)
         deadline = time.monotonic() + 5
-        terminal = {(0, 'Z', ''), (1, '', '')}
-        observed = None
-        while observed not in terminal and time.monotonic() < deadline:
-            probe = subprocess.run(['ps', '-o', 'stat=', '-p', str(child_pid)], capture_output=True, text=True)
-            observed = (probe.returncode, probe.stdout.strip()[:1], probe.stderr.strip())
+        while not _worker_exited(child_pid) and time.monotonic() < deadline:
+            pass
         # THEN no executable child remains after the parent-death watchdog.
-        assert observed in terminal, 'ps must show an exited or absent worker after its controlling parent dies.'
+        assert _worker_exited(child_pid) is True, 'The worker must exit after its controlling parent dies.'
     finally:
         parent.kill()
         parent.wait(5)

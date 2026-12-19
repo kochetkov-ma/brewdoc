@@ -14,6 +14,7 @@ import logging
 import os
 import platform
 import re
+import runpy
 import shutil
 import signal
 import socket
@@ -889,11 +890,11 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,collect_dynamic_libs,copy_metadata
 import json,runpy,sys
 from pathlib import Path
-datas=collect_data_files('brewdoc')+collect_data_files('pdfminer')
+datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])+collect_data_files('pdfminer')
 datas+=collect_data_files('pypdfium2')+collect_data_files('pypdfium2_raw')
 for name in {names!r}: datas+=copy_metadata(name)
 analysis=Analysis([{str(entry)!r}],datas=datas,binaries=collect_dynamic_libs('pypdfium2_raw'),
- hiddenimports=['_quickjs','selectolax.lexbor','python_calamine'],excludes=['selectolax.parser'])
+ hiddenimports=['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),excludes=['selectolax.parser'])
 analysis.datas=[item for item in analysis.datas if not item[0].replace('\\\\','/').startswith('selectolax/parser.')]
 capture=runpy.run_path({str(Path(__file__).resolve())!r})['capture_native_sources']
 Path({str(native_sources)!r}).write_text(json.dumps(capture(analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
@@ -906,6 +907,14 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip=False,upx=F
                       str(specification)], cwd=output)
     (output / 'freeze.log').write_bytes(result.stdout + result.stderr)
     root = output / 'bundle/brewdoc'
+    if target == 'windows-x64':
+        # Preserve the exact pinned PE image outside PyInstaller binary processing.
+        for name in helper.WINDOWS_ENGINE:
+            original = entry.parent.parent / name
+            shipped = root / '_internal' / name
+            shutil.copyfile(original, shipped)
+            if digest(shipped) != digest(checkout / 'src' / name):
+                raise ValueError('Frozen Windows engine or notice differs from source')
     copy_notices(checkout, root / 'licenses/supplemental')
     installed_licenses = []
     for record in runtime_info.pop('licenses'):
@@ -1059,39 +1068,64 @@ def child_checks(binary: Path, work: Path, environment: dict, javascript: bool) 
                 owner.wait(timeout=5)
     if not javascript:
         return result
-    probe = subprocess.run([str(binary), '--brewdoc-internal', 'signal'],
-                           cwd=work, env=environment, capture_output=True, timeout=10)
-    if (probe.returncode, probe.stdout, probe.stderr) != (int(signal.SIGUSR1), b'', b''):
-        raise ValueError('Frozen native signal guard failed')
-    parent_socket, child_socket = socket.socketpair()
-    parent = Connection(parent_socket.detach())
-    descriptor = child_socket.fileno()
-    process = subprocess.Popen([str(binary), '--brewdoc-internal', 'js', str(descriptor), str(os.getpid())],
-                               cwd=work, env=environment, pass_fds=(descriptor,), start_new_session=True,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    child_socket.close()
+    if sys.platform == 'win32':
+        ready = _worker_reply(binary, work, environment, {'probe': True})
+        if ready != {'kind': 'ready'}:
+            raise ValueError('Frozen Windows job and stack guard failed')
+        result['job'] = ready
+    else:
+        probe = subprocess.run([str(binary), '--brewdoc-internal', 'signal'],
+                               cwd=work, env=environment, capture_output=True, timeout=10)
+        if (probe.returncode, probe.stdout, probe.stderr) != (int(signal.SIGUSR1), b'', b''):
+            raise ValueError('Frozen native signal guard failed')
+        result['signal'] = probe.returncode
+    source = ('<html><body><p id="result">pending</p><script type="module">'
+              'document.querySelector("#result").textContent=String(await Promise.resolve(42))'
+              '</script></body></html>')
+    record = {'source': source, 'url': 'https://example.org/', 'soft_window': 0.02, 'deadline': time.monotonic() + 10}
+    reply = _worker_reply(binary, work, environment, record)
+    expected_html = source.replace('>pending</p>', '>42</p>')
+    if (reply.get('kind'), reply.get('result', {}).get('html'),
+            reply.get('result', {}).get('capture_status')) != ('result', expected_html, 'settled'):
+        raise ValueError('Frozen private worker capture changed')
+    return {**result, 'worker': reply}
+
+
+def _worker_reply(binary: Path, work: Path, environment: dict, record: dict) -> dict:
+    """Run the relocated binary through the platform's guarded private channel."""
+    def arguments(handle: int) -> list[str]:
+        return [str(binary), '--brewdoc-internal', 'js', str(handle), str(os.getpid())]
+
+    job = None
+    if sys.platform == 'win32':
+        import _winapi
+        worker = Path(__file__).resolve().parents[2] / 'src/brewdoc/_urljs/windows.py'
+        start = runpy.run_path(str(worker))['start_worker']
+        process, parent, job = start(arguments, 256 * 1048576, cwd=work, env=environment)
+    else:
+        parent_socket, child_socket = socket.socketpair()
+        parent = Connection(parent_socket.detach())
+        with child_socket:
+            descriptor = child_socket.fileno()
+            process = subprocess.Popen(arguments(descriptor), cwd=work, env=environment,
+                                       pass_fds=(descriptor,), start_new_session=True, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        source = ('<html><body><p id="result">pending</p><script type="module">'
-                  'document.querySelector("#result").textContent=String(await Promise.resolve(42))'
-                  '</script></body></html>')
-        record = {'source': source,
-                  'url': 'https://example.org/', 'soft_window': 0.02, 'deadline': time.monotonic() + 10}
         parent.send_bytes(json.dumps(record).encode('utf-8'))
         if not parent.poll(15):
             raise ValueError('Frozen private worker did not return')
         reply = json.loads(parent.recv_bytes(18 * 1048576))
-        process.wait(timeout=5)
-        expected_html = source.replace('>pending</p>', '>42</p>')
-        if (process.returncode, reply.get('kind'), reply.get('result', {}).get('html'),
-            reply.get('result', {}).get('capture_status')) != (0, 'result', expected_html, 'settled'):
-            raise ValueError('Frozen private worker capture changed')
-        result.update({'signal': probe.returncode, 'worker': reply})
+        if process.wait(timeout=5) != 0:
+            raise ValueError('Frozen private worker exited unsuccessfully')
+        return reply
     finally:
         parent.close()
-        if process.poll() is None:
+        if job is not None:
+            _winapi.CloseHandle(job)
+            process.wait(timeout=5)
+        elif process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
-    return result
 
 
 def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Path | None = None,

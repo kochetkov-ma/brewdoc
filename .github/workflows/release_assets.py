@@ -785,9 +785,13 @@ def native_report(report: dict, native: dict, source_sha: str, version: str, tar
     if target == "windows-x64":
         if report["children"].get("exited_owner") != {"code": 1, "stdout_bytes": 0, "stderr_bytes": 0}:
             raise ValueError("Native public Windows exited-owner evidence differs")
-        if (javascript["refusal_stage"], javascript["counts"]["requests"]) != ("prerequisites", 0):
-            raise ValueError("Native public Windows JS refusal differs")
-    elif javascript["capture_status"] not in {"settled", "partial"} or "worker" not in report["children"]:
+        if tuple(map(int, version.split("."))) < (0, 10, 1):
+            if (javascript["refusal_stage"], javascript["counts"]["requests"]) != ("prerequisites", 0):
+                raise ValueError("Native public Windows JS refusal differs")
+            return
+        if report["children"].get("job") != {"kind": "ready"}:
+            raise ValueError("Native public Windows JS job evidence differs")
+    if javascript.get("capture_status") not in {"settled", "partial"} or "worker" not in report["children"]:
         raise ValueError("Native public JS worker evidence differs")
 
 

@@ -217,15 +217,18 @@ the managed keg. Other installations on PATH can still provide a `brewdoc` comma
 
 ## Optional JavaScript capture
 
-With 0.10.1, the [plain pip install](#pip) selects `quickjs-ng==0.18.0.2` on
-CPython 3.12-3.14 for macOS arm64 and Linux x86_64 or aarch64. BrewDoc bundles
-LinkeDOM 0.18.14. Existing commands using `brewdoc[render-js]` still work.
-The extra adds no dependencies.
+Use the [plain pip install](#pip) for 0.10.1 with standard 64-bit CPython 3.12-3.14.
+Existing commands using `brewdoc[render-js]` still work. The extra adds no dependencies.
 
-On Linux the package marker cannot distinguish musl from glibc. It selects the engine
-on both, but execution requires 64-bit glibc. JavaScript requests on Windows, Intel
-Macs, musl and 32-bit systems fail before any HTTP request.
-Standalone bundles include admitted JS components on Linux x64 and macOS ARM64.
+- **Windows x64** uses the bundled QuickJS-NG 0.18.0 DLL. Use the Python package
+  for JavaScript. The 0.10.0 Windows standalone executable supports only static HTML.
+- **Linux x86_64 or aarch64** uses `quickjs-ng==0.18.0.2` on glibc (Debian,
+  Ubuntu) and musl (Alpine).
+- **macOS on Apple Silicon** uses `quickjs-ng==0.18.0.2`.
+
+All three use bundled LinkeDOM 0.18.14. JavaScript capture excludes Intel Macs,
+32-bit and free-threaded Python. The 0.10.0 standalone and npm packages include
+the engine on Linux x64 with glibc and macOS ARM64.
 
 For an unfamiliar website, start with `--render-js auto`. BrewDoc runs JavaScript
 when the initial HTML shows signs of missing content.

@@ -236,6 +236,29 @@ def test_preparation_rejects_incomplete_or_changed_whole_module_membership(tmp_p
         verification.prepare(checkout, bundle)
 
 
+@pytest.mark.parametrize("archive", ["wheel", "sdist"])
+@pytest.mark.parametrize("name", ["quickjs-windows-x64.dll", "quickjs-windows-x64-LICENSE.txt"])
+def test_installation_rejects_changed_windows_engine_or_license(tmp_path, archive, name):
+    # GIVEN both public archives carry the same Windows engine and notice
+    checkout, bundle, modules = module_pair(tmp_path)
+    vendor = checkout / "src/brewdoc/_vendor"
+    vendor.mkdir()
+    for asset in ("quickjs-windows-x64.dll", "quickjs-windows-x64-LICENSE.txt"):
+        (vendor / asset).write_bytes(asset.encode())
+        modules["brewdoc/_vendor/" + asset] = asset.encode()
+    good = list(modules.items())
+    write_module_pair(bundle, good, good)
+    assert verification.check_module_sources(checkout, bundle) == verification.module_sources(checkout), (
+        "the matching archive pair must pass before changing one asset")
+    # WHEN one distribution changes either file
+    modules["brewdoc/_vendor/" + name] = b"changed"
+    bad = list(modules.items())
+    write_module_pair(bundle, *{"wheel": (bad, good), "sdist": (good, bad)}[archive])
+    # THEN Python source equality cannot hide asset drift
+    with pytest.raises(ValueError, match="Windows engine"):
+        verification.check_module_sources(checkout, bundle)
+
+
 @pytest.mark.parametrize("smoke", [False, True])
 def test_preparation_seals_complete_current_modules_and_fixture_authority_in_both_modes(tmp_path, monkeypatch, smoke):
     # GIVEN exact source modules, nested membership and matching distribution bytes
@@ -651,7 +674,7 @@ def test_js_prerequisite_receipt_rejects_wrong_reason_stage_or_requests(change):
     receipt = {"reason": "URL acquisition refused during prerequisites", "file_ok": False,
                "receipt_schema": "brewdoc.receipt/2",
                "acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}
-    # WHEN a missing-extra or Windows JS result is consumed
+    # WHEN a missing or unsupported engine result is consumed
     # THEN another error cannot be accepted as the intended prerequisite refusal
     with pytest.raises(ValueError, match="^Unavailable JS prerequisite refusal changed$"):
         verification.check_js_refusal({**receipt, **change})
@@ -744,6 +767,44 @@ def test_runtime_preparation_copies_the_built_pair_without_changing_root_smoke(t
         "preparing runtime compatibility must preserve the root smoke and seal unchanged distribution bytes"
 
 
+def _windows_inventory():
+    rows = []
+    for name in ("brewdoc/_vendor/quickjs-windows-x64.dll", "brewdoc/_vendor/quickjs-windows-x64-LICENSE.txt"):
+        path = HELPER.parents[2] / "src" / name
+        rows.append({"path": "site/" + name, "bytes": path.stat().st_size, "sha256": verification.digest(path)})
+    return rows
+
+
+@pytest.mark.parametrize("external,other_bytes,total,allowance", [
+    (True, 12_000_000, 12_686_329, 686_329),
+    (False, 11_313_671, 12_000_000, 0),
+])
+def test_installed_size_reports_the_entire_payload_and_only_the_pinned_allowance(external, other_bytes, total, allowance):
+    # GIVEN the actual two Windows files and a runtime at its precise byte limit
+    inventory = _windows_inventory()
+    inventory.append({"path": "site/other", "bytes": other_bytes, "sha256": "0" * 64})
+    # WHEN an external Python engine is present or the DLL is the only engine
+    actual = verification._runtime_sizes(inventory, Path("site"), external)
+    # THEN only the separate engine installation can exceed the original total
+    assert actual == {"added_installed_bytes": total, "windows_payload_bytes": 686_329,
+                      "windows_allowance_bytes": allowance, "budgeted_bytes": 12_000_000}, (
+        "report every installed byte and the exact allowance separately")
+    with pytest.raises(ValueError, match="exceeds cap"):
+        verification._runtime_sizes(inventory + [{"path": "site/extra", "bytes": 1}], Path("site"), external)
+
+
+@pytest.mark.parametrize("change", [{"bytes": 678_913}, {"sha256": "0" * 64}, {"path": "other/quickjs-windows-x64.dll"}])
+def test_windows_allowance_rejects_altered_missing_or_duplicate_identity(change):
+    # GIVEN a complete inventory of the two pinned files
+    rows = _windows_inventory()
+    # WHEN the DLL changes or occurs twice
+    # THEN neither a substitute nor a repeated entry earns an allowance
+    with pytest.raises(ValueError, match="Windows engine"):
+        verification._runtime_sizes([rows[0] | change, rows[1]], Path("site"), True)
+    with pytest.raises(ValueError, match="Windows engine"):
+        verification._runtime_sizes(rows + [rows[0]], Path("site"), True)
+
+
 @pytest.mark.parametrize("system,machine,implementation,version,expected", [
     ("darwin", "arm64", "CPython", (3, 12), True),
     ("linux", "x86_64", "CPython", (3, 13), True),
@@ -771,6 +832,33 @@ def test_default_and_compatibility_extra_require_the_same_engine(monkeypatch, sy
     assert results == [expected, expected], "the compatibility extra must not change native dependencies"
 
 
+@pytest.mark.parametrize("system,machine,abi,enabled", [
+    ("win32", "AMD64", "win-amd64", False),
+    ("linux", "aarch64", "aarch64-linux-musl", True),
+    ("linux", "x86_64", "x86_64-linux-musl", True),
+])
+def test_installed_engine_executes_platform_module_probe(monkeypatch, system, machine, abi, enabled):
+    # GIVEN a Windows DLL or musl Python package on an admitted interpreter
+    from brewdoc import htmljs
+
+    packages = {False: [], True: [types.SimpleNamespace(metadata={"Name": "quickjs-ng"})]}[enabled]
+    monkeypatch.setattr(verification.sys, "platform", system)
+    monkeypatch.setattr(verification.sys.implementation, "_multiarch", abi, raising=False)
+    monkeypatch.setattr(verification.sysconfig, "get_config_var", lambda name: 0)
+    monkeypatch.setattr(verification.platform, "machine", lambda: machine)
+    monkeypatch.setattr(verification.platform, "libc_ver", lambda: ("", ""))
+    monkeypatch.setattr(verification.importlib.metadata, "distributions", lambda: packages)
+    monkeypatch.setattr(verification, "installed_url_runtime", lambda external: {"external": external})
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda: None)
+    monkeypatch.setattr(htmljs, "render", lambda *args, **kwargs: {
+        "html": '<p id="result">42</p>', "capture_status": "settled"})
+    # WHEN validating a supported installation
+    observed = verification.probe_js(False)
+    # THEN the DLL path needs no external package and both paths require completed rendering
+    assert observed == {"external": enabled, "enabled": True, "supported": True, "capture_status": "settled"}, (
+        "Windows and musl must pass the installed module check")
+
+
 @pytest.mark.parametrize("enabled,error,code,stderr,expected_error", [
     (False, "JS engine failed unexpectedly", 1, b"", "Unavailable JS runtime refusal changed"),
     (True, "JS guarded stack prerequisite unavailable", 1, b"", "Unavailable JS runtime refusal changed"),
@@ -782,7 +870,8 @@ def test_optional_refusal_probe_rejects_wrong_direct_reason_exit_or_stderr(monke
     import brewdoc
     from brewdoc import htmljs
 
-    monkeypatch.setattr(verification.sys, "platform", "win32")
+    monkeypatch.setattr(verification.sys, "platform", "freebsd")
+    monkeypatch.setattr(verification.platform, "machine", lambda: "ARM64")
     packages = {False: [], True: [types.SimpleNamespace(metadata={"Name": "quickjs-ng"})]}[enabled]
     monkeypatch.setattr(verification.importlib.metadata, "distributions", lambda: packages)
     monkeypatch.setattr(verification, "installed_url_runtime", lambda value: {"added_installed_bytes": 1})

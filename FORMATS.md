@@ -390,6 +390,23 @@ fall back. These fixtures establish bounded behavior, not general website covera
 
 ## Python package compatibility
 
+The [0.10.1 platform workflow](https://github.com/kochetkov-ma/brewdoc/blob/v0.10.1/.github/workflows/js-platforms.yml)
+targets standard 64-bit CPython 3.12.14. It installs the wheel without extras and checks
+static output, Auto and Always on a delayed price after a route change. It also checks
+worker cleanup and preservation of an existing output file after a CPU quota refusal.
+
+| Test environment | Architectures |
+|---|---|
+| Windows Server 2025 | x64 |
+| Debian 12 (glibc) and Ubuntu 24.04 (glibc) | x86_64, aarch64 |
+| Alpine 3.23 (musl) | x86_64, aarch64 |
+| macOS 15 | arm64 |
+
+These are configured checks for one interpreter version. The 0.10.0 Windows
+standalone executable remains limited to static HTML.
+
+### Historical package checks
+
 The following compatibility evidence predates the 0.5.0 changes.
 CPython 3.12.14 retains the local macOS full-suite baseline and existing CI smoke checks.
 Declared Python >=3.12 support and the CPython 3.12-3.14 HTML parser constraint are not proof
@@ -638,13 +655,15 @@ the wait budget. A longer timeout can help when a connection or download runs ou
 time. It can extend the JS window only up to the 12-second cap. The default already
 reaches that cap. Extra time cannot add unsupported browser features.
 
-Since PyPI 0.10.1, plain `brewdoc` selects `quickjs-ng==0.18.0.2` on CPython 3.12-3.14
-for macOS arm64 and Linux x86_64 or aarch64. The Linux marker also matches musl.
+Python package 0.10.1 targets standard 64-bit CPython 3.12-3.14 for JavaScript.
+On Windows x64, BrewDoc checks the SHA-256 of its bundled QuickJS-NG 0.18.0 DLL
+before loading it. On macOS arm64 and Linux x86_64 or aarch64 with glibc or musl,
+plain `brewdoc` selects `quickjs-ng==0.18.0.2`.
 `brewdoc[render-js]` remains a compatibility alias with no extra dependencies.
 The engine uses bundled LinkeDOM 0.18.14. JavaScript execution still requires `--render-js`.
 No Node/browser/runtime downloads. Native ABI/resource prerequisites are checked before HTTP.
-JS requires macOS ARM64 or 64-bit glibc Linux x86_64/aarch64; Windows, macOS Intel, musl, 32-bit and
-unsupported ABIs refuse. Execution is a separate process without filesystem/shell APIs or reused
+Intel Macs, 32-bit and free-threaded Python are outside the JavaScript targets.
+Execution is a separate process without filesystem/shell APIs or reused
 browser state; native limits are not an OS sandbox against engine vulnerabilities. Documents are
 never passed to JS: their capture status is `not_applied` with `always` and `static` with `auto`.
 
@@ -801,6 +820,16 @@ Since 0.7.0 a script, style, title or textarea element created with an upper-cas
 | Native invocation; Promise jobs; pending timers | 250 ms thread CPU per call; 2,000; 200 |
 | Fired timer callbacks, then original HTML fallback | 200 |
 | Child CPU | 45 seconds |
+
+On Windows x64, a Job Object limits the worker to one process, 256 MiB of
+committed memory and 45 seconds of user CPU time. Closing the last job handle
+terminates the worker. Before HTTP, a probe checks the job limits, private pipe
+and guard page on a thread with a 1 MiB stack reservation.
+
+On Linux and macOS, BrewDoc checks the guarded thread stack and probes native
+fault handlers on an alternate signal stack in a separate process. Linux also
+limits the worker's address space to 256 MiB. A native crash on any platform
+refuses capture.
 
 Charge search bodies once before sending. Increased timeout does not enlarge these budgets.
 Timing-only expiry stops scripts/network after complete validated HTML exists. Cooperative recovery

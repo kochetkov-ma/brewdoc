@@ -1,0 +1,99 @@
+name: JavaScript platforms
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installed:
+    name: JS (${{ matrix.os }}, ${{ matrix.system }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - os: windows-2025
+            system: Windows
+            machine: AMD64
+          - os: ubuntu-24.04-arm
+            system: Alpine
+            machine: aarch64
+            image: &alpine python:3.12.14-alpine3.23@sha256:d339953547bb5bc57eb5c1ff3224c40890ce56e494b13a52a574658e5a0f888a
+          - os: ubuntu-24.04
+            system: Alpine
+            machine: x86_64
+            image: *alpine
+          - os: macos-15
+            system: macOS
+            machine: arm64
+          - os: ubuntu-24.04
+            system: Debian
+            machine: x86_64
+            image: &debian python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
+          - os: ubuntu-24.04-arm
+            system: Debian
+            machine: aarch64
+            image: *debian
+          - os: ubuntu-24.04
+            system: Ubuntu
+            machine: x86_64
+          - os: ubuntu-24.04-arm
+            system: Ubuntu
+            machine: aarch64
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.12.14"
+          enable-cache: false
+      - name: Build a wheel and isolate the smoke test
+        shell: bash
+        run: |
+          uv build --wheel --no-sources --out-dir "$RUNNER_TEMP/probe"
+          cp tests/test_html_js_platforms.py "$RUNNER_TEMP/probe/"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp tests/test_html_js_windows.py "$RUNNER_TEMP/probe/"
+          fi
+      - name: Verify ordinary installation and bounded rendering
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          cd "$RUNNER_TEMP/probe"
+          cat > smoke.sh <<'SH'
+          set -eu
+          "$1" -I -c 'import os, platform, sys
+          print(sys.version, platform.platform(), platform.machine())
+          if sys.version_info[:3] != (3, 12, 14) or platform.machine() != os.environ["MACHINE"]:
+              sys.exit("Unexpected Python version or architecture")'
+          "$1" -I -m pip install --disable-pip-version-check ./brewdoc-*.whl pytest==9.2.0
+          "$1" -I -m pip check
+          "$1" -I -m pytest -q -rs --junitxml=results.xml test_html_js_*.py
+          "$1" -I -c 'import sys, xml.etree.ElementTree as ET
+          root = ET.parse("results.xml")
+          if not root.findall(".//testcase") or root.findall(".//skipped"):
+              sys.exit("Missing JavaScript coverage")'
+          SH
+          if [[ -n "$IMAGE" ]]; then
+            docker run --rm -e MACHINE -v "$PWD:/probe" -w /probe "$IMAGE" sh smoke.sh python
+          else
+            "$(uv python find 3.12.14)" -m venv env
+            python=env/bin/python
+            if [[ "$RUNNER_OS" == Windows ]]; then python=env/Scripts/python.exe; fi
+            bash smoke.sh "$python"
+          fi
