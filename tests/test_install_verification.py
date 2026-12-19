@@ -767,6 +767,44 @@ def test_runtime_preparation_copies_the_built_pair_without_changing_root_smoke(t
         "preparing runtime compatibility must preserve the root smoke and seal unchanged distribution bytes"
 
 
+def _windows_inventory():
+    rows = []
+    for name in ("brewdoc/_vendor/quickjs-windows-x64.dll", "brewdoc/_vendor/quickjs-windows-x64-LICENSE.txt"):
+        path = HELPER.parents[2] / "src" / name
+        rows.append({"path": "site/" + name, "bytes": path.stat().st_size, "sha256": verification.digest(path)})
+    return rows
+
+
+@pytest.mark.parametrize("external,other_bytes,total,allowance", [
+    (True, 12_000_000, 12_686_329, 686_329),
+    (False, 11_313_671, 12_000_000, 0),
+])
+def test_installed_size_reports_the_entire_payload_and_only_the_pinned_allowance(external, other_bytes, total, allowance):
+    # GIVEN the actual two Windows files and a runtime at its precise byte limit
+    inventory = _windows_inventory()
+    inventory.append({"path": "site/other", "bytes": other_bytes, "sha256": "0" * 64})
+    # WHEN an external Python engine is present or the DLL is the only engine
+    actual = verification._runtime_sizes(inventory, Path("site"), external)
+    # THEN only the separate engine installation can exceed the original total
+    assert actual == {"added_installed_bytes": total, "windows_payload_bytes": 686_329,
+                      "windows_allowance_bytes": allowance, "budgeted_bytes": 12_000_000}, (
+        "report every installed byte and the exact allowance separately")
+    with pytest.raises(ValueError, match="exceeds cap"):
+        verification._runtime_sizes(inventory + [{"path": "site/extra", "bytes": 1}], Path("site"), external)
+
+
+@pytest.mark.parametrize("change", [{"bytes": 678_913}, {"sha256": "0" * 64}, {"path": "other/quickjs-windows-x64.dll"}])
+def test_windows_allowance_rejects_altered_missing_or_duplicate_identity(change):
+    # GIVEN a complete inventory of the two pinned files
+    rows = _windows_inventory()
+    # WHEN the DLL changes or occurs twice
+    # THEN neither a substitute nor a repeated entry earns an allowance
+    with pytest.raises(ValueError, match="Windows engine"):
+        verification._runtime_sizes([rows[0] | change, rows[1]], Path("site"), True)
+    with pytest.raises(ValueError, match="Windows engine"):
+        verification._runtime_sizes(rows + [rows[0]], Path("site"), True)
+
+
 @pytest.mark.parametrize("system,machine,implementation,version,expected", [
     ("darwin", "arm64", "CPython", (3, 12), True),
     ("linux", "x86_64", "CPython", (3, 13), True),

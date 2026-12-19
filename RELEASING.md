@@ -8,6 +8,11 @@ and the compatible `[render-js]` extra. The Git tag identifies the source and tr
 the release workflow. Keep the GitHub release, native downloads, npm and Homebrew at
 0.10.0. List a channel as available only after publication and consumer acceptance.
 
+The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,417 bytes)
+so Windows can load the verified DLL directly from the installation. Report the full measured
+runtime size. On systems that also install `quickjs-ng`, allow up to 686,329 extra bytes
+for those two files only. Keep the 12,000,000-byte limit for the remaining runtime.
+
 ## Release format
 
 Use this format for GitHub releases from 0.5.0 onward. The examples below use 0.10.0.

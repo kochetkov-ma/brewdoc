@@ -31,7 +31,12 @@ import zipfile
 SUFFIXES = {".pdf", ".docx", ".pptx", ".html", ".epub", ".xlsx", ".xlsm", ".xls", ".xlsb", ".ods",
             ".odt", ".odp", ".eml", ".md", ".txt"}
 PRIVATE_PARTS = {".codex", ".agents", ".claude", ".venv", "docs"}
-WINDOWS_ENGINE = ("brewdoc/_vendor/quickjs-windows-x64.dll", "brewdoc/_vendor/quickjs-windows-x64-LICENSE.txt")
+WINDOWS_ENGINE = {
+    "brewdoc/_vendor/quickjs-windows-x64.dll":
+        (678_912, "43e6f8785be497add2a62f08d62d4ed86c2bcf39d540b3052f90f7c877d1262c"),
+    "brewdoc/_vendor/quickjs-windows-x64-LICENSE.txt":
+        (7_417, "d5455d3578ff8bcf5fa827994f9600490f0801fca9592f102290d93121d8ad2f"),
+}
 SDIST_MARKDOWN = {
     "FORMATS.md", "INSTALL.md", "README.md", "RELEASING.md",
     "LICENSE.md", "LICENSE-APACHE.md", "LICENSE-MIT.md", "LICENSE-ZLIB.md",
@@ -1072,6 +1077,21 @@ def probe_new_refusals(console: str) -> list[dict]:
     return observed
 
 
+def _runtime_sizes(inventory: list[dict], site: Path, external: bool) -> dict:
+    """Only installations carrying a second native engine get the pinned Windows allowance."""
+    expected = {(site / name).as_posix(): identity for name, identity in WINDOWS_ENGINE.items()}
+    observed = [(item["path"], (item["bytes"], item["sha256"])) for item in inventory if item["path"] in expected]
+    if sorted(observed) != sorted(expected.items()):
+        raise ValueError("Installed Windows engine or notice identity differs")
+    total = sum(item["bytes"] for item in inventory)
+    payload = sum(size for size, _ in WINDOWS_ENGINE.values())
+    allowance = payload if external else 0
+    if total - allowance > 12_000_000:
+        raise ValueError(f"Installed URL runtime exceeds cap: {total} bytes, Windows allowance {allowance}")
+    return {"added_installed_bytes": total, "windows_payload_bytes": payload,
+            "windows_allowance_bytes": allowance, "budgeted_bytes": total - allowance}
+
+
 def installed_url_runtime(enabled: bool) -> dict:
     """Count all installed brewdoc and optional native bytes, including generated caches."""
     import brewdoc
@@ -1095,10 +1115,8 @@ def installed_url_runtime(enabled: bool) -> dict:
     inventory = [{"path": path.relative_to(Path(sys.prefix)).as_posix(),
                   "bytes": path.stat().st_size, "sha256": digest(path)}
                  for path in sorted(files) if path.is_file()]
-    total = sum(item["bytes"] for item in inventory)
-    if total > 12_000_000:
-        raise ValueError(f"Complete added installed URL runtime exceeds cap: {total}")
-    return {"added_installed_bytes": total, "inventory": inventory,
+    sizes = _runtime_sizes(inventory, package.parent.relative_to(sys.prefix), enabled and sys.platform != "win32")
+    return {**sizes, "inventory": inventory,
             "shared_exclusion": "Existing Python and base conversion dependencies; entire brewdoc package included conservatively"}
 
 

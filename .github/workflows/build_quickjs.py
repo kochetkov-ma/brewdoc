@@ -15,7 +15,7 @@ VENDOR = Path(__file__).resolve().parents[2] / "src/brewdoc/_vendor"
 DLL = "quickjs-windows-x64.dll"
 SOURCE = "https://github.com/quickjs-ng/quickjs/releases/download/v0.18.0/quickjs-amalgam.zip"
 SOURCE_SHA256 = "6c05066a6b62b483e2ba0f83d7a16688c6958182b214bfd693529434cef84a9e"
-DLL_SHA256 = "bbc01e93a0c315cd7a6621344113dbb2eebbbc3769ffc9bfd6c18adc7004c1ff"
+DLL_SHA256 = "43e6f8785be497add2a62f08d62d4ed86c2bcf39d540b3052f90f7c877d1262c"
 EXPORTS = """
 JS_GetVersion JS_NewRuntime JS_NewRuntime2 JS_FreeRuntime JS_NewContext JS_FreeContext
 JS_SetMemoryLimit JS_SetMaxStackSize JS_SetCanBlock JS_SetInterruptHandler
@@ -59,8 +59,10 @@ def main() -> None:
         # Restrict the engine's public surface to the native adapter's required functions.
         directives = "".join(f'#pragma comment(linker, "/EXPORT:{name}")\n' for name in EXPORTS)
         (root / "exports.h").write_bytes(directives.encode("ascii"))
+        # Zig maps -Oz to -Os unless Clang also receives -Oz directly.
         subprocess.run([sys.executable, "-m", "ziglang", "cc", "-target", "x86_64-windows-gnu", "-shared",
-                        "-O2", "-s", "-DNDEBUG", "-fno-sanitize=all", "-fms-extensions", "-include", "exports.h",
+                        "-Oz", "-Xclang", "-Oz", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-flto",
+                        "-s", "-DNDEBUG", "-fno-sanitize=all", "-fms-extensions", "-include", "exports.h",
                         "quickjs-amalgam.c", "-o", DLL], cwd=root, check=True)
         _verify((root / DLL).read_bytes())
 
