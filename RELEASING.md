@@ -3,10 +3,9 @@
 Link version-specific INSTALL.md for practical lifecycle instructions; historical
 0.2.0/0.3.0/0.3.1 tags lack that file and link their own README instead. Never change
 release tags/package bytes merely to revise notes.
-The 0.10.1 patch publishes only to PyPI. Verify a plain `python -m pip install "brewdoc==0.10.1"`
-and the compatible `[render-js]` extra. The Git tag identifies the source and triggers
-the release workflow. Keep the GitHub release, native downloads, npm and Homebrew at
-0.10.0. List a channel as available only after publication and consumer acceptance.
+The 0.10.1 patch was PyPI-only. Version 0.11.0 follows the full channel sequence below.
+Verify a plain `python -m pip install "brewdoc==0.11.0"` and the compatible `[render-js]` extra.
+List a channel as available only after publication and consumer acceptance.
 
 The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,417 bytes)
 so Windows can load the verified DLL directly from the installation. Report the full measured
@@ -15,7 +14,7 @@ for those two files only. Keep the 12,000,000-byte limit for the remaining runti
 
 ## Release format
 
-Use this format for GitHub releases from 0.5.0 onward. The examples below use 0.10.0.
+Use this format for GitHub releases from 0.5.0 onward. The examples below use 0.11.0.
 Leave historical release bodies, tags and packages unchanged. The existing
 admission, publication and consumer gates below still apply.
 
@@ -52,14 +51,14 @@ Put one `---` between Release notes and Installation. Every release body keeps
 concise, complete installation, downloads and documentation sections:
 
 - Installation states the Python prerequisite and all three exact-version choices:
-  `python -m pip install "brewdoc==0.10.0"` in an active virtual environment,
-  `uv tool install --python 3.12 "brewdoc==0.10.0"` and
-  `pipx install --python 3.12 "brewdoc==0.10.0"`. Replace 0.10.0 with the release
+  `python -m pip install "brewdoc==0.11.0"` in an active virtual environment,
+  `uv tool install --python 3.12 "brewdoc==0.11.0"` and
+  `pipx install --python 3.12 "brewdoc==0.11.0"`. Replace 0.11.0 with the release
   version and state its declared Python compatibility. Include
   `brewdoc --self-check` and `brewdoc file.pdf --out file.md`.
 - Public npm/npx commands require admission and consumer acceptance on Linux
-  x64/glibc and macOS ARM64. Use `npm install --global brewdoc@0.10.0` and
-  `npx --yes --package brewdoc@0.10.0 brewdoc --self-check` with the release version.
+  x64/glibc and macOS ARM64. Use `npm install --global brewdoc@0.11.0` and
+  `npx --yes --package brewdoc@0.11.0 brewdoc --self-check` with the release version.
   Staged notes keep their conditional-publication statement and omit npm commands.
   Homebrew stays pending until public formula readback and both-host acceptance;
   support metadata alone does not establish availability.

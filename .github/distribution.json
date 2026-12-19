@@ -52,18 +52,14 @@
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
   "release_features": [
-    "Plain `--url` now defaults to `--render-js auto` and runs JavaScript when the page appears incomplete. Use `--no-render-js` for static capture.",
-    "Resolve links and requests across same-page history changes and document base updates.",
-    "Keep meaningful button labels with their surrounding records.",
-    "Explain partial page captures in the first JSON line without adding warnings to the Markdown."
+    "Plain `--url` now uses Auto to run bounded JavaScript when the page appears incomplete. This default uses GET only and may fetch additional resources. Use `--no-render-js` or `--render-js never` for static capture.",
+    "The Windows x64 standalone bundle now supports JavaScript. Python installations also support JavaScript on Windows x64 and Alpine Linux x64 and ARM64."
   ],
   "release_fixes": [
-    "Keep visible table values under the right headers when a page hides cells.",
-    "Preserve whitespace in visible code examples.",
-    "Recover initial content when a section clears during startup, while checking for changes that would make the original snapshot stale."
+    "If the JavaScript engine is unavailable, the default mode keeps usable initial content or an embedded summary and marks the capture as partial. An empty shell without enough content still fails."
   ],
   "release_examples": [
-    "brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md"
+    "brewdoc --url https://quotes.toscrape.com/js-delayed/ --out quotes.md"
   ],
   "releases": {
     "0.2.0": {
