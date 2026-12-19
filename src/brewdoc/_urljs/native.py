@@ -22,6 +22,10 @@ class NativeError(RuntimeError):
         super().__init__('resource: ' + message if resource else message)
 
 
+class NativeUnavailableError(NativeError):
+    """Distinguish an absent engine or unsupported platform from a failed integrity check."""
+
+
 class _Union(ctypes.Union):
     _fields_ = [('integer', ctypes.c_int32), ('number', ctypes.c_double), ('pointer', ctypes.c_void_p)]
 
@@ -71,7 +75,7 @@ def _library() -> ctypes.CDLL:
 
         if (machine not in ('amd64', 'x86_64') or sys.implementation.name != 'cpython'
                 or not (3, 12) <= sys.version_info < (3, 15) or sysconfig.get_config_var('Py_GIL_DISABLED')):
-            raise NativeError('JavaScript native ABI is unavailable on this platform')
+            raise NativeUnavailableError('JavaScript native ABI is unavailable on this platform')
         # The Windows Python extension exports only PyInit__quickjs.
         dll = Path(__file__).resolve().parents[1] / '_vendor' / 'quickjs-windows-x64.dll'
         with dll.open('rb') as stream:
@@ -80,12 +84,12 @@ def _library() -> ctypes.CDLL:
         return ctypes.CDLL(str(dll), winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)
     if not (sys.platform == 'darwin' and machine == 'arm64'
             or sys.platform == 'linux' and machine in ('arm64', 'aarch64', 'x86_64', 'amd64')):
-        raise NativeError('JavaScript native ABI is unavailable on this platform')
+        raise NativeUnavailableError('JavaScript native ABI is unavailable on this platform')
     if importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
         raise NativeError(f'JavaScript requires quickjs-ng=={QUICKJS_PACKAGE}')
     spec = importlib.util.find_spec('_quickjs')
     if spec is None or spec.origin is None:
-        raise NativeError('JavaScript requires the quickjs-ng extension')
+        raise NativeUnavailableError('JavaScript requires the quickjs-ng extension')
     return ctypes.CDLL(spec.origin)
 
 
@@ -100,7 +104,7 @@ def process_memory() -> int:
 
 
 def preflight() -> ctypes.CDLL:
-    """Validate installed version, platform, exports and JSValue ABI before HTTP."""
+    """Validate installed version, platform, exports and JSValue ABI before execution."""
     if (ctypes.sizeof(_PTR) != 8 or ctypes.sizeof(_Value) != 16
             or ctypes.sizeof(_PropertyDescriptor) != 56 or ctypes.alignment(_PropertyDescriptor) != 8
             or tuple(getattr(_PropertyDescriptor, name).offset for name in ('flags', 'value', 'getter', 'setter')) != (0, 8, 24, 40)):

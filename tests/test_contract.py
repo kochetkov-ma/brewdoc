@@ -22,6 +22,9 @@ from brewdoc.cli import main
 
 from test_fixtures import HTML_SUPPORTED, RECEIPTS, SUPPORTED, fixture_files, sources_rows
 
+CLI_USAGE = ("usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] "
+             "[--render-js [{auto,always,never}] | --no-render-js] [--article] [--no-links] [--body-only] "
+             "[--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] [document]")
 OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
 HEADING = '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>%s</w:t></w:r></w:p>'
@@ -617,8 +620,7 @@ def test_the_cli_usage_states_its_contract(monkeypatch, capsys):
     usage = capsys.readouterr().out.partition("\n")[0]
     # THEN it exits 0 and usage lists exactly the documented options
     assert (raised.value.code, usage) == (
-        0, "usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
-           "[--body-only] [--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] [document]",
+        0, CLI_USAGE,
     ), "the CLI surface must expose repeatable sheet and artifact requests"
 
 
@@ -631,8 +633,7 @@ def test_cli_without_a_document_returns_usage_two_on_stdout(monkeypatch, capsys)
     captured = capsys.readouterr()
     # THEN usage is the entire stdout, stderr is empty and the return value is two
     assert (code, captured.out, captured.err) == (
-        2, "usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
-           "[--body-only] [--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] [document]\n", "",
+        2, CLI_USAGE + "\n", "",
     ), "an omitted document must keep the non-raising stdout usage contract"
 
 

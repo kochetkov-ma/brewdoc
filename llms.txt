@@ -73,7 +73,10 @@ Local run/render APIs and self-check never acquire URLs.
 
 ## Deliberate HTTP acquisition
 
-For an unfamiliar website, start with `--render-js auto`. Use Python package 0.10.1
+In this checkout, --url defaults to Auto. Use --no-render-js or --render-js never
+to disable scripts.
+For releases through 0.10.1, request Auto explicitly with --render-js auto.
+Use Python package 0.10.1
 with standard 64-bit CPython 3.12-3.14 on Windows x64, macOS ARM64 or Linux x86_64
 or aarch64 with glibc (Debian, Ubuntu) or musl (Alpine). The `[render-js]` extra
 remains a compatibility alias. For JavaScript on Windows use Python. The 0.10.0
@@ -92,13 +95,16 @@ brewdoc --url https://example.com --render-js auto --no-links --out page.md
 magic bytes pick the route. DNS, destinations, redirects,
 TLS, requests and byte budgets are validated. The default waiting budget is 30
 seconds. JS uses installed/bundled components and may preserve valid partial
-content on timing-only expiry; hard failures refuse. Ordinary requests use GET;
-only the narrow credential-free HN Algolia XHR POST exception is admitted.
+content on timing-only expiry; hard failures refuse. Plain --url uses GET only.
+Explicit --render-js auto and --render-js always check the engine before HTTP
+and allow the narrow credential-free HN Algolia XHR POST exception.
 --fetch-css opts into same-origin stylesheets for URL HTML without requiring JS or a browser.
-Without --render-js, capture is static. Auto runs JS on signs of missing content.
+Auto runs JS on signs of missing content. In this checkout, plain --url checks
+the engine only when needed. Releases through 0.10.1 default to static capture.
 Bare --render-js means always and can hit an engine quota even on a static page.
 An unresolved shell can yield a partial summary with at least 200 usable body characters
-from JSON-LD or noscript. Otherwise it refuses at javascript_required. Detected
+from JSON-LD or noscript. Otherwise it refuses at javascript_required or, if
+the default mode needs an unavailable engine, at prerequisites. Detected
 challenges and login pages refuse at challenge.
 
 For partial captures, exit 0 still applies. Read the first stdout line as JSON even

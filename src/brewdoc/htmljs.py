@@ -171,19 +171,27 @@ OMISSIONS = (
 )
 
 
+class JSUnavailableError(BrewdocError):
+    """Allow Auto to retain static content when the host lacks a JavaScript engine."""
+
+
 def _check_runtime(*, deadline=None):
-    """Refuse absent or unsupported installed native prerequisites before I/O."""
+    """Check installed native prerequisites before script execution."""
     from .htmlurl import URLTimeoutError, _remaining
     if deadline is not None:
         _remaining(deadline)
     try:
         if sys.platform != 'win32' and importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
             raise BrewdocError('JS installed engine version refused')
-        from ._urljs.native import NativeError, preflight
-    except (ImportError, importlib.metadata.PackageNotFoundError, OSError) as exc:
+        from ._urljs.native import NativeError, NativeUnavailableError, preflight
+    except importlib.metadata.PackageNotFoundError as exc:
+        raise JSUnavailableError('JS runtime unavailable; install brewdoc[render-js]') from exc
+    except (ImportError, OSError) as exc:
         raise BrewdocError('JS runtime unavailable; install brewdoc[render-js]') from exc
     try:
         preflight()
+    except NativeUnavailableError as exc:
+        raise JSUnavailableError('JS installed native prerequisites unsupported') from exc
     except NativeError as exc:
         raise BrewdocError('JS installed native prerequisites unsupported') from exc
     global _SIGNAL_PREREQUISITE
@@ -214,7 +222,7 @@ def _check_runtime(*, deadline=None):
 
 
 def _check_windows_worker(deadline):
-    """Prove job assignment, private IPC and stack protection in a fresh child before HTTP."""
+    """Prove job assignment, private IPC and stack protection before script execution."""
     import _winapi
     from .htmlurl import URLTimeoutError, _remaining
     limit = min(deadline, time.monotonic() + 5) if deadline is not None else time.monotonic() + 5

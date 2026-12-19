@@ -70,7 +70,7 @@ Admitted unknown payloads remain retrievable opaque bytes; byte retention does n
 The report records source name, suffix, size and SHA-256 when the complete source is admitted,
 plus document/component identities, findings, artifact hashes, limits and counters.
 Local input is identified as `local`. Explicit `--url` conversion identifies its frozen
-snapshot and acquisition provenance; optional JavaScript capture remains a separate opt-in boundary.
+snapshot and acquisition provenance. The URL receipt also reports the capture mode.
 Embedded ODF directory documents reference original package members through `source_members`.
 They have null byte size and hash because no contiguous child file exists. No synthetic ZIP is implied.
 
@@ -660,19 +660,27 @@ On Windows x64, BrewDoc checks the SHA-256 of its bundled QuickJS-NG 0.18.0 DLL
 before loading it. On macOS arm64 and Linux x86_64 or aarch64 with glibc or musl,
 plain `brewdoc` selects `quickjs-ng==0.18.0.2`.
 `brewdoc[render-js]` remains a compatibility alias with no extra dependencies.
-The engine uses bundled LinkeDOM 0.18.14. JavaScript execution still requires `--render-js`.
-No Node/browser/runtime downloads. Native ABI/resource prerequisites are checked before HTTP.
+The engine uses bundled LinkeDOM 0.18.14. Conversion downloads no browser or runtime.
 Intel Macs, 32-bit and free-threaded Python are outside the JavaScript targets.
 Execution is a separate process without filesystem/shell APIs or reused
 browser state; native limits are not an OS sandbox against engine vulnerabilities. Documents are
 never passed to JS: their capture status is `not_applied` with `always` and `static` with `auto`.
 
-For an unfamiliar page, start with `--render-js auto`. It checks the initial HTML for
-executable scripts and signs of missing content. On a match, it runs JS without
-refetching the main page. Other pages stay static. Omitting `--render-js` always keeps
-scripts inert. Bare `--render-js` means `--render-js always` and runs JS on every admitted
-HTML page, even one that converts statically and could hit an engine quota. Both modes
-check JS prerequisites before HTTP. Detected challenges and logins refuse before JS.
+In this checkout, plain `--url` defaults to Auto with GET requests only. It checks
+the initial HTML for executable scripts and signs of missing content. On a match,
+it checks the engine and runs JS without refetching the main page. Other pages stay
+static. Use `--no-render-js` or `--render-js never` to disable scripts. Releases
+through 0.10.1 default to static capture.
+
+If the default mode needs an absent engine or the platform lacks support, it can
+return usable static HTML or the embedded summary as a partial capture with
+`javascript_unavailable` in the error list. An empty shell without enough embedded
+text refuses at `prerequisites`. Engine integrity failures still refuse output.
+
+Explicit `--render-js auto` and `--render-js always` check engine prerequisites before
+HTTP. Explicit Auto uses the same content checks as the default. Bare `--render-js`
+means `--render-js always` and runs JS on every admitted HTML page, even one that
+converts statically and could hit an engine quota. Detected challenges and logins refuse before JS.
 Receipt `render_js` is `auto`, `always` or null. `mode` names what ran.
 
 Auto also looks for these patterns. They can miss updates and never override challenges.
@@ -711,8 +719,9 @@ and `dispatchEvent`. Event targets and listener receivers can differ from a brow
 `window.name` starts as an empty string on each capture.
 
 The finite subset supports DOM mutations, classic scripts, relative/dynamic module imports,
-Promise jobs, function timers, animation frames, GET fetch and async GET XHR. Only async XHR
-admits the HN Algolia search POST: https://hn.algolia.com documents may query
+Promise jobs, function timers, animation frames, GET fetch and async GET XHR. Only
+explicit Auto and Always allow the HN Algolia search POST via async XHR.
+Documents from https://hn.algolia.com may query
 https://uj5wyc0l7x-dsn.algolia.net/1/indexes/Item_dev/query with original public application/key
 query, string JSON body and application/x-www-form-urlencoded header. Other POST/fetch POST,
 cookies and user credentials are unsupported. Search POSTs are never redirected, re-sent or
@@ -823,7 +832,7 @@ Since 0.7.0 a script, style, title or textarea element created with an upper-cas
 
 On Windows x64, a Job Object limits the worker to one process, 256 MiB of
 committed memory and 45 seconds of user CPU time. Closing the last job handle
-terminates the worker. Before HTTP, a probe checks the job limits, private pipe
+terminates the worker. Before JS execution, a probe checks the job limits, private pipe
 and guard page on a thread with a 1 MiB stack reservation.
 
 On Linux and macOS, BrewDoc checks the guarded thread stack and probes native
@@ -889,7 +898,7 @@ Since 0.7.0, acquisition also always has these keys:
 | `redirect_count` | Main-document redirects followed, 0-5 |
 | `challenge` | cloudflare, ddos-guard, aws-waf, yandex-smartcaptcha, hcaptcha, recaptcha, datadome, qrator, generic or login on a `challenge` refusal; else null |
 | `charset`, `charset_source` | HTML decoding charset (WHATWG name) and its source: bom, header, meta, default or fallback; null for documents and before decoding |
-| `render_js` | `auto` or `always` as requested; null for static |
+| `render_js` | `auto` by default or on explicit Auto, `always` for forced execution or null when scripts are disabled |
 
 Sub-request failures never change `http_status` or `redirect_count`. refusal_stage adds
 `challenge` and `javascript_required`. Refusals at `status`, `redirect`, `challenge` and
@@ -907,13 +916,12 @@ remain brewdoc.receipt/1. Exit 0 partial means valid conversion, not complete JS
 primary-content recovery. Frozen conversion is deterministic; live acquisition is mutable. No 90%
 coverage or general browser compatibility is claimed.
 
-Combining `--url` with a document or self-check, using `--fetch-css`, `--render-js` or
-`--timeout` without `--url`, or passing an invalid timeout or JS mode produces exit 2
-before acquisition.
+Combining `--url` with a document or self-check, using `--fetch-css`, `--render-js`,
+`--no-render-js` or `--timeout` without `--url`, or passing an invalid timeout or JS
+mode produces exit 2 before acquisition. The two script flags are mutually exclusive.
 --url with --sheet/--artifact refuses at `options` with exit 1 before HTTP. --article with a
 document response refuses at `options` with the document route. The internal URL entry refuses
-a `render_js` value other than None, False, True, `"auto"` or `"always"` at `options` with exit 1
-and `render_js must be None, False, True, "auto" or "always"`. Hard refusal preserves existing
+an unknown `render_js` mode at `options` with exit 1. Hard refusal preserves existing
 destinations. Route structure/Markdown limits apply.
 
 ## Container documents

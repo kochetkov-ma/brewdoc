@@ -39,12 +39,15 @@ def _serve(monkeypatch, script):
     return calls
 
 
-@pytest.mark.parametrize("flags,status,timers,urls,expected", [
-    ([], "static", 0, [PAGE], "Loading...\n"),
-    (["--render-js", "auto"], "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
-    (["--render-js"], "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
-], ids=["static", "auto", "always"])
-def test_native_worker_renders_a_delayed_price_after_routing(monkeypatch, capsys, flags, status, timers, urls, expected):
+@pytest.mark.parametrize("flags,mode,status,timers,urls,expected", [
+    ([], "auto", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
+    (["--no-render-js"], None, "static", 0, [PAGE], "Loading...\n"),
+    (["--render-js", "never"], None, "static", 0, [PAGE], "Loading...\n"),
+    (["--render-js", "auto"], "auto", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
+    (["--render-js"], "always", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
+], ids=["default", "static", "never", "auto", "always"])
+def test_native_worker_renders_a_delayed_price_after_routing(
+        monkeypatch, capsys, flags, mode, status, timers, urls, expected):
     # GIVEN a loading placeholder and a price available only after a same-origin route change
     calls = _serve(monkeypatch, 'history.pushState(null,"","/items/");'
                    'setTimeout(()=>fetch("price").then(r=>r.text()).then(t=>'
@@ -56,9 +59,9 @@ def test_native_worker_renders_a_delayed_price_after_routing(monkeypatch, capsys
     line, _, body = output.out.partition("\n")
     acquisition = json.loads(line)["acquisition"]
     # THEN only real script execution can request and publish the correct record
-    assert (code, acquisition["capture_status"], acquisition["engine"], acquisition["counts"]["timer_callbacks"],
-            calls, readable_projection(body), output.err) == (
-        0, status, {"static": None, "settled": ENGINE}[status], timers, urls, expected, "",
+    assert (code, acquisition["render_js"], acquisition["capture_status"], acquisition["engine"],
+            acquisition["counts"]["timer_callbacks"], calls, readable_projection(body), output.err) == (
+        0, mode, status, {"static": None, "settled": ENGINE}[status], timers, urls, expected, "",
     ), "The worker must retain the route, callback and price in the same capture."
 
 

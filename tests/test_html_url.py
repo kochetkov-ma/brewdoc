@@ -2113,19 +2113,20 @@ def test_auto_renders_a_shell_that_also_loads_a_recaptcha_script(htmlurl, monkey
     ), "a captcha script host on a JavaScript shell must not stop auto mode from rendering"
 
 
-def test_auto_keeps_an_ordinary_page_static_after_checking_js_prerequisites_first(htmlurl, monkeypatch, tmp_path):
+@pytest.mark.parametrize("mode,startup", [("implicit", [PAGE]), ("auto", ["runtime", PAGE])])
+def test_auto_keeps_an_ordinary_page_static(htmlurl, monkeypatch, tmp_path, mode, startup):
     # GIVEN an ordinary page and an observable JS runtime
     body = SMALL_PAGE.encode()
     _, (code, receipt, markdown) = converted(tmp_path, PAGE, ".html", body)
     events = scripted(htmlurl, monkeypatch, {PAGE: page_hop(SMALL_PAGE)}, RENDERED_HN)
     assert code == 0, "the page must convert as a local file"
     # WHEN URL acquisition runs in auto mode
-    result = htmlurl._run_url(PAGE, render_js="auto")
-    # THEN prerequisites run before the request, no script runs and the static receipt says auto
+    result = htmlurl._run_url(PAGE, render_js=mode)
+    # THEN only explicit Auto checks prerequisites and neither mode executes a script
     assert (rendering_result(result), events) == (
         (0, dict(receipt, source=PAGE, receipt_schema="brewdoc.receipt/2",
                  acquisition=static_page(PAGE, body, body) | {"render_js": "auto"}), markdown),
-        ["runtime", PAGE],
+        startup,
     ), "auto must stay static when the page is not a JavaScript shell"
 
 
@@ -2210,9 +2211,12 @@ def test_aws_waf_202_challenge_refuses_at_the_challenge_stage_instead_of_javascr
         "an AWS WAF challenge must refuse as a named challenge, never as a JavaScript shell"
 
 
-@pytest.mark.parametrize("render_js,envelope", [("auto", {"render_js": "auto"}), (True, JS_ENVELOPE)],
-                         ids=["auto", "always"])
-def test_javascript_modes_refuse_a_challenge_before_running_any_script(htmlurl, monkeypatch, render_js, envelope):
+@pytest.mark.parametrize("render_js,envelope,expected_events", [
+    ("implicit", {"render_js": "auto"}, [PAGE]), ("auto", {"render_js": "auto"}, ["runtime", PAGE]),
+    (True, JS_ENVELOPE, ["runtime", PAGE]),
+], ids=["default", "auto", "always"])
+def test_javascript_modes_refuse_a_challenge_before_running_any_script(
+        htmlurl, monkeypatch, render_js, envelope, expected_events):
     # GIVEN a generic browser-check page and an observable JS runtime
     body = BROWSER_CHECK.encode()
     events = scripted(htmlurl, monkeypatch, {PAGE: page_hop(BROWSER_CHECK)}, RENDERED_HN)
@@ -2222,7 +2226,7 @@ def test_javascript_modes_refuse_a_challenge_before_running_any_script(htmlurl, 
     # WHEN URL acquisition runs in auto or always mode
     result = htmlurl._run_url(PAGE, render_js=render_js)
     # THEN the challenge refuses before any script runs
-    assert (result, events) == ((1, expected, ""), ["runtime", PAGE]), \
+    assert (result, events) == ((1, expected, ""), expected_events), \
         "a challenge page must refuse before JS execution in both modes"
 
 
@@ -2234,14 +2238,96 @@ def test_javascript_modes_check_the_runtime_before_any_request(htmlurl, monkeypa
     from brewdoc import htmljs
 
     calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(HN_SHELL)})
-    monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: BrewdocError("JS runtime unavailable")))
+    monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: htmljs.JSUnavailableError("JS runtime unavailable")))
     expected = refused(ROUTES[".html"], PAGE, PAGE, "prerequisites", None,
                        counts={"requests": 0, "promise_jobs": 0, "timer_callbacks": 0}, **envelope)
     assert calls == [], "acquisition starts without a request"
-    # WHEN URL acquisition runs in auto or always mode
+    # WHEN the caller explicitly requests auto or always mode
     result = htmlurl._run_url(PAGE, render_js=render_js)
     # THEN it refuses at prerequisites without any HTTP request
-    assert (result, calls) == ((1, expected, ""), []), "JS prerequisites must refuse before HTTP in both modes"
+    assert (result, calls) == ((1, expected, ""), []), "explicit JS must refuse before HTTP"
+
+
+@pytest.mark.parametrize("html", [
+    HN_SHELL, '<main><p>Loading...</p></main><script src="app.js"></script>',
+], ids=["empty-root", "loading-placeholder"])
+def test_auto_without_a_runtime_refuses_an_empty_shell_after_one_request(htmlurl, monkeypatch, html):
+    # GIVEN no installed runtime and a shell without usable text
+    from brewdoc import htmljs
+
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
+    monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: htmljs.JSUnavailableError("JS runtime unavailable")))
+    expected = page_refused(PAGE, html.encode(), "prerequisites", "URL acquisition refused during prerequisites",
+                            render_js="auto")
+    assert calls == [], "acquisition starts without a request"
+    # WHEN Auto detects missing content
+    result = htmlurl._run_url(PAGE, render_js="implicit")
+    # THEN a shell cannot pass as a complete page
+    assert (result, calls) == ((1, expected, ""), [PAGE]), "missing runtime must not trigger a retry"
+
+
+def test_auto_without_time_to_start_refuses_a_loading_placeholder(htmlurl, monkeypatch):
+    # GIVEN a page whose only visible content is a loading indicator
+    from brewdoc import htmljs
+
+    html = '<main><p>Loading...</p></main><script src="app.js"></script>'
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
+    monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: htmlurl.URLTimeoutError("startup deadline")))
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the HTML arrives but the runtime cannot start in time
+    code, line, text = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+    # THEN a timeout cannot turn a placeholder into a usable page
+    assert (calls, code, line["reason"], line["acquisition"]["refusal_stage"], text) == (
+        [PAGE], 1, JS_SHELL, "javascript_required", "",
+    ), "an empty timeout fallback must refuse"
+
+
+@pytest.mark.parametrize("failure,expected", [
+    (lambda js, url: js.JSUnavailableError("unsupported runtime"),
+     (0, "Opening hours\n", "partial", "static_html", "javascript_unavailable", True)),
+    (lambda js, url: url.URLTimeoutError("startup deadline"),
+     (0, "Opening hours\n", "partial", "initial_html_timeout_fallback", "initial_html_timeout_fallback", True)),
+    (lambda js, url: BrewdocError("engine identity differs"),
+     (1, "", "refused", None, "prerequisites", False)),
+], ids=["unavailable", "deadline", "integrity"])
+def test_auto_preserves_useful_static_text_only_for_recoverable_startup_failures(
+        htmlurl, monkeypatch, failure, expected):
+    # GIVEN visible opening hours and a separate empty target for a script
+    from brewdoc import htmljs
+
+    html = ('<main><p>Opening hours</p><p id="hours"></p></main>'
+            '<script>document.getElementById("hours").textContent="9 to 5"</script>')
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
+    monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: failure(htmljs, htmlurl)))
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the engine fails after the complete HTML arrives
+    code, line, text = rendering_result(htmlurl._run_url(PAGE, render_js="implicit", body_only=True))
+    capture = line["acquisition"]
+    # THEN a hard failure still refuses and a partial result carries a warning
+    assert (calls, code, text, capture["capture_status"], capture["snapshot"]["kind"],
+            capture["errors"][0]["category"], line["reason"].endswith(PARTIAL_NOTICE)) == (
+        [PAGE], *expected,
+    ), "Auto must preserve usable HTML only when startup failure allows recovery"
+
+
+def test_auto_without_a_runtime_preserves_embedded_content_with_a_warning(htmlurl, monkeypatch, tmp_path):
+    # GIVEN a listing whose product and review are available in JSON-LD
+    from brewdoc import htmljs
+
+    snapshot = AIRBNB_DATA.encode()
+    _, (code, receipt, markdown) = converted(tmp_path, PAGE, ".html", snapshot)
+    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(AIRBNB_SHELL)})
+    monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: htmljs.JSUnavailableError("JS runtime unavailable")))
+    assert (code, calls) == (0, []), "the local listing must convert without requests"
+    # WHEN Auto cannot start the engine
+    result = htmlurl._run_url(PAGE, render_js="implicit")
+    # THEN the receipt discloses the omission and the Markdown retains the original facts
+    expected = embedded(static_page(PAGE, AIRBNB_SHELL.encode(), snapshot), snapshot)
+    expected.update(render_js="auto", error_count=2)
+    expected["errors"].insert(0, {"category": "javascript_unavailable", "resource_url": PAGE})
+    assert (rendering_result(result), calls) == (
+        (0, expected_url_success(receipt, expected), markdown), [PAGE],
+    ), "Auto must preserve embedded page content without retrying"
 
 
 @pytest.mark.parametrize("render_js", ["never", "AUTO", "", ["auto"]],
@@ -2259,7 +2345,8 @@ def test_unknown_render_js_mode_refuses_at_options_before_any_request(htmlurl, m
         "an unknown render_js mode must refuse instead of behaving like auto"
 
 
-def test_auto_on_a_document_keeps_the_static_receipt_and_runs_no_script(htmlurl, monkeypatch, tmp_path):
+@pytest.mark.parametrize("mode,startup", [("implicit", []), ("auto", ["runtime"])])
+def test_auto_on_a_document_keeps_the_static_receipt_and_runs_no_script(htmlurl, monkeypatch, tmp_path, mode, startup):
     # GIVEN a PDF response and an observable JS runtime
     url = "https://example.com/files/report"
     body = pdf_bytes(tmp_path)
@@ -2267,10 +2354,10 @@ def test_auto_on_a_document_keeps_the_static_receipt_and_runs_no_script(htmlurl,
     events = scripted(htmlurl, monkeypatch, {url: ok((("Content-Type", "application/pdf"),), body)}, RENDERED_HN)
     assert code == 0, "the synthetic PDF must convert as a local file"
     # WHEN URL acquisition runs in auto mode
-    result = htmlurl._run_url(url, render_js="auto")
+    result = htmlurl._run_url(url, render_js=mode)
     # THEN the document converts with the static receipt and render_js auto
     assert (rendering_result(result), events) == (
         (0, dict(receipt, source=url, receipt_schema="brewdoc.receipt/2",
                  acquisition=document_acquisition(url, url, body, body) | {"render_js": "auto"}), markdown),
-        ["runtime", url],
+        [*startup, url],
     ), "auto on a document must keep capture_status static and run no script"

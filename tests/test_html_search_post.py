@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import cli, htmljs, htmlurl
 from test_html_timeout import _html_response
 
 
@@ -466,6 +466,37 @@ def test_search_cors_filters_cookie_headers_and_preserves_api_status_and_bytes(t
         {"body": "exact response", "status": 418, "headers": {"content-type": "text/plain"},
          "url": SEARCH, "redirected": False}, 1,
     ), "approved search must retain finite API visibility without exposing cookie state"
+
+
+@pytest.mark.parametrize("flags,expected", [
+    ([], (1, "refused", [(DOCUMENT, None)])),
+    (["--render-js", "auto"], (0, "settled", [(DOCUMENT, None), (SEARCH, BODY.encode())])),
+    (["--render-js"], (0, "settled", [(DOCUMENT, None), (SEARCH, BODY.encode())])),
+], ids=["implicit", "explicit-auto", "always"])
+def test_search_post_requires_explicit_javascript(flags, expected, trusted_search_key, monkeypatch, capsys):
+    # GIVEN a script-only page and one valid search request behind a synthetic transport
+    shell = b'<div id="app"></div><script>start()</script>'
+    replies = {DOCUMENT: api_response(DOCUMENT, shell, (("Content-Type", "text/html"),)), SEARCH: api_response()}
+    calls = []
+
+    def request(url, *args, **options):
+        calls.append((url, options.get("search_body")))
+        return replies[url]
+
+    def render(source, url, acquire, deadline, **options):
+        reply = htmljs._host_response(search_record(), acquire, url, url)
+        return {"html": "<p>" + reply["body"] + "</p>", "capture_status": "settled",
+                "errors": [], "pending": {}, "counts": {}}
+
+    monkeypatch.setattr(htmlurl, "_request", request)
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
+    monkeypatch.setattr(htmljs, "render", render)
+    assert calls == [], "transport starts unused"
+    # WHEN the CLI acquires the same page with or without explicit script permission
+    code = cli.main(["--url", DOCUMENT, *flags])
+    receipt = json.loads(capsys.readouterr().out.partition("\n")[0])
+    # THEN only explicit modes can submit the original search body
+    assert (code, receipt["acquisition"]["capture_status"], calls) == expected, "implicit capture must stay GET-only"
 
 
 def test_admitted_search_reaches_real_http_with_original_utf8_bytes_and_form_header(trusted_search_key, monkeypatch):

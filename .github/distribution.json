@@ -52,7 +52,7 @@
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
   "release_features": [
-    "Use `--render-js auto` to detect empty or loading sections and wait for supported delayed updates. Plain `--url` still uses static capture.",
+    "Plain `--url` now defaults to `--render-js auto` and runs JavaScript when the page appears incomplete. Use `--no-render-js` for static capture.",
     "Resolve links and requests across same-page history changes and document base updates.",
     "Keep meaningful button labels with their surrounding records.",
     "Explain partial page captures in the first JSON line without adding warnings to the Markdown."

@@ -230,24 +230,27 @@ All three use bundled LinkeDOM 0.18.14. JavaScript capture excludes Intel Macs,
 32-bit and free-threaded Python. The 0.10.0 standalone and npm packages include
 the engine on Linux x64 with glibc and macOS ARM64.
 
-For an unfamiliar website, start with `--render-js auto`. BrewDoc runs JavaScript
-when the initial HTML shows signs of missing content.
+The releases listed above default to static capture. Add `--render-js auto`
+to run JavaScript when the initial HTML shows signs of missing content.
 
 ```sh
 brewdoc --url https://quotes.toscrape.com/js-delayed/ --render-js auto --out quotes.md
 brewdoc --url https://example.com --out page.md
 ```
 
-Omit `--render-js` for static capture, the default. Bare `--render-js` means `always`
-and can hit an engine quota on a page that converts statically. A partial capture
+Bare `--render-js` means `always` and can hit an engine quota on a page that
+converts statically. A partial capture
 adds a warning to `reason` in the first JSON line on stdout, even with `--out`.
 Increasing `--timeout` can help a slow download. The JS waiting window remains
 capped at 12 seconds, and extra time cannot add missing browser features.
 
 No Node/browser/driver/engine downloads occur during conversion. Explicit --url
 fetches the requested page or document and page resources under the [URL policy](FORMATS.md#url-acquisition).
-From source, use `uv sync --locked` and
-`uv run --locked brewdoc --url URL --render-js auto`.
+In this checkout, run `uv sync --locked` and `uv run --locked brewdoc --url URL`.
+The default Auto mode uses GET only and checks the engine when needed.
+Explicit `--render-js auto` and `--render-js always` check it before HTTP and
+allow the HN Algolia search POST exception. Use `--no-render-js` or
+`--render-js never` for static capture.
 
 ## npm and npx
 

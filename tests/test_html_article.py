@@ -528,10 +528,12 @@ def test_url_article_and_default_modes_preserve_complete_frozen_receipts_and_has
 
 
 @supported_html
-@pytest.mark.parametrize("render_js", [False, True], ids=["static", "frozen-js"])
+@pytest.mark.parametrize("render_js,flags,mode", [
+    (False, [], "auto"), (False, ["--no-render-js"], None), (True, ["--render-js"], "always"),
+], ids=["default", "static", "frozen-js"])
 @pytest.mark.parametrize("source,content,regions,builders", UNSELECTABLE_OR_PEER_PAGES)
 def test_url_article_cli_publishes_selected_or_fallback_output_with_complete_acquisition(
-        tmp_path, monkeypatch, capsys, render_js, source, content, regions, builders):
+        tmp_path, monkeypatch, capsys, render_js, flags, mode, source, content, regions, builders):
     # GIVEN a frozen page without a nonempty candidate, or with peer articles, and an existing destination
     out = tmp_path / "replaced.md"
     out.write_bytes(b"replaced")
@@ -542,8 +544,9 @@ def test_url_article_cli_publishes_selected_or_fallback_output_with_complete_acq
     name = "url-%s.html" % hashlib.sha256(URL.encode()).hexdigest()[:16]
     document, receipt = builders
     document = document(path, content, regions).replace("sample.html", name)
-    expected = expected_url_success(receipt(path, out, regions), url_acquisition(body, snapshot, render_js))
-    arguments = ["--url", URL, "--article", "--out", str(out)] + ["--render-js"] * render_js
+    acquisition = url_acquisition(body, snapshot, render_js) | {"render_js": mode}
+    expected = expected_url_success(receipt(path, out, regions), acquisition)
+    arguments = ["--url", URL, "--article", "--out", str(out), *flags]
     converted = []
     local_run = htmlurl.run
 

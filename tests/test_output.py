@@ -15,7 +15,7 @@ import brewdoc
 from brewdoc import common, selfcheck
 from brewdoc.cli import main
 
-from test_contract import HEADING, docx, pdf, rezipped, text_op
+from test_contract import CLI_USAGE, HEADING, docx, pdf, rezipped, text_op
 from test_epub import CONTAINER, write_epub, xhtml
 from test_fixtures import HTML_SUPPORTED
 from test_presentations import base_parts, paragraph, pptx, shape, slide
@@ -680,9 +680,7 @@ def test_cli_refuses_body_only_with_self_check(monkeypatch, capsys):
     captured = capsys.readouterr()
     # THEN argparse exits 2 with usage and the exact conflict on stderr
     assert (raised.value.code, captured.out, captured.err) == (
-        2, "", "usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
-               "[--body-only] [--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] "
-               "[document]\nbrewdoc: error: --body-only cannot be combined with --self-check\n",
+        2, "", CLI_USAGE + "\nbrewdoc: error: --body-only cannot be combined with --self-check\n",
     ), "--body-only has no meaning for the self-check and must be a usage error"
 
 
@@ -696,9 +694,7 @@ def test_cli_reports_the_article_conflict_first_with_body_only_and_self_check(mo
     captured = capsys.readouterr()
     # THEN the earlier article conflict is the one reported
     assert (raised.value.code, captured.out, captured.err) == (
-        2, "", "usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
-               "[--body-only] [--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] "
-               "[document]\nbrewdoc: error: --article cannot be combined with --self-check\n",
+        2, "", CLI_USAGE + "\nbrewdoc: error: --article cannot be combined with --self-check\n",
     ), "conflicts must be reported in their existing order"
 
 
@@ -715,9 +711,7 @@ def test_cli_refuses_no_links_with_self_check(monkeypatch, capsys):
     captured = capsys.readouterr()
     # THEN argparse exits 2 with usage and the exact conflict on stderr before any check runs
     assert (raised.value.code, calls, captured.out, captured.err) == (
-        2, [], "", "usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] [--render-js [{auto,always}]] [--article] [--no-links] "
-                   "[--body-only] [--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] "
-                   "[document]\nbrewdoc: error: --no-links cannot be combined with --self-check\n",
+        2, [], "", CLI_USAGE + "\nbrewdoc: error: --no-links cannot be combined with --self-check\n",
     ), "--no-links has no meaning for the self-check and must be a usage error"
 
 
