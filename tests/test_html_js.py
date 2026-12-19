@@ -456,12 +456,13 @@ module.render('<html><body><p>article</p><script>import("./module.js")</script><
         parent.kill()
         parent.wait(5)
         deadline = time.monotonic() + 5
-        status = 'running'
-        while status and time.monotonic() < deadline:
-            status = subprocess.run(['ps', '-o', 'stat=', '-p', str(child_pid)], capture_output=True, text=True).stdout.strip().strip('Z')
-            time.sleep(0.01)
+        terminal = {(0, 'Z', ''), (1, '', '')}
+        observed = None
+        while observed not in terminal and time.monotonic() < deadline:
+            probe = subprocess.run(['ps', '-o', 'stat=', '-p', str(child_pid)], capture_output=True, text=True)
+            observed = (probe.returncode, probe.stdout.strip()[:1], probe.stderr.strip())
         # THEN no executable child remains after the parent-death watchdog.
-        assert status == '', 'The worker must exit after its controlling parent dies.'
+        assert observed in terminal, 'ps must show an exited or absent worker after its controlling parent dies.'
     finally:
         parent.kill()
         parent.wait(5)

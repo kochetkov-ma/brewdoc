@@ -15,6 +15,7 @@ import pytest
 
 from brewdoc import cli, htmljs, htmlurl
 from brewdoc.common import BrewdocError
+from inspection_contract import readable_markdown
 
 
 URL = "https://fixture.test/article"
@@ -291,7 +292,7 @@ def _html_response(body, *, deadline, budget, **options):
 
 def _chapter_body(markdown):
     """Observe exact content after the existing document metadata envelope."""
-    parts = markdown.split(CHAPTER)
+    parts = readable_markdown(markdown).split(CHAPTER)
     assert len(parts) == 2, "successful fixture output must contain exactly one published chapter"
     return parts[1]
 
