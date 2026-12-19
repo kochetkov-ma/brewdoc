@@ -8,3 +8,5 @@ benchmarks/corpus.json text eol=lf
 .github/distribution.json text eol=lf
 src/brewdoc/**/*.py text eol=lf
 src/brewdoc/_vendor/linkedom-worker.js -text -whitespace
+src/brewdoc/_vendor/quickjs-windows-x64.dll -text
+src/brewdoc/_vendor/quickjs-windows-x64-LICENSE.txt -text

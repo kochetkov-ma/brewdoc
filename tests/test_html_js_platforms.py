@@ -20,6 +20,8 @@ pytestmark = pytest.mark.skipif(
 )
 PAGE = "https://fixture.test/catalog"
 PRICE = "https://fixture.test/items/price"
+ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
+          "dom_name": "linkedom", "dom_version": "0.18.14"}
 
 
 def _serve(monkeypatch, script):
@@ -54,9 +56,9 @@ def test_native_worker_renders_a_delayed_price_after_routing(monkeypatch, capsys
     line, _, body = output.out.partition("\n")
     acquisition = json.loads(line)["acquisition"]
     # THEN only real script execution can request and publish the correct record
-    assert (code, acquisition["capture_status"], acquisition["counts"]["timer_callbacks"], calls,
-            readable_projection(body), output.err) == (
-        0, status, timers, urls, expected, "",
+    assert (code, acquisition["capture_status"], acquisition["engine"], acquisition["counts"]["timer_callbacks"],
+            calls, readable_projection(body), output.err) == (
+        0, status, {"static": None, "settled": ENGINE}[status], timers, urls, expected, "",
     ), "The worker must retain the route, callback and price in the same capture."
 
 

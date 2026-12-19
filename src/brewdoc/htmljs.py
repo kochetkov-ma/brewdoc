@@ -177,7 +177,7 @@ def _check_runtime(*, deadline=None):
     if deadline is not None:
         _remaining(deadline)
     try:
-        if importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
+        if sys.platform != 'win32' and importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
             raise BrewdocError('JS installed engine version refused')
         from ._urljs.native import NativeError, preflight
     except (ImportError, importlib.metadata.PackageNotFoundError, OSError) as exc:
@@ -186,11 +186,16 @@ def _check_runtime(*, deadline=None):
         preflight()
     except NativeError as exc:
         raise BrewdocError('JS installed native prerequisites unsupported') from exc
-    try:
-        _guarded_call(lambda: None)
-    except (AttributeError, OSError, RuntimeError, ValueError) as exc:
-        raise BrewdocError('JS guarded stack prerequisite unavailable') from exc
     global _SIGNAL_PREREQUISITE
+    if sys.platform == 'win32':
+        if not _SIGNAL_PREREQUISITE:
+            _check_windows_worker(deadline)
+            _SIGNAL_PREREQUISITE = True
+    else:
+        try:
+            _guarded_call(lambda: None)
+        except (AttributeError, OSError, RuntimeError, ValueError) as exc:
+            raise BrewdocError('JS guarded stack prerequisite unavailable') from exc
     if not _SIGNAL_PREREQUISITE:
         try:
             probe = subprocess.run(child_command('signal'),
@@ -206,6 +211,37 @@ def _check_runtime(*, deadline=None):
     for name in ('_vendor/linkedom-worker.js', '_urljs/glue.js'):
         if not Path(__file__).with_name(name.split('/')[0]).joinpath(name.split('/')[1]).is_file():
             raise BrewdocError('JS installed bundle unavailable')
+
+
+def _check_windows_worker(deadline):
+    """Prove job assignment, private IPC and stack protection in a fresh child before HTTP."""
+    import _winapi
+    from .htmlurl import URLTimeoutError, _remaining
+    limit = min(deadline, time.monotonic() + 5) if deadline is not None else time.monotonic() + 5
+    try:
+        process, parent, job = _start_worker()
+        try:
+            _send(parent, {'probe': True})
+            if not _poll(parent, _remaining(limit)):
+                raise URLTimeoutError('JS worker probe timed out')
+            if _receive(parent) != {'kind': 'ready'} or process.wait(_remaining(limit)) != 0:
+                raise BrewdocError('JS Windows worker prerequisite unavailable')
+        finally:
+            _winapi.CloseHandle(job)
+            parent.close()
+            process.wait(1)
+    except (OSError, subprocess.TimeoutExpired, URLTimeoutError) as exc:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise URLTimeoutError('JS prerequisite loading deadline exceeded') from exc
+        raise BrewdocError('JS Windows worker prerequisite unavailable') from exc
+
+
+def _poll(channel, timeout):
+    """Normalize a closed Windows pipe to readable EOF for the terminal-record check."""
+    try:
+        return channel.poll(timeout)
+    except BrokenPipeError:
+        return True
 
 
 def _send(channel, record):
@@ -234,6 +270,10 @@ def _origin(url):
     suffix = '' if port == (443 if parsed.scheme == 'https' else 80) else ':' + str(port)
     host = str(parsed.hostname)
     return parsed.scheme + '://' + ('[' + host + ']' if ':' in host else host) + suffix
+
+
+_MUSL = sys.platform == 'linux' and getattr(sys.implementation, '_multiarch', '') in (
+    'aarch64-linux-musl', 'x86_64-linux-musl')
 
 
 def _verify_stack():
@@ -289,7 +329,7 @@ def _fault_setup(probe=False):
         action_fields = [('handler', ctypes.c_void_p), ('mask', ctypes.c_uint32), ('flags', ctypes.c_int)]
         stack_fields = [('pointer', ctypes.c_void_p), ('size', ctypes.c_size_t), ('flags', ctypes.c_int)]
         on_stack, disabled, action_size = 1, 4, 16
-    elif sys.platform == 'linux' and hasattr(library, 'gnu_get_libc_version'):
+    elif sys.platform == 'linux' and (_MUSL or hasattr(library, 'gnu_get_libc_version')):
         action_fields = [('handler', ctypes.c_void_p), ('mask', ctypes.c_ulong * 16),
                          ('flags', ctypes.c_int), ('restorer', ctypes.c_void_p)]
         stack_fields = [('pointer', ctypes.c_void_p), ('flags', ctypes.c_int), ('size', ctypes.c_size_t)]
@@ -375,6 +415,9 @@ def _signal_preflight():
 
 def _guarded_call(function, *, protect=False, probe=False):
     """Run native work entirely on one verified bounded operating-system stack."""
+    if sys.platform == 'win32':
+        from ._urljs.windows import guarded_call
+        return guarded_call(function, STACK_LIMIT)
     result, failure = [], []
     def invoke():
         """Check the effective thread stack before creating native state."""
@@ -388,7 +431,8 @@ def _guarded_call(function, *, protect=False, probe=False):
                     _fault_cleanup(state)
         except Exception as exc:
             failure.append(exc)
-    previous = threading.stack_size(STACK_LIMIT - 16384 if sys.platform == 'darwin' else STACK_LIMIT)
+    # musl can report page padding as usable stack. Keep the effective bound unchanged.
+    previous = threading.stack_size(STACK_LIMIT - 16384 if sys.platform == 'darwin' or _MUSL else STACK_LIMIT)
     try:
         thread = threading.Thread(target=invoke)
         thread.start()
@@ -518,12 +562,11 @@ def _host_response(request, fetch, document_url, base_url):
             'url': final_url, 'redirected': final_url != url}
 
 
-def render(source, final_url, fetch, deadline, *, soft_window, content_targets=()):
-    """Acquire child-requested resources and return a bounded frozen DOM."""
-    from .htmlurl import URLPolicyError, URLResourceError, URLTimeoutError
-    _check_runtime(deadline=deadline)
-    if len(source.encode('utf-8')) > BYTE_LIMIT:
-        raise BrewdocError('JS resource main source byte limit exceeded')
+def _start_worker():
+    """Give exactly one capture child a private two-way channel."""
+    if sys.platform == 'win32':
+        from ._urljs.windows import start_worker
+        return start_worker(lambda handle: child_command('js', str(handle), str(os.getpid())), PROCESS_LIMIT)
     parent_socket, child_socket = socket.socketpair()
     parent = Connection(parent_socket.detach())
     descriptor = child_socket.fileno()
@@ -535,6 +578,25 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         raise BrewdocError('JS child start failed') from exc
     finally:
         child_socket.close()
+    return process, parent, None
+
+
+def render(source, final_url, fetch, deadline, *, soft_window, content_targets=()):
+    """Acquire child-requested resources and return a bounded frozen DOM."""
+    from .htmlurl import URLPolicyError, URLResourceError, URLTimeoutError
+    _check_runtime(deadline=deadline)
+    if len(source.encode('utf-8')) > BYTE_LIMIT:
+        raise BrewdocError('JS resource main source byte limit exceeded')
+    try:
+        process, parent, job = _start_worker()
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise BrewdocError('JS child start failed') from exc
+    if job is not None:
+        import _winapi
+        from ._urljs import windows
+        cancel_code = windows.CANCELLED
+    else:
+        cancel_code = -signal.SIGKILL
     cancelled = False
     cancellation_lock = threading.Lock()
     fallback = False
@@ -551,7 +613,10 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             if cancelled or process.poll() is not None:
                 return
             try:
-                os.killpg(process.pid, signal.SIGKILL)
+                if job is not None:
+                    windows.terminate(job)
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
                 cancelled = True
             except (ProcessLookupError, PermissionError):
                 pass
@@ -563,7 +628,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
         while True:
             now = time.monotonic()
             timing_stop = timing_stop or now >= deadline
-            if not parent.poll(max(0, min(recovery_deadline - now, 0.05))):
+            if not _poll(parent, max(0, min(recovery_deadline - now, 0.05))):
                 if process.poll() is not None:
                     if cancelled:
                         fallback = True
@@ -663,7 +728,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 raise BrewdocError('JS child cancellation unproved')
             if fallback:
                 for _ in range(100):
-                    if not parent.poll(0):
+                    if not _poll(parent, 0):
                         break
                     try:
                         terminal = _receive(parent)
@@ -673,11 +738,13 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                         raise
                     if terminal.get('kind') != 'timing' and terminal != {'kind': 'error', 'cause': 'timing'}:
                         raise BrewdocError('JS resource terminal refusal prohibits fallback')
-            if process.returncode != 0 and not (cancelled and process.returncode == -signal.SIGKILL):
+            if process.returncode != 0 and not (cancelled and process.returncode == cancel_code):
                 raise BrewdocError('JS child crash refused')
-            if fallback and not reported and not (cancelled and process.returncode == -signal.SIGKILL):
+            if fallback and not reported and not (cancelled and process.returncode == cancel_code):
                 raise BrewdocError('JS child cancellation unproved')
         finally:
+            if job is not None:
+                _winapi.CloseHandle(job)
             parent.close()
 
 
@@ -746,7 +813,12 @@ def _worker_fd(descriptor, parent_pid):
     """Open the inherited private descriptor without starting helper processes."""
     global _CHILD_ONLY
     _CHILD_ONLY = True
-    _worker(Connection(descriptor), parent_pid)
+    if sys.platform == 'win32':
+        from multiprocessing.connection import PipeConnection
+        os.set_handle_inheritable(descriptor, False)
+        _worker(PipeConnection(descriptor), parent_pid)
+    else:
+        _worker(Connection(descriptor), parent_pid)
 
 
 def _worker(channel, parent_pid):
@@ -756,14 +828,22 @@ def _worker(channel, parent_pid):
         while os.getppid() == parent_pid:
             time.sleep(0.05)
         os._exit(1)
-    threading.Thread(target=parent_watchdog, daemon=True).start()
-    import resource
-    resource.setrlimit(resource.RLIMIT_CPU, (45, 45))
-    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-    if sys.platform == 'linux':
-        resource.setrlimit(resource.RLIMIT_AS, (PROCESS_LIMIT, PROCESS_LIMIT))
+    if sys.platform != 'win32':
+        threading.Thread(target=parent_watchdog, daemon=True).start()
+        import resource
+        resource.setrlimit(resource.RLIMIT_CPU, (45, 45))
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+        if sys.platform == 'linux':
+            resource.setrlimit(resource.RLIMIT_AS, (PROCESS_LIMIT, PROCESS_LIMIT))
     try:
         record = _receive(channel)
+        if sys.platform == 'win32':
+            from ._urljs.windows import check_job
+            check_job(PROCESS_LIMIT)
+            if record == {'probe': True}:
+                _guarded_call(lambda: None)
+                _send(channel, {'kind': 'ready'})
+                return
         result = _guarded_call(lambda: _capture(record['source'], record['url'], channel,
                                float(record['soft_window']), float(record['deadline']), record.get('content_targets', ())),
                                protect=True)
@@ -783,9 +863,8 @@ def _worker(channel, parent_pid):
 
 def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
-    from ._urljs.native import Context, NativeError
+    from ._urljs.native import Context, NativeError, process_memory
     from .htmlurl import URLTimeoutError
-    import resource
     started = time.monotonic()
     soft_end = started + soft_window
     errors = []
@@ -814,11 +893,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
     try:
-        worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text()
+        worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
         bundle, marker, suffix = worker.rpartition('\nexport {')
         if not marker or not suffix.endswith('};\n'):
             raise BrewdocError('JS installed DOM bundle shape refused')
-        glue = Path(__file__).with_name('_urljs').joinpath('glue.js').read_text()
+        glue = Path(__file__).with_name('_urljs').joinpath('glue.js').read_text(encoding='utf-8')
         native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap')
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
                  'RunTimer', 'Clock', 'Errors', 'Ready',
@@ -835,8 +914,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             value = native.snapshot() if name == 'Snapshot' else native.call('__small' + name, *args)
             if name != 'Violation' and int(native.call('__smallViolation')):
                 raise BrewdocError('JS resource scheduler or write limit exceeded')
-            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-            if rss * (1 if sys.platform == 'darwin' else 1024) > PROCESS_LIMIT:
+            if process_memory() > PROCESS_LIMIT:
                 raise BrewdocError('JS resource process memory limit exceeded')
             return value
         def inspect_pending(timers=None):

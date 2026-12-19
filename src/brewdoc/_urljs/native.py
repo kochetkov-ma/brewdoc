@@ -4,11 +4,12 @@ import ctypes
 import importlib.metadata
 import importlib.util
 import platform
+import sys
 import threading
 import time
 from urllib.parse import urljoin, urlsplit
 
-from . import QUICKJS_ENGINE, QUICKJS_PACKAGE
+from . import QUICKJS_ENGINE, QUICKJS_PACKAGE, WINDOWS_DLL_SHA256
 
 
 class NativeError(RuntimeError):
@@ -57,22 +58,55 @@ class _Allocators(ctypes.Structure):
     _fields_ = [('calloc', _CALLOC), ('malloc', _MALLOC), ('free', _FREE), ('realloc', _REALLOC), ('usable', _USABLE)]
 
 
-def preflight():
+_LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800
+
+
+def _library() -> ctypes.CDLL:
+    """Load the pinned library without searching for an arbitrary system QuickJS."""
+    machine = platform.machine().lower()
+    if sys.platform == 'win32':
+        import hashlib
+        import sysconfig
+        from pathlib import Path
+
+        if (machine not in ('amd64', 'x86_64') or sys.implementation.name != 'cpython'
+                or not (3, 12) <= sys.version_info < (3, 15) or sysconfig.get_config_var('Py_GIL_DISABLED')):
+            raise NativeError('JavaScript native ABI is unavailable on this platform')
+        # The Windows Python extension exports only PyInit__quickjs.
+        dll = Path(__file__).resolve().parents[1] / '_vendor' / 'quickjs-windows-x64.dll'
+        with dll.open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != WINDOWS_DLL_SHA256:
+                raise NativeError('JavaScript engine file identity differs')
+        return ctypes.CDLL(str(dll), winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)
+    if not (sys.platform == 'darwin' and machine == 'arm64'
+            or sys.platform == 'linux' and machine in ('arm64', 'aarch64', 'x86_64', 'amd64')):
+        raise NativeError('JavaScript native ABI is unavailable on this platform')
+    if importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
+        raise NativeError(f'JavaScript requires quickjs-ng=={QUICKJS_PACKAGE}')
+    spec = importlib.util.find_spec('_quickjs')
+    if spec is None or spec.origin is None:
+        raise NativeError('JavaScript requires the quickjs-ng extension')
+    return ctypes.CDLL(spec.origin)
+
+
+def process_memory() -> int:
+    """Return peak resident bytes in this process for both worker and DOM guards."""
+    if sys.platform == 'win32':
+        from .windows import process_memory as windows_memory
+        return windows_memory()
+    import resource
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return rss if sys.platform == 'darwin' else rss * 1024
+
+
+def preflight() -> ctypes.CDLL:
     """Validate installed version, platform, exports and JSValue ABI before HTTP."""
     if (ctypes.sizeof(_PTR) != 8 or ctypes.sizeof(_Value) != 16
             or ctypes.sizeof(_PropertyDescriptor) != 56 or ctypes.alignment(_PropertyDescriptor) != 8
             or tuple(getattr(_PropertyDescriptor, name).offset for name in ('flags', 'value', 'getter', 'setter')) != (0, 8, 24, 40)):
         raise NativeError('JavaScript requires a proved 64-bit ABI')
-    system, machine = platform.system(), platform.machine().lower()
-    if system not in ('Darwin', 'Linux') or machine not in ('arm64', 'aarch64', 'x86_64', 'amd64') or (system == 'Darwin' and machine != 'arm64'):
-        raise NativeError('JavaScript native ABI is unavailable on this platform')
     try:
-        if importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
-            raise NativeError(f'JavaScript requires quickjs-ng=={QUICKJS_PACKAGE}')
-        spec = importlib.util.find_spec('_quickjs')
-        if spec is None or spec.origin is None:
-            raise NativeError('JavaScript requires the installed render-js extra')
-        library = ctypes.CDLL(spec.origin)
+        library = _library()
         declarations = {
             'JS_GetVersion': (_TEXT, []),
             'JS_NewRuntime': (_PTR, []),
@@ -124,7 +158,7 @@ def preflight():
             raise NativeError('JavaScript embedded engine ABI version differs')
         return library
     except (importlib.metadata.PackageNotFoundError, OSError, AttributeError) as error:
-        raise NativeError('JavaScript native ABI unavailable; install the render-js extra') from error
+        raise NativeError('JavaScript native ABI unavailable') from error
 
 
 class Context:
@@ -138,7 +172,8 @@ class Context:
         self.allocations = {}
         self.allocated_bytes = 0
         self.heap_exhausted = False
-        self.allocator = ctypes.CDLL(None)
+        self.allocator = (ctypes.CDLL('ucrtbase.dll', winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)
+                          if sys.platform == 'win32' else ctypes.CDLL(None))
         for name, result, arguments in [('malloc', _PTR, [_SIZE]), ('calloc', _PTR, [_SIZE, _SIZE]), ('realloc', _PTR, [_PTR, _SIZE]), ('free', None, [_PTR])]:
             function = getattr(self.allocator, name)
             function.restype, function.argtypes = result, arguments
@@ -527,7 +562,6 @@ class Context:
 
     def snapshot(self):
         """Validate the source-used flat graph without traps, then serialize once."""
-        import resource
         values, descriptors = [], []
         cleanup = _PropertyDescriptor(0, _UNDEFINED, _UNDEFINED, _UNDEFINED)
         cleanup_address = ctypes.addressof(cleanup)
@@ -737,10 +771,8 @@ class Context:
                 if token in seen:
                     self._refuse_snapshot()
                 seen.add(token)
-                if len(seen) % 128 == 0:
-                    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-                    if rss * (1 if platform.system() == 'Darwin' else 1024) > 256 * 1048576:
-                        self._refuse_snapshot()
+                if len(seen) % 128 == 0 and process_memory() > 256 * 1048576:
+                    self._refuse_snapshot()
                 kind = number(data(current, key_map['nodeType']))
                 next_value = data(current, key_map['NEXT'])
                 if next_value.tag not in (-1, 2):

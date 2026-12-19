@@ -67,7 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always"),
                         help="run bounded JavaScript for --url. Use auto to run only on signs of "
                              "missing content. The bare flag means always. Omit for static capture "
-                             "(default). Requires brewdoc[render-js].")
+                             "(default). Requires CPython 3.12-3.14 on Windows x64, Linux x64/ARM64 "
+                             "or macOS ARM64.")
     parser.add_argument("--article", action="store_true",
                         help="keep main or article content; with none, render the whole clean page "
                              "and set receipt article_fallback: true")
