@@ -261,6 +261,14 @@ JS_ENVELOPE = {
 RAN_ENGINE = {"name": "quickjs-ng", "version": "0.18.0.2", "dom_name": "linkedom", "dom_version": "0.18.14"}
 SETTLED = {"requests": 0, "timers": 0, "modules": 0, "promises": 0, "jobs": False}
 FRAGMENT_SHOWN = "https://example.com/page?q=[redacted]#[redacted]"
+PARTIAL_NOTICE = ". Partial page capture. Some content may be missing."
+
+
+def expected_url_success(local, acquisition):
+    """Combine the local rendering summary with the expected URL capture evidence."""
+    suffix = {"partial": PARTIAL_NOTICE}.get(acquisition["capture_status"], "")
+    return dict(local, source=acquisition["requested_url"], receipt_schema="brewdoc.receipt/2",
+                reason=local["reason"] + suffix, acquisition=acquisition)
 
 
 @pytest.mark.parametrize("render_js,runtime,shown,expected_render,kind,envelope", [
@@ -315,7 +323,7 @@ def test_run_url_redacts_receipt_fragments_without_changing_runtime_or_identity(
     result = htmlurl._run_url(requested, render_js=render_js)
     # THEN runtime/hash preserve JS state while every displayed URL, including nested errors, hides it.
     assert (rendering_result(result), seen, rendered_urls, run(local)) == (
-        (0, dict(receipt, source=shown, receipt_schema="brewdoc.receipt/2", acquisition=acquisition), markdown),
+        (0, expected_url_success(receipt, acquisition), markdown),
         [runtime], expected_render, baseline,
     ), "Only display fields may redact the fragment; existing local conversion must remain exact."
 
@@ -363,8 +371,9 @@ def test_js_main_response_csp_presence_marks_valid_dom_partial(htmlurl, monkeypa
     # WHEN actual URL orchestration converts the valid DOM.
     result = htmlurl._run_url(url, render_js=True)
     # THEN unsupported CSP is visible instead of claiming settled browser policy.
-    assert rendering_result(result) == (0, dict(receipt, source=url, receipt_schema="brewdoc.receipt/2", acquisition=acquisition),
-                      markdown), "Main-response CSP must mark useful DOM partial and still convert."
+    assert rendering_result(result) == (
+        0, expected_url_success(receipt, acquisition), markdown,
+    ), "Main-response CSP must mark useful DOM partial and still convert."
 
 
 @pytest.mark.parametrize("render_js,envelope", [(False, {}), (True, JS_ENVELOPE)], ids=["static", "javascript"])
@@ -2154,10 +2163,9 @@ def test_static_shell_with_embedded_page_text_converts_a_partial_embedded_data_s
     # WHEN static URL acquisition checks the decoded page
     result = htmlurl._run_url(PAGE)
     # THEN it converts title, description and body items as a partial capture that keeps the JS error
+    acquisition = embedded(static_page(PAGE, body, snapshot.encode()), snapshot.encode())
     assert (rendering_result(result), calls) == (
-        (0, dict(receipt, source=PAGE, receipt_schema="brewdoc.receipt/2",
-                 acquisition=embedded(static_page(PAGE, body, snapshot.encode()), snapshot.encode())), markdown),
-        [PAGE],
+        (0, expected_url_success(receipt, acquisition), markdown), [PAGE],
     ), "a shell with enough embedded page text must convert that text instead of refusing"
 
 
@@ -2173,9 +2181,9 @@ def test_javascript_modes_build_embedded_data_from_the_static_source_when_the_ca
     # WHEN URL acquisition runs JS on it
     result = htmlurl._run_url(PAGE, render_js=render_js)
     # THEN one request and one render run, and the static source supplies the partial embedded-data snapshot
+    acquisition = embedded(js_page(PAGE, body, snapshot, recorded), snapshot)
     assert (rendering_result(result), events) == (
-        (0, dict(receipt, source=PAGE, receipt_schema="brewdoc.receipt/2",
-                 acquisition=embedded(js_page(PAGE, body, snapshot, recorded), snapshot)), markdown),
+        (0, expected_url_success(receipt, acquisition), markdown),
         ["runtime", PAGE, ("render", AIRBNB_SHELL, PAGE)],
     ), "a shell JS capture must fall back to embedded data from the static page, not the rendered DOM"
 

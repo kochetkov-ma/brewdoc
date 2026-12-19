@@ -2,6 +2,11 @@
 
 ## Reviewed comparisons
 
+The [0.10.0 candidate study](0.10.0/websites.md) covers 54 frozen website
+scenarios, 120 live pages, seven historical controls and a repeat of the
+55-document comparison. It reports provisional development scores separately
+from the independent sample. See the [offline capture instructions](../websites/README.md).
+
 | Versions | Selection | Execution per pass and version | Source review |
 |---|---|---|---|
 | [0.8.0 and 0.9.0](0.9.0/README.md) | 55 public inputs across 15 extensions, two passes each | 54 conversions and one expected scan refusal | [29 → 30 successes, 26 → 25 warnings, no failures](0.9.0/quality.md) |

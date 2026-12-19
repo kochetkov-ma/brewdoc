@@ -326,7 +326,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "html",
   "tables": 0,
-  "text_regions": 3,
+  "text_regions": 4,
   "unit_keys": [
    "chapter/000001"
   ],

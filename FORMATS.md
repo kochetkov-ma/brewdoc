@@ -210,6 +210,12 @@ four landmark roles keeps the element. First nonempty head title labels chapter/
 with entities decoded and Unicode kept, otherwise Untitled. Only .html is accepted.
 The readable adapter has no legacy artifacts; generic inspection artifacts remain available.
 
+Both default and article mode can recover a sole article inside a sidebar. The exact
+path is `body > aside > article > table`. The aside must have no role or role
+`complementary`, the article must have no landmark role listed above, and the data
+table needs content in at least two rows. A visible main or another visible article
+disables this exception. Only the article comes back from the sidebar.
+
 Charset precedence: a BOM (UTF-8, UTF-16BE, UTF-16LE), then the HTTP header label for `--url`,
 then the first declaring meta (`charset`, or http-equiv content-type) in the first 1,024 bytes,
 then UTF-8. Labels follow the WHATWG Encoding Standard, after trimming whitespace and quotes,
@@ -244,9 +250,12 @@ a local brewdoc.receipt/1 adds `charset_fallback` with the charset name, such as
 Prose/headings/lists/emphasis retain recovered DOM order. In prose and table cells,
 a `sup` element containing one plain text node of ASCII digits with an optional leading
 `+`, `-` or `−` uses Unicode superscripts. For example, `10<sup>24</sup>` becomes `10²⁴`.
-Pre and inline code outside tables
-become literal fences longer than any source backtick run; angle brackets, ampersands, whitespace,
-LF/tabs and repeated spaces are retained. Inline layout is omitted. Cell code uses
+In headings, `code` stays inline as ordinary escaped text when collapsing and trimming
+whitespace would leave it unchanged. Otherwise, `code` and `pre` outside tables use
+literal fences longer than any source backtick run. Angle brackets, ampersands, line
+breaks, tabs and repeated spaces survive. Inside `pre`, adjacent block lines share one
+break and paragraphs use two. Explicit newlines and `br` add their own breaks.
+Supported inline `display` declarations can join or separate lines. Cell code uses
 `Code: text="..."` with escaped literals; LF/tab/CR become &#10;/&#9;/&#13;.
 Emphasis and safe links balance around each nonempty segment across fences;
 code-only emphasis produces no delimiter paragraph.
@@ -254,7 +263,7 @@ code-only emphasis produces no delimiter paragraph.
 Since 0.7.0, the `[Link target]` records of 0.6.0 are standard Markdown links. A safe anchor
 whose content starts with an image wraps that image, `[![alt](src)](destination)`, inline in
 prose; a second image in the same anchor, or an image after link text, stays a separate image
-block. A safe anchor enclosing only code, or consumed inside code/pre, adds one
+block. A safe anchor enclosing only fenced code, or consumed inside a fence or cell code, adds one
 `[text](destination)` after the fence, in DOM order, in paragraphs or its original cell. The
 label is the anchor's literal text with whitespace runs collapsed to one space; whitespace-only
 text uses the destination as its label. Empty, hidden/excluded, unsafe or missing-target anchors
@@ -283,15 +292,29 @@ parent paragraph gets one blank line before it. Blockquotes prefix each line wit
 No list or quote records are emitted. Emitted paragraphs, literal blocks and link targets count
 once in text_regions; bare marker lines and empty fragments do not.
 
-Tables retain captions and recovered head/body/foot row/cell order. Spans expand to rectangular
-grids with origin content once and empty continuations. Nested tables remain in their cell as
-labelled row/column records with origin coordinates/spans. Cells apply the same page-chrome drop.
-A table with no `th` cell and no caption, and with a cell holding a paragraph, `div`, heading,
-list, table, blockquote or `pre`, is a layout table: its cells render as ordinary blocks in source
-order, so tables nested in it render as tables. Its positions still count toward the table limit.
-Form controls are dropped with their subtrees and values: button, input (every type), select,
-option, optgroup, datalist, textarea, output, progress and meter. Form, fieldset, legend, label,
-details and summary text stays as prose, including closed details; role=button content is ordinary prose.
+Tables retain captions and recovered head/body/foot row/cell order. The first grid row
+becomes the Markdown header even when every cell is a `td`. Spans expand to rectangular
+grids with origin content once and empty continuations. On row groups, rows and cells,
+`aria-hidden=true`, inline `visibility:hidden` and `visibility:collapse` leave blank positions,
+including spans. They count toward the table limit even when no visible cells remain
+and no grid is emitted. The `hidden` attribute and `display:none` remove positions.
+Nested tables remain in their cell as labelled records with origin coordinates and spans.
+Cells apply the same page-chrome rules. A table with no visible `th` or caption counts
+as layout when a visible cell holds a paragraph, `div`, heading, list, table, blockquote
+or `pre`. Its cells render as ordinary blocks in source order, so nested data tables
+render as tables. Its positions still count toward the table limit.
+
+The reader skips form values and control subtrees, including `input`, `select`, `option`,
+`optgroup`, `datalist`, `textarea`, `output`, `progress` and `meter`. It keeps visible
+`button` labels in headings, `article`, `main`, `section`, list items, paragraphs, figures, `dt`, `dd`,
+table cells and captions. Roles `main`, `article`, `listitem` and `heading` also qualify.
+Menu, navigation, toolbar and dialog ancestors exclude labels, as do button roles
+`menuitem`, `presentation` or `none`. Labels use visible text and images with distinct
+alt text. A button with `aria-controls` can repeat the preceding link's name, in which
+case the reader keeps the link alone. Other repeated actions can remain.
+An element such as a `div` with `role=button` still renders as ordinary prose.
+Form, fieldset, legend, label, details and summary text stays, including closed
+details in static HTML. Scripted snapshots use the [URL rules](#url-acquisition).
 
 Only normalized HTTP/HTTPS/mailto/relative/fragment targets become links. Other targets are inert.
 An image with nonempty alt text becomes `![alt](target)` in source position, inline in table
@@ -299,14 +322,20 @@ cells; data, unsupported or missing targets give `![alt]()`. Images without alt 
 image title attributes are not carried. Brewdoc never fetches image or link targets, though a
 Markdown viewer may load external images. Source IDs never become output anchors.
 
-HTML receipts list these `not_carried` entries in order: dynamic browser content, scripts and
-stylesheets; graphical SVG content, canvas pixels and MathML semantics; active media and embeds;
-inline code layout outside tables: rendered as fenced blocks; inline code monospace inside table
-cells; form controls and their values; images without alt text; navigation, header, footer and
-aside landmarks outside main or article content.
+HTML receipts list the following `not_carried` entries in order.
 
-Comments/head/scripts/styles/templates/active embeds are excluded. Direct hidden,
-aria-hidden=true and effective inline display:none/visibility:hidden omit entire subtrees.
+1. dynamic browser content, scripts and stylesheets
+2. graphical SVG content, canvas pixels and MathML semantics
+3. active media and embeds
+4. inline code styling in headings and inline layout of fenced examples
+5. inline code monospace inside table cells
+6. form controls and values except contextual button labels
+7. images without alt text
+8. navigation, header, footer and aside landmarks outside main or article content
+
+Comments/head/scripts/styles/templates/active embeds are excluded. The `hidden` attribute,
+`aria-hidden=true` and effective inline `display:none`, `visibility:hidden` or
+`visibility:collapse` suppress subtree content, with table positions handled as above.
 Inline declarations respect supported values/order/!important. Local HTML ignores stylesheets.
 [URL acquisition](#url-acquisition) also checks a subset of embedded display rules.
 Unknown nonexcluded elements retain children. SVG title/description/text, canvas fallback and
@@ -443,13 +472,21 @@ strings/output rollback also consume memory. These are policy limits, not capaci
 
 ## URL acquisition
 
---url explicitly acquires a static HTTP(S) page or supported document, then converts a frozen
-snapshot: UTF-8 HTML, UTF-8 text or the unchanged document bytes. Local HTML and APIs remain
-offline. Relative links/images resolve against final URL/valid base without fetching
-images/linked pages. A base that does not parse is ignored; a base with another scheme,
-credentials or a non-default port refuses. The default clean body retains source order.
+`--url` fetches a public HTTP(S) page or supported document, then converts a frozen
+snapshot of UTF-8 HTML, UTF-8 text or unchanged document bytes. Local HTML and APIs remain
+offline. The snapshot resolves relative links and images without fetching them.
+It uses the first `base[href]`. An absent or empty base follows the final HTTP URL
+or, for a JavaScript DOM, the current same-document route. A nonempty relative base
+in the initial page stays anchored to the final HTTP URL across history changes.
+The snapshot ignores a base that fails to parse. Unsupported schemes, credentials
+or a non-default port cause refusal.
+The default clean body retains source order.
 `--article` selects content under the [article contract](#article-selection).
 Local files and static capture do not execute scripts.
+
+Only the `javascript_dom` snapshot hides `noscript` and closed `details` content
+from readable output while retaining it for inspection. The first direct `summary`
+remains eligible. Any `open` attribute, including `open="false"`, opens a disclosure.
 
 URL shell checks and readable output ignore hidden text without changing the HTML sent to JS.
 BrewDoc uses neither a browser nor Readability. By default it checks embedded `<style>` rules
@@ -529,11 +566,17 @@ Since 0.7.0, decoded URL HTML is checked before conversion. Captcha, bot challen
 pages refuse at stage `challenge` with
 `URL captcha or bot challenge refused: <name> (HTTP <status>)` or `URL login page refused`;
 receipt `challenge` names cloudflare, ddos-guard, aws-waf, yandex-smartcaptcha, hcaptcha,
-recaptcha, datadome, qrator, generic or login. Evidence that decides alone: a
-`cf-mitigated: challenge` header, or a Cloudflare challenge script with a title holding "Just a
-moment" or "Attention required"; a final path `/showcaptcha` or a form posting to `/checkcaptcha`
-(yandex-smartcaptcha); a password field in a form with the exact title Login, Log in or Sign in, in
-any case. DataDome and QRATOR count only on a non-2xx answer: an `x-datadome` header or a
+recaptcha, datadome, qrator, generic or login. Any of the following is sufficient.
+
+- A `cf-mitigated: challenge` header or a Cloudflare challenge script with a title
+  containing “Just a moment” or “Attention required”.
+- The exact path `/showcaptcha` or a form action containing `/checkcaptcha` identifies
+  `yandex-smartcaptcha`. BrewDoc checks the final HTTP path and, after JavaScript,
+  the current same-document path. A match in a query or fragment alone does not count.
+  The receipt's `final_url` still identifies the HTTP destination.
+- A password field in a form with the exact page title Login, Log in or Sign in, in any case.
+
+DataDome and QRATOR count only on a non-2xx answer: an `x-datadome` header or a
 captcha-delivery.com reference (datadome); HTTP 439 or a `Server: QRATOR` header (qrator). Weak
 evidence counts only when the visible body text, without script, style, noscript and template, is
 under 1,000 characters: `Server: ddos-guard`, `/.well-known/ddos-guard/`, `token.awswaf.com` or
@@ -543,15 +586,23 @@ or "Проверяем браузер" (generic). Generic challenge phrases and 
 are checked in the title, visible body text and non-hidden body `noscript` text. This
 fallback text does not count toward the visible character limits.
 
-A page with that little text and at least one script is a JavaScript shell when it holds an
-enable-JavaScript message, or an empty `#root`, `#app`, `#__next` or `#__nuxt` element and under
-200 visible characters. Shell evidence beats the AWS WAF SDK host `token.awswaf.com` and the
+A page with under 1,000 visible characters and a script can be a JavaScript shell.
+Evidence includes an enable-JavaScript notice or, below 200 characters, an empty
+`#root`, `#app`, `#__next` or `#__nuxt`. With one populated `main` or, absent mains,
+one populated `article`, peripheral roots outside that section do not count.
+A single mention beginning a paragraph with “How to enable JavaScript” or “Guide to
+enable JavaScript” can be instructional. The first article needs a nonempty `h1`
+or `h2` and at least two nonempty paragraphs for that exception.
+Shell evidence beats the AWS WAF SDK host `token.awswaf.com` and the
 hCaptcha, reCAPTCHA and Turnstile hosts: such a page is a shell, not a challenge; other weak
 evidence, including `gokuProps`, still names a challenge. Static acquisition refuses it at
 `javascript_required` with `URL page needs JavaScript; retry with --render-js auto`. After JS
 capture, the same enable-JavaScript notice alone no longer signals a shell if the visible
 body gained at least 200 non-whitespace characters and no app root remains empty.
-Challenge checks still take precedence. A remaining shell refuses with
+For a `noscript` notice, shorter direct text can also qualify when the initially
+textless page fills the same sole, empty body-level `main`, custom element or `div`
+with an ID. A loading label does not qualify. Challenge checks still apply after JS.
+A remaining shell without enough embedded data refuses with
 `URL page content was not produced by the bounded JavaScript engine`.
 
 Since 0.7.1, a page that is still a shell, statically or after JS capture, first tries its static
@@ -567,8 +618,8 @@ li, dt, dd and blockquote blocks; a block holding "enable JavaScript", "JavaScri
 "включите JavaScript", "отключен JavaScript" or "JavaScript is disabled", in any case, drops.
 Repeated texts and copies of the title or description drop. With at least 200 body characters, the
 snapshot has the title as heading, then the description and body texts as paragraphs. The capture
-is partial, snapshot kind `embedded_data`, with one `javascript_required` error carrying the final
-URL; the exit code is 0. Otherwise the refusal above stands. In the 2026-10 pilot this read an
+is partial, snapshot kind `embedded_data`, and adds a `javascript_required` error carrying the
+redacted final URL. The exit code is 0. Otherwise the refusal above stands. In the 2026-10 pilot this read an
 Airbnb listing, a SoundCloud track and a Bluesky profile (static mode); crates.io and a dvnovosti
 story still refuse. Embedded data is a summary, not the rendered page. A non-2xx HTML answer with
 recognized challenge evidence refuses at `challenge`; otherwise, including a shell or an
@@ -583,7 +634,9 @@ covers prerequisites/DNS/connections/TLS/redirects/body/scripts/resources/JS wai
 returns immediately; there is no separate five-second network ceiling. JS capture also stops at a
 soft window of min(12, timeout/2) seconds from request start. Recovery is bounded to one second,
 cleanup to another 1.1 seconds. Local conversion/output follow; total CLI duration need not equal
-the wait budget.
+the wait budget. A longer timeout can help when a connection or download runs out of
+time. It can extend the JS window only up to the 12-second cap. The default already
+reaches that cap. Extra time cannot add unsupported browser features.
 
 `--render-js` requires `brewdoc[render-js]` with `quickjs-ng==0.18.0.2` and bundled LinkeDOM 0.18.14.
 No Node/browser/runtime downloads. Native ABI/resource prerequisites are checked before HTTP.
@@ -592,28 +645,48 @@ unsupported ABIs refuse. Execution is a separate process without filesystem/shel
 browser state; native limits are not an OS sandbox against engine vulnerabilities. Documents are
 never passed to JS: their capture status is `not_applied` with `always` and `static` with `auto`.
 
-Without `--render-js`, scripts stay inert. Bare `--render-js` means `--render-js always`
-and runs JS on every admitted HTML page. `--render-js auto` runs JS on a detected shell
-using the already decoded HTML, without fetching the main page again. Other pages stay static.
-Both modes check JS prerequisites before HTTP, and challenge or login pages refuse before
-any script runs. Receipt `render_js` is `auto`, `always` or null. `mode` names what ran.
-Prefer `auto` for unknown pages: `always` runs scripts even on pages that convert statically,
-and such a page can hit an engine quota and refuse.
+For an unfamiliar page, start with `--render-js auto`. It checks the initial HTML for
+executable scripts and signs of missing content. On a match, it runs JS without
+refetching the main page. Other pages stay static. Omitting `--render-js` always keeps
+scripts inert. Bare `--render-js` means `--render-js always` and runs JS on every admitted
+HTML page, even one that converts statically and could hit an engine quota. Both modes
+check JS prerequisites before HTTP. Detected challenges and logins refuse before JS.
+Receipt `render_js` is `auto`, `always` or null. `mode` names what ran.
 
-On pages with fewer than 200 visible characters, `auto` also detects inline classic scripts
-writing quoted markup such as `"<p>"` via `document.write` or `document.writeln`. Inline
-classic scripts and modules can also assign or append quoted markup to `innerHTML` or text
-to `textContent` or `innerText` on an empty visible container. This check requires a direct
-`document.getElementById` or `document.querySelector` call with a literal ID or simple
-class selector. More than 16 distinct selectors disable the container check. Names are limited
-to 256 ASCII characters. With no visible body text and exactly one empty visible `main`
-element, an external deferred script or module can also trigger `auto` unless marked `async`
-or `nomodule`. These checks cover initial HTML only and never override challenges.
+Auto also looks for these patterns. They can miss updates and never override challenges.
+
+- Below 200 visible body characters, an inline classic script can write quoted markup
+  such as `"<p>"` via `document.write` or `writeln`. An external script with “JavaScript
+  must be enabled” in `noscript` also qualifies.
+- A single `main`, or a single `article` when no main exists, is checked separately
+  from surrounding navigation. Below 200 characters there, an external script and a
+  lone loading paragraph can qualify. `Loading…` and `Loading...` work alone. In
+  `Loading orders…`, “orders” must match the section's sole visible `h1`.
+- A non-async external module or deferred classic script can accompany a single
+  empty visible `main`. On a textless page a non-async external script can follow
+  an empty body-level custom element or `div` with an ID. A module can have intervening
+  `link` hints with `rel=modulepreload` alone and nonempty `href`. BrewDoc skips those hints.
+- Below 200 characters in the primary section or, without one, the body, inline
+  scripts and modules can fill a visible empty or loading container via `innerHTML`,
+  `textContent` or `innerText`. The target may contain only text and comments.
+  For this check, `Loading…` qualifies and `Loading<span>…</span>` does not.
+  Direct `document.getElementById` or `document.querySelector`
+  calls use literal IDs or simple ID/class selectors with names up to 256 ASCII
+  characters. More than 16 distinct selectors disable this check. Inside a primary
+  section, updates in navigation, asides, footers or buttons do not qualify.
+
+The same container check accepts simple stored references in classic inline scripts
+up to 16,384 characters. The entire script must consist of up to 16 `const` bindings
+followed by up to 16 literal writes, immediate or in simple `queueMicrotask` or
+`setTimeout` callbacks. Computed selectors and general program flow are unsupported.
 
 The engine starts with `document.readyState` set to `loading`. It dispatches
 `readystatechange` at `interactive`, then `DOMContentLoaded` bubbles from the document
 to the window. At `complete`, another `readystatechange` precedes the window's `load` event.
 Both `document.onreadystatechange` and `window.onload` work alongside event listeners.
+Scripts can use global `Document`, `Element`, `addEventListener`, `removeEventListener`
+and `dispatchEvent`. Event targets and listener receivers can differ from a browser.
+`window.name` starts as an empty string on each capture.
 
 The finite subset supports DOM mutations, classic scripts, relative/dynamic module imports,
 Promise jobs, function timers, animation frames, GET fetch and async GET XHR. Only async XHR
@@ -628,7 +701,16 @@ a hard refusal.
 Capture normally finishes with no host request in flight or queued, no newly added script,
 no queued Promise job and no one-shot timer due within 500 ms. In both `auto` and `always`,
 a later one-shot callback matching the short-page container check can keep capture open
-only while at least one of its targets remains empty and the timer is due before the soft deadline.
+only when due before the soft deadline. Its selector must still match the original node
+with no child elements and either no text or a recognized loading label.
+Stored references require a matching callback in the same initial script.
+
+The timer check considers the target and its ancestors. The `hidden` attribute,
+`aria-hidden=true` or an effective inline `display:none`, `visibility:hidden` or
+`visibility:collapse` ends the wait for that target. Supported declarations follow
+source order and `!important`. For example, `display:none;display:block` permits
+waiting. This check does not compute stylesheet rules or layout.
+
 Other late timers, intervals, animation frames, unresolved promises and pending modules do
 not hold capture open. Pending work makes the capture partial. At the soft window,
 requests not yet served stay pending. Since 0.7.0 no
@@ -645,15 +727,37 @@ A sub-request with an invalid URL, such as `fetch('http://[')` or one over 8,192
 rejects inside the page like a browser TypeError, adds `ancillary_transport_failed` and capture
 continues. Since 0.7.0 so does a fetch, XHR, script or import whose URL is not HTTP(S), such as
 `data:`, `mailto:` or `ftp:`, without sending a request; a script with such a source fails alone.
-Inside the engine an unparseable or non-HTTP(S) `<base href>` is ignored like a browser; the
-snapshot base rule above still applies.
+The engine ignores an unparseable or non-HTTP(S) base in the initial document.
+The snapshot base rules above still apply.
 
 Script and module responses and `<script type>` values accept every WHATWG JavaScript MIME type
 essence, such as `text/javascript`, `application/x-javascript` or `text/jscript`, in any ASCII
 case. Other `type` values stay inert; other response types are a refused media type as above.
 
-Changing `location.hash` updates the fragment and queues a window `hashchange` event
-without navigation. History is read-only. LinkeDOM provides `MutationObserver`.
+Changing `location.hash` updates the fragment and queues a window `hashchange` event.
+Same-origin `history.pushState` and `replaceState` update `location`, `document.location`
+and `document.URL` without navigation or events. There is no traversal. History length
+starts at one and increases on push. State starts at null. Each call copies a tree
+of plain objects, dense arrays, strings, finite numbers, booleans and null. Limits
+are depth 16 with the root at zero, 1,024 values and 65,536 combined UTF-8 bytes
+for keys and strings. Cycles, shared objects and accessors are rejected.
+
+Scripts can insert or remove a `base` element and change its `href` by property
+assignment or `setAttribute`. The first `base[href]` governs `document.baseURI`
+and relative history updates. Removing the last base or clearing its `href` restores
+the current route. A new absolute HTTP(S) URL or root-relative path such as `/catalog/`
+can take effect after a history change. If BrewDoc first sees a changed path-relative
+base such as `catalog/` while the route differs from the HTTP URL, it refuses capture at
+`javascript` before using that ambiguous base. This check also applies to the final
+snapshot when the page makes no further requests.
+
+Each `fetch` call, XHR `open` and script discovery batch captures its own base,
+including the base for inline modules. Later changes leave earlier requests intact.
+The host rechecks the raw base attribute or same-origin route and validates
+each destination. The receipt reports the redacted snapshot base in `effective_base_url`
+and the HTTP destination in `final_url`.
+
+LinkeDOM provides `MutationObserver`.
 `innerWidth` starts at 1024 CSS pixels, is writable through window/global and resets next
 capture. Inline style reads mark partial without CSS/layout computation.
 `localStorage` and `sessionStorage` use separate empty stores discarded after capture.
@@ -673,7 +777,8 @@ tracks `innerWidth`. `matchMedia` checks screen/all and a single min/max-width i
 pixels against the current width. Print and unsupported queries return false. Listeners
 receive no change events. `requestIdleCallback` uses a cancellable zero-delay timer under
 the same quotas, with `didTimeout=false` and up to 50 ms reported by `timeRemaining()`.
-There is no crypto, MessageChannel or IntersectionObserver. Known limits: crates.io calls
+There is no crypto, MessageChannel or IntersectionObserver. BrewDoc never scrolls or
+clicks to reveal lazy content. Known limits: crates.io calls
 `new URL('a://')`, so with `auto` or `always` it refuses at `javascript_required` with
 `URL page content was not produced by the bounded JavaScript engine`; bundlephobia needs crypto
 and keeps its server-rendered content. A shell page whose content needs more than the bounded
@@ -709,12 +814,40 @@ address-space limit hit before the heap signal), a worker whose stop cannot be p
 timer count, refuse without output and take precedence. Ordinary script/API errors can produce
 useful partial DOM.
 
+After checking the rendered page for challenges, BrewDoc can select the original HTML
+as `initial_html_content_fallback` if the route and linked stylesheet results remain
+unchanged. This returns a partial snapshot without replaying scripts or mixing views.
+
+- A sole `main` or `article` that supplied all visible body text becomes empty or
+  shows only `Loading…` or `Loading...`. Both documents must contain exactly one
+  such section, counting hidden sections too. A `base[href]` inside either section
+  or any child element in the rendered section, even a hidden one, blocks recovery.
+  After clearing the section's contents, the complete parsed documents must serialize
+  identically. A changed base, section attribute or surrounding control prevents a match.
+- A script fails to load or execute, or a Promise rejection goes unhandled. The
+  receipt must record that failure. The page passes shell checks but still has
+  “JavaScript must be enabled” and a labelled link in `noscript`. The base, head
+  text and serialized body after visibility filtering must match the initial view.
+  This check allows fewer than 1,000 collapsed body characters and at most 200
+  traversed nodes. It accepts only `div`, `p`, `span`, `br`, `img`, `a`, `noscript`,
+  comments and body-level custom elements. A `role` or `contenteditable` attribute
+  rules out this fallback.
+
 URL receipts use brewdoc.receipt/2 with acquisition: redacted requested/final/base URLs, response/
 snapshot identities, mode, capture status, effective timeout_seconds and explicit omissions.
-JS snapshot kind is javascript_dom, initial_html_timeout_fallback, initial_html_heap_fallback,
-initial_html_dom_fallback or initial_html_timer_fallback; the fallbacks are original HTML, capture
-status partial, and add their own name as an error category. A static or JS capture of a shell can
-instead have kind embedded_data, described above.
+Under `acquisition`, `snapshot.kind` identifies the selected DOM, original HTML or
+embedded summary. A JS capture can use `javascript_dom`, `initial_html_timeout_fallback`,
+`initial_html_heap_fallback`, `initial_html_dom_fallback`, `initial_html_timer_fallback`
+or `initial_html_content_fallback`. Original HTML fallbacks mark capture partial and
+count their own name as an error category. The receipt retains up to 16 error entries.
+A static or JS capture of a shell can instead use `embedded_data` as described above.
+
+Since 0.10.0, a successful URL conversion with `acquisition.capture_status` set to
+`partial` appends `. Partial page capture. Some content may be missing.` to the
+top-level `reason`. The JSON receipt remains the first line on stdout, including
+with `--out`. The warning adds no text to Markdown and the exit code stays 0.
+Use `acquisition.errors` and `acquisition.pending` to investigate. Pending work
+alone can make a capture partial even when the error list is empty.
 
 Since 0.7.0, acquisition also always has these keys:
 

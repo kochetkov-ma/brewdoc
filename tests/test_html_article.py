@@ -12,6 +12,7 @@ import brewdoc
 from brewdoc import cli, htmljs, htmltext, htmlurl, service
 from test_contract import docx, zero_tally
 from test_html import HTML_OMISSIONS, expected_document, expected_receipt, supported_html
+from test_html_url import expected_url_success
 
 
 ARTICLE_OMISSION = (
@@ -517,9 +518,8 @@ def test_url_article_and_default_modes_preserve_complete_frozen_receipts_and_has
     document = {False: expected_document, True: article_document}[article](path, **options)
     name = "url-%s.html" % hashlib.sha256(URL.encode()).hexdigest()[:16]
     document = document.replace("sample.html", name)
-    expected = {False: expected_receipt, True: article_receipt}[article](path, None, options["regions"])
-    expected.update(source=URL, out=None, receipt_schema="brewdoc.receipt/2",
-                    acquisition=url_acquisition(body, snapshot, render_js))
+    local = {False: expected_receipt, True: article_receipt}[article](path, None, options["regions"])
+    expected = expected_url_success(dict(local, out=None), url_acquisition(body, snapshot, render_js))
     assert calls == [], "the URL boundary must start without requests"
     # WHEN existing URL orchestration converts the final frozen snapshot
     result = rendering_result(htmlurl._run_url(URL, render_js=render_js, article=article))
@@ -543,8 +543,7 @@ def test_url_article_cli_publishes_selected_or_fallback_output_with_complete_acq
     name = "url-%s.html" % hashlib.sha256(URL.encode()).hexdigest()[:16]
     document, receipt = builders
     document = document(path, content, regions).replace("sample.html", name)
-    expected = dict(receipt(path, out, regions), source=URL,
-                    receipt_schema="brewdoc.receipt/2", acquisition=url_acquisition(body, snapshot, render_js))
+    expected = expected_url_success(receipt(path, out, regions), url_acquisition(body, snapshot, render_js))
     arguments = ["--url", URL, "--article", "--out", str(out)] + ["--render-js"] * render_js
     converted = []
     local_run = htmlurl.run
