@@ -7,3 +7,4 @@ benchmarks/corpus.json text eol=lf
 .github/standalone-licenses/** -text
 .github/distribution.json text eol=lf
 src/brewdoc/**/*.py text eol=lf
+src/brewdoc/_vendor/linkedom-worker.js -text -whitespace

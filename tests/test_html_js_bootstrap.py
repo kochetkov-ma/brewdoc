@@ -15,7 +15,7 @@ from brewdoc.common import BrewdocError
 from brewdoc._urljs.native import Context, NativeError
 
 try:
-    ENGINE_AVAILABLE = importlib.metadata.version("quickjs-ng") == "0.17.0.1"
+    ENGINE_AVAILABLE = importlib.metadata.version("quickjs-ng") == "0.18.0.2"
 except importlib.metadata.PackageNotFoundError:
     ENGINE_AVAILABLE = False
 

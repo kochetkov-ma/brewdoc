@@ -213,7 +213,7 @@ def fake_package_command(arguments, cwd):
     operations = {"export": lambda: Path(arguments[-1]).write_bytes(b"locked requirements\n"),
                   "--version": lambda: None, "rev-parse": lambda: None}
     operations[arguments[1]]()
-    replies = {"export": b"", "--version": b"uv 0.12.21", "rev-parse": b"a" * 40}
+    replies = {"export": b"", "--version": b"uv 0.14.0", "rev-parse": b"a" * 40}
     return subprocess.CompletedProcess(arguments, 0, replies[arguments[1]], b"")
 
 
@@ -473,7 +473,7 @@ def test_parent_verification_requires_actual_inspection_api_evidence(tmp_path, m
 
     def command(arguments, cwd):
         """Substitute tool/install edges while retaining actual parent evidence admission."""
-        replies = {"--version": b"uv 0.12.21", "rev-parse": b"a" * 40, "venv": b"", "pip": b"",
+        replies = {"--version": b"uv 0.14.0", "rev-parse": b"a" * 40, "venv": b"", "pip": b"",
                    "-I": json.dumps(child).encode()}
         return subprocess.CompletedProcess(arguments, 0, replies[arguments[1]], b"")
 
@@ -533,7 +533,7 @@ def test_actual_verify_requires_mandatory_current_fixture_authority_before_comma
     def command(arguments, cwd):
         """Retain actual consumer admission while substituting only install/process edges."""
         calls.append(arguments)
-        replies = {"--version": b"uv 0.12.21", "rev-parse": b"a" * 40, "venv": b"", "pip": b"",
+        replies = {"--version": b"uv 0.14.0", "rev-parse": b"a" * 40, "venv": b"", "pip": b"",
                    "-I": json.dumps(child).encode()}
         return subprocess.CompletedProcess(arguments, 0, replies[arguments[1]], b"")
 

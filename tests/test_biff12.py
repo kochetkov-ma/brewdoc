@@ -9,6 +9,7 @@ import struct
 import subprocess
 import zipfile
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -1087,7 +1088,7 @@ def _renamed_public_sst(tmp_path):
 
 
 @pytest.mark.corpus
-def test_biff12_public_native_sst_filename_survives_optional_calamine_panic_with_exact_source_evidence(tmp_path):
+def test_biff12_renamed_sst_preserves_native_cells_when_calamine_rejects_the_index(tmp_path):
     # GIVEN only the declared SST part name and its actual relationship target change
     path = _renamed_public_sst(tmp_path)
     with zipfile.ZipFile(path) as source:
@@ -1107,14 +1108,14 @@ def test_biff12_public_native_sst_filename_survives_optional_calamine_panic_with
             and item["location"]["cell"] == "B1"]) == (27, [("a", 0)]), (
         "a valid relationship-selected SST must retain native addressed cell/cache evidence through a binding failure")
     assert [item["details"]["reason"] for item in failures] == [
-        "PanicException: index out of bounds: the len is 0 but the index is 3"], (
+        "CalamineError: Unrecognized shared string index: 3"], (
         "the optional binding failure must be disclosed without converting native extraction into an empty report")
     assert {item["status"] for item in first["coverage"] if item["document"] == "document/000001"} == {"complete"}, (
         "optional typed-cache enrichment cannot falsely degrade complete native source capabilities")
 
 
 @pytest.mark.corpus
-def test_biff12_calamine_panic_fallback_matches_native_only_cells_and_original_sst_artifact(tmp_path, monkeypatch):
+def test_biff12_calamine_fallback_matches_native_only_cells_and_original_sst_artifact(tmp_path, monkeypatch):
     # GIVEN the valid renamed source triggers the installed binding's optional cache limitation
     path = _renamed_public_sst(tmp_path)
     with zipfile.ZipFile(path) as package:
@@ -1227,7 +1228,7 @@ def test_optional_cache_failure_discards_partial_typed_overlay_without_degrading
 
 
 @pytest.mark.corpus
-def test_biff12_readable_panic_refusal_preserves_requested_report_vba_source_and_native_payload(tmp_path):
+def test_biff12_readable_sst_refusal_preserves_requested_report_vba_source_and_native_payload(tmp_path):
     # GIVEN valid original inspection succeeds and requested evidence is independent of readable calamine
     source = _renamed_public_sst(tmp_path)
     report = inspect_document(source)
@@ -1238,22 +1239,45 @@ def test_biff12_readable_panic_refusal_preserves_requested_report_vba_source_and
     output, saved, code_path, native_path = (tmp_path / name for name in ("out.md", "report.json", "module.bas", "sst.bin"))
     output.write_bytes(b"previous Markdown\r\n")
     assert len(native_bytes) == 164, "the requested native payload is the original declared SST source"
-    # WHEN readable conversion refuses its binding panic through the existing service artifact transaction
+    # WHEN Calamine cannot resolve a shared string in the renamed part
     code, receipt, markdown = run(source, output, artifact_outputs={
         "inspection/report": saved, script: code_path, native: native_path})
     # THEN only requested evidence commits and failed Markdown remains byte-exact
     assert (code, receipt["file_ok"], markdown, output.read_bytes(), json.loads(saved.read_bytes()),
             code_path.read_bytes(), native_path.read_bytes()) == (
         1, False, "", b"previous Markdown\r\n", report, script_bytes, native_bytes), (
-        "a native readable panic must refuse Markdown while preserving exact requested report, script and source artifacts")
-    assert receipt["reason"] == ("spreadsheet unreadable: %s: PanicException: " % source
-        + "index out of bounds: the len is 0 but the index is 3"), (
-        "the public refusal must identify the original binding panic without leaking a BaseException")
+        "a binding failure must refuse Markdown while preserving exact requested report, script and source artifacts")
+    assert receipt["reason"] == f"spreadsheet unreadable: {source}: Unrecognized shared string index: 3", (
+        "the public refusal must identify the unreadable shared string index")
+
+
+@pytest.mark.corpus
+def test_biff12_binding_panic_preserves_native_inspection_and_refuses_markdown(tmp_path, monkeypatch):
+    # GIVEN the installed PyO3 panic type can escape both Calamine entry points
+    source = _renamed_public_sst(tmp_path)
+    panic = workbook_inspection._calamine_panic_types()[0]
+    assert (panic.__module__, panic.__name__, panic.__base__) == ("pyo3_runtime", "PanicException", BaseException), (
+        "the injected panic must cross the ordinary Exception boundary")
+    binding = Mock()
+    binding.from_filelike.side_effect = panic("cache failed")
+    binding.from_path.side_effect = panic("reader failed")
+    monkeypatch.setattr(workbook_inspection, "CalamineWorkbook", binding)
+    monkeypatch.setattr(workbook_rendering, "CalamineWorkbook", binding)
+    # WHEN inspection and readable conversion encounter independent binding panics
+    report = inspect_document(source)
+    code, receipt, markdown = run(source, tmp_path / "out.md")
+    # THEN native evidence survives with an explicit diagnostic and Markdown is refused
+    cells = [item for item in report["findings"] if item["kind"] == "cell"]
+    failures = [item["details"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"]
+    assert (len(cells), failures, code, receipt["reason"], markdown) == (
+        27, [{"reason": "PanicException: cache failed", "reader": "python-calamine", "optional": True}],
+        1, f"spreadsheet unreadable: {source}: PanicException: reader failed", ""), (
+        "both panic boundaries must contain PyO3 failures and retain native cells")
 
 
 @pytest.mark.corpus
 @pytest.mark.parametrize("invalid", ["unknown-key", "collision", "directory-target"])
-def test_biff12_readable_panic_preservation_keeps_artifact_key_and_target_validation(tmp_path, invalid):
+def test_biff12_readable_sst_refusal_keeps_artifact_key_and_target_validation(tmp_path, invalid):
     # GIVEN native evidence exists but one requested artifact assignment is invalid
     source = _renamed_public_sst(tmp_path)
     report = inspect_document(source)
@@ -1279,11 +1303,11 @@ def test_biff12_readable_panic_preservation_keeps_artifact_key_and_target_valida
             source.read_bytes(), sorted(item.name for item in tmp_path.iterdir())) == (
         1, expected[invalid], "", b"previous Markdown\r\n", b"previous report", b"previous native",
         original_source, ["bad-target", "out.md", "renamed.xlsb", "report.json", "sst.bin"]), (
-        "panic normalization cannot bypass artifact key/target validation or modify existing source and destinations")
+        "a binding refusal cannot bypass artifact validation or modify existing source and destinations")
 
 
 @pytest.mark.corpus
-def test_biff12_readable_panic_artifact_transaction_rolls_back_partial_publication(tmp_path, monkeypatch):
+def test_biff12_readable_sst_refusal_rolls_back_partial_artifact_publication(tmp_path, monkeypatch):
     # GIVEN report and native-source destinations already contain independently preserved bytes
     source = _renamed_public_sst(tmp_path)
     report = inspect_document(source)

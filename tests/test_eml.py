@@ -395,7 +395,7 @@ def test_eml_html_body_refuses_when_html_parser_is_unavailable(tmp_path, monkeyp
 
     # THEN the existing named parser refusal preserves the destination
     assert (conversion, out.read_bytes()) == (
-        (1, _refusal(source, "HTML parser unavailable: selectolax 0.4.13: test missing backend"), ""),
+        (1, _refusal(source, "HTML parser unavailable: selectolax 1.0.2: test missing backend"), ""),
         b"keep",
     ), "HTML-only EML must reuse the existing HTML prerequisite refusal"
 

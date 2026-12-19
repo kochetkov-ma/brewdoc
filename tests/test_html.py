@@ -1377,7 +1377,7 @@ def test_native_initialization_failures_preserve_package_legacy_and_html_refusal
         "suffix_registered": True, "api_exported": True, "self_check": 1,
         "html": [1, {
             "file_ok": False, "route": "html",
-            "reason": "HTML parser unavailable: selectolax 0.4.13: simulated native initialization failure",
+            "reason": "HTML parser unavailable: selectolax 1.0.2: simulated native initialization failure",
             "source": "sample.html", "out": None, "receipt_schema": "brewdoc.receipt/1",
             "unit_kind": "chapter", "units": 0, "tables": 0, "text_regions": 0,
             "columns_split": 0, "dropped": zero_tally()["dropped"], "broken_ligature_words": 0,

@@ -3,7 +3,7 @@
 Link version-specific INSTALL.md for practical lifecycle instructions; historical
 0.2.0/0.3.0/0.3.1 tags lack that file and link their own README instead. Never change
 release tags/package bytes merely to revise notes.
-Current installation examples select 0.9.1. List a channel as available only after
+Current installation examples select 0.9.2. List a channel as available only after
 its publication and consumer acceptance.
 
 ## Release format
@@ -45,14 +45,14 @@ Put one `---` between Release notes and Installation. Every release body keeps
 concise, complete installation, downloads and documentation sections:
 
 - Installation states the Python prerequisite and all three exact-version choices:
-  `python -m pip install "brewdoc==0.9.1"` in an active virtual environment,
-  `uv tool install --python 3.12 "brewdoc==0.9.1"` and
-  `pipx install --python 3.12 "brewdoc==0.9.1"`. Replace 0.9.1 with the release
+  `python -m pip install "brewdoc==0.9.2"` in an active virtual environment,
+  `uv tool install --python 3.12 "brewdoc==0.9.2"` and
+  `pipx install --python 3.12 "brewdoc==0.9.2"`. Replace 0.9.2 with the release
   version and state its declared Python compatibility. Include
   `brewdoc --self-check` and `brewdoc file.pdf --out file.md`.
 - Public npm/npx commands require admission and consumer acceptance on Linux
-  x64/glibc and macOS ARM64. Use `npm install --global brewdoc@0.9.1` and
-  `npx --yes --package brewdoc@0.9.1 brewdoc --self-check` with the release version.
+  x64/glibc and macOS ARM64. Use `npm install --global brewdoc@0.9.2` and
+  `npx --yes --package brewdoc@0.9.2 brewdoc --self-check` with the release version.
   Staged notes keep their conditional-publication statement and omit npm commands.
   Homebrew stays pending until public formula readback and both-host acceptance;
   support metadata alone does not establish availability.
@@ -125,7 +125,7 @@ uv run --locked --extra render-js pytest -q
 node --test npm/test/launcher.test.cjs
 ```
 
-Use Python 3.12.14 (`.python-version`) and Node 24.21.0 ([tool pins](.github/distribution.json)). Verify final wheel and
+Use Python 3.12.14 (`.python-version`) and Node 24.24.0 ([tool pins](.github/distribution.json)). Verify final wheel and
 sdist installations outside the source checkout; source tests do not prove installability.
 CI runs small API/CLI/install/native/npm smoke checks plus four actual Windows
 source DNS lifecycle cases. Full Python/corpus/Node suites remain local. Native

@@ -155,7 +155,7 @@ def runtime_hook_fixture(tmp_path, monkeypatch):
     environment = tmp_path / 'environment'
     paths = {'pyinstaller': 'lib/site-packages/PyInstaller/hooks/rthooks/pyi_rth_inspect.py',
              'pyinstaller-hooks-contrib': 'lib/site-packages/_pyinstaller_hooks_contrib/rthooks/pyi_rth_cryptography_openssl.py'}
-    versions = {'pyinstaller': '6.22.3', 'pyinstaller-hooks-contrib': '2026.8'}
+    versions = {'pyinstaller': '6.22.3', 'pyinstaller-hooks-contrib': '2026.11'}
     packages, scripts = {}, []
     for component, name in paths.items():
         source = environment / name
@@ -178,10 +178,10 @@ def test_actual_included_hook_sources_keep_full_original_attribution_and_pinned_
     # THEN every copied notice keeps complete source bytes and exact installed-tool provenance
     assert [(root / row['path']).read_bytes() for row in retained] == [Path(row[1]).read_bytes() for row in sorted(scripts)], (
         'runtime hook attribution retains original full file contents including the contributed 2024 header')
-    assert [(row['component'], row['version']) for row in hooks] == [('pyinstaller-hooks-contrib', '2026.8'), ('pyinstaller', '6.22.3')], (
+    assert [(row['component'], row['version']) for row in hooks] == [('pyinstaller-hooks-contrib', '2026.11'), ('pyinstaller', '6.22.3')], (
         'both installed tool versions stay attached to their actual captured hook sources')
     expected = []
-    for name, component, version in [('pyi_rth_cryptography_openssl.py', 'pyinstaller-hooks-contrib', '2026.8'),
+    for name, component, version in [('pyi_rth_cryptography_openssl.py', 'pyinstaller-hooks-contrib', '2026.11'),
                                      ('pyi_rth_inspect.py', 'pyinstaller', '6.22.3')]:
         payload = ('Original full hook source, copyright 2024: ' + component + '\n').encode()
         expected.append({'name': name, 'component': component, 'version': version, 'bytes': len(payload),

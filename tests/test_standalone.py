@@ -46,7 +46,7 @@ def test_native_build_rechecks_complete_source_membership_before_any_command(tmp
                  'wrong-map-digest': lambda: manifest.update(module_sources_sha256='0' * 64)}
     mutations[damage]()
     path.write_text(json.dumps(manifest))
-    monkeypatch.setattr(BUILDER, 'facts', lambda *args: {'uv': '0.12.21'})
+    monkeypatch.setattr(BUILDER, 'facts', lambda *args: {'uv': '0.14.0'})
     monkeypatch.setattr(BUILDER, 'verifier', lambda: verification)
     monkeypatch.setattr(BUILDER, 'command', lambda *args, **kwargs: pytest.fail('module drift reached a native build command'))
     # WHEN the actual native build entry admits its producer
@@ -66,7 +66,7 @@ def test_native_build_requires_mandatory_current_fixture_authority_before_comman
     monkeypatch.setattr(verification, 'command', fake_package_command)
     verification.prepare(checkout, bundle, smoke=smoke)
     damage_fixture_authority(checkout, bundle, damage)
-    monkeypatch.setattr(BUILDER, 'facts', lambda *args: {'uv': '0.12.21'})
+    monkeypatch.setattr(BUILDER, 'facts', lambda *args: {'uv': '0.14.0'})
     monkeypatch.setattr(BUILDER, 'verifier', lambda: verification)
     monkeypatch.setattr(BUILDER, 'command', lambda *args, **kwargs: pytest.fail('fixture authority bypass reached native command'))
     # WHEN the actual native entry admits full or smoke producer source
@@ -88,7 +88,7 @@ def test_native_runtime_entry_binds_root_and_runtime_fixture_authority(tmp_path,
     verification.prepare_runtime(checkout, bundle)
     runtime = bundle / 'ci-runtime'
     damage_fixture_authority(checkout, {'root': bundle, 'runtime': runtime}[side], damage)
-    monkeypatch.setattr(BUILDER, 'facts', lambda *args: {'uv': '0.12.21'})
+    monkeypatch.setattr(BUILDER, 'facts', lambda *args: {'uv': '0.14.0'})
     monkeypatch.setattr(BUILDER, 'verifier', lambda: verification)
     monkeypatch.setattr(BUILDER, 'command', lambda *args, **kwargs: pytest.fail('foreign runtime authority reached native command'))
     # WHEN a native build consumes that runtime packet through its existing entry

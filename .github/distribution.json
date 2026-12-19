@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "python": "3.12.14",
-  "uv": "0.12.21",
+  "uv": "0.14.0",
   "bundle": "one-folder",
   "targets": {
     "linux-x64": {
@@ -43,8 +43,8 @@
       "linux-x64": "brewdoc-linux-x64-glibc",
       "macos-arm64": "brewdoc-darwin-arm64"
     },
-    "node": "24.21.0",
-    "npm": "12.2.0"
+    "node": "24.24.0",
+    "npm": "12.2.3"
   },
   "signing": {
     "windows": "Unsigned; publisher signing has not been configured",
@@ -53,9 +53,10 @@
   },
   "release_features": [],
   "release_fixes": [
-    "Preserve DOCX and PPTX Unicode in the CLI and `run()` and calculate body size and SHA-256 from the emitted UTF-8 bytes. Direct `render_doc()` and `render_presentation()` calls retain ASCII output.",
-    "Keep numeric superscripts in static HTML, including units such as m² and powers such as 10²⁴.",
-    "Distinguish raised footnote digits after a standalone dash in PDF tables from negative numbers."
+    "Read uneven PDF columns in order and keep wrapped fields together in two-column tables with clear row boundaries.",
+    "Keep empty DOCX table rows and separate text boxes, paragraphs and nested cells without splitting words across formatting runs.",
+    "Summarize long runs of repeated styled blank cells in ODS output while preserving the original inspection findings.",
+    "Preserve the full message body and link offsets when inspecting MIME messages with mixed line endings."
   ],
   "releases": {
     "0.2.0": {

@@ -187,7 +187,7 @@ def test_watchdog_and_main_loop_signal_the_owned_group_once_before_reaping(monke
          "error_count": 1, "snapshot_kind": "initial_html_timeout_fallback",
          "pending": {"requests": None, "timers": None, "modules": None, "promises": None, "jobs": None},
          "counts": {"promise_jobs": None, "timer_callbacks": None},
-         "engine": "QuickJS-ng 0.17.0", "dom_bundle": "LinkeDOM 0.18.13", "soft_window_seconds": 0.5,
+         "engine": "QuickJS-ng 0.18.0", "dom_bundle": "LinkeDOM 0.18.14", "soft_window_seconds": 0.5,
          "unsupported": ["whole_document_parsed_before_scripts", "no_layout_or_intersection_observer",
                          "no_cookies_or_credentials", "no_browser_csp_enforcement",
                          "no_shadow_root_or_subframe_export", "no_canvas_media_or_service_workers",

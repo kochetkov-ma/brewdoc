@@ -191,7 +191,7 @@ textless-page notes to the receipt. A nonempty wholly textless PDF still refuses
 Requires CPython 3.12-3.14 and this exact conditional dependency:
 
 ```text
-selectolax==0.4.13; python_version < '3.15' and platform_python_implementation == 'CPython'
+selectolax==1.0.2; python_version < '3.15' and platform_python_implementation == 'CPython'
 ```
 
 Overall Python support stays >=3.12. Other runtimes retain the HTML API/route but refuse with
@@ -585,7 +585,7 @@ soft window of min(12, timeout/2) seconds from request start. Recovery is bounde
 cleanup to another 1.1 seconds. Local conversion/output follow; total CLI duration need not equal
 the wait budget.
 
---render-js requires installed brewdoc[render-js]: QuickJS-ng 0.17.0.1 with bundled LinkeDOM 0.18.13.
+`--render-js` requires `brewdoc[render-js]` with `quickjs-ng==0.18.0.2` and bundled LinkeDOM 0.18.14.
 No Node/browser/runtime downloads. Native ABI/resource prerequisites are checked before HTTP.
 JS requires macOS ARM64 or 64-bit glibc Linux x86_64/aarch64; Windows, macOS Intel, musl, 32-bit and
 unsupported ABIs refuse. Execution is a separate process without filesystem/shell APIs or reused
@@ -758,13 +758,19 @@ and tables, and in PPTX slide text, tables, picture metadata and speaker notes.
 Control-character, ligature and whitespace cleanup still applies. Generated Markdown
 uses UTF-8 bytes. Direct `render_doc()` and `render_presentation()` retain ASCII output.
 
-DOCX accepts Transitional/Strict WordprocessingML. Main-story paragraphs/tables retain order;
-Title/Heading1-Heading9 start chapters. Tabs become spaces; line breaks remain. Nested tables flatten
-into parent cells. Within each outer cell, successive nonempty paragraph and nested cell text
-groups are separated by a space. Words split across inline runs stay joined. Inner table
-dimensions and empty inner cell positions are lost. Invalid/nonpositive spans use one column.
-Images/headers/footers/footnotes/comments,
-tracked-change reconstruction, list layout, style inheritance and vertical merge reconstruction are omitted.
+DOCX accepts Transitional and Strict WordprocessingML. Main-story paragraphs and tables
+retain source order. Title and Heading1 through Heading9 start chapters. Tabs become spaces
+and explicit line breaks remain in prose. Text from nonempty text boxes appears in source
+order, separated by spaces from surrounding text. BrewDoc does not reconstruct the boxes'
+positions on the page. Words split across inline runs stay joined.
+
+Tables retain every row with cells, even when all cells are empty. The first row becomes
+the Markdown header even if blank. A spanning cell puts its text in the first column
+of the span and leaves the rest empty. Invalid or nonpositive spans use one column. Nested tables
+flatten into parent cells. Spaces separate nonempty paragraphs and nested cell text
+within each outer cell. Inner table dimensions and empty inner cell positions are lost.
+The reader omits images, headers, footers, footnotes, comments, tracked-change
+reconstruction, list layout, style inheritance and vertical merge reconstruction.
 
 For namespace-qualified `mc:AlternateContent`, only the first direct qualified `mc:Fallback`
 is read. Choices are skipped; an alternative without a fallback contributes no text.
@@ -923,9 +929,12 @@ runtime. No article selection is applied.
 Named inline parts and attachment names appear in MIME order, with unnamed attachment markers.
 The readable attached-message inventory stops at `message/rfc822`. Attachment payloads,
 nested-message bodies, unselected alternatives and non-body inline resources are omitted
-from that projection. Independent inspection inventories MIME parts and admits recoverable payloads.
-Other headers, including Bcc, routing and signature fields, are omitted. No decryption or
-signature verification occurs.
+from that projection. The readable text also omits Bcc, routing and signature fields.
+No decryption or signature verification occurs.
+
+Independent inspection inventories MIME parts and admits recoverable payloads.
+It recognizes a blank line between headers and body even when adjacent lines use
+different CR, LF or CRLF endings. This preserves the body bytes and link offsets.
 
 The parser admits at most 1,024 retained MIME nodes before constructing the next node.
 Root depth one is checked against a maximum of 64 before body selection. Parser recursion

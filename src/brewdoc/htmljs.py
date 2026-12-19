@@ -19,7 +19,10 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from .common import BrewdocError
 from ._standalone import child_command
+from ._urljs import LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE
 
+_ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
+_DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
 BYTE_LIMIT = 8 * 1048576
 IPC_LIMIT = 18 * 1048576
 PROCESS_LIMIT = 256 * 1048576
@@ -121,7 +124,7 @@ def _check_runtime(*, deadline=None):
     if deadline is not None:
         _remaining(deadline)
     try:
-        if importlib.metadata.version('quickjs-ng') != '0.17.0.1':
+        if importlib.metadata.version('quickjs-ng') != QUICKJS_PACKAGE:
             raise BrewdocError('JS installed engine version refused')
         from ._urljs.native import NativeError, preflight
     except (ImportError, importlib.metadata.PackageNotFoundError, OSError) as exc:
@@ -609,7 +612,7 @@ def _initial_capture(source, soft_window, errors=(), error_count=0, cause='initi
             'errors': recorded,
             'error_count': error_count + 1, 'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
             'counts': {'promise_jobs': None, 'timer_callbacks': None},
-            'engine': 'QuickJS-ng 0.17.0', 'dom_bundle': 'LinkeDOM 0.18.13',
+            'engine': _ENGINE, 'dom_bundle': _DOM_BUNDLE,
             'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
 
 
@@ -620,7 +623,7 @@ def _validate_capture(result, soft_window):
     if set(result) != required:
         raise BrewdocError('JS resource capture metadata invalid')
     valid = type(result['capture_status']) is str and result['capture_status'] in ('settled', 'partial')
-    valid = valid and result['engine'] == 'QuickJS-ng 0.17.0' and result['dom_bundle'] == 'LinkeDOM 0.18.13'
+    valid = valid and result['engine'] == _ENGINE and result['dom_bundle'] == _DOM_BUNDLE
     valid = valid and result['soft_window_seconds'] == soft_window and result['unsupported'] == list(OMISSIONS)
     categories = {'request_options_unsupported', 'request_headers_unsupported', 'cors_denied',
                   'resource_encoding_unsupported', 'ancillary_transport_failed', 'script_resource_failed',
@@ -771,7 +774,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             return {'html': snapshot,
                     'capture_status': 'partial' if timed or recorded or any(pending.values()) or unknown_modules else 'settled',
                     'errors': _capture_errors(recorded, 20), 'error_count': len(recorded), 'pending': pending, 'counts': counts,
-                    'engine': 'QuickJS-ng 0.17.0', 'dom_bundle': 'LinkeDOM 0.18.13',
+                    'engine': _ENGINE, 'dom_bundle': _DOM_BUNDLE,
                     'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
         parsed = urlsplit(url)
         location = {'href': url, 'protocol': parsed.scheme + ':', 'hostname': parsed.hostname,

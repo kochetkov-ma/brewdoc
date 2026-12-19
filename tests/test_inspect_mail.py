@@ -5,6 +5,8 @@ import hashlib
 import io
 import zipfile
 from email.message import EmailMessage
+from email.parser import BytesParser
+from email.policy import default
 from pathlib import Path
 
 import pytest
@@ -244,6 +246,26 @@ def test_headerless_mime_part_keeps_payload_and_link_offsets(prefix, suffix, pat
     ], "the complete original payload must own the link at its exact byte offsets"
 
 
+@pytest.mark.parametrize("separator", [b"\n\r\n", b"\r\n\n", b"\n\r", b"\r\r\n", b"\r\n\r", b"\r\n\r\n"])
+def test_mixed_mime_line_endings_preserve_headers_body_and_link_offsets(separator):
+    # GIVEN a single CRLF between fields and a blank line before the body
+    body = b"Hello https://hello.invalid\r\n\r\nTail"
+    source = b"Subject: Example\r\nX-Test: second" + separator + body
+    message = BytesParser(policy=default).parsebytes(source)
+    assert message.get_payload(decode=True) == body, "the mail parser must recognize the entire body"
+    # WHEN inspection reads the original bytes
+    context, _, _ = inspect(source)
+    # THEN both headers precede the exact payload and its payload-relative link
+    assert [(item["kind"], item["text"], context.payloads.get(item["artifact"]), item["target"],
+             item["location"].get("byte_start"), item["location"].get("byte_end"))
+            for item in context.findings] == [
+        ("mime-header", "Example", None, None, None, None),
+        ("mime-header", "second", None, None, None, None),
+        ("mime-text", body.decode("ascii"), body, None, None, None),
+        ("text_url", None, None, "https://hello.invalid", 6, 27),
+    ], "a line break inside the headers or body must not replace the first blank line"
+
+
 @pytest.mark.parametrize("first,second,invalid", [
     ("bad", "valid@example.org", 1),
     ("valid@example.org", "bad", 2),
@@ -267,9 +289,10 @@ def test_repeated_headers_keep_defects_on_their_own_occurrence(first, second, in
 
 
 @pytest.mark.parametrize("media", ["message/rfc822", "message/global"])
-def test_nested_messages_and_supported_attachments_recurse_with_exact_bytes(media):
+@pytest.mark.parametrize("separator", [b"\r\n\r\n", b"\r\r\n"])
+def test_nested_messages_and_supported_attachments_recurse_with_exact_bytes(media, separator):
     # GIVEN an attached message encoded as base64
-    nested = b"Subject: Inner\r\nContent-Type: text/plain\r\n\r\ninner body"
+    nested = b"Subject: Inner\r\nContent-Type: text/plain" + separator + b"inner body"
     source = ("Content-Type: %s\r\nContent-Transfer-Encoding: base64\r\n\r\n" % media).encode() + base64.b64encode(nested)
     assert base64.b64decode(source.split(b"\r\n\r\n")[1]) == nested, "nested bytes must be present"
     # WHEN the message payload is decoded and dispatched
@@ -299,6 +322,19 @@ def test_malformed_content_retains_raw_source_and_sticky_failure(headers, body):
     assert context.coverage[("document/000001", "text")]["status"] in (
         "partial", "unavailable"), "malformed content must never report complete text inspection"
     assert (html, embedded) == ([], []), "undecodable content must not be sent to consumers"
+
+
+@pytest.mark.parametrize("newline", [b"\r", b"\n", b"\r\n"])
+def test_header_record_budget_precedes_decoding_for_each_line_ending(newline):
+    # GIVEN two headers that exceed the remaining inspection budget
+    source = newline.join([b"Subject: hi", b"X-Test: second", b"", b"Hello"])
+    assert len(BytesParser(policy=default).parsebytes(source).items()) == 2, "both headers must be valid"
+    # WHEN inspection cannot admit the complete header block
+    context, _, _ = inspect(source, limits={"records": 5})
+    # THEN no header findings consume the space for the refusal
+    assert (context.findings, [(item["kind"], item["disposition"], item["reason"]) for item in context.components]) == (
+        [], [("mime-part", "unreadable", "inspection records limit exceeded: 5")],
+    ), "the same record limit must apply to every supported line ending"
 
 
 def test_decoding_budget_is_checked_before_payload_growth():
@@ -468,6 +504,35 @@ def test_plain_targets_keep_original_payload_byte_positions_and_literal_markup()
                                     for target in targets], "plain targets must preserve exact MIME payload positions"
     assert [item for item in context.findings if item["capability"] == "scripts"] == [], "literal plain markup must not become active content"
     assert (html, embedded) == ([], []), "plain text must not be dispatched as HTML or an invented attachment"
+
+
+@pytest.mark.parametrize("before,after,outer", [
+    (b"\r", b"\r\n", b"\r\n"),
+    (b"\r\n", b"\r", b"\r\n"),
+    (b"\r", b"\r", b"\r"),
+    (b"\n", b"\n", b"\n"),
+])
+def test_multipart_delimiters_keep_part_bytes_and_original_supplement_spans(before, after, outer):
+    # GIVEN two bodies whose enclosing and intervening delimiters may use different endings
+    preamble = b"Intro" + outer
+    second = b"Second https://hello.invalid"
+    source = (b"Content-Type: multipart/mixed; boundary=X\r\n\r\n" + preamble + b"--X" + outer +
+              b"\r\nFirst" + before + b"--X" + after + b"\r\n" + second + outer + b"--X--" + outer + b"Tail")
+    message = BytesParser(policy=default).parsebytes(source)
+    assert [part.get_payload(decode=True) for part in message.iter_parts()] == [b"First", second], (
+        "the mail parser must recognize exactly two intact payloads")
+    # WHEN inspection separates each child from its surrounding boundary lines
+    context, _, _ = inspect(source)
+    # THEN only the second child owns the link, while supplements use whole-message offsets
+    assert [(item["kind"], item["location"]["mime_path"], context.payloads.get(item["artifact"]),
+             item["target"], item["location"].get("byte_start"), item["location"].get("byte_end"))
+            for item in context.findings[1:]] == [
+        ("mime-preamble", "1", preamble, None, source.index(preamble), source.index(b"--X")),
+        ("mime-text", "1.1", b"First", None, None, None),
+        ("mime-text", "1.2", second, None, None, None),
+        ("text_url", "1.2", None, "https://hello.invalid", 7, 28),
+        ("mime-epilogue", "1", b"Tail", None, source.index(b"Tail"), len(source)),
+    ], "delimiter line endings must not leak into payloads or merge adjacent parts"
 
 
 def test_nested_multipart_supplements_keep_exact_original_spans_and_legacy_bytes():
