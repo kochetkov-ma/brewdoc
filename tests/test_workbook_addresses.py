@@ -10,6 +10,7 @@ import pytest
 
 import brewdoc
 from python_calamine import CalamineWorkbook
+from brewdoc._inspection_common import INSPECTION_LIMITS
 from brewdoc.inspection import readable_projection
 from brewdoc.sheets import _render_book
 from test_inspect_workbook import _ods
@@ -112,10 +113,131 @@ def test_column_aa_far_row_and_large_sparse_ranges_do_not_allocate_blank_rectang
         '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Inputs"\n\n'
         'Source range: C5:XFD1048576\n\n'
         'Empty row and column gaps are omitted; source addresses are preserved.\n\n'
+        'Stored numbers shown; date formats were not applied.\n\n'
         '| Row | C | AA | XFD |\n| --- | --- | --- | --- |\n'
         '| 5 | C5: offset |  |  |\n| 100 |  | AA100: 42.0 |  |\n'
         '| 1048576 |  |  | XFD1048576: 7.0 |\n'
     ), "large empty spans must remain bounded without renumbering populated source cells"
+
+
+def body(markdown):
+    """Return the readable sheets without metadata, contents or the inspection supplement."""
+    readable = readable_projection(markdown)
+    return readable[readable.index('<a id="brewdoc-sheet-'):]
+
+
+def sheet_body(label, occupied, columns, rows, note=""):
+    """Declare one complete readable sheet from its range, column letters and table rows."""
+    return ('<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "%s"\n\n%sSource range: %s\n\n| Row | %s |\n%s\n%s' % (
+        label, note, occupied, " | ".join(columns), "| --- " * (len(columns) + 1) + "|", rows))
+
+
+DATE_ROWS = ("| 1 | A1: 2021-01-01 | B1: 15%s |\n| 2 | A2: 2021-01-02 | B2: 16%s |\n"
+             "| 3 | A3: 10 days, 15:10:10 | B3: 17%s |\n")
+FACT_ROWS = ('<row r="1"><c r="A1" s="1"><v>45366</v></c><c r="B1"><v>1</v></c><c r="C1"><v>2</v></c></row>'
+             '<row r="2"><c r="A2" t="e"><v>#DIV/0!</v></c><c r="B2" s="1"/><c r="C2"><f>1+2</f></c></row>')
+
+
+@pytest.mark.corpus
+@pytest.mark.parametrize("source, expected", [
+    pytest.param(lambda folder: FIXTURES / "xlsx/calamine-date.xlsx",
+                 sheet_body("Sheet1", "A1:B3", "AB", DATE_ROWS % ((".0",) * 3)), id="xlsx"),
+    pytest.param(lambda folder: FIXTURES / "xls/calamine-date.xls",
+                 sheet_body("Sheet1", "A1:B3", "AB", DATE_ROWS % (("",) * 3)), id="xls"),
+    pytest.param(lambda folder: FIXTURES / "xlsb/calamine-date.xlsb",
+                 sheet_body("Sheet1", "A1:B3", "AB", DATE_ROWS % ((".0",) * 3)), id="xlsb"),
+    pytest.param(lambda folder: FIXTURES / "ods/calamine-date.ods", sheet_body(
+        "Sheet1", "A1:B4", "AB", "| 1 | A1: 2021-01-01 | B1: 15.0 |\n| 2 | A2: 2021-01-01T10:10:10 | B2: 16.0 |\n"
+        "| 3 | A3: 10:10:10 | B3: 17.0 |\n| 4 | A4: 10:10:10.123456 | B4: 18.0 |\n"), id="ods"),
+    pytest.param(lambda folder: fidelity_book(folder / "facts.xlsx", rows=FACT_ROWS, label="S"), sheet_body(
+        "S", "A1:C2", "ABC", "| 1 | A1: 2024-03-15 | B1: 1.0 | C1: 2.0 |\n"
+        "| 2 | A2: #DIV/0! | B2: [blank] | C2: [missing cached result] |\n"), id="late-native-facts"),
+])
+def test_cut_inspection_report_keeps_every_row_date_and_native_fact(tmp_path, monkeypatch, source, expected):
+    # GIVEN a report limit that stops inspection early and a sheet above the dense display limit
+    path = source(tmp_path)
+    monkeypatch.setitem(INSPECTION_LIMITS, "report_bytes", 12_000)
+    monkeypatch.setattr("brewdoc.sheets.MAX_DENSE_CELLS", 1)
+    exhausted = brewdoc.inspect_document(path)["limits"]["exhausted"]
+    assert {item["limit"] for item in exhausted} == {"report_bytes"}, "the report must be cut before rendering"
+    # WHEN the service and the direct renderer convert the same source
+    code, _receipt, markdown = brewdoc.run(path)
+    direct, _tally = brewdoc.render_book(path)
+    # THEN both show the complete sheet, because readable cells do not depend on report capacity
+    assert (code, body(markdown), body(direct)) == (0, expected, expected), (
+        "a full report must never remove rows, dates, errors, blanks or missing-cache markers")
+
+
+@pytest.mark.corpus
+@pytest.mark.parametrize("name", [
+    "xlsx/calamine-merge_cells.xlsx", "xls/calamine-merge_cells.xls", "ods/calamine-merged_cells.ods",
+    "xlsb/calamine-issues.xlsb", "xls/calamine-xls_formula.xls"])
+def test_direct_scan_and_complete_report_render_identical_workbooks(name):
+    # GIVEN a workbook whose cells the inspection report covers completely
+    path = FIXTURES / name
+    cells = [row["status"] for row in brewdoc.inspect_document(path)["coverage"] if row["capability"] == "cells"]
+    assert cells == ["complete"], "the report route must supply every native cell"
+    # WHEN the service uses the report and the direct renderer scans the source itself
+    code, _receipt, markdown = brewdoc.run(path)
+    direct, _tally = brewdoc.render_book(path)
+    # THEN merges, blanks, errors and dates do not depend on the route
+    assert (code, readable_projection(markdown)) == (0, direct), "both native fact sources must agree byte for byte"
+
+
+@pytest.mark.parametrize("cell, row, shown", [
+    ('<c r="B50001" t="inlineStr"><is><t>note</t></is></c>', 50001, "| 50001 |  | B50001: note |\n"),
+    ('<c r="B1048576" s="1"/>', 1048576, "| 1048576 |  | B1048576: [blank] |\n"),
+], ids=["note", "leftover-formatting"])
+def test_distant_cell_keeps_the_date_format_of_nearby_cells(tmp_path, cell, row, shown):
+    # GIVEN a two-column table and one distant cell that stretches its range above the dense display limit
+    text = '<c r="%s" t="inlineStr"><is><t>%s</t></is></c>'
+    path = fidelity_book(tmp_path / "plan.xlsx", label="Plan", rows=(
+        '<row r="1">' + text % ("A1", "Task") + text % ("B1", "Start") + '</row><row r="2">' + text % ("A2", "Design")
+        + '<c r="B2" s="1"><v>45366</v></c></row><row r="%d">%s</row>' % (row, cell)))
+    # WHEN the sheet is converted
+    code, _receipt, markdown = brewdoc.run(path)
+    # THEN the date stays a date and only the empty rows are left out
+    occupied = "A1:B%d\n\nEmpty row and column gaps are omitted; source addresses are preserved." % row
+    assert (code, body(markdown)) == (0, sheet_body(
+        "Plan", occupied, "AB", "| 1 | A1: Task | B1: Start |\n| 2 | A2: Design | B2: 2024-03-15 |\n" + shown)), (
+        "a distant cell must not turn dates into serial numbers")
+
+
+def test_repeated_blank_rows_above_the_native_limit_are_disclosed_beside_complete_values(tmp_path):
+    # GIVEN one value above a million styled blank rows, as spreadsheets store whole-sheet formatting
+    path = tmp_path / "styled.ods"
+    path.write_bytes(_ods(
+        '<table:table-row><table:table-cell office:value-type="float" office:value="7"/></table:table-row>'
+        '<table:table-row table:number-rows-repeated="1048000"><table:table-cell table:style-name="s" '
+        'table:number-columns-repeated="1024"/></table:table-row>'))
+    # WHEN the native scan refuses to expand the blanks
+    code, _receipt, markdown = brewdoc.run(path)
+    # THEN the value is kept and the sheet names the facts that could not be checked
+    assert (code, body(markdown)) == (0, sheet_body("Inputs", "A1:A1", "A", "| 1 | A1: 7.0 |\n", note=(
+        "All stored values are shown, but formula errors, missing cached results, merged ranges and explicit blanks "
+        "may be unmarked and appear empty or as 0: native records limit 4000000 reached.\n\n"))), (
+        "incomplete native facts must be visible without refusing a complete table")
+
+
+@pytest.mark.parametrize("rows, cells, report_bytes, reason", [
+    pytest.param('<row r="1"><c r="A1"><v>1</v></c><c r="B1" t="s"><v>99</v></c></row>'
+                 '<row r="1048576"><c r="XFD1048576"><v>2</v></c></row>', 2_000_000, 67_108_864,
+                 "unreadable cells in a range above 2000000 cells", id="unreadable-cell-in-huge-range"),
+    pytest.param('<row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c></row>', 1, 12_000,
+                 "native records limit 2 reached", id="range-unknown-after-limit"),
+])
+def test_sheet_that_could_lose_cells_is_refused_by_name(
+        tmp_path, monkeypatch, rows, cells, report_bytes, reason):
+    # GIVEN a sheet whose cells neither calamine nor the native scan can supply completely
+    path = fidelity_book(tmp_path / "lost.xlsx", rows=rows, label="Big")
+    monkeypatch.setattr("brewdoc._inspection_workbook.MAX_GRID_CELLS", cells, raising=False)
+    monkeypatch.setitem(INSPECTION_LIMITS, "report_bytes", report_bytes)
+    # WHEN it is converted
+    code, receipt, markdown = brewdoc.run(path)
+    # THEN no partial table leaves the converter
+    assert (code, receipt["reason"], markdown) == (
+        1, "sheet 'Big' cannot be rendered completely: " + reason, ""), (
+        "a possibly incomplete sheet must be refused with its name and limit")
 
 
 def test_service_reuses_independent_inspection_and_saves_exact_report_with_readable_output(tmp_path, monkeypatch):
@@ -124,8 +246,8 @@ def test_service_reuses_independent_inspection_and_saves_exact_report_with_reada
     report = brewdoc.inspect_document(path)
     assert report["schema"] == "brewdoc.inspection/1", "inspection must exist independently of rendering"
     monkeypatch.setattr("brewdoc.sheets._workbook_cell_findings",
-                        lambda source, existing: tuple(item for item in existing["findings"]
-                                                      if item["document"] == existing["documents"][0]["id"]))
+                        lambda existing: tuple(item for item in existing["findings"]
+                                               if item["document"] == existing["documents"][0]["id"]))
     # WHEN an existing report enters the private renderer and normal service output transaction
     private = _render_book(path, None, _inspection_report=report)
     markdown_out, report_out = tmp_path / "source.md", tmp_path / "inspection.json"

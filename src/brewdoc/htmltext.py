@@ -9,7 +9,7 @@ from brewdoc._html_encoding import _decode_html
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
                             _emphasis, _escape_markdown_text, _merge_list, _ordered_marker,
-                            _source_lines, _url_target, new_tally, reading)
+                            _source_lines, _superscript, _url_target, new_tally, reading)
 
 _EXCLUDED = frozenset({"head", "script", "style", "template", "object", "embed", "iframe",
                        "audio", "video", "applet"})
@@ -30,7 +30,6 @@ _BREAKS = _BLOCKS | _HEADINGS | {"ul", "ol", "li", "blockquote"}
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
 _LAYOUT_BLOCKS = _HEADINGS | {"p", "div", "ul", "ol", "table", "blockquote", "pre"}
 _SPACE = re.compile(r"[ \t\r\n\f]+")
-_SUPERSCRIPT = str.maketrans("0123456789+-−", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
 _LANDMARKS = frozenset({"nav", "header", "footer", "aside"})
 _LANDMARK_ROLES = frozenset({"navigation", "banner", "contentinfo", "complementary"})
 # Concrete WAI-ARIA 1.2 roles; abstract roles are invalid in `role` and are skipped like unknown tokens.
@@ -54,9 +53,8 @@ _MARKDOWN_BYTE_LIMIT = 64 * 1048576
 def _node_text(node) -> str:
     """Escape one text node with collapsed whitespace, keeping meaningful Unicode."""
     text = _SPACE.sub(" ", node.text())
-    if (node.parent.tag == "sup" and node.prev is None and node.next is None
-            and re.fullmatch(r"[+−-]?[0-9]+", text.strip())):
-        text = text.translate(_SUPERSCRIPT)
+    if node.parent.tag == "sup" and node.prev is None and node.next is None:
+        text = _superscript(text)
     return _escape_markdown_text(text, preserve_unicode=True)
 
 

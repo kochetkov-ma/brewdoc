@@ -2,7 +2,10 @@ import importlib
 import itertools
 import json
 import os
+import socket
 import stat
+import subprocess
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -668,6 +671,100 @@ def test_cli_body_only_out_writes_body_bytes_in_the_route_encoding(tmp_path, cap
     assert out.read_bytes() == api_markdown.encode("utf-8"), "CLI files must preserve the complete inspected API output"
     assert (code, capsys.readouterr().out, rendering_bytes(out.read_bytes())) == (0, receipt, body), (
         "--body-only --out must keep the receipt and write the body in the route encoding")
+
+
+def pipe_without_reader(folder: Path) -> int:
+    """Return the writing end of a pipe whose reading end is closed."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    return writer
+
+
+def socket_without_reader(folder: Path) -> int:
+    """Return one end of a socket pair whose other end is closed."""
+    reader, writer = socket.socketpair()
+    reader.close()
+    return writer.detach()
+
+
+def unwritable_file(folder: Path) -> int:
+    """Return a read-only descriptor of an empty regular file, so every write to it fails."""
+    (folder / "stdout.bin").touch()
+    return os.open(folder / "stdout.bin", os.O_RDONLY)
+
+
+CLI = ["-m", "brewdoc.cli"]
+STUB = "import errno, io, pathlib, sys\nfrom brewdoc.cli import main\n%s\nsys.exit(main())\n"
+# Windows reports a write to a closed pipe as EINVAL.
+INVALID_WRITE = ["-c", STUB % """
+class Output(io.FileIO):
+    def write(self, data):
+        try:
+            return super().write(data)
+        except OSError:
+            raise OSError(errno.EINVAL, "Invalid argument") from None
+sys.stdout = io.TextIOWrapper(io.BufferedWriter(Output(1, "wb", closefd=False)))
+"""]
+INVALID_PATH = ["-c", STUB % """
+def refuse(self):
+    raise OSError(errno.EINVAL, "Invalid argument", str(self))
+pathlib.Path.is_file = refuse
+"""]
+NO_DESCRIPTOR = ["-c", STUB % """
+class Output(io.StringIO):
+    def write(self, text):
+        raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+sys.stdout = Output()
+"""]
+
+
+@pytest.mark.parametrize("entry", [
+    pytest.param(CLI, id="cli"),
+    pytest.param(["-m", "brewdoc._standalone"], id="standalone"),
+    pytest.param(INVALID_WRITE, id="windows-errno"),
+])
+def test_cli_keeps_the_receipt_and_stays_quiet_when_the_reader_stops_after_one_line(tmp_path, entry):
+    # GIVEN Markdown larger than any pipe buffer, so the child is still writing when the reader stops
+    path = tmp_path / "large.txt"
+    path.write_bytes(b"line of text\n" * 200_000)
+    receipt = json.dumps(brewdoc.run(path)[1], ensure_ascii=True, sort_keys=True) + os.linesep
+    reader, writer = os.pipe()
+    process = subprocess.Popen([sys.executable, *entry, str(path)], stdout=writer, stderr=subprocess.PIPE)
+    os.close(writer)
+    # WHEN the reader takes the receipt line and closes the pipe
+    with open(reader, "rb") as pipe:
+        line = pipe.readline()
+    stderr = process.communicate(timeout=300)[1]
+    # THEN the receipt is complete, stderr is empty and the undelivered output is a failure
+    assert (process.returncode, line, stderr) == (1, receipt.encode("ascii"), b""), (
+        "a closed pipe must end the CLI quietly with exit 1")
+
+
+@pytest.mark.parametrize(("entry", "options", "stdout", "code", "error", "outputs"), [
+    pytest.param(CLI, ["note.txt", "--out", "out.md"], pipe_without_reader, 1, [], {"out.md": b"note\n"}, id="out"),
+    pytest.param(CLI, ["--self-check"], pipe_without_reader, 1, [], {}, id="self-check"),
+    pytest.param(CLI, ["--help"], pipe_without_reader, 1, [], {}, id="help"),
+    pytest.param(CLI, ["note.txt"], socket_without_reader, 1, [], {}, id="socket",
+                 marks=pytest.mark.skipif(os.name == "nt", reason="a Windows socket handle is not a descriptor")),
+    pytest.param(NO_DESCRIPTOR, ["note.txt"], pipe_without_reader, 1, [], {}, id="no-descriptor"),
+    pytest.param(INVALID_WRITE, ["note.txt"], unwritable_file, 120,
+                 [b"OSError: [Errno 22] Invalid argument"], {"stdout.bin": b""}, id="regular-file"),
+    pytest.param(INVALID_PATH, ["note.txt"], pipe_without_reader, 1,
+                 [b"OSError: [Errno 22] Invalid argument: 'note.txt'"], {}, id="path-error"),
+])
+def test_cli_is_quiet_only_when_stdout_has_no_reader(tmp_path, entry, options, stdout, code, error, outputs):
+    # GIVEN a short document and a stdout that fails on the first write
+    written(tmp_path / "note.txt", "note\n")
+    descriptor = stdout(tmp_path)
+    # WHEN a real child writes to it
+    process = subprocess.Popen([sys.executable, *entry, *options], cwd=tmp_path, stdout=descriptor,
+                               stderr=subprocess.PIPE)
+    os.close(descriptor)
+    stderr = process.communicate(timeout=300)[1]
+    # THEN a missing reader leaves stderr empty, any other failure is named, and --out is still written
+    files = {item.name: item.read_bytes() for item in tmp_path.iterdir()}
+    assert (process.returncode, stderr.splitlines()[-1:], files) == (
+        code, error, {"note.txt": b"note\n"} | outputs), "only a missing reader may end the CLI quietly"
 
 
 def test_cli_refuses_body_only_with_self_check(monkeypatch, capsys):
