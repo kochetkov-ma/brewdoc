@@ -752,3 +752,37 @@ def test_soft_window_stops_module_import_fetches_before_the_next_module(markup, 
             captured['pending'], elapsed) == (
         *expected, 'partial', {**IDLE, 'requests': 1, 'modules': None}, pytest.approx(soft_window, abs=SETTLE_BOUND),
     ), 'the soft window must stop serial module imports like initial scripts, without a timeout or new error category'
+
+
+# Run the product worker, but never give it another turn after it reports a timing stop.
+_STALLED_AFTER_TIMING = """
+import os,sys,threading
+from brewdoc import htmljs
+send=htmljs._send
+def stall(channel,message):
+    send(channel,message)
+    if message['kind']=='timing':
+        threading.Event().wait()
+htmljs._send=stall
+htmljs._worker_fd(int(sys.argv[1]),os.getppid())
+"""
+
+
+@pytest.mark.parametrize(('script', 'expected'), [
+    pytest.param('try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
+                 (1, 'refused', 'javascript', ''), id='exceeded-quota-refuses'),
+    pytest.param('while(true){}', (0, 'partial', None, 'Catalog\n'), id='plain-timing-falls-back'),
+])
+def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
+    # GIVEN a runaway script whose worker gets no processor time once it has reported timing.
+    body = ('<html><body><p>Catalog</p><script>' + script + '</script></body></html>').encode()
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    processes = _replace_worker(monkeypatch, _STALLED_AFTER_TIMING)
+    assert processes == [], 'the stalled worker must belong to this capture'
+    # WHEN the CPU limit interrupts the script.
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
+    acquisition = receipt['acquisition']
+    # THEN an exceeded quota still refuses, and only pure timing publishes the original HTML.
+    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown, len(processes)) == (
+        *expected, 1,
+    ), 'a parent cancellation must never turn a hard quota refusal into a successful fallback'
