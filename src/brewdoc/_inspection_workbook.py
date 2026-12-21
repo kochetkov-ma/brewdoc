@@ -129,7 +129,7 @@ def _cached_values(data: bytes, context: InspectionContext, document: str) -> di
     values = {}
     bounds = {}
     for item in context.findings:
-        if item["document"] != document or item["kind"] != "cell":
+        if item["document"] != document or item["kind"] != "cell" or _cell_marker(item["details"]) == "[blank]":
             continue
         row, column = _coordinate(item["location"]["cell"])
         sheet_name = item["location"]["sheet"]
@@ -942,7 +942,7 @@ def _ods_blank_runs(findings: Sequence[dict], *, document: str, suffix: str) -> 
                  if not any(blocked[sheet, node >> n] & mask for n in range(node.bit_length())))
 
 
-def _workbook_cell_findings(path: Path, report: dict) -> tuple[dict, ...]:
+def _workbook_cell_findings(report: dict) -> tuple[dict, ...]:
     """Supply root-workbook source records from a complete report to the readable projection."""
     root = report["documents"][0]["id"]
     return tuple(item for item in report["findings"] if item["document"] == root
@@ -977,8 +977,8 @@ class _GridScan(InspectionContext):
         return ""
 
     def problem(self, document, capabilities, reason, location) -> None:
-        """Remember sheets with an unreadable native cell."""
-        if "cell" in location and "cells" in capabilities:
+        """Remember sheets with a native record that could hold an unreadable cell."""
+        if "cells" in capabilities:
             self.lost.add(location.get("sheet_ordinal"))
         super().problem(document, capabilities, reason, location)
 
@@ -1001,9 +1001,9 @@ class _GridScan(InspectionContext):
         return ""
 
     def stopped(self) -> str | None:
-        """Name the reader failure or first limit that stopped the native scan."""
+        """Name the reader failure or last limit that stopped the native scan."""
         if self.exhausted:
-            return "native %(limit)s limit %(maximum)d reached" % self.exhausted[0]
+            return "native %(limit)s limit %(maximum)d reached" % self.exhausted[-1]
         return self.failure and "native reader failed: " + self.failure
 
 

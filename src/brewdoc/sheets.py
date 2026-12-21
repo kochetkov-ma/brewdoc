@@ -101,30 +101,33 @@ def _span(points) -> int:
     return (max(rows) - min(rows) + 1) * (max(columns) - min(columns) + 1) if points else 0
 
 
+def _filled_points(records: list[dict], points: list[tuple[int, int]]) -> Iterator[tuple[int, int]]:
+    """Skip explicit blanks: calamine neither returns nor allocates them, however distant they are."""
+    cells = (item["details"] for item in records if item["kind"] == "cell")
+    return (point for point, details in zip(points, cells) if _cell_marker(details) != "[blank]")
+
+
 def _addressed_grid(sheet, records: list[dict], points: Iterator[tuple[int, int]], tally: dict,
                     runs: tuple[range, ...], stored: dict, markers: dict
                     ) -> tuple[list[list[str]], str | None, bool, bool, list[str]]:
     """Add generated axes and literal source addresses without expanding distant empty areas."""
     values = {}
-    calamine_nonempty = {}
     merge_bounds = []
     numbers = set()
 
     def keep_stored(point: tuple[int, int], value) -> None:
         """Fill a cell calamine did not supply, noting numbers that carry no date format."""
         if point not in values:
-            values[point] = "" if point in calamine_nonempty else _sheet_cell_text(value, tally)
-            if type(value) in (int, float) and point not in calamine_nonempty:
+            values[point] = _sheet_cell_text(value, tally)
+            if type(value) in (int, float):
                 numbers.add(point)
 
     if sheet is not None:
         top, left = sheet.start or (0, 0)
         for row, cells in enumerate(sheet.to_python(), top + 1):
             for column, value in enumerate(cells, left + 1):
-                text = _sheet_cell_text(value, tally)
-                calamine_nonempty[(row, column)] = value not in (None, "")
-                if text:
-                    values[(row, column)] = text
+                if value not in (None, ""):
+                    values[(row, column)] = _sheet_cell_text(value, tally)
     for point, value in stored.items():
         keep_stored(point, value)
     values.update(markers)
@@ -142,7 +145,7 @@ def _addressed_grid(sheet, records: list[dict], points: Iterator[tuple[int, int]
             row, column = point
             cut = max(cut, column)
             run = starts.get(index)
-            if run and not any(calamine_nonempty.get((row, c)) for c in range(column, column + len(run))):
+            if run and not any((row, c) in values for c in range(column, column + len(run))):
                 ends.append((row, column + len(run) - 1))
                 stop = run.stop
         if details.get("merge_range"):
@@ -271,7 +274,7 @@ def _render_book(path: Path, sheets, *, _zip_budget: _ZipBudget | None = None,
         if sheets is not None:
             _select_sheets(sheets, sheets)
         scan = None if _complete_cells(_inspection_report) else _scan_grid(path)
-        findings = _workbook_cell_findings(path, _inspection_report) if scan is None else scan.findings
+        findings = _workbook_cell_findings(_inspection_report) if scan is None else scan.findings
         source_locations = {}
         by_sheet = defaultdict(list)
         for item in findings:
@@ -307,7 +310,9 @@ def _render_book(path: Path, sheets, *, _zip_budget: _ZipBudget | None = None,
             markers = {} if scan is None else scan.markers[original, ordinal]
             alias = aliases.get(name, name)
             sheet, gap = _sheet_values(book, name, alias if alias in book_names else None, suffix,
-                                       _span([*points, *stored, *markers]), scan, ordinal)
+                                       _span([*_filled_points(records, points), *stored, *(
+                                           point for point, text in markers.items() if text != "[blank]")]),
+                                       scan, ordinal)
             runs = ()
             if records and suffix == ".ods":
                 root = records[0]["document"]

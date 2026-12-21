@@ -184,19 +184,23 @@ def test_direct_scan_and_complete_report_render_identical_workbooks(name):
     assert (code, readable_projection(markdown)) == (0, direct), "both native fact sources must agree byte for byte"
 
 
-def test_distant_note_keeps_the_date_format_of_nearby_cells(tmp_path):
-    # GIVEN four table cells and one note that stretch the range just above the dense display limit
+@pytest.mark.parametrize("cell, row, shown", [
+    ('<c r="B50001" t="inlineStr"><is><t>note</t></is></c>', 50001, "| 50001 |  | B50001: note |\n"),
+    ('<c r="B1048576" s="1"/>', 1048576, "| 1048576 |  | B1048576: [blank] |\n"),
+], ids=["note", "leftover-formatting"])
+def test_distant_cell_keeps_the_date_format_of_nearby_cells(tmp_path, cell, row, shown):
+    # GIVEN a two-column table and one distant cell that stretches its range above the dense display limit
     text = '<c r="%s" t="inlineStr"><is><t>%s</t></is></c>'
     path = fidelity_book(tmp_path / "plan.xlsx", label="Plan", rows=(
         '<row r="1">' + text % ("A1", "Task") + text % ("B1", "Start") + '</row><row r="2">' + text % ("A2", "Design")
-        + '<c r="B2" s="1"><v>45366</v></c></row><row r="50001">' + text % ("B50001", "note") + '</row>'))
+        + '<c r="B2" s="1"><v>45366</v></c></row><row r="%d">%s</row>' % (row, cell)))
     # WHEN the sheet is converted
     code, _receipt, markdown = brewdoc.run(path)
     # THEN the date stays a date and only the empty rows are left out
-    gaps = "Source range: A1:B50001\n\nEmpty row and column gaps are omitted; source addresses are preserved."
-    assert (code, body(markdown)) == (0, sheet_body("Plan", "A1:B50001", "AB", (
-        "| 1 | A1: Task | B1: Start |\n| 2 | A2: Design | B2: 2024-03-15 |\n| 50001 |  | B50001: note |\n"
-    )).replace("Source range: A1:B50001", gaps)), "a distant cell must not turn dates into serial numbers"
+    occupied = "A1:B%d\n\nEmpty row and column gaps are omitted; source addresses are preserved." % row
+    assert (code, body(markdown)) == (0, sheet_body(
+        "Plan", occupied, "AB", "| 1 | A1: Task | B1: Start |\n| 2 | A2: Design | B2: 2024-03-15 |\n" + shown)), (
+        "a distant cell must not turn dates into serial numbers")
 
 
 def test_repeated_blank_rows_above_the_native_limit_are_disclosed_beside_complete_values(tmp_path):
@@ -242,8 +246,8 @@ def test_service_reuses_independent_inspection_and_saves_exact_report_with_reada
     report = brewdoc.inspect_document(path)
     assert report["schema"] == "brewdoc.inspection/1", "inspection must exist independently of rendering"
     monkeypatch.setattr("brewdoc.sheets._workbook_cell_findings",
-                        lambda source, existing: tuple(item for item in existing["findings"]
-                                                      if item["document"] == existing["documents"][0]["id"]))
+                        lambda existing: tuple(item for item in existing["findings"]
+                                               if item["document"] == existing["documents"][0]["id"]))
     # WHEN an existing report enters the private renderer and normal service output transaction
     private = _render_book(path, None, _inspection_report=report)
     markdown_out, report_out = tmp_path / "source.md", tmp_path / "inspection.json"
