@@ -638,6 +638,9 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             timing_stop = timing_stop or now >= deadline
             if not _poll(parent, max(0, min(recovery_deadline - now, 0.05))):
                 if process.poll() is not None:
+                    # The worker may have answered and exited after the empty poll. Read until its pipe is spent.
+                    if _poll(parent, 0):
+                        continue
                     if cancelled:
                         fallback = True
                         return _initial_capture(source, soft_window, parent_errors, parent_error_count)

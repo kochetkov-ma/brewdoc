@@ -798,3 +798,37 @@ def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypat
             markdown, len(processes)) == (
         *expected, 1,
     ), 'a parent cancellation must never turn a hard quota refusal into a successful fallback'
+
+
+_PRODUCT_WORKER = 'import os,sys\nfrom brewdoc import htmljs\nhtmljs._worker_fd(int(sys.argv[1]),os.getppid())\n'
+_REFUSED = (1, 'refused', 'javascript', '')
+
+
+@pytest.mark.parametrize(('worker', 'expected'), [
+    pytest.param(_PRODUCT_WORKER, (0, 'settled', None, 'Iron\n', [0]), id='finished-result'),
+    pytest.param(_PRODUCT_WORKER + 'os._exit(3)', (*_REFUSED, [3]), id='crash-after-result'),
+    pytest.param(WORKER_BOOT + 'import os\nos.write(int(sys.argv[1]),b"\\0\\0\\1\\0{")', (*_REFUSED, [0]), id='truncated-result'),
+    pytest.param(WORKER_BOOT + 'import os\nos._exit(3)', (*_REFUSED, [3]), id='crash-without-result'),
+    pytest.param(WORKER_BOOT, (*_REFUSED, [0]), id='exit-without-result'),
+])
+def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, worker, expected):
+    # GIVEN a parent that polls too early and resumes only after its worker has exited.
+    body = b'<html><body><p>Catalog</p><script>document.querySelector("p").textContent="Iron"</script></body></html>'
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    processes = _replace_worker(monkeypatch, worker)
+    poll, polls = htmljs._poll, []
+
+    def paused(channel, timeout):
+        """Report nothing on the first poll, after waiting for the worker to exit."""
+        polls.append(processes[0].wait(60))
+        return len(polls) > 1 and poll(channel, timeout)
+
+    monkeypatch.setattr(htmljs, '_poll', paused)
+    assert (processes, polls) == ([], []), 'the first poll must belong to this capture'
+    # WHEN the parent checks the exit of a worker whose answer it has not seen.
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
+    acquisition = receipt['acquisition']
+    # THEN a complete result from a clean exit is kept, and every crash or missing answer still refuses.
+    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown,
+            [process.returncode for process in processes]) == expected, (
+        'a scheduling pause must neither discard a finished result nor accept a failed worker')
