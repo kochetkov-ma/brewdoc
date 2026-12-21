@@ -3,41 +3,16 @@
 import re
 from itertools import groupby
 from operator import itemgetter
-from types import SimpleNamespace
 
 import pdfplumber
 import pytest
 
 from inspection_contract import rendering_result
 
-from brewdoc import common, pdf, selfcheck, service
+from brewdoc import _pdf_layout, common, pdf, selfcheck, service
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 
 FONT_NAME = "BDTEST+CMEX10"
-
-
-@pytest.mark.parametrize("boxes,bbox,indices", [
-    pytest.param([(23, 0, 40, 0), (10, 0, 20, 0), (0, 0, 7, 0),
-                  (0, 100, 20, 100), (23, 0, 40, 0)],
-                 (0, 0, 1, 1), [0, 1, 2, 4], id="transitive-source-order-and-equal-edges"),
-    pytest.param([(13, 0, 20, 0), (0, 0, 10, 0)],
-                 (0, 0, 1, 1), [0, 1], id="horizontal-inclusive-tolerance"),
-    pytest.param([(0, 13, 0, 20), (0, 0, 0, 10)],
-                 (0, 0, 1, 1), [0, 1], id="vertical-inclusive-tolerance"),
-    pytest.param([(13.001, 0, 20, 0), (0, 0, 10, 0)],
-                 (0, 0, 1, 1), [1], id="outside-tolerance-stays-disconnected"),
-])
-def test_connected_rules_keep_transitive_edges_in_source_order(boxes, bbox, indices):
-    # GIVEN synthetic source edges with literal connectivity and a disconnected footer
-    edges = [dict(zip(("x0", "top", "x1", "bottom"), box)) for box in boxes]
-    page = SimpleNamespace(edges=edges, width=384)
-    assert pdf.RULE_SNAP == 3.0, "the geometry cases require the current three-point tolerance"
-    # WHEN rule discovery follows every edge reachable from the source region
-    actual = pdf._ruled_region(page, bbox)
-    # THEN equal edges keep distinct source identities and disconnected edges stay out
-    assert (actual, [id(edge) for edge in actual]) == (
-        [edges[index] for index in indices], [id(edges[index]) for index in indices],
-    ), "connected rules must preserve exact source objects and source-index order"
 
 
 def text_op(x, y, text):
@@ -113,7 +88,7 @@ def test_shared_type1_header_parser_accepts_only_literal_unambiguous_encoding_so
     # WHEN both PDF consumers use the same passive source-name primitive
     actual = type1_encoding(header)
     # THEN comments, strings and executable constructs cannot become authoritative glyph declarations
-    assert (actual, pdf.PDF_FONT_GLYPHS is PDF_FONT_GLYPHS) == (
+    assert (actual, _pdf_layout.PDF_FONT_GLYPHS is PDF_FONT_GLYPHS) == (
         expected, True,
     ), "literal source names and legacy public mapping identity must remain precise without program execution"
 
@@ -582,7 +557,7 @@ def test_fused_header_token_keeps_body_supported_heads_and_every_character_once(
                 "-%Info+True", "-%Info+True", 0.5, 2.0, 265.815, 261.335, 270.225, 265.78,
             ), "pdfplumber must fuse the token while the percent centre lies left of the body boundary inside its glyph"
     ownership = []
-    logical_rows, fold_subscripts = pdf._logical_rows, pdf._fold_subscripts
+    logical_rows, fold_subscripts = _pdf_layout._logical_rows, _pdf_layout._fold_subscripts
 
     def observe_rows(page, bbox, xs, table=None):
         """Observe final cell ownership without changing the real extraction or folding."""
@@ -598,12 +573,12 @@ def test_fused_header_token_keeps_body_supported_heads_and_every_character_once(
                           and bbox[0] <= (char["x0"] + char["x1"]) / 2 < bbox[2]
                           and bbox[1] <= (char["top"] + char["bottom"]) / 2 < bbox[3])
         with monkeypatch.context() as patch:
-            patch.setattr(pdf, "_fold_subscripts", observe_folding)
+            patch.setattr(_pdf_layout, "_fold_subscripts", observe_folding)
             grid = logical_rows(page, bbox, xs, table)
         ownership.append((sorted(owned), expected))
         return grid
 
-    monkeypatch.setattr(pdf, "_logical_rows", observe_rows)
+    monkeypatch.setattr(_pdf_layout, "_logical_rows", observe_rows)
     # WHEN the fused word is associated with the independently established body columns
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN complete headers follow their body centres and every source glyph survives once

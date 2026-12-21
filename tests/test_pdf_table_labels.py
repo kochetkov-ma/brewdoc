@@ -11,14 +11,14 @@ import pytest
 from inspection_contract import rendering_result
 from test_pdf_cells import grid, line
 
-from brewdoc import common, pdf, selfcheck, service
+from brewdoc import _pdf_layout, common, selfcheck, service
 
 
 @pytest.fixture
 def cell_ownership(monkeypatch):
     """Observe final cell glyph identities while retaining real extraction and folding."""
     observations = []
-    logical_rows, fold_subscripts = pdf._logical_rows, pdf._fold_subscripts
+    logical_rows, fold_subscripts = _pdf_layout._logical_rows, _pdf_layout._fold_subscripts
 
     def observe_rows(page, bbox, xs, table=None):
         """Compare each table's assigned glyph objects with its source-owned spans."""
@@ -34,12 +34,12 @@ def cell_ownership(monkeypatch):
                           and bbox[0] <= (char["x0"] + char["x1"]) / 2 < bbox[2]
                           and bbox[1] <= (char["top"] + char["bottom"]) / 2 < bbox[3])
         with monkeypatch.context() as patch:
-            patch.setattr(pdf, "_fold_subscripts", observe_folding)
+            patch.setattr(_pdf_layout, "_fold_subscripts", observe_folding)
             cells = logical_rows(page, bbox, xs, table)
         observations.append((sorted(assigned), expected))
         return cells
 
-    monkeypatch.setattr(pdf, "_logical_rows", observe_rows)
+    monkeypatch.setattr(_pdf_layout, "_logical_rows", observe_rows)
     return observations
 
 
@@ -59,7 +59,7 @@ def test_centered_body_field_is_separate_from_left_aligned_names():
     page = SimpleNamespace(extract_words=lambda **kwargs: words)
     assert [(left + right) / 2 for left, right in spans] == [210] * 6, "Type spans must share a centre despite six different left edges"
     # WHEN body records establish their field boundaries
-    actual = pdf._body_columns(page, (90, -1, 350, 120), [90, 350])
+    actual = _pdf_layout._body_columns(page, (90, -1, 350, 120), [90, 350])
     # THEN source names and centered labels each own one independent field
     assert actual == [90, 156.25, 238.75, 275, 315, 350], "the repeated Type centre must establish the missing second textual field"
 
@@ -76,7 +76,7 @@ def test_left_supported_text_group_does_not_create_an_extra_field(spans, expecte
     page = SimpleNamespace(extract_words=lambda **kwargs: words)
     assert len(words) == 30, "six complete records must supply two text and three numeric groups each"
     # WHEN alignment inference considers those source groups
-    actual = pdf._body_columns(page, (90, -1, 350, 120), [90, 350])
+    actual = _pdf_layout._body_columns(page, (90, -1, 350, 120), [90, 350])
     # THEN a centre cannot duplicate an independently supported left field
     assert actual == expected, "source group ownership must prevent duplicate text columns"
 
@@ -185,7 +185,7 @@ def test_standalone_dash_distinguishes_raised_notes_from_negative_digits(tmp_pat
         text = page.extract_text()
         assert text == base + "12", "plain extraction must join the characters without superscript markup"
         # WHEN the complete cell is folded from its source glyphs
-        actual = pdf._fold_subscripts(page, page.bbox, text, page.chars)
+        actual = _pdf_layout._fold_subscripts(page, page.bbox, text, page.chars)
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN only the raised note after a standalone dash needs a marker
     assert actual == expected, "a footnote must stay distinguishable from a signed number or exponent"
@@ -211,7 +211,7 @@ def test_expanded_math_alias_does_not_split_source_contiguous_label():
     assert [(char["x0"], char["x1"]) for char in chars[:3]] == [(0, 1), (1, 2), (2, 3)], "ref must have exactly contiguous same-tier source edges"
     # WHEN a single display grid reserves numerator and denominator widths
     tally = common.new_tally()
-    actual = pdf._math_block(chars, [{"x0": 0, "x1": 4, "top": 10}], tally)
+    actual = _pdf_layout._math_block(chars, [{"x0": 0, "x1": 4, "top": 10}], tally)
     # THEN source letters remain one label while the vector bar separates the tiers
     assert (actual[-2], actual) == ("ref", ["```", "   [pi]", "---------", "ref", "```"]), "an expanded alias on another tier must not insert spaces inside ref"
     assert ([(char["_source_index"], char["_source_text"]) for char in chars], tally) == (
@@ -231,7 +231,7 @@ def test_math_label_join_requires_physical_source_continuity(changes, expected):
     chars = math_chars(changes)
     assert [char["_source_index"] for char in chars] == [0, 1, 2, 3], "all four original source glyph identities must remain independent"
     # WHEN the display grid renders the independent source pieces
-    actual = pdf._math_block(chars, [{"x0": 0, "x1": 4, "top": 10}], common.new_tally())
+    actual = _pdf_layout._math_block(chars, [{"x0": 0, "x1": 4, "top": 10}], common.new_tally())
     # THEN a display tier cannot override source gaps, fonts, sizes or baselines
     assert re.findall(r"\[pi\]|[A-Za-z]+", "\n".join(actual[3:-1])) == expected, "independent source pieces must not become a fabricated contiguous identifier"
 
@@ -245,7 +245,7 @@ def test_olmo_source_and_centered_type_keep_five_fields(cell_ownership):
     with pdfplumber.open(path) as document:
         page = document.pages[2]
         tally = common.new_tally()
-        blocks, margins = pdf.render_page(page, tally)
+        blocks, margins = _pdf_layout.render_page(page, tally)
         page.close()
     tables = [payload for kind, payload in blocks if kind == "table"]
     rows = tables[1]
@@ -276,7 +276,7 @@ def test_llama_ruled_stub_keeps_every_table8_record_without_an_extra_row(cell_ow
     with pdfplumber.open(path) as document:
         page = document.pages[5]
         tally = common.new_tally()
-        blocks, margins = pdf.render_page(page, tally)
+        blocks, margins = _pdf_layout.render_page(page, tally)
         page.close()
     tables = [payload for kind, payload in blocks if kind == "table"]
     # THEN every original record keeps its values and LLaMA appears once on 7B
@@ -318,7 +318,7 @@ def test_dpo_contiguous_ref_labels_survive_the_fraction_grid():
         assert folio == [("4", 742.0773216, 752.0399216)], "the source footer must contain the single printed page number retained by margin discovery"
         # WHEN only source page 4 is rendered
         tally = common.new_tally()
-        blocks, margins = pdf.render_page(page, tally)
+        blocks, margins = _pdf_layout.render_page(page, tally)
         page.close()
     math = [payload for kind, payload in blocks if kind == "math"]
     denominator = math[3][-2]

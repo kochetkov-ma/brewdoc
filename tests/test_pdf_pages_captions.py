@@ -10,7 +10,7 @@ import pytest
 
 from inspection_contract import rendering_result
 
-from brewdoc import common, pdf, selfcheck, service
+from brewdoc import _pdf_layout, common, selfcheck, service
 from test_contract import NOT_APPLICABLE, PDF_NOT_CARRIED, schema_two, zero_tally
 from test_pdf_regressions import rule, text_op
 
@@ -246,8 +246,8 @@ def test_caption_keeps_second_line_when_later_neighbor_prose_widens(tmp_path):
                   round(max(char["x1"] for char in late_left.chars), 2),
                   round(min(char["x0"] for char in caption_source.chars), 2))
         local_source = page.crop((0, 87.75, page.width, 171.07))
-        source_gutters = (pdf.detect_gutter(page.chars, page.width),
-                          pdf.detect_gutter(local_source.chars, page.width))
+        source_gutters = (_pdf_layout.detect_gutter(page.chars, page.width),
+                          _pdf_layout.detect_gutter(local_source.chars, page.width))
         observations = (left_source.extract_text().splitlines(), caption_source.extract_text().splitlines(),
                         page.crop((40, 178, 600, 210)).extract_text().splitlines(), bounds, source_gutters)
         source_letters = Counter(re.findall(r"[A-Za-z0-9]", "".join(char["text"] for char in page.chars)))
@@ -313,7 +313,7 @@ def test_dpo_selected_regions_keep_caption_extents_and_neighbor_flow(
             "independent source crops must prove every caption line and its outlying footprint")
         tally = common.new_tally()
         # WHEN the existing page reader converts only the reviewed local source region
-        blocks, _margins = pdf.render_page(page.crop(region), tally)
+        blocks, _margins = _pdf_layout.render_page(page.crop(region), tally)
     # THEN complete selected blocks, exact cells and all counters preserve the reviewed lane order
     assert (blocks, tally) == (expected, {**zero_tally(), "tables": 1, "text_regions": regions}), (
         "DPO caption ownership must include outlying characters, keep side prose contiguous and resume ordinary flow")
@@ -340,8 +340,8 @@ def test_dpo_wrapped_records_keep_each_response_with_its_prompt():
             "when an old woman was tripping the" + " when" * 120], "retain every repeated token"
         tally = common.new_tally()
         # WHEN the page and public converter infer the table without supplied geometry
-        blocks, margins = pdf.render_page(page, tally, preserve_unicode=True)
-        claims = pdf._page_tables(pdf._pdf_page(page))
+        blocks, margins = _pdf_layout.render_page(page, tally, preserve_unicode=True)
+        claims = _pdf_layout._page_tables(_pdf_layout._pdf_page(page))
     # THEN two intact records precede the caption, paragraph and subsequent sections
     caption = ["Table 3: Unlikelihood samples from TL;DR prompts sampled at temperature 1.0. In general, we find unlikelihood",
                "fails to generate meaningful responses for more complex problems such as summarization and dialogue."]

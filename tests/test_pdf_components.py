@@ -6,7 +6,7 @@ from pathlib import Path
 import pdfplumber
 import pytest
 
-from brewdoc import pdf, selfcheck, service
+from brewdoc import _pdf_layout, pdf, selfcheck, service
 from inspection_contract import rendering_result
 from test_contract import PDF_NOT_CARRIED, zero_tally
 from test_inspect_pdf import _pdf
@@ -158,7 +158,7 @@ def test_uneven_columns_preserve_continuations_and_table_titles(tmp_path, drawin
             "authored source runs and order")
         # WHEN the renderer infers all boundaries
         tally = zero_tally()
-        blocks, _ = pdf.render_page(page, tally)
+        blocks, _ = _pdf_layout.render_page(page, tally)
     # THEN only the title of a nearby wide table follows the final column
     assert (blocks, tally) == (
         [("text", column) for column in columns] + table,
@@ -178,7 +178,7 @@ def test_federal_register_keeps_each_column_around_the_figure(monkeypatch):
                   for a, b in bounds]
         assert ([len(ids) for ids in expected], [len(group) for group in groups], groups[1][-1]) == (
             [88, 120, 118, 71, 62], [3, 4, 4, 2, 2], "2018–23–51.’’"), "reviewed runs and date"
-        assigned, render = [], pdf._text_lines
+        assigned, render = [], _pdf_layout._text_lines
 
         def observe(source, band, *args, **kwargs):
             assigned.append([c["_source_index"] for line in band for c in line["chars"] if c["text"].strip()])
@@ -187,8 +187,8 @@ def test_federal_register_keeps_each_column_around_the_figure(monkeypatch):
         # WHEN the adapter infers the gutters independently above and below the figure
         tally = zero_tally()
         with monkeypatch.context() as patch:
-            patch.setattr(pdf, "_text_lines", observe)
-            blocks, _ = pdf.render_page(page, tally, preserve_unicode=True)
+            patch.setattr(_pdf_layout, "_text_lines", observe)
+            blocks, _ = _pdf_layout.render_page(page, tally, preserve_unicode=True)
     # THEN only running furniture surrounds the five ordered blocks
     assert (blocks[1:-1], assigned[1:-1], tally) == (
         [("text", group) for group in groups], expected, {**zero_tally(), "text_regions": 7, "columns_split": 3},
@@ -398,14 +398,14 @@ def test_open_corner_excludes_prose_glyphs_from_cell_ownership(tmp_path, monkeyp
     with pdfplumber.open(path) as document:
         source = "".join(char["text"] for char in document.pages[0].chars)
     assert source == "TrayCountShelfBlue23Keep dry.", "operator order must establish independent source identities"
-    assigned, fold = [], pdf._fold_subscripts
+    assigned, fold = [], _pdf_layout._fold_subscripts
 
     def observe(page, bbox, text, chars):
         assigned.append(tuple(char["_source_index"] for char in chars))
         return fold(page, bbox, text, chars)
 
     # WHEN final typography receives the original cell glyphs
-    monkeypatch.setattr(pdf, "_fold_subscripts", observe)
+    monkeypatch.setattr(_pdf_layout, "_fold_subscripts", observe)
     code, _, _ = service.run(path)
     # THEN only the five source cells are folded, exactly once each
     assert (code, sorted(assigned)) == (
