@@ -498,6 +498,14 @@ def _source_lines(text: str, level: int | None = None) -> list[str]:
     return [first, *map(_escape_line_start, rest)]
 
 
+_SUPERSCRIPT = str.maketrans("0123456789+-−", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
+
+
+def _superscript(text: str) -> str:
+    """Raise the only text of a `sup` element when it is one signed ASCII integer; keep any other."""
+    return text.translate(_SUPERSCRIPT) if re.fullmatch(r"[+−-]?[0-9]+", text.strip()) else text
+
+
 def _join_escaped(parts: list[str]) -> str:
     """Join escaped pieces; a source `&` ending one piece cannot complete an entity with the next."""
     text = "".join(parts)

@@ -15,8 +15,8 @@ from xml.parsers import expat
 
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble,
                             _close_list_item, _emphasis, _escape_markdown_text, _join_escaped,
-                            _merge_list, _ordered_marker, _source_lines, _url_target, new_tally,
-                            reading)
+                            _merge_list, _ordered_marker, _source_lines, _superscript, _url_target,
+                            new_tally, reading)
 
 CONTAINER = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -468,13 +468,20 @@ def _body(root: ET.Element, name: str) -> ET.Element:
     return bodies[0]
 
 
-def _included_text(node: ET.Element) -> str:
-    """Keep text and tails in XML order while excluding omitted descendant subtrees."""
+def _own_text(node: ET.Element) -> str:
+    """Read text before the first child; a childless `sup` follows the HTML superscript rule."""
+    text = node.text or ""
+    return _superscript(text) if _name(node) == "sup" and not len(node) else text
+
+
+def _included_text(node: ET.Element, *, literal: bool = False) -> str:
+    """Keep text and tails in XML order without omitted subtrees; literal code raises no superscript."""
     if _omitted(node):
         return ""
-    parts = [node.text or ""]
+    literal = literal or _name(node) in {"pre", "code"}
+    parts = [(node.text or "") if literal else _own_text(node)]
     for child in node:
-        parts.append(_included_text(child))
+        parts.append(_included_text(child, literal=literal))
         parts.append(child.tail or "")
     return "".join(parts)
 
@@ -698,7 +705,7 @@ def _inline(node: ET.Element, current: _ChapterIndex, indices: list[_ChapterInde
         return []
     if tag == "br":
         return [" / " if cell else "\n"]
-    tokens = [_inline_text(node.text)]
+    tokens = [_inline_text(_own_text(node))]
     for child in node:
         name = _name(child)
         if _omitted(child) or not name and not child.tag.startswith(SVG):

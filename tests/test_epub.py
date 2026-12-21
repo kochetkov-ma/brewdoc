@@ -16,6 +16,7 @@ from inspection_contract import (rendering_bytes, rendering_result, rendering_st
 
 import brewdoc
 from test_contract import NOT_APPLICABLE, SCHEMA_TWO, zero_tally
+from test_fixtures import HTML_SUPPORTED
 
 
 CONTAINER = ('<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0">'
@@ -102,6 +103,23 @@ CODE_SPLIT_IMAGE_AND_BLANK_LINK = [
                  '| a b |\n| --- |\n', 0, 1, id="cell-blank-link-label-plain-text"),
     pytest.param('<table><tr><td>a<a href="https://x.test/"></a>b</td></tr></table>',
                  '| ab |\n| --- |\n', 0, 1, id="cell-empty-link-label-plain-text"),
+]
+
+# One expected body for both readers: only a `sup` holding one signed ASCII integer is raised.
+SUPERSCRIPTS = [
+    pytest.param('<p>about 10<sup>6</sup> cells, 2019<sup>3</sup></p>', 'about 10⁶ cells, 2019³\n', id="prose"),
+    pytest.param('<p>10<sup>-12</sup> 10<sup>+5</sup> 10<sup>−9</sup> x<sup> 2 </sup>y</p>',
+                 '10⁻¹² 10⁺⁵ 10⁻⁹ x ² y\n', id="signs-and-edge-spaces"),
+    pytest.param('<table><tr><th>m<sup>2</sup></th></tr><tr><td>10<sup>6</sup></td></tr></table>',
+                 '| m² |\n| --- |\n| 10⁶ |\n', id="table-cells"),
+    pytest.param('<h2>10<sup>6</sup></h2><ul><li>2<sup>8</sup></li></ul>'
+                 '<p>a <code>v<sup>2</sup></code> b<sup>3</sup></p>',
+                 '#### 10⁶\n\n- 2⁸\n\na\n\n```\nv2\n```\n\nb³\n', id="heading-item-and-around-literal-code"),
+    pytest.param('<p>a<a href="https://x.test/"><sup>12</sup></a> b<sup><a href="https://x.test/">13</a></sup></p>',
+                 'a[¹²](https://x.test/) b[13](https://x.test/)\n', id="note-references"),
+    pytest.param('<p>H<sub>2</sub>O 2<sup>nd</sup> x<sup>1,2</sup> y<sup>1.5</sup> z<sup>٣</sup>'
+                 ' w<sup>2<i>a</i></sup></p>',
+                 'H2O 2nd x1,2 y1.5 z٣ w2*a*\n', id="subscripts-and-other-superscripts-stay"),
 ]
 
 
@@ -427,6 +445,60 @@ def test_static_xhtml_preserves_ordered_content_regions(tmp_path, content, expec
         0, expected_receipt(path, regions=regions + 1, tables=tables),
         expected_document(path, body, regions=regions + 1, tables=tables),
     ), "static XHTML must preserve the independently specified content and full receipt"
+
+
+def write_html_twin(path, content):
+    """Declare the body as one static HTML document."""
+    path.write_text('<!doctype html><meta charset="utf-8"><title>T</title><body>%s</body>' % content,
+                    encoding="utf-8")
+    return path
+
+
+def write_epub_twin(path, content):
+    """Declare the same body as the only chapter of an EPUB publication."""
+    members = epub3_members()
+    members["OPS/book.opf"] = members["OPS/book.opf"].replace(SPINE, '<itemref idref="b"/>')
+    members["OPS/nav.xhtml"] = NAV.replace('<li><a href="a.xhtml">Alpha</a></li>', "")
+    members["OPS/b.xhtml"] = xhtml(content)
+    return write_epub(path, members)
+
+
+@pytest.mark.parametrize("suffix,write_twin", [
+    pytest.param(".html", write_html_twin, id="html", marks=pytest.mark.skipif(
+        not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")),
+    pytest.param(".epub", write_epub_twin, id="epub"),
+])
+@pytest.mark.parametrize("content,expected", SUPERSCRIPTS)
+def test_superscripts_read_the_same_in_html_and_epub(tmp_path, suffix, write_twin, content, expected):
+    # GIVEN one body written as a static page or as a publication chapter
+    path = write_twin(tmp_path / ("sample" + suffix), content)
+    assert content.count("<sup>") > 0, "the probe must contain a superscript"
+    # WHEN the source converts without the document envelope
+    code, _receipt, markdown = rendering_result(brewdoc.run(path, body_only=True))
+    # THEN both readers print the one expected body
+    assert (code, markdown) == (0, expected), "HTML and EPUB must share one superscript rule"
+
+
+def test_superscripts_stay_raised_in_navigation_and_chapter_labels(tmp_path):
+    # GIVEN a navigation label with literal code and an untitled chapter labelled by its heading
+    members = epub3_members()
+    members["OPS/nav.xhtml"] = NAV.replace('<li><a href="a.xhtml">Alpha</a></li>', "").replace(
+        "βeta", "10<sup>6</sup> <code>v<sup>2</sup></code>")
+    members["OPS/a.xhtml"] = xhtml("<h1>2<sup>10</sup> bytes</h1>", title="")
+    path = write_epub(tmp_path / "sample.epub", members)
+    assert [members[name].count("<sup>") for name in ("OPS/nav.xhtml", "OPS/a.xhtml")] == [2, 1], (
+        "both label sources must contain superscripts")
+    # WHEN the publication converts through the public service
+    result = rendering_result(brewdoc.run(path))
+    # THEN labels raise the exponents as body text does and leave literal code unchanged
+    body = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "10⁶ v2"\n\ncafé 東京\n\n'
+            '<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "2¹⁰ bytes"\n\nAuxiliary content.\n\n'
+            '### 2¹⁰ bytes\n')
+    navigation = ('<a id="brewdoc-publication-navigation"></a>\n### Publication navigation\n\n'
+                  '- [10⁶ v2](#brewdoc-chapter-000001)\n')
+    assert result == (0, expected_receipt(path), expected_document(
+        path, body, labels=("10⁶ v2", "2¹⁰ bytes"), navigation=navigation)), (
+        "a lost exponent in a label must not print as another number")
 
 
 @pytest.mark.parametrize("options,reason", [({"sheets": ("One",)}, "--sheet and --artifact are workbook-only options"),
