@@ -390,7 +390,7 @@ fall back. These fixtures establish bounded behavior, not general website covera
 
 ## Python package compatibility
 
-The [0.11.0 platform workflow](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/.github/workflows/js-platforms.yml)
+The [0.11.1 platform workflow](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/.github/workflows/js-platforms.yml)
 targets standard 64-bit CPython 3.12.14. It installs the wheel without extras and checks
 static output, Auto and Always on a delayed price after a route change. It also checks
 worker cleanup and preservation of an existing output file after a CPU quota refusal.
@@ -658,7 +658,7 @@ the wait budget. A longer timeout can help when a connection or download runs ou
 time. It can extend the JS window only up to the 12-second cap. The default already
 reaches that cap. Extra time cannot add unsupported browser features.
 
-Python package 0.11.0 targets standard 64-bit CPython 3.12-3.14 for JavaScript.
+Python package 0.11.1 targets standard 64-bit CPython 3.12-3.14 for JavaScript.
 On Windows x64, BrewDoc checks the SHA-256 of its bundled QuickJS-NG 0.18.0 DLL
 before loading it. On macOS arm64 and Linux x86_64 or aarch64 with glibc or musl,
 plain `brewdoc` selects `quickjs-ng==0.18.0.2`.
