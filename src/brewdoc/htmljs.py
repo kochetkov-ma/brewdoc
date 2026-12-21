@@ -20,6 +20,8 @@ from urllib.parse import urljoin, urlsplit
 from .common import BrewdocError
 from ._standalone import child_command
 from ._urljs import LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE
+from ._urlpolicy import (_WRITES, URLPolicyError, URLResourceError, URLSyntaxError, URLTimeoutError, _header, _remaining,
+                         _script_kind, _search_body, _stored_writes, _validate_url)
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
 _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
@@ -27,128 +29,12 @@ BYTE_LIMIT = 8 * 1048576
 IPC_LIMIT = 18 * 1048576
 PROCESS_LIMIT = 256 * 1048576
 SETTLE_MS = 500
-# Consume comments and quoted literals before matching statements, both here and in QuickJS.
-_WRITES = re.compile(
-    r"""//[^\r\n\u2028\u2029]*|/\*[\s\S]*?(?:\*/|$)|"""
-    + ''.join(rf"""{q}[^{q}\\]*(?:\\[\s\S][^{q}\\]*)*(?:{q}|$)|""" for q in "'\"`")
-    + r"""(?:^|[;{]|=>)\s*document\.(?=(?:(getElementById|querySelector)\s*\(\s*(['"`])"""
-      r"""([#.]?[A-Za-z_][A-Za-z0-9_-]{0,255})\2\s*\)\s*\.(innerHTML|textContent|innerText)\s*\+?=(?!=)|write(?:ln)?\s*\()"""
-      r"""(?!\s*(?:null|"\s*"|'\s*'|`\s*`)\s*(?:$|[;)}\r\n\u2028\u2029]))"""
-      r"""(?:\s*['"`]\s*<([A-Za-z][A-Za-z0-9]*)(?=[\s>]))?)""")
-_CONTENT_TAGS = frozenset('article section main div p span h1 h2 h3 h4 h5 h6 ul ol li table tr blockquote'.split())
-_BINDING = re.compile(
-    r"""const\s+([A-Za-z_$][\w$]{0,63})\s*=\s*document\.(getElementById|querySelector)\s*\(\s*"""
-    r"""(['"\x60])([#.]?[A-Za-z_][A-Za-z0-9_-]{0,255})\3\s*\)\s*;\s*""", re.ASCII)
-_ASSIGNMENT = (
-    r"""(?P<name>[A-Za-z_$][\w$]{0,63})\s*\.(?P<prop>innerHTML|innerText|textContent)\s*\+?=\s*"""
-    r"""(?P<literal>"[^"\\\r\n]+"|'[^'\\\r\n]+'|\x60[^\x60\\$]+\x60)""")
-_IMMEDIATE = re.compile(_ASSIGNMENT + r"\s*(?:;\s*|$)", re.ASCII)
-_SCHEDULED = re.compile(
-    r"(?P<call>setTimeout|queueMicrotask)\s*\(\s*(?P<callback>(?:function\s*\(\s*\)\s*(?=\{)|\(\s*\)\s*=>\s*)"
-    r"(?P<block>\{\s*)?" + _ASSIGNMENT + r"(?(block)\s*(?:;\s*)?\}))\s*"
-    r"(?P<delay>,\s*\d{1,10}\s*)?\)\s*(?:;\s*|$)", re.ASCII)
 STACK_LIMIT = 1048576
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
 # Typed child stop causes -> parent-labelled original HTML; any other error refuses.
 _FALLBACKS = {'timing': 'initial_html_timeout_fallback', 'heap': 'initial_html_heap_fallback',
               'dom': 'initial_html_dom_fallback', 'timers': 'initial_html_timer_fallback'}
-
-
-def _script_kind(media, nomodule):
-    """Keep initial detection and worker execution on the same module-capable policy."""
-    from .htmlurl import _SCRIPT_TYPES
-    kind = (media or '').strip('\t\n\f\r ').lower()
-    if kind == 'module':
-        return 'module'
-    return 'script' if not nomodule and (not kind or kind in _SCRIPT_TYPES) else None
-
-
-def _stored_writes(source: str) -> list[tuple[str, str]]:
-    """Accept only complete inline scripts of literal bindings and straight-line updates."""
-    if len(source) > 16384 or 'const' not in source:
-        return []
-    source = source.strip()
-    bindings = {}
-    updates = []
-    pos = 0
-    while match := _BINDING.match(source, pos):
-        name, method, _, selector = match.groups()
-        if (len(bindings) == 16 or name in bindings or name in ('document', 'setTimeout', 'queueMicrotask')
-                or (method == 'getElementById') == selector.startswith(('#', '.'))):
-            return []
-        bindings[name] = '#' + selector if method == 'getElementById' else selector
-        pos = match.end()
-    while bindings and pos < len(source):
-        match = _IMMEDIATE.match(source, pos) or _SCHEDULED.match(source, pos)
-        if not match or match['name'] not in bindings or len(updates) == 16:
-            return []
-        value = match['literal'][1:-1].strip()
-        if not value:
-            return []
-        if match['prop'] == 'innerHTML':
-            tag = re.match(r'<([A-Za-z][A-Za-z0-9]*)(?=[\s>])', value)
-            if not tag or tag[1].lower() not in _CONTENT_TAGS:
-                return []
-        callback = ''
-        if match.re is _SCHEDULED:
-            if match['call'] == 'setTimeout':
-                callback = match['callback']
-            elif match['delay']:
-                return []
-        updates.append((bindings[match['name']], callback))
-        pos = match.end()
-    return updates
-
-
-def _content_writes(parser, scripts):
-    """Find direct and stored writes to visible containers awaiting content."""
-    from .htmlurl import _loading_text, htmltext
-    writes = deferred = False
-    targets = set()
-    for script in scripts:
-        attrs = script.attributes
-        kind = _script_kind(attrs.get('type'), 'nomodule' in attrs)
-        if not kind:
-            continue
-        if 'src' in attrs:
-            if (attrs.get('src') or '').strip() and 'async' not in attrs:
-                deferred |= kind == 'module' or 'defer' in attrs
-            continue
-        source = script.text()
-        if 'document.' not in source:
-            continue
-        if kind == 'script' and len(targets) <= 16:
-            targets.update(selector for selector, _ in _stored_writes(source))
-        for match in _WRITES.finditer(source):
-            method, _, name, prop, tag = match.groups()
-            if prop not in ('textContent', 'innerText') and (not tag or tag.lower() not in _CONTENT_TAGS):
-                continue
-            if not method:
-                writes |= kind != 'module'
-                continue
-            by_id = method == 'getElementById'
-            if by_id == name.startswith(('#', '.')):
-                continue
-            if len(targets) <= 16:
-                targets.add('#' + name if by_id else name)
-
-    def empty(node, *, loading=False):
-        return (all(child.tag in ('-text', '-comment') for child in htmltext._children(node))
-                and (not node.text(strip=True) or loading and _loading_text(node))
-                and not htmltext._hidden(node) and htmltext._role(node) != 'button'
-                and not any(htmltext._dropped(parent) or parent.tag == 'button' or htmltext._role(parent) == 'button'
-                            for parent in htmltext._ancestors(node)))
-
-    if deferred:
-        mains = parser.css('main')
-        deferred = len(mains) == 1 and empty(mains[0])
-    if len(targets) > 16:
-        targets.clear()
-    containers = ('main', 'section', 'div', 'article', 'ul', 'ol', 'table', 'tbody', 'p', 'span')
-    eligible = [selector for selector in sorted(targets) if (node := parser.css_first(selector)) is not None
-                and node.tag in containers and empty(node, loading=True)]
-    return writes, eligible, deferred
 
 
 def _capture_errors(errors: list[dict], limit: int) -> list[dict]:
@@ -177,7 +63,6 @@ class JSUnavailableError(BrewdocError):
 
 def _check_runtime(*, deadline=None):
     """Check installed native prerequisites before script execution."""
-    from .htmlurl import URLTimeoutError, _remaining
     if deadline is not None:
         _remaining(deadline)
     try:
@@ -224,7 +109,6 @@ def _check_runtime(*, deadline=None):
 def _check_windows_worker(deadline):
     """Prove job assignment, private IPC and stack protection before script execution."""
     import _winapi
-    from .htmlurl import URLTimeoutError, _remaining
     limit = min(deadline, time.monotonic() + 5) if deadline is not None else time.monotonic() + 5
     try:
         process, parent, job = _start_worker()
@@ -454,7 +338,6 @@ def _guarded_call(function, *, protect=False, probe=False):
 
 def _page_url(base_url, value):
     """Resolve one page-controlled URL; None when unparseable or non-HTTP(S), like a browser network error."""
-    from .htmlurl import URLSyntaxError, _validate_url
     try:
         url = urljoin(base_url, value)
         return _validate_url(url) if urlsplit(url).scheme in ('http', 'https') else None
@@ -464,7 +347,6 @@ def _page_url(base_url, value):
 
 def _validated_route(value: str, document_url: str) -> str:
     """Keep the original response origin authoritative for every virtual route."""
-    from .htmlurl import URLPolicyError, _validate_url
     route = _validate_url(value)
     if not document_url or _origin(route) != _origin(document_url):
         raise URLPolicyError('JS resource history origin invalid')
@@ -473,7 +355,6 @@ def _validated_route(value: str, document_url: str) -> str:
 
 def _request_base(request: dict, document_url: str) -> str:
     """Revalidate the raw base in force when the page initiated this request."""
-    from .htmlurl import URLPolicyError
     if 'base_href' in request:
         raw = request['base_href']
         if ('route_url' in request or not isinstance(raw, str) or not raw
@@ -488,7 +369,6 @@ def _request_base(request: dict, document_url: str) -> str:
 
 def _host_response(request, fetch, document_url, base_url):
     """Validate finite request permissions and enforce document-origin CORS."""
-    from .htmlurl import URLPolicyError, URLResourceError, _header, _search_body
     post = request.get('method') == 'POST'
     if post and (type(request.get('body')) is not str
                  or any(type(request.get(name)) is not bool for name in
@@ -591,7 +471,6 @@ def _start_worker():
 
 def render(source, final_url, fetch, deadline, *, soft_window, content_targets=()):
     """Acquire child-requested resources and return a bounded frozen DOM."""
-    from .htmlurl import URLPolicyError, URLResourceError, URLTimeoutError
     _check_runtime(deadline=deadline)
     if len(source.encode('utf-8')) > BYTE_LIMIT:
         raise BrewdocError('JS resource main source byte limit exceeded')
@@ -857,7 +736,6 @@ def _worker(channel, parent_pid):
                                protect=True)
         _send(channel, {'kind': 'result', 'result': result})
     except Exception as exc:
-        from .htmlurl import URLTimeoutError
         from ._urljs.native import NativeError
         try:
             timing = isinstance(exc, URLTimeoutError) or isinstance(exc, NativeError) and exc.timing
@@ -872,7 +750,6 @@ def _worker(channel, parent_pid):
 def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
     from ._urljs.native import Context, NativeError, process_memory
-    from .htmlurl import URLTimeoutError
     started = time.monotonic()
     soft_end = started + soft_window
     errors = []

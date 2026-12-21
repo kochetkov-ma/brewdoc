@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from brewdoc import cli, htmljs, htmlurl
+from brewdoc import _urlpolicy, cli, htmljs, htmlurl
 from test_html_timeout import _html_response
 
 
@@ -32,7 +32,7 @@ BODY = '''{ "query":"питон 🙂", "analyticsTags":[], "page":0, "hitsPerPag
 @pytest.fixture
 def trusted_search_key(monkeypatch):
     """Pin synthetic public input without replacing any real profile validator."""
-    monkeypatch.setattr(htmlurl, "_SEARCH_KEY_SHA256", hashlib.sha256(PUBLIC_KEY.encode()).hexdigest(), raising=False)
+    monkeypatch.setattr(_urlpolicy, "_SEARCH_KEY_SHA256", hashlib.sha256(PUBLIC_KEY.encode()).hexdigest(), raising=False)
 
 
 def search_record(**changes):

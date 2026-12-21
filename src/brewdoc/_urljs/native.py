@@ -9,6 +9,7 @@ import threading
 import time
 from urllib.parse import urljoin, urlsplit
 
+from .._urlpolicy import URLPolicyError, URLResourceError, URLTimeoutError
 from . import QUICKJS_ENGINE, QUICKJS_PACKAGE, WINDOWS_DLL_SHA256
 
 
@@ -347,7 +348,6 @@ class Context:
             finally:
                 self.lib.JS_FreeValue(context, value)
         except Exception as error:
-            from ..htmlurl import URLPolicyError, URLResourceError, URLTimeoutError
             if (isinstance(error, (URLPolicyError, URLResourceError, URLTimeoutError))
                     or isinstance(error, NativeError) and (error.resource or error.timing)):
                 if (self.host_error is None or isinstance(self.host_error, URLTimeoutError)

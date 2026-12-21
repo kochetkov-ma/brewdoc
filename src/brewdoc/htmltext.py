@@ -2,17 +2,10 @@
 
 from __future__ import annotations
 
-import codecs
-import functools
 import re
 from pathlib import Path
 
-from brewdoc._html_encoding import (_ASCII, _ATTRIBUTE, _BOMS, _CYRILLIC_SHARE, _ENCODINGS,
-                                    _GB18030_PRIVATE_USE, _HIGH_RUNS, _INVALID_UTF8,
-                                    _LATIN_PAIRED_SHARE, _STRICT_CODECS, _TAG_NAME, _WHATWG_GB18030,
-                                    _codec, _decode_bytes, _decode_html, _gb18030_euro,
-                                    _legacy_charset, _meta_attributes, _meta_charset, _meta_labels,
-                                    _single_byte_table, _tag_end)
+from brewdoc._html_encoding import _decode_html
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
                             _emphasis, _escape_markdown_text, _merge_list, _ordered_marker,

@@ -14,7 +14,7 @@ import pytest
 from inspection_contract import (readable_markdown, rendering_bytes, rendering_result,
                                  rendering_stdout)
 
-from brewdoc import cli, htmltext, render_html, service
+from brewdoc import _html_encoding, cli, htmltext, render_html, service
 from brewdoc.common import BrewdocError
 from test_contract import NOT_APPLICABLE, SCHEMA_TWO, docx, schema_two, zero_tally
 from test_epub import BANG_BEFORE_LINK, CODE_SPLIT_IMAGE_AND_BLANK_LINK, INLINE_BOUNDARY_WHITESPACE
@@ -519,7 +519,7 @@ def test_decode_bytes_keeps_its_strict_utf8_refusal_without_fallback():
     assert payload[3:5] == b"\xcf\xf0", "the first Cyrillic byte must start an invalid UTF-8 sequence"
     # WHEN the shared text decoder reads them without a label
     with pytest.raises(BrewdocError) as refusal:
-        htmltext._decode_bytes(payload, None)
+        _html_encoding._decode_bytes(payload, None)
     # THEN text snapshots still refuse with the strict UTF-8 reason
     assert str(refusal.value) == ("HTML UTF-8 decoding failed: 'utf-8' codec can't decode byte 0xcf in "
                                   "position 3: invalid continuation byte"), "_decode_bytes must not fall back"
@@ -1280,7 +1280,7 @@ def test_gbk_labels_decode_every_two_byte_pair_like_whatwg(label):
     # GIVEN single 0x80 and all 23,940 lead/trail pairs, plus the recorded WHATWG output hash
     assert len(set(GB18030_TWO_BYTE_SEQUENCES)) == 23941, "the table must hold 0x80 and 126 x 190 pairs"
     # WHEN the HTML decoder decodes each sequence alone
-    decoded = "\n".join(htmltext._decode_bytes(sequence, label) for sequence in GB18030_TWO_BYTE_SEQUENCES)
+    decoded = "\n".join(_html_encoding._decode_bytes(sequence, label) for sequence in GB18030_TWO_BYTE_SEQUENCES)
     # THEN the joined text hashes to the WHATWG gb18030 decoder output
     assert hashlib.sha256(decoded.encode("utf-8")).hexdigest() == WHATWG_GB18030_TWO_BYTE_SHA256, (
         "every one- and two-byte GBK or gb18030 sequence must decode as WHATWG TextDecoder does")
@@ -1296,8 +1296,8 @@ def test_gbk_codes_decode_to_whatwg_characters_not_private_use(code, expected):
     # GIVEN a two-byte code Python gb18030 maps to Private Use and its WHATWG character
     assert len(bytes.fromhex(code)) == 2, "each row must be one two-byte GBK code"
     # WHEN both GBK labels decode the code
-    decoded = (htmltext._decode_bytes(bytes.fromhex(code), "gbk"),
-               htmltext._decode_bytes(bytes.fromhex(code), "gb18030"))
+    decoded = (_html_encoding._decode_bytes(bytes.fromhex(code), "gbk"),
+               _html_encoding._decode_bytes(bytes.fromhex(code), "gb18030"))
     # THEN both give the standard WHATWG character
     assert decoded == (expected, expected), "GBK and gb18030 must not decode standard codes to Private Use"
 
