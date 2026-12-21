@@ -24,19 +24,20 @@ _MISMATCH = ("static", 0, None, "Catalog\n\n### Stock\n\nLoading Prices…\n")
 _STATIC = ("static", 0, None, "Catalog\n")
 _PENDING = ("partial", 0, 1, "Catalog\n")
 _IRON = ("settled", 1, 0, "Catalog\n\nIron\n")
-# Run the real capture on a clock moved only by injected start-up and its own sleeps, so host speed cannot matter.
-_SLOW_START = WORKER_BOOT + """
+# Run the real capture on a clock moved only by its own sleeps and one injected delay, so host speed cannot matter.
+_SLOW_HOST = WORKER_BOOT + """
 from types import SimpleNamespace
 from brewdoc import htmljs
 from brewdoc._urljs.native import Context
 clock=[time.monotonic()]
 def advance(seconds):
     clock[0]+=seconds
-load=Context.__init__
-def slow_load(*args,**options):
-    advance(START_UP)
-    load(*args,**options)
-Context.__init__=slow_load
+owner={'__init__':Context,'eval':Context,'_receive':htmljs}['STEP']
+step=getattr(owner,'STEP')
+def slow_step(*args,**options):
+    advance(SECONDS)
+    return step(*args,**options)
+setattr(owner,'STEP',slow_step)
 htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=advance)
 htmljs._CHILD_ONLY=True
 fields=('soft_window','deadline','content_targets')
@@ -104,22 +105,24 @@ def test_stored_reference_writes_respect_script_and_target_identity(monkeypatch,
     ), "selection, completed callbacks, pending timers and visible records must agree"
 
 
-@pytest.mark.parametrize("start_up,script", [
-    pytest.param(0, _CANCELLED + _LATE, id="instant"),
-    pytest.param(2, _CANCELLED + _LATE, id="slow"),
-    pytest.param(11.5, _BIND + _LATE, id="nearly-spent-soft-window"),
+@pytest.mark.parametrize("step,seconds,script,expected", [
+    pytest.param("__init__", 0, _CANCELLED + _LATE, (1, *_PENDING), id="no-delay"),
+    pytest.param("__init__", 2, _CANCELLED + _LATE, (1, *_PENDING), id="engine-start"),
+    pytest.param("eval", 2, _CANCELLED + _LATE, (1, *_PENDING), id="script-execution"),
+    pytest.param("_receive", 2, _CANCELLED + _LATE + '</script><script src="/slow.js">', (2, *_IRON), id="script-fetch"),
+    pytest.param("__init__", 11.5, _BIND + _LATE, (1, *_PENDING), id="nearly-spent-soft-window"),
 ])
-def test_worker_start_up_spends_the_soft_window_but_never_a_page_timer(monkeypatch, start_up, script):
-    # GIVEN an 850 ms write that settling skips, or that a slow start pushes past the 12 s soft window
+def test_only_fetches_age_page_timers_before_the_first_pump(monkeypatch, step, seconds, script, expected):
+    # GIVEN an 850 ms write that settling skips unless its page has already waited for a slow script
     body = f'<html><body><p>Catalog</p>{_EMPTY}<script>{script}</script></body></html>'.encode()
-    monkeypatch.setattr(htmlurl, "_fetch", lambda url, **options: _html_response(body, **options))
-    processes = _replace_worker(monkeypatch, _SLOW_START.replace("START_UP", str(start_up)))
-    assert processes == [], "the injected start-up must belong to this capture's only worker"
-    # WHEN the engine and DOM take the injected time to load
+    replies = {URL: body, "https://fixture.test/slow.js": b"0"}
+    monkeypatch.setattr(htmlurl, "_fetch", lambda url, **options: {**_html_response(replies[url], **options), "final_url": url})
+    processes = _replace_worker(monkeypatch, _SLOW_HOST.replace("STEP", step).replace("SECONDS", str(seconds)))
+    assert processes == [], "the injected delay must belong to this capture's only worker"
+    # WHEN one capture step takes the injected time
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
     acquisition = receipt["acquisition"]
-    # THEN every machine reports the same pending timer and the same Markdown
-    assert (code, acquisition["error_count"], acquisition["capture_status"], acquisition["counts"]["timer_callbacks"],
-            acquisition["pending"]["timers"], markdown, len(processes)) == (
-        0, 0, *_PENDING, 1,
-    ), "start-up must not age a page timer, and the soft window must still include start-up"
+    # THEN host speed changes neither the pending timer nor the Markdown, and start-up still spends the 12 s soft window
+    assert (code, acquisition["error_count"], len(processes), acquisition["counts"]["requests"],
+            acquisition["capture_status"], acquisition["counts"]["timer_callbacks"], acquisition["pending"]["timers"],
+            markdown) == (0, 0, 1, *expected), "only network waits may age a page timer before the first pump"

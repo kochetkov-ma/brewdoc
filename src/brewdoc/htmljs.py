@@ -878,11 +878,15 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     errors = []
     unknown_modules = False
     unfetched = 0
+    waited = 0.0
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     def request(record):
         """Ask the authoritative parent for one bounded resource."""
+        nonlocal waited
+        asked = time.monotonic()
         _send(channel, {'kind': 'request', 'request': record})
         response = _receive(channel)
+        waited += time.monotonic() - asked
         if response.get('timing') is True:
             raise URLTimeoutError('JS loading deadline exceeded')
         return response
@@ -1037,13 +1041,13 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                         errors.append({'category': 'script_execution_failed', 'resource_url': None})
                 call('ScriptDone', script['index'], int(success))
             return len(found)
-        # Page timers count from the first script. Start-up spends the soft window and deadline, never a page delay.
-        page_started = time.monotonic()
         scripts(initial=True)
         call('Ready')
         drain()
         call('Loaded')
         drain()
+        # Loading ages page timers only by its fetches, so a busy host cannot change which timers run.
+        page_started = time.monotonic() - waited
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise URLTimeoutError('JS loading deadline exceeded')
