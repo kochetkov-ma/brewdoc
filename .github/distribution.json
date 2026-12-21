@@ -59,6 +59,7 @@
     "EPUB: numeric superscripts are kept. A power written as `10<sup>6</sup>` becomes `10⁶` instead of `106`.",
     "Command line: closing the output early, for example with `brewdoc report.pdf | head -n 1`, no longer prints a Python traceback. An interrupted write exits with code 1.",
     "`--url`: a page whose scripts exceed a hard quota is always refused. Before, a timeout could hide this and return a partial capture.",
+    "`--url`: a finished result is no longer discarded as a worker crash in a rare race.",
     "Python API: `read_formulas`, `list_book_artifacts` and `read_book_artifact` raise `BrewdocError` for damaged or encrypted sheets, and `render_epub` does so for a missing file."
   ],
   "release_examples": [],
