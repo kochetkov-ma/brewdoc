@@ -19,8 +19,8 @@ from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_succe
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason='Optional public native API is unavailable.')
 
 SOFT_WINDOW = 6.0
-# Child start plus 500 ms settle under parallel load; half the soft window keeps the bound meaningful.
-SETTLE_BOUND = 3.0
+# A page timer that fires only if capture stays open; unlike wall time it ignores how long the worker takes to start.
+HELD_OPEN = ';setTimeout(()=>{document.querySelector("#result").textContent="held open"},%d)'
 IDLE = {'requests': 0, 'timers': 0, 'modules': 0, 'promises': 0, 'jobs': False}
 FAILED = 'https://fixture.test/data?token=[redacted]'
 
@@ -160,41 +160,38 @@ def _js_url(tmp_path, body, snapshot, timeout=10.0, kind='javascript_dom', **cha
 
 
 @pytest.mark.parametrize(('script', 'expected'), [
-    pytest.param('setInterval(()=>{},0)', ('article', 'partial', [], 0, {**IDLE, 'timers': 1},
+    pytest.param('setInterval(()=>{},0)', ('article', 'partial', [], 0, {**IDLE, 'timers': 2},
                  {'promise_jobs': 0, 'timer_callbacks': 1}), id='zero-delay-interval-does-not-block'),
     pytest.param('setInterval(()=>{document.querySelector("#result").textContent="tick"},1000)',
-                 ('article', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 0, 'timer_callbacks': 0}),
+                 ('article', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 0}),
                  id='interval-does-not-block'),
-    pytest.param('new Promise(()=>{})', ('article', 'partial', [], 0, {**IDLE, 'promises': 1},
+    pytest.param('new Promise(()=>{})', ('article', 'partial', [], 0, {**IDLE, 'timers': 1, 'promises': 1},
                  {'promise_jobs': 0, 'timer_callbacks': 0}), id='unresolved-promise-does-not-block'),
     pytest.param('setTimeout(()=>{document.querySelector("#result").textContent="late"},2000)',
-                 ('article', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 0, 'timer_callbacks': 0}),
+                 ('article', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 0}),
                  id='one-shot-timer-beyond-settle-window-does-not-block'),
-    pytest.param('setTimeout(()=>{document.querySelector("#result").textContent="late"},300);setInterval(()=>{},1000)',
-                 ('late', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 0, 'timer_callbacks': 1}),
+    pytest.param('setTimeout(()=>{document.querySelector("#result").textContent="late"},300);setInterval(()=>{},5000)',
+                 ('late', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 1}),
                  id='one-shot-timer-within-settle-window-blocks-beside-interval'),
     pytest.param('function frame(){requestAnimationFrame(frame)}frame()',
-                 ('article', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 0, 'timer_callbacks': 0}),
+                 ('article', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 0}),
                  id='animation-frame-loop-does-not-block'),
 ])
 def test_capture_finishes_on_quiescence_well_before_the_soft_window(script, expected):
     # GIVEN useful content plus work that is pending but not blocking settle.
-    source = '<html><body><p id="result">article</p><script>' + script + '</script></body></html>'
-    # WHEN capture runs with a soft window far above the settle bound.
-    started = time.monotonic()
-    captured = render(source, 'https://fixture.test/', lambda request: None, started + 30, soft_window=SOFT_WINDOW)
-    elapsed = time.monotonic() - started
-    # THEN it stops once quiescent, keeps pending work visible and stays partial.
+    source = '<html><body><p id="result">article</p><script>' + script + HELD_OPEN % 3000 + '</script></body></html>'
+    # WHEN capture runs with a soft window twice as long as the held-open timer.
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 30, soft_window=SOFT_WINDOW)
+    # THEN it stops once quiescent, before that timer, keeps pending work visible and stays partial.
     assert (_paragraph(captured['html']), captured['capture_status'], captured['errors'], captured['error_count'],
-            captured['pending'], captured['counts'], elapsed) == (
-        *expected, pytest.approx(0.0, abs=SETTLE_BOUND),
-    ), 'intervals, unresolved promises and timers due after 500 ms must not hold capture open'
+            captured['pending'], captured['counts']) == expected, (
+        'intervals, unresolved promises and timers due after 500 ms must not hold capture open')
 
 
 def test_animation_frame_loop_beside_a_slow_fetch_never_spends_the_timer_cap():
     # GIVEN a page looping on animation frames while its one fetch answers after five seconds.
     script = ('function frame(){requestAnimationFrame(frame)}frame();'
-              'fetch("/data").then(r=>r.text()).then(t=>{document.querySelector("#result").textContent=t})')
+              'fetch("/data").then(r=>r.text()).then(t=>{document.querySelector("#result").textContent=t})' + HELD_OPEN % 9000)
     source = '<html><body><p id="result">article</p><script>' + script + '</script></body></html>'
 
     def fetch(request):
@@ -202,14 +199,11 @@ def test_animation_frame_loop_beside_a_slow_fetch_never_spends_the_timer_cap():
         threading.Event().wait(5)
         return {'status': 200, 'headers': (), 'final_url': request['url'], 'body': b'loaded'}
     # WHEN capture serves the fetch early in the default 12 s soft window.
-    started = time.monotonic()
-    captured = render(source, 'https://fixture.test/', fetch, started + 30, soft_window=12.0)
-    elapsed = time.monotonic() - started
+    captured = render(source, 'https://fixture.test/', fetch, time.monotonic() + 30, soft_window=12.0)
     # THEN frames neither refuse nor hold capture open after the fetch completes.
     assert (_paragraph(captured['html']), captured['capture_status'], captured['errors'], captured['error_count'],
-            captured['pending'], captured['counts'], elapsed) == (
-        'loaded', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 4, 'timer_callbacks': 0},
-        pytest.approx(5.0, abs=SETTLE_BOUND),
+            captured['pending'], captured['counts']) == (
+        'loaded', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 4, 'timer_callbacks': 0},
     ), 'animation frames must not block settle or count toward the timer callback cap'
 
 
@@ -744,13 +738,11 @@ def test_soft_window_stops_module_import_fetches_before_the_next_module(markup, 
         return {'status': 200, 'headers': (), 'final_url': request['url'], 'body': MODULE_BODIES[request['url']]}
 
     # WHEN the first module arrives after the soft window has ended.
-    started = time.monotonic()
-    captured = render(source, 'https://fixture.test/', fetch, started + 30, soft_window=soft_window)
-    elapsed = time.monotonic() - started
+    captured = render(source, 'https://fixture.test/', fetch, time.monotonic() + 30, soft_window=soft_window)
     # THEN the next import is refused unfetched and stays one pending request; only page-visible rejections are errors.
     assert (requested, _paragraph(captured['html']), captured['errors'], captured['error_count'], captured['capture_status'],
-            captured['pending'], elapsed) == (
-        *expected, 'partial', {**IDLE, 'requests': 1, 'modules': None}, pytest.approx(soft_window, abs=SETTLE_BOUND),
+            captured['pending']) == (
+        *expected, 'partial', {**IDLE, 'requests': 1, 'modules': None},
     ), 'the soft window must stop serial module imports like initial scripts, without a timeout or new error category'
 
 
