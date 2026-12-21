@@ -878,15 +878,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     errors = []
     unknown_modules = False
     unfetched = 0
-    waited = 0.0
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     def request(record):
         """Ask the authoritative parent for one bounded resource."""
-        nonlocal waited
-        asked = time.monotonic()
         _send(channel, {'kind': 'request', 'request': record})
         response = _receive(channel)
-        waited += time.monotonic() - asked
         if response.get('timing') is True:
             raise URLTimeoutError('JS loading deadline exceeded')
         return response
@@ -1046,12 +1042,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         drain()
         call('Loaded')
         drain()
-        # Loading ages page timers only by its fetches, so a busy host cannot change which timers run.
-        page_started = time.monotonic() - waited
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise URLTimeoutError('JS loading deadline exceeded')
-            now = (time.monotonic() - page_started) * 1000
+            now = (time.monotonic() - started) * 1000
             call('Clock', int(now))
             queue = json.loads(call('Requests'))
             for queued in queue:
@@ -1079,10 +1073,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 one_shots = [t for t in timers if not t['repeat'] and not t['frame']]
                 due = min((t['due'] for t in one_shots), default=math.inf)
                 if due > now + SETTLE_MS:
-                    if not any(t['content'] and page_started + t['due'] / 1000 < soft_end for t in one_shots):
+                    if not any(t['content'] and started + t['due'] / 1000 < soft_end for t in one_shots):
                         return finish(pending)
                     # Wake for the next one-shot without spinning through idle frames and intervals.
-                    time.sleep(max(0, page_started + due / 1000 - time.monotonic()))
+                    time.sleep(max(0, started + due / 1000 - time.monotonic()))
                     if time.monotonic() >= soft_end:
                         return finish(pending)
                     continue
