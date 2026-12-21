@@ -561,7 +561,7 @@ def test_native_heap_exhaustion_falls_back_to_labelled_initial_html(owned_worker
 
 @pytest.mark.parametrize(('wire', 'cause'), [pytest.param('heap', HEAP, id='heap'),
                                              pytest.param('timers', TIMER, id='timers')])
-def test_typed_fallback_signal_from_a_cleanly_exited_worker_falls_back(monkeypatch, wire, cause):
+def test_typed_fallback_signal_from_a_cleanly_exited_worker_falls_back(owned_workers, monkeypatch, wire, cause):
     # GIVEN a worker that reports one typed fallback cause and exits with status 0.
     processes = _replace_worker(monkeypatch, SIGNAL_WORKER % (wire, 0))
     source = '<html><body><p>article</p></body></html>'

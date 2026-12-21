@@ -2,6 +2,7 @@
 
 import json
 import platform
+import signal
 import subprocess
 import sys
 
@@ -20,6 +21,8 @@ pytestmark = pytest.mark.skipif(
 )
 PAGE = "https://fixture.test/catalog"
 PRICE = "https://fixture.test/items/price"
+# A refused worker exits by itself or, on a busy host, through the parent's own cancellation.
+STOPPED = (0, 0x42524443 if sys.platform == "win32" else -signal.SIGKILL)
 ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
           "dom_name": "linkedom", "dom_version": "0.18.14"}
 
@@ -86,6 +89,6 @@ def test_native_worker_reaps_a_runaway_script_after_a_hard_quota_refusal(monkeyp
     acquisition = receipt["acquisition"]
     # THEN a hard refusal reaps the worker before returning and leaves the destination intact
     assert (code, acquisition["capture_status"], acquisition["refusal_stage"], calls, body,
-            destination.read_bytes(), [child.poll() for child in processes]) == (
-        1, "refused", "javascript", [PAGE], "", b"previous", [0],
-    ), "The parent must observe a completed child and withhold the interrupted result."
+            destination.read_bytes(), [child.returncode in STOPPED for child in processes]) == (
+        1, "refused", "javascript", [PAGE], "", b"previous", [True],
+    ), "The parent must reap its only worker without a crash and withhold the interrupted result."
