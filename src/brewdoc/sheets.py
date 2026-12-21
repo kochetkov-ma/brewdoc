@@ -392,7 +392,7 @@ def _read_formula_artifacts(path: Path, sheets, references=False,
         raise BrewdocError("formula artifacts unavailable for '%s'; supported suffixes: %s"
                            % (suffix, " ".join(FORMULA_SUFFIXES)))
     budget = _ZipBudget() if _zip_budget is None else _zip_budget
-    try:
+    with reading(path, "formula artifact"):
         digest = None if references else hashlib.sha256(path.read_bytes()).hexdigest()
         with zipfile.ZipFile(path) as package:
             _check_zip_members(package, budget)
@@ -435,10 +435,6 @@ def _read_formula_artifacts(path: Path, sheets, references=False,
                         artifacts.append(FormulaArtifact(
                             key, path.name, digest, ordinal, name, formulas))
             return tuple(artifacts)
-    except BrewdocError:
-        raise
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise BrewdocError("formula artifact unreadable: %s: %s" % (path, exc)) from exc
 
 
 def read_formulas(path, *, sheets=None) -> tuple[FormulaArtifact, ...]:
@@ -485,15 +481,10 @@ def _vba_member(package: zipfile.ZipFile, package_part: str,
 def _vba_project(path: Path, _zip_budget: _ZipBudget | None = None) -> bytes | None:
     """Read the related opaque VBA project as exact bytes without parsing its streams."""
     budget = _ZipBudget() if _zip_budget is None else _zip_budget
-    try:
-        with zipfile.ZipFile(path) as package:
-            _check_zip_members(package, budget)
-            package_part = _vba_relationship(package, _opc_main_part(package, budget), budget)
-            return None if package_part is None else _vba_member(package, package_part, budget)
-    except BrewdocError:
-        raise
-    except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
-        raise BrewdocError("VBA artifact unreadable: %s: %s" % (path, exc)) from exc
+    with reading(path, "VBA artifact"), zipfile.ZipFile(path) as package:
+        _check_zip_members(package, budget)
+        package_part = _vba_relationship(package, _opc_main_part(package, budget), budget)
+        return None if package_part is None else _vba_member(package, package_part, budget)
 
 
 def _workbook_suffix(path: Path) -> str:

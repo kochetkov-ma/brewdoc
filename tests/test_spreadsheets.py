@@ -250,6 +250,14 @@ def rewrite_member_headers(path: Path, member: str, local: int, central: int, va
     path.write_bytes(data)
 
 
+def break_deflate_stream(path: Path, member: str) -> None:
+    """Overwrite the first compressed bytes of one ZIP member with an invalid block type."""
+    data = bytearray(path.read_bytes())
+    start = data.index(member.encode("ascii")) + len(member)
+    data[start:start + 8] = b"\xff" * 8
+    path.write_bytes(data)
+
+
 def test_explicit_none_selection_is_the_default(tmp_path):
     # GIVEN a three-sheet workbook with formulas and cached values
     path = formula_book(tmp_path / "book.xlsx")
@@ -884,6 +892,32 @@ def test_unsafe_vba_member_headers_are_refused_before_read(
     # WHEN its inventory is listed or the project is read by key
     # THEN no password, decryption or unbounded read is attempted
     with pytest.raises(brewdoc.BrewdocError, match=exact(reason)):
+        call(path)
+
+
+@pytest.mark.parametrize(("damage", "reason"), [
+    pytest.param(lambda path, part: rewrite_member_headers(path, part, 6, 8, b"\x01\x00"),
+                 "File <ZipInfo filename='xl/worksheets/sheet2.xml'",
+                 id="encrypted"),
+    pytest.param(break_deflate_stream, "Error -3 while decompressing data: ", id="damaged"),
+])
+@pytest.mark.parametrize("call", [
+    lambda path: brewdoc.read_formulas(path),
+    lambda path: brewdoc.list_book_artifacts(path),
+    lambda path: brewdoc.read_book_artifact(path, FORMULA_KEYS[1]),
+], ids=["read_formulas", "list_book_artifacts", "read_book_artifact"])
+def test_unreadable_formula_sheet_is_refused_as_a_brewdoc_error(tmp_path, call, damage, reason):
+    # GIVEN a compressed workbook whose Calc sheet is damaged or marked as encrypted
+    source = formula_book(tmp_path / "source.xlsx")
+    path = tmp_path / "book.xlsx"
+    with zipfile.ZipFile(source) as plain, zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as packed:
+        for info in plain.infolist():
+            packed.writestr(info.filename, plain.read(info))
+    damage(path, "xl/worksheets/sheet2.xml")
+    # WHEN a public artifact function reads that sheet
+    # THEN the refusal names the file and the reader error instead of leaking zlib.error or RuntimeError
+    with pytest.raises(brewdoc.BrewdocError, match="^" + re.escape(
+            "formula artifact unreadable: %s: %s" % (path, reason))):
         call(path)
 
 
