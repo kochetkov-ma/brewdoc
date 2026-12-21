@@ -451,6 +451,9 @@ deeper headings are labelled bold text. Ordered lists keep starts/reversed order
 0..999999999 and a negative span counts as 1, so a huge number does not refuse by itself; spans
 still count toward the table budgets.
 Lists and quotes use the plain nested Markdown and `> ` prefixes described for static HTML.
+As in static HTML, a `sup` element containing only ASCII digits with an optional leading `+`, `-`
+or `−` uses Unicode superscripts in text, table cells, navigation and chapter labels, so
+`10<sup>6</sup>` becomes `10⁶`. Inside `code` and `pre` the digits stay unchanged.
 Header, footer and aside content stays: EPUB has no landmark drop. Body/heading code uses safe
 fences retaining XML-normalized literals and balanced emphasis/links. Cell code keeps escaped
 Code records and numeric LF/tab/CR entities without monospace layout. Tables keep group order,
@@ -969,7 +972,8 @@ EPUB images with alt text become Markdown image links; DOCX images remain omitte
 
 Since 0.4.1, these inclusive limits apply to Brewdoc-owned DOCX/PPTX reads and
 workbook relationship, formula and VBA reads. PPTX embedded picture reads are
-included. Native python-calamine value parsing is outside this envelope.
+included. The cell rescan for [large workbooks](#workbook-projection-and-artifacts) has the
+same maxima with separate counters. Native python-calamine value parsing is outside this envelope.
 
 | Budget | Maximum |
 |---|---:|
@@ -998,7 +1002,8 @@ Returned bytes are checked before Brewdoc retains an oversized chunk. XML depth,
 elements and expanded characters are checked before ElementTree construction.
 Bounded inert doctypes/internal entities retain OOXML behavior; EPUB's stricter
 entity and encoding rules do not apply here. No external entities are fetched.
-Limit/compression failures name the member and budget where applicable. `run`
+Limit/compression failures name the member and budget where applicable. If the rescan
+stops at a limit, a refusal names the sheet and that limit. `run`
 returns exit 1, zero units and empty Markdown; requested available inspection artifacts
 follow the independent contract above. Raising readable APIs
 raise `BrewdocError`. Complete successful output is preserved, with no truncation.
@@ -1016,10 +1021,22 @@ are unchanged. A file below these limits can still require substantial memory/ti
 Readable grids use generated `Row` and spreadsheet-letter column headers, with source
 row numbers and literal A1 addresses. The first source row remains data. Source sheet
 ordinals and occupied ranges survive selection; sparse distant cells do not imply a filled
-rectangle. Source error values, missing cached results and explicit blanks remain distinct.
+rectangle. Source error values, missing cached results and explicit blanks remain distinct,
+except in a sheet with the `All stored values are shown` notice described below.
 Merge ranges are retained without inventing values for covered cells. `--sheet` selects
 only the readable projection and legacy artifacts; inspection still reads all source sheets,
 including hidden structures.
+
+When the inspection report cannot hold every cell of a large workbook, BrewDoc scans the
+source cells again for the readable grid. Dates need python-calamine's typed values, which
+BrewDoc reads for sheets whose filled cells span at most 2,000,000 cells, counting the empty
+cells between them. Beyond that, XLSX, XLSM, XLSB and XLS dates appear as stored numbers and
+the sheet says `Stored numbers shown; date formats were not applied.`
+
+If the scan cannot finish but all values are available, the sheet has a notice that starts
+with `All stored values are shown, but` and gives the reason. Formula errors and missing
+results can then appear empty or as 0. If cells could be missing,
+conversion refuses with `sheet '<name>' cannot be rendered completely: <reason>`.
 
 For root `.ods` workbooks, complete horizontal repeats of at least 16 identical styled explicit
 blank cells can be summarized. Eligibility uses consecutive, matching native `content.xml`
@@ -1051,7 +1068,8 @@ formula records and readable VBA source with source locations; unsupported recor
 coverage limits. Projects and modules never execute.
 Stable explicit keys select artifacts; typed formula APIs enumerate selected formula sheets.
 Artifact requests do not change Markdown bytes. Numbers stay as stored (for example 85.0);
-dates use ISO days and exposed datetime values retain their full `isoformat()` precision.
+within the span limit above, dates use ISO days and exposed datetime values retain their full
+`isoformat()` precision.
 No timezone or unexposed time is inferred from source formatting. Workbook cells and labels
 preserve ordinary Unicode, with the existing named control/ligature cleanup and whitespace handling.
 Formula Markdown contains cached values, not recalculated results.

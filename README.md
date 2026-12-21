@@ -101,7 +101,7 @@ missed every measured field. Use `--fetch-css` to check supported same-origin st
   textless PDF page reporting and fixes for captions, tables and math spacing.
 - **0.4.1** added [ZIP/XML limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#zipxml-reader-limits)
   for DOCX, PPTX and workbook metadata and artifacts. Excessive work is refused before
-  output writes. Native workbook values and total process memory remain outside these limits.
+  output writes. Values read by python-calamine and total process memory remain outside these limits.
 
 </details>
 
@@ -212,7 +212,7 @@ without it, Markdown follows on stdout. Local receipts use `brewdoc.receipt/1`; 
 | `article_fallback`, `charset_fallback` | Local HTML whole-page fallback and charset chosen by fallback, only when used |
 | `acquisition` | URL provenance, HTTP status, redirects, challenge, charset, frozen snapshot and capture status |
 
-Exit 0 means conversion, 1 refusal and 2 invalid usage. Success does not prove content fidelity or complete JavaScript.
+Exit 0 means conversion, 1 refusal or, in the CLI, a reader that closed stdout early, and 2 invalid usage. Success does not prove content fidelity or complete JavaScript.
 `run` and the CLI emit UTF-8 without BOM, with LF newlines for generated output.
 The direct `render_pdf`, `render_doc` and `render_presentation` wrappers retain their ASCII projection.
 Text pass-through retains the source UTF-8 encoding and newlines. CLI receipt JSON keeps ASCII escaping.

@@ -6,7 +6,7 @@ Local conversion after installation is offline and downloads no runtime componen
 Supported formats and readable-file constraints are defined in FORMATS.md.
 Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#zipxml-reader-limits)
 for DOCX/PPTX and workbook metadata/artifacts, with refusal before output writes.
-Native workbook values and total process memory are outside those bounds.
+Values read by python-calamine and total process memory are outside those bounds.
 
 Version 0.5.0 added ODT/ODP text and tables, selected MIME email bodies and exact UTF-8
 MD/TXT pass-through. It preserved workbook Unicode and exposed datetime precision and used
@@ -62,7 +62,8 @@ UTF-8 MD/TXT use brewdoc.markdown/passthrough/1 with exact bytes, no envelope an
 --body-only (API body_only=True) drops the title, metadata, omissions, contents and unit
 anchors; unit headings stay only for several units and the receipt is unchanged.
 Local receipts are brewdoc.receipt/1, URL receipts brewdoc.receipt/2.
-Exit 0 means conversion, 1 refusal and 2 invalid usage. Success does not prove fidelity.
+Exit 0 means conversion, 1 refusal or, in the CLI, a reader that closed stdout early, and 2 invalid usage.
+Success does not prove fidelity.
 
 ```python
 import brewdoc
