@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from python_calamine import CalamineWorkbook
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit, json_bytes
+from brewdoc._merge_index import MergeIndex
 from brewdoc.common import (BrewdocError, _local_name, _relationship_part,
                             _resolve_ooxml_part, _xml_preflight, _zip_member_bytes)
 
@@ -265,15 +266,23 @@ def _shift_formula(formula: str, origin: str, destination: str) -> str:
     return "".join(output)
 
 
-def _merge(address: str, ranges: list[str]) -> tuple[str | None, str | None]:
-    row, column = _coordinate(address)
-    for span in ranges:
-        first, _, last = span.partition(":")
-        top, left = _coordinate(first)
-        bottom, right = _coordinate(last or first)
-        if top <= row <= bottom and left <= column <= right:
-            return first, span
-    return None, None
+def _add_merge(merges: MergeIndex, span: str) -> None:
+    """Index one A1 range. An unreadable one fails every cell that no earlier range covers."""
+    first, _, last = span.partition(":")
+    try:
+        (top, left), (bottom, right) = _coordinate(first), _coordinate(last or first)
+    except ValueError as exc:
+        merges.add(1, MAX_ROW, 1, MAX_COLUMN, exc)
+    else:
+        merges.add(top, bottom, left, right, span)
+
+
+def _merge(merges: MergeIndex, row: int, column: int) -> tuple[str | None, str | None]:
+    """Return the origin and text of the first merged range over a cell."""
+    span = merges.find(row, column)
+    if isinstance(span, ValueError):
+        raise ValueError(*span.args)
+    return (span.partition(":")[0], span) if span is not None else (None, None)
 
 
 def _cell_record(context: InspectionContext, document: str, location: dict, *, value,
@@ -328,6 +337,9 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                 document: str, relations: list[dict], *, state="visible", sheet_type="worksheet") -> None:
     """Preserve source cells, shared formulas, errors, merges and visibility metadata."""
     ranges = [node.attrib["ref"] for node in _descendants(root, "mergeCell") if "ref" in node.attrib]
+    merges = MergeIndex()
+    for span in ranges:
+        _add_merge(merges, span)
     count = sum(1 for _cell in _descendants(root, "c"))
     context.check("records", context.consumed["records"] + count, base)
     cells = list(_descendants(root, "c"))
@@ -384,7 +396,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                     if hyperlink:
                         context.finding(document, "links", "formula-hyperlink", location,
                                         target=hyperlink[1].replace('""', '"'), text=formula)
-                origin, span = _merge(address, ranges)
+                origin, span = _merge(merges, cell_row, column)
                 _cell_record(context, document, location, value=value, value_type=value_type,
                              formula=formula, cache=cache, error=error,
                              merge_origin=origin, merge_range=span, **details)
@@ -632,7 +644,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                context: InspectionContext, document: str, styles: dict) -> None:
     sheet = _odf_attr(table, "name", default="[unnamed sheet]")
     row_number, last_row, last_column = 1, 0, 0
-    ranges = []
+    merges = MergeIndex()
     style = styles.get(_odf_attr(table, "style-name"), {})
     context.finding(document, "hidden_structures", "sheet", _location(base, sheet, ordinal),
                     state="hidden" if style.get("display") == "false" else "visible",
@@ -693,8 +705,8 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                     address = _address(source_row, source_column)
                     location = _location(base, sheet, ordinal, address)
                     if width > 1 or height > 1:
-                        ranges.append(address + ":" + _address(source_row + height - 1, source_column + width - 1))
-                    origin, merge_range = _merge(address, ranges)
+                        _add_merge(merges, address + ":" + _address(source_row + height - 1, source_column + width - 1))
+                    origin, merge_range = _merge(merges, *_coordinate(address))
                     _cell_record(context, document, location, value=value, value_type=kind,
                                  formula=formula, cache=cache, error=error, merge_origin=origin,
                                  merge_range=merge_range, raw_value=raw, source_attributes=cell.attrib,

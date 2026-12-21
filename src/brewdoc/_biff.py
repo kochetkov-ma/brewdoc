@@ -12,6 +12,7 @@ import zlib
 from xml.etree import ElementTree
 
 from brewdoc._inspection_common import InspectionLimit
+from brewdoc._merge_index import MergeIndex
 from brewdoc.common import BrewdocError, _xml_preflight
 from brewdoc._biff_strings import parse_sst, parse_xl_unicode_segments
 from brewdoc._biff_legacy import (legacy_formula, legacy_defined_name, legacy_extern_sheet,
@@ -913,6 +914,9 @@ def _emit_cells(cells, merges, shared, tables, sheet, name, state, context, docu
     table_cells = {anchor: set() for anchor in tables}
     shared_cells = {anchor: set() for anchor in shared}
     positions = Counter((cell["row"], cell["column"]) for cell, _location, _component in cells)
+    index = MergeIndex()
+    for bounds in merges:
+        index.add(*bounds, bounds)
     for cell, location, component in cells:
         row, column, tokens = cell.pop("row"), cell.pop("column"), cell.pop("tokens")
         extra = cell.pop("extra")
@@ -926,7 +930,7 @@ def _emit_cells(cells, merges, shared, tables, sheet, name, state, context, docu
         if cell["value_type"] == "number" and not math.isfinite(cell["value"]):
             context.problem(document, "cells", "non-finite BIFF numeric value", location)
             continue
-        merge = next((item for item in merges if item[0] <= row <= item[1] and item[2] <= column <= item[3]), None)
+        merge = index.find(row, column)
         cell.update(merge_origin=_address(merge[0], merge[2]) if merge else None,
                     merge_range=_address(merge[0], merge[2]) + ":" + _address(merge[1], merge[3]) if merge else None)
         if tokens is not None:

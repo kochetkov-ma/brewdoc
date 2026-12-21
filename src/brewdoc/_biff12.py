@@ -7,6 +7,7 @@ import struct
 import xml.etree.ElementTree as ET
 
 from brewdoc._inspection_common import InspectionContext
+from brewdoc._merge_index import MergeIndex
 from brewdoc._excel_formula import _column, decode_formula
 from brewdoc.common import _local_name, _resolve_ooxml_part, _xml_preflight
 
@@ -1271,14 +1272,14 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
     for scope in caller_scopes:
         external[scope] = _quote(sheet["name"])
     row = 0
-    merges = []
+    merges = MergeIndex()
     groups = []
     data_tables = []
     for kind, data, location, component in records:
         try:
             if kind == 176:
                 label, bounds = _range(data)
-                merges.append((label, bounds))
+                merges.add(*bounds, label)
             elif kind in (426, 427):
                 label, bounds = _range(data)
                 tokens, extra, _end = _formula_container(data, 17 if kind == 426 else 16)
@@ -1344,15 +1345,14 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                     formula = table_source["operation"]
                     is_formula = True
                     table_source = {**table_source, "source_location": source_location}
-                match = [item for item in merges if item[1][0] <= row <= item[1][1]
-                         and item[1][2] <= column <= item[1][3]]
+                merge = merges.find(row, column)
                 context.finding(document, "cells", "cell", location, component=component,
                                 value=value, value_type=value_type, formula=formula,
                                 cached_value_state=("blank" if value_type == "blank" else "present")
                                 if is_formula else "not_formula",
                                 error=value if value_type == "error" else None,
-                                merge_origin=match[0][0].split(":")[0] if match else None,
-                                merge_range=match[0][0] if match else None,
+                                merge_origin=merge.split(":")[0] if merge else None,
+                                merge_range=merge,
                                 style_reference=_u32(data, 4) & 0xFFFFFF,
                                 **({"metadata": cell_metadata} if cell_metadata else {}),
                                 **({"data_table": table_source} if table_source else {}),
