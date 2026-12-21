@@ -501,6 +501,20 @@ def test_superscripts_stay_raised_in_navigation_and_chapter_labels(tmp_path):
         "a lost exponent in a label must not print as another number")
 
 
+def test_missing_publication_refuses_as_unreadable(tmp_path):
+    # GIVEN a path without a file
+    path = tmp_path / "missing.epub"
+    assert path.exists() is False, "the publication must be absent"
+    # WHEN the public wrapper reads it
+    with pytest.raises(brewdoc.BrewdocError) as raised:
+        brewdoc.render_epub(path)
+    # THEN the shared refusal names the reader, the path and the original cause
+    cause = raised.value.__cause__
+    assert (type(cause), str(raised.value)) == (
+        FileNotFoundError, "EPUB unreadable: %s: %s" % (path, cause)), (
+        "a missing EPUB must refuse like the other readers")
+
+
 @pytest.mark.parametrize("options,reason", [({"sheets": ("One",)}, "--sheet and --artifact are workbook-only options"),
                                     ({"artifact_outputs": {"formula/sheet/000001": "calc.json"}},
                                      "unknown artifact key: formula/sheet/000001")],

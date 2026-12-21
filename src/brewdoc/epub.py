@@ -1034,7 +1034,8 @@ def _render_epub(path: Path, _sheets=None) -> Rendered:
     """Index available destinations, then render each declared spine occurrence atomically."""
     tally, budget = new_tally(), _Budget()
     try:
-        _limit("source_bytes", path.stat().st_size)
+        with reading(path, "EPUB"):
+            _limit("source_bytes", path.stat().st_size)
         with reading(path, "EPUB"), zipfile.ZipFile(path) as package:
             members = _archive_members(package)
             publication = _package(package, members, budget)
