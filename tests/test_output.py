@@ -3,6 +3,8 @@ import itertools
 import json
 import os
 import stat
+import subprocess
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -668,6 +670,68 @@ def test_cli_body_only_out_writes_body_bytes_in_the_route_encoding(tmp_path, cap
     assert out.read_bytes() == api_markdown.encode("utf-8"), "CLI files must preserve the complete inspected API output"
     assert (code, capsys.readouterr().out, rendering_bytes(out.read_bytes())) == (0, receipt, body), (
         "--body-only --out must keep the receipt and write the body in the route encoding")
+
+
+def closed_pipe_run(arguments: list, lines: int) -> tuple[int, bytes, bytes]:
+    """Read `lines` stdout lines of a real child, close the pipe; return exit code, lines, stderr."""
+    reader, writer = os.pipe()
+    with open(reader, "rb") as pipe:
+        if not lines:
+            pipe.close()
+        process = subprocess.Popen([sys.executable, *arguments], stdout=writer, stderr=subprocess.PIPE)
+        os.close(writer)
+        head = b"".join(pipe.readline() for _ in range(lines))
+    stderr = process.communicate(timeout=300)[1]
+    return process.returncode, head, stderr
+
+
+# Windows reports a write to a closed pipe as EINVAL.
+WINDOWS_PIPE = """
+import errno, io, sys
+from brewdoc.cli import main
+class Pipe(io.FileIO):
+    def write(self, data):
+        try:
+            return super().write(data)
+        except BrokenPipeError:
+            raise OSError(errno.EINVAL, "Invalid argument") from None
+sys.stdout = io.TextIOWrapper(io.BufferedWriter(Pipe(1, "wb", closefd=False)))
+sys.exit(main())
+"""
+
+
+@pytest.mark.parametrize("entry", [
+    pytest.param(["-m", "brewdoc.cli"], id="cli"),
+    pytest.param(["-m", "brewdoc._standalone"], id="standalone"),
+    pytest.param(["-c", WINDOWS_PIPE], id="windows-errno"),
+])
+def test_cli_keeps_the_receipt_and_stays_quiet_when_the_reader_stops_after_one_line(tmp_path, entry):
+    # GIVEN Markdown larger than any pipe buffer, so the child is still writing when the reader stops
+    path = tmp_path / "large.txt"
+    path.write_bytes(b"line of text\n" * 200_000)
+    receipt = json.dumps(brewdoc.run(path)[1], ensure_ascii=True, sort_keys=True) + os.linesep
+    # WHEN the reader takes the receipt line and closes the pipe
+    result = closed_pipe_run([*entry, str(path)], lines=1)
+    # THEN the receipt is complete, stderr is empty and the undelivered output is a failure
+    assert result == (1, receipt.encode("ascii"), b""), "a closed pipe must end the CLI quietly with exit 1"
+
+
+@pytest.mark.parametrize(("options", "outputs"), [
+    pytest.param(["{source}", "--out", "{out}"], {"out.md": b"note\n"}, id="out"),
+    pytest.param(["--self-check"], {}, id="self-check"),
+    pytest.param(["--help"], {}, id="help"),
+])
+def test_cli_stays_quiet_when_the_reader_is_already_gone(tmp_path, options, outputs):
+    # GIVEN output small enough to wait in the stdout buffer until the final flush
+    path = written(tmp_path / "note.txt", "note\n")
+    out = tmp_path / "out.md"
+    arguments = [option.format(source=path, out=out) for option in options]
+    # WHEN the child starts with the reading end already closed
+    result = closed_pipe_run(["-m", "brewdoc.cli", *arguments], lines=0)
+    # THEN neither a traceback nor an interpreter shutdown message appears and --out is still written
+    files = {item.name: item.read_bytes() for item in tmp_path.iterdir()}
+    assert (result, files) == ((1, b"", b""), {"note.txt": b"note\n"} | outputs), (
+        "an absent reader must end the CLI quietly with exit 1")
 
 
 def test_cli_refuses_body_only_with_self_check(monkeypatch, capsys):
