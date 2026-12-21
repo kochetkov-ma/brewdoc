@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import re
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
@@ -454,6 +455,42 @@ def test_ods_repeated_populated_cells_share_the_operation_record_limit():
     with pytest.raises(InspectionLimit, match="records limit exceeded"):
         _inspect(data, "source.ods", limits={"records": 100})
     # THEN expansion is refused before materializing thousands of findings
+
+
+def test_distant_cell_does_not_spend_the_shared_record_limit_on_empty_cells(tmp_path):
+    # GIVEN two cells whose rectangle holds 900,000 cells
+    path = fidelity_book(tmp_path / "far.xlsx", rows=(
+        '<row r="1"><c r="A1"><v>1</v></c></row><row r="90000"><c r="J90000"><v>2</v></c></row>'))
+    # WHEN the source is inspected
+    report = brewdoc.inspect_document(path)
+    # THEN the skipped overlay is named and embedded documents keep their share of the records
+    assert ([item["details"]["reason"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"],
+            report["limits"]["consumed"]["records"] < 1000) == (
+        ["dense native sheet range exceeds 100000 cells"], True), (
+        "empty cells of one sheet must not exhaust the limit shared by every nested document")
+
+
+@pytest.mark.parametrize("cell, value, shown", [
+    ("<table:table-cell>%s</table:table-cell>", None, "[blank]"),
+    ('<table:table-cell office:value-type="string">%s<text:p>Rent</text:p></table:table-cell>', "Rent", "Rent"),
+], ids=["comment-only", "comment-and-text"])
+@pytest.mark.parametrize("after", ['<table:table-cell office:value-type="float" office:value="7"/>', ""],
+                         ids=["inside", "at-the-edge"])
+def test_ods_comment_is_reported_beside_the_cell_and_never_as_its_value(tmp_path, cell, value, shown, after):
+    # GIVEN a cell with a comment, followed by another value or by nothing
+    comment = "<office:annotation><text:p>Ask Bob about Q3</text:p></office:annotation>"
+    path = tmp_path / "comment.ods"
+    path.write_bytes(_ods('<table:table-row><table:table-cell office:value-type="float" office:value="1"/>'
+                          + cell % comment + after + "</table:table-row>"))
+    # WHEN the workbook is converted and inspected
+    markdown, _tally = brewdoc.render_book(path)
+    findings = brewdoc.inspect_document(path)["findings"]
+    # THEN the comment stays in the report as its own text while the cell keeps only its content
+    assert (re.search(r"B1: ([^|]*) \|", markdown)[1],
+            [item["details"]["value"] for item in findings
+             if item["kind"] == "cell" and item["location"]["cell"] == "B1"],
+            [item["text"] for item in findings if item["kind"] == "xml-text"]) == (
+        shown, [value], ["Ask Bob about Q3"]), "a comment must not be presented as a cell value or lost"
 
 
 def test_typed_values_never_push_the_native_inventory_out_of_the_report(tmp_path):

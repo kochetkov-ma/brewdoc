@@ -16,8 +16,8 @@ from pathlib import Path, PurePosixPath
 from python_calamine import CalamineWorkbook
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit, json_bytes
-from brewdoc.common import (BrewdocError, _local_name, _relationship_part,
-                            _resolve_ooxml_part, _xml_preflight, _zip_member_bytes)
+from brewdoc.common import (BrewdocError, _ZipBudget, _local_name, _opc_main_part, _relationship_part,
+                            _relationships, _resolve_ooxml_part, _xml_part, _xml_preflight, _zip_member_bytes)
 
 WORKBOOK_CAPABILITIES = ("cells", "formulas", "names", "hidden_structures", "text")
 TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
@@ -32,6 +32,8 @@ CELL_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)\Z")
 MAX_ROW, MAX_COLUMN = 1048576, 16384
 # python-calamine allocates the whole spanned rectangle, about 40 bytes per cell.
 MAX_GRID_CELLS = 2_000_000
+# The report charges the same rectangle to the record limit it shares with every embedded document.
+MAX_REPORT_GRID_CELLS = 100_000
 ODS_BLANK_MIN = 16
 FORMULA_TOKEN = re.compile(r'"(?:""|[^"])*"|' + r"'(?:''|[^'])*'|[\w.$?\\\u0080-\U0010ffff]+|\s+|.", re.DOTALL)
 FORMULA_COLUMN = re.compile(r"\$?[A-Za-z]{1,3}\Z")
@@ -129,7 +131,7 @@ def _cached_values(data: bytes, context: InspectionContext, document: str) -> di
     values = {}
     bounds = {}
     for item in context.findings:
-        if item["document"] != document or item["kind"] != "cell" or _cell_marker(item["details"]) == "[blank]":
+        if item["document"] != document or item["kind"] != "cell":
             continue
         row, column = _coordinate(item["location"]["cell"])
         sheet_name = item["location"]["sheet"]
@@ -142,9 +144,9 @@ def _cached_values(data: bytes, context: InspectionContext, document: str) -> di
                     continue
                 top, left, bottom, right = bounds[sheet_name]
                 location = {"kind": "workbook-sheet", "sheet": sheet_name}
-                if (bottom - top + 1) * (right - left + 1) > MAX_GRID_CELLS:
+                if (bottom - top + 1) * (right - left + 1) > MAX_REPORT_GRID_CELLS:
                     context.finding(document, "inventory", "typed-cache-unavailable", location,
-                                    reason="dense native sheet range exceeds %d cells" % MAX_GRID_CELLS)
+                                    reason="dense native sheet range exceeds %d cells" % MAX_REPORT_GRID_CELLS)
                     continue
                 sheet = book.get_sheet_by_name(sheet_name)
                 if sheet.start is None or sheet.end is None:
@@ -341,7 +343,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
             shared[key] = (cell.attrib.get("r", ""), "".join(formula.itertext()), dict(formula.attrib))
     occupied = []
     seen = set()
-    last_row = 0
+    last_row = visited = 0
     for row in _descendants(root, "row"):
         source_row = int(row.attrib.get("r", last_row + 1))
         last_row = source_row
@@ -350,6 +352,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
             context.finding(document, "hidden_structures", "hidden-row", row_location, **row.attrib)
         column = 0
         for cell in (node for node in row if _local_name(node.tag) == "c"):
+            visited += 1
             address = cell.attrib.get("r", _address(source_row, column + 1)).replace("$", "").upper()
             location = _location(base, sheet, ordinal, address)
             try:
@@ -392,6 +395,8 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                     context.finding(document, "macros", "xlm-formula", location, text=formula)
             except (ValueError, IndexError) as exc:
                 context.problem(document, ("cells", "formulas"), str(exc), location)
+    if visited != count:
+        context.problem(document, ("cells", "formulas"), "worksheet cell outside a row", _location(base, sheet, ordinal))
     for span in ranges:
         first = span.split(":", 1)[0]
         location = _location(base, sheet, ordinal, first)
@@ -551,12 +556,15 @@ def _odf_attr(node: ET.Element, name: str, namespace: str = TABLE_NS, default=No
 
 
 def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> str:
-    """Preserve ODF paragraph boundaries and explicit repeated spaces."""
+    """Preserve ODF paragraph boundaries and explicit repeated spaces, leaving comments to the package reader."""
     pieces = []
     stack = [(node, False)]
     while stack:
         child, closing = stack.pop()
         name = _local_name(child.tag)
+        if name == "annotation" and not closing:
+            pieces.append(child.tail or "")
+            continue
         if closing:
             if name in ("p", "h"):
                 pieces.append("\n")
@@ -592,7 +600,8 @@ def _odf_value(cell: ET.Element, context: InspectionContext,
         error = string_value or text or None
         return error, "error", error, error
     if string_value is None:
-        string_value = text if next(_descendants(cell, "p"), None) is not None else None
+        string_value = text if any(next(_descendants(child, "p"), None) is not None for child in cell
+                                   if _local_name(child.tag) != "annotation") else None
     if kind in ("float", "percentage", "currency"):
         return _json_value(float(raw)) if raw is not None else None, "number", None, raw
     if kind == "boolean":
@@ -629,7 +638,7 @@ def _odf_rows(table: ET.Element, hidden: bool = False):
 
 
 def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
-               context: InspectionContext, document: str, styles: dict) -> None:
+               context: InspectionContext, document: str, styles: dict, *, cells: bool = True) -> None:
     sheet = _odf_attr(table, "name", default="[unnamed sheet]")
     row_number, last_row, last_column = 1, 0, 0
     ranges = []
@@ -637,7 +646,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
     context.finding(document, "hidden_structures", "sheet", _location(base, sheet, ordinal),
                     state="hidden" if style.get("display") == "false" else "visible",
                     source_attributes=dict(table.attrib))
-    for row, hidden in _odf_rows(table):
+    for row, hidden in _odf_rows(table) if cells else ():
         repeat_rows = int(_odf_attr(row, "number-rows-repeated", default="1"))
         if repeat_rows < 1:
             raise ValueError("invalid ODS repeated row count")
@@ -659,7 +668,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                 value, kind, error, raw = _odf_value(cell, context, location)
                 formula = _odf_attr(cell, "formula")
                 metadata = (bool(set(_attrs(cell)) - {"number-columns-repeated"}) or kind != "blank"
-                            or _local_name(cell.tag) == "covered-table-cell")
+                            or _local_name(cell.tag) == "covered-table-cell" or _child(cell, "annotation") is not None)
                 if value is None and formula is None and not metadata:
                     blank_ranges.append((column, repeat_columns, cell))
                 else:
@@ -715,8 +724,9 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                     occupied_range="A1:" + _address(last_row, last_column) if last_row else None)
 
 
-def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, prefix: str = "") -> None:
-    """Inspect native ODS members in one exact original directory scope."""
+def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, prefix: str = "",
+                 names: tuple[str, ...] | None = None) -> None:
+    """Inspect native ODS members in one exact original directory scope; `names` limits the cell rows read."""
     roots = []
     styles = {}
     selected = {prefix + "content.xml", prefix + "styles.xml"}
@@ -741,7 +751,8 @@ def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, p
                                                    if _local_name(node.tag) == "table"), 1):
                 try:
                     _odf_sheet(table, {"part": part, "member_ordinal": ordinal}, sheet_ordinal,
-                               context, document, styles)
+                               context, document, styles,
+                               cells=names is None or _odf_attr(table, "name") in names)
                 except ValueError as exc:
                     context.problem(document, WORKBOOK_CAPABILITIES, str(exc),
                                     {"kind": "package", "part": part, "member_ordinal": ordinal})
@@ -1016,8 +1027,71 @@ class _GridScan(InspectionContext):
         return self.failure and "native reader failed: " + self.failure
 
 
-def _scan_grid(path: Path) -> _GridScan:
-    """Read native grid facts from the source without report serialization or typed-value overlays."""
+def _sheet_parts(package: zipfile.ZipFile, suffix: str, budget: _ZipBudget) -> dict[str, str]:
+    """Map worksheet names to package parts through the workbook's own relationships."""
+    workbook = _opc_main_part(package, budget)
+    if suffix == ".xlsb":
+        from brewdoc._biff12 import _wide, iter_biff12
+
+        sheets = []
+        for kind, payload, _where, _component in iter_biff12(
+                _zip_member_bytes(package, workbook, budget), _GridScan(), "", {}):
+            if kind == 156:
+                relation, end = _wide(payload, 8, nullable=True)
+                sheets.append((_wide(payload, end)[0], relation))
+    else:
+        nodes = _descendants(_xml_part(package, workbook, budget), "sheet")
+        sheets = [(attributes.get("name"), attributes.get("id")) for attributes in map(_attrs, nodes)]
+    targets = _relationships(package, _relationship_part(workbook), budget)
+    return {name: _resolve_ooxml_part(workbook, targets[relation].attrib.get("Target", ""))
+            for name, relation in sheets if relation in targets}
+
+
+def _calamine_points(path: Path, sheet: str) -> set[tuple[int, int]]:
+    """List every cell python-calamine fills in one XLSX or XLSB sheet; their rectangle is its allocation."""
+    suffix, budget, points = path.suffix.lower(), _ZipBudget(), set()
+    with zipfile.ZipFile(path) as package:
+        part = _sheet_parts(package, suffix, budget).get(sheet)
+        if part is None:
+            return points
+        row = column = 0
+        if suffix != ".xlsb":
+            data = _zip_member_bytes(package, part, budget)
+            try:
+                _xml_preflight(data, part, budget)
+                root = ET.fromstring(data)
+            except ET.ParseError:                 # python-calamine names the damage itself
+                return points
+            for node in root.iter():
+                name = _local_name(node.tag)
+                if name == "row":
+                    row, column = int(node.attrib.get("r", row + 1)), 0
+                elif name == "c":
+                    point = _coordinate(node.attrib.get("r") or _address(row, column + 1))
+                    column = point[1]
+                    if any(_local_name(child.tag) == "is" or _local_name(child.tag) == "v" and (
+                            child.text or node.attrib.get("t") in ("d", "e", "str")) for child in node):
+                        points.add(point)
+            return points
+        from brewdoc._biff12 import _u32, iter_biff12
+
+        # Styled blanks can fill more than one member allowance; only the operation total bounds this pass.
+        budget.limits["member_bytes"] = budget.limits["consumed_bytes"]
+        for kind, payload, _where, _component in iter_biff12(
+                _zip_member_bytes(package, part, budget), _GridScan(), "", {}):
+            if kind == 146:                       # the reader stops with the sheet data
+                break
+            if kind == 0:
+                row, column = _u32(payload) + 1, 0
+            elif 1 <= kind <= 18:                 # 12 to 18 repeat 1 to 7 without a stored column
+                column = _u32(payload) + 1 if kind < 12 else column + 1
+                if kind not in (1, 12):
+                    points.add((row, column))
+    return points
+
+
+def _scan_grid(path: Path, sheets: tuple[str, ...] | None = None) -> _GridScan:
+    """Read native grid facts of the selected sheets without report serialization or typed-value overlays."""
     scan, location = _GridScan(), {"kind": "source"}
     suffix = path.suffix.lower()
     document = scan.document(b"", path.name, parent=None, location=location)
@@ -1027,8 +1101,12 @@ def _scan_grid(path: Path) -> _GridScan:
             return scan
         members = []
         with zipfile.ZipFile(path) as package:
+            skipped = set()
+            if sheets is not None and suffix != ".ods":
+                parts = _sheet_parts(package, suffix, _ZipBudget())
+                skipped = set(parts.values()) - {parts[name] for name in sheets if name in parts}
             for ordinal, info in enumerate(package.infolist(), 1):
-                if not info.filename.endswith((".xml", ".rels", ".bin")):
+                if not info.filename.endswith((".xml", ".rels", ".bin")) or info.filename in skipped:
                     continue
                 try:
                     payload = _zip_member_bytes(package, info, scan.zip_budget)
@@ -1040,7 +1118,7 @@ def _scan_grid(path: Path) -> _GridScan:
 
             inspect_biff12(b"", path.name, scan, document, members=members)
         elif suffix == ".ods":
-            _inspect_ods(tuple(members), scan, document)
+            _inspect_ods(tuple(members), scan, document, names=sheets)
         else:
             _inspect_xlsx(tuple(members), b"", scan, document)
     except InspectionLimit:
