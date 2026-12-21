@@ -367,8 +367,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                     formula = "".join(formula_node.itertext())
                     details["formula_attributes"] = dict(formula_node.attrib)
                     details["source_formula"] = formula
-                    cache = ("missing" if _child(cell, "v") is None else
-                             "blank" if raw == "" and value_type == "blank" else "present")
+                    cache = "missing" if raw is None or raw == "" and value_type == "blank" else "present"
                     if formula_node.attrib.get("t") == "shared":
                         definition = shared.get(formula_node.attrib.get("si"))
                         if definition is None:

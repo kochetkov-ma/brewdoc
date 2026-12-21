@@ -456,6 +456,21 @@ def test_ods_repeated_populated_cells_share_the_operation_record_limit():
     # THEN expansion is refused before materializing thousands of findings
 
 
+@pytest.mark.parametrize("cell, shown", [
+    ('<c r="A1"><f>1+2</f><v/></c>', "A1: [missing cached result]"),
+    ('<c r="A1"><f>1+2</f></c>', "A1: [missing cached result]"),
+    ('<c r="A1" t="str"><f>""</f><v/></c>', "A1:"), ('<c r="A1" s="1"><v/></c>', "A1: [blank]"),
+], ids=["empty-value", "no-value", "empty-string-result", "no-formula"])
+def test_formula_with_an_empty_value_element_is_a_missing_result(tmp_path, cell, shown):
+    # GIVEN a formula whose writer stored an empty value element, beside the neighbouring forms
+    path = fidelity_book(tmp_path / "formula.xlsx", rows='<row r="1">%s<c r="B1"><v>1</v></c></row>' % cell)
+    # WHEN the sheet is rendered
+    markdown, _tally = brewdoc.render_book(path)
+    # THEN only a formula without any stored result is reported as missing
+    assert markdown.splitlines()[-1] == "| 1 | %s | B1: 1.0 |" % shown, (
+        "an uncalculated formula must not look like an empty cell")
+
+
 @pytest.mark.parametrize("formula,origin,destination,expected", [
     ("'Input A1'!A5+$B$2", "G5", "G6", "'Input A1'!A6+$B$2"),
     ("'Bob''s A1'!C$3", "D4", "AA100", "'Bob''s A1'!Z$3"),
