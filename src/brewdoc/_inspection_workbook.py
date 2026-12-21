@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 
 from python_calamine import CalamineWorkbook
 
-from brewdoc._inspection_common import InspectionContext, InspectionLimit
+from brewdoc._inspection_common import InspectionContext, InspectionLimit, json_bytes
 from brewdoc.common import (BrewdocError, _local_name, _relationship_part,
                             _resolve_ooxml_part, _xml_preflight, _zip_member_bytes)
 
@@ -810,6 +810,7 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
     else:
         raise ValueError("unsupported workbook inspection suffix: %s" % suffix)
     typed = _cached_values(data, context, document) if contiguous_source else {}
+    overlays = []
     for index in range(start, len(context.findings)):
         item = context.findings[index]
         if (item["document"] != document or item["kind"] != "cell"
@@ -819,8 +820,16 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
         row, column = _coordinate(location["cell"])
         key = (location["sheet"], row, column)
         if key in typed:
-            item["details"]["source_cached_value"] = item["details"].get("value")
-            item["details"]["value"] = typed[key]
+            overlays.append((item["details"], typed[key]))
+    # Each record was charged 63 bytes above its size; a larger overlay would evict the whole inventory.
+    growth = sum(22 + len(json_bytes(value)) for _details, value in overlays)
+    if growth > context.remaining("report_bytes") + 63 * len(context.findings):
+        context.finding(document, "inventory", "typed-cache-unavailable", {"kind": "source"},
+                        reason="typed values exceed the remaining report allowance")
+        return
+    for details, value in overlays:
+        details["source_cached_value"] = details.get("value")
+        details["value"] = value
 
 
 def _ods_blank_width(findings: Sequence[dict], start: int, row: int, column: int) -> int:

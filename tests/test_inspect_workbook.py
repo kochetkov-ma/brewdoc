@@ -15,7 +15,7 @@ import brewdoc
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_workbook import _inspect_ods, _shift_formula, inspect_workbook
-from brewdoc.inspection import inspection_markdown, readable_projection
+from brewdoc.inspection import _inspect_document, inspection_markdown, readable_projection
 from test_workbook_fidelity import fidelity_book
 
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
@@ -454,6 +454,21 @@ def test_ods_repeated_populated_cells_share_the_operation_record_limit():
     with pytest.raises(InspectionLimit, match="records limit exceeded"):
         _inspect(data, "source.ods", limits={"records": 100})
     # THEN expansion is refused before materializing thousands of findings
+
+
+def test_typed_values_never_push_the_native_inventory_out_of_the_report(tmp_path):
+    # GIVEN a report limit that admits every native record but not a second copy of its long texts
+    path = fidelity_book(tmp_path / "texts.xlsx", rows="".join(
+        '<row r="%d"><c r="A%d" t="str"><v>%s</v></c></row>' % (row, row, "x" * 120) for row in range(1, 1001)))
+    used = _inspect_document(path)[0]["limits"]["consumed"]["report_bytes"]
+    # WHEN the same source is inspected within that limit
+    report, _payloads = _inspect_document(path, _limits={"report_bytes": used + 66_000})
+    # THEN all source cells stay in the report and the skipped overlay is named
+    assert (sum(item["kind"] == "cell" for item in report["findings"]),
+            [item["details"]["reason"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"],
+            [row["status"] for row in report["coverage"] if row["capability"] == "cells"]) == (
+        1000, ["typed values exceed the remaining report allowance"], ["complete"]), (
+        "an optional overlay must not evict recorded source evidence")
 
 
 @pytest.mark.parametrize("cell, shown", [
