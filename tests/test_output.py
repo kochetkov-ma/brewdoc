@@ -2,6 +2,7 @@ import importlib
 import itertools
 import json
 import os
+import socket
 import stat
 import subprocess
 import sys
@@ -672,66 +673,98 @@ def test_cli_body_only_out_writes_body_bytes_in_the_route_encoding(tmp_path, cap
         "--body-only --out must keep the receipt and write the body in the route encoding")
 
 
-def closed_pipe_run(arguments: list, lines: int) -> tuple[int, bytes, bytes]:
-    """Read `lines` stdout lines of a real child, close the pipe; return exit code, lines, stderr."""
+def pipe_without_reader(folder: Path) -> int:
+    """Return the writing end of a pipe whose reading end is closed."""
     reader, writer = os.pipe()
-    with open(reader, "rb") as pipe:
-        if not lines:
-            pipe.close()
-        process = subprocess.Popen([sys.executable, *arguments], stdout=writer, stderr=subprocess.PIPE)
-        os.close(writer)
-        head = b"".join(pipe.readline() for _ in range(lines))
-    stderr = process.communicate(timeout=300)[1]
-    return process.returncode, head, stderr
+    os.close(reader)
+    return writer
 
 
+def socket_without_reader(folder: Path) -> int:
+    """Return one end of a socket pair whose other end is closed."""
+    reader, writer = socket.socketpair()
+    reader.close()
+    return writer.detach()
+
+
+def unwritable_file(folder: Path) -> int:
+    """Return a read-only descriptor of an empty regular file, so every write to it fails."""
+    (folder / "stdout.bin").touch()
+    return os.open(folder / "stdout.bin", os.O_RDONLY)
+
+
+CLI = ["-m", "brewdoc.cli"]
+STUB = "import errno, io, pathlib, sys\nfrom brewdoc.cli import main\n%s\nsys.exit(main())\n"
 # Windows reports a write to a closed pipe as EINVAL.
-WINDOWS_PIPE = """
-import errno, io, sys
-from brewdoc.cli import main
-class Pipe(io.FileIO):
+INVALID_WRITE = ["-c", STUB % """
+class Output(io.FileIO):
     def write(self, data):
         try:
             return super().write(data)
-        except BrokenPipeError:
+        except OSError:
             raise OSError(errno.EINVAL, "Invalid argument") from None
-sys.stdout = io.TextIOWrapper(io.BufferedWriter(Pipe(1, "wb", closefd=False)))
-sys.exit(main())
-"""
+sys.stdout = io.TextIOWrapper(io.BufferedWriter(Output(1, "wb", closefd=False)))
+"""]
+INVALID_PATH = ["-c", STUB % """
+def refuse(self):
+    raise OSError(errno.EINVAL, "Invalid argument", str(self))
+pathlib.Path.is_file = refuse
+"""]
+NO_DESCRIPTOR = ["-c", STUB % """
+class Output(io.StringIO):
+    def write(self, text):
+        raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+sys.stdout = Output()
+"""]
 
 
 @pytest.mark.parametrize("entry", [
-    pytest.param(["-m", "brewdoc.cli"], id="cli"),
+    pytest.param(CLI, id="cli"),
     pytest.param(["-m", "brewdoc._standalone"], id="standalone"),
-    pytest.param(["-c", WINDOWS_PIPE], id="windows-errno"),
+    pytest.param(INVALID_WRITE, id="windows-errno"),
 ])
 def test_cli_keeps_the_receipt_and_stays_quiet_when_the_reader_stops_after_one_line(tmp_path, entry):
     # GIVEN Markdown larger than any pipe buffer, so the child is still writing when the reader stops
     path = tmp_path / "large.txt"
     path.write_bytes(b"line of text\n" * 200_000)
     receipt = json.dumps(brewdoc.run(path)[1], ensure_ascii=True, sort_keys=True) + os.linesep
+    reader, writer = os.pipe()
+    process = subprocess.Popen([sys.executable, *entry, str(path)], stdout=writer, stderr=subprocess.PIPE)
+    os.close(writer)
     # WHEN the reader takes the receipt line and closes the pipe
-    result = closed_pipe_run([*entry, str(path)], lines=1)
+    with open(reader, "rb") as pipe:
+        line = pipe.readline()
+    stderr = process.communicate(timeout=300)[1]
     # THEN the receipt is complete, stderr is empty and the undelivered output is a failure
-    assert result == (1, receipt.encode("ascii"), b""), "a closed pipe must end the CLI quietly with exit 1"
+    assert (process.returncode, line, stderr) == (1, receipt.encode("ascii"), b""), (
+        "a closed pipe must end the CLI quietly with exit 1")
 
 
-@pytest.mark.parametrize(("options", "outputs"), [
-    pytest.param(["{source}", "--out", "{out}"], {"out.md": b"note\n"}, id="out"),
-    pytest.param(["--self-check"], {}, id="self-check"),
-    pytest.param(["--help"], {}, id="help"),
+@pytest.mark.parametrize(("entry", "options", "stdout", "code", "error", "outputs"), [
+    pytest.param(CLI, ["note.txt", "--out", "out.md"], pipe_without_reader, 1, [], {"out.md": b"note\n"}, id="out"),
+    pytest.param(CLI, ["--self-check"], pipe_without_reader, 1, [], {}, id="self-check"),
+    pytest.param(CLI, ["--help"], pipe_without_reader, 1, [], {}, id="help"),
+    pytest.param(CLI, ["note.txt"], socket_without_reader, 1, [], {}, id="socket",
+                 marks=pytest.mark.skipif(os.name == "nt", reason="a Windows socket handle is not a descriptor")),
+    pytest.param(NO_DESCRIPTOR, ["note.txt"], pipe_without_reader, 1, [], {}, id="no-descriptor"),
+    pytest.param(INVALID_WRITE, ["note.txt"], unwritable_file, 120,
+                 [b"OSError: [Errno 22] Invalid argument"], {"stdout.bin": b""}, id="regular-file"),
+    pytest.param(INVALID_PATH, ["note.txt"], pipe_without_reader, 1,
+                 [b"OSError: [Errno 22] Invalid argument: 'note.txt'"], {}, id="path-error"),
 ])
-def test_cli_stays_quiet_when_the_reader_is_already_gone(tmp_path, options, outputs):
-    # GIVEN output small enough to wait in the stdout buffer until the final flush
-    path = written(tmp_path / "note.txt", "note\n")
-    out = tmp_path / "out.md"
-    arguments = [option.format(source=path, out=out) for option in options]
-    # WHEN the child starts with the reading end already closed
-    result = closed_pipe_run(["-m", "brewdoc.cli", *arguments], lines=0)
-    # THEN neither a traceback nor an interpreter shutdown message appears and --out is still written
+def test_cli_is_quiet_only_when_stdout_has_no_reader(tmp_path, entry, options, stdout, code, error, outputs):
+    # GIVEN a short document and a stdout that fails on the first write
+    written(tmp_path / "note.txt", "note\n")
+    descriptor = stdout(tmp_path)
+    # WHEN a real child writes to it
+    process = subprocess.Popen([sys.executable, *entry, *options], cwd=tmp_path, stdout=descriptor,
+                               stderr=subprocess.PIPE)
+    os.close(descriptor)
+    stderr = process.communicate(timeout=300)[1]
+    # THEN a missing reader leaves stderr empty, any other failure is named, and --out is still written
     files = {item.name: item.read_bytes() for item in tmp_path.iterdir()}
-    assert (result, files) == ((1, b"", b""), {"note.txt": b"note\n"} | outputs), (
-        "an absent reader must end the CLI quietly with exit 1")
+    assert (process.returncode, stderr.splitlines()[-1:], files) == (
+        code, error, {"note.txt": b"note\n"} | outputs), "only a missing reader may end the CLI quietly"
 
 
 def test_cli_refuses_body_only_with_self_check(monkeypatch, capsys):

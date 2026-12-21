@@ -6,6 +6,7 @@ import argparse
 import errno
 import json
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -101,11 +102,17 @@ def main(argv=None) -> int:
         finally:
             print(end="", flush=True)
     except OSError as exc:
-        # Conversions return their own errors. Windows reports a closed pipe as EINVAL, without a filename.
-        if not (isinstance(exc, BrokenPipeError) or exc.errno == errno.EINVAL and exc.filename is None):
+        try:
+            descriptor = sys.stdout.fileno()
+            piped = stat.S_ISFIFO(os.fstat(descriptor).st_mode)
+        except (AttributeError, OSError, ValueError):  # a replaced stdout may have no descriptor
+            descriptor, piped = None, False
+        # Windows reports a closed pipe as EINVAL; from a file or a path operation EINVAL is a real failure.
+        if not (isinstance(exc, BrokenPipeError) or piped and exc.errno == errno.EINVAL and exc.filename is None):
             raise
-    with open(os.devnull, "wb") as devnull:  # the interpreter flushes stdout again at exit
-        os.dup2(devnull.fileno(), sys.stdout.fileno())
+    if descriptor is not None:
+        with open(os.devnull, "wb") as devnull:  # the interpreter flushes stdout again at exit
+            os.dup2(devnull.fileno(), descriptor)
     return EXIT_FAIL
 
 
