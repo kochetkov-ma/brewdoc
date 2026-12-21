@@ -430,6 +430,10 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
     pytest.param('<p>lead</p><ul id="t"><li>a</li></ul>',
                  'lead\n\n<a id="brewdoc-chapter-000001-fragment-000001"></a>\n- a\n', 2, 0,
                  id="anchor-before-interrupting-list-stays-tight"),
+    pytest.param('<a href="https://x.test/"><pre>int v<sup>2</sup>;</pre></a>',
+                 '[int v2;](https://x.test/)\n', 1, 0, id="superscript-in-linked-pre-stays-literal"),
+    pytest.param('<ins><pre><code>x</code> y<sup>2</sup></pre></ins>',
+                 '```\nx\n```\n\ny2\n', 2, 0, id="superscript-in-inline-wrapped-pre-beside-code-stays-literal"),
 ])
 def test_static_xhtml_preserves_ordered_content_regions(tmp_path, content, expected, regions, tables):
     # GIVEN one chapter with representative static content and a later auxiliary chapter
@@ -472,7 +476,7 @@ def write_epub_twin(path, content):
 def test_superscripts_read_the_same_in_html_and_epub(tmp_path, suffix, write_twin, content, expected):
     # GIVEN one body written as a static page or as a publication chapter
     path = write_twin(tmp_path / ("sample" + suffix), content)
-    assert content.count("<sup>") > 0, "the probe must contain a superscript"
+    assert "<sup>" in content, "the probe must contain a superscript"
     # WHEN the source converts without the document envelope
     code, _receipt, markdown = rendering_result(brewdoc.run(path, body_only=True))
     # THEN both readers print the one expected body
