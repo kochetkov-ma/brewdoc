@@ -3,7 +3,8 @@ import pytest
 from brewdoc import htmlurl
 from inspection_contract import rendering_result
 from test_html_js_content import native_supported
-from test_html_timeout import URL, _html_response
+from test_html_timeout import URL, _html_response, _replace_worker
+from test_html_timeout_guards import WORKER_BOOT
 
 
 pytestmark = native_supported
@@ -23,6 +24,26 @@ _MISMATCH = ("static", 0, None, "Catalog\n\n### Stock\n\nLoading Prices…\n")
 _STATIC = ("static", 0, None, "Catalog\n")
 _PENDING = ("partial", 0, 1, "Catalog\n")
 _IRON = ("settled", 1, 0, "Catalog\n\nIron\n")
+# Run the real capture on a clock moved only by injected start-up and its own sleeps, so host speed cannot matter.
+_SLOW_START = WORKER_BOOT + """
+from types import SimpleNamespace
+from brewdoc import htmljs
+from brewdoc._urljs.native import Context
+clock=[time.monotonic()]
+def advance(seconds):
+    clock[0]+=seconds
+load=Context.__init__
+def slow_load(*args,**options):
+    advance(START_UP)
+    load(*args,**options)
+Context.__init__=slow_load
+htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=advance)
+htmljs._CHILD_ONLY=True
+fields=('soft_window','deadline','content_targets')
+result=htmljs._guarded_call(lambda:htmljs._capture(bootstrap['source'],bootstrap['url'],channel,
+    *(bootstrap[name] for name in fields)),protect=True)
+_send(channel,{'kind':'result','result':result})
+"""
 
 
 @pytest.mark.parametrize("mode,markup,script,expected", [
@@ -81,3 +102,24 @@ def test_stored_reference_writes_respect_script_and_target_identity(monkeypatch,
             acquisition["counts"]["timer_callbacks"], acquisition["pending"]["timers"], markdown) == (
         0, 1, 0, *expected,
     ), "selection, completed callbacks, pending timers and visible records must agree"
+
+
+@pytest.mark.parametrize("start_up,script", [
+    pytest.param(0, _CANCELLED + _LATE, id="instant"),
+    pytest.param(2, _CANCELLED + _LATE, id="slow"),
+    pytest.param(11.5, _BIND + _LATE, id="nearly-spent-soft-window"),
+])
+def test_worker_start_up_spends_the_soft_window_but_never_a_page_timer(monkeypatch, start_up, script):
+    # GIVEN an 850 ms write that settling skips, or that a slow start pushes past the 12 s soft window
+    body = f'<html><body><p>Catalog</p>{_EMPTY}<script>{script}</script></body></html>'.encode()
+    monkeypatch.setattr(htmlurl, "_fetch", lambda url, **options: _html_response(body, **options))
+    processes = _replace_worker(monkeypatch, _SLOW_START.replace("START_UP", str(start_up)))
+    assert processes == [], "the injected start-up must belong to this capture's only worker"
+    # WHEN the engine and DOM take the injected time to load
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
+    acquisition = receipt["acquisition"]
+    # THEN every machine reports the same pending timer and the same Markdown
+    assert (code, acquisition["error_count"], acquisition["capture_status"], acquisition["counts"]["timer_callbacks"],
+            acquisition["pending"]["timers"], markdown, len(processes)) == (
+        0, 0, *_PENDING, 1,
+    ), "start-up must not age a page timer, and the soft window must still include start-up"
