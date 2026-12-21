@@ -780,8 +780,9 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 
 @pytest.mark.parametrize(('script', 'expected'), [
     pytest.param('try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
-                 (1, 'refused', 'javascript', ''), id='exceeded-quota-refuses'),
-    pytest.param('while(true){}', (0, 'partial', None, 'Catalog\n'), id='plain-timing-falls-back'),
+                 (1, 'refused', 'javascript', None, ''), id='exceeded-quota-refuses'),
+    pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
+                 id='plain-timing-falls-back'),
 ])
 def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
     # GIVEN a runaway script whose worker gets no processor time once it has reported timing.
@@ -793,6 +794,7 @@ def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypat
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
     acquisition = receipt['acquisition']
     # THEN an exceeded quota still refuses, and only pure timing publishes the original HTML.
-    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown, len(processes)) == (
+    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['snapshot']['kind'],
+            markdown, len(processes)) == (
         *expected, 1,
     ), 'a parent cancellation must never turn a hard quota refusal into a successful fallback'
