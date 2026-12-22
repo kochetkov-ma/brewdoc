@@ -331,8 +331,8 @@ def _relations(roots: list[tuple[int, str, ET.Element]], source: str) -> list[di
 
 
 def _xlsx_text(item: ET.Element) -> str:
-    """Join the text of one string item without its phonetic guides."""
-    return "".join(node.text or "" for part in item if _local_name(part.tag) != "rPh"
+    """Join the text of one string item without its phonetic guides and extensions."""
+    return "".join(node.text or "" for part in item if _local_name(part.tag) in ("t", "r")
                    for node in _descendants(part, "t"))
 
 
@@ -345,7 +345,7 @@ def _xlsx_position(font: ET.Element) -> str:
 def _xlsx_runs(item: ET.Element, context: InspectionContext) -> str | tuple:
     """Return the text of a string item, or its (text, position) runs if the grid must write a raised one."""
     if context.grid_only and len(item) > 1:
-        parts = [part for part in item if _local_name(part.tag) != "rPh"]      # text also stands beside the runs
+        parts = [part for part in item if _local_name(part.tag) in ("t", "r")]      # text also stands beside the runs
         fonts = [_child(part, "rPr") for part in parts]
         positions = [None if font is None else _xlsx_position(font) for font in fonts]      # None is the cell's font
         if any(positions) or context.raised and None in positions:
