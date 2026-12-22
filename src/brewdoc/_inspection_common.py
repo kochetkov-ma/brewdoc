@@ -31,10 +31,13 @@ ODF_MEDIA_SUFFIXES = {
 }
 
 
+# `json.dumps` with options builds an encoder per call, and every record is written at least once.
+_ENCODER = json.JSONEncoder(ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
+
+
 def json_bytes(value: object) -> bytes:
     """Serialize inspection evidence without platform-dependent framing."""
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
-            + "\n").encode("utf-8")
+    return (_ENCODER.encode(value) + "\n").encode("utf-8")
 
 
 class InspectionLimit(BrewdocError):
