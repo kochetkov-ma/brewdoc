@@ -370,8 +370,8 @@ def test_every_supported_suffix_has_a_fixture_a_receipt_row_and_a_provenance_row
     # WHEN the listing is reduced to covered suffixes, receipt rows and provenance rows
     covered = {Path(rel).suffix.lower() for rel in fixtures}
     documented = sorted({row["path"] for row in sources_rows()}.intersection(fixtures))
-    # THEN all three cover exactly the supported formats - a directory listing, so the fast gate runs it
-    assert (covered, sorted(RECEIPTS), documented) == (set(SUPPORTED), fixtures, fixtures), (
+    # THEN all three cover exactly the supported formats; .htm is only another name of .html
+    assert (covered, sorted(RECEIPTS), documented) == (set(SUPPORTED) - {".htm"}, fixtures, fixtures), (
         "every suffix in service.ROUTES needs a corpus fixture, a receipts.json row and a"
         " SOURCES.md row; add them with the route, not after it"
     )
@@ -441,7 +441,7 @@ def test_cli_prints_the_api_refusal_receipt_and_exits_one(tmp_path, capsys):
         pytest.param(
             "brief.doc", lambda path: path.write_bytes(b"\xd0\xcf\x11\xe0"), "none",
             "unsupported suffix '.doc' in {path}: brewdoc reads "
-            ".docx .eml .epub .html .md .odp .ods .odt .pdf .pptx .txt .xls .xlsb .xlsm .xlsx",
+            ".docx .eml .epub .htm .html .md .odp .ods .odt .pdf .pptx .txt .xls .xlsb .xlsm .xlsx",
             id="binary-word"),
         pytest.param("absent.pdf", lambda path: None, "pdf", "no such file: {path}",
                      id="missing-file"),

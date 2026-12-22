@@ -400,7 +400,8 @@ ARTICLE_MARKDOWN = (
     "- inline code styling in headings and inline layout of fenced examples\n- inline code monospace inside table cells\n"
     "- form controls and values except contextual button labels\n- images without alt text\n"
     "- navigation, header, footer and aside landmarks outside main or article content\n"
-    "- body content outside the selected article or main subtree; complete page coverage is not claimed\n\n"
+    "- body content outside the selected article or main subtree and navigation inside it; "
+    "complete page coverage is not claimed\n\n"
     '<a id="brewdoc-contents"></a>\n## Contents\n\n- [Chapter 1: "Page"](#brewdoc-chapter-000001)\n\n'
     '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Page"\n\nKept\n'
 )

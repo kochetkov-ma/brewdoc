@@ -110,6 +110,20 @@ def test_supported_mime_type_without_matching_structure_is_explicitly_unreadable
     assert (html, embedded) == ([], []), "unsupported structure must not reach a scanner under a guessed suffix"
 
 
+@pytest.mark.parametrize("name", ["page.html", "page.htm"])
+def test_a_page_attached_as_plain_bytes_is_read_as_a_page(name):
+    # GIVEN a saved page whose attachment names no media type of its own
+    page = "<p>café</p>".encode("latin-1")
+    source = ("Content-Type: application/octet-stream; charset=latin-1\r\nContent-Disposition: attachment; "
+              "filename=%s\r\nContent-Transfer-Encoding: base64\r\n\r\n" % name).encode() + base64.b64encode(page)
+    assert base64.b64decode(source.split(b"\r\n\r\n")[1]) == page, "the attached page must be exact"
+    # WHEN the message is inspected
+    _context, _html, embedded = inspect(source)
+    # THEN the page reaches the reader of pages once, under its own name and with its declared charset
+    assert [(item[0], item[1], item[2].get("charset")) for item in embedded] == [(page, name, "latin-1")], (
+        "both suffixes of a page must lead to the same reader")
+
+
 @pytest.mark.parametrize("filename", [None, "misleading.bin"])
 def test_public_unnamed_pdf_attachment_recovers_original_action_target(tmp_path, filename):
     from brewdoc import inspect_document, read_document_artifact

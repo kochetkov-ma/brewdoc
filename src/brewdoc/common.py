@@ -585,7 +585,7 @@ def _source_lines(text: str, depth: int | None = None) -> list[str]:
         text = " ".join(line for part in text.split("\n") if (line := part.strip(" \t")))
         # A trailing `#` run of the source must not close the heading.
         return ["#" * depth + " " + re.sub(r"(\A|[ \t])(#+[ \t]*)\Z", r"\1\\\2", text)]
-    return list(map(_escape_line_start, re.sub(r"[ \t]+\n", "\n", text).split("\n")))
+    return list(map(_escape_line_start, re.sub(r"(?<![ \t])[ \t]+\n", "\n", text).split("\n")))
 
 
 _SUPERSCRIPT = str.maketrans("0123456789+-−", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
@@ -593,11 +593,6 @@ _SUBSCRIPT = str.maketrans("0123456789+-−", "₀₁₂₃₄₅₆₇₈₉₊
 _SCRIPT_INTEGER = re.compile(r"[+−-]?[0-9]+")
 # Ordinal and abbreviation endings read as part of their word, as do letters ending in a dot.
 _WORD_ENDINGS = frozenset("st nd rd th er re ème ère eme ere tm sm rs lle me mme os".split())
-
-
-def _superscript(text: str) -> str:
-    """Raise the only text of a `sup` element when it is one signed ASCII integer; keep any other."""
-    return text.translate(_SUPERSCRIPT) if _SCRIPT_INTEGER.fullmatch(text.strip()) else text
 
 
 def _script_text(text: str, position: str, before: str = "") -> str:

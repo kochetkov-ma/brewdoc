@@ -117,7 +117,7 @@ def test_auto_refuses_an_empty_page_whose_script_is_no_startup_evidence(monkeypa
     ('<a href="/old">Help</a>', "document.querySelector('a').href='/new';" + FAIL,
      "partial", "javascript_dom", ["unhandled_promise_rejection"], "[Help](https://fixture.test/new)\n"),
     ('<img alt="Map">', "document.querySelector('img').alt='Status';" + FAIL,
-     "partial", "javascript_dom", ["unhandled_promise_rejection"], "![Status]()\n"),
+     "partial", "javascript_dom", ["unhandled_promise_rejection"], "Status\n"),
     ("<table><tr><th>SKU</th><th>USD</th><th>EUR</th></tr><tr><td>Pear</td><td>8</td></tr></table>",
      "document.querySelector('td').setAttribute('colspan','2');" + FAIL,
      "partial", "javascript_dom", ["unhandled_promise_rejection"],
@@ -291,7 +291,7 @@ WITHDRAWN = (1, "refused", None, "")
 
 @pytest.mark.parametrize("initial,script,expected", [
     ("Seat 8 EUR", """document.querySelector('main').innerHTML='<img alt="Sold out">'""",
-     (0, "settled", "javascript_dom", "![Sold out]()\n")),
+     (0, "settled", "javascript_dom", "Sold out\n")),
     ("Seat 8 EUR", """document.body.innerHTML='<main></main><input type="button" value="Sold out">'""", WITHDRAWN),
     ("<p>Seat 8 EUR</p>", "document.querySelector('p').hidden=true", WITHDRAWN),
     ("<p>Seat 8 EUR</p>", "document.querySelector('p').style.display='none'", WITHDRAWN),

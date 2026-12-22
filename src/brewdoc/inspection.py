@@ -12,7 +12,7 @@ from brewdoc._inspection_common import (CAPABILITIES, INSPECTION_SCHEMA, ODF_MED
 from brewdoc.common import ArtifactRef, BrewdocError
 
 SUPPORTED_SUFFIXES = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
-                                ".ods", ".odt", ".odp", ".html", ".epub", ".eml", ".md", ".txt"))
+                                ".ods", ".odt", ".odp", ".html", ".htm", ".epub", ".eml", ".md", ".txt"))
 PACKAGE_SUFFIXES = frozenset((".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".ods", ".odt",
                               ".odp", ".epub"))
 WORKBOOK_SUFFIXES = frozenset((".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"))
@@ -85,7 +85,7 @@ def _dispatch(data: bytes | None, name: str, context: InspectionContext, documen
         from brewdoc._inspection_workbook import inspect_workbook
 
         inspect_workbook(data, name, context, document, scan_embedded=embedded)
-    elif suffix == ".html":
+    elif suffix in (".html", ".htm"):
         html(data, name, context, document)
     elif suffix == ".eml":
         from brewdoc._inspection_mail import inspect_mail
@@ -163,7 +163,7 @@ def _finalize_coverage(context: InspectionContext, document: str, name: str, *,
     """Finalize true format exclusions without promoting unfinished reader work to success."""
     suffix = inspection_suffix if inspection_suffix is not None else Path(name).suffix.lower()
     excluded = set() if suffix in WORKBOOK_SUFFIXES else {"cells", "formulas", "names"}
-    if suffix in (".html", ".md", ".txt"):
+    if suffix in (".html", ".htm", ".md", ".txt"):
         excluded.add("macros")
     for capability in CAPABILITIES:
         row = context.coverage.get((document, capability))

@@ -92,7 +92,8 @@ def test_inspection_projection_keeps_text_pass_through_marker_bytes():
 CHAPTER = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Untitled"\n\n'
 LINKS_OMISSION = "link destinations: omitted by --no-links"
 ARTICLE_OMISSION = (
-    "body content outside the selected article or main subtree; complete page coverage is not claimed"
+    "body content outside the selected article or main subtree and navigation inside it; "
+    "complete page coverage is not claimed"
 )
 
 
@@ -264,8 +265,8 @@ def test_lexbor_recovers_exact_fragment_and_malformed_body(source, expected, lex
         pytest.param('<p>plain <em>soft</em> and <strong>bold</strong></p>',
                      'plain *soft* and **bold**\n', 1, "Untitled", id="inline-emphasis"),
         pytest.param('<p>Before<code>&lt;x&gt; &amp; café\t  ```</code>After</p>',
-                     'Before\n\n````\n<x> & café\t  ```\n````\n\nAfter\n',
-                     3, "Untitled", id="inline-code-fenced-position"),
+                     'Before```` <x> & café\t  ``` ````After\n',
+                     1, "Untitled", id="inline-code-with-backticks"),
         pytest.param('<pre>first\n\t&lt;x&gt;  &amp; 東京\n````\nlast</pre>',
                      '`````\nfirst\n\t<x>  & 東京\n````\nlast\n`````\n',
                      1, "Untitled", id="pre-literal-whitespace-and-fence-growth"),
@@ -286,15 +287,15 @@ def test_lexbor_recovers_exact_fragment_and_malformed_body(source, expected, lex
                      '[Safe](/safe) [Relative](doc) [Fragment](#part) [Mail](mailto:a@example.test) '
                      'Unsafe Data\n', 1, "Untitled", id="link-scheme-policy"),
         pytest.param('<img src="pic" alt="A &amp; B"><img src="data:image/png;base64,secret" alt="Data">',
-                     '![A & B](pic)\n\n![Data]()\n', 2, "Untitled", id="image-alt-link-and-data-target"),
+                     '![A & B](pic)\n\nData\n', 2, "Untitled", id="image-alt-link-and-data-target"),
         pytest.param('<img src="x.png"><img alt=" " src="y.png"><p>T</p>',
                      'T\n', 1, "Untitled", id="image-missing-or-blank-alt-dropped"),
         pytest.param('<img alt="  a \n *b* [c]  " src="https://example.test/a b.png">'
                      '<img src="javascript:x" alt="J"><img alt="M">',
-                     '![a \\*b\\* \\[c\\]](https://example.test/a%20b.png)\n\n![J]()\n\n![M]()\n',
-                     3, "Untitled", id="image-alt-collapsed-escaped-and-unsafe-target-empty"),
+                     '![a \\*b\\* \\[c\\]](https://example.test/a%20b.png)\n\nJ\n\nM\n',
+                     3, "Untitled", id="image-alt-collapsed-escaped-and-alone-without-target"),
         pytest.param('<p>See <img src="p" alt="I"> here</p>',
-                     'See\n\n![I](p)\n\nhere\n', 3, "Untitled", id="image-inside-paragraph-own-block"),
+                     'See ![I](p) here\n', 1, "Untitled", id="image-between-words-stays-in-its-paragraph"),
     ],
 )
 def test_static_html_renders_exact_document_receipt_and_output_bytes(
@@ -635,7 +636,7 @@ def test_charset_fallback_decodes_local_html_and_discloses_only_fallback_codecs(
                      '| --- | --- | --- | --- |\n| 1024 | 3 | 2 | 106 |\n', 0, 1, id="superscript-units"),
         pytest.param('<p>10<sup>-12</sup> 10<sup>+5</sup> 10<sup>&minus;9</sup> 2<sup>nd</sup>'
                      '<sup hidden>42</sup></p><pre>10&lt;sup&gt;24&lt;/sup&gt;</pre><code>v<sup>2</sup></code>',
-                     '10⁻¹² 10⁺⁵ 10⁻⁹ 2nd\n\n```\n10<sup>24</sup>\n```\n\n```\nv2\n```\n',
+                     '10⁻¹² 10⁺⁵ 10⁻⁹ 2nd\n\n```\n10<sup>24</sup>\n```\n\n`v^2`\n',
                      3, 0, id="superscript-signed-prose-and-literal-controls"),
         pytest.param('<p>Before</p><table><caption>Measurements &amp; 東京</caption>'
                      '<thead><tr><th rowspan="2">Kind</th><th colspan="2">Values</th></tr>'
@@ -653,8 +654,8 @@ def test_charset_fallback_decodes_local_html_and_discloses_only_fallback_codecs(
                      'After\n\nPeer\n', 4, 1, id="layout-table-nested-data-table-renders-as-table"),
         pytest.param('<table><tr><td><code>&lt;x&gt; &amp; 東京\n\t  tail | &amp;#10;</code></td>'
                      '<td>Peer</td></tr></table>',
-                     '| Code: text="&lt;x> & 東京&#10;&#9;  tail \\| &amp;#10;" | Peer |\n'
-                     '| --- | --- |\n', 0, 1, id="cell-code-literal-data-without-monospace"),
+                     '| `<x> & 東京 tail \\| &#10;` | Peer |\n| --- | --- |\n', 0, 1,
+                     id="cell-code-is-one-span"),
     ],
 )
 def test_quote_and_table_structures_preserve_full_data_order_and_accounting(
@@ -751,19 +752,21 @@ def attribute_limit_source(size):
     return ('<div hidden data-value="' + value + '"></div><p>Kept</p>').encode("utf-8")
 
 
-def table_limit_source(cells):
-    """Amplify one origin cell into a wide grid while keeping input tiny."""
-    return ('<table><tr><td colspan="%d">X</td></tr></table>' % cells).encode("ascii")
+def table_limit_source(cells, columns=11):
+    """Put one row of cells above empty rows, so a small input needs a large grid."""
+    assert cells % columns == 0, "the grid must hold exactly the wanted number of cells"
+    return (b'<table><tr>' + b'<td>X</td>' * columns + b'</tr>' + b'<tr></tr>' * (cells // columns - 1)
+            + b'</table>')
 
 
-def expanded_table_content(cells):
+def expanded_table_content(rows, columns):
     """Specify the entire expected grid independently of adapter expansion."""
-    return ('| ' + ' | '.join(['X'] + [''] * (cells - 1)) + ' |\n| '
-            + ' | '.join(['---'] * cells) + ' |\n')
+    return ('| ' + ' | '.join(['X'] * columns) + ' |\n| ' + ' | '.join(['---'] * columns) + ' |\n'
+            + ('|' + '  |' * columns + '\n') * (rows - 1))
 
 
 ACTUAL_LIMITS = [
-    pytest.param(input_limit_source, 8 * 1048576, "Kept\n", 1, 0, id="raw-input-8-mib"),
+    pytest.param(input_limit_source, 32 * 1048576, "Kept\n", 1, 0, id="raw-input-32-mib"),
     pytest.param(depth_limit_source, 256, "Kept\n", 1, 0, id="recovered-depth-256"),
     pytest.param(element_limit_source, 200000, "Kept\n", 1, 0, id="all-elements-200000"),
     pytest.param(attribute_limit_source, 1048576, "Kept\n", 1, 0, id="decoded-attribute-1-mib"),
@@ -806,11 +809,11 @@ def assert_resource_refusal(path, out, result):
 
 @supported_html
 @pytest.mark.parametrize("build,limit", [
-    pytest.param(input_limit_source, 8 * 1048576, id="raw-input"),
+    pytest.param(input_limit_source, 32 * 1048576, id="raw-input"),
     pytest.param(depth_limit_source, 256, id="recovered-depth"),
     pytest.param(element_limit_source, 200000, id="excluded-elements-count"),
     pytest.param(attribute_limit_source, 1048576, id="excluded-attribute-count"),
-    pytest.param(table_limit_source, 100000, id="span-amplification"),
+    pytest.param(table_limit_source, 100000, id="table-grid"),
 ])
 def test_real_resource_limits_refuse_one_over_atomically(tmp_path, build, limit):
     # GIVEN one over the real resource limit and an existing destination
@@ -825,18 +828,18 @@ def test_real_resource_limits_refuse_one_over_atomically(tmp_path, build, limit)
 
 
 @supported_html
-@pytest.mark.parametrize("cells,size", [(99999, 50), (100000, 51)], ids=["below", "at"])
-def test_real_table_span_limit_accepts_exact_expanded_grid(tmp_path, cells, size):
-    # GIVEN one origin spanning a complete near-limit rectangular grid
+@pytest.mark.parametrize("rows,columns", [(11111, 9), (10000, 10)], ids=["below", "at"])
+def test_real_table_limit_accepts_exact_expanded_grid(tmp_path, rows, columns):
+    # GIVEN one row of cells over empty rows up to a complete near-limit rectangular grid
     path, out = tmp_path / "sample.html", tmp_path / "table.md"
-    path.write_bytes(table_limit_source(cells))
-    assert len(path.read_bytes()) == size, "span amplification must start from a tiny source"
-    expected = expected_document(path, expanded_table_content(cells), 0, tables=1)
+    path.write_bytes(table_limit_source(rows * columns, columns))
+    assert path.read_bytes().count(b"<td>") == columns, "the grid must be much larger than its source"
+    expected = expected_document(path, expanded_table_content(rows, columns), 0, tables=1)
     # WHEN the real 100000 expanded-cell limit is enforced inclusively
     rc, receipt, markdown = rendering_result(service.run(path, out), output=out)
-    # THEN every continuation remains empty and the full emitted table is deterministic
+    # THEN every empty row remains and the full emitted table is deterministic
     assert (rc, receipt, markdown) == (0, expected_receipt(path, out, 0, tables=1), expected), (
-        "the actual table boundary must retain the whole span grid without truncation")
+        "the actual table boundary must retain the whole grid without truncation")
     assert rendering_bytes(out.read_bytes()) == expected.encode("utf-8"), "large grid file and API bytes must agree"
 
 
@@ -906,6 +909,22 @@ def test_scaled_markdown_limit_counts_complete_utf8_envelope(tmp_path, monkeypat
 
 
 @supported_html
+def test_addresses_over_the_markdown_limit_refuse_before_any_block_is_written(tmp_path, monkeypatch):
+    # GIVEN three links whose addresses pass the limit only after the page base completes them
+    source = b'<base href="https://example.test/docs/">' + b'<a href="x">y</a>' * 3
+    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", 3 * len("https://example.test/docs/x") - 1)
+    monkeypatch.setattr(htmltext, "_html_blocks", None)
+    path, out = tmp_path / "sample.html", tmp_path / "base.md"
+    path.write_bytes(source)
+    out.write_bytes(b"keep destination\n")
+    assert 3 * len("x") < htmltext._MARKDOWN_BYTE_LIMIT, "the addresses as written must fit the limit"
+    # WHEN the page converts
+    result = rendering_result(service.run(path, out), output=out)
+    # THEN the size is refused before the repeated base takes memory for blocks
+    assert_resource_refusal(path, out, result)
+
+
+@supported_html
 def test_scaled_markdown_limit_refuses_one_over_complete_envelope(tmp_path, monkeypatch):
     # GIVEN a complete UTF-8 Markdown document one byte over its independently chosen limit
     path, out = tmp_path / "sample.html", tmp_path / "markdown.md"
@@ -923,15 +942,15 @@ def test_scaled_markdown_limit_refuses_one_over_complete_envelope(tmp_path, monk
 
 @supported_html
 @pytest.mark.parametrize("nested_cells,total,content", [
-    (2, 5, '| X |  |\n| --- | --- |\n'), (3, 6, '| X |  |  |\n| --- | --- | --- |\n'),
+    (2, 5, '| X | X |\n| --- | --- |\n'), (3, 6, '| X | X | X |\n| --- | --- | --- |\n'),
 ], ids=["below-total", "at-total"])
-def test_scaled_nested_span_budget_sums_parent_and_nested_grids(
+def test_scaled_nested_table_budget_sums_parent_and_nested_grids(
         tmp_path, monkeypatch, nested_cells, total, content):
-    # GIVEN three parent positions plus two or three nested span-expanded positions
+    # GIVEN three parent cells plus two or three nested cells
     monkeypatch.setattr(htmltext, "_TABLE_CELL_LIMIT", 6, raising=False)
     path, out = tmp_path / "sample.html", tmp_path / "nested.md"
-    path.write_bytes(('<table><tr><td colspan="3"><table><tr><td colspan="%d">X</td>'
-                      '</tr></table></td></tr></table>' % nested_cells).encode("ascii"))
+    path.write_bytes(('<table><tr><td><table><tr>%s</tr></table></td><td></td><td></td></tr></table>'
+                      % ("<td>X</td>" * nested_cells)).encode("ascii"))
     assert 3 + nested_cells == total, "the nested total must be exactly below or at six positions"
     expected = expected_document(path, content, 0, tables=1)
     # WHEN a single global expanded-position budget accounts for both grids
@@ -942,11 +961,12 @@ def test_scaled_nested_span_budget_sums_parent_and_nested_grids(
 
 
 @supported_html
-def test_scaled_nested_span_budget_refuses_aggregate_one_over(tmp_path, monkeypatch):
+def test_scaled_nested_table_budget_refuses_aggregate_one_over(tmp_path, monkeypatch):
     # GIVEN individually small grids whose combined expanded total is seven
     monkeypatch.setattr(htmltext, "_TABLE_CELL_LIMIT", 6, raising=False)
     path, out = tmp_path / "sample.html", tmp_path / "nested.md"
-    path.write_bytes(b'<table><tr><td colspan="3"><table><tr><td colspan="4">X</td></tr></table></td></tr></table>')
+    path.write_bytes(b'<table><tr><td><table><tr>' + b'<td>X</td>' * 4
+                     + b'</tr></table></td><td></td><td></td></tr></table>')
     out.write_bytes(b"keep destination\n")
     assert 3 + 4 == 7, "the aggregate must exceed the six-position bound by one"
     # WHEN the table plan checks aggregate amplification before allocating grids
@@ -987,8 +1007,8 @@ def test_deep_malformed_html_refuses_without_recursive_parser_traceback(tmp_path
                  'Peer\n', 1, 0, id="layout-table-empty-nested-table-has-no-record"),
     pytest.param('<table><tr><td><table><tr><td><code>&lt;x&gt; &amp; 東京 "quoted"\n\t  end</code>'
                  '</td></tr></table></td></tr></table>',
-                 '| Code: text="&lt;x> & 東京 &quot;quoted&quot;&#10;&#9;  end" |\n| --- |\n', 0, 1,
-                 id="layout-nested-code-label-quotes-stay-unambiguous"),
+                 '| `<x> & 東京 "quoted" end` |\n| --- |\n', 0, 1,
+                 id="layout-nested-code-keeps-quotes"),
     pytest.param('<p><span>AT&amp;</span>amp;T &amp;<i></i>#45; <span>&amp;#</span>x2D;</p>'
                  '<table><tr><td><span>a&amp;</span>lt;</td></tr></table>',
                  'AT&amp;amp;T &amp;#45; &amp;#x2D;\n\n| a&amp;lt; |\n| --- |\n',
@@ -1151,17 +1171,17 @@ def test_table_cells_drop_controls_and_inline_alt_images_without_extra_regions(t
 @supported_html
 @pytest.mark.parametrize("source,content,regions,tables", [
     pytest.param('<p><em>Before<code>&lt;x&gt; &amp; café</code>After</em></p>',
-                 '*Before*\n\n```\n<x> & café\n```\n\n*After*\n', 3, 0,
-                 id="emphasis-balanced-around-fence"),
+                 '*Before`<x> & café`After*\n', 1, 0,
+                 id="emphasis-around-code"),
     pytest.param('<p><a href="/safe"><strong>Before<em>Inner<code>literal</code>'
                  'After</em>Tail</strong></a></p>',
-                 '[**Before*Inner***](/safe)\n\n```\nliteral\n```\n\n[***After*Tail**](/safe)\n',
-                 3, 0, id="nested-strong-emphasis-link-segments-balanced"),
+                 '[**Before*Inner`literal`After*Tail**](/safe)\n',
+                 1, 0, id="nested-strong-emphasis-link-segments-balanced"),
     pytest.param('<a href="a_(b)"><code>café &amp; &lt;x&gt;</code></a>',
-                 '```\ncafé & <x>\n```\n\n[café & &lt;x>](a_%28b%29)\n',
-                 2, 0, id="code-only-safe-link-after-fence-once"),
-    pytest.param('<em><code>literal</code></em>', '```\nliteral\n```\n',
-                 1, 0, id="code-only-emphasis-no-phantom-delimiters"),
+                 '[`café & <x>`](a_%28b%29)\n',
+                 1, 0, id="code-only-link"),
+    pytest.param('<em><code>literal</code></em>', '*`literal`*\n',
+                 1, 0, id="code-only-emphasis"),
     pytest.param('<ul><li><p>First</p><p>Second</p></li></ul>',
                  '- First\n\n  Second\n', 2, 0, id="plain-list-paragraph-continuation-count"),
     pytest.param('<ul><li>Outer<ul><li>A</li><li>B</li></ul>Tail</li></ul>',
@@ -1169,16 +1189,16 @@ def test_table_cells_drop_controls_and_inline_alt_images_without_extra_regions(t
     pytest.param('<ul><li>Before<pre>&lt;x&gt;</pre>After</li></ul>',
                  '- Before\n\n  ```\n  <x>\n  ```\n\n  After\n', 3, 0, id="list-item-fence-offset"),
     pytest.param('<ul><li><code>literal</code></li></ul>',
-                 '-\n  ```\n  literal\n  ```\n', 1, 0, id="list-code-only-item-next-line"),
+                 '- `literal`\n', 1, 0, id="list-code-only-item"),
     pytest.param('<ul><li><table><tr><td>A</td></tr></table></li></ul>',
                  '-\n  | A |\n  | --- |\n', 0, 1, id="list-table-only-item-next-line"),
     pytest.param('<ul><li>Outer<ul><li><code>literal</code></li><li>Plain</li></ul>'
                  '<p>Tail</p></li></ul>',
-                 '- Outer\n\n  -\n    ```\n    literal\n    ```\n\n  - Plain\n\n  Tail\n',
+                 '- Outer\n  - `literal`\n  - Plain\n\n  Tail\n',
                  4, 0, id="list-nested-code-only-child-and-parent-tail"),
     pytest.param('<ol start="3"><li>Before<code>literal</code>After</li></ol>',
-                 '3. Before\n\n   ```\n   literal\n   ```\n\n   After\n',
-                 3, 0, id="list-ordered-complex-item-offset"),
+                 '3. Before`literal`After\n',
+                 1, 0, id="list-ordered-complex-item-offset"),
     pytest.param('<ul><li>Before<table><caption>Data</caption><tr><td>A</td></tr></table>'
                  'After</li></ul>',
                  '- Before\n\n  Caption: Data\n\n  | A |\n  | --- |\n\n  After\n',
@@ -1188,9 +1208,9 @@ def test_table_cells_drop_controls_and_inline_alt_images_without_extra_regions(t
     pytest.param('<ul><li><blockquote><p>Quoted</p></blockquote></li></ul>',
                  '-\n  > Quoted\n', 1, 0, id="list-item-holding-blockquote"),
     pytest.param('<ul><li>a</li><li></li><li>b</li></ul>',
-                 '- a\n-\n- b\n', 2, 0, id="list-empty-item-bare-marker"),
+                 '- a\n- b\n', 2, 0, id="list-empty-item-writes-nothing"),
     pytest.param('<ul><li>Outer<ul><li></li><li>x</li></ul></li></ul>',
-                 '- Outer\n\n  -\n  - x\n', 2, 0, id="list-nested-empty-first-item-blank-before"),
+                 '- Outer\n  - x\n', 2, 0, id="list-nested-empty-first-item"),
     pytest.param('<ul><li>Outer<ol><li>T</li></ol></li></ul>',
                  '- Outer\n  1. T\n', 2, 0, id="list-nested-ordered-from-one-stays-tight"),
     pytest.param('<a href="/safe"></a><p>Kept</p>', 'Kept\n',
@@ -1244,7 +1264,7 @@ def test_charset_examples_in_inert_lexical_contexts_do_not_declare_an_encoding(t
     pytest.param('<table><tr><td><strong> bold </strong></td></tr></table>',
                  '| **bold** |\n| --- |\n', 0, 1, id="cell-strong-whitespace"),
     pytest.param('<p><em> before <code>x</code> after </em></p>',
-                 '*before*\n\n```\nx\n```\n\n*after*\n', 3, 0, id="fence-segment-whitespace"),
+                 '*before `x` after*\n', 1, 0, id="code-between-edge-spaces"),
     pytest.param('<p>left<em> soft </em>right</p>',
                  'left *soft* right\n', 1, 0, id="body-word-separation-outside-delimiters"),
     pytest.param('<table><tr><td>left<strong> bold </strong>right</td></tr></table>',
@@ -1448,14 +1468,14 @@ def test_native_initialization_failures_preserve_package_legacy_and_html_refusal
 @supported_html
 @pytest.mark.parametrize("source,content,regions,tables", [
     pytest.param('<code><a href="../mod/core.html#traceenable">TraceEnable</a></code>',
-                 '```\nTraceEnable\n```\n\n[TraceEnable](../mod/core.html#traceenable)\n',
-                 2, 0, id="body-code-descendant-anchor"),
+                 '[`TraceEnable`](../mod/core.html#traceenable)\n',
+                 1, 0, id="body-code-descendant-anchor"),
     pytest.param('<pre><a href="/multi">café "quoted"\n\t  東京 &amp;#10;</a></pre>',
                  '```\ncafé "quoted"\n\t  東京 &#10;\n```\n\n[café "quoted" 東京 &amp;#10;](/multi)\n',
                  2, 0, id="body-pre-descendant-label-as-inline-link-text"),
     pytest.param('<code><a href="/same">First</a> / <a href="/same">Second</a></code>',
-                 '```\nFirst / Second\n```\n\n[First](/same)\n\n[Second](/same)\n',
-                 3, 0, id="repeated-url-anchors-remain-distinct"),
+                 '[`First`](/same) `/` [`Second`](/same)\n',
+                 1, 0, id="repeated-url-anchors-remain-distinct"),
     pytest.param('<a href="./"><img src="back" alt="Back"></a>'
                  '<a href="#page-header"><img src="top" alt="Top"></a>',
                  '[![Back](back)](./) [![Top](top)](#page-header)\n',
@@ -1465,34 +1485,33 @@ def test_native_initialization_failures_preserve_package_legacy_and_html_refusal
     pytest.param('<p><a href="/x"><img alt="I" src="p"> cap</a></p>',
                  '[![I](p) cap](/x)\n', 1, 0, id="image-and-text-share-one-link"),
     pytest.param('<p><a href="/x"><img alt="A" src="a"><img alt="B" src="b"></a></p>',
-                 '[![A](a)](/x)\n\n![B](b)\n', 2, 0, id="second-image-in-one-link-stays-a-block"),
+                 '[![A](a) ![B](b)](/x)\n', 1, 0, id="images-share-one-link"),
     pytest.param('<p><a href="/x"><b><img alt="I" src="p"></b></a></p>',
                  '[**![I](p)**](/x)\n', 1, 0, id="image-inside-strong-link-keeps-balanced-contexts"),
-    pytest.param('<p>A<img alt="I" src="p">B</p>', 'A\n\n![I](p)\n\nB\n', 3, 0,
-                 id="unlinked-image-stays-a-block"),
-    pytest.param('<p>A<a href="javascript:x"><img alt="I" src="p"></a>B</p>', 'A\n\n![I](p)\n\nB\n', 3, 0,
-                 id="unsafe-link-image-stays-an-unlinked-block"),
+    pytest.param('<p>A<img alt="I" src="p">B</p>', 'A![I](p)B\n', 1, 0, id="unlinked-image-between-words"),
+    pytest.param('<p>A<a href="javascript:x"><img alt="I" src="p"></a>B</p>', 'A![I](p)B\n', 1, 0,
+                 id="image-of-an-unsafe-link-is-unlinked"),
     pytest.param('<a href="/none"><img src="pic"></a><p>Kept</p>', 'Kept\n', 1, 0,
                  id="alt-less-image-link-writes-no-empty-link"),
     pytest.param('<a href="/wrap"><code>literal</code></a>',
-                 '```\nliteral\n```\n\n[literal](/wrap)\n',
-                 2, 0, id="existing-enclosing-code-link-once"),
-    pytest.param('<a href="/w"><code> </code></a>', '```\n \n```\n\n[/w](/w)\n',
-                 2, 0, id="enclosing-whitespace-code-keeps-destination-as-label"),
+                 '[`literal`](/wrap)\n',
+                 1, 0, id="enclosing-code-link-once"),
+    pytest.param('<a href="/w"><code> </code></a><p>Kept</p>', 'Kept\n',
+                 1, 0, id="link-around-blank-code-has-no-label"),
     pytest.param('<code><a hidden href="/hidden">Hidden</a><span hidden>'
                  '<a href="/ancestor">Lost</a></span><a href="javascript:go">Unsafe</a>'
                  '<a>Missing</a><a href="/empty"></a></code>',
-                 '```\nUnsafeMissing\n```\n', 1, 0,
+                 '`UnsafeMissing`\n', 1, 0,
                  id="excluded-unsafe-missing-empty-descendants-no-record"),
     pytest.param('<a href="/none"><img hidden src="pic"></a><p>Kept</p>',
                  'Kept\n', 1, 0, id="excluded-enclosing-image-no-fabricated-target"),
     pytest.param('<table><tr><td>Before <code><a href="/same">café</a> / '
                  '<a href="/same">東京</a></code> After</td></tr></table>',
-                 '| Before Code: text="café / 東京" [café](/same) [東京](/same) After |\n| --- |\n',
+                 '| Before [`café`](/same) `/` [`東京`](/same) After |\n| --- |\n',
                  0, 1, id="cell-descendant-links-zero-regions"),
     pytest.param('<table><tr><td><a href="/image"><img src="pic" alt="Icon"></a> ; '
                  '<a href="/code"><code>x</code></a></td></tr></table>',
-                 '| [![Icon](pic)](/image) ; [Code: text="x"](/code) |\n| --- |\n',
+                 '| [![Icon](pic)](/image) ; [`x`](/code) |\n| --- |\n',
                  0, 1, id="image-cell-inside-link-and-code-once"),
     pytest.param('<pre>Before<code><a href="/nested">Linked</a></code>After</pre>',
                  '```\nBeforeLinkedAfter\n```\n\n[Linked](/nested)\n',
@@ -1500,9 +1519,8 @@ def test_native_initialization_failures_preserve_package_legacy_and_html_refusal
     pytest.param('<pre><a href="/first">One<a href="/second">Two</a></pre>',
                  '```\nOneTwo\n```\n\n[One](/first)\n\n[Two](/second)\n',
                  3, 0, id="recovered-malformed-anchors-once-in-dom-order"),
-    pytest.param('<code><a href="/whitespace"> \n\t </a></code>',
-                 '```\n \n\t \n```\n\n[/whitespace](/whitespace)\n', 2, 0,
-                 id="retained-literal-whitespace-is-not-an-empty-label"),
+    pytest.param('<code><a href="/whitespace"> \n\t </a></code><p>Kept</p>', 'Kept\n', 1, 0,
+                 id="blank-link-in-code-has-no-label"),
 ])
 def test_consumed_literal_and_image_anchors_preserve_each_safe_target_once(
     tmp_path, source, content, regions, tables,
@@ -1539,10 +1557,10 @@ def disclosed_document(path, content, regions, omissions, *, tables=0):
                  id="image-only-link-keeps-unlinked-image"),
     pytest.param('<pre><a href="/z">code</a></pre>', '```\ncode\n```\n', 1, 0,
                  id="code-consumed-link-writes-no-link-line"),
-    pytest.param('<a href="/wrap"><code>literal</code></a>', '```\nliteral\n```\n', 1, 0,
+    pytest.param('<a href="/wrap"><code>literal</code></a>', '`literal`\n', 1, 0,
                  id="code-enclosing-link-writes-no-link-line"),
     pytest.param('<table><tr><td><a href="/c">cell</a> <code><a href="/d">x</a></code></td></tr></table>',
-                 '| cell Code: text="x" |\n| --- |\n', 0, 1, id="cell-links-keep-text"),
+                 '| cell `x` |\n| --- |\n', 0, 1, id="cell-links-keep-text"),
 ])
 def test_no_links_keeps_anchor_text_and_discloses_omitted_destinations(tmp_path, source, content, regions, tables):
     # GIVEN HTML whose anchors carry safe destinations in prose, images, code and cells
@@ -1655,27 +1673,27 @@ def test_non_html_no_links_api_and_cli_return_normal_refusal_before_output(tmp_p
 
 
 CELL_BLOCKS = [
-    ('<ul><li>First</li><li>Second</li></ul>', 'First Second', '- First\n- Second\n', 2,
+    ('<ul><li>First</li><li>Second</li></ul>', 'First<br>Second', '- First\n- Second\n', 2,
      "unordered-siblings"),
-    ('<ol><li>First</li><li>Second</li></ol>', 'First Second', '1. First\n2. Second\n', 2, "ordered-siblings"),
+    ('<ol><li>First</li><li>Second</li></ol>', '1. First<br>2. Second', '1. First\n2. Second\n', 2, "ordered-siblings"),
     ('<ul><li>First<ol><li>Second</li><li>Third</li></ol>Fourth</li><li>Fifth</li></ul>',
-     'First Second Third Fourth Fifth',
+     'First<br>1. Second<br>2. Third<br>Fourth<br>Fifth',
      '- First\n  1. Second\n  2. Third\n\n  Fourth\n\n- Fifth\n', 5, "nested-mixed-lists"),
-    ('<blockquote>First</blockquote><blockquote>Second</blockquote>', 'First Second',
+    ('<blockquote>First</blockquote><blockquote>Second</blockquote>', 'First<br>Second',
      '> First\n\n> Second\n', 2, "blockquote-siblings"),
-    ('<h1>First</h1><h1>Second</h1>', 'First Second', '### First\n\n### Second\n', 2, "h1-siblings"),
-    ('<h2>First</h2><h2>Second</h2>', 'First Second', '#### First\n\n#### Second\n', 2, "h2-siblings"),
-    ('<h3>First</h3><h3>Second</h3>', 'First Second', '##### First\n\n##### Second\n', 2, "h3-siblings"),
-    ('<h4>First</h4><h4>Second</h4>', 'First Second', '###### First\n\n###### Second\n', 2, "h4-siblings"),
-    ('<h5>First</h5><h5>Second</h5>', 'First Second',
+    ('<h1>First</h1><h1>Second</h1>', 'First<br>Second', '### First\n\n### Second\n', 2, "h1-siblings"),
+    ('<h2>First</h2><h2>Second</h2>', 'First<br>Second', '#### First\n\n#### Second\n', 2, "h2-siblings"),
+    ('<h3>First</h3><h3>Second</h3>', 'First<br>Second', '##### First\n\n##### Second\n', 2, "h3-siblings"),
+    ('<h4>First</h4><h4>Second</h4>', 'First<br>Second', '###### First\n\n###### Second\n', 2, "h4-siblings"),
+    ('<h5>First</h5><h5>Second</h5>', 'First<br>Second',
      '###### First\n\n###### Second\n', 2, "h5-siblings"),
-    ('<h6>First</h6><h6>Second</h6>', 'First Second',
+    ('<h6>First</h6><h6>Second</h6>', 'First<br>Second',
      '###### First\n\n###### Second\n', 2, "h6-siblings"),
-    ('<ul><li><a href="/one">First</a></li><li><em>Second</em></li></ul>', '[First](/one) *Second*',
+    ('<ul><li><a href="/one">First</a></li><li><em>Second</em></li></ul>', '[First](/one)<br>*Second*',
      '- [First](/one)\n- *Second*\n', 2, "linked-and-emphasized-list-items"),
-    ('<ul><li>A|B &amp; &lt;C&gt;</li><li>café 東京</li></ul>', 'A\\|B & &lt;C> café 東京',
+    ('<ul><li>A|B &amp; &lt;C&gt;</li><li>café 東京</li></ul>', 'A\\|B & &lt;C><br>café 東京',
      '- A|B & &lt;C>\n- café 東京\n', 2, "list-boundaries-preserve-escaping"),
-    ('<div>First</div><p>Second</p>', 'First Second', 'First\n\nSecond\n', 2, "existing-block-boundaries"),
+    ('<div>First</div><p>Second</p>', 'First<br>Second', 'First\n\nSecond\n', 2, "existing-block-boundaries"),
 ]
 
 

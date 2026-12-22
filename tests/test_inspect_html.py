@@ -4,9 +4,11 @@ import socket
 import html
 import base64
 import hashlib
+import io
 import json
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
@@ -305,6 +307,38 @@ def test_data_url_payloads_keep_exact_bytes_metadata_and_shared_recursive_callba
     ], "supported PDF and text payloads must recurse through the supplied shared-context callback"
     assert calls[0][4]["kind"] == "data_url", "decoded bytes must identify their data URL container provenance"
     assert "byte_start" not in calls[0][4], "decoded payload bytes must not claim original encoded-source offsets"
+
+
+def test_a_processing_instruction_has_a_valid_path_in_the_recovered_tree():
+    # GIVEN server code that a browser leaves in the page as a processing instruction
+    source = b"<p>a<?php echo 1 ?>b</p>"
+    context = InspectionContext()
+    document = context.document(source, "page.html", parent=None, location={"kind": "source"})
+    # WHEN the recovered tree is recorded
+    inspect_html(source, "page.html", context, document)
+    # THEN each child of the paragraph has its own XPath step
+    paths = [item["location"]["xpath"].partition("/p[1]/")[2] for item in context.components if item["kind"] == "dom_node"]
+    assert list(filter(None, paths)) == ["text()[1]", "processing-instruction()[1]", "text()[2]"], (
+        "a path that names no node type cannot be followed in the page")
+
+
+@pytest.mark.parametrize("media", ["application/octet-stream", "application/pdf"])
+def test_an_inline_archive_that_stores_a_pdf_is_not_read_as_a_pdf(media):
+    # GIVEN an archive whose first member is a stored PDF
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("report.pdf", b"%PDF-1.4\n%%EOF\n")
+    payload = stream.getvalue()
+    assert b"%PDF-" in payload[:1024], "the PDF header must lie within the searched bytes"
+    source = b'<object data="data:%s;base64,%s"></object>' % (media.encode(), base64.b64encode(payload))
+    context, calls = InspectionContext(), []
+    document = context.document(source, "data.html", parent=None, location={"kind": "source"})
+    # WHEN the page is inspected with a scanner for documents inside it
+    inspect_html(source, "data.html", context, document, scan_embedded=lambda *args, **_options: calls.append(args))
+    # THEN the exact bytes stay as an opaque part that no document reader opens
+    parts = [(context.payloads[item["artifact"]], item["disposition"]) for item in context.components
+             if item["kind"] == "data_url_payload"]
+    assert (parts, calls) == ([(payload, "opaque")], []), "an archive must never be named and opened as a PDF"
 
 
 @pytest.mark.parametrize("url", ["data:image/png;base64,%%%%", "data:text/plain,%GG", "data:image/png;base64,AQ="])

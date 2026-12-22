@@ -199,7 +199,7 @@ def test_original_html_without_article_or_main_falls_back_to_the_default_documen
 
 
 @pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
-def test_original_mdn_peer_articles_render_in_order_without_the_page_header(tmp_path):
+def test_original_mdn_peer_articles_render_in_order_below_the_page_title(tmp_path):
     from test_html_article import article_document, article_receipt
 
     # GIVEN the original licensed flexbox example: a page header and three peer articles
@@ -214,19 +214,19 @@ def test_original_mdn_peer_articles_render_in_order_without_the_page_header(tmp_
         "leggings salvia iPhone photo booth health goth gastropub hammock.\n"
     )
     content = (
-        "#### First article\n\n" + prose + "\n#### Second article\n\n" + prose
+        "### Sample flexbox example\n\n#### First article\n\n" + prose + "\n#### Second article\n\n" + prose
         + "\n#### Third article\n\n" + prose + "\nCray food truck brunch, XOXO +1 keffiyeh pickled "
         "chambray waistcoat ennui. Organic small batch paleo 8-bit. Intelligentsia umami wayfarers "
         "pickled, asymmetrical kombucha letterpress kitsch leggings cold-pressed squid chartreuse put a "
         "bird on it. Listicle pickled man bun cornhole heirloom art party.\n"
     )
-    expected = article_document(path, content, 7, title="Flexbox 0 — starting code").replace(
+    expected = article_document(path, content, 8, title="Flexbox 0 — starting code").replace(
         "sample.html", "mdn-flexbox0.html")
     # WHEN article mode selects every top-level article of the original page
     result = rendering_result(service.run(path, out, article=True), out)
-    # THEN all three articles keep source order and the header outside them is not carried
+    # THEN all three articles keep source order below the title that the page header holds
     assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, article_receipt(path, out, 7), expected), expected.encode("utf-8")
+        (0, article_receipt(path, out, 8), expected), expected.encode("utf-8")
     ), "licensed peer articles must all render in DOM order with the article disclosure"
 
 
@@ -240,7 +240,7 @@ def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(
         "8623d0ff8d0696128844a2315d8c23840cf839d52fab09fcd06eabb3e5e966ec"
     ), "positive article corpus input must remain byte-identical to the licensed source"
     content = (
-        "#### Article heading\n\nLorem ipsum dolor sit amet, consectetur adipisicing elit. "
+        "### Header\n\n#### Article heading\n\nLorem ipsum dolor sit amet, consectetur adipisicing elit. "
         "Donec a diam lectus. Set sit amet ipsum mauris. Maecenas congue ligula as quam "
         "viverra nec consectetur ant hendrerit. Donec et mollis dolor. Praesent et diam eget "
         "libero egestas mattis sit amet vitae augue. Nam tincidunt congue enim, ut porta "
@@ -259,13 +259,13 @@ def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(
         "- [Oh I do like to be beside the seaside](#)\n- [Oh I do like to be beside the sea](#)\n"
         "- [Although in the North of England](#)\n- [It never stops raining](#)\n- [Oh well…](#)\n"
     )
-    expected = article_document(path, content, 14, title="My page title").replace(
+    expected = article_document(path, content, 15, title="My page title").replace(
         "sample.html", "mdn-document-structure.html")
     # WHEN article mode renders the whole main, which holds the article and an aside
     result = rendering_result(service.run(path, out, article=True), out)
-    # THEN article and in-main aside keep source order with no page header, navigation, search or footer
+    # THEN article and in-main aside keep source order below the page title, with no navigation, search or footer
     assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, article_receipt(path, out, 14), expected), expected.encode("utf-8")
+        (0, article_receipt(path, out, 15), expected), expected.encode("utf-8")
     ), "licensed article evidence must render the whole main in source order and drop only page chrome"
 
 

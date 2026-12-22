@@ -17,7 +17,7 @@ has its own [coverage and artifact contract](#static-inspection), including cont
 | `.pptx` | stdlib ZIP/XML | Declared slides, text/tables/notes and picture metadata; hidden/empty slides retained |
 | `.epub` | stdlib ZIP/XML | EPUB 2/3 static XHTML; every declared spine item, including empty/non-linear content |
 | `.xlsx` `.xlsm` `.xls` `.xlsb` `.ods` | python-calamine | Cached values; exact selected sheets in caller order with full-source ordinals |
-| `.html` | selectolax Lexbor | Local static body/fragment in DOM order; one chapter; CPython 3.12-3.14 |
+| `.html` `.htm` | selectolax Lexbor | Local static body/fragment in DOM order; one chapter; CPython 3.12-3.14 |
 | `.md` `.txt` | stdlib UTF-8 decoding | Exact source bytes; no generated envelope or units |
 | `.odt` `.odp` | stdlib ZIP/XML | ODT heading chapters; declared ODP slides, text and tables |
 | `.eml` | stdlib email; existing HTML renderer for HTML body | Selected headers, one MIME body and attachment names |
@@ -207,7 +207,7 @@ contains a main is kept. A `header` or role banner that contains an `h1` is kept
 carries the page title; footers have no such exception. Only the first `role` token that names
 an ARIA 1.2 role counts: `role="note navigation"` is a note and stays. Any role other than the
 four landmark roles keeps the element. First nonempty head title labels chapter/000001,
-with entities decoded and Unicode kept, otherwise Untitled. Only .html is accepted.
+with entities decoded and Unicode kept, otherwise Untitled. `.htm` is another name of `.html`; `.xhtml` is refused.
 The readable adapter has no legacy artifacts; generic inspection artifacts remain available.
 
 Both default and article mode can recover a sole article inside a sidebar. The exact

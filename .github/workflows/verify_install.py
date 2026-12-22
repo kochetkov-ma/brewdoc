@@ -1242,7 +1242,7 @@ def probe_article(console: str) -> dict:
     default = brewdoc.run(source)
     actual = brewdoc.run(source, article=True)
     code, receipt, markdown = actual
-    omission = "body content outside the selected article or main subtree; complete page coverage is not claimed"
+    omission = "body content outside the selected article or main subtree and navigation inside it; complete page coverage is not claimed"
     chapter = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Document title"\n\n'
     body = "### Selected heading\n\nRetained café fact.\n"
     readable = checked_projection(source, actual)[2]

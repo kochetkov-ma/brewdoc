@@ -138,8 +138,8 @@
  },
  "epub/epubcheck-minimal.epub": {
   "accepted_output": {
-   "markdown_sha256": "6a73472d45e05534c5b0e7d0219ea1873fe4268242104a508c2cfd8c505cf785",
-   "markdown_utf8_bytes": 1949,
+   "markdown_sha256": "32e53f1a9f87c33fd5edc9f7a2c0d3b956b9c7838a291474b94d8ec5947fef65",
+   "markdown_utf8_bytes": 1910,
    "normalization": "receipt.out=null; Markdown bytes unchanged",
    "receipt": {
     "artifacts": [],
@@ -162,7 +162,6 @@
      "CSS, layout, pagination and font rendering",
      "scripts, forms and active media",
      "image pixels, images without alt text and graphical SVG content",
-     "unsupported SVG and MathML semantics",
      "navigation semantics beyond declared TOC hierarchy"
     ],
     "out": null,
@@ -198,8 +197,8 @@
  },
  "epub/standardebooks-herland.epub": {
   "accepted_output": {
-   "markdown_sha256": "3eba52207d5fb604dcd29c478e1cc3945ceee93485b154877398b0111655dc04",
-   "markdown_utf8_bytes": 317606,
+   "markdown_sha256": "ba5a3a2919f284dd14930064c4c249b45ad5f5e67df01f7c6e7c05a28dccb158",
+   "markdown_utf8_bytes": 316780,
    "normalization": "receipt.out=null; Markdown bytes unchanged",
    "receipt": {
     "artifacts": [],
@@ -222,7 +221,6 @@
      "CSS, layout, pagination and font rendering",
      "scripts, forms and active media",
      "image pixels, images without alt text and graphical SVG content",
-     "unsupported SVG and MathML semantics",
      "navigation semantics beyond declared TOC hierarchy"
     ],
     "out": null,
@@ -294,7 +292,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "html",
   "tables": 2,
-  "text_regions": 41,
+  "text_regions": 25,
   "unit_keys": [
    "chapter/000001"
   ],

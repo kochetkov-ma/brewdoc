@@ -948,17 +948,21 @@ def test_event_bindings_skip_writing_systems_and_empty_macros_but_keep_real_targ
     assert actual == expected, "font writing systems and empty macros must not hide or imitate real bindings"
 
 
-@pytest.mark.parametrize("namespace,element,expected", [
-    (SHEET, "comment", "B5"), (STRICT_SHEET, "comment", "B5"), (THREADED, "threadedComment", "B5"),
-    ("urn:other", "comment", None),
+@pytest.mark.parametrize("namespace,element,reference,place", [
+    (SHEET, "comment", "B5", {"cell": "B5"}), (STRICT_SHEET, "comment", "$b$5", {"cell": "B5"}),
+    (THREADED, "threadedComment", "B5", {"cell": "B5"}), (SHEET, "comment", "$A$1:B2", {"range": "A1:B2"}),
+    (SHEET, "comment", "", {}), (SHEET, "comment", "A1 B2", {}), (SHEET, "comment", "XFE1", {}),
+    (SHEET, "comment", "A1:B2:C3", {}),
+    ("urn:other", "comment", "B5", {}),
 ])
-def test_workbook_comment_text_names_its_cell(namespace, element, expected):
-    # GIVEN text before, inside and after a comment with a cell reference
-    xml = ('<list xmlns="%s"><author>Ann</author><%s ref="B5"><text><t>Check</t></text></%s>'
-           '<%s><text>No cell</text></%s></list>' % (namespace, *[element] * 4)).encode()
+def test_workbook_comment_text_names_its_cell(namespace, element, reference, place):
+    # GIVEN text before, inside, right after and well after a comment with a reference
+    xml = ('<list xmlns="%s"><author>Ann</author><%s ref="%s"><text><t>Check</t> it</text></%s>after'
+           '<%s><text>No cell</text></%s></list>' % (namespace, element, reference, *[element] * 3)).encode()
     # WHEN the package is inspected
     context, _document, _members, _nested = _inspect(_package([("xl/comments1.xml", xml)]), "source.xlsx")
-    # THEN only the text inside that comment carries its cell
-    actual = [(item["text"], item["location"].get("cell")) for item in context.findings if item["kind"] == "xml-text"]
-    assert actual == [("Ann", None), ("Check", expected), ("No cell", None)], (
-        "a comment must name its own cell and never lend it to other text")
+    # THEN only the text inside that comment carries its normalized cell or range
+    actual = [(item["text"], {key: item["location"][key] for key in ("cell", "range") if key in item["location"]})
+              for item in context.findings if item["kind"] in ("xml-text", "xml-tail")]
+    assert actual == [("Ann", {}), ("after", {}), ("Check", place), (" it", place), ("No cell", {})], (
+        "a comment must name its own valid cell and never lend it to other text")

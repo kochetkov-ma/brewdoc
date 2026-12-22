@@ -165,6 +165,7 @@ def test_page_with_an_ordinary_wrong_label_converts_with_all_its_text(monkeypatc
     ("/a", (typed("application/vnd.ms-excel"),), fixture("xls/calamine-date.xls"), ".xls"),
     ("/a", (OCTET,), fixture("xls/calamine-date.xls"), ".xls"),
     ("/a.md", (typed("text/x-markdown"),), lambda path: b"# Fares\n", ".md"),
+    ("/page.htm", (HTML_TYPE,), lambda path: HTML.replace(b"doctype", b"DOCTYPE"), ".html"),
     ("/report", (HTML_TYPE,), fixture("xls/calamine-date.xls"), ".xls"),
     ("/report", (typed(LATIN % "plain"),), fixture("xls/calamine-date.xls"), ".xls"),
     ("/report", (HTML_TYPE,), pdf_bytes, ".pdf"),
@@ -174,7 +175,8 @@ def test_page_with_an_ordinary_wrong_label_converts_with_all_its_text(monkeypatc
         "pdf-without-type", "pdf-under-another-name", "docx-as-zip", "docx-as-zip-without-suffix", "docx-as-doc",
         "xlsx-as-xls", "xlsm-without-suffix", "odt-without-suffix", "epub-without-suffix", "epub-mimetype-last",
         "epub-mimetype-last-right-label", "odt-mimetype-last-right-label", "xls-by-stream", "xls-as-binary",
-        "x-markdown", "xls-as-html", "xls-as-text", "pdf-as-html", "pdf-as-text", "docx-as-html"])
+        "x-markdown", "page-with-the-short-suffix", "xls-as-html", "xls-as-text", "pdf-as-html", "pdf-as-text",
+        "docx-as-html"])
 def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(
         monkeypatch, tmp_path, target, headers, build, suffix):
     # GIVEN a document sent under a generic, old or missing label and its local conversion
