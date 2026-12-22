@@ -464,9 +464,12 @@ def _render_doc(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         _check_zip_members(package, budget)
         part = _opc_main_part(package, budget)
         root = _xml_part(package, part, budget)
-        body = _word_child(root, "body")
+        body, *others = [child for child in root if child.tag in (W + "body", W_STRICT + "body")] or [None]
         if body is None:
             raise BrewdocError("no document body: %s carries no <w:body> in %s" % (path, part))
+        for other in others:                      # damaged files hold several; moved, not copied, to print once
+            body.extend(other)
+            other.clear()
         document = _Document(package, part, root, body, budget, tally, preserve_unicode)
     units = document.chapters()
     found = ["%s: %d" % (name, count) if count else name for name, count in document.found.items()]

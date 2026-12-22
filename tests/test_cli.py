@@ -253,6 +253,8 @@ def text_file(data: bytes):
 
 NAME_SHEETS = "Name each sheet once, exactly as in the file. Upper and lower case count."
 NO_TEXT = "The document is empty or holds only images, drawings or hidden parts."
+EMBEDDED = ("BrewDoc does not read the embedded documents in this file. Open it in Word, copy the text into a new document "
+            "and convert that.")
 OCR = "The pages are images. Run an OCR program first, then convert its PDF."
 UNSUPPORTED = "unsupported suffix '%s' in %s: brewdoc reads " + service.SUFFIXES
 
@@ -284,6 +286,8 @@ UNSUPPORTED = "unsupported suffix '%s' in %s: brewdoc reads " + service.SUFFIXES
                  "this reader does no OCR", OCR, id="scan"),
     pytest.param("empty.txt", text_file(b"\xef\xbb\xbf \n"), {}, "no readable text: empty.txt", NO_TEXT, id="empty-text"),
     pytest.param("empty.docx", lambda path: docx(path, "<w:p/>"), {}, "no readable text: empty.docx", NO_TEXT, id="empty-word"),
+    pytest.param("chunk.docx", lambda path: docx(path, "<w:altChunk/><w:p/>"), {}, "no readable text: chunk.docx", EMBEDDED,
+                 id="embedded-text-word"),
     pytest.param("report.txt", None, {"sheets": ("A",)}, "--sheet works only with workbooks", "Leave out --sheet.", id="sheet"),
     pytest.param("report.txt", None, {"article": True}, "--article is an HTML-only option", "Leave out --article.", id="article"),
     pytest.param("report.txt", None, {"links": False}, "--no-links is an HTML-only option", "Leave out --no-links.", id="links"),

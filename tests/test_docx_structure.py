@@ -357,6 +357,13 @@ CASES = {
          "| BIG \\* SALE |\n| --- |"],
         ["shapes without text or alternative text: 1", "pictures without alternative text: 1",
          "alternative text of shapes with text: 1"]),
+    # A damaged file can hold several bodies; lists, fields, chapters and notes run on through them.
+    "several-bodies": (
+        listed("One", 1) + "<w:sectPr/></w:body><w:body>" + listed("Two", 1) + par(run("Same") + cite("footnote", 1))
+        + "</w:body><w:body/><w:body>" + par("Next", '<w:pStyle w:val="Heading1"/>') + table(row(cell("x")))
+        + par(field('HYPERLINK "https://example.org/"', run("Same"))),
+        {"styles": HEADINGS, "numbering": LISTS, "footnotes": note("footnote", 1, par("Aside"))},
+        ["1. One\n2. Two", "Same[^1]", "[^1]: Aside", "## Next", "| x |\n| --- |", "[Same](https://example.org/)"], []),
     "nested-text": (par("<w:r><w:t>outer <w:t>inner</w:t></w:t></w:r>"), {}, ["outer inner"], []),
     "ruby": (
         par("<w:r><w:ruby><w:rubyPr/><w:rt>%s</w:rt><w:rubyBase>%s</w:rubyBase></w:ruby></w:r>" % (

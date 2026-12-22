@@ -57,6 +57,8 @@ _SAVE_AS = {**dict.fromkeys((".doc", ".docm", ".rtf", ".pages"), "Save it as .do
                             "BrewDoc does not read images. Run an OCR program first, then convert its PDF."),
             ".xhtml": "Open it in a browser and save it as .html.", ".msg": "Save the message as .eml first."}
 KEY_HINT = "Give a key and a file, for example --artifact inspection/report=report.json"
+_EMBEDDED = ("BrewDoc does not read the embedded documents in this file. Open it in Word, copy the text into a new "
+             "document and convert that.")
 _SAVE_AGAIN = "The file is damaged or has the wrong ending. Open it in its own program and save it again."
 # Next step for the reasons of the readers; the first pattern found wins.
 _HINTS = tuple((re.compile(pattern), hint) for pattern, hint in (
@@ -270,7 +272,8 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
             markdown, tally, unit_keys, rendered_references = rendered
             if _is_empty(route, rendered):
                 missing = "readable text" if unit_keys or route.passthrough else route.unit_kind + "s"
-                raise BrewdocError("no %s: %s" % (missing, path))
+                embedded = any(name.startswith("embedded documents:") for name in rendered.found)
+                raise BrewdocError("no %s: %s" % (missing, path), _EMBEDDED if embedded else None)
             if "article_fallback" in tally:
                 route = _html_receipt_route(False, links)
             if not route.passthrough:
