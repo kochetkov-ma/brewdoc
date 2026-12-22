@@ -113,8 +113,8 @@ def test_any_other_engine_stop_refuses(monkeypatch, runtime, make, stage, html, 
 
 
 @pytest.mark.parametrize("request_url,kind,pages,limits,stage", [
-    ("http://127.0.0.1/a.js", "script", {}, {}, "dns"),
-    ("http://169.254.169.254/latest/", "api", {}, {}, "dns"),
+    ("https://127.0.0.1/a.js", "script", {}, {}, "dns"),
+    ("https://169.254.169.254/latest/", "api", {}, {}, "dns"),
     (SCRIPT, "script", {SCRIPT: moved("https://10.0.0.1/a.js")}, {}, "dns"),
     (SCRIPT, "module", {SCRIPT: moved("http://site.test/a.js")}, {}, "redirect"),
     (SCRIPT, "script", {SCRIPT: script(b"1")}, {"_REQUEST_LIMIT": 1}, "resource"),

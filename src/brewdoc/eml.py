@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from brewdoc._html_encoding import _ENCODINGS, _decode_declared, _decode_html, _label, _valid_utf8
+from brewdoc._inspection_mail import MAX_MIME_HEADER, BoundedMessage
 from brewdoc.common import (BrewdocError, Rendered, Route, _assemble, _escape_line_start,
                             _escape_markdown_text, new_tally, reading)
 
@@ -29,11 +30,13 @@ LISTED_TEXT = frozenset(("text/calendar", "text/rfc822-headers"))
 UNCLOSED_OMISSION = "any content after a missing closing MIME boundary"
 UNPADDED_OMISSION = "any content after missing base64 padding"
 PLAIN_TAIL_OMISSION = "base64 decoding of plain lines after an encoded body"
+LONG_HEADER_OMISSION = "any content of a MIME header after its first %d characters" % MAX_MIME_HEADER
 _BASE64_DEFECTS = (errors.InvalidBase64PaddingDefect, errors.InvalidBase64CharactersDefect,
                    errors.InvalidBase64LengthDefect)
 _READABLE_DEFECTS = (errors.CloseBoundaryNotFoundDefect, errors.InvalidMultipartContentTransferEncodingDefect,
                      *_BASE64_DEFECTS)
 _BASE64_LINE = re.compile(rb"[A-Za-z0-9+/]+={0,2}")
+_SHOWN_NAME = re.compile(r"[ -~]{1,40}")                # a declared name that a refusal may repeat
 _CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
 # The start of a UTF-8 character that ends at least 8 bytes of text, which plain words read as base64 do not reach.
 # One byte from E0 up may be the last letter of Latin text.
@@ -65,7 +68,7 @@ def _parse_message(path: Path) -> EmailMessage:
         if nodes >= MAX_MESSAGE_NODES:
             raise BrewdocError("EML message nodes limit exceeded: %d" % MAX_MESSAGE_NODES)
         nodes += 1
-        return EmailMessage(policy=policy)
+        return BoundedMessage(policy=policy)
 
     try:
         with path.open("rb") as source:
@@ -139,6 +142,8 @@ def _known_label(charset: str | None) -> str:
     """Normalize a label that WHATWG or Python can decode; others count as undeclared."""
     label = _label(charset or "")
     if label not in _ENCODINGS:
+        if not _SHOWN_NAME.fullmatch(label):           # Python ignores any number of signs in a name
+            return ""
         try:
             " ".encode(label)
         except (LookupError, ValueError):
@@ -157,6 +162,7 @@ def _decode(raw: bytes, charset: str | None, noun: str, *, html: bool = False,
     """Decode by label like HTML, or as undeclared bytes; return text, charset and whether it was guessed."""
     label = _known_label(charset)
     unknown = bool(charset) and not label
+    shown = label or ("unknown" if charset else "undeclared")
     if label in ASCII_LABELS and not raw.isascii():
         label = ""
     elif not label and raw.isascii() and not (html and b"\x1b" in raw):
@@ -172,7 +178,7 @@ def _decode(raw: bytes, charset: str | None, noun: str, *, html: bool = False,
             text, name, source = _decode_html(raw, label or None, meta=html, shared=label or shared or "")
     except (UnicodeError, BrewdocError) as exc:
         raise BrewdocError("EML %s charset %s unreadable: %s" % (
-            noun, charset or "undeclared", str(exc).removeprefix("HTML "))) from exc
+            noun, shown, str(exc).removeprefix("HTML "))) from exc
     return text, name, unknown or source in ("fallback", "default")
 
 
@@ -279,7 +285,8 @@ def _body_text(part: EmailMessage, notes: _Notes, message_charset: str | None = 
     _check_defects(part, "body")
     transfer = getattr(part["Content-Transfer-Encoding"], "cte", "7bit")
     if transfer not in TRANSFER_ENCODINGS:
-        raise BrewdocError("EML transfer encoding unsupported: %s" % transfer)
+        raise BrewdocError("EML transfer encoding unsupported: %s" % (
+            transfer if _SHOWN_NAME.fullmatch(transfer) else "unknown"))
     payload, unpadded, rest = part.get_payload(decode=True), False, b""
     damaged = any(isinstance(defect, _BASE64_DEFECTS) for defect in part.defects)
     if damaged:
@@ -374,6 +381,8 @@ def _render_eml(path: Path, _sheets=None, *, _html_content=None) -> Rendered:
         for part in _message_parts(message):
             if any(isinstance(defect, errors.CloseBoundaryNotFoundDefect) for defect in part.defects):
                 notes.omissions.append(UNCLOSED_OMISSION)
+            if part.shortened:
+                notes.omissions.append(LONG_HEADER_OMISSION)
             if (name := _listed_name(part, charset, notes)) is not None:
                 attachments.append(name)
         if attachments:

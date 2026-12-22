@@ -11,6 +11,7 @@ import re
 from email import policy
 from email.header import decode_header
 from email.headerregistry import AddressHeader
+from email.message import EmailMessage
 from email.parser import BytesHeaderParser
 from pathlib import PurePath
 
@@ -22,6 +23,10 @@ _MAIL_CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms
                       "attachments", "images", "external_references", "hidden_structures")
 _SUPPORTED = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
                         ".ods", ".odt", ".odp", ".html", ".htm", ".epub", ".eml", ".md", ".txt"))
+# Characters of a header that describes a part, and of an address list; Python parses both in quadratic time.
+MAX_MIME_HEADER = 4_096
+MAX_ADDRESS_HEADER = 65_536
+_UNBROKEN = re.compile(r"\S{%d}" % (MAX_MIME_HEADER + 1))
 _ENCODED_WORD = re.compile(r"=\?([^?]+)\?([bBqQ])\?([^?]*)\?=")
 # Quoted strings are matched only to skip them.
 _EMPTY_GROUP = re.compile(r'("(?:\\.|[^"\\])*+"?)|:;', re.S)
@@ -42,6 +47,17 @@ _MIME_SUFFIXES = {
     "message/rfc822": ".eml", "message/global": ".eml",
     "text/markdown": ".md", "text/plain": ".txt",
 }
+
+
+class BoundedMessage(EmailMessage):
+    """A message that keeps only the start of an overlong MIME header, which still names the media type."""
+    shortened = False
+
+    def set_raw(self, name: str, value: str) -> None:
+        """Store one header as the parser found it."""
+        if name.lower().startswith("content-") and len(value) > MAX_MIME_HEADER:
+            self.shortened, value = True, value[:MAX_MIME_HEADER]
+        super().set_raw(name, value)
 
 
 def _embedded_name(data, filename, media_type, charset, location, context):
@@ -172,6 +188,8 @@ def inspect_mail(data: bytes, name: str, context: InspectionContext,
 def _parsed_header(headers, name: str, value: str):
     """Parse one header and reject the defects the standard library reports."""
     if issubclass(headers.policy.header_factory[name], AddressHeader):
+        if len(value) > MAX_ADDRESS_HEADER or _UNBROKEN.search(value):
+            raise ValueError("address list too long to check")
         # Python reads a comment or blank after "name: ;" but not after "name:;".
         value = _EMPTY_GROUP.sub(lambda match: match[1] or ": ;", value)
     try:
@@ -197,9 +215,11 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
         body_start = separator.end() if separator else len(raw)
         count = sum(1 for _ in re.finditer(rb"(?:^|[\r\n])[^ \t\r\n][^:\r\n]*:", raw[:header_end]))
         context.check("records", context.consumed["records"] + count + 2, location)
-        headers = BytesHeaderParser(policy=policy.default).parsebytes(raw[:body_start])
+        headers = BytesHeaderParser(policy=policy.default.clone(message_factory=BoundedMessage)).parsebytes(raw[:body_start])
         if headers.defects:
             raise ValueError("malformed MIME headers: " + ", ".join(type(item).__name__ for item in headers.defects))
+        if headers.shortened:
+            raise ValueError("MIME header character limit exceeded: %d" % MAX_MIME_HEADER)
         location["content_id"] = str(headers.get("Content-ID")) if headers.get("Content-ID") else None
         for ordinal, (header_name, value) in enumerate(headers.raw_items(), 1):
             header_location = dict(location, header_ordinal=ordinal, header_name=header_name)

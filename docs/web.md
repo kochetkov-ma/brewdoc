@@ -23,7 +23,7 @@ Many pages load their content with JavaScript. BrewDoc looks at the page first a
 
 `--render-js` without a word means `always`. Scripts run in a small built-in engine, not in a browser. What it can do is on [Scripts on web pages](web-javascript.md).
 
-`--timeout SECONDS` sets the longest total wait, 30 by default. Scripts get at most 12 seconds of it. More time helps with a slow server, but not with a page that needs a real browser.
+`--timeout SECONDS` sets the longest total wait for the network and scripts, 30 by default. Scripts get at most 12 seconds of it. More time helps with a slow server, but not with a page that needs a real browser.
 
 ## Did I get everything?
 

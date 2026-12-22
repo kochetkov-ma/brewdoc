@@ -23,6 +23,7 @@ Every version number links to its full release notes and downloads.
 - A PDF with a page that unpacks to more than 64 MiB is refused.
 - Some PDF files take longer than in 0.11.1: their inspection report used to stop at an error and now reads further.
 - When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
+- A web page opened by `https` no longer loads scripts and data from `http` addresses, as in a browser.
 
 **More complete**
 

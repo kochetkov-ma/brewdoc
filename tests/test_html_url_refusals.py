@@ -311,7 +311,7 @@ def test_script_that_asks_for_a_private_address_is_blamed_on_the_script(monkeypa
                                               else htmlurl._resolve("127.0.0.1", 80, args[0]))(htmlurl._request))
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", lambda source, url, fetch, *args, **options: fetch(
-        {"kind": "script", "url": "http://127.0.0.1/a.js"}))
+        {"kind": "script", "url": "https://127.0.0.1/a.js"}))
     # WHEN scripts are forced
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
     # THEN the hint offers the page without its scripts instead of calling the page private

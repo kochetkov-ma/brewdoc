@@ -280,7 +280,10 @@ def _lacks_text(snapshot: bytes) -> bool:
         return True
     if not any(map(htmltext._hidden, htmltext._ancestors(parser.body))) and _has_page_text(parser.body):
         return False
-    blocks = htmltext._html_content(snapshot.decode("utf-8"), new_tally())[1]
+    try:
+        blocks = htmltext._html_content(snapshot.decode("utf-8"), new_tally())[1]
+    except BrewdocError:
+        return False  # Conversion refuses with this reason.
     return not any(char.isalnum() for _kind, lines, _prefix in blocks for char in str(lines or ""))
 
 

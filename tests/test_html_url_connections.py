@@ -2,6 +2,7 @@
 
 import contextlib
 import http.client
+import io
 import queue
 import socket
 import ssl
@@ -17,6 +18,7 @@ from test_html_url import Socket
 
 A, B = "https://a.test", "https://b.test"
 PUBLIC = "93.184.216.34"
+UNREAD = io.DEFAULT_BUFFER_SIZE  # Python takes this much at once: 8 KiB, and 128 KiB in newer versions.
 
 
 def answer(body=b"ok", *headers, status="200 OK", length=True, version="1.1"):
@@ -125,7 +127,7 @@ def asked(server, urls):
     ({A + "/1": answer(b"ok", "X-Then: close")}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
     ({A + "/1": answer(b"ok", length=False)}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
     ({A + "/1": answer(b"ok", version="1.0")}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
-    ({A + "/1": answer() + b"x" * 20000}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
+    ({A + "/1": answer() + b"x" * (UNREAD + 11808)}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
     ({A + "/1": answer(b"ok", "Content-Encoding: br")}, [A + "/1", A + "/2"], ["URL content encoding refused", "ok"],
      [(1, "/1"), (2, "/2")], ["a.test"]),
     ({A + "/2": None}, [A + "/1", A + "/2", A + "/3"], ["ok", "URL transport failed", "ok"],
@@ -152,7 +154,7 @@ HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Len
 @pytest.mark.parametrize("first,late,tls,body", [
     (HINTS, answer(b"window.first=1"), False, ""),
     (HINTS.replace(b"103 Early Hints", b"102 Processing"), answer(b"window.first=1"), False, ""),
-    (answer() + b"x" * 12000, b"", True, "ok"),
+    (answer() + b"x" * (UNREAD + 3808), b"", True, "ok"),
 ], ids=["early-hints", "processing", "unasked-bytes-inside-the-tls-layer"])
 def test_a_file_never_gets_the_bytes_of_an_earlier_answer(monkeypatch, first, late, tls, body):
     # GIVEN a server that has more to say about the first address than its first answer
@@ -176,6 +178,34 @@ def test_kept_connection_gets_the_time_limit_of_each_request(monkeypatch):
     # THEN each has its own limit
     assert (limits, [number for number, *_ in server.seen], server.finished()) == ([1.0, 30.0, 4.0], [1, 1, 1], True), \
         "a style sheet's short limit must not end the wait for a script"
+
+
+@pytest.mark.parametrize("size,result", [
+    (b"2", "ok"), (b"0002", "ok"), (b"2 ", "ok"), (b"2;name=value", "ok"), (b"-1", "URL transport failed"),
+    (b"-2", "URL transport failed"), (b"+2", "URL transport failed"), (b"0_2", "URL transport failed"),
+    (b"0x2", "URL transport failed"), (b" 2", "URL transport failed"), (b"", "URL transport failed"),
+], ids=["digit", "zeros", "padded", "extension", "minus-one", "minus-two", "plus", "underscore", "prefix", "space", "empty"])
+def test_chunk_size_is_hexadecimal_digits_only(monkeypatch, size, result):
+    # GIVEN a chunked answer that writes its chunk size in one way, and a second address of the same host
+    chunked = answer(size + b"\r\nok\r\n0\r\n\r\n", "Transfer-Encoding: chunked", length=False)
+    server = Server(monkeypatch, {A + "/1": chunked})
+    assert int(b"-1", 16) == -1, "the standard library must accept the sizes that this test refuses"
+    # WHEN both are read
+    results = asked(server, [A + "/1", A + "/2"])
+    # THEN only digits count, and the next request still succeeds
+    assert (results, server.finished()) == ([result, "ok"], True), "http.client reads a negative size without a limit"
+
+
+def test_chunk_size_check_is_not_the_only_limit(monkeypatch):
+    # GIVEN a Python version that no longer calls the chunk size check, and a negative size before a long body
+    monkeypatch.delattr(htmlurl._Response, "_read_next_chunk_size")
+    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 20000)
+    server = Server(monkeypatch, {A + "/1": answer(b"-1\r\n" + b"x" * 90000, "Transfer-Encoding: chunked", length=False)})
+    assert server.seen == [], "nothing is requested yet"
+    # WHEN the answer is read
+    results = asked(server, [A + "/1"])
+    # THEN the limit for one answer stops it
+    assert results == ["URL response byte limit exceeded: 20000"], "no private method may be the only guard of memory"
 
 
 def test_search_request_never_shares_a_connection(monkeypatch):

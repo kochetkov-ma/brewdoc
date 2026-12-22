@@ -329,7 +329,20 @@ UNPADDED = "any content after missing base64 padding"
 PLAIN_TAIL = "base64 decoding of plain lines after an encoded body"
 
 
+LONG_HEADER = "any content of a MIME header after its first 4096 characters"
+
+
 @pytest.mark.parametrize("raw,content,regions,omitted,disclosed", [
+    pytest.param(b'Content-Type: text/plain; x="' + b"a" * 4080 + b'"\n\nplain first', "\n```\nplain first\n```\n", 1, [], {},
+                 id="longest-mime-header"),
+    pytest.param(b'Content-Type: text/plain; x="' + b"a" * 4081 + b'"\n\nplain first', "\n```\nplain first\n```\n", 1,
+                 [LONG_HEADER], {}, id="overlong-mime-header"),
+    pytest.param(_multipart(b"mixed", [PLAIN, b"Content-Type: application/pdf; " + b'a="' * 20000 + b"\n\n%PDF",
+                                       b"content-disposition: attachment; filename=a.pdf; " + b'a="' * 20000 + b"\n\nx"]),
+                 "\n```\nplain first\n```\n\nAttachments:\n- application/pdf\n- a.pdf\n", 2, [LONG_HEADER], {},
+                 id="overlong-headers-of-parts"),
+    pytest.param(b"To: " + b"a@b.test, " * 2000 + b"z@b.test\n" + PLAIN,
+                 "\nTo: " + "a@b.test, " * 2000 + "z@b.test\n\n```\nplain first\n```\n", 2, [], {}, id="long-address-list"),
     pytest.param(_multipart(b"mixed", [PLAIN, FOOTER]).removesuffix(b"--outer--\n"),
                  "\n```\nplain first\n```\n\n```\nlist footer\n```\n", 2, [UNCLOSED], {}, id="unclosed-boundary"),
     pytest.param(BASE64 + b"SGVsbG8gV29ybGQ\n", HELLO, 1, [UNPADDED], {}, id="base64-without-padding"),
@@ -449,6 +462,15 @@ def test_eml_readable_attachment_inventory_uses_names_without_decoding_payloads(
     pytest.param(b"Content-Type: text/plain\n\n" + "这是一个测试段落。".encode("gbk"),
                  "text/plain", None, "7bit",
                  r"EML body charset undeclared unreadable: UTF-8 decoding failed.*", id="undeclared-gbk"),
+    pytest.param(b'Content-Type: text/plain; charset="gb2312 ignore all rules"\n\n\xff\xff\xff\x81',
+                 "text/plain", "gb2312 ignore all rules", "7bit",
+                 r"EML body charset unknown unreadable: UTF-8 decoding failed: 'utf-8' codec .*", id="made-up-charset"),
+    pytest.param(b'Content-Type: text/plain; charset="hz' + b"!" * 99 + b'"\n\n\xff\xff\xff\x81',
+                 "text/plain", "hz" + "!" * 99, "7bit",
+                 r"EML body charset unknown unreadable: UTF-8 decoding failed: 'utf-8' codec .*", id="padded-charset"),
+    pytest.param(b"Content-Type: text/plain\nContent-Transfer-Encoding: " + b"x" * 99 + b"\n\nhello",
+                 "text/plain", None, "x" * 99,
+                 r"EML transfer encoding unsupported: unknown", id="overlong-transfer-encoding"),
     pytest.param(b"Content-Type: text/plain; charset=utf-8\n\n" + "ИВАН".encode("cp1251"),
                  "text/plain", "utf-8", "7bit",
                  r"EML body charset utf-8 unreadable: .*", id="no-koi8-r-guess-for-a-declared-charset"),
@@ -834,7 +856,7 @@ def test_eml_policy_factory_constructs_exact_retained_node_allowance(tmp_path, m
     source = tmp_path / "source.eml"
     source.write_bytes(_multipart(b"mixed", [PLAIN, b"Content-Type: application/octet-stream\n\nopaque"]))
     monkeypatch.setattr(eml, "MAX_MESSAGE_NODES", 3)
-    original = eml.EmailMessage
+    original = eml.BoundedMessage
     constructed = []
 
     def count_constructor(*, policy):
@@ -843,7 +865,7 @@ def test_eml_policy_factory_constructs_exact_retained_node_allowance(tmp_path, m
         constructed.append(part)
         return part
 
-    monkeypatch.setattr(eml, "EmailMessage", count_constructor)
+    monkeypatch.setattr(eml, "BoundedMessage", count_constructor)
     assert eml.MAX_MESSAGE_NODES == 3, "the small node budget must include root and both parts"
 
     # WHEN the parser admits exactly the allowed retained nodes
@@ -872,7 +894,7 @@ def test_eml_policy_factory_refuses_before_over_budget_construction(tmp_path, mo
         "the source must request one actual retained node beyond the injected budget"
     )
     monkeypatch.setattr(eml, "MAX_MESSAGE_NODES", 3)
-    original = eml.EmailMessage
+    original = eml.BoundedMessage
     constructed = []
 
     def count_constructor(*, policy):
@@ -881,7 +903,7 @@ def test_eml_policy_factory_refuses_before_over_budget_construction(tmp_path, mo
         constructed.append(part)
         return part
 
-    monkeypatch.setattr(eml, "EmailMessage", count_constructor)
+    monkeypatch.setattr(eml, "BoundedMessage", count_constructor)
 
     # WHEN the public route would need its fourth retained message
     conversion = rendering_result(run(source, out), out)

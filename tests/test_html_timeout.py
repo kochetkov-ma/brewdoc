@@ -606,7 +606,7 @@ def test_hard_violation_keeps_priority_over_actual_script_timing_stop(violation,
 @pytest.mark.skipif(sys.platform != "linux", reason="Native policy regressions require isolated Linux.")
 def test_caught_forbidden_request_remains_hard_with_a_short_timeout(monkeypatch, tmp_path):
     # GIVEN a page hiding a forbidden request and a previous output transaction.
-    body = b"<html><body><p>Initial article</p><script>fetch('http://127.0.0.1/').catch(()=>{});setTimeout(()=>{},10000)</script></body></html>"
+    body = b"<html><body><p>Initial article</p><script>fetch('https://127.0.0.1/').catch(()=>{});setTimeout(()=>{},10000)</script></body></html>"
     output = tmp_path / "article.md"
     output.write_bytes(b"previous output\n")
 

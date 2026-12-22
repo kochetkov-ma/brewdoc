@@ -639,3 +639,37 @@ def test_attachment_name_with_leading_dots_reads_the_same_on_every_python(filena
     chosen = _embedded_name(data, filename, "application/octet-stream", "utf-8", {"mime_path": "1"}, InspectionContext())
     # THEN dots alone are no suffix, as Python has it since 3.14
     assert chosen == expected, "the Python version must not change how an attachment is read"
+
+
+def test_overlong_mime_header_costs_only_its_own_part():
+    # GIVEN a part whose media type would take the standard library minutes to parse, and a long recipient list
+    recipients = "a@b.test, " * 2000 + "z@b.test"
+    source = ("To: %s\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\nContent-Type: text/plain; %s\r\n\r\nfirst\r\n"
+              "--B\r\nContent-Type: text/plain\r\n\r\nsecond\r\n--B--\r\n" % (recipients, 'a="' * 20000)).encode("ascii")
+    assert source.count(b"--B\r\n") == 2, "the message must hold two parts"
+    # WHEN the message is inspected
+    context, _, _ = inspect(source)
+    texts = [item["text"] for item in context.findings if item["kind"] in ("mime-header", "mime-text")]
+    coverage = context.coverage["document/000001", "text"]
+    # THEN the other part and every address are read, and the gap names the damaged part and the limit
+    assert (texts, coverage["status"], coverage["reason"], coverage["locations"]) == (
+        [recipients, "multipart/mixed; boundary=B", "text/plain", "second"], "partial",
+        "MIME part inspection failed: MIME header character limit exceeded: 4096",
+        [{"kind": "mime", "mime_path": "1.1", "content_id": None}]), "one header must not cost the report"
+
+
+@pytest.mark.parametrize("value,error", [
+    ("a@b.test, " * 6553 + "b@b.te", None), ("a@b.test, " * 6553 + "b@b.tes", "address list too long to check"),
+    ("a@" + "b" * 4094, None), ("a@" + "b" * 4095, "address list too long to check"),
+], ids=["longest-list", "overlong-list", "longest-entry", "overlong-entry"])
+def test_overlong_address_list_stays_in_the_report_unchecked(value, error):
+    # GIVEN a recipient list at or beyond a length that the standard library can check in time
+    source = ("To: %s\r\nSubject: Hi\r\n\r\nbody" % value).encode("ascii")
+    assert len(value) in (65536, 65537, 4096, 4097), "the list must lie next to a limit"
+    # WHEN the message is inspected
+    context, _, _ = inspect(source)
+    headers = [(item["text"], item["details"]) for item in context.findings if item["kind"] == "mime-header"]
+    # THEN its bytes are kept, and only a list beyond the limit is named as a gap
+    assert (headers, context.coverage["document/000001", "text"]["status"]) == ([
+        (None, {"raw": value, "decoding_error": error}) if error else (value, {"raw": value}), ("Hi", {"raw": "Hi"}),
+    ], "partial" if error else "complete"), "a hostile list must not stop the report, a normal one must not change it"

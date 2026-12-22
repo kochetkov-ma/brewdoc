@@ -9,7 +9,7 @@ from urllib.parse import unquote
 import pytest
 
 import brewdoc
-from brewdoc import _inspection_common, _inspection_workbook, _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
+from brewdoc import _inspection_common, _inspection_mail, _inspection_workbook, _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
 from brewdoc import _urlcss, _urlpolicy, common, eml, epub, htmljs, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
 from brewdoc._vendor import pdfplumber
@@ -106,7 +106,8 @@ LIMITS = {
              size(BOOK["member_bytes"]), size(BOOK["consumed_bytes"]), number(BOOK["document_elements"]),
              number(BOOK["total_elements"]), number(BOOK["depth"]), number(BOOK["table_columns"]),
              number(BOOK["table_slots"]), number(BOOK["total_table_slots"]), size(BOOK["markdown_bytes"])],
-    "Mail": [number(eml.MAX_MESSAGE_NODES), number(eml.MAX_MIME_DEPTH)],
+    "Mail": [number(eml.MAX_MESSAGE_NODES), number(eml.MAX_MIME_DEPTH), number(eml.MAX_MIME_HEADER),
+             number(_inspection_mail.MAX_ADDRESS_HEADER)],
     "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(htmlurl._AGGREGATE_LIMIT), size(htmlurl._AGGREGATE_LIMIT),
                       number(htmlurl._REQUEST_LIMIT), number(htmlurl._REDIRECT_LIMIT), size(_urlcss.MAX_CSS),
                       "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],

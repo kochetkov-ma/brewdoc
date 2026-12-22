@@ -104,7 +104,6 @@
   let currentScript;
   let scriptTargets;
   let writeBuffer = '';
-  let pendingModules = 0;
   let violation = false;
   let pageLimit = '';
   let inlineStyleUsed = false;
@@ -1818,13 +1817,6 @@
     writeBuffer = ''; currentScript = null; scriptTargets = null;
   };
   globalThis.__smallAbortScript = () => { writeBuffer = ''; currentScript = null; scriptTargets = null; };
-  globalThis.__smallTrackModule = value => {
-    pendingModules++;
-    promiseThen(promiseResolve(value), () => { pendingModules--; }, reason => {
-      pendingModules--; errors.push(String(reason));
-    });
-  };
-  globalThis.__smallModules = () => pendingModules;
   const readyState = state => {
     pageDocument.readyState = state;
     try { pageDocument.dispatchEvent(new pageEvent('readystatechange')); }

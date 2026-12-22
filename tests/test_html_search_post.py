@@ -579,3 +579,22 @@ def test_excessive_body_refuses_only_the_page_that_may_search(page, outcome, bod
     assert (code, acquisition["capture_status"], [error["category"] for error in acquisition["errors"]],
             markdown and readable_markdown(markdown), calls) == (
         *outcome[:2], [outcome[2]], outcome[3], [page]), "the search bounds belong to the one page that may search"
+
+
+@pytest.mark.parametrize("url,shown", [
+    (DOCUMENT, {"content-type": "text/plain", "x-total": "3"}),
+    ("https://other.test/data", {"content-type": "text/plain"}),
+], ids=["same-site", "other-site"])
+def test_page_never_sees_a_cookie_header(url, shown):
+    # GIVEN an answer with cookies that another site even exposes by CORS
+    headers = (("Content-Type", "text/plain"), ("Set-Cookie", "a=1"), ("set-cookie2", "b=2"), ("X-Total", "3"),
+               ("Access-Control-Allow-Origin", "*"), ("Access-Control-Expose-Headers", "Set-Cookie, Set-Cookie2"))
+    shown = shown | ({"access-control-allow-origin": "*", "access-control-expose-headers": "Set-Cookie, Set-Cookie2"}
+                     if url == DOCUMENT else {})
+    assert dict(headers)["Set-Cookie"] == "a=1", "the server must send a cookie"
+    # WHEN the page asks for it
+    response = htmljs._host_response({"url": url}, lambda request: {
+        "status": 200, "headers": headers, "final_url": request["url"], "body": b"x"}, DOCUMENT, DOCUMENT)
+    # THEN every other permitted header arrives without the cookies
+    assert response == {"body": "x", "status": 200, "headers": shown, "url": url, "redirected": False}, \
+        "a browser hides cookie headers from scripts"

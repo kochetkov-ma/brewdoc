@@ -217,6 +217,17 @@ def _interrupt_socket(stream: socket.socket) -> None:
         pass
 
 
+class _Response(http.client.HTTPResponse):
+    """Accept only hexadecimal digits as a chunk size; http.client also takes signs and underscores."""
+
+    def _read_next_chunk_size(self) -> int:
+        """Read one size line. `_read_response` bounds memory even if Python stops calling this."""
+        size = re.fullmatch(rb"([0-9A-Fa-f]+)[ \t]*(?:;.*)?\r?\n", self.fp.readline(65537), re.S)
+        if size is None:
+            raise ValueError("chunk size")
+        return int(size[1], 16)
+
+
 def _connect_failed(deadline: float) -> BrewdocError:
     """Return the retryable TCP-phase error unless the overall deadline already expired."""
     if time.monotonic() >= deadline:
@@ -349,9 +360,10 @@ def _read_response(response, deadline: float, limit: int | None = None) -> tuple
     if length is not None and int(length) > limit:
         raise _too_large(limit)
     entity = bytearray()
+    read = response.read1 if transfer else response.read  # `read` takes a negative chunk size as "all there is".
     while True:
         _remaining(deadline)
-        chunk = response.read(min(65536, limit + 1 - len(entity)))
+        chunk = read(min(65536, limit + 1 - len(entity)))
         if not chunk:
             break
         entity.extend(chunk)
@@ -400,6 +412,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
                 if last or type(exc) is not BrewdocError or getattr(exc, "acquisition_stage", None) != "connect":
                     raise
         stream = connection.sock
+        connection.response_class = _Response
 
         watchdog = threading.Timer(max(0, deadline - time.monotonic()), lambda: _interrupt_socket(stream))
         watchdog.daemon = True
@@ -948,6 +961,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if check.sparse and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
+                    if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
+                        raise _error("URL HTTPS downgrade refused", "url")
                     answer = answers.get((kind, address))
                     if answer is None:
                         try:

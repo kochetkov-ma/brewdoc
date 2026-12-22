@@ -300,10 +300,52 @@ def test_static_text_comes_back_with_its_own_styles(monkeypatch):
         0, "partial", CONTACT_TEXT, [PAGE, PAGE + "a.css", PAGE + "app.js"]), "a hidden price must stay hidden"
 
 
+BLOCKED = [{"category": "ancillary_transport_failed", "resource_url": "http://cdn.test/x"}]
+FAILED = [{"category": "script_resource_failed", "resource_url": None}]
+
+
+@native_supported
+@pytest.mark.parametrize("start,asset,script,state,errors,text,sent", [
+    (PAGE, "http://cdn.test/x", "<script src=%s></script>", "partial", BLOCKED + FAILED, "Fares", []),
+    (PAGE, "http://cdn.test/x", "<script>fetch('%s').catch(e=>add(e.name))</script>", "partial", BLOCKED,
+     "Fares\n\nTypeError", []),
+    (PAGE, "http://cdn.test/x", "<script type=module>import '%s'</script>", "partial",
+     BLOCKED + [{"category": "script_execution_failed", "resource_url": None}], "Fares", []),
+    (PAGE, "https://cdn.test/x", "<script src=%s></script>", "settled", [], "Fares\n\nloaded", ["https://cdn.test/x"]),
+    ("http://site.test/", "http://cdn.test/x", "<script src=%s></script>", "settled", [], "Fares\n\nloaded",
+     ["http://cdn.test/x"]),
+], ids=["script", "data", "module", "secure", "insecure-page"])
+def test_secure_page_gets_nothing_from_an_insecure_address(monkeypatch, start, asset, script, state, errors, text, sent):
+    # GIVEN a page whose script file or data comes from another host
+    html = ("<html><body><p>Fares</p><script>function add(t){document.body.insertAdjacentHTML('beforeend','<p>'+t+'</p>')}"
+            "</script>%s</body></html>" % (script % asset))
+    calls = serve(htmlurl, monkeypatch, {start: ok((HTML_TYPE,), html.encode()), asset: ok(JS, b"add('loaded')")})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN its scripts run
+    code, receipt, markdown = htmlurl._run_url(start, render_js="always", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN the request fails inside the page as in a browser, nothing is sent and the receipt names the address
+    assert (code, acquisition["capture_status"], acquisition["errors"], readable_markdown(markdown).strip(), calls) == (
+        0, state, errors, text, [start, *sent]), \
+        "a network that changes an insecure answer must not change a secure page"
+
+
+@native_supported
+def test_insecure_tracker_of_a_short_secure_page_leaves_it_complete(monkeypatch):
+    # GIVEN a complete short page with a script of its own and a tracker at an insecure address
+    body = CONTACT + "<script src=/app.js></script><script src=http://www.google-analytics.com/a.js></script>"
+    assert "http://" in body, "the tracker must need no secure connection"
+    # WHEN Auto runs the scripts to be sure
+    result = read(monkeypatch, body)
+    # THEN the tracker is skipped as on every short page
+    assert result == ((0, "static", "static_html", [], CONTACT_TEXT), [PAGE + "app.js"]), \
+        "a tracker that is never requested must not cast doubt on the text"
+
+
 @native_supported
 @pytest.mark.parametrize("target,category,shown,sent", [
-    ("http://127.0.0.1/x", "dns", "http://127.0.0.1/x", True),
-    ("http://169.254.169.254/latest/", "dns", "http://169.254.169.254/latest/", True),
+    ("https://127.0.0.1/x", "dns", "https://127.0.0.1/x", True),
+    ("https://169.254.169.254/latest/", "dns", "https://169.254.169.254/latest/", True),
     ("http://localhost:8080/x", "url", "http://localhost:8080/x", False),
     ("https://user:secret@site.test/x", "url", "https://site.test/x", False),
 ], ids=["loopback", "metadata", "port", "credentials"])

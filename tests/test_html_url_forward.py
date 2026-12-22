@@ -279,6 +279,19 @@ def test_page_without_text_refuses_and_keeps_the_output(monkeypatch, tmp_path, h
         b"previous", [START]), "an empty page must not look like a converted one"
 
 
+@pytest.mark.parametrize("text", ["", "<p>Fares</p>"], ids=["without-text", "with-text"])
+def test_page_nested_too_deeply_refuses_with_the_reason_of_the_converter(monkeypatch, text):
+    # GIVEN a page with more nested elements than conversion allows
+    calls = wire(monkeypatch, {START: page_hop("<div>" * 300 + text)})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN URL acquisition converts it
+    code, receipt, _markdown = htmlurl._run_url(START, render_js=None)
+    # THEN the limit is named, whether or not there is text
+    assert (code, receipt["reason"], receipt["hint"], receipt["acquisition"]["refusal_stage"]) == (
+        1, "HTML depth limit exceeded: 256", "The page or document is too large to convert completely.", "conversion"), \
+        "trying again later cannot help"
+
+
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
     # GIVEN an empty page whose script adds nothing
