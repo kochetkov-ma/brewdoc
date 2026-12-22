@@ -486,6 +486,8 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
                 found[UNPRINTED] += _described(title_shape, _run_label(title))
                 heading = [("title", _run_text(title, tally, preserve_unicode=preserve_unicode) + hidden,
                             any((run.strike or run.target) and run.text.strip() for run in title))]
+            background = child(child(child(slide, "cSld"), "bg"), "bgPr")
+            found["picture backgrounds"] += child(background, "blipFill") is not None
             shapes = (item for item in _shape_nodes(tree, branches) if item[0] is not title_shape)
             picture = partial(_picture_line, package, slide_part, slide_relationships, budget, clean)
             blocks = [*_slide_blocks(shapes, read, picture, tally, found, clean, partial(write, targets)),

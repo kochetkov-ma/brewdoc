@@ -344,6 +344,20 @@ def test_every_part_is_read_once_and_stays_charged(tmp_path, monkeypatch, damage
         "many shapes or damaged parts must not multiply the work of one presentation")
 
 
+@pytest.mark.parametrize(("background", "found"), [
+    pytest.param("<p:bgPr><a:blipFill><a:blip/></a:blipFill><a:effectLst/></p:bgPr>", ("picture backgrounds: 1",), id="picture"),
+    pytest.param("<p:bgPr><a:solidFill/><a:effectLst/></p:bgPr>", (), id="color"),
+    pytest.param('<p:bgRef idx="1001"/>', (), id="theme"),
+])
+def test_a_picture_behind_a_slide_is_counted(tmp_path, background, found):
+    # GIVEN a slide with text on a background of its own
+    xml = slide(shape("Body", par("Text"))).replace("<p:spTree>", "<p:bg>%s</p:bg><p:spTree>" % background, 1)
+    # WHEN the slide is rendered
+    rendered = _render_presentation(deck(tmp_path, parts={"deck/slides/one.xml": xml}))
+    # THEN only a picture, which may hold content, is named in the receipt
+    assert (text_of(rendered), rendered.found) == ("Text\n", found), "a picture must not disappear without a word"
+
+
 @pytest.mark.parametrize(("title", "hidden", "label", "markdown", "repeated"), [
     pytest.param([run("Sales", 'b="1"'), "<a:br/>", run("H"), run("2", 'baseline="-25000"'), "</a:p><a:p>",
                   run("2026", inside=link("rScript")), run(" ", 'strike="sngStrike"')], "", "Sales H₂ 2026",
