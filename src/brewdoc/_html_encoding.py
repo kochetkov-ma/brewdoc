@@ -287,7 +287,7 @@ def _legacy_charset(sample: bytes) -> str | None:
 
 def _shared_charset(raw: bytes, shared: str) -> str | None:
     """Name undeclared mail bytes by a label `shared` in the message, else by Latin words or statistics.
-    UTF-8 and windows-1252 labels tell nothing about them; None means unknown."""
+    No label, UTF-8 and windows-1252 tell nothing about them; None means unknown."""
     name = _ENCODINGS.get(shared, ("UTF-8",))[0]
     if name not in ("UTF-8", "windows-1252"):
         try:
@@ -298,13 +298,13 @@ def _shared_charset(raw: bytes, shared: str) -> str | None:
     if 4 * len(_LATIN_WORD.findall(raw)) > len(raw.translate(None, bytes(range(0xC0)))):
         return "windows-1252"
     name = _legacy_charset(raw[:65536])
-    return None if name == "KOI8-R" else name          # upper-case text of any origin looks like KOI8-R
+    return None if shared and name == "KOI8-R" else name    # upper-case text of any origin looks like KOI8-R
 
 
 def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = True,
                  shared: str | None = None) -> tuple[str, str, str]:
     """Decode by BOM, header, meta in 1024 bytes, then UTF-8; return text, WHATWG name and its source.
-    Other bytes use a 16 KiB meta, then `shared` or statistics. Mail sets `shared`, and `meta` off for plain text."""
+    Other bytes use a 16 KiB meta, then statistics. Mail sets `shared`, maybe empty, and `meta` off for plain text."""
     if bom := next((label for bom, label in _BOMS.items() if raw.startswith(bom)), None):
         return _decode_bytes(raw, bom), _codec(bom)[0], "bom"
     label, source = header_charset, "header"
@@ -324,6 +324,6 @@ def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = 
                  if (declared := _codec(label))[0] not in ("UTF-8", "UTF-16BE", "UTF-16LE")), None) if meta else None
     if late:
         return _decode_declared(raw, *late, "meta")
-    name = _shared_charset(raw, shared) if shared else _legacy_charset(raw[:65536])
+    name = _shared_charset(raw, shared) if shared is not None else _legacy_charset(raw[:65536])
     # No name repeats strict UTF-8, which refuses these bytes.
     return _decode_bytes(raw, name), name, "fallback"

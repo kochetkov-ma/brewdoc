@@ -13,6 +13,7 @@ from email.header import decode_header
 from email.message import EmailMessage, Message
 from email.parser import BytesParser
 from pathlib import Path
+from typing import NamedTuple
 
 from brewdoc._html_encoding import _ENCODINGS, _decode_declared, _decode_html, _label, _valid_utf8
 from brewdoc.common import (BrewdocError, Rendered, Route, _assemble, _escape_line_start,
@@ -37,7 +38,8 @@ _CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
 # The start of a UTF-8 character that ends at least 8 bytes of text, which plain words read as base64 do not reach.
 # One byte from E0 up may be the last letter of Latin text.
 _CUT = re.compile(rb"(?<=[\t\n\r -~\x80-\xff]{8})(?:[\xc2-\xdf]|[\xe0-\xef][\x80-\xbf]|[\xf0-\xf4][\x80-\xbf]{1,2})\Z")
-_COMMENT = re.compile(r'"\s*\([^()"]*\)\s*(?=;|$)')
+# A quoted MIME parameter, closed or not, and a comment after it.
+_QUOTED = re.compile(r'=\s*"((?:[^"\\]|\\.)*)"?(?:\s*\([^()"]*\)(?=\s*(?:;|$)))?')
 # Raw bytes as characters that are never blanks; their low byte is the received one.
 _RAW_BYTES = {0xDC00 + byte: 0xF700 + byte for byte in range(0x80, 0x100)}
 # Well-formed RFC 2047 words, padding and RFC 2231 language optional; blanks between neighbours are not text.
@@ -45,6 +47,12 @@ _ENCODED_WORD = re.compile(
     r"=\?([!-)+->@-~]+)(?:\*[!->@-~]*)?\?(?:[bB]\?(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2,3})?={0,2}"
     r"|[qQ]\?(?:[\t -<>@-~]|\?(?!=)|=[0-9A-Fa-f]{2})*)\?=")
 _ENCODED_WORDS = re.compile(r"%s(?:[ \t]*%s)*" % (_ENCODED_WORD.pattern, _ENCODED_WORD.pattern))
+
+
+class _Notes(NamedTuple):
+    """Guessed charsets and omissions of one message in the order met, repeats included."""
+    charsets: list[str]
+    omissions: list[str]
 
 
 def _parse_message(path: Path) -> EmailMessage:
@@ -122,16 +130,9 @@ def _rank(option: list[EmailMessage]) -> int:
 def _has_text(part: EmailMessage) -> bool:
     """Tell whether a part decodes to more than whitespace."""
     try:
-        return any(text.strip() for text in _body_text(part, new_tally()))
+        return any(text.strip() for text in _body_text(part, _Notes([], [])))
     except BrewdocError:
         return False
-
-
-def _omit(tally: dict, omission: str) -> None:
-    """Name one message-specific omission once, under the tally key the PDF route already uses."""
-    omissions = tally.setdefault("_pdf_omissions", [])
-    if omission not in omissions:
-        omissions.append(omission)
 
 
 def _known_label(charset: str | None) -> str:
@@ -168,28 +169,22 @@ def _decode(raw: bytes, charset: str | None, noun: str, *, html: bool = False,
         elif cut and _valid_utf8(raw[:-len(cut[0])]) is not None:
             text, name, source = raw.decode("utf-8", "replace"), "UTF-8", "fallback"
         else:
-            text, name, source = _decode_html(raw, label or None, meta=html, shared=label or shared)
+            text, name, source = _decode_html(raw, label or None, meta=html, shared=label or shared or "")
     except (UnicodeError, BrewdocError) as exc:
         raise BrewdocError("EML %s charset %s unreadable: %s" % (
             noun, charset or "undeclared", str(exc).removeprefix("HTML "))) from exc
     return text, name, unknown or source in ("fallback", "default")
 
 
-def _disclose(tally: dict, charset: str) -> None:
-    """Name each guessed charset once in the receipt."""
-    if charset not in tally.setdefault("charset_fallback", charset).split(", "):
-        tally["charset_fallback"] += ", " + charset
-
-
-def _decode_or_omit(raw: bytes, charset: str | None, noun: str, tally: dict, shared: str | None = None) -> str | None:
+def _decode_or_omit(raw: bytes, charset: str | None, noun: str, notes: _Notes, shared: str | None = None) -> str | None:
     """Decode text the message can do without; name it as an omission if it is unreadable."""
     try:
         text, name, guessed = _decode(raw, charset, noun, shared=shared)
     except BrewdocError as exc:
-        _omit(tally, str(exc).removeprefix("EML "))
+        notes.omissions.append(str(exc).removeprefix("EML "))
         return None
     if guessed:
-        _disclose(tally, name)
+        notes.charsets.append(name)
     return text
 
 
@@ -202,8 +197,9 @@ def _raw_headers(part: EmailMessage, name: str) -> list[bytes]:
 def _parameter(part: EmailMessage, header: str, name: str) -> tuple[str | None, bytes]:
     """Read one MIME parameter as its RFC 2231 charset and raw bytes; the older parser keeps odd quoting."""
     older, raw = Message(), b"".join(_raw_headers(part, header)[:1]).decode("ascii", "surrogateescape")
-    older["X"] = _COMMENT.sub('"', raw).translate(_RAW_BYTES)
-    value = older.get_param(name, "", header="X")
+    older["X"] = _QUOTED.sub(r'="\1"', raw).translate(_RAW_BYTES)
+    values = [value for key, value in older.get_params([], header="X") if key.lower() == name]
+    value = max(values, key=lambda value: isinstance(value, tuple), default="")    # RFC 6266: `filename*` wins
     charset, text = (value[0], value[2]) if isinstance(value, tuple) else (None, value)
     return charset, bytes(ord(character) & 0xFF for character in text)
 
@@ -220,7 +216,7 @@ def _message_charset(message: EmailMessage) -> str | None:
     return min(labels, key=lambda label: _encoding(label) in ("UTF-8", "windows-1252"), default=None)
 
 
-def _encoded_words(text: str, tally: dict) -> str:
+def _encoded_words(text: str, notes: _Notes) -> str:
     """Decode RFC 2047 words; unknown or broken ones stay literal, as its 6.2 and 6.3 allow."""
     def joined(run) -> str:
         """Decode neighbours of one charset together, since a character may be split between them."""
@@ -228,7 +224,7 @@ def _encoded_words(text: str, tally: dict) -> str:
         for charset, words in itertools.groupby(_ENCODED_WORD.finditer(run[0]), lambda word: word[1].lower()):
             words, after_literal = [word[0] for word in words], literal
             decoded = _decode_or_omit(b"".join(decode_header(word)[0][0] for word in words),
-                                      charset, "header", tally) if _known_label(charset) else None
+                                      charset, "header", notes) if _known_label(charset) else None
             literal = decoded is None
             shown += " " * bool(shown and (literal or after_literal)) + (" ".join(words) if literal else decoded)
         return shown
@@ -236,20 +232,20 @@ def _encoded_words(text: str, tally: dict) -> str:
     return _ENCODED_WORDS.sub(joined, text)
 
 
-def _header_text(raw: bytes, charset: str | None, noun: str, tally: dict) -> str | None:
+def _header_text(raw: bytes, charset: str | None, noun: str, notes: _Notes) -> str | None:
     """Decode a raw header as UTF-8 (RFC 6532), else by the message's charset; None means unreadable."""
     text = _valid_utf8(raw)
     if text is None:
-        text = _decode_or_omit(raw, None, noun, tally, charset)
-    return text and _encoded_words(text, tally)
+        text = _decode_or_omit(raw, None, noun, notes, charset)
+    return text and _encoded_words(text, notes)
 
 
-def _file_name(part: EmailMessage, charset: str | None, tally: dict) -> str | None:
+def _file_name(part: EmailMessage, charset: str | None, notes: _Notes) -> str | None:
     """Decode a part's file name like other headers; None means it has none or it is unreadable."""
     for header, parameter in (("Content-Disposition", "filename"), ("Content-Type", "name")):
         declared, raw = _parameter(part, header, parameter)
-        name = (_header_text(raw, charset, "file name", tally) if declared is None
-                else _decode_or_omit(raw, declared, "file name", tally))
+        name = (_header_text(raw, charset, "file name", notes) if declared is None
+                else _decode_or_omit(raw, declared, "file name", notes))
         if name and name.strip():
             return name.strip()
     return None
@@ -278,7 +274,7 @@ def _base64_lines(part: EmailMessage) -> tuple[bytes, bool, bytes]:
     return decoded, unpadded, b"\n".join(lines[len(data):]).strip(b"\n")
 
 
-def _body_text(part: EmailMessage, tally: dict, message_charset: str | None = None) -> tuple[str, str]:
+def _body_text(part: EmailMessage, notes: _Notes, message_charset: str | None = None) -> tuple[str, str]:
     """Decode one text part; return its text and any plain lines found after a base64 body."""
     _check_defects(part, "body")
     transfer = getattr(part["Content-Transfer-Encoding"], "cte", "7bit")
@@ -296,23 +292,24 @@ def _body_text(part: EmailMessage, tally: dict, message_charset: str | None = No
     if damaged and (not payload or _CONTROL.search(text) or guessed and name not in expected):
         raise BrewdocError("EML base64 malformed: body is not encoded text")
     if guessed:
-        _disclose(tally, name)
+        notes.charsets.append(name)
     if unpadded:
-        _omit(tally, UNPADDED_OMISSION)
+        notes.omissions.append(UNPADDED_OMISSION)
     if rest:
-        _omit(tally, PLAIN_TAIL_OMISSION)
+        notes.omissions.append(PLAIN_TAIL_OMISSION)
         rest = _decode_or_omit(rest, None if rest.isascii() and b"\x1b" not in rest else charset,
-                               "base64 footer", tally)
+                               "base64 footer", notes)
     return text.replace("\r\n", "\n").replace("\r", "\n"), rest or ""
 
 
-def _render_bodies(bodies: list, charset: str | None, tally: dict, html_content) -> tuple[list[tuple], dict]:
+def _render_bodies(bodies: list, charset: str | None, tally: dict, notes: _Notes,
+                   html_content) -> tuple[list[tuple], dict]:
     """Render readable body parts and name the others; refuse when no text could be read."""
     blocks, failures = [], []
     for number, part in enumerate(bodies, 1):
-        attempt, shown = copy.deepcopy(tally), []
+        attempt, found, shown = copy.deepcopy(tally), _Notes([], []), []
         try:
-            text, rest = _body_text(part, attempt, charset)
+            text, rest = _body_text(part, found, charset)
             if part.get_content_type() == "text/html":
                 if html_content is None:
                     raise BrewdocError("EML HTML content renderer unavailable")
@@ -320,9 +317,11 @@ def _render_bodies(bodies: list, charset: str | None, tally: dict, html_content)
                 text = ""
         except BrewdocError as exc:
             failures.append(exc)
-            _omit(tally, "unreadable body part %d: %s" % (number, exc))
+            notes.omissions.append("unreadable body part %d: %s" % (number, exc))
             continue
         blocks, tally = blocks + shown, attempt
+        notes.charsets.extend(found.charsets)
+        notes.omissions.extend(found.omissions)
         # Blank text matters only when the message has no other part.
         for plain in filter(None, (text if text.strip() or len(bodies) == 1 else "", rest)):
             blocks.append(("block", ["```", *plain.split("\n"), "```"]))
@@ -332,15 +331,15 @@ def _render_bodies(bodies: list, charset: str | None, tally: dict, html_content)
     return blocks, tally
 
 
-def _listed_name(part: EmailMessage, charset: str | None, tally: dict) -> str | None:
+def _listed_name(part: EmailMessage, charset: str | None, notes: _Notes) -> str | None:
     """Name a part by file name, media type or forwarded subject; None leaves out text and inline resources."""
-    if name := _file_name(part, charset, tally):
+    if name := _file_name(part, charset, notes):
         return name
     media_type, maintype = part.get_content_type(), part.get_content_maintype()
     if maintype == "message":
         nested = next(part.iter_parts(), None)
         raw = b"" if nested is None else b"".join(_raw_headers(nested, "Subject")[:1])
-        subject = raw and _header_text(raw, _message_charset(nested), "forwarded subject", tally)
+        subject = raw and _header_text(raw, _message_charset(nested), "forwarded subject", notes)
         return "%s: %s" % (media_type, subject) if subject else media_type
     if media_type in LISTED_TEXT:
         return media_type
@@ -352,14 +351,13 @@ def _listed_name(part: EmailMessage, charset: str | None, tally: dict) -> str | 
 
 def _render_eml(path: Path, _sheets=None, *, _html_content=None) -> Rendered:
     """Render selected headers, readable body parts and attachment names in one Unicode chapter."""
-    tally = new_tally()
-    blocks = []
+    tally, notes, blocks = new_tally(), _Notes([], []), []
     with reading(path, "EML"):
         message = _parse_message(path)
         _check_defects(message, "message")
         charset = _message_charset(message)
         headers = {name: [text for raw in _raw_headers(message, name)
-                          if (text := _header_text(raw, charset, "header " + name, tally)) is not None]
+                          if (text := _header_text(raw, charset, "header " + name, notes)) is not None]
                    for name in HEADERS}
         label = (headers["Subject"][0] if headers["Subject"] else "") or "Untitled"
         lines = [_escape_markdown_text(name + ": " + value, preserve_unicode=True)
@@ -368,23 +366,25 @@ def _render_eml(path: Path, _sheets=None, *, _html_content=None) -> Rendered:
             blocks.append(("text", lines))
             tally["text_regions"] += 1
         if bodies := _body_parts(message):
-            body_blocks, tally = _render_bodies(bodies, charset, tally, _html_content)
+            body_blocks, tally = _render_bodies(bodies, charset, tally, notes, _html_content)
             blocks += body_blocks
         else:
             blocks.append(("text", ["No supported message body."]))
         attachments = []
         for part in _message_parts(message):
             if any(isinstance(defect, errors.CloseBoundaryNotFoundDefect) for defect in part.defects):
-                _omit(tally, UNCLOSED_OMISSION)
-            if (name := _listed_name(part, charset, tally)) is not None:
+                notes.omissions.append(UNCLOSED_OMISSION)
+            if (name := _listed_name(part, charset, notes)) is not None:
                 attachments.append(name)
         if attachments:
             lines = ["Attachments:", *("- " + _escape_line_start(_escape_markdown_text(
                 name, preserve_unicode=True)) for name in attachments)]
             blocks.append(("text", lines))
             tally["text_regions"] += 1
-    return _assemble(path, ROUTE.name, ROUTE.unit_kind, 1, [(1, label, blocks)], tally,
-                     not_carried=(*ROUTE.not_carried, *tally.get("_pdf_omissions", ())), preserve_unicode=True)
+    if notes.charsets:
+        tally["charset_fallback"] = ", ".join(dict.fromkeys(notes.charsets))
+    return _assemble(path, ROUTE.name, ROUTE.unit_kind, 1, [(1, label, blocks)], tally, preserve_unicode=True,
+                     not_carried=ROUTE.not_carried, escaped=True, found=dict.fromkeys(notes.omissions))
 
 
 ROUTE = Route("eml", "chapter", (".eml",), _render_eml,

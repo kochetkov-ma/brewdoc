@@ -34,14 +34,14 @@ ZERO_DROPS = {
 }
 
 
-def _receipt(path, regions, out=None, **disclosed):
+def _receipt(path, regions, out=None, omitted=(), **disclosed):
     """Pin the complete successful EML receipt, without retrievable attachments."""
     return {
         "file_ok": True, "route": "eml", "source": path.name, "out": out,
         "receipt_schema": "brewdoc.receipt/1", "unit_kind": "chapter", "units": 1,
         "tables": 0, "text_regions": regions, "columns_split": 0,
         "broken_ligature_words": 0, "dropped": ZERO_DROPS.copy(),
-        "not_carried": OMISSIONS.copy(), "artifacts": [],
+        "not_carried": [*OMISSIONS, *omitted], "artifacts": [],
         "unit_keys": ["chapter/000001"], "markdown_schema": "brewdoc.markdown/2",
         "reason": f"eml rendered: 1 chapters, 0 tables, {regions} text regions, 0 column splits",
         **disclosed,
@@ -333,6 +333,8 @@ PLAIN_TAIL = "base64 decoding of plain lines after an encoded body"
     pytest.param(_multipart(b"mixed", [PLAIN, FOOTER]).removesuffix(b"--outer--\n"),
                  "\n```\nplain first\n```\n\n```\nlist footer\n```\n", 2, [UNCLOSED], {}, id="unclosed-boundary"),
     pytest.param(BASE64 + b"SGVsbG8gV29ybGQ\n", HELLO, 1, [UNPADDED], {}, id="base64-without-padding"),
+    pytest.param(_multipart(b"mixed", [BASE64 + b"SGVsbG8gV29ybGQ"] * 2), HELLO * 2, 2, [UNPADDED], {},
+                 id="same-defect-twice"),
     pytest.param(BASE64 + b"SGVsbG8gV29ybGQ=\n\n-- \nUnsubscribe!\n", HELLO + "\n```\n-- \nUnsubscribe!\n```\n",
                  2, [PLAIN_TAIL], {}, id="base64-before-footer"),
     pytest.param(BASE64 + b"SGVsbG8gV29y\nbGQ\nUnsubscribe\n", HELLO + "\n```\nUnsubscribe\n```\n",
@@ -366,8 +368,8 @@ def test_eml_readable_text_survives_named_defects(tmp_path, raw, content, region
     # WHEN the public route converts it
     conversion = rendering_result(run(source))
 
-    # THEN all readable text is kept and Known omissions names each defect
-    assert conversion == (0, _receipt(source, regions, **disclosed),
+    # THEN all readable text is kept and Known omissions and the receipt name each defect once
+    assert conversion == (0, _receipt(source, regions, omitted=omitted, **disclosed),
                           _markdown(source, content, regions, omitted=omitted)), (
         "a recoverable defect must neither refuse readable text nor pass unnamed"
     )
@@ -977,7 +979,8 @@ def test_eml_defect_in_another_container_keeps_the_valid_body(
     conversion = rendering_result(run(source))
 
     # THEN a container without readable parts is named and cannot invalidate the body
-    assert conversion == (0, _receipt(source, 1), _markdown(source, content, 1, omitted=omitted)), (
+    assert conversion == (0, _receipt(source, 1, omitted=omitted),
+                          _markdown(source, content, 1, omitted=omitted)), (
         "structural refusal must be limited to consumed outer structure and selected-body ancestors"
     )
 
@@ -986,6 +989,10 @@ def test_eml_defect_in_another_container_keeps_the_valid_body(
     pytest.param("Привет".encode(), "Привет", {}, id="raw-utf-8"),
     pytest.param("Привет, мир".encode("cp1251"), "Привет, мир", {"charset_fallback": "windows-1251"},
                  id="raw-windows-1251"),
+    pytest.param("Informações".encode("cp1252"), "Informações", {"charset_fallback": "windows-1252"},
+                 id="raw-portuguese"),
+    pytest.param("Määritä määrä".encode("cp1252"), "Määritä määrä", {"charset_fallback": "windows-1252"},
+                 id="raw-finnish"),
     pytest.param("Привет =?utf-8?B?0LzQuNGA?=".encode(), "Привет мир", {}, id="raw-beside-encoded-word"),
     pytest.param(b"=?gb2312?B?1uzpRrv5?=", "朱镕基", {}, id="whatwg-label"),
     pytest.param(b"=?utf-8?B?SGVsbG8?= =?utf-8?Q?_what??=", "Hello what?", {}, id="missing-padding"),
@@ -1050,6 +1057,12 @@ def test_eml_parser_recursion_failure_returns_named_refusal_without_writes(tmp_p
     pytest.param("attachment; filename*=utf-8''Отчёт%20Р".encode(), "Отчёт Р", {}, id="raw-extended-parameter"),
     pytest.param(b"attachment; filename*0*=utf-8''%D0; filename*1*=%9E.pdf", "О.pdf", {}, id="continuations"),
     pytest.param(b'attachment; filename="a (1).pdf" (scan); size=1', "a (1).pdf", {}, id="comment-after-name"),
+    pytest.param(b'attachment; filename="(draft); v2.pdf"', "(draft); v2.pdf", {}, id="parentheses-open-the-name"),
+    pytest.param(b'attachment; filename="a (1).pdf', "a (1).pdf", {}, id="unclosed-name"),
+    pytest.param(b"attachment; filename*=utf-8''%D0%9E.pdf; filename=O.pdf", "О.pdf", {},
+                 id="extended-before-plain-name"),
+    pytest.param(b"attachment; filename=O.pdf; filename*=utf-8''%D0%9E.pdf", "О.pdf", {},
+                 id="extended-after-plain-name"),
 ])
 def test_eml_file_names_use_the_same_decoder_as_headers(tmp_path, header, name, disclosed):
     # GIVEN a windows-1251 body beside one attachment named with raw or encoded bytes
@@ -1082,6 +1095,8 @@ UPPER = "ИВАН".encode("cp1251")
     pytest.param(b"Subject: " + "Informações".encode("cp1252") + b"\n" + _plain(b"iso-8859-1", b"caf\xe9"),
                  "\nSubject: Informações\n\n```\ncafé\n```\n", 2, "Informações",
                  {"charset_fallback": "windows-1252"}, id="raw-latin-header-beside-latin1"),
+    pytest.param("Subject: Łódź\n".encode() + _plain(b"windows-1250", "Łódź".encode("cp1250")),
+                 "\nSubject: Łódź\n\n```\nŁódź\n```\n", 2, "Łódź", {}, id="short-utf-8-header-beside-1250"),
     pytest.param(_multipart(b"mixed", [DECLARED, b"Content-Type: text/plain\n\n" + UPPER]),
                  "\n```\nИван\n```\n\n```\nИВАН\n```\n", 2, "Untitled", {"charset_fallback": "windows-1251"},
                  id="undeclared-part"),
