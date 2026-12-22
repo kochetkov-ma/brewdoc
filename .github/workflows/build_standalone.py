@@ -36,8 +36,8 @@ from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
 
-# Compressed archive limits, licenses included. Windows gets 1.7 MB more until its copied C runtime is gone.
-SIZE_BUDGET = {'linux-x64': 23_000_000, 'macos-arm64': 19_500_000, 'windows-x64': 18_500_000 + 1_700_000}
+# Compressed archive limits, licenses included.
+SIZE_BUDGET = {'linux-x64': 23_000_000, 'macos-arm64': 19_500_000, 'windows-x64': 18_500_000}
 # pdfplumber and cffi require these packages, but no conversion imports them.
 UNUSED_PACKAGES = ('pillow', 'pycparser', 'pypdfium2')
 # Third-party imports above, then standard modules reached only by servers, tests, archives or missing C code.
@@ -47,8 +47,8 @@ UNUSED_MODULES = ('selectolax.parser', 'PIL', 'pypdfium2', 'pypdfium2_raw', 'pyp
 UNUSED_IMPORTERS = {'PIL': ['pdfminer.image'], 'PIL.Image': ['pdfplumber.display'], 'PIL.ImageDraw': ['pdfplumber.display'],
                     'pypdfium2': ['pdfplumber.display'], 'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'],
                     'xmlrpc.client': ['multiprocessing.connection'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
-# Paths inside _internal; pdfminer.six and quickjs-ng read their own version at run time.
-UNUSED_FILES = re.compile(r'PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
+# Paths inside _internal; Windows 10 and later bring the C runtime, pdfminer.six and quickjs-ng read their own version.
+UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
                           r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
 # Script families of pdfminer's Adobe map names; every other name is Japanese.
 MAP_FAMILIES = {'chinese-simplified': 'GB', 'chinese-traditional': 'CNS|B5', 'korean': 'KSC|UniKS|Korea'}
@@ -1025,7 +1025,7 @@ if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
 analysis=Analysis([{str(entry)!r}],datas=datas,
  hiddenimports=['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),excludes={list(UNUSED_MODULES)!r})
 builder=runpy.run_path({str(Path(__file__).resolve())!r})
-analysis.datas=[item for item in analysis.datas if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
+for table in (analysis.datas,analysis.binaries): table[:]=[item for item in table if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
 Path({str(native_sources)!r}).write_text(json.dumps(builder['capture_native_sources'](analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
 archive=PYZ(analysis.pure)
 executable=EXE(archive,analysis.scripts,[],exclude_binaries=True,name='brewdoc',console=True,strip={strip},upx=False)

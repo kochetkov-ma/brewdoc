@@ -63,7 +63,8 @@ def test_bundle_guard_refuses_unused_packages_sources_and_metadata_only():
                 'pypdfium2_raw/libpdfium.dylib': True, 'pdfium.dll': True, 'pycparser-3.12.dist-info/RECORD': True,
                 'cffi/__init__.py': True, 'pdfminer/cmap/H.json.gz': True, 'selectolax/lexbor.c': True, 'selectolax/lexbor.pyi': True,
                 'selectolax/parser.cpython-312-darwin.so': True, 'cryptography-51.0.1.dist-info/METADATA': True,
-                '_cffi_backend.cpython-312-darwin.so': False, 'character-maps/japanese.xz': False,
+                'ucrtbase': True, 'ucrtbase.dll': True, 'api-ms-win-crt-heap-l1-1-0.dll': True,
+                'VCRUNTIME140.dll': False, 'python312.dll': False, '_cffi_backend.cpython-312-darwin.so': False, 'character-maps/japanese.xz': False,
                 'selectolax/lexbor.cpython-312-darwin.so': False, 'selectolax/lexbor.cp312-win_amd64.pyd': False,
                 'pdfminer_six-20260107.dist-info/METADATA': False, 'quickjs_ng-0.18.0.2.dist-info/METADATA': False,
                 'cryptography/hazmat/bindings/_rust.abi3.so': False, 'brewdoc/licenses/installed/cffi/LICENSE': False}

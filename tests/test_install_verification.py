@@ -1162,7 +1162,7 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
     (prepare_sized_pair, 1_100_000, ["brewdoc.tar.gz"]),
     (pack_sized_bundle, 23_000_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
     (pack_sized_bundle, 19_500_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
-    (pack_sized_bundle, 20_200_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
+    (pack_sized_bundle, 18_500_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
     (pack_sized_npm, 900_000, ["brewdoc-darwin-arm64.tgz"]),
 ], ids=["wheel", "sdist", "linux", "macos", "windows", "npm-over-native"])
 def test_every_download_is_refused_one_byte_above_its_reviewed_limit(tmp_path, monkeypatch, pack, limit, details):
