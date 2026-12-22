@@ -305,6 +305,43 @@ def test_repeated_headers_keep_defects_on_their_own_occurrence(first, second, in
     ), "header order must not transfer defects between recipients"
 
 
+@pytest.mark.parametrize("value,groups", [
+    ("undisclosed-recipients:;", [("undisclosed-recipients", [])]),
+    ("undisclosed-recipients:; ", [("undisclosed-recipients", [])]),
+    ("undisclosed-recipients:; (list is hidden)", [("undisclosed-recipients", [])]),
+    ("Team: Ann <a@x.test>, b@x.test;", [("Team", ["Ann <a@x.test>", "b@x.test"])]),
+    ("Team: a@x.test, b@x.test; (two)", [("Team", ["a@x.test", "b@x.test"])]),
+    ("c@x.test, Empty:; (none), Team: a@x.test;, d@x.test", [("Empty", []), ("Team", ["a@x.test"])]),
+    ('"a:;b": c@x.test;', [("a:;b", ["c@x.test"])]),
+])
+def test_group_addresses_keep_their_name_and_members(value, groups):
+    # GIVEN a recipient header with at least one address group
+    source = f"To: {value}\r\nSubject: Hi\r\n\r\nbody".encode("ascii")
+    assert source.count(b":") > 2, "the recipient header must contain a group"
+    # WHEN the message is inspected
+    context, _, _ = inspect(source)
+    headers = [(item["text"], item["details"]) for item in context.findings if item["kind"] == "mime-header"]
+    # THEN the header text stays as written and each group is listed beside it
+    assert (headers, context.coverage["document/000001", "text"]["status"]) == ([
+        (value, {"raw": value, "groups": [{"name": name, "members": members} for name, members in groups]}),
+        ("Hi", {"raw": "Hi"}),
+    ], "complete"), "a group must be recorded without limiting the report"
+
+
+def test_text_after_a_group_limits_only_its_own_header():
+    # GIVEN a second separator after an empty group
+    source = b"To: undisclosed-recipients:;;\r\nSubject: Hi\r\n\r\nbody"
+    assert source.count(b";;") == 1, "the recipient header must be malformed"
+    # WHEN the message is inspected
+    context, _, _ = inspect(source)
+    headers = [(item["text"], item["details"]) for item in context.findings if item["kind"] == "mime-header"]
+    # THEN the raw header is kept as a gap and the later header is still read
+    assert (headers, context.coverage["document/000001", "text"]["status"]) == ([
+        (None, {"raw": "undisclosed-recipients:;;", "decoding_error": "malformed header: InvalidHeaderDefect"}),
+        ("Hi", {"raw": "Hi"}),
+    ], "partial"), "a malformed group must not stop the report"
+
+
 @pytest.mark.parametrize("media", ["message/rfc822", "message/global"])
 @pytest.mark.parametrize("separator", [b"\r\n\r\n", b"\r\r\n"])
 def test_nested_messages_and_supported_attachments_recurse_with_exact_bytes(media, separator):
