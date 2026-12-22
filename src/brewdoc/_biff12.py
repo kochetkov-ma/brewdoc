@@ -10,15 +10,17 @@ from brewdoc._biff_strings import split_runs
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._merge_index import MergeIndex
 from brewdoc._excel_formula import _column, decode_formula
-from brewdoc.common import _local_name, _resolve_ooxml_part, _xml_preflight
+from brewdoc.common import BrewdocError, _local_name, _resolve_ooxml_part, _xml_preflight
 
 ERRORS = {0: "#NULL!", 7: "#DIV/0!", 15: "#VALUE!", 23: "#REF!", 29: "#NAME?",
           36: "#NUM!", 42: "#N/A", 43: "#GETTING_DATA"}
 SHARED_STRINGS_TYPE = "application/vnd.ms-excel.sharedStrings"
+COMMENTS_TYPE = "application/vnd.ms-excel.comments"
 OFFICE_RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 SEMANTICS = ("text", "cells", "formulas", "names", "links", "external_references",
              "hidden_structures", "macros", "forms", "attachments")
 SHORT_CELLS = range(12, 19)                        # the cell types 1 to 7 without a column number
+COMMENT_RECORDS = range(628, 638)
 FRAME_RECORDS = {35, 36, 37, 38, 40, 42, 128, 129, 130, 131, 132, 133, 134,
                  135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
                  147, 151, 152, 153, 154, 155, 157, 158, 159, 160, 177, 178,
@@ -1520,6 +1522,50 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                     relationship_id=sheet["relationship"], sheet_id=sheet["sheet_id"])
 
 
+def _comments(parts, native_types, relationships, sheets, context, document):
+    """Report every cell comment with its author. `sheets` maps each worksheet part to its sheet."""
+    owners = {}
+    for owner, item in relationships:
+        if owner in sheets and item.get("Type") == OFFICE_RELATIONSHIPS + "comments":
+            try:
+                owners.setdefault(_resolve_ooxml_part(owner, item.get("Target", "")), []).append(sheets[owner])
+            except BrewdocError as exc:
+                context.problem(document, ("text",), str(exc), item["inspection_location"])
+    for part, ordinal, records in parts:
+        if native_types[part] != COMMENTS_TYPE:
+            continue
+        found = owners.get(part, ())
+        if len(found) != 1:
+            context.problem(document, ("text",), "comment part does not belong to exactly one sheet",
+                            {"kind": "biff12", "part": part, "member_ordinal": ordinal})
+        authors, place = [], None
+        for kind, data, location, component in records:
+            try:
+                if kind == 632:
+                    authors.append(_wide(data)[0])
+                elif kind == 635:
+                    place = _u32(data), _range(data[4:])[1]
+                elif kind == 637:
+                    if place is None:
+                        raise ValueError("BIFF12 comment text has no cell")
+                    author, (row, _last_row, column, _last_column) = place
+                    where = {**location, "cell": _address(row, column)}
+                    if len(found) == 1:
+                        where.update(sheet=found[0]["name"], sheet_ordinal=found[0]["ordinal"], qualified_cell=(
+                            _quote(found[0]["name"]) + "!" + where["cell"]))
+                    if author >= len(authors):
+                        context.problem(document, ("text",), "BIFF12 comment names an absent author", where)
+                    text, rich = _rich_string(data, 0, context, location)
+                    context.finding(document, "text", "comment", where, component=component, text=text,
+                                    author=authors[author] if author < len(authors) else None, rich_text=rich)
+                    place = None
+                elif kind == 636 and place is not None:
+                    place = None
+                    raise ValueError("BIFF12 comment has no readable text")
+            except (ValueError, IndexError, struct.error, UnicodeError) as exc:
+                context.problem(document, ("text",), str(exc), location)
+
+
 def inspect_biff12(data: bytes, name: str, context: InspectionContext, document: str,
                    *, members=()) -> None:
     """Inspect every admitted XLSB binary part independently of readable sheet selection."""
@@ -1535,7 +1581,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
         try:
             records = tuple(iter_biff12(payload, context, document, location))
             parts.append((part, ordinal, records))
-            for start, end in ((131, 132), (129, 130)):
+            for start, end in ((131, 132), (129, 130), (628, 629)):
                 if any(kind == start for kind, *_rest in records):
                     if sum(kind == start for kind, *_rest in records) != 1 or records[-1][0] != end:
                         context.problem(document, SEMANTICS,
@@ -1712,7 +1758,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
                                 formula=formula, trailing_strings=comments)
         except (ValueError, IndexError, KeyError, struct.error, UnicodeError) as exc:
             context.problem(document, ("names", "macros", "formulas"), str(exc), location)
-    scanned = set()
+    scanned, sheet_parts = set(), {}
     for sheet in sheets:
         try:
             if sheet["relationship"] is None:
@@ -1724,6 +1770,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
             matching = [item for item in parts if item[0] == target]
             if len(matching) != 1:
                 raise ValueError("missing or duplicate BIFF12 sheet part: " + target)
+            sheet_parts[target] = sheet
             _sheet(matching[0][2], sheet, strings, names, external, relationships, context, document,
                    external_names=external_names, tables=table_context, metadata=metadata,
                    caller_scopes=caller_scopes)
@@ -1736,7 +1783,10 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
                      "relationship": None, "sheet_id": None,
                      "location": {"kind": "biff12", "part": part, "member_ordinal": ordinal}}
             sheets.append(sheet)
+            sheet_parts[part] = sheet
             _sheet(records, sheet, (), (), (), relationships, context, document)
+    if not context.grid_only:
+        _comments(parts, native_types, relationships, sheet_parts, context, document)
     understood = FRAME_RECORDS | STYLE_RECORDS | set(range(12)) | set(range(20, 33)) | {19, 39, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 62, 64, 148, 156,
                   176, 355, 357, 358, 359, 360, 362, 363, 364, 366, 367, 368, 369, 370, 371,
                   426, 427, 428, 472, 479, 494, 537, 550, 551, 552, 577, 578, 579, 580, 581, 582, 583,
@@ -1744,10 +1794,11 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
                   338, 339, 340, 343, 344, 347, 348, 351, 352, 183, 184, 255, 256, 1036, 1053,
                   187, 188, 189, 190, 191, 192, 243, 244, 245, 246, 257, 258, 259, 260,
                   4096, 4097, 5002, 5003, 5099, 5108}
-    for _part, _ordinal, records in parts:
+    for part, _ordinal, records in parts:
         in_sheet = any(kind == 129 for kind, *_rest in records)
+        known = SHORT_CELLS if in_sheet else COMMENT_RECORDS if native_types[part] == COMMENTS_TYPE else ()
         for kind, payload, location, component in records:
-            if kind not in understood and not (in_sheet and kind in SHORT_CELLS):
+            if kind not in understood and kind not in known:
                 context.finding(document, "inventory", "opaque-biff12-record", location,
                                 component=component, byte_size=len(payload),
                                 record_name=None, affected_capabilities=list(SEMANTICS))
