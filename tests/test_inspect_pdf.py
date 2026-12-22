@@ -1188,3 +1188,47 @@ def test_malformed_orphan_form_preprocessing_preserves_valid_page_and_later_form
             coverage["status"], "missing or free" in coverage["reason"], "PDF revision unreadable" in coverage["reason"]) == (
         [("pdf-page-text", 3, "readable body\n"), ("pdf-xobject-text", 10, "later form body\n")], "partial", True, False,
     ), "an invalid orphan Resources or BBox cannot erase independent page text or later valid Form content"
+
+
+LINK = b"(https://%s.example.invalid/)"
+OLD_FORM = _stream(b"q Q", b"/Type /XObject /Subtype /Form /BBox [0 0 1 1]")
+
+
+@pytest.mark.parametrize(("content", "unused", "older", "records", "expected"), [
+    pytest.param(400, {}, {6: LINK % b"old"}, 4000, (["new", "old"], 0, 0, ["records"]), id="older-link-before-page-content"),
+    pytest.param(1, {8: b"[" + b"1 " * 2000 + b"]"}, {}, 5000, (["new"], 1, 0, []), id="objects-parsed-once"),
+    pytest.param(1, {key: b"[" + b"1 " * 20 + b"]" for key in range(8, 108)} | {108: b"null"}, {108: OLD_FORM}, 8000,
+                 (["new"], 0, 1, ["records"]), id="replaced-object-before-repeated-ones"),
+])
+def test_record_limit_cuts_repeats_and_page_content_before_findings(tmp_path, content, unused, older, records, expected):
+    # GIVEN a link in every revision beside long page content, a large unused object or one replaced object
+    objects = {1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+               3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R] /Resources << /Font << /F1 7 0 R >> >> >>",
+               4: _stream(b"BT /F1 9 Tf " + b"(AB) Tj " * content + b"ET"),
+               5: b"<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /URI /URI 6 0 R >> >>",
+               6: LINK % b"new", 7: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"} | unused
+    source = _pdf(objects | older)
+    path = tmp_path / "ordered.pdf"
+    path.write_bytes(_table_revision(source, [(key, 0, objects[key]) for key in older])[0] if older else source)
+    # WHEN the shared record limit cannot pay for the whole inspection
+    report, _payloads = _inspect_document(path, _limits={"records": records})
+    kinds = [item["kind"] for item in report["findings"]]
+    # THEN evidence of every revision comes first and objects are not paid for twice
+    assert (list(dict.fromkeys(re.search("(new|old)", item["target"])[1] for item in report["findings"] if item["kind"] == "pdf-uri")),
+            kinds.count("pdf-page-text"), kinds.count("pdf-xobject"),
+            [item["limit"] for item in report["limits"]["exhausted"]]) == expected, "a limit must cut findings last"
+
+
+def test_damaged_footer_keeps_findings_of_every_revision(tmp_path):
+    # GIVEN two revisions with different links whose last footer names no cross-reference section
+    objects = {1: b"<< /Type /Catalog /Pages 2 0 R /URI << /Base 3 0 R >> >>", 2: b"<< /Type /Pages /Count 0 /Kids [] >>", 3: LINK % b"new"}
+    source, _metadata = _table_revision(_pdf(objects | {3: LINK % b"old"}), [(3, 0, objects[3])])
+    footer = b"startxref\n%d" % _last_xref(source)
+    path = tmp_path / "damaged.pdf"
+    path.write_bytes(source[:source.rindex(footer)] + b"startxref\n9" + source[source.rindex(footer) + len(footer):])
+    # WHEN no revision is linked from the end of the file
+    report = inspect_document(path)
+    # THEN source accounting still finds both sections and inspects them
+    assert ([item["target"] for item in report["findings"] if item["kind"] == "pdf-base-uri"],
+            {item["status"] for item in report["coverage"] if item["capability"] == "links"}) == (
+        ["https://old.example.invalid/", "https://new.example.invalid/"], {"partial"}), "a damaged footer must not hide sections"

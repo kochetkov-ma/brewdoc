@@ -104,7 +104,7 @@ def test_reused_object_stream_cannot_lend_its_old_font_to_a_later_revision(tmp_p
 
 
 @pytest.mark.parametrize(("counter", "missing", "decoded"), [
-    pytest.param("records", 200, (4, 141), id="records-in-text-after-storing-stopped"),
+    pytest.param("records", 322, (5, 141), id="records-in-text-after-storing-stopped"),
     pytest.param("decoded_bytes", 200, (3, 142), id="decoded-bytes-in-text"),
     pytest.param("records", 1000, (4, 102), id="records-in-unstored-program"),
     pytest.param("decoded_bytes", 1000, (4, 102), id="decoded-bytes-in-program"),
