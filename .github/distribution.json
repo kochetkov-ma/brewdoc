@@ -54,7 +54,8 @@
   "release_features": [],
   "release_fixes": [
     "Workbooks (XLSX, XLSM, XLSB, XLS, ODS): sheets above 100,000 cells, counting empty cells between filled ones, could lose rows, show dates as numbers or come out empty. They now keep all rows and their dates. In Excel formats, a sheet that spans an extremely large range still shows dates as stored numbers and says so.",
-    "Workbooks: a sheet that cannot be read completely is refused by name with the reason.",
+    "Workbooks: if errors, missing results, merged ranges or blanks could not be checked, the sheet keeps all its values and says so. A sheet whose cells could be missing is refused by name with the reason.",
+    "ODS: the text of a cell comment no longer appears as the value of an otherwise empty cell.",
     "Workbooks: a formula saved with an empty result shows `[missing cached result]` instead of `[blank]`.",
     "EPUB: numeric superscripts are kept. A power written as `10<sup>6</sup>` becomes `10⁶` instead of `106`.",
     "Command line: closing the output early, for example with `brewdoc report.pdf | head -n 1`, no longer prints a Python traceback. An interrupted write exits with code 1.",

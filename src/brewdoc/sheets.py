@@ -35,6 +35,7 @@ MAX_DENSE_CELLS = 100_000
 STORED_NUMBERS = "Stored numbers shown; date formats were not applied."
 UNMARKED_FACTS = ("All stored values are shown, but formula errors, missing cached results, merged ranges and explicit "
                   "blanks may be unmarked and appear empty or as 0: %s.")
+UNFINISHED = "native reader did not finish this sheet"
 
 VBA_PROJECT_KEY = "vba/project/000001"
 VBA_RELATIONSHIP_TYPE = "http://schemas.microsoft.com/office/2006/relationships/vbaProject"
@@ -237,10 +238,12 @@ def _complete_cells(report: dict | None) -> bool:
 
 def _sheet_values(book, path: Path, name: str, alias: str | None, cells: list, blanks: set, scan, ordinal: int):
     """Load calamine values, or refuse a sheet whose cells could be lost; None means complete stored values."""
-    gap = None if scan is None or ordinal in scan.finished else scan.stopped()
+    limit = None if scan is None or ordinal in scan.finished else scan.stopped()
     suffix = path.suffix.lower()
     # Every ZIP reader marks a sheet as finished; a native error can end one early without any limit.
-    lost = scan is not None and bool(gap or ordinal in scan.lost or suffix != ".xls" and ordinal not in scan.finished)
+    early = scan is not None and suffix != ".xls" and ordinal not in scan.finished
+    gap = limit or (UNFINISHED if early else None)
+    lost = scan is not None and bool(gap or ordinal in scan.lost)
     if alias is not None:
         try:
             if suffix in (".ods", ".xls"):
@@ -259,7 +262,7 @@ def _sheet_values(book, path: Path, name: str, alias: str | None, cells: list, b
             lost = True                          # calamine found distant cells that the native scan did not
     if lost:
         raise BrewdocError("sheet '%s' cannot be rendered completely: %s" % (
-            name, gap or "unreadable cells in a range above %d cells" % MAX_GRID_CELLS))
+            name, limit or "unreadable cells in a range above %d cells" % MAX_GRID_CELLS))
     return None, gap
 
 

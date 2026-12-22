@@ -20,19 +20,26 @@ from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_succe
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason='Optional public native API is unavailable.')
 
 SOFT_WINDOW = 6.0
-# Run the real capture on a clock moved only by its own sleeps: engine start-up and host load take no page time.
-SIMULATED_CLOCK = WORKER_BOOT + """
+# Run the product worker on a clock moved only by its own sleeps and an idle host's 35 ms engine start-up.
+SIMULATED_CLOCK = """
+import os,sys,threading,time
 from types import SimpleNamespace
 from brewdoc import htmljs
+from brewdoc._urljs.native import Context
 clock=[time.monotonic()]
-def advance(seconds):
-    clock[0]+=seconds
-htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=advance)
-htmljs._CHILD_ONLY=True
-fields=('soft_window','deadline','content_targets')
-result=htmljs._guarded_call(lambda:htmljs._capture(bootstrap['source'],bootstrap['url'],channel,
-    *(bootstrap[name] for name in fields)),protect=True)
-_send(channel,{'kind':'result','result':result})
+load=Context.__init__
+def start(*args,**options):
+    clock[0]+=0.035
+    load(*args,**options)
+def sleep(seconds):
+    # The daemon thread watching the parent must really wait.
+    if threading.current_thread().daemon:
+        time.sleep(seconds)
+    else:
+        clock[0]+=seconds
+Context.__init__=start
+htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=sleep)
+htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 """
 # A page timer that fires only if capture stays open.
 HELD_OPEN = ';setTimeout(()=>{document.querySelector("#result").textContent="held open"},%d)'
@@ -625,8 +632,9 @@ def test_replaced_create_element_falls_back_to_labelled_initial_html(owned_worke
     pytest.param('document.querySelector("p").textContent="Changed article";function again(){setTimeout(again,0)}again()',
                  id='single-chain'),
 ])
-def test_timer_callback_quota_exhaustion_falls_back_to_labelled_initial_html(owned_workers, script):
+def test_timer_callback_quota_exhaustion_falls_back_to_labelled_initial_html(owned_workers, monkeypatch, script):
     # GIVEN a page that changes its text, then fires more than 200 timer callbacks (acloserlisten, therecoup).
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
     source = '<html><body><p>Initial article</p><script>' + script + '</script></body></html>'
     # WHEN capture spends the timer callback quota well inside the soft window.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 30, soft_window=SOFT_WINDOW)

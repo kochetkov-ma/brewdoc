@@ -66,6 +66,8 @@ _IRON = ("settled", 1, 0, "Catalog\n\nIron\n")
                  _PENDING, id="same-id-replacement"),
     pytest.param("always", _EMPTY, _BIND + 'setInterval(()=>rows.textContent="Iron",850)',
                  _PENDING, id="interval"),
+    pytest.param("always", _EMPTY, _BIND + 'const timer=setInterval(()=>{clearInterval(timer);rows.textContent="Iron"},10)',
+                 _IRON, id="interval-due-after-start-up"),
     pytest.param("always", _EMPTY, _BIND + 'setTimeout(()=>rows.textContent="Iron",15000)',
                  _PENDING, id="beyond-window"),
 ])
