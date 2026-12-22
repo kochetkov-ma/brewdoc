@@ -20,8 +20,9 @@ WIDE_GAP = 2.5           # an inter-word gap this many space-widths wide is a co
 MIN_WIDE_GAPS = 2        # a tabular line has at least this many of them
 DEFAULT_SPACE = 2.5      # the space width assumed when a region has no gap to measure
 MARGIN_BAND = 0.08       # the share of page height a running head or folio sits in
-SUBSCRIPT = 0.76           # a smaller glyph is a script or a note mark, relative to the body of its line
+SUBSCRIPT = 0.765          # a smaller glyph is a script or a note mark, relative to the body of its line
 MARK = 0.92                # a raised mark that touches its word may be this large
+SCRIPT_GAP = 0.35          # the widest gap between a script and its letter, in sizes of the letter
 SMALLEST = 0.28            # smaller print beside a glyph is a text of its own, not its script
 BULLETS = "\u2022\u25cf\u25cb\u25aa\u25a0\u25e6\u2023"
 _MIRROR = str.maketrans("()[]{}<>\u00ab\u00bb", ")(][}{><\u00bb\u00ab")
@@ -192,7 +193,7 @@ def _attach_scripts(lines, bars=()):
                     if (_size(c) > size and size >= SMALLEST * c["size"] and _holds(c, run)
                             and (size <= SUBSCRIPT * c["size"] or _marks(run, c, size))
                             and c["top"] < run[0]["bottom"] and run[0]["top"] < c["bottom"]):
-                        gap = min((x for a, b in spans for x in ((a - c["x1"]) / c["size"], (c["x0"] - b) / c["size"] / 2) if -0.2 <= x <= (0.5 if bar else 0.3)),
+                        gap = min((x for a, b in spans for x in ((a - c["x1"]) / c["size"], (c["x0"] - b) / c["size"] / 2) if -0.2 <= x <= (0.5 if bar else SCRIPT_GAP)),
                                   default=None)
                         if gap is not None:
                             hosts.append((abs(_baseline(c) - _baseline(run[0])), abs(gap), other, id(c), c))
@@ -227,6 +228,29 @@ def _pair(a, b, host):
     return {_set_off(a, host), _set_off(b, host)} == {"super", "sub"} and min(a["size"], b["size"]) >= 0.45 * host["size"]
 
 
+def _ink(char):
+    """The sides of a glyph; a full-width bracket, comma or stop leaves half of its box empty."""
+    x0, x1, text = char["x0"], char["x1"], char["text"]
+    if x1 - x0 >= 0.9 * char["size"] and unicodedata.east_asian_width(text[0]) in "WF":
+        middle, kind = (x0 + x1) / 2, unicodedata.category(text[0])
+        if kind == "Ps":
+            return middle, x1
+        if kind == "Pe" or text in "\u3001\u3002\uff0c\uff0e":
+            return x0, middle
+    return x0, x1
+
+
+def _brackets_last(line):
+    """Move a full-width opening bracket behind the small glyphs that stand in the empty half of its box."""
+    out = list(line)
+    for at, char in enumerate(line):
+        start = _ink(char)[0]
+        inside = [c for c in line[at + 1:at + 5] if c["size"] <= MARK * char["size"] and c["x0"] + c["x1"] < 2 * start] if start > char["x0"] else ()
+        if inside:
+            out[at] = dict(char, x0=max(c["x1"] for c in inside))
+    return sorted(out, key=_left)
+
+
 def _crowded(run, host, near):
     """A script needs free space on the line it joins; delimiters, points under it and the opposite script leave it."""
     numbers = [d["x0"] for d in near if d["text"].isdigit()] if run[0]["text"].isdigit() else ()
@@ -235,12 +259,12 @@ def _crowded(run, host, near):
 
     def over(c, at):
         """A script may start under the end of its letter when the next letter leaves it room."""
-        d, width = near[at], c["x1"] - c["x0"]
-        overlap = min(c["x1"], d["x1"]) - max(c["x0"], d["x0"])
-        if overlap <= min(0.2 * d["size"], 0.5 * min(width, d["x1"] - d["x0"])) or _pair(c, d, host):
+        d, (left, right), width = near[at], _ink(near[at]), c["x1"] - c["x0"]
+        overlap = min(c["x1"], right) - max(c["x0"], left)
+        if overlap <= min(0.2 * d["size"], 0.5 * min(width, right - left)) or _pair(c, d, host):
             return False
-        return (c["x0"] < d["x1"] - 0.2 * d["size"] or c["x0"] <= d["x0"] or c["x1"] - d["x1"] < 0.3 * width
-                or at + 1 < len(near) and near[at + 1]["x0"] < c["x1"] - 0.1 * width)
+        return (c["x0"] < right - 0.2 * d["size"] or c["x0"] <= left or c["x1"] - right < 0.3 * width
+                or at + 1 < len(near) and _ink(near[at + 1])[0] < c["x1"] - 0.1 * width)
 
     return any(over(c, at) for c in run if not _accent(c) for at in range(len(near)))
 
@@ -284,7 +308,7 @@ def _scripts(line):
     end = -math.inf
     for at, char in enumerate(line):
         if at and "_token" not in line[at - 1] and "_token" not in char:
-            hosts[at] = beside(at, at - 1, char["x0"] - end, 0.35)
+            hosts[at] = beside(at, at - 1, char["x0"] - end, SCRIPT_GAP)
         end = char["x1"] if at and "_token" in line[at - 1] else max(end, char["x1"])
     # A mark before its word, as in \u00b9\u2074C, stands on the glyph to its right.
     for at in range(len(line) - 2, -1, -1):
@@ -329,6 +353,15 @@ def _spaced(line, spaces):
         if start < stop and all(i in spaces for i in range(start, stop)):
             markers.append(spaces[start])
     return line + markers
+
+
+def _size_gaps(line, marks, tolerance):
+    """Blanks where the gap is wide for the smaller print beside larger text, as in a large `1` before `2 cups`."""
+    largest = max(c["size"] for c in line)
+    ratio = tolerance.get("x_tolerance_ratio") or tolerance["x_tolerance"] / largest
+    return [dict(b, text=" ", x0=(a["x1"] + b["x0"]) / 2, x1=b["x0"]) for a, b in pairwise(line)
+            if min(a["size"], b["size"]) < largest and b["x0"] - a["x1"] > ratio * min(a["size"], b["size"])
+            and a["_source_index"] not in marks and b["_source_index"] not in marks]
 
 
 def _script_order(chars, marks):
@@ -392,9 +425,9 @@ def _barred(line, bars):
 
 def _line_text(line, spaces, tolerance, bars=()):
     """Words of one line with raised and lowered runs written as scripts and barred pairs as fractions."""
-    line = _with_marks(_barred(line, bars) if bars else line)
+    line = _brackets_last(_with_marks(_barred(line, bars) if bars else line))
     marks, units = _scripts(line), []
-    for word in extract_words(_spaced(line, spaces), y_tolerance=2 * max(c["size"] for c in line),
+    for word in extract_words(_spaced(line, spaces) + _size_gaps(line, marks, tolerance), y_tolerance=2 * max(c["size"] for c in line),
                               return_chars=True, **tolerance):
         units += [(" ", None)] if units else []
         units += _script_units(word["chars"], marks)

@@ -124,6 +124,11 @@ def at(x, y, text, size=12):
     return selfcheck._text_op(x, y, text, size)
 
 
+def wide(x, y, text):
+    """Print full-width text; every glyph is one em of 12 points wide."""
+    return f"BT /F1 12 Tf 200 Tz {x} {y} Td ({text}) Tj 100 Tz ET "
+
+
 @pytest.mark.parametrize(("commands", "expected"), [
     pytest.param(at(80, 700, "note") + at(104, 704, "7", 10), "note⁷", id="note-mark-almost-as-large-as-the-text"),
     pytest.param(at(80, 700, "GF\\(2") + at(104, 705, "8", 7) + at(108, 700, "\\)"), "GF(2⁸)", id="exponent"),
@@ -157,6 +162,14 @@ def at(x, y, text, size=12):
     pytest.param(at(80, 700, "region") + at(236, 702, "117", 7), "region\n117", id="small-number-far-from-any-text"),
     pytest.param(at(80, 700, "log") + at(103, 706, "1", 7) + rule(101.5, 703.5, 20) + at(103, 696, "234", 7), "log 1/234",
                  id="fraction-behind-a-thin-space"),
+    pytest.param(at(80, 700, "GF.") + at(102, 704.2, "1", 9), "GF. ¹", id="note-mark-a-third-of-an-em-away"),
+    pytest.param(at(80, 700, "p", 17) + at(88.6, 697, "n", 13) + at(95.2, 700, "=", 17), "p_n=", id="subscript-just-over-0.76"),
+    pytest.param(wide(80, 700, "準") + wide(91.4, 700, "」") + at(101.2, 705, "22", 7) + wide(106.1, 700, "（") + wide(117.4, 700, "以"),
+                 "準」²²（以", id="mark-between-full-width-brackets"),
+    pytest.param(wide(80, 700, "法") + at(91.3, 705, "8", 7) + at(94.5, 705, "0", 7) + wide(94.1, 700, "（") + at(105.5, 700, "2"),
+                 "法⁸⁰（2", id="mark-inside-the-box-of-a-full-width-bracket"),
+    pytest.param(at(80, 700, "1", 18) + at(91, 700, "2 cups", 9), "1 2 cups", id="small-text-beside-a-large-number"),
+    pytest.param(at(80, 700, "24", 24) + at(106, 700, "2026", 8), "24 2026", id="small-number-beside-a-large-number"),
 ])
 def test_scripts_and_fractions_join_only_the_text_they_touch(tmp_path, commands, expected):
     # GIVEN glyphs of different size and height around one baseline
@@ -168,17 +181,21 @@ def test_scripts_and_fractions_join_only_the_text_they_touch(tmp_path, commands,
     assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected.split("\n")), "no digit joins another number"
 
 
-def test_the_last_script_of_a_table_cell_reaches_under_its_letter(tmp_path):
-    # GIVEN a ruled table whose first cell ends with a lowered digit that overlaps its letter by 0.19 em
-    commands = grid((78, 128, 178), (712, 690, 668)) + at(80, 696, "Oxide") + at(134, 696, "Share") + at(134, 674, "10")
-    commands += at(80, 674, "P") + at(86, 670.4, "2", 7) + at(90, 674, "O") + at(93.7, 670.4, "5", 7)
+@pytest.mark.parametrize(("cell", "expected"), [
+    pytest.param(at(80, 674, "P") + at(86, 670.4, "2", 7) + at(90, 674, "O") + at(93.7, 670.4, "5", 7), "P₂O₅",
+                 id="last-script-reaches-under-its-letter"),
+    pytest.param(at(80, 674, "1", 18) + at(91, 674, "10", 9) + at(102, 674, "20", 9), "1 10 20", id="small-numbers-beside-a-large-one"),
+])
+def test_small_print_of_a_table_cell_keeps_its_role(tmp_path, cell, expected):
+    # GIVEN a ruled table whose first cell holds glyphs of two sizes
+    commands = grid((78, 128, 178), (712, 690, 668)) + at(80, 696, "Oxide") + at(134, 696, "Share") + at(134, 674, "10") + cell
     path = tmp_path / "cell.pdf"
     path.write_bytes(multilingual_pdf(commands))
     # WHEN the page is converted
     _code, _receipt, markdown = service.run(path)
-    # THEN the digit stays in its formula
+    # THEN a script stays in its formula and a number stays apart
     assert selfcheck.chapter_lines(markdown, "Page 1") == [
-        "| Oxide | Share |", "| --- | --- |", "| P₂O₅ | 10 |"], "a script may reach under the letter it stands on"
+        "| Oxide | Share |", "| --- | --- |", f"| {expected} | 10 |"], "small print joins only the text it belongs to"
 
 
 @pytest.mark.parametrize(("commands", "expected"), [
