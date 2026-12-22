@@ -973,8 +973,8 @@ EPUB images with alt text become Markdown image links; DOCX images remain omitte
 Since 0.4.1, these inclusive limits apply to Brewdoc-owned DOCX/PPTX reads and
 workbook relationship, formula and VBA reads. PPTX embedded picture reads are
 included. The cell rescan for [large workbooks](#workbook-projection-and-artifacts) has the
-same maxima with separate counters. It reads only the selected sheets, except in XLS, where
-one stream holds them all. BrewDoc can check a sheet's size again before loading its values.
+same maxima with separate counters. It reads only the selected sheets. XLS and ODS keep
+all sheets in one part, so unselected sheets count toward the limits. BrewDoc can check a sheet's size again before loading its values.
 That check has its own counters and accepts an XLSB sheet part up to 256 MiB.
 Native python-calamine value parsing is outside this envelope.
 

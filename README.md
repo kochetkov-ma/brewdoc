@@ -18,12 +18,13 @@ Use `--no-render-js` to keep scripts off. Linked stylesheets still require `--fe
 
 [Install](#install) · [Examples](#usage) · [Python API](#python-api) · [Websites](#explicit-url-acquisition)
 
-**New in 0.11.1.** This release fixes conversion errors. Workbook sheets above 100,000 cells
-keep all their rows and dates. If a sheet spans an extremely large range, dates in Excel
-formats can still appear as stored numbers, and the sheet says so. A sheet that cannot be
-read completely is refused by name. EPUB text keeps numeric superscripts such as 10⁶, which
-0.11.0 wrote as 106. Closing the output early, as in `brewdoc report.pdf | head -n 1`, no
-longer prints a Python traceback.
+**New in 0.11.1.** This release fixes conversion errors. Large workbooks, typically above
+100,000 cells in total, no longer lose rows, errors or dates within the
+[reader limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/FORMATS.md#zipxml-reader-limits).
+If a sheet spans an extremely large range, dates in Excel formats can still appear as stored
+numbers, and the sheet says so. If cells could be missing, conversion fails and names the
+sheet. EPUB text keeps numeric superscripts such as 10⁶, which 0.11.0 wrote as 106. Closing
+the output early, as in `brewdoc report.pdf | head -n 1`, no longer prints a Python traceback.
 See [large workbooks](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/FORMATS.md#workbook-projection-and-artifacts).
 
 **New in 0.11.0.** The Windows x64 standalone build now includes JavaScript support.
