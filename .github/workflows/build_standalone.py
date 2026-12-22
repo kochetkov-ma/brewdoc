@@ -38,19 +38,15 @@ from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
 
-# Compressed archive limits, licenses included.
-SIZE_BUDGET = {'linux-x64': 23_000_000, 'macos-arm64': 19_500_000, 'windows-x64': 18_500_000}
-# pdfplumber and cffi require these packages, but no conversion imports them.
-UNUSED_PACKAGES = ('pillow', 'pycparser', 'pypdfium2')
-# Third-party imports above, then standard modules reached only by servers, tests, archives or missing C code.
-UNUSED_MODULES = ('selectolax.parser', 'PIL', 'pypdfium2', 'pypdfium2_raw', 'pypdfium2_cfg', 'pypdfium2_cli',
-                  'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', '_pydatetime', '_pydecimal')
+# Compressed archive limits, licenses included: measured files plus 5 percent.
+SIZE_BUDGET = {'linux-x64': 19_700_000, 'macos-arm64': 18_900_000, 'windows-x64': 18_700_000}
+# Third-party modules, then standard modules reached only by servers, tests, archives or missing C code.
+UNUSED_MODULES = ('selectolax.parser', 'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', '_pydatetime', '_pydecimal')
 # Reviewed imports of those modules, all on paths that no conversion takes; PyInstaller reports any other.
-UNUSED_IMPORTERS = {'PIL': ['pdfminer.image'], 'PIL.Image': ['pdfplumber.display'], 'PIL.ImageDraw': ['pdfplumber.display'],
-                    'pypdfium2': ['pdfplumber.display'], 'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'],
+UNUSED_IMPORTERS = {'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'],
                     'xmlrpc.client': ['multiprocessing.connection'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
 # Paths inside _internal; Windows 10 brings the C runtime, every glibc system libgcc, pdfminer.six and quickjs-ng read their version.
-UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
+UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
                           r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
 PUBLIC_PAGE = 'https://example.org/'
 # Script families of pdfminer's Adobe map names; every other name is Japanese.
@@ -955,7 +951,7 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     command(['uv', 'pip', 'install', '--python', str(python), '--no-deps', str(wheel)])
     names = json.loads(command([str(python), '-I', '-c',
         'import importlib.metadata,json;print(json.dumps([d.metadata["Name"] for d in importlib.metadata.distributions()]))']).stdout)
-    names = [name for name in names if name not in UNUSED_PACKAGES]
+    names.remove('pycparser')  # cffi requires it, but no conversion imports it.
     tools = output / 'standalone-requirements.txt'
     command(['uv', 'export', '--locked', '--only-group', 'standalone', '--no-emit-project',
              '--output-file', str(tools)], cwd=checkout)

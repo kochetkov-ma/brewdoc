@@ -10,8 +10,8 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from itertools import groupby, pairwise
 
-from pdfplumber.utils import extract_text, extract_words
-from pdfplumber.utils.text import LIGATURES
+from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words
+from brewdoc._vendor.pdfplumber.utils.text import LIGATURES
 
 from brewdoc.common import _ascii_notation, _script_text, sanitise
 

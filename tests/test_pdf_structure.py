@@ -344,6 +344,7 @@ def test_lines_join_only_where_the_text_goes_on(lines, expected):
     pytest.param(["* Milk", "* Eggs"], [72, 72], [("text", ["* Milk", "* Eggs"])], id="stars-of-notes"),
     pytest.param(["1. Milk", "2. Eggs"], [72, 72], [("list", ["1. Milk", "2. Eggs"], "")], id="numbers"),
     pytest.param(["1. Milk", "7. Eggs"], [72, 72], [("text", ["1. Milk", "7. Eggs"])], id="numbers-that-do-not-follow"),
+    pytest.param(["1) Milk", "2) Eggs"], [72, 72], [("list", ["- 1\\) Milk", "- 2\\) Eggs"], "")], id="numbers-of-notes"),
     pytest.param(["ii. Milk", "iii. Eggs"], [72, 72], [("list", ["- ii. Milk", "- iii. Eggs"], "")], id="roman-numbers"),
     pytest.param(["(a) Milk", "(b) Eggs"], [72, 72], [("list", ["- (a) Milk", "- (b) Eggs"], "")], id="letters"),
     pytest.param(["\u2022 Food", "o Milk", "o Eggs", "\u2022 Drinks"], [72, 90, 90, 72],

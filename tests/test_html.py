@@ -1049,7 +1049,6 @@ import json
 from pathlib import Path
 import platform
 import sys
-import pdfplumber
 import python_calamine
 
 mode, directory = sys.argv[1], Path(sys.argv[2])

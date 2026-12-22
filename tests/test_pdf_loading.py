@@ -13,7 +13,7 @@ from test_fixtures import HTML_SUPPORTED
 PROBE = """import json, sys
 import brewdoc
 def loaded():
-    return sorted({"pdfminer", "pdfplumber"}.intersection(sys.modules))
+    return sorted({"pdfminer", "brewdoc._vendor.pdfplumber"}.intersection(sys.modules))
 imported = loaded()
 code = brewdoc.run(sys.argv[1])[0]
 print(json.dumps([imported, code, loaded()]))
@@ -28,7 +28,7 @@ print(json.dumps([imported, code, loaded()]))
                  marks=pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")),
     pytest.param("plan.pdf", lambda path: path.write_bytes(
         selfcheck.synthetic_pdf(["BT /F1 10 Tf 72 700 Td (Harvest plan) Tj ET\n"])),
-                 ["pdfminer", "pdfplumber"], id="pdf"),
+                 ["brewdoc._vendor.pdfplumber", "pdfminer"], id="pdf"),
 ])
 def test_pdf_libraries_load_only_when_a_pdf_is_converted(tmp_path, name, build, expected):
     # GIVEN one document and a fresh interpreter

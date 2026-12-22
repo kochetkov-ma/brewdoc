@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from inspection_contract import rendering_result

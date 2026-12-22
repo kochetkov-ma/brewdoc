@@ -9,9 +9,9 @@ List a channel as available only after publication and consumer acceptance.
 
 The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,417 bytes)
 so Windows can load the verified DLL directly from the installation. `verify_install.py` stops
-above these byte limits: wheel 1,000,000, sdist 1,100,000, JavaScript support (engine package,
+above these byte limits: wheel 1,110,000, sdist 1,100,000, JavaScript support (engine package,
 bundled scripts, DLL and license) 10,000,000, whole macOS ARM64 installation 40,000,000 without
-bytecode, Pillow and pypdfium2. `build_standalone.py` and `build_npm.py` limit their own archives.
+bytecode. `build_standalone.py` and `build_npm.py` limit their own archives.
 
 ## Release format
 

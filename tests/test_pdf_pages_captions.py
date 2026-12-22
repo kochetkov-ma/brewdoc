@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import re
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from inspection_contract import rendering_result

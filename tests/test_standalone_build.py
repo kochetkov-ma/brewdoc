@@ -59,8 +59,7 @@ def test_build_admits_only_packed_character_maps_that_load_like_pdfminer(tmp_pat
 
 def test_bundle_guard_refuses_unused_packages_sources_and_metadata_only():
     # GIVEN names of files that conversions need and files that only add download size
-    expected = {'PIL/_imaging.cpython-312-darwin.so': True, 'pillow.libs/libtiff.so.6': True, 'pillow-13.0.0.dist-info/METADATA': True,
-                'pypdfium2_raw/libpdfium.dylib': True, 'pdfium.dll': True, 'pycparser-3.12.dist-info/RECORD': True,
+    expected = {'pycparser-3.12.dist-info/RECORD': True,
                 'cffi/__init__.py': True, 'pdfminer/cmap/H.json.gz': True, 'selectolax/lexbor.c': True, 'selectolax/lexbor.pyi': True,
                 'selectolax/parser.cpython-312-darwin.so': True, 'cryptography-51.0.1.dist-info/METADATA': True,
                 'ucrtbase': True, 'ucrtbase.dll': True, 'api-ms-win-crt-heap-l1-1-0.dll': True, 'libgcc_s.so.1': True,
@@ -97,10 +96,6 @@ excluded module named _pydecimal - imported by decimal (optional)
 excluded module named _pydatetime - imported by datetime (optional)
 excluded module named tarfile - imported by shutil (delayed)
 excluded module named unittest - imported by pdfminer.ccitt (delayed, conditional)
-excluded module named pypdfium2 - imported by pdfplumber.display (top-level)
-missing module named 'PIL.ImageDraw' - imported by pdfplumber.display (top-level)
-missing module named 'PIL.Image' - imported by pdfplumber.display (top-level)
-excluded module named PIL - imported by pdfminer.image (delayed, conditional, optional)
 """
 
 
@@ -121,9 +116,9 @@ def refusal(message):
      refusal('PyInstaller could not strip every native library')),
 ], ids=['reviewed', 'new-importer', 'lost-importer', 'new-exclusion', 'strip-failed'])
 def test_freeze_admits_only_reviewed_imports_of_excluded_modules_and_stripped_libraries(monkeypatch, excluded, log, changed, outcome):
-    # GIVEN the nine reviewed rows of a real PyInstaller report and one possible difference
+    # GIVEN the five reviewed rows of a real PyInstaller report and one possible difference
     monkeypatch.setattr(BUILDER, 'UNUSED_MODULES', (*BUILDER.UNUSED_MODULES, *excluded))
-    assert FREEZE_REPORT.count('excluded module named') + FREEZE_REPORT.count("module named '") == 9, 'the sample holds every reviewed row'
+    assert FREEZE_REPORT.count('excluded module named') + FREEZE_REPORT.count("module named '") == 5, 'the sample holds every reviewed row'
     # WHEN the build checks its own freeze evidence before it copies anything else
     # THEN a missing module that conversions could need stops the build by name
     with outcome:

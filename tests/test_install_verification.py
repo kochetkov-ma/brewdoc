@@ -822,6 +822,17 @@ def test_vendored_script_library_is_the_file_that_its_recipe_and_notice_name():
         recipe.WORKER_SHA256, True, True), "an unreviewed library must not ship under the old notice"
 
 
+def test_copied_pdf_reader_is_the_one_that_its_recipe_and_notice_name():
+    # GIVEN the comparison script, the notice and the license that ships beside the copy
+    recipe = pack_script("build_pdfplumber")
+    notice = recipe.COPY.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    # WHEN every file of the copy is identified
+    files = recipe.copied()
+    # THEN no file was edited, added or lost since it was compared with the source package
+    assert (recipe.identity(files), "LICENSE.txt" in files, f"Source: {recipe.SOURCE}\nArchive SHA256: {recipe.SOURCE_SHA256}\n" in notice) == (
+        recipe.COPY_SHA256, True, True), "local changes belong in BrewDoc's own modules"
+
+
 @pytest.mark.parametrize("change", [{"bytes": 678_913}, {"sha256": "0" * 64}, {"path": "other/quickjs-windows-x64.dll"}])
 def test_url_runtime_rejects_an_altered_or_missing_windows_engine(change):
     # GIVEN a complete inventory of the two pinned files
@@ -833,7 +844,7 @@ def test_url_runtime_rejects_an_altered_or_missing_windows_engine(change):
 
 
 @pytest.mark.parametrize("system,machine,sizes,outcome", [
-    ("darwin", "arm64", {"brewdoc": 40_000_000, "pillow": 9, "pypdfium2": 9}, contextlib.nullcontext()),
+    ("darwin", "arm64", {"brewdoc": 39_999_999, "extra": 1}, contextlib.nullcontext()),
     ("darwin", "arm64", {"brewdoc": 40_000_000, "extra": 1},
      pytest.raises(ValueError, match="^macOS ARM64 installation exceeds its size budget: 40000001 > 40000000 bytes$")),
     ("linux", "aarch64", {"brewdoc": 50_000_000}, contextlib.nullcontext()),
@@ -847,7 +858,7 @@ def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch, system,
     monkeypatch.setattr(verification, "_distribution_files", lambda name: name)
     monkeypatch.setattr(verification, "_file_records", lambda name: [{"bytes": sizes[name]}])
     # WHEN the consumer sums what pip installed
-    # THEN packages that are about to leave do not count, everything else does
+    # THEN every package counts
     with outcome:
         assert verification.installed_sizes() == sizes, "every distribution keeps its own reported size"
 
@@ -1170,11 +1181,11 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
 
 
 @pytest.mark.parametrize("pack,limit,details", [
-    (prepare_sized_pair, 1_000_000, ["brewdoc.whl"]),
+    (prepare_sized_pair, 1_110_000, ["brewdoc.whl"]),
     (prepare_sized_pair, 1_100_000, ["brewdoc.tar.gz"]),
-    (pack_sized_bundle, 23_000_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
-    (pack_sized_bundle, 19_500_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
-    (pack_sized_bundle, 18_500_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
+    (pack_sized_bundle, 19_700_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
+    (pack_sized_bundle, 18_900_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
+    (pack_sized_bundle, 18_700_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
     (pack_sized_npm, 900_000, ["brewdoc-darwin-arm64.tgz"]),
 ], ids=["wheel", "sdist", "linux", "macos", "windows", "npm-over-native"])
 def test_every_download_is_refused_one_byte_above_its_reviewed_limit(tmp_path, monkeypatch, pack, limit, details):

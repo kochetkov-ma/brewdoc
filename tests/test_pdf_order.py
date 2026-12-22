@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from brewdoc import _pdf_columns, _pdf_layout, common, selfcheck, service
@@ -111,6 +111,8 @@ PAIRS = [("Invoice date", "12 March 2026"), ("Customer number", "4711"), ("Pay b
                  [["Total 101"], ["Total 102"], ["Total 103"]], (0, 0), id="values-that-grow-with-the-page"),
     pytest.param([[("3", "Harbour report")], [("4", "Harbour report")], [("5", "Harbour report")]],
                  [["Harbour report"], [], []], (2, 3), id="page-number-before-the-head"),
+    pytest.param([[("Harbour report", "%d / 12" % number)] for number in (1, 2, 3)],
+                 [["Harbour report"], [], []], (2, 3), id="page-number-behind-the-head"),
 ])
 def test_value_in_the_margin_stays_on_the_line_of_its_label(tmp_path, pages, expected, dropped):
     # GIVEN pairs of texts on common lines at the top of every page
@@ -147,6 +149,17 @@ def test_amounts_of_a_chart_are_no_column_of_their_own():
     assert (leaves, cuts) == ([boxes], 0), "an amount without its label has no meaning"
 
 
+def test_amounts_drawn_under_their_common_title_are_no_column():
+    # GIVEN short labels beside amounts under a title of their own, each side drawn as a whole
+    labels = ["Customs", "Excise", "Others", "Estates"]
+    boxes = boxes_of(*((60, 20 * row, text) for row, text in enumerate(labels)),
+                     (300, 0, "Total receipts"), *((300, 20 * row + 4, "$%d Billion" % (77 - row)) for row in range(1, 4)))
+    # WHEN the page is ordered
+    leaves, cuts = _pdf_columns.reading_order(boxes, 10)
+    # THEN labels and amounts stay in one region
+    assert (leaves, cuts) == ([boxes], 0), "a title above the amounts makes them no text"
+
+
 @pytest.mark.parametrize(("step", "charts"), [(12, 1), (2.5, 0)], ids=["legend-lines", "chained-lines"])
 def test_chart_with_lines_that_merge_step_by_step_is_not_laid_out(step, charts):
     # GIVEN a vertical axis and a legend whose lines stand apart or run into each other over several steps
@@ -169,7 +182,7 @@ def test_dense_page_is_ordered_with_bounded_work(monkeypatch):
     monkeypatch.setattr(_pdf_columns, "MAX_WORK", len(boxes) - 1)
     second = _pdf_columns.reading_order(boxes, 10)
     # THEN all columns join in one step, and above the limit the lines stay as printed
-    assert (count, first, second) == (2, ([boxes], 0), ([boxes], 0)), "work must not grow with every joined column"
+    assert (count, first, second) == (2, ([boxes], 0), ([boxes], None)), "work must not grow with every joined column"
 
 
 def test_sideways_page_reads_like_an_upright_page(tmp_path):
@@ -211,4 +224,35 @@ def test_page_with_too_many_runs_keeps_its_printed_order(monkeypatch):
     # WHEN the page is ordered
     leaves, cuts = _pdf_columns.reading_order(boxes, 10)
     # THEN no step runs whose work grows faster than the page
-    assert (leaves, cuts) == ([boxes], 0), "a page above the limit keeps the order of its lines"
+    assert (leaves, cuts) == ([boxes], None), "a page above the limit keeps the order of its lines"
+
+
+def test_page_above_the_work_limit_is_named_in_the_receipt(tmp_path, monkeypatch):
+    # GIVEN two columns on a page with more pieces of text than the limit allows
+    path = tmp_path / "limit.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([rows(list(zip(LEFT, RIGHT)), (60, 300))]))
+    monkeypatch.setattr(_pdf_columns, "MAX_BOXES", 5)
+    # WHEN the page is converted
+    code, receipt, markdown = service.run(path)
+    # THEN its lines print across the page, and the receipt says so
+    assert (code, selfcheck.chapter_lines(markdown, "Page 1")[0].split() == [*LEFT[0].split(), *RIGHT[0].split()],
+            [note for note in receipt["not_carried"] if note.startswith("Page")]) == (
+        0, True, ["Page 1: too many pieces of text to look for columns; its lines are read across the page."]), (
+        "a reader must learn that columns may be mixed")
+
+
+def test_rendered_page_leaves_no_copies_of_its_glyphs(tmp_path, monkeypatch):
+    # GIVEN a page with a text layer, whose working copies are recorded
+    path = tmp_path / "copies.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([rows(FIGURES, (60, 230, 330, 430))]))
+    copies, structural = [], _pdf_layout._structural_page
+    monkeypatch.setattr(_pdf_layout, "_structural_page", lambda page: copies.append(structural(page)) or copies[-1])
+    # WHEN the page is rendered
+    with pdfplumber.open(path) as document:
+        page = document.pages[0]
+        count = len(page.chars)
+        _pdf_layout.render_page(page, common.new_tally(), preserve_unicode=True)
+        # THEN the copies are empty and the page itself is untouched
+        held = [["_objects" in vars(part) for part in (copy, copy.parent_page)] for copy in copies]
+        assert (held, "_objects" in vars(page), len(page.chars)) == ([[False, False]], True, count), (
+            "each copy holds itself, so its glyphs would wait for the garbage collector")

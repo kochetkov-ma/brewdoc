@@ -503,7 +503,8 @@ def current_release_inputs(tmp_path, monkeypatch, delivery):
         "the complete fixture packet must retain the current independently checked source module map"
     version, source_sha = packet["version"], packet["source_sha"]
     (checkout / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n', encoding="utf-8")
-    for name in modules:
+    files = [*modules, *packages.WINDOWS_ENGINE]
+    for name in files:
         destination = checkout / "src" / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(CHECKOUT / "src" / name, destination)
@@ -514,10 +515,10 @@ def current_release_inputs(tmp_path, monkeypatch, delivery):
     wheel = bundle / f"dist/brewdoc-{version}-py3-none-any.whl"
     sdist = bundle / f"dist/brewdoc-{version}.tar.gz"
     with zipfile.ZipFile(wheel, "w") as archive:
-        for name in modules:
+        for name in files:
             archive.write(checkout / "src" / name, name)
     with tarfile.open(sdist, "w:gz") as archive:
-        for name in modules:
+        for name in files:
             archive.add(checkout / "src" / name, arcname=f"brewdoc-{version}/src/{name}")
     producer = {"version": version, "checkout_sha": source_sha, "verification_scope": "smoke",
                 "module_sources": modules, "module_sources_sha256": packet["module_sources_sha256"],

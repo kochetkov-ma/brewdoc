@@ -38,10 +38,8 @@ WINDOWS_ENGINE = {
 }
 SDIST_MARKDOWN = {"FORMATS.md", "INSTALL.md", "README.md"}
 # Reviewed byte limits: downloads by suffix, what --url adds to an installation, and a whole macOS ARM64 installation.
-PACKAGE_LIMITS = {".whl": 1_000_000, ".gz": 1_100_000}
+PACKAGE_LIMITS = {".whl": 1_110_000, ".gz": 1_100_000}
 URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 40_000_000
-# Counted apart until BrewDoc stops installing them; no conversion imports either.
-UNUSED_REQUIREMENTS = {"pillow", "pypdfium2"}
 UNICODE_ROUTES = {"html", "epub", "sheet", "text", "odt", "odp", "eml"}
 EPUB_INPUTS = {"tests/fixtures/epub/epubcheck-minimal.epub",
                "tests/fixtures/epub/standardebooks-herland.epub"}
@@ -1131,8 +1129,7 @@ def installed_sizes() -> dict:
         name = distribution.metadata["Name"]
         sizes[name] = sum(item["bytes"] for item in _file_records(_distribution_files(name)))
     if (sys.platform, platform.machine()) == ("darwin", "arm64"):
-        check_size("macOS ARM64 installation", sum(size for name, size in sizes.items()
-                                                  if name not in UNUSED_REQUIREMENTS), INSTALLED_LIMIT)
+        check_size("macOS ARM64 installation", sum(sizes.values()), INSTALLED_LIMIT)
     return sizes
 
 

@@ -277,7 +277,7 @@ def _relation(left, right, em, rows):
             return "unclear", {}                # nothing but amounts: they belong to the labels beside them
         words = count + sum(_letters(row) >= WORDS for row in side)
         if (words < (1 if any(objects) else MIN_LINES) or words * READABLE < len(side) + count) and not (
-                drawn and sum(_letters(row) >= 3 for row in side) * 2 > len(side)):
+                drawn and sum(_letters(row) >= 3 and not _amounts(row, 1) for row in side) * 2 > len(side)):
             return "unclear", {}
     return "columns", {}
 
@@ -425,10 +425,11 @@ def _cut(boxes, em, clear, work):
                               [b for b in boxes[first:] if b not in inside]) if any(not b.rule for b in part)]
 
 
-def reading_order(boxes, em) -> tuple[list[list[Box]], int]:
-    """Regions of a page in reading order, each to be read line by line, and the number of cuts."""
+def reading_order(boxes, em) -> tuple[list[list[Box]], int | None]:
+    """Regions of a page in reading order, each to be read line by line, and the number of cuts.
+    A page above the work limit stays one region of printed lines, with None for the cuts."""
     if len(boxes) > MAX_BOXES:
-        return [[box for box in boxes if not box.rule]], 0
+        return [[box for box in boxes if not box.rule]], None
     clear = max(STRIP * em, RIVER * min(_word_gap(boxes), MAX_GAP * em))
     waiting, leaves, cuts, work = [boxes], [], 0, [MAX_WORK]
     while waiting:
@@ -442,5 +443,5 @@ def reading_order(boxes, em) -> tuple[list[list[Box]], int]:
         else:
             leaves.append([box for box in region if not box.rule])
     if work[0] < 0:
-        return [[box for box in boxes if not box.rule]], 0
+        return [[box for box in boxes if not box.rule]], None
     return [leaf for leaf in leaves if leaf], cuts

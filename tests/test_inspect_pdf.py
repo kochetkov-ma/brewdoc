@@ -8,7 +8,7 @@ import subprocess
 import zlib
 from pathlib import Path
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from brewdoc.inspection import _inspect_document, inspect_document, read_document_artifact

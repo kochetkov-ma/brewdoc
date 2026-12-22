@@ -446,12 +446,12 @@ def test_a_missing_library_blames_the_installation_and_not_the_document(tmp_path
     # GIVEN a PDF route whose library cannot be imported
     path = pdf(tmp_path / "a.pdf", "")
     monkeypatch.setitem(service.ROUTES, ".pdf", replace(
-        service.ROUTES[".pdf"], render=raising(ModuleNotFoundError("No module named 'pdfplumber'"))))
+        service.ROUTES[".pdf"], render=raising(ModuleNotFoundError("No module named 'pdfminer'"))))
     # WHEN the document is converted
     code, receipt, _markdown = brewdoc.run(path)
     # THEN the installation is named
     assert (code, receipt["reason"], receipt["hint"]) == (
-        1, "BrewDoc installation is incomplete: No module named 'pdfplumber'", "Reinstall BrewDoc."), (
+        1, "BrewDoc installation is incomplete: No module named 'pdfminer'", "Reinstall BrewDoc."), (
         "a broken installation must not look like a damaged file")
 
 
