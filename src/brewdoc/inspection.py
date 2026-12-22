@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from brewdoc._inspection_common import (CAPABILITIES, INSPECTION_SCHEMA, ODF_MEDIA_SUFFIXES, REPORT_KEY,
-                                         InspectionContext, InspectionLimit, json_bytes)
+                                         InspectionContext, InspectionLimit, json_bytes, serialize_report)
 from brewdoc._ole import ZIP_STARTS
 from brewdoc.common import ArtifactRef, BrewdocError
 
@@ -179,11 +179,19 @@ def _finalize_coverage(context: InspectionContext, document: str, name: str, *,
                           "%s reader did not finalize %s inspection" % (suffix, capability))
 
 
-def _final_report(context: InspectionContext, source: dict) -> tuple[dict, bytes]:
+class _Payloads(dict):
+    """Artifact bytes by key, with the reference of the report even when its bytes were not asked for."""
+
+    def __init__(self, payloads: dict[str, bytes], reference: ArtifactRef):
+        super().__init__(payloads)
+        self.reference = reference
+
+
+def _final_report(context: InspectionContext, source: dict, keep: bool) -> tuple[dict, ArtifactRef, bytes]:
     """Keep failure evidence when report growth exhausts its reserved allowance."""
     report = context.report(source)
-    payload = json_bytes(report)
-    if len(payload) > context.limits["report_bytes"]:
+    reference, body = serialize_report(report, keep)
+    if reference.byte_size > context.limits["report_bytes"]:
         location = {"kind": "report"}
         omitted = {"documents": max(0, len(context.documents) - 1),
                    "findings": len(context.findings), "components": len(context.components),
@@ -204,13 +212,13 @@ def _final_report(context: InspectionContext, source: dict) -> tuple[dict, bytes
             report["source"]["provenance"] = {
                 "omitted": "report byte limit exceeded", "byte_size": len(original),
                 "sha256": hashlib.sha256(original).hexdigest()}
-        payload = json_bytes(report)
-    return report, payload
+        reference, body = serialize_report(report, keep)
+    return report, reference, body
 
 
-def _inspect_document(path: Path, *, source_provenance: dict | None = None,
-                      _limits: dict[str, int] | None = None) -> tuple[dict, dict[str, bytes]]:
-    """Read one bounded source and return evidence plus operation-owned artifact bytes."""
+def _inspect_document(path: Path, *, source_provenance: dict | None = None, keys: tuple[str, ...] | None = None,
+                      _limits: dict[str, int] | None = None) -> tuple[dict, _Payloads]:
+    """Read one bounded source and return evidence plus the bytes of all artifacts or only of those in `keys`."""
     path = Path(path)
     if path.suffix.lower() not in SUPPORTED_SUFFIXES:
         raise BrewdocError("inspection unsupported suffix: %s" % path.suffix.lower())
@@ -242,37 +250,30 @@ def _inspect_document(path: Path, *, source_provenance: dict | None = None,
             if document["parent"] is None:
                 document["byte_size"] = actual_size
                 document["sha256"] = None
-    report, serialized = _final_report(context, source)
-    listed = {item["key"] for item in report["artifacts"]}
-    return report, {REPORT_KEY: serialized,
-                    **{key: value for key, value in context.payloads.items() if key in listed}}
+    report, reference, body = _final_report(context, source, keys is None or REPORT_KEY in keys)
+    payloads = {REPORT_KEY: body} | {item["key"]: context.payloads[item["key"]] for item in report["artifacts"]}
+    return report, _Payloads({key: value for key, value in payloads.items() if keys is None or key in keys}, reference)
 
 
 def inspect_document(path) -> dict:
     """Inspect original supported input independently of readable conversion."""
-    return _inspect_document(Path(path))[0]
+    return _inspect_document(Path(path), keys=())[0]
 
 
-def inspection_artifacts(report: dict, payloads: dict[str, bytes]) -> tuple[ArtifactRef, ...]:
+def inspection_artifacts(report: dict, payloads: _Payloads) -> tuple[ArtifactRef, ...]:
     """Build retrieval references, keeping the report digest outside its own body."""
-    report_bytes = payloads[REPORT_KEY]
-    references = [ArtifactRef(REPORT_KEY, "inspection-report", "available", 1, "source",
-                              "application/json", len(report_bytes),
-                              hashlib.sha256(report_bytes).hexdigest())]
-    references.extend(ArtifactRef(**{key: value for key, value in item.items() if key != "out"})
-                      for item in report["artifacts"])
-    return tuple(references)
+    return (payloads.reference, *(ArtifactRef(**{key: value for key, value in item.items() if key != "out"})
+                                  for item in report["artifacts"]))
 
 
 def list_document_artifacts(path) -> tuple[ArtifactRef, ...]:
     """List exact inspection report, source and embedded-payload artifacts."""
-    report, payloads = _inspect_document(Path(path))
-    return inspection_artifacts(report, payloads)
+    return inspection_artifacts(*_inspect_document(Path(path), keys=()))
 
 
 def read_document_artifact(path, key: str) -> bytes:
     """Retrieve one listed inspection artifact without evaluating or fetching content."""
-    _report, payloads = _inspect_document(Path(path))
+    _report, payloads = _inspect_document(Path(path), keys=(key,))
     try:
         return payloads[key]
     except KeyError as exc:

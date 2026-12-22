@@ -367,7 +367,7 @@ def test_url_snapshot_identity_enters_inspection_before_report_serialization(tmp
 
     def observe(path, **options):
         """Capture both report representations at the inspection boundary."""
-        report, payloads = inspect(path, **options)
+        report, payloads = inspect(path, **{**options, "keys": None})
         observed.append((report["source"], json.loads(payloads["inspection/report"])["source"]))
         return report, payloads
 
