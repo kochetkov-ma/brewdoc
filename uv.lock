@@ -30,6 +30,9 @@ name = "brewdoc"
 version = "0.11.0"
 source = { editable = "." }
 dependencies = [
+    { name = "charset-normalizer" },
+    { name = "cryptography" },
+    { name = "pdfminer-six" },
     { name = "pdfplumber" },
     { name = "python-calamine" },
     { name = "quickjs-ng", marker = "python_full_version < '3.16' and ((platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'))" },
@@ -50,6 +53,9 @@ standalone = [
 
 [package.metadata]
 requires-dist = [
+    { name = "charset-normalizer", specifier = "==3.5.3" },
+    { name = "cryptography", specifier = ">=51.0.1" },
+    { name = "pdfminer-six", specifier = "==20260107" },
     { name = "pdfplumber", specifier = "==0.11.11" },
     { name = "python-calamine", specifier = "==0.11.0" },
     { name = "quickjs-ng", marker = "python_full_version < '3.16' and ((platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'))", specifier = "==0.18.0.2" },
