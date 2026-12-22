@@ -34,16 +34,17 @@ ZERO_DROPS = {
 }
 
 
-def _receipt(path, regions, out=None):
+def _receipt(path, regions, out=None, omitted=(), **disclosed):
     """Pin the complete successful EML receipt, without retrievable attachments."""
     return {
         "file_ok": True, "route": "eml", "source": path.name, "out": out,
         "receipt_schema": "brewdoc.receipt/1", "unit_kind": "chapter", "units": 1,
         "tables": 0, "text_regions": regions, "columns_split": 0,
         "broken_ligature_words": 0, "dropped": ZERO_DROPS.copy(),
-        "not_carried": OMISSIONS.copy(), "artifacts": [],
+        "not_carried": [*OMISSIONS, *omitted], "artifacts": [],
         "unit_keys": ["chapter/000001"], "markdown_schema": "brewdoc.markdown/2",
         "reason": f"eml rendered: 1 chapters, 0 tables, {regions} text regions, 0 column splits",
+        **disclosed,
     }
 
 
@@ -58,7 +59,7 @@ def _refusal(path, reason):
     }
 
 
-def _markdown(path, content, regions, label="Untitled"):
+def _markdown(path, content, regions, label="Untitled", omitted=()):
     """Build the public envelope from literal expected content, never adapter helpers."""
     name = path.name
     body = '<a id="brewdoc-chapter-000001"></a>\n' + f'## Chapter 1: "{label}"\n'
@@ -80,7 +81,7 @@ def _markdown(path, content, regions, label="Untitled"):
         ("VBA source module count", "not applicable"),
     ]
     metadata = "\n".join(f"| {key} | {value} |" for key, value in rows)
-    omissions = "\n".join("- " + item for item in OMISSIONS)
+    omissions = "\n".join("- " + item for item in [*OMISSIONS, *omitted])
     return (
         f'# "{name}"\n\n<a id="brewdoc-metadata"></a>\n## Metadata\n\n'
         '| Field | Value |\n| --- | --- |\n' + metadata
@@ -105,8 +106,6 @@ BODY_CASES = [
     pytest.param(_multipart(b"alternative", [PLAIN, b"Content-Type: text/plain\n\nsecond"]),
                  b"plain first", "text/plain", "\n```\nplain first\n```\n", 1,
                  id="first-plain-wins"),
-    pytest.param(_multipart(b"alternative", [HTML, b"Content-Type: text/plain\n\n"]),
-                 b"", "text/plain", "", 0, id="empty-plain-stays-empty"),
     pytest.param(_multipart(b"related", [
         b'Content-Type: text/plain\nContent-ID: <resource>\n\nwrong resource',
         b'Content-Type: text/html\nContent-ID: <root>\n\n<p>root body</p>',
@@ -131,7 +130,7 @@ BODY_CASES = [
 
 
 @pytest.mark.parametrize("raw,selected,media,content,regions", BODY_CASES)
-def test_eml_selects_one_native_body_and_returns_exact_markdown(
+def test_eml_single_and_alternative_messages_render_the_native_body(
         tmp_path, raw, selected, media, content, regions):
     # GIVEN a selected MIME body verified independently of the converter
     source = tmp_path / "source.eml"
@@ -147,6 +146,232 @@ def test_eml_selects_one_native_body_and_returns_exact_markdown(
     # THEN the readable schema 2 chapter carries only the selected body
     assert conversion == (0, _receipt(source, regions), _markdown(source, content, regions)), (
         "body selection, literal content, Unicode and all receipt counters must match"
+    )
+
+
+INLINE_PNG = (b"Content-Type: image/png\nContent-Disposition: inline; filename=i.png\n"
+              b"Content-Transfer-Encoding: base64\n\nAAAA")
+FOOTER = b"Content-Type: text/plain\n\nlist footer"
+
+
+@pytest.mark.parametrize("raw,content,regions", [
+    pytest.param(_multipart(b"mixed", [PLAIN, INLINE_PNG, b"Content-Type: text/plain\n\nafter the image"]),
+                 "\n```\nplain first\n```\n\n```\nafter the image\n```\n\nAttachments:\n- i.png\n", 3,
+                 id="text-after-inline-image"),
+    pytest.param(_multipart(b"mixed", [HTML, INLINE_PNG, b"Content-Type: text/html\n\n<p>after the image</p>"]),
+                 "\nHTML alternative\n\nafter the image\n\nAttachments:\n- i.png\n", 3,
+                 id="html-after-inline-image"),
+    pytest.param(_multipart(b"mixed", [HTML, FOOTER]),
+                 "\nHTML alternative\n\n```\nlist footer\n```\n", 2, id="html-before-plain-footer"),
+    pytest.param(_multipart(b"mixed", [PLAIN, INLINE_PNG, b"Content-Type: text/plain\n\n\n\n", INLINE_PNG]),
+                 "\n```\nplain first\n```\n\nAttachments:\n- i.png\n- i.png\n", 2, id="blank-separator"),
+    pytest.param(_multipart(b"alternative", [PLAIN, _multipart(b"mixed", [HTML, INLINE_PNG, FOOTER])
+                                             .replace(b"outer", b"inner")]),
+                 "\n```\nplain first\n```\n\nAttachments:\n- i.png\n", 2, id="alternative-keeps-plain"),
+    pytest.param(_multipart(b"alternative", [PLAIN, HTML, b"Content-Type: text/calendar\n\nBEGIN:VCALENDAR"]),
+                 "\n```\nplain first\n```\n\nAttachments:\n- text/calendar\n", 2, id="alternative-lists-calendar"),
+    pytest.param(_multipart(b"related", [b"Content-Type: image/png\nContent-ID: <logo>\n\nx", HTML]),
+                 "\nHTML alternative\n", 1, id="related-image-first"),
+    pytest.param(_multipart(b"alternative", [b"Content-Type: text/plain; charset=utf-8\n\n\xc2\xa0\n", HTML]),
+                 "\nHTML alternative\n", 1, id="alternative-skips-blank-plain"),
+    pytest.param(b"Content-Type: text/markdown\n\n# literal", "\n```\n# literal\n```\n", 1,
+                 id="unknown-text-is-plain"),
+    pytest.param(_multipart(b"mixed", [PLAIN, b"Content-Type: text/calendar\n\nBEGIN:VCALENDAR",
+                                       b"Content-Type: text/rfc822-headers\n\nSubject: Returned"]),
+                 "\n```\nplain first\n```\n\nAttachments:\n- text/calendar\n- text/rfc822-headers\n", 2,
+                 id="machine-text-is-listed"),
+    pytest.param(_multipart(b"mixed", [PLAIN,
+        b"Content-Type: message/rfc822\n\nSubject: Inner\n\nnested secret",
+        b"Content-Type: message/rfc822\n\nFrom: a@example.test\n\nnested secret",
+    ]), "\n```\nplain first\n```\n\nAttachments:\n- message/rfc822: Inner\n- message/rfc822\n", 2,
+                 id="forwarded-messages-are-listed"),
+    pytest.param(_multipart(b"mixed", [PLAIN,
+        b"Content-Type: message/delivery-status\n\nReporting-MTA: dns; example.test",
+        b"Content-Type: message/global\n\nSubject: Inner\n\nnested secret",
+        b"Content-Type: application/pdf\nContent-ID: <report>\n\nopaque",
+        b"Content-Type: image/png\nContent-ID: <logo>\n\nopaque",
+    ]), "\n```\nplain first\n```\n\nAttachments:\n- message/delivery-status\n- message/global: Inner\n"
+        "- application/pdf\n", 2, id="unnamed-parts-are-listed"),
+    pytest.param(_multipart(b"mixed", [PLAIN, 'Content-Type: text/plain; name="Отчёт.txt"\n\nnamed text'.encode()]),
+                 "\n```\nplain first\n```\n\n```\nnamed text\n```\n\nAttachments:\n- Отчёт.txt\n", 3,
+                 id="raw-utf-8-in-content-type"),
+])
+def test_eml_renders_every_readable_part_in_source_order(tmp_path, raw, content, regions):
+    # GIVEN a message without parser defects whose readable text is not one native body
+    source = tmp_path / "source.eml"
+    source.write_bytes(raw)
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    assert [defect for part in message.walk() for defect in part.defects] == [], "the source must be valid MIME"
+
+    # WHEN the public route converts the message
+    conversion = rendering_result(run(source))
+
+    # THEN each readable part appears once and unprinted parts are listed
+    assert conversion == (0, _receipt(source, regions), _markdown(source, content, regions)), (
+        "no readable part may disappear, repeat or change its place"
+    )
+
+
+def _plain(charset, body):
+    """Make a single-part plain message from raw body bytes."""
+    return b"Content-Type: text/plain; charset=" + charset + b"\n\n" + body
+
+
+@pytest.mark.parametrize("raw,body,disclosed", [
+    pytest.param(_plain(b"iso-8859-1", b"\x93q\x94 \x96 \x80"), "“q” – €", {}, id="latin1-is-windows-1252"),
+    pytest.param(_plain(b"gb2312", bytes.fromhex("d6ece946bbf9")), "朱镕基", {}, id="gb2312-extension"),
+    pytest.param(_plain(b"euc-kr", bytes.fromhex("8c63")), "똠", {}, id="euc-kr-extension"),
+    pytest.param(_plain(b"shift_jis", bytes.fromhex("8740eee0")), "①髙", {}, id="shift-jis-extension"),
+    pytest.param(_plain(b"big5", bytes.fromhex("f9da")), "恒", {}, id="big5-extension"),
+    pytest.param(_plain(b"windows-31j", bytes.fromhex("93fa967b")), "日本", {}, id="windows-31j"),
+    pytest.param(_plain(b"x-sjis", bytes.fromhex("93fa967b")), "日本", {}, id="x-sjis"),
+    pytest.param(_plain(b"x-gbk", bytes.fromhex("d6d0")), "中", {}, id="x-gbk"),
+    pytest.param(_plain(b"iso-8859-8-i", bytes.fromhex("f9ece5ed")), "שלום", {}, id="iso-8859-8-i"),
+    pytest.param(_plain(b"windows-874", b"\xa1"), "ก", {}, id="windows-874"),
+    pytest.param(_plain(b"utf-7", b"+BB8-"), "П", {}, id="python-utf-7"),
+    pytest.param(_plain(b"iso-2022-kr", b"\x1b$)C\x0eGQ\x0f"), "한", {}, id="python-iso-2022-kr"),
+    pytest.param(_plain(b"hz-gb-2312", b"~{VP~}"), "中", {}, id="python-hz"),
+    pytest.param(_plain(b"cp850", b"\x82"), "é", {}, id="python-cp850"),
+    pytest.param(b"Content-Type: text/plain\n\ncaf\xc3\xa9", "café", {"charset_fallback": "UTF-8"},
+                 id="undeclared-utf-8"),
+    pytest.param(b"Content-Type: text/plain\n\ncaf\xe9", "café", {"charset_fallback": "windows-1252"},
+                 id="undeclared-latin1"),
+    pytest.param(_plain(b"us-ascii", "Привет".encode()), "Привет", {"charset_fallback": "UTF-8"},
+                 id="ascii-label-on-utf-8"),
+    pytest.param(_plain(b"iso-8859-1", "Привет".encode()), "Привет", {"charset_fallback": "UTF-8"},
+                 id="latin1-label-on-utf-8"),
+    pytest.param(_plain(b"windows-1251", "Привет".encode()), "Привет", {"charset_fallback": "UTF-8"},
+                 id="windows-1251-label-on-utf-8"),
+    pytest.param(_plain(b"koi8-r", "Привет".encode()), "Привет", {"charset_fallback": "UTF-8"},
+                 id="koi8-r-label-on-utf-8"),
+    pytest.param(_plain(b"iso-8859-15", "© café".encode()), "© café", {"charset_fallback": "UTF-8"},
+                 id="latin9-label-on-utf-8"),
+    pytest.param(_plain(b"tis-620", "แผน".encode("cp874")), "แผน", {"charset_fallback": "windows-874"},
+                 id="fitting-tis-620-beats-valid-utf-8"),
+    pytest.param(_plain(b"tis-620", "แกง".encode("cp874")), "แกง", {"charset_fallback": "windows-874"},
+                 id="short-tis-620-beats-valid-utf-8"),
+    pytest.param(_plain(b"windows-1251", "НІ".encode("cp1251")), "НІ", {"charset_fallback": "windows-1251"},
+                 id="fitting-1251-beats-valid-utf-8"),
+    pytest.param(_plain(b"koi8-r", "её".encode("koi8_r")), "её", {"charset_fallback": "KOI8-R"},
+                 id="fitting-koi8-r-beats-valid-utf-8"),
+    pytest.param(_plain(b"unknown-8bit", "café".encode()), "café", {"charset_fallback": "UTF-8"},
+                 id="unknown-label-on-utf-8"),
+    pytest.param(_plain(b"unknown-brewdoc", b"hello"), "hello", {"charset_fallback": "UTF-8"},
+                 id="unknown-label-on-ascii"),
+    pytest.param(b"Content-Type: text/plain\n\n" + '<meta charset="koi8-r"> café'.encode("latin1"),
+                 '<meta charset="koi8-r"> café', {"charset_fallback": "windows-1252"}, id="quoted-meta-is-only-text"),
+    pytest.param(b"Content-Type: text/plain; charset='UTF-8'\n\ncaf\xc3\xa9", "café", {}, id="single-quoted-label"),
+    pytest.param(b'Content-Type: text/plain; charset="utf-8\n\ncaf\xc3\xa9', "café", {}, id="unclosed-label"),
+    pytest.param(_plain(b'"gb2312', bytes.fromhex("d6ece946bbf9")), "朱镕基", {}, id="unclosed-gb2312-label"),
+    pytest.param(_plain(b"gb2312 (Simplified)", "中文网页".encode("gb2312")), "中文网页", {},
+                 id="comment-after-label"),
+    pytest.param(_plain(b"utf-8\nContent-Transfer-Encoding: 8bit;", b"caf\xc3\xa9"), "café", {},
+                 id="transfer-encoding-with-semicolon"),
+    pytest.param(_plain(b"utf-8", "Привет, мир".encode("cp1251")), "Привет, мир",
+                 {"charset_fallback": "windows-1251"}, id="utf-8-label-on-windows-1251"),
+    pytest.param(_plain(b"utf-8", b"Meeting at the caf\xc3"), "Meeting at the caf\ufffd",
+                 {"charset_fallback": "UTF-8"}, id="utf-8-cut-inside-a-character"),
+    pytest.param(_plain(b"utf-8", b"Meeting at the caf\xe9"), "Meeting at the café",
+                 {"charset_fallback": "windows-1252"}, id="utf-8-label-on-a-last-latin1-letter"),
+])
+def test_eml_plain_text_decodes_by_label_and_discloses_guesses(tmp_path, raw, body, disclosed):
+    # GIVEN raw body bytes with a WHATWG, Python-only, wrong or missing charset label
+    source = tmp_path / "source.eml"
+    source.write_bytes(raw)
+    assert source.read_bytes() == raw, "the exact source bytes must reach charset decoding"
+    content = f"\n```\n{body}\n```\n"
+
+    # WHEN the public route decodes the body
+    conversion = rendering_result(run(source))
+
+    # THEN the text is exact and only a guessed charset reaches the receipt
+    assert conversion == (0, _receipt(source, 1, **disclosed), _markdown(source, content, 1)), (
+        "mail charsets must decode exactly and disclose every guess"
+    )
+
+
+@pytest.mark.parametrize("raw,content,regions,disclosed", [
+    pytest.param('Content-Type: text/html\n\n<meta charset="utf-8"><p>Café</p>'.encode(), "\nCafé\n", 1, {},
+                 id="html-meta-utf-8"),
+    pytest.param('Content-Type: text/html\n\n<meta charset="koi8-r"><p>Привет</p>'.encode("koi8_r"),
+                 "\nПривет\n", 1, {}, id="html-meta-koi8-r"),
+    pytest.param(b'Content-Type: text/html\n\n<meta charset="iso-2022-jp"><p>\x1b$BF|\x1b(B</p>', "\n日\n", 1, {},
+                 id="html-meta-iso-2022-jp"),
+    pytest.param(b'Content-Type: text/html\n\n<meta charset="x-user-defined"><p>ascii</p>', "\nascii\n", 1, {},
+                 id="undeclared-ascii-ignores-a-refused-meta"),
+    pytest.param(b"Content-Type: text/html\n\n<p>caf\xc3\xa9</p>", "\ncafé\n", 1,
+                 {"charset_fallback": "UTF-8"}, id="html-without-any-declaration"),
+    pytest.param(_multipart(b"mixed", [b"Content-Type: text/plain\n\n" + body for body in
+                                       (b"caf\xc3\xa9", b"caf\xe9", b"th\xc3\xa9")]),
+                 "\n```\ncafé\n```\n\n```\ncafé\n```\n\n```\nthé\n```\n", 3,
+                 {"charset_fallback": "UTF-8, windows-1252"}, id="each-guess-is-named-once"),
+])
+def test_eml_html_meta_and_several_parts_disclose_guessed_charsets(tmp_path, raw, content, regions, disclosed):
+    # GIVEN text without a MIME charset, declared by its HTML at most
+    source = tmp_path / "source.eml"
+    source.write_bytes(raw)
+    parts = BytesParser(policy=policy.default).parsebytes(raw).walk()
+    assert {part.get_content_charset() for part in parts} == {None}, "no part may declare a MIME charset"
+
+    # WHEN the public route decodes each part
+    conversion = rendering_result(run(source))
+
+    # THEN an HTML declaration counts and other charsets are disclosed as guesses
+    assert conversion == (0, _receipt(source, regions, **disclosed), _markdown(source, content, regions)), (
+        "undeclared text must be readable without hiding that its charset was guessed"
+    )
+
+
+BASE64 = b"Content-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\n"
+HELLO = "\n```\nHello World\n```\n"
+UNCLOSED = "any content after a missing closing MIME boundary"
+UNPADDED = "any content after missing base64 padding"
+PLAIN_TAIL = "base64 decoding of plain lines after an encoded body"
+
+
+@pytest.mark.parametrize("raw,content,regions,omitted,disclosed", [
+    pytest.param(_multipart(b"mixed", [PLAIN, FOOTER]).removesuffix(b"--outer--\n"),
+                 "\n```\nplain first\n```\n\n```\nlist footer\n```\n", 2, [UNCLOSED], {}, id="unclosed-boundary"),
+    pytest.param(BASE64 + b"SGVsbG8gV29ybGQ\n", HELLO, 1, [UNPADDED], {}, id="base64-without-padding"),
+    pytest.param(_multipart(b"mixed", [BASE64 + b"SGVsbG8gV29ybGQ"] * 2), HELLO * 2, 2, [UNPADDED], {},
+                 id="same-defect-twice"),
+    pytest.param(BASE64 + b"SGVsbG8gV29ybGQ=\n\n-- \nUnsubscribe!\n", HELLO + "\n```\n-- \nUnsubscribe!\n```\n",
+                 2, [PLAIN_TAIL], {}, id="base64-before-footer"),
+    pytest.param(BASE64 + b"SGVsbG8gV29y\nbGQ\nUnsubscribe\n", HELLO + "\n```\nUnsubscribe\n```\n",
+                 2, [UNPADDED, PLAIN_TAIL], {}, id="base64-without-padding-before-footer"),
+    pytest.param(BASE64 + b"SGVsbG8gV2\n9ybGQ=\n\n-- \n" + "подвал".encode("cp1251"),
+                 HELLO + "\n```\n-- \nподвал\n```\n", 2, [PLAIN_TAIL], {"charset_fallback": "windows-1251"},
+                 id="odd-line-width-and-8-bit-footer"),
+    pytest.param(BASE64 + b"SGVsbG8gV29y\nbGQhS", "\n```\nHello World!\n```\n", 1, [UNPADDED], {},
+                 id="base64-cut-inside-a-character"),
+    pytest.param(BASE64 + b"TWVldGluZyBhdCB0aGUgY2Fmw6", "\n```\nMeeting at the caf\ufffd\n```\n", 1, [UNPADDED],
+                 {"charset_fallback": "UTF-8"}, id="base64-cut-inside-the-last-character"),
+    pytest.param(BASE64.replace(b"utf-8", b"iso-2022-jp") + b"GyRCS1xKOBsoQg==\n\n-- \n\x1b$BF|K\\\x1b(B",
+                 "\n```\n本文\n```\n\n```\n-- \n日本\n```\n", 2, [PLAIN_TAIL], {}, id="iso-2022-jp-footer"),
+    pytest.param(b"Content-Transfer-Encoding: quoted-printable\n" + _multipart(b"mixed", [PLAIN, FOOTER]),
+                 "\n```\nplain first\n```\n\n```\nlist footer\n```\n", 2, [], {}, id="encoded-multipart-label"),
+    pytest.param(b"\xef\xbb\xbf" + PLAIN, "\n```\nplain first\n```\n", 1, [], {}, id="utf-8-bom-before-headers"),
+    pytest.param(_multipart(b"mixed", [PLAIN, _plain(b"iso-2022-kr", b"bad\xff"), FOOTER]),
+                 "\n```\nplain first\n```\n\n```\nlist footer\n```\n", 2,
+                 ["unreadable body part 2: EML body charset iso-2022-kr unreadable: "
+                  "iso-2022-kr encoding refused: invalid bytes"], {}, id="one-unreadable-part"),
+    pytest.param(b"Cc: " + "这是一个测试段落。".encode("gbk") + b"\n" + PLAIN, "\n```\nplain first\n```\n", 1,
+                 ["header Cc charset undeclared unreadable: UTF-8 decoding failed: 'utf-8' codec can't decode byte 0xd5 "
+                  "in position 0: invalid continuation byte"], {}, id="one-unreadable-header"),
+])
+def test_eml_readable_text_survives_named_defects(tmp_path, raw, content, regions, omitted, disclosed):
+    # GIVEN a damaged message whose text can still be read
+    source = tmp_path / "source.eml"
+    source.write_bytes(raw)
+    assert source.read_bytes() == raw, "the damaged bytes must reach the parser unchanged"
+
+    # WHEN the public route converts it
+    conversion = rendering_result(run(source))
+
+    # THEN all readable text is kept and Known omissions and the receipt name each defect once
+    assert conversion == (0, _receipt(source, regions, omitted=omitted, **disclosed),
+                          _markdown(source, content, regions, omitted=omitted)), (
+        "a recoverable defect must neither refuse readable text nor pass unnamed"
     )
 
 
@@ -218,18 +443,33 @@ def test_eml_readable_attachment_inventory_uses_names_without_decoding_payloads(
 
 
 @pytest.mark.parametrize("raw,media,charset,transfer,reason_pattern", [
-    pytest.param(b"Content-Type: text/plain; charset=unknown-brewdoc\n\nhello",
-                 "text/plain", "unknown-brewdoc", "7bit",
-                 r"EML .*charset.*unknown-brewdoc.*", id="unknown-charset"),
-    pytest.param(b"Content-Type: text/plain; charset=utf-8\n\nbad\xff",
-                 "text/plain", "utf-8", "7bit",
-                 r"EML .*utf-8.*", id="invalid-declared-bytes"),
-    pytest.param(b"Content-Type: text/plain\n\nbad\xff",
+    pytest.param(b"Content-Type: text/plain; charset=iso-2022-kr\n\nbad\xff",
+                 "text/plain", "iso-2022-kr", "7bit",
+                 r"EML body charset iso-2022-kr unreadable: .*", id="invalid-declared-bytes"),
+    pytest.param(b"Content-Type: text/plain\n\n" + "这是一个测试段落。".encode("gbk"),
                  "text/plain", None, "7bit",
-                 r"EML .*ascii.*", id="absent-charset-means-ascii"),
+                 r"EML body charset undeclared unreadable: UTF-8 decoding failed.*", id="undeclared-gbk"),
+    pytest.param(b"Content-Type: text/plain; charset=utf-8\n\n" + "ИВАН".encode("cp1251"),
+                 "text/plain", "utf-8", "7bit",
+                 r"EML body charset utf-8 unreadable: .*", id="no-koi8-r-guess-for-a-declared-charset"),
     pytest.param(b"Content-Type: text/plain\nContent-Transfer-Encoding: base64\n\n%%%",
                  "text/plain", None, "base64",
                  r"EML .*base64.*", id="invalid-base64"),
+    pytest.param(b"Content-Type: text/plain\nContent-Transfer-Encoding: base64\n\nHello, plain text\nTwo",
+                 "text/plain", None, "base64",
+                 r"EML base64 malformed: .*", id="plain-text-labelled-base64"),
+    pytest.param(b"Content-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\nHelloWorld",
+                 "text/plain", "utf-8", "base64",
+                 r"EML base64 malformed: .*", id="base64-shaped-word-as-utf-8"),
+    pytest.param(b"Content-Type: text/plain; charset=iso-8859-1\nContent-Transfer-Encoding: base64\n\nHelloWorld",
+                 "text/plain", "iso-8859-1", "base64",
+                 r"EML base64 malformed: .*", id="base64-shaped-word-as-latin1"),
+    pytest.param(b"Content-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\nDear\n\nthis is plain",
+                 "text/plain", "utf-8", "base64",
+                 r"EML body charset utf-8 unreadable: .*", id="plain-letter-is-not-a-cut-character"),
+    pytest.param(b"Content-Type: text/plain; charset=us-ascii\nContent-Transfer-Encoding: base64\n\nCaspar",
+                 "text/plain", "us-ascii", "base64",
+                 r"EML base64 malformed: .*", id="base64-shaped-word-as-ascii"),
     pytest.param(b"Content-Type: text/plain\nContent-Transfer-Encoding: x-unknown\n\nhello",
                  "text/plain", None, "x-unknown",
                  r"EML .*transfer encoding.*x-unknown.*", id="unknown-transfer-encoding"),
@@ -457,7 +697,7 @@ def test_eml_groupwise_attached_message_defect_keeps_valid_primary_body(tmp_path
     assert rendering_bytes(out.read_bytes()) == conversion[2].encode("utf-8"), "corpus output must use UTF-8"
 
 
-def test_eml_named_inline_text_remains_a_native_body_candidate(tmp_path):
+def test_eml_named_inline_text_is_rendered_and_listed(tmp_path):
     # GIVEN a named inline text part before an unnamed alternative
     raw = _multipart(b"mixed", [
         b'Content-Type: text/plain\nContent-Disposition: inline; filename="=?utf-8?b?Y2Fmw6kudHh0?="\n\nnamed body',
@@ -470,13 +710,13 @@ def test_eml_named_inline_text_remains_a_native_body_candidate(tmp_path):
     assert (selected.get_payload(decode=True), selected.get_filename()) == (
         b"named body", "café.txt",
     ), "filename alone must not remove an inline text body candidate"
-    content = "\n```\nnamed body\n```\n\nAttachments:\n- café.txt\n"
+    content = "\n```\nnamed body\n```\n\n```\nplain first\n```\n\nAttachments:\n- café.txt\n"
 
     # WHEN native body selection and metadata inventory share that part
     conversion = rendering_result(run(source))
 
-    # THEN its selected text and decoded filename are both carried once
-    assert conversion == (0, _receipt(source, 2), _markdown(source, content, 2)), (
+    # THEN its text and decoded filename are both carried once beside the next text part
+    assert conversion == (0, _receipt(source, 3), _markdown(source, content, 3)), (
         "named inline text must retain native selection and source-driven inventory"
     )
 
@@ -494,8 +734,8 @@ def test_eml_missing_supported_body_has_explicit_omission(tmp_path):
     conversion = rendering_result(run(source))
 
     # THEN unavailable text is disclosed without decryption or invented regions
-    assert conversion == (0, _receipt(source, 0),
-                          _markdown(source, "\nNo supported message body.\n", 0)), (
+    content = "\nNo supported message body.\n\nAttachments:\n- application/pkcs7-mime\n"
+    assert conversion == (0, _receipt(source, 1), _markdown(source, content, 1)), (
         "missing body must be explicit and cannot be replaced with encrypted payload bytes"
     )
 
@@ -523,8 +763,8 @@ def test_eml_actual_message_node_boundary_counts_root_without_factory_probe(tmp_
     conversion = rendering_result(run(source))
 
     # THEN no disposable parser probe consumes a retained-node allowance
-    assert conversion == (0, _receipt(source, 1),
-                          _markdown(source, "\n```\nplain first\n```\n", 1)), (
+    content = "\n```\nplain first\n```\n\nAttachments:\n" + "- application/octet-stream\n" * (nodes - 2)
+    assert conversion == (0, _receipt(source, 2), _markdown(source, content, 2)), (
         "1024 retained nodes must succeed, including root, body and opaque resources"
     )
 
@@ -654,7 +894,7 @@ def test_eml_policy_factory_refuses_before_over_budget_construction(tmp_path, mo
     ), "the policy factory must refuse before allocation, not after retaining an excess node"
 
 
-def test_eml_depth_check_refuses_before_recursive_native_body_selection(tmp_path, monkeypatch):
+def test_eml_depth_check_refuses_before_recursive_body_selection(tmp_path, monkeypatch):
     # GIVEN a depth-three leaf and a depth-two allowance
     source, out = tmp_path / "source.eml", tmp_path / "output.md"
     raw = _nested_mime(3)
@@ -666,23 +906,23 @@ def test_eml_depth_check_refuses_before_recursive_native_body_selection(tmp_path
     monkeypatch.setattr(eml, "MAX_MIME_DEPTH", 2)
     selections = []
 
-    def forbidden_body_selection(message, preferencelist=("related", "html", "plain")):
-        """Make any recursive native body selection before the depth refusal visible."""
-        selections.append(message)
+    def forbidden_body_selection(part, ancestors=()):
+        """Make any recursive body selection before the depth refusal visible."""
+        selections.append(part)
         raise AssertionError("body selection must follow the iterative MIME depth check")
 
-    monkeypatch.setattr(EmailMessage, "get_body", forbidden_body_selection)
+    monkeypatch.setattr(eml, "_body_parts", forbidden_body_selection)
 
     # WHEN local conversion checks the parsed MIME tree
     conversion = rendering_result(run(source, out), out)
 
-    # THEN depth refusal precedes every get_body call and output publication
+    # THEN depth refusal precedes body selection and output publication
     assert (conversion, selections, out.read_bytes()) == (
         (1, _refusal(source, "EML MIME depth limit exceeded: 2"), ""), [], b"keep",
-    ), "over-depth messages must never reach native recursive body selection"
+    ), "over-depth messages must never reach recursive body selection"
 
 
-def test_eml_small_depth_boundary_reaches_native_body_selection_once(tmp_path, monkeypatch):
+def test_eml_small_depth_boundary_reaches_each_part_once(tmp_path, monkeypatch):
     # GIVEN a depth-two leaf and the same root-inclusive allowance
     source = tmp_path / "source.eml"
     raw = _nested_mime(2)
@@ -691,38 +931,40 @@ def test_eml_small_depth_boundary_reaches_native_body_selection_once(tmp_path, m
         "the single container and leaf must be exactly at the injected depth boundary"
     )
     monkeypatch.setattr(eml, "MAX_MIME_DEPTH", 2)
-    original = EmailMessage.get_body
+    original = eml._body_parts
     selections = []
 
-    def record_body_selection(message, preferencelist=("related", "html", "plain")):
-        """Record the native selection entry after the iterative depth check admits the tree."""
-        selections.append(message.get_content_type())
-        return original(message, preferencelist)
+    def record_body_selection(part):
+        """Record each visited part after the iterative depth check admits the tree."""
+        selections.append(part.get_content_type())
+        return original(part)
 
-    monkeypatch.setattr(EmailMessage, "get_body", record_body_selection)
+    monkeypatch.setattr(eml, "_body_parts", record_body_selection)
 
     # WHEN local conversion admits the exact depth boundary
     conversion = rendering_result(run(source))
 
-    # THEN native body selection runs once on the root after depth admission
+    # THEN body selection visits the root and its leaf once after depth admission
     assert (conversion, selections) == (
         (0, _receipt(source, 1), _markdown(source, "\n```\nplain first\n```\n", 1)),
-        ["multipart/mixed"],
+        ["multipart/mixed", "text/plain"],
     ), "the exact depth allowance must reach normal body selection and preserve its output"
 
 
-@pytest.mark.parametrize("raw,selected,media,content", [
+@pytest.mark.parametrize("raw,selected,media,content,omitted", [
     pytest.param(_multipart(b"mixed", [PLAIN,
         b'Content-Type: multipart/mixed; boundary="missing"\n\nopaque malformed resource',
-    ]), b"plain first", "text/plain", "\n```\nplain first\n```\n", id="unselected-inline-container"),
+    ]), b"plain first", "text/plain", "\n```\nplain first\n```\n",
+                 ["unreadable body part 2: EML boundary malformed: StartBoundaryNotFoundDefect"],
+                 id="inline-container-is-named"),
     pytest.param(_multipart(b"related", [
         b'Content-Type: multipart/mixed; boundary="missing"\nContent-ID: <resource>\n\nopaque malformed resource',
         b'Content-Type: text/html\nContent-ID: <root>\n\n<p>root body</p>',
-    ], b'; start="<root>"'), b"<p>root body</p>", "text/html", "\nroot body\n",
+    ], b'; start="<root>"'), b"<p>root body</p>", "text/html", "\nroot body\n", [],
                  id="non-root-related-container"),
 ])
-def test_eml_defect_in_unselected_inline_container_keeps_valid_selected_body(
-        tmp_path, raw, selected, media, content):
+def test_eml_defect_in_another_container_keeps_the_valid_body(
+        tmp_path, raw, selected, media, content, omitted):
     # GIVEN a valid selected body and a malformed container in an omitted MIME subtree
     source = tmp_path / "source.eml"
     source.write_bytes(raw)
@@ -736,43 +978,51 @@ def test_eml_defect_in_unselected_inline_container_keeps_valid_selected_body(
     # WHEN conversion consumes primary body and available metadata
     conversion = rendering_result(run(source))
 
-    # THEN omitted resource defects cannot invalidate the selected primary body
-    assert conversion == (0, _receipt(source, 1), _markdown(source, content, 1)), (
+    # THEN a container without readable parts is named and cannot invalidate the body
+    assert conversion == (0, _receipt(source, 1, omitted=omitted),
+                          _markdown(source, content, 1, omitted=omitted)), (
         "structural refusal must be limited to consumed outer structure and selected-body ancestors"
     )
 
 
-@pytest.mark.parametrize("subject,reason_pattern", [
-    pytest.param("=?unknown-brewdoc?b?aGVsbG8=?=", r"EML header charset unknown-brewdoc unreadable: .*",
-                 id="header-unknown-charset"),
-    pytest.param("=?utf-8?b?/w==?=", r"EML header charset utf-8 unreadable: .*",
-                 id="header-invalid-declared-bytes"),
-    pytest.param("=?utf-8?b?%%%?=", r"EML header base64 unreadable: .*",
-                 id="header-invalid-base64"),
-    pytest.param("=?utf-8?Q?bad=ZZ?=", r"EML header quoted-printable unreadable: invalid escape",
-                 id="header-invalid-quoted-printable"),
+@pytest.mark.parametrize("subject,shown,disclosed", [
+    pytest.param("Привет".encode(), "Привет", {}, id="raw-utf-8"),
+    pytest.param("Привет, мир".encode("cp1251"), "Привет, мир", {"charset_fallback": "windows-1251"},
+                 id="raw-windows-1251"),
+    pytest.param("Informações".encode("cp1252"), "Informações", {"charset_fallback": "windows-1252"},
+                 id="raw-portuguese"),
+    pytest.param("Määritä määrä".encode("cp1252"), "Määritä määrä", {"charset_fallback": "windows-1252"},
+                 id="raw-finnish"),
+    pytest.param("Привет =?utf-8?B?0LzQuNGA?=".encode(), "Привет мир", {}, id="raw-beside-encoded-word"),
+    pytest.param(b"=?gb2312?B?1uzpRrv5?=", "朱镕基", {}, id="whatwg-label"),
+    pytest.param(b"=?utf-8?B?SGVsbG8?= =?utf-8?Q?_what??=", "Hello what?", {}, id="missing-padding"),
+    pytest.param(b"=?utf-8?b?/w==?=", "ÿ", {"charset_fallback": "windows-1252"}, id="wrong-charset"),
+    pytest.param(b"=?unknown-brewdoc?b?aGVsbG8=?=", "=?unknown-brewdoc?b?aGVsbG8=?=", {}, id="unknown-charset"),
+    pytest.param(b"=?utf-8*en?Q?caf=C3=A9?=", "café", {}, id="language-suffix"),
+    pytest.param(b"=?utf-8?Q?a?= =?x-brewdoc?Q?b?= =?koi8-r?Q?=C1?= =?utf-8?Q?c?=", "a =?x-brewdoc?Q?b?= аc", {},
+                 id="unknown-charset-between-readable-words"),
+    pytest.param(b"=?utf-8?b?%%%?= =?utf-8?Q?ok?=", "=?utf-8?b?%%%?= ok", {}, id="malformed-base64"),
+    pytest.param(b"=?utf-8?b?SGVsb?=", "=?utf-8?b?SGVsb?=", {}, id="impossible-base64-length"),
+    pytest.param(b"=?utf-8?Q?bad=ZZ?=", "=?utf-8?Q?bad=ZZ?=", {}, id="malformed-quoted-printable"),
 ])
-def test_eml_rendered_encoded_header_defect_refuses_without_writes(tmp_path, subject, reason_pattern):
-    # GIVEN an invalid rendered Subject and an independently valid selected plain body
-    raw = ("Subject: " + subject + "\nContent-Type: text/plain\n\nhello").encode("ascii")
-    source, out = tmp_path / "source.eml", tmp_path / "output.md"
+def test_eml_subject_decodes_or_stays_literal(tmp_path, subject, shown, disclosed):
+    # GIVEN a Subject with raw bytes or encoded words and an independently valid body
+    raw = b"Subject: " + subject + b"\nContent-Type: text/plain\n\nhello"
+    source = tmp_path / "source.eml"
     source.write_bytes(raw)
-    out.write_bytes(b"keep")
     message = BytesParser(policy=policy.default).parsebytes(raw)
-    assert (dict(message.raw_items())["Subject"], message.get_body().get_payload(decode=True)) == (
-        subject, b"hello",
-    ), "only a carried encoded header, not the selected body, must be malformed"
+    assert (dict(message.raw_items())["Subject"].encode("ascii", "surrogateescape"),
+            message.get_body().get_payload(decode=True)) == (subject, b"hello"), (
+        "the parser must hand over the exact Subject bytes beside a valid body"
+    )
+    content = f"\nSubject: {shown}\n\n```\nhello\n```\n"
 
-    # WHEN the EML route decodes the header it would carry
-    code, receipt, markdown = rendering_result(run(source, out), out)
+    # WHEN the EML route decodes the header it carries
+    conversion = rendering_result(run(source))
 
-    # THEN strict header refusal preserves the destination before publication
-    assert (code, receipt, markdown, out.read_bytes(),
-            sorted(path.name for path in tmp_path.iterdir())) == (
-        1, _refusal(source, receipt["reason"]), "", b"keep", ["output.md", "source.eml"],
-    ), "malformed rendered metadata must not be replaced or written as valid source text"
-    assert re.fullmatch(reason_pattern, receipt["reason"], re.DOTALL) is not None, (
-        "the refusal must name the consumed header decoding error"
+    # THEN readable words are decoded, broken words stay as written and guesses are disclosed
+    assert conversion == (0, _receipt(source, 2, **disclosed), _markdown(source, content, 2, shown)), (
+        "a broken encoded word must never refuse a readable message"
     )
 
 
@@ -798,30 +1048,72 @@ def test_eml_parser_recursion_failure_returns_named_refusal_without_writes(tmp_p
     ), "parser recursion failure must use the named EML refusal and preserve output"
 
 
-def test_eml_selected_content_type_header_defect_refuses_without_writes(tmp_path):
-    # GIVEN a selected UTF-8 body whose charset parameter lacks its closing quote
-    raw = b'Content-Type: text/plain; charset="utf-8\n\ncaf\xc3\xa9'
-    source, out = tmp_path / "source.eml", tmp_path / "output.md"
+@pytest.mark.parametrize("header,name,disclosed", [
+    pytest.param('attachment; filename="Отчёт.pdf"'.encode(), "Отчёт.pdf", {}, id="raw-utf-8"),
+    pytest.param('attachment; filename="Иван.pdf"'.encode("cp1251"), "Иван.pdf",
+                 {"charset_fallback": "windows-1251"}, id="raw-message-charset"),
+    pytest.param(b'attachment; filename="=?shift_jis?B?h0Du4C5wZGY=?="', "①髙.pdf", {}, id="encoded-word"),
+    pytest.param(b"attachment; filename*=iso-8859-1''%80.pdf", "€.pdf", {}, id="extended-parameter"),
+    pytest.param("attachment; filename*=utf-8''Отчёт%20Р".encode(), "Отчёт Р", {}, id="raw-extended-parameter"),
+    pytest.param(b"attachment; filename*0*=utf-8''%D0; filename*1*=%9E.pdf", "О.pdf", {}, id="continuations"),
+    pytest.param(b'attachment; filename="a (1).pdf" (scan); size=1', "a (1).pdf", {}, id="comment-after-name"),
+    pytest.param(b'attachment; filename="(draft); v2.pdf"', "(draft); v2.pdf", {}, id="parentheses-open-the-name"),
+    pytest.param(b'attachment; filename="a (1).pdf', "a (1).pdf", {}, id="unclosed-name"),
+    pytest.param(b"attachment; filename*=utf-8''%D0%9E.pdf; filename=O.pdf", "О.pdf", {},
+                 id="extended-before-plain-name"),
+    pytest.param(b"attachment; filename=O.pdf; filename*=utf-8''%D0%9E.pdf", "О.pdf", {},
+                 id="extended-after-plain-name"),
+])
+def test_eml_file_names_use_the_same_decoder_as_headers(tmp_path, header, name, disclosed):
+    # GIVEN a windows-1251 body beside one attachment named with raw or encoded bytes
+    raw = _multipart(b"mixed", [_plain(b"windows-1251", "Иван".encode("cp1251")),
+                                b"Content-Type: application/pdf\nContent-Disposition: " + header + b"\n\nopaque"])
+    source = tmp_path / "source.eml"
     source.write_bytes(raw)
-    out.write_bytes(b"keep destination\r\n")
-    message = BytesParser(policy=policy.default).parsebytes(raw)
-    selected = message.get_body(preferencelist=("plain", "html"))
-    assert (message.defects, [type(defect).__name__ for defect in selected["Content-Type"].defects],
-            selected.get_content_charset(), selected.get_payload(decode=True)) == (
-        [], ["InvalidHeaderDefect"], "utf-8", b"caf\xc3\xa9",
-    ), "the defect must live on the consumed MIME header while native parsing recovers valid text"
+    assert source.read_bytes().count(header) == 1, "the exact header bytes must reach the parser once"
+    content = f"\n```\nИван\n```\n\nAttachments:\n- {name}\n"
 
-    # WHEN the route validates the selected body's MIME decoding declaration
-    code, receipt, markdown = rendering_result(run(source, out), out)
+    # WHEN the public route lists the attachment
+    conversion = rendering_result(run(source))
 
-    # THEN malformed consumed MIME metadata cannot publish recovered content
-    assert (code, receipt, markdown, out.read_bytes(),
-            sorted(path.name for path in tmp_path.iterdir())) == (
-        1, _refusal(source, receipt["reason"]), "", b"keep destination\r\n",
-        ["output.md", "source.eml"],
-    ), "a consumed Content-Type header defect must refuse before any output replacement"
-    assert re.fullmatch(r"EML .*Content-Type.*InvalidHeaderDefect.*", receipt["reason"], re.DOTALL) is not None, (
-        "the refusal must identify the consumed MIME header and its defect"
+    # THEN its name is exact, a borrowed charset is disclosed and no payload is read
+    assert conversion == (0, _receipt(source, 2, **disclosed), _markdown(source, content, 2)), (
+        "file names must decode like every other header"
+    )
+
+
+DECLARED = _plain(b"windows-1251", "Иван".encode("cp1251"))
+UPPER = "ИВАН".encode("cp1251")
+
+
+@pytest.mark.parametrize("raw,content,regions,label,disclosed", [
+    pytest.param(b"Subject: " + UPPER + b"\n" + DECLARED, "\nSubject: ИВАН\n\n```\nИван\n```\n", 2, "ИВАН",
+                 {"charset_fallback": "windows-1251"}, id="raw-header"),
+    pytest.param(b"Subject: " + "Отчёт за май".encode("cp1251") + b"\n" + _plain(b"iso-8859-1", b"caf\xe9"),
+                 "\nSubject: Отчёт за май\n\n```\ncafé\n```\n", 2, "Отчёт за май",
+                 {"charset_fallback": "windows-1251"}, id="raw-header-beside-latin1"),
+    pytest.param(b"Subject: " + "Informações".encode("cp1252") + b"\n" + _plain(b"iso-8859-1", b"caf\xe9"),
+                 "\nSubject: Informações\n\n```\ncafé\n```\n", 2, "Informações",
+                 {"charset_fallback": "windows-1252"}, id="raw-latin-header-beside-latin1"),
+    pytest.param("Subject: Łódź\n".encode() + _plain(b"windows-1250", "Łódź".encode("cp1250")),
+                 "\nSubject: Łódź\n\n```\nŁódź\n```\n", 2, "Łódź", {}, id="short-utf-8-header-beside-1250"),
+    pytest.param(_multipart(b"mixed", [DECLARED, b"Content-Type: text/plain\n\n" + UPPER]),
+                 "\n```\nИван\n```\n\n```\nИВАН\n```\n", 2, "Untitled", {"charset_fallback": "windows-1251"},
+                 id="undeclared-part"),
+])
+def test_eml_undeclared_bytes_borrow_the_message_charset_unless_it_is_latin1(
+        tmp_path, raw, content, regions, label, disclosed):
+    # GIVEN undeclared bytes, among them capitals that statistics take for KOI8-R, beside a declared body
+    source = tmp_path / "source.eml"
+    source.write_bytes(raw)
+    assert UPPER.decode("koi8_r") == "хбюм", "the capitals must be readable but wrong in KOI8-R"
+
+    # WHEN the public route decodes the undeclared bytes
+    conversion = rendering_result(run(source))
+
+    # THEN a charset declared elsewhere wins, but latin1 only for Latin words, and is disclosed
+    assert conversion == (0, _receipt(source, regions, **disclosed), _markdown(source, content, regions, label)), (
+        "statistics must not override the charset that the message declares"
     )
 
 

@@ -26,6 +26,11 @@ OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 SCRIPT = "urn:oasis:names:tc:opendocument:xmlns:script:1.0"
 FORM = "urn:oasis:names:tc:opendocument:xmlns:form:1.0"
+DRAWING = "http://schemas.openxmlformats.org/drawingml/2006/main"
+STRICT_DRAWING = "http://purl.oclc.org/ooxml/drawingml/main"
+SHEET = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+STRICT_SHEET = "http://purl.oclc.org/ooxml/spreadsheetml/main"
+THREADED = "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"
 
 
 def _package(entries):
@@ -921,3 +926,39 @@ def test_nested_form_properties_use_no_subtree_text_walk_and_keep_deep_source_or
               item["details"]["control_qname"]) for item in context.findings if item["kind"] == "form-property"]) == (
         depth + 1, [("DeepFormNeedle", depth + 3, None, "{%s}text" % FORM)],
     ), "deep form extraction must remain iterative and source-exact without quadratic text joins"
+
+
+@pytest.mark.parametrize("namespace,body,expected", [
+    (DRAWING, '<n:font script="Jpan" typeface="Yu Gothic"/><font script="run()"/>', [("script", "run()")]),
+    (STRICT_DRAWING, '<n:font script="Arab" typeface="Arial"/><n:shape script="run()"/>', [("script", "run()")]),
+    (DRAWING, '<n:font script="Jpan" onclick="run()"/>', [("onclick", "run()")]),
+    ("urn:other", '<n:font script="run()"/>', [("script", "run()")]),
+    ("urn:sheet-drawing", '<n:sp macro=""/><n:sp macro="[0]!Run"/>', [("macro", "[0]!Run")]),
+    (DRAWING, '<n:hlinkClick action="ppaction://macro?name=Run"/>', [("action", "ppaction://macro?name=Run")]),
+    ("urn:ribbon", '<n:button onAction="Run"/>', [("onAction", "Run")]),
+])
+def test_event_bindings_skip_writing_systems_and_empty_macros_but_keep_real_targets(namespace, body, expected):
+    # GIVEN theme fonts and unassigned macros beside attributes that start code
+    data = _package([("part.xml", ('<root xmlns:n="%s">%s</root>' % (namespace, body)).encode())])
+    # WHEN the package is inspected
+    context, _document, _members, _nested = _inspect(data, "source.xlsx")
+    # THEN only attributes that can start code are active content
+    actual = [(item["location"]["attribute"], item["target"])
+              for item in context.findings if item["kind"] == "event-binding"]
+    assert actual == expected, "font writing systems and empty macros must not hide or imitate real bindings"
+
+
+@pytest.mark.parametrize("namespace,element,expected", [
+    (SHEET, "comment", "B5"), (STRICT_SHEET, "comment", "B5"), (THREADED, "threadedComment", "B5"),
+    ("urn:other", "comment", None),
+])
+def test_workbook_comment_text_names_its_cell(namespace, element, expected):
+    # GIVEN text before, inside and after a comment with a cell reference
+    xml = ('<list xmlns="%s"><author>Ann</author><%s ref="B5"><text><t>Check</t></text></%s>'
+           '<%s><text>No cell</text></%s></list>' % (namespace, *[element] * 4)).encode()
+    # WHEN the package is inspected
+    context, _document, _members, _nested = _inspect(_package([("xl/comments1.xml", xml)]), "source.xlsx")
+    # THEN only the text inside that comment carries its cell
+    actual = [(item["text"], item["location"].get("cell")) for item in context.findings if item["kind"] == "xml-text"]
+    assert actual == [("Ann", None), ("Check", expected), ("No cell", None)], (
+        "a comment must name its own cell and never lend it to other text")

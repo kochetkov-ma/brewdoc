@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
+import gzip
 import hashlib
 import io
 import importlib.util
 import importlib.metadata
 import json
 import logging
+import lzma
 import os
 import platform
 import re
@@ -33,6 +35,25 @@ from email.message import EmailMessage
 from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
+
+# Compressed archive limits, licenses included. Windows gets 1.7 MB more until its copied C runtime is gone.
+SIZE_BUDGET = {'linux-x64': 23_000_000, 'macos-arm64': 19_500_000, 'windows-x64': 18_500_000 + 1_700_000}
+# pdfplumber and cffi require these packages, but no conversion imports them.
+UNUSED_PACKAGES = ('pillow', 'pycparser', 'pypdfium2')
+# Third-party imports above, then standard modules reached only by servers, tests, archives or missing C code.
+UNUSED_MODULES = ('selectolax.parser', 'PIL', 'pypdfium2', 'pypdfium2_raw', 'pypdfium2_cfg', 'pypdfium2_cli',
+                  'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', '_pydatetime', '_pydecimal')
+# Reviewed imports of those modules, all on paths that no conversion takes; PyInstaller reports any other.
+UNUSED_IMPORTERS = {'PIL': ['pdfminer.image'], 'PIL.Image': ['pdfplumber.display'], 'PIL.ImageDraw': ['pdfplumber.display'],
+                    'pypdfium2': ['pdfplumber.display'], 'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'],
+                    'xmlrpc.client': ['multiprocessing.connection'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
+# Paths inside _internal; pdfminer.six and quickjs-ng read their own version at run time.
+UNUSED_FILES = re.compile(r'PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
+                          r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
+# Script families of pdfminer's Adobe map names; every other name is Japanese.
+MAP_FAMILIES = {'chinese-simplified': 'GB', 'chinese-traditional': 'CNS|B5', 'korean': 'KSC|UniKS|Korea'}
+# Reviewed source of the private pdfminer class that brewdoc._standalone extends.
+CMAPDB_SHA256 = '21686d86ef15e27bce7d2c56c31770986e87863f7ea5967e1189588bfe2e1e9d'
 
 
 def digest(path: Path) -> str:
@@ -161,6 +182,42 @@ def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict, *
             1, stdout, b'', b'preserve existing output\n'):
         raise ValueError('ZIP/XML member refusal changed its receipt or existing output')
     return expected
+
+
+# Adobe collection, pdfminer map, equivalent Python codec and text: one line per packed map family.
+EAST_ASIAN_LINES = (('GB1', 'GBK-EUC-H', 'gbk', '中文字符'), ('CNS1', 'ETen-B5-H', 'big5', '繁體中文'),
+                    ('Japan1', '90ms-RKSJ-H', 'cp932', '日本語の'), ('Korea1', 'KSCms-UHC-H', 'cp949', '한국어문'))
+
+
+def east_asian_pdf() -> bytes:
+    """Create one page whose fonts are readable only through the packed character maps."""
+    fonts, lines = [], []
+    for number, (collection, encoding, codec, text) in enumerate(EAST_ASIAN_LINES):
+        fonts.append(f'/F{number} << /Type /Font /Subtype /Type0 /BaseFont /Probe /Encoding /{encoding} /DescendantFonts '
+                     '[<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Probe /CIDSystemInfo '
+                     f'<< /Registry (Adobe) /Ordering ({collection}) /Supplement 0 >> >>] >>')
+        lines.append(f'BT /F{number} 12 Tf 72 {700 - 60 * number} Td <{text.encode(codec).hex()}> Tj ET')
+    content = '\n'.join(lines)
+    objects = ('<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+               '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R '
+               f'/Resources << /Font << {" ".join(fonts)} >> >> >>',
+               f'<< /Length {len(content)} >>\nstream\n{content}\nendstream')
+    body, rows = '%PDF-1.4\n', '0000000000 65535 f \n'
+    for number, value in enumerate(objects, 1):
+        rows += f'{len(body):010d} 00000 n \n'
+        body += f'{number} 0 obj\n{value}\nendobj\n'
+    trailer = f'trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(body)}\n%%EOF\n'
+    return f'{body}xref\n0 {len(objects) + 1}\n{rows}{trailer}'.encode('ascii')
+
+
+def east_asian_probe(arguments: list[str], work: Path, environment: dict) -> None:
+    """Require text from every packed map family, checked against Python's own codecs."""
+    source = work / 'east-asian.pdf'
+    source.write_bytes(east_asian_pdf())
+    converted = command([*arguments, str(source)], cwd=work, env=environment, timeout=60).stdout.decode('utf-8')
+    lost = [collection for collection, _encoding, _codec, text in EAST_ASIAN_LINES if text not in converted]
+    if lost:
+        raise ValueError('Standalone character maps lost East Asian text: ' + ', '.join(lost))
 
 
 def verifier():
@@ -590,7 +647,7 @@ def collect_linux_runtime_notices(root: Path, sources: list, *, host: Path = Pat
                         'copyright_package': document_package,
                         'notices': ['licenses/installed/native-runtime/' + notice_name,
                                     'licenses/installed/native-runtime/GPL-3']})
-    if seen != set(owners):
+    if seen != {name for name in owners if (root / '_internal' / name).exists()}:
         raise ValueError('Linux runtime source mapping is incomplete')
     gpl = host / 'usr/share/common-licenses/GPL-3'
     if gpl.is_symlink() or not gpl.is_file():
@@ -836,6 +893,61 @@ print(json.dumps({'python':'.'.join(map(str,sys.version_info[:3])),'base':str(ba
 '''
 
 
+def pack_character_maps(source: Path, destination: Path) -> None:
+    """Pack pdfminer's Adobe maps losslessly into one solid file per script family, with their license."""
+    families, index = {}, {}
+    for path in sorted(source.glob('*.json.gz')):
+        name = path.name.removesuffix('.json.gz')
+        script = next((script for script, marks in MAP_FAMILIES.items() if re.search(marks, name)), 'japanese')
+        payload = gzip.decompress(path.read_bytes())
+        family = families.setdefault(script, bytearray())
+        index[name] = [script, len(family), len(payload)]
+        family += payload
+    destination.mkdir()
+    for script, family in families.items():
+        (destination / f'{script}.xz').write_bytes(lzma.compress(family, preset=9))
+    write_json(destination / 'index.json', index)
+    shutil.copyfile(source / 'README.txt', destination / 'README.txt')
+
+
+CHARACTER_MAP_CODE = '''import hashlib,inspect,os,sys
+from pathlib import Path
+from pdfminer import cmapdb
+from brewdoc._standalone import _serve_character_maps
+source,packed,reviewed=sys.argv[1:]
+if hashlib.sha256(inspect.getsource(cmapdb.CMapDB).encode()).hexdigest()!=reviewed:
+ sys.exit('pdfminer CMapDB changed: review brewdoc._standalone before updating its hash')
+def content(folder,load,name):
+ os.environ['CMAP_PATH']=folder;kind=load(name)
+ return kind.__name__,{key:value for key,value in vars(kind).items() if not key.startswith('__')}
+upstream=cmapdb.CMapDB._load_data;cmapdb.__file__=os.path.join(packed,'absent.py')
+_serve_character_maps(cmapdb.CMapDB,Path(packed))
+names=sorted(path.name.removesuffix('.json.gz') for path in Path(source).glob('*.json.gz'))
+for name in names:
+ if content(source,upstream,name)!=content(packed,cmapdb.CMapDB._load_data,name):
+  sys.exit('Packed character map differs from pdfminer: '+name)
+print(len(names))
+'''
+
+
+def check_freeze(log: str, report: str) -> None:
+    """Refuse a library that strip left alone or an unreviewed import of a module the bundle leaves out."""
+    if 'Failed to run strip' in log:
+        raise ValueError('PyInstaller could not strip every native library')
+    rows = re.findall(r"^(?:missing|excluded) module named '?([\w.]+)'? - imported by (.+)$", report, re.MULTILINE)
+    found = {name: sorted(re.findall(r'([\w.]+) \(', importers)) for name, importers in rows
+             if f'{name}.'.startswith(tuple(f'{module}.' for module in UNUSED_MODULES))}
+    changed = [name for name in sorted(found.keys() | UNUSED_IMPORTERS) if found.get(name) != UNUSED_IMPORTERS.get(name)]
+    if changed:
+        raise ValueError('Review the importers of excluded modules: ' + ', '.join(changed))
+
+
+def check_size(name: str, size: int, limit: int) -> None:
+    """Stop a build whose download outgrew its reviewed budget."""
+    if size > limit:
+        raise ValueError(f'{name} exceeds its size budget: {size} > {limit} bytes')
+
+
 def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: bool = False) -> None:
     """Freeze the accepted wheel in an isolated managed interpreter and seal its oracle."""
     data = facts(checkout, target)
@@ -864,6 +976,7 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     command(['uv', 'pip', 'install', '--python', str(python), '--no-deps', str(wheel)])
     names = json.loads(command([str(python), '-I', '-c',
         'import importlib.metadata,json;print(json.dumps([d.metadata["Name"] for d in importlib.metadata.distributions()]))']).stdout)
+    names = [name for name in names if name not in UNUSED_PACKAGES]
     tools = output / 'standalone-requirements.txt'
     command(['uv', 'export', '--locked', '--only-group', 'standalone', '--no-emit-project',
              '--output-file', str(tools)], cwd=checkout)
@@ -882,30 +995,36 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     if observed['version'] != producer['version'] or not Path(observed['origin']).is_relative_to(environment):
         raise ValueError('Standalone oracle did not use the accepted installed wheel')
     entry = Path(observed['origin']).with_name('_standalone.py')
+    upstream_maps, maps = entry.parent.with_name('pdfminer') / 'cmap', output / 'character-maps'
+    pack_character_maps(upstream_maps, maps)
+    command([str(python), '-I', '-c', CHARACTER_MAP_CODE, str(upstream_maps), str(maps), CMAPDB_SHA256])
     specification = output / 'standalone.spec'
     native_sources = output / 'native-notice-sources.json'
     project = tomllib.loads((checkout / 'pyproject.toml').read_text(encoding='utf-8'))
     tool_versions = {requirement.split('==')[0]: requirement.split('==')[1].split(';')[0].strip()
                      for requirement in project['dependency-groups']['standalone']}
-    specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,collect_dynamic_libs,copy_metadata
+    strip = target != 'windows-x64'
+    specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,copy_metadata
 import json,runpy,sys
 from pathlib import Path
-datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])+collect_data_files('pdfminer')
-datas+=collect_data_files('pypdfium2')+collect_data_files('pypdfium2_raw')
-for name in {names!r}: datas+=copy_metadata(name)
-analysis=Analysis([{str(entry)!r}],datas=datas,binaries=collect_dynamic_libs('pypdfium2_raw'),
- hiddenimports=['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),excludes=['selectolax.parser'])
-analysis.datas=[item for item in analysis.datas if not item[0].replace('\\\\','/').startswith('selectolax/parser.')]
-capture=runpy.run_path({str(Path(__file__).resolve())!r})['capture_native_sources']
-Path({str(native_sources)!r}).write_text(json.dumps(capture(analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
+datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])+[({str(maps)!r},{maps.name!r})]
+if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
+analysis=Analysis([{str(entry)!r}],datas=datas,
+ hiddenimports=['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),excludes={list(UNUSED_MODULES)!r})
+builder=runpy.run_path({str(Path(__file__).resolve())!r})
+analysis.datas=[item for item in analysis.datas if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
+Path({str(native_sources)!r}).write_text(json.dumps(builder['capture_native_sources'](analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
 archive=PYZ(analysis.pure)
-executable=EXE(archive,analysis.scripts,[],exclude_binaries=True,name='brewdoc',console=True,strip=False,upx=False)
-collection=COLLECT(executable,analysis.binaries,analysis.datas,strip=False,upx=False,name='brewdoc')
+executable=EXE(archive,analysis.scripts,[],exclude_binaries=True,name='brewdoc',console=True,strip={strip},upx=False)
+collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx=False,name='brewdoc')
 ''', encoding='utf-8')
     result = command([str(python), '-I', '-m', 'PyInstaller', '--noconfirm', '--clean',
                       '--distpath', str(output / 'bundle'), '--workpath', str(output / 'freeze-work'),
                       str(specification)], cwd=output)
-    (output / 'freeze.log').write_bytes(result.stdout + result.stderr)
+    log = result.stdout + result.stderr
+    (output / 'freeze.log').write_bytes(log)
+    check_freeze(log.decode('utf-8', 'replace'),
+                 (output / 'freeze-work/standalone/warn-standalone.txt').read_text(encoding='utf-8'))
     root = output / 'bundle/brewdoc'
     if target == 'windows-x64':
         # Preserve the exact pinned PE image outside PyInstaller binary processing.
@@ -942,8 +1061,10 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip=False,upx=F
     archive_format = data['targets'][target]['archive']
     asset = output / f'brewdoc-{version}-{target}.{archive_format}'
     records = archive_bundle(root, asset, archive_format)
-    if any(name.startswith('brewdoc/_internal/selectolax/parser.') for name in records):
-        raise ValueError('Unused selectolax parser entered the standalone bundle')
+    unused = [name for name in records if UNUSED_FILES.match(name.removeprefix('brewdoc/_internal/'))]
+    if unused:
+        raise ValueError('Unused files entered the standalone bundle: ' + ', '.join(unused[:5]))
+    check_size(asset.name, asset.stat().st_size, SIZE_BUDGET[target])
     executable = 'brewdoc/brewdoc' + ('.exe' if target == 'windows-x64' else '')
     manifest = {'schema': 1, 'source_sha': producer['checkout_sha'], 'version': version,
                 'verification_scope': 'smoke' if smoke else 'full',
@@ -1039,6 +1160,14 @@ def check_output(result: subprocess.CompletedProcess, row: dict, output: Path | 
         body = body.replace(os.linesep.encode('ascii'), b'\n')
     if (len(body), hashlib.sha256(body).hexdigest()) != (row['markdown_bytes'], row['markdown_sha256']):
         raise ValueError('Standalone Markdown differs from the sealed engine')
+
+
+def check_reviewed_row(row: dict, accepted: dict) -> None:
+    """Match a sealed EPUB row to its review; the build already compared the text without its inspection part."""
+    receipt = {key: value for key, value in row['receipt'].items() if key != 'inspection'}
+    receipt['artifacts'] = [item for item in receipt['artifacts'] if not item['key'].startswith('inspection/')]
+    if (row['source_sha256'], receipt) != (accepted['source_sha256'], accepted['receipt']):
+        raise ValueError('Standalone EPUB oracle differs from independently reviewed output')
 
 
 def child_checks(binary: Path, work: Path, environment: dict, javascript: bool) -> dict:
@@ -1150,10 +1279,7 @@ def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Pat
     for document, expected in selected:
         if 'accepted_output' in expected:
             row = next(row for row in manifest['oracle'] if row['path'] == document['path'])
-            accepted = expected['accepted_output']
-            if (row['source_sha256'], row['markdown_sha256'], row['markdown_bytes'], row['receipt']) != (
-                    accepted['source_sha256'], accepted['markdown_sha256'], accepted['markdown_utf8_bytes'], accepted['receipt']):
-                raise ValueError('Standalone EPUB oracle differs from independently reviewed output')
+            check_reviewed_row(row, expected['accepted_output'])
     asset = archive or output / manifest['archive']['filename']
     if (asset.name, asset.stat().st_size, digest(asset)) != (
             manifest['archive']['filename'], manifest['archive']['bytes'], manifest['archive']['sha256']):
@@ -1218,6 +1344,7 @@ def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Pat
                 1, False, 0, b'preserve existing output\n', b''):
             raise ValueError('Frozen refusal changed the existing output')
         zip_xml_refusal_probe([str(binary)], work, environment)
+        east_asian_probe([str(binary)], work, environment)
         inspection = probe_inspection_cli([str(binary)], work, environment, packet) if packet is not None else None
         children = child_checks(binary, work, environment, data['targets'][target]['render_js'])
         public = command([str(binary), '--url', 'https://example.org/', '--timeout', '30'],

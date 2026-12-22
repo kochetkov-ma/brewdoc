@@ -1,6 +1,7 @@
 """Capture one foreground command and its artifacts without judging output quality."""
 
 import argparse
+import contextlib
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -53,9 +54,42 @@ def stop_process(process: subprocess.Popen) -> None:
             os.killpg(process.pid, signal.SIGKILL)
         else:
             process.kill()
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     process.wait()
+
+
+def wait_process(process: subprocess.Popen, seconds: float | None = None):
+    """Block until exit; return (deadline expired, resource usage), with no usage on Windows."""
+    expired = []
+
+    def stop_group(*_):
+        """Kill the group and let the blocked wait4 reap the command."""
+        expired.append(True)
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS denies signals to a finished group
+            os.killpg(process.pid, signal.SIGKILL)
+
+    try:
+        if os.name != "posix":
+            process.wait(seconds)
+            return False, None
+        previous = signal.signal(signal.SIGALRM, stop_group)
+        try:
+            signal.setitimer(signal.ITIMER_REAL, seconds or 0)
+            _pid, status, usage = os.wait4(process.pid, 0)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
+    except subprocess.TimeoutExpired:
+        stop_process(process)
+        return True, None
+    except BaseException:
+        stop_process(process)
+        raise
+    process.returncode = os.waitstatus_to_exitcode(status)
+    if expired:
+        stop_group()  # a child forked during the first kill can survive it
+    return bool(expired), usage
 
 
 def capture(args: argparse.Namespace) -> int:
@@ -96,15 +130,11 @@ def capture(args: argparse.Namespace) -> int:
             result.update(status="spawn_error", error=f"{type(exc).__name__}: {exc}")
         else:
             try:
-                process.wait(timeout=args.timeout)
-            except subprocess.TimeoutExpired:
-                stop_process(process)
-                result["status"] = "timeout"
+                expired, _usage = wait_process(process, args.timeout)
             except KeyboardInterrupt:
-                stop_process(process)
                 result["status"] = "interrupted"
             else:
-                result["status"] = ("success" if process.returncode == 0 else
+                result["status"] = ("timeout" if expired else "success" if process.returncode == 0 else
                                     "signal" if process.returncode < 0 else "nonzero_exit")
             result["returncode"] = process.returncode
             result["signal"] = -process.returncode if process.returncode < 0 else None

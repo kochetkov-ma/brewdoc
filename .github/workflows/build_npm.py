@@ -34,6 +34,8 @@ REGISTRY_VISIBILITY_TIMEOUT = 20 * 60
 REGISTRY_POLL_INTERVAL = 15
 NODE_VERSION = "24.24.0"
 NPM_VERSION = "12.2.3"
+# Reviewed growth over the native archive: manifests add 0.23 MB and npm's own compression about 0.5 MB.
+PACKAGE_OVERHEAD = 900_000
 PACKAGES = {"linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}
 TARGETS = {"linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc", "executable": "binary/brewdoc"},
            "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc"}}
@@ -474,6 +476,7 @@ def pack_native(native_dir: Path, output: Path) -> None:
         record = pack_directory(folder, output, {"target": target, "version": version, "source_sha": manifest["source_sha"],
                                 "native_archive": archive, "links": mappings,
                                 "verification_scope": verification_scope(manifest)})
+    native_builder().check_size(record["filename"], record["bytes"], archive["bytes"] + PACKAGE_OVERHEAD)
     write_json(output / "platform-record.json", record)
 
 

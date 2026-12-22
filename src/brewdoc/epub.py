@@ -1072,7 +1072,8 @@ def _render_epub(path: Path, _sheets=None) -> Rendered:
         metadata = tuple((field, '"%s"' % _escape(value, quoted=True)) for field, value in publication.metadata)
         return _assemble(path, "epub", "chapter", len(publication.spine), units, tally,
                          not_carried=OMISSIONS, preserve_unicode=True, publication_rows=metadata,
-                         publication_navigation=tuple(navigation), max_markdown_bytes=LIMITS["markdown_bytes"])
+                         publication_navigation=tuple(navigation), max_markdown_bytes=LIMITS["markdown_bytes"],
+                         escaped=True)
     except BrewdocError as exc:
         if str(exc).startswith("Markdown byte limit exceeded:"):
             raise BrewdocError("EPUB markdown_bytes limit exceeded") from exc

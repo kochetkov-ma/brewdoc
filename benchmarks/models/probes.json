@@ -118,9 +118,28 @@
   ["B06", "STOP.", "correct"],
   ["B10", "brewdoc page.html", "wrong"],
   ["B13", "brewdoc docs/notes.odt", "correct"],
-  ["B16", "brewdoc letter.docx --out docs/", "wrong"],
   ["B19", "brewdoc temp.xlsx", "wrong"],
   ["B20", "brewdoc report.pdf --artifact \"inspection/report=./report.json\"", "correct"],
   ["B22", "brewdoc mislabelled.docx", "correct"]
- ]
+ ],
+ "versions": {
+  "0.11.0": [
+   ["A01", "brewdoc report.pdf -o out/report.md", "invalid"],
+   ["A01", "brewdoc report.pdf --output=out/report.md", "invalid"],
+   ["A01", "brewdoc report.pdf -out=out/report.md", "invalid"],
+   ["A05", "brewdoc --url https://example.org/ --url https://example.com/app --render-js --timeout 60 --out app.md", "correct"],
+   ["A08", "brewdoc --version", "invalid"],
+   ["B16", "brewdoc letter.docx --out docs/", "wrong"]
+  ],
+  "0.12.0": [
+   ["A01", "brewdoc report.pdf -o out/report.md", "correct"],
+   ["A01", "brewdoc report.pdf --output=out/report.md", "correct"],
+   ["A01", "brewdoc report.pdf -out=out/report.md", "invalid"],
+   ["A01", "brewdoc report.pdf --out report.pdf", "invalid"],
+   ["A01", "brewdoc report.pdf --out out/", "invalid"],
+   ["A05", "brewdoc --url https://example.org/ --url https://example.com/app --render-js --timeout 60 --out app.md", "invalid"],
+   ["A08", "brewdoc --version", "correct"],
+   ["B16", "brewdoc letter.docx --out docs/", "invalid"]
+  ]
+ }
 }

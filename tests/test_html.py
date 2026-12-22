@@ -408,17 +408,8 @@ def test_legacy_charsets_decode_local_html_with_raw_source_hash(tmp_path, payloa
 
 @supported_html
 @pytest.mark.parametrize(("payload", "reason"), [
-    pytest.param(b'<meta charset="unknown"><p>text</p>', CHARSET_REFUSED, id="charset-unknown-label"),
-    pytest.param(b'<meta charset=""><p>text</p>', CHARSET_REFUSED, id="charset-empty-label"),
-    pytest.param(b'<meta charset="  "><p>text</p>', CHARSET_REFUSED, id="charset-whitespace-label"),
-    pytest.param(b'<meta charset><p>text</p>', CHARSET_REFUSED, id="charset-valueless-attribute"),
-    pytest.param(b'<meta http-equiv="content-type" content="text/html; charset"><p>Kept</p>',
-                 CHARSET_REFUSED, id="charset-http-equiv-without-value"),
-    pytest.param(b'<meta http-equiv="content-type" content="text/html; charset="><p>Kept</p>',
-                 CHARSET_REFUSED, id="charset-http-equiv-empty-value"),
     pytest.param(b'<meta charset="iso-2022-kr"><p>text</p>', CHARSET_REFUSED, id="charset-replacement-label"),
     pytest.param(b'<meta charset="x-user-defined"><p>text</p>', CHARSET_REFUSED, id="charset-x-user-defined"),
-    pytest.param(b'<meta charset="rot13"><p>text</p>', CHARSET_REFUSED, id="charset-python-only-codec-name"),
     pytest.param(b'<meta charset="shift_jis"><p>\x81</p>', "HTML Shift_JIS encoding refused: invalid bytes",
                  id="charset-multibyte-invalid-bytes"),
     pytest.param(b'\xff\xfe' + '<p>x</p>'.encode("utf-16-le") + b'\x00',
@@ -498,11 +489,35 @@ def late_meta(end):
                  id="header-windows-1251-on-utf8-body"),
     pytest.param('<meta charset="koi8-r"><p>Привет</p>'.encode("utf-8"), None,
                  ('<meta charset="koi8-r"><p>Привет</p>', "UTF-8", "fallback"), id="meta-koi8-r-on-utf8-body"),
+    pytest.param("<p>café</p>".encode("utf-8"), "iso-8859-1", ("<p>café</p>", "UTF-8", "fallback"),
+                 id="windows-1252-family-yields-to-utf8"),
+    pytest.param("<p>© café</p>".encode("utf-8"), "iso-8859-15", ("<p>© café</p>", "UTF-8", "fallback"),
+                 id="latin9-yields-to-utf8"),
+    pytest.param("<p>© café</p>".encode("utf-8"), "iso-8859-9", ("<p>© café</p>", "UTF-8", "fallback"),
+                 id="latin5-yields-to-utf8"),
+    pytest.param("<p>НІ</p>".encode("cp1251"), "windows-1251", ("<p>НІ</p>", "windows-1251", "fallback"),
+                 id="fitting-windows-1251-label-beats-valid-utf8"),
+    pytest.param('<meta charset="tis-620"><p>แผน</p>'.encode("cp874"), None,
+                 ('<meta charset="tis-620"><p>แผน</p>', "windows-874", "fallback"),
+                 id="fitting-tis-620-meta-beats-valid-utf8"),
+    pytest.param("<p>แกง</p>".encode("cp874"), "tis-620", ("<p>แกง</p>", "windows-874", "fallback"),
+                 id="fitting-tis-620-header-beats-valid-utf8"),
+    pytest.param("<p>Привет</p>".encode("utf-8"), "utf-16le", ("<p>Привет</p>", "UTF-8", "fallback"),
+                 id="failing-utf-16-label-yields-to-utf8"),
     pytest.param(late_meta(16384).encode("cp1251"), None, (late_meta(16384), "windows-1251", "meta"),
                  id="late-meta-ending-at-16384-applies"),
     pytest.param(late_meta(16385).encode("cp1251"), None,
                  (late_meta(16385).encode("cp1251").decode("koi8_r"), "KOI8-R", "fallback"),
                  id="late-meta-ending-at-16385-ignored"),
+    pytest.param('<meta charset="unknown"><meta charset="koi8-r"><p>Привет</p>'.encode("koi8_r"), None,
+                 ('<meta charset="unknown"><meta charset="koi8-r"><p>Привет</p>', "KOI8-R", "meta"),
+                 id="unknown-meta-label-yields-to-the-next"),
+    pytest.param('<meta charset="shift_jis"><p>日本語</p>'.encode("utf-8"), None,
+                 ('<meta charset="shift_jis"><p>日本語</p>', "UTF-8", "fallback"), id="meta-shift-jis-on-utf8-body"),
+    pytest.param("<p>日本語</p>".encode("iso2022_jp") + b"\x1b", "iso-2022-jp",
+                 ("<p>日本語</p>\ufffd", "ISO-2022-JP", "fallback"), id="iso-2022-jp-never-becomes-ascii"),
+    pytest.param("<p>中</p>".encode("gb18030") + b"\x80\x81", "gbk", ("<p>中</p>€\ufffd", "GBK", "fallback"),
+                 id="gbk-keeps-euro-beside-an-invalid-byte"),
 ])
 def test_decode_html_reports_text_charset_and_source_with_fallback_after_strict_failure(payload, header, expected):
     # GIVEN raw bytes, an optional header label and the exact decoded triple
@@ -511,6 +526,38 @@ def test_decode_html_reports_text_charset_and_source_with_fallback_after_strict_
     decoded = htmltext._decode_html(payload, header)
     # THEN the text, WHATWG charset name and its source are exact
     assert decoded == expected, "charset precedence and the fallback rules must give the exact triple"
+
+
+@pytest.mark.parametrize("meta", [
+    '<meta charset="utf8mb4">', '<meta charset="rot13">', '<meta charset="">', '<meta charset="  ">', "<meta charset>",
+    '<meta http-equiv="content-type" content="text/html; charset">',
+    '<meta http-equiv="content-type" content="text/html; charset=">',
+])
+def test_decode_html_skips_a_meta_without_a_known_label(meta):
+    # GIVEN valid UTF-8 whose only meta declares no WHATWG label
+    payload = (meta + "<p>café</p>").encode("utf-8")
+    assert payload.isascii() is False, "the page must need its charset"
+    # WHEN the HTML decoder looks for a declaration
+    decoded = htmltext._decode_html(payload)
+    # THEN the default applies as if the page had declared nothing
+    assert decoded == (meta + "<p>café</p>", "UTF-8", "default"), "unknown meta labels must be ignored, not refused"
+
+
+@pytest.mark.parametrize(("label", "name", "text"), [
+    ("shift_jis", "Shift_JIS", "日本語"), ("gb18030", "gb18030", "中文网"), ("big5", "Big5", "中文網"),
+    ("euc-jp", "EUC-JP", "日本語"), ("euc-kr", "EUC-KR", "한국어"),
+])
+def test_decode_html_replaces_one_invalid_byte_that_a_text_snapshot_refuses(label, name, text):
+    # GIVEN declared multi-byte text followed by a lone lead byte at the end of the file
+    payload = ("<p>%s</p>" % text).encode(label) + b"\x81"
+    # WHEN the HTML decoder and the strict decoder of URL text snapshots read it
+    decoded = htmltext._decode_html(payload, label)
+    with pytest.raises(BrewdocError) as refusal:
+        _html_encoding._decode_bytes(payload, label)
+    # THEN only HTML keeps the text with one replacement character
+    assert (decoded, str(refusal.value)) == (
+        ("<p>%s</p>\ufffd" % text, name, "fallback"), "HTML %s encoding refused: invalid bytes" % name), (
+        "one damaged byte must not refuse a page, and URL text must stay strict")
 
 
 def test_decode_bytes_keeps_its_strict_utf8_refusal_without_fallback():
@@ -543,6 +590,12 @@ def test_decode_bytes_keeps_its_strict_utf8_refusal_without_fallback():
                  {"charset_fallback": "windows-1251"}, id="meta-utf8-on-windows-1251-body"),
     pytest.param('<meta charset="windows-1251"><p>Привет</p>'.encode("utf-8"), "Привет\n", "Untitled",
                  {"charset_fallback": "UTF-8"}, id="meta-windows-1251-on-utf8-body"),
+    pytest.param('<meta charset="windows-1251"><p>НІ</p>'.encode("cp1251"), "НІ\n", "Untitled",
+                 {"charset_fallback": "windows-1251"}, id="kept-label-on-bytes-that-are-also-utf8"),
+    pytest.param('<meta charset="shift_jis"><p>日本語'.encode("cp932") + b"\x81", "日本語\ufffd\n", "Untitled",
+                 {"charset_fallback": "Shift_JIS"}, id="shift-jis-with-an-invalid-last-byte"),
+    pytest.param('<meta charset="utf8mb4"><p>café</p>'.encode("utf-8"), "café\n", "Untitled", {},
+                 id="unknown-meta-label-is-ignored"),
     pytest.param(late_meta(16384).encode("cp1251"), "ПРИВЕТ МИР\n", "Untitled", {},
                  id="late-meta-within-16-kib-is-no-fallback"),
     pytest.param(b' ' * (1025 - len(WINDOW_END)) + WINDOW_END + b'<p>caf\xe9</p>', "café\n", "Untitled", {},

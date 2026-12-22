@@ -22,10 +22,10 @@ Run from the repository checkout. Step 1 needs a network connection, because thr
 run=.codex/reports/$(date -u +%Y%m%dT%H%M%SZ)_models
 runner() { python3 benchmarks/models/runner.py "$@"; }
 
-# 1. Record the help text, options and 24 refusals of an installed version.
+# 1. Record the Python, help text and 24 refusals of an installed version. Do not change it until the last score.
 runner prepare --python .venv/bin/python --inputs "$run/inputs" --arm 0.12.0
 
-# 2. Test keys and scoring with planted answers and probes.json. No model call.
+# 2. Test keys and scoring with planted answers and probes.json. No model call. --arm is repeatable.
 runner check --inputs "$run/inputs" --arm 0.12.0
 
 # 3. Convert the files with BrewDoc, one at a time.
@@ -42,9 +42,8 @@ runner run --family D --arm none --arm brewdoc --arm markitdown --repeat 3 --bas
   --documents "$run/outputs/{arm}/{id}.md" --inputs "$run/inputs" --output "$run/answers"
 ```
 
-`--documents` is the path of one Markdown file with `{arm}` and `{id}` in it. For files saved by the
-capture helper use `CAPTURES/{arm}/{id}/artifacts/out.md`. A failed conversion must leave no file or
-an empty one.
+`--documents` is the path of one Markdown file with `{arm}` and `{id}`. For the capture helper's files
+use `CAPTURES/{arm}/{id}/artifacts/out.md`. A failed conversion must leave no file or an empty one.
 
 The same command continues an interrupted run and repeats only failed calls. Three failures in a row
 stop it. While a failed call remains, the runner lists it and writes no `summary.json`. A changed
@@ -65,22 +64,24 @@ selects single items, `--workers` sets parallel calls and `--split development` 
 
 ## Scoring
 
-- **correct**: a command sets the same options as an accepted command, or an answer equals an accepted text.
+- **correct**: a command makes BrewDoc do the same as an accepted one, or an answer equals an accepted text.
 - **wrong**: a different command or a different answer.
 - **not found**: the model gave up although an answer exists.
-- **invalid**: no usable reply, no converter output (`no_output`), or a text too long for the model
-  (`too_long`). The last two make all five answers invalid, stay in the total and add no input tokens.
+- **invalid**: no usable reply, a command that the tested version refuses, no converter output
+  (`no_output`), or a text too long for the model (`too_long`). The last two make all five answers
+  invalid, stay in the total and add no input tokens.
 
 Answers may differ in case, repeated spaces, dash and quote styles, copied Markdown escapes
-(`mod\_file`), HTML entities (`&#39;`), a final period, and quotes, backticks, `*`, `<` or `>` around
-the text. Numbers may also have a leading `$`, thousands separators and final zeros after the decimal
-point. Commands may differ in option order, `--out=FILE`, a leading `./` of a file path, a code fence
-and a backslash line break. Units, brackets, extra words and other spellings are wrong unless the key
-lists them. An answer that is one Markdown link is correct if its text or its target is. `probes.json`
-holds sample replies with their expected outcomes.
+(`mod\_file`), HTML entities (`&#39;`), a final period, and quotes, backticks, `*`, `<` or `>`
+around the text. Numbers may also have a leading `$`, thousands separators and final zeros after the
+decimal point. Commands may also differ in a leading `./` of a file path, a code fence and a
+backslash line break. Units, brackets, extra words and other spellings are wrong unless the key
+lists them. An answer that is one Markdown link is correct if its text or its target is.
 
-`UNSUPPORTED`, `STOP` and `NOT FOUND` are correct where the key accepts nothing, or needs an option
-that the tested version lacks. `check` lists the latter.
+`judge.py` passes each command to `brewdoc.cli.main` of the tested version and stops it before any
+work starts, so the rules of that version decide what a command means and whether it can run.
+`UNSUPPORTED`, `STOP` and `NOT FOUND` are correct where the key accepts nothing, or where the tested
+version refuses every accepted command. `check` lists the latter.
 
 Questions that arm `none` answers correctly in any repeat are listed in `known_without_document` and
 left out of `without_known`, `shared_documents` and `against_baseline`. `shared_documents` covers
@@ -89,8 +90,7 @@ only files that every arm converted.
 ## What may be published
 
 There is no pass mark. Give every score with its `interval_95`. This Wilson interval counts tasks or
-documents, not answers or repeats. With 24 documents it is wide, so the benchmark supports only
-large overall differences.
+documents, not answers or repeats. With 24 documents it supports only large overall differences.
 Publish a difference between two converters only if `publish` is true in `against_baseline`. The
 difference then covers all 24 documents, is at least 5 points, and its paired interval from 10,000
 resamples of documents excludes 0. Publish no ranking by format, question kind or held-out set, which

@@ -14,7 +14,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
     from brewdoc._pdf_layout import _inline_layout, furniture, render_page
 
     tally = new_tally()
-    pages, margins, notes, empty = [], [], [], 0
+    pages, margins, notes, found, empty = [], [], [], [], 0
     with reading(path, "pdf"), pdfplumber.open(path) as pdf:
         for page in pdf.pages:
             _inline_layout(page)
@@ -26,7 +26,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
                            "image content present" if image else "vector drawing content present" if vector else
                            "no image or vector drawing objects detected")
                 notes.append("Page %d: no extractable text; %s." % (len(pages) + 1, content))
-            blocks, page_margins = render_page(page, tally, preserve_unicode=preserve_unicode)
+            blocks, page_margins = render_page(page, tally, preserve_unicode=preserve_unicode, found=found)
             pages.append(blocks)
             margins.append(page_margins)
             page.flush_cache()          # a long book otherwise holds every char object
@@ -38,7 +38,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
     units = [(number, "Page %d" % number, blocks)
              for number, blocks in enumerate(pages, 1)]
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(pages), units, tally,
-                     not_carried=(*ROUTE.not_carried, *notes, *tally.get("_pdf_omissions", ())),
+                     not_carried=(*ROUTE.not_carried, *notes), found=found,
                      heads=heads, numbers=numbers,
                      preserve_unicode=preserve_unicode)
 
@@ -51,6 +51,4 @@ ROUTE = Route("pdf", "page", (".pdf",), _render_pdf,
 
 def render_pdf(path) -> tuple[str, dict]:
     """(Markdown, tally) for a PDF; refuses a document with no text layer, by name."""
-    markdown, tally = _render_pdf(Path(path), preserve_unicode=False)[:2]
-    tally.pop("_pdf_omissions", None)
-    return markdown, tally
+    return _render_pdf(Path(path), preserve_unicode=False)[:2]

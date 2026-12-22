@@ -95,6 +95,62 @@ def _dns_worker(host: str, port: int, parent_pid: int) -> None:
     sys.stdout.write(json.dumps(list(dict.fromkeys(item[4][0] for item in answers))[:129]) + "\n")
 
 
+def _serve_character_maps(database, folder: Path) -> None:
+    """Answer the character maps that pdfminer finds no file for from the packed bundle files."""
+    import json
+    import lzma
+    from functools import cache
+
+    upstream = database._load_data
+
+    @cache
+    def family(name: str) -> bytes:
+        """Unpack one script family once per process."""
+        return lzma.decompress((folder / f"{name}.xz").read_bytes())
+
+    def load(cls, name: str) -> type:
+        """Return the same class that pdfminer builds from its own map file."""
+        try:
+            return upstream(name)
+        except cls.CMapNotFound:
+            name = name.replace("\0", "")
+            index = json.loads((folder / "index.json").read_bytes())
+            if name not in index:
+                raise
+        script, start, size = index[name]
+        data = json.loads(family(script)[start:start + size])
+        for key in {"CID2UNICHR_H", "CID2UNICHR_V", "CODE2CID"} & data.keys():
+            data[key] = cls._convert_code2cid_keys(data[key])
+        return type(name, (), data)
+
+    database._load_data = classmethod(load)
+
+
+class _CharacterMapHook:
+    """Attach the packed character maps when a PDF first imports pdfminer's map loader."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+
+    def find_spec(self, name: str, path=None, target=None):
+        """Extend only that module and leave every other import to the normal finders."""
+        if name != "pdfminer.cmapdb":
+            return None
+        from importlib.util import find_spec
+
+        sys.meta_path.remove(self)
+        spec = find_spec(name)
+        execute = spec.loader.exec_module
+
+        def exec_module(module) -> None:
+            """Run the original module before replacing its file lookup."""
+            execute(module)
+            _serve_character_maps(module.CMapDB, self.folder)
+
+        spec.loader.exec_module = exec_module
+        return spec
+
+
 def main(argv: list[str] | None = None) -> int:
     """Dispatch three private child operations or delegate ordinary arguments to the CLI."""
     arguments = list(sys.argv[1:] if argv is None else argv)
@@ -117,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if arguments[:1] in (["-c"], ["-m"], ["-I"]):
         return 2
+    if getattr(sys, "frozen", False):
+        sys.meta_path.insert(0, _CharacterMapHook(Path(sys._MEIPASS) / "character-maps"))
     from brewdoc.cli import main as cli_main
     return cli_main(arguments)
 

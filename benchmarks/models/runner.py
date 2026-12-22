@@ -3,11 +3,10 @@
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import suppress
 from datetime import datetime, timezone
 import hashlib
 import html
-import io
 import json
 import math
 import os
@@ -62,15 +61,6 @@ Reply with one JSON object that maps every question number to a string, and noth
 Follow the requested answer format exactly. Do not write NOT FOUND.
 Reply with one JSON object that maps every question number to a string, and nothing else.""",
 }
-DUMP_OPTIONS = """import json
-from brewdoc import __version__
-from brewdoc.cli import build_parser
-print(json.dumps({"version": __version__, "options": [
-    {"kind": type(a).__name__, "flags": a.option_strings, "dest": a.dest, "nargs": a.nargs, "const": a.const,
-     "default": a.default, "choices": a.choices and list(a.choices), "number": a.type is not None}
-    for a in build_parser()._actions]}))"""
-ACTIONS = {"_StoreAction": "store", "_StoreTrueAction": "store_true", "_StoreFalseAction": "store_false",
-           "_AppendAction": "append"}
 
 
 def digest(value) -> str:
@@ -93,56 +83,50 @@ def load_items(family: str) -> list[dict]:
 
 # Command answers
 
-def rebuild_parser(options: list[dict]) -> argparse.ArgumentParser:
-    """Rebuild the measured version's parser from its recorded options."""
-    parser = argparse.ArgumentParser(prog="brewdoc", add_help=False)
-    for option in options:
-        flags, kind = option["flags"], option["kind"]
-        if kind in ("_VersionAction", "_HelpAction"):
-            parser.add_argument(*flags, dest="request_" + option["dest"], action="store_true")
-            continue
-        extra = {"action": ACTIONS[kind], "default": option["default"]}
-        if kind in ("_StoreAction", "_AppendAction"):
-            extra |= {"nargs": option["nargs"], "const": option["const"], "choices": option["choices"],
-                      "type": float if option["number"] else None}
-        parser.add_argument(*(flags or [option["dest"]]), **({"dest": option["dest"]} if flags else {}), **extra)
-    return parser
-
-
-def same_folder(name: str, value):
-    """Drop a leading ./ from the input path, --out and the path of --artifact KEY=PATH, and from nothing else."""
-    if name in ("document", "out") and value:
-        return value.removeprefix("./")
-    if name == "artifact" and value:
-        return [re.sub(r"^([^=]*=)\./", r"\1", item) for item in value]
-    return value
-
-
-def parse_command(line: str, parser: argparse.ArgumentParser) -> dict | None:
-    """Turn a brewdoc command line into option values; None means that it cannot run."""
-    try:
-        words = shlex.split(line)
-        if words[:1] != ["brewdoc"]:
-            return None
-        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-            return {name: same_folder(name, value) for name, value in vars(parser.parse_args(words[1:])).items()}
-    except (ValueError, SystemExit):
+def same_folder(request: list | None) -> list | None:
+    """Drop a leading ./ from the input path, --out and the paths of --artifact KEY=PATH, and from nothing else."""
+    if request is None:
         return None
+    kind, paths, options = request
+    if isinstance(options.get("artifact_outputs"), dict):
+        options["artifact_outputs"] = {key: path.removeprefix("./") for key, path in options["artifact_outputs"].items()}
+    return [kind, [path and path.removeprefix("./") for path in paths], options]
 
 
-def score_command(family: str, item: dict, reply: str, parser: argparse.ArgumentParser) -> tuple[str, str]:
-    """Compare option values with the key; a key that this version cannot run becomes a refusal."""
+def judge(python: str, lines) -> tuple[dict, dict]:
+    """Ask one installed BrewDoc what it would do for each line; None means that it refuses the line."""
+    words = {}
+    for line in lines:
+        with suppress(ValueError):
+            if (split := shlex.split(line))[:1] == ["brewdoc"]:
+                words[line] = split[1:]
+    with tempfile.TemporaryDirectory() as folder:
+        done = subprocess.run([python, "-B", str(HERE / "judge.py")], input=json.dumps(list(words.values())).encode(),
+                              capture_output=True, cwd=folder, timeout=300)
+    if done.returncode:
+        raise SystemExit(f"{python} could not judge commands: " + done.stderr.decode("utf-8", "replace")[-500:])
+    answer = json.loads(done.stdout)
+    return answer["identity"], dict.fromkeys(lines) | dict(zip(words, map(same_folder, answer["requests"])))
+
+
+def command_line(reply: str) -> str | None:
+    """Return the only line of a reply without fence, prompt sign and marks; None means that it has more or none."""
     lines = [line.strip() for line in re.sub(r"\\\s*\n\s*", " ", reply).splitlines()]
     lines = [line.strip("`*").removeprefix("$ ").strip() for line in lines if not re.fullmatch(r"(```[\w-]*)?", line)]
-    if len(lines) != 1:
+    return lines[0] if len(lines) == 1 else None
+
+
+def score_command(family: str, item: dict, reply: str, requests: dict) -> tuple[str, str]:
+    """Compare the judged request with the key; a key that this version refuses becomes a refusal."""
+    line = command_line(reply)
+    if line is None:
         return "invalid", reply
-    accepted = [value for value in (parse_command(c, parser) for c in item["accept"]) if value is not None]
-    if lines[0].strip("\"'. ").upper() == REFUSAL[family]:
-        return ("not_found" if accepted else "correct"), lines[0]
-    found = parse_command(lines[0], parser)
-    if found is None:
-        return "invalid", lines[0]
-    return ("correct" if found in accepted else "wrong"), lines[0]
+    accepted = [requests[command] for command in item["accept"] if requests[command] is not None]
+    if line.strip("\"'. ").upper() == REFUSAL[family]:
+        return ("not_found" if accepted else "correct"), line
+    if requests[line] is None:
+        return "invalid", line
+    return ("correct" if requests[line] in accepted else "wrong"), line
 
 
 # Document answers
@@ -202,7 +186,7 @@ def prepare_folder(folder: Path) -> None:
 
 
 def prepare(python: Path, target: Path) -> int:
-    """Record help text, options and the 24 refusals of one installed BrewDoc version."""
+    """Record the Python, help text and the 24 refusals of one installed BrewDoc version."""
     target.mkdir(parents=True)
     environment = {**os.environ, "COLUMNS": "80"}
     python = str(python.absolute())
@@ -210,11 +194,8 @@ def prepare(python: Path, target: Path) -> int:
     def call(*arguments, folder=HERE):
         return subprocess.run([python, "-B", *arguments], cwd=folder, env=environment, capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=300)
-    options, text = call("-c", DUMP_OPTIONS), call("-m", "brewdoc.cli", "--help")
-    if options.returncode or text.returncode:
-        raise SystemExit("BrewDoc did not start: " + (options.stderr or text.stderr).decode("utf-8", "replace")[-500:])
-    (target / "options.json").write_bytes(options.stdout)
-    (target / "help.txt").write_bytes(text.stdout)
+    write_json(target / "version.json", {"python": python, **judge(python, [])[0]})
+    (target / "help.txt").write_bytes(call("-m", "brewdoc.cli", "--help").stdout)
     rows = []
     with tempfile.TemporaryDirectory() as folder:
         prepare_folder(Path(folder))
@@ -235,11 +216,15 @@ class Inputs:
     def __init__(self, texts: Path | None, documents: str | None):
         self.texts, self.documents = texts, documents
 
-    def options(self, arm: str) -> dict:
-        """Return the recorded version and options of one BrewDoc arm."""
+    def judge(self, arm: str, lines) -> tuple[dict, dict]:
+        """Judge lines with the BrewDoc of one arm, which must still be the one that `prepare` recorded."""
         if self.texts is None:
             raise SystemExit("this folder holds family A or B; name the prepared texts with --inputs")
-        return json.loads((self.texts / arm / "options.json").read_text(encoding="utf-8"))
+        recorded = json.loads((self.texts / arm / "version.json").read_text(encoding="utf-8"))
+        identity, requests = judge(recorded["python"], lines)
+        if recorded != {"python": recorded["python"], **identity}:
+            raise SystemExit(f"{arm}: BrewDoc in {recorded['python']} changed since `prepare`; record it under a new name")
+        return identity, requests
 
     def prompt(self, family: str, arm: str, item: dict) -> str | None:
         """Return the user message; None means that the converter produced no text."""
@@ -351,14 +336,14 @@ def run(args) -> int:
         return 0
     (args.output / "prompts").mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    texts = {arm: inputs.options(arm) for arm in args.arm} if args.family != "D" else {}
+    versions = {arm: inputs.judge(arm, [])[0] for arm in args.arm} if args.family != "D" else {}
     write_json(args.output / f"context-{stamp}.json", {
         "started_utc": stamp, "family": args.family, "arms": args.arm, "repeat": args.repeat,
         "split": args.split, "items": args.item,
         "seed": args.seed, "limit": args.limit, "workers": args.workers, "model": MODEL,
         "claude": subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip(),
-        "brewdoc": {arm: value["version"] for arm, value in texts.items()},
-        "files": {name: digest((HERE / name).read_bytes()) for name in ("runner.py", *(k[0] for k in KEYS.values()))}})
+        "brewdoc": versions, "files": {name: digest((HERE / name).read_bytes()) for name in (
+            "runner.py", "judge.py", *(k[0] for k in KEYS.values()))}})
     lock, failed = threading.Lock(), []
 
     def one(job):
@@ -387,7 +372,12 @@ def run(args) -> int:
 def answer_rows(calls: list[dict], inputs: Inputs) -> list[dict]:
     """Expand every finished call into one row per answer; a refused text makes all its answers invalid."""
     items = {(family, item["id"]): item for family in KEYS for item in load_items(family)}
-    parsers, rows = {}, []
+    lines, rows = defaultdict(set), []
+    for call in finished(calls).values():
+        if call["family"] != "D":
+            replied = command_line(call.get("reply", ""))
+            lines[call["arm"]].update(items[call["family"], call["item"]]["accept"], [replied] if replied else [])
+    requests = {arm: inputs.judge(arm, found)[1] for arm, found in lines.items()}
     for call in finished(calls).values():
         family, item = call["family"], items[call["family"], call["item"]]
         base = {k: call[k] for k in ("family", "arm", "item", "repeat", "seed", "model", "prompt_sha256")}
@@ -401,9 +391,7 @@ def answer_rows(calls: list[dict], inputs: Inputs) -> list[dict]:
                 rows.append({**base, "question": question["id"], "kind": question["kind"], "outcome": outcome,
                              "raw_answer": answer, "accept": question["accept"]})
             continue
-        if call["arm"] not in parsers:
-            parsers[call["arm"]] = rebuild_parser(inputs.options(call["arm"])["options"])
-        outcome, answer = score_command(family, item, reply, parsers[call["arm"]])
+        outcome, answer = score_command(family, item, reply, requests[call["arm"]])
         rows.append({**base, "question": None, "kind": "command" if item["accept"] else "refusal", "outcome": outcome,
                      "raw_answer": answer, "accept": item["accept"]})
     return rows
@@ -500,17 +488,13 @@ def score(args) -> int:
 
 # Self-check
 
-def probe_problems(documents: list[dict], parser: argparse.ArgumentParser) -> list[str]:
-    """Compare the scorer with probes.json, a table of model replies and their expected outcomes."""
-    probes = json.loads((HERE / "probes.json").read_text(encoding="utf-8"))
+def fact_problems(documents: list[dict], probes: dict) -> list[str]:
+    """Compare document scoring and totals with the probes, model replies with their expected outcomes."""
     questions = {item["id"]: item["questions"] for item in documents}
-    commands = {item["id"]: (family, item) for family in REFUSAL for item in load_items(family)}
     found = [(name, answer, score_fact(questions[name][int(number) - 1], {number: answer})[0], expected)
              for name, number, answer, expected in probes["answers"]]
     found += [(name, reply, [score_fact(q, read_reply(reply))[0] for q in questions[name]], expected)
               for name, reply, expected in probes["replies"]]
-    found += [(name, reply, score_command(*commands[name], reply, parser)[0], expected)
-              for name, reply, expected in probes["commands"]]
     call = {"family": "D", "arm": "probe", "repeat": 1, "seed": 0, "model": MODEL, "prompt_sha256": ""}
     calls = [{**call, "item": name, "status": "failed", "error": error} for name, error in
              ((documents[0]["id"], "Prompt is too long"), (documents[1]["id"], "API Error: 529"))]
@@ -527,8 +511,30 @@ def probe_problems(documents: list[dict], parser: argparse.ArgumentParser) -> li
             for name, reply, got, expected in found if got != expected]
 
 
+def command_problems(arm: str, inputs: Inputs, probes: dict) -> list[str]:
+    """Compare command scoring with keys, planted replies and probes, all judged by one BrewDoc version."""
+    tasks = {item["id"]: (family, item) for family in REFUSAL for item in load_items(family)}
+    rows = probes["commands"] + probes["versions"].get(arm, []) + [
+        (name, reply, expected) for name in tasks for reply, expected in (
+            ("brewdoc planted.pdf --out planted.md", "wrong"), ("brewdoc --planted", "invalid"),
+            ("convert it", "invalid"), ("brewdoc a.pdf\nbrewdoc b.pdf", "invalid"))]
+    lines = {command_line(reply) for _, reply, _ in rows} - {None}
+    identity, requests = inputs.judge(arm, lines.union(*(item["accept"] for _, item in tasks.values())))
+    refused = []
+    for name, (family, item) in tasks.items():
+        runs = [command for command in item["accept"] if requests[command] is not None]
+        refused += [name] if item["accept"] and not runs else []
+        rows += [(name, REFUSAL[family], "not_found" if runs else "correct"),
+                 *((name, f"```bash\n{command}\n```", "correct") for command in runs)]
+    print(f"{arm} is BrewDoc {identity['version']}; version probes: {len(probes['versions'].get(arm, []))}; "
+          f"keys that it refuses, scored as refusals: {refused or 'none'}")
+    return [f"{arm} {name} {reply!r}: scored {got}, expected {expected}" for name, reply, expected in rows
+            if (got := score_command(*tasks[name], reply, requests)[0]) != expected]
+
+
 def check(args) -> int:
     """Test keys against the corpus index and scoring against planted right and wrong answers."""
+    probes = json.loads((HERE / "probes.json").read_text(encoding="utf-8"))
     problems = []
     corpus = {d["id"]: d for d in json.loads((ROOT / "benchmarks/corpus.json").read_text(encoding="utf-8"))["documents"]}
     documents = load_items("D")
@@ -551,25 +557,14 @@ def check(args) -> int:
     formats = {item["format"] for item in documents}
     if len(documents) != 24 or formats != {d["format"] for d in corpus.values()} or len(formats) != 15:
         problems.append("family D does not cover 24 documents and 15 formats")
-    parser = rebuild_parser(json.loads((args.inputs / args.arm[0] / "options.json").read_text(encoding="utf-8"))["options"])
-    flipped = []
     for family, size in (("A", 40), ("B", 24)):
-        items = load_items(family)
-        if len(items) != size or len({i["id"] for i in items}) != size:
+        if [len(items := load_items(family)), len({item["id"] for item in items})] != [size, size]:
             problems.append(f"family {family} does not hold {size} unique items")
-        for item in items:
-            runs = [c for c in item["accept"] if parse_command(c, parser) is not None]
-            flipped += [item["id"]] if item["accept"] and not runs else []
-            plants = [(REFUSAL[family], "not_found" if runs else "correct"),
-                      ("brewdoc planted.pdf --out planted.md", "wrong"), ("brewdoc --planted", "invalid"),
-                      ("convert it", "invalid"), ("brewdoc a.pdf\nbrewdoc b.pdf", "invalid"),
-                      *((f"```bash\n{c}\n```", "correct") for c in runs)]
-            problems += [f"{item['id']}: {reply!r} scored {got}" for reply, expected in plants
-                         if (got := score_command(family, item, reply, parser)[0]) != expected]
-    problems += probe_problems(documents, parser)
+    problems += fact_problems(documents, probes)
+    for arm in args.arm:
+        problems += command_problems(arm, Inputs(args.inputs, None), probes)
     print("\n".join(problems) or
           "self-check passed: 40 commands, 24 refusals, 120 document questions, 15 formats, all probes")
-    print("keys that this version cannot run, scored as refusals:", flipped or "none")
     return 1 if problems else 0
 
 
@@ -583,7 +578,7 @@ def main(argv=None) -> int:
     one.add_argument("--arm", required=True, help="new folder name under --inputs, for example 0.12.0")
     two = commands.add_parser("check", help="test keys and scoring with planted answers; no model call")
     two.add_argument("--inputs", type=Path, required=True)
-    two.add_argument("--arm", nargs=1, required=True)
+    two.add_argument("--arm", action="append", required=True, help="prepared version; repeatable")
     three = commands.add_parser("run", help="ask the model, continue an interrupted run, then score")
     three.add_argument("--family", choices=sorted(KEYS), required=True)
     three.add_argument("--arm", action="append", required=True, help="prepared version, converter name or none; repeatable")

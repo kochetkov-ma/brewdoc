@@ -169,17 +169,18 @@ def test_public_claims_require_complete_matching_availability(release, section):
         admit(release, "public")
 
 
-@pytest.mark.parametrize("text", ["brewdoc --version", "pip install brewdoc==1.2.4",
+@pytest.mark.parametrize("text", ["pip install brewdoc==1.2.4",
                                  "https://github.com/kochetkov-ma/brewdoc/releases/download/v1.2.4/brewdoc-1.2.4-linux-x64.tar.gz",
                                  "https://github.com/kochetkov-ma/brewdoc/releases/download/v1.2.3/brewdoc-1.2.2-linux-x64.tar.gz",
                                  "https://github.com/kochetkov-ma/brewdoc/releases/download/v1.2.3/brewdoc-1.2.3-linux-arm64.tar.gz",
                                  "https://github.com/kochetkov-ma/brewdoc/blob/v1.2.2/INSTALL.md"])
-def test_guide_command_and_version_drift_refuses(release, text):
-    # GIVEN an invented flag or stale versioned install/download command
+def test_guide_version_drift_refuses(release, text):
+    # GIVEN a stale versioned install/download command
     policy = json.loads((release[0] / ".github/distribution.json").read_text(encoding="utf-8"))
-    assert guide.check_document("pip install brewdoc==1.2.3", "1.2.3", policy) is None, "the exact current command must pass"
+    current = "pip install brewdoc==1.2.3\nbrewdoc --version"
+    assert guide.check_document(current, "1.2.3", policy) is None, "the exact current commands must pass"
     # WHEN a maintained guide is checked against the metadata version
-    # THEN unsupported flags and incorrect release selection refuse
+    # THEN incorrect release selection refuses
     with pytest.raises(ValueError, match="guide"):
         guide.check_document(text, "1.2.3", policy)
 
@@ -205,7 +206,7 @@ def test_pypi_patch_keeps_downloads_and_npm_on_previous_release(release, capsys,
         guide.main(argv)
     # THEN a release on one channel cannot change another channel's instructions
     assert (refusal.value.code, capsys.readouterr().err) == (
-        1, "Release guide refused: Maintained guide flag, version or asset differs\n"), "reject channel drift"
+        1, "Release guide refused: Maintained guide version or asset differs\n"), "reject channel drift"
 
 
 def test_complete_release_checksum_inventory_admits_native_and_npm_assets(release):
@@ -287,7 +288,7 @@ def test_cli_checks_install_guide_version_drift(release, capsys):
         guide.main(["check", "--checkout", str(checkout)])
     # THEN stale full instructions fail even when the summaries remain current
     assert (refusal.value.code, capsys.readouterr().err) == (
-        1, "Release guide refused: Maintained guide flag, version or asset differs\n"), "INSTALL.md must share the metadata version"
+        1, "Release guide refused: Maintained guide version or asset differs\n"), "INSTALL.md must share the metadata version"
 
 
 def test_cli_refusal_preserves_an_existing_reviewed_body(release, capsys):

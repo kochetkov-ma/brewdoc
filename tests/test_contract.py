@@ -22,9 +22,9 @@ from brewdoc.cli import main
 
 from test_fixtures import HTML_SUPPORTED, RECEIPTS, SUPPORTED, fixture_files, sources_rows
 
-CLI_USAGE = ("usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] "
-             "[--render-js [{auto,always,never}] | --no-render-js] [--article] [--no-links] [--body-only] "
-             "[--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] [document]")
+CLI_USAGE = """usage: brewdoc FILE [--out FILE.md] [options]
+       brewdoc --url URL [--out FILE.md] [options]
+       brewdoc --self-check | --version | --help"""
 OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
 HEADING = '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>%s</w:t></w:r></w:p>'
@@ -617,11 +617,11 @@ def test_the_cli_usage_states_its_contract(monkeypatch, capsys):
     # WHEN a caller asks for --help
     with pytest.raises(SystemExit) as raised:
         main(["--help"])
-    usage = capsys.readouterr().out.partition("\n")[0]
-    # THEN it exits 0 and usage lists exactly the documented options
+    usage = capsys.readouterr().out.partition("\n\n")[0]
+    # THEN it exits 0 and usage shows exactly the three ways to call it
     assert (raised.value.code, usage) == (
         0, CLI_USAGE,
-    ), "the CLI surface must expose repeatable sheet and artifact requests"
+    ), "usage must show a local file, a web address and the calls without input"
 
 
 def test_cli_without_a_document_returns_usage_two_on_stdout(monkeypatch, capsys):
