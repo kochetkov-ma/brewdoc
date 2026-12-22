@@ -184,7 +184,7 @@ def test_workbook_summary_starts_after_a_blank_markdown_block_separator(tmp_path
     # GIVEN a readable workbook whose last source row ends a Markdown table
     import brewdoc
 
-    source = fidelity_book(tmp_path / "source.xlsx", rows='<row r="3"><c r="A3"><v>9</v></c></row>')
+    source = fidelity_book(tmp_path / "source.xlsx", rows='<row r="3"><c r="A3"><f>3*3</f><v>9</v></c></row>')
     direct = brewdoc.render_book(source)[0]
     assert direct.endswith("| 3 | 9 |\n"), "the last readable block must be a table row"
     # WHEN the service exposes the independent findings after that table

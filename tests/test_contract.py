@@ -258,7 +258,7 @@ with mock.patch("brewdoc.service.run", return_value="mocked"):
     results = [brewdoc.run("missing.pdf")]
 results.append(brewdoc.run("missing.pdf")[0])
 missing = [name for name in brewdoc.__all__ if getattr(brewdoc, name, None) is None]
-unknown = [hasattr(brewdoc, name) for name in ("render_unknown", "service.run")]
+unknown = [hasattr(brewdoc, name) for name in ("render_unknown", "service.run", "a.b")]
 print(json.dumps([loaded, listed, results, brewdoc.service.ROUTES[".eml"].name, missing, unknown]))"""
     names = set(brewdoc.__all__) - {"__version__"}
     readers = {route.render.__module__.removeprefix("brewdoc.") for route in service.ROUTES.values()}
@@ -267,7 +267,7 @@ print(json.dumps([loaded, listed, results, brewdoc.service.ROUTES[".eml"].name, 
     # THEN each one is found on first use, the replacement ends and only the unknown names are missing
     assert (proc.stderr, json.loads(proc.stdout)) == ("", [
         [], sorted(names | readers | {"common", "inspection", "output", "selfcheck", "service"}), ["mocked", 1],
-        "eml", [], [False, False]]), "callers must not notice when a module loads"
+        "eml", [], [False, False, False]]), "callers must not notice when a module loads"
 
 
 def test_type_checkers_read_the_same_public_names_as_the_loader():
