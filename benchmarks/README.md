@@ -17,6 +17,9 @@ Selected completed full runs have reviewed portable bundles in
 [results registry](results/README.md) for reviewed comparisons, historical bundles
 and actual outputs included in those bundles.
 
+The [competitor benchmark](competitors/METHODOLOGY.md) measures BrewDoc and twelve other tools on public
+test sets and live pages. It is separate from a corpus run.
+
 The `core` group contains 9 government/research PDFs, 2 Census workbooks,
 1 Apache HTML reference and the Herland EPUB novel.
 The `feature_probe` group contains 20 upstream Calamine parser examples, 10

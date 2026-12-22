@@ -1,0 +1,68 @@
+{
+ "checked": "2026-12-22",
+ "tuned_pages": ["01030000000001", "01030000000002", "01030000000003", "01030000000004", "01030000000009", "01030000000033", "01030000000035", "01030000000036", "01030000000037", "01030000000038", "01030000000039", "01030000000042", "01030000000046", "01030000000047", "01030000000053", "01030000000057", "01030000000064", "01030000000068", "01030000000076", "01030000000078", "01030000000084", "01030000000089", "01030000000090", "01030000000100", "01030000000104", "01030000000113", "01030000000116", "01030000000117", "01030000000121", "01030000000127", "01030000000130", "01030000000145", "01030000000146", "01030000000147", "01030000000150", "01030000000151", "01030000000162", "01030000000165", "01030000000166", "01030000000174", "01030000000180", "01030000000181", "01030000000182", "01030000000183", "01030000000187", "01030000000188", "01030000000194", "01030000000195", "01030000000196", "01030000000197", "01030000000200"],
+ "tools": {
+  "brewdoc": {"name": "BrewDoc", "version": "", "released": {"0.11.0": "2026-12-19", "0.11.1": "2026-12-22"}, "license": "MIT", "url": "https://github.com/kochetkov-ma/brewdoc"},
+  "markitdown": {"name": "MarkItDown", "version": "0.1.10", "released": "2026-12-03", "license": "MIT", "url": "https://github.com/microsoft/markitdown"},
+  "xberg": {"name": "Xberg", "version": "1.5.5", "released": "2026-12-02", "license": "MIT", "url": "https://github.com/xberg-io/xberg"},
+  "anydoc": {"name": "anydoc", "version": "0.2.5", "released": "2026-11-18", "license": "MIT", "url": "https://github.com/firecrawl/anydoc"},
+  "docling": {"name": "Docling", "version": "2.159.1", "released": "2026-12-16", "license": "MIT", "url": "https://github.com/docling-project/docling"},
+  "liteparse": {"name": "LiteParse", "version": "2.26.0", "released": "2026-12-17", "license": "Apache-2.0", "url": "https://github.com/run-llama/liteparse"},
+  "pymupdf4llm": {"name": "PyMuPDF4LLM", "version": "2.3", "released": "2026-12-18", "license": "AGPL-3.0 or commercial", "url": "https://github.com/pymupdf/pymupdf4llm"},
+  "pandoc": {"name": "Pandoc", "version": "3.15", "released": "2026-12-17", "license": "GPL-2.0-or-later", "url": "https://github.com/jgm/pandoc"},
+  "trafilatura": {"name": "Trafilatura", "version": "2.4.0", "released": "2026-11-23", "license": "Apache-2.0", "url": "https://github.com/adbar/trafilatura"},
+  "defuddle": {"name": "Defuddle", "version": "0.19.13", "released": "2026-11-20", "license": "MIT", "url": "https://github.com/kepano/defuddle"},
+  "webclaw": {"name": "webclaw", "version": "0.7.11", "released": "2026-12-16", "license": "AGPL-3.0", "url": "https://github.com/0xMassi/webclaw"},
+  "crawl4ai": {"name": "Crawl4AI", "credit": "This product includes software developed by UncleCode (https://x.com/unclecode) as part of the Crawl4AI project (https://github.com/unclecode/crawl4ai).", "version": "0.9.6", "released": "2026-11-20", "license": "Apache-2.0 with an attribution clause", "url": "https://github.com/unclecode/crawl4ai"},
+  "lightpanda": {"name": "Lightpanda", "version": "1.0.10", "released": "2026-12-18", "license": "AGPL-3.0", "url": "https://github.com/lightpanda-io/browser"}
+ },
+ "downloads": {
+  "pandoc.zip": {"url": "https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-arm64-macOS.zip", "sha256": "71b87dae3a842e217588afcc2a263562eed7e97c262b15793721d7a687f17903"},
+  "webclaw-v0.7.11-aarch64-apple-darwin.tar.gz": {"url": "https://github.com/0xMassi/webclaw/releases/download/v0.7.11/webclaw-v0.7.11-aarch64-apple-darwin.tar.gz", "sha256": "4029dff1ebe3bddb5415d0c6c85b3c461dfeb4458e5483ca29c05e3a6d68e9c6"},
+  "odl.tar.gz": {"url": "https://codeload.github.com/opendataloader-project/opendataloader-bench/tar.gz/7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109", "sha256": "e54739480ee3791dea29fd7cf01341a68f8885733f86990f462e4689661a58a1"},
+  "anymd.tar.gz": {"url": "https://codeload.github.com/SylphxAI/anymd/tar.gz/1e31a3203233e5663405a5c1bac59ef108b95aa1", "sha256": "6cea9371fca728e63df163a1d1332a5048134fe4a77832f3b37721d9e1e617b8"},
+  "wcxb.tar.gz": {"url": "https://codeload.github.com/Murrough-Foley/web-content-extraction-benchmark/tar.gz/c039d5ee9f5a3a984a0e167e63aacd04e76e78a9", "sha256": "0d2e61cf5075a7eef99c23c5fd16e92870d5fcfaea09cb4a24d294b2355fa36f"}
+ },
+ "documents": {
+  "brewdoc-body": {"tool": "brewdoc", "kind": "equal", "shown": "brewdoc FILE --body-only --out OUT.md", "command": ["{brewdoc}", "-I", "-m", "brewdoc.cli", "{input}", "--body-only", "--out", "{out}"]},
+  "brewdoc-file": {"tool": "brewdoc", "kind": "default", "shown": "brewdoc FILE --out OUT.md", "command": ["{brewdoc}", "-I", "-m", "brewdoc.cli", "{input}", "--out", "{out}"]},
+  "brewdoc-readable": {"tool": "brewdoc", "kind": "readable only", "formats": ["pdf", "docx", "pptx", "epub", "html"], "shown": "render_pdf(FILE), render_doc(FILE), render_presentation(FILE), render_epub(FILE) or render_html(FILE)", "command": ["{brewdoc}", "-I", "{here}/convert_one.py", "brewdoc-readable", "{input}", "{out}"]},
+  "markitdown": {"tool": "markitdown", "kind": "equal and default", "shown": "markitdown FILE -o OUT.md", "command": ["{work}/venvs/markitdown/bin/markitdown", "{input}", "-o", "{out}"]},
+  "xberg-equal": {"tool": "xberg", "kind": "equal", "shown": "extract(ExtractInput(uri=FILE), ExtractionConfig(output_format=\"markdown\", use_cache=False, disable_ocr=True))", "command": ["{work}/venvs/xberg/bin/python", "-I", "{here}/convert_one.py", "xberg-equal", "{input}", "{out}"]},
+  "xberg-default": {"tool": "xberg", "kind": "default", "shown": "extract(ExtractInput(uri=FILE), ExtractionConfig(output_format=\"markdown\", use_cache=False))", "command": ["{work}/venvs/xberg/bin/python", "-I", "{here}/convert_one.py", "xberg-default", "{input}", "{out}"], "models": true},
+  "xberg-layout": {"tool": "xberg", "kind": "with layout model", "formats": ["pdf"], "shown": "ExtractionConfig(output_format=\"markdown\", use_cache=False, disable_ocr=True, layout=LayoutDetectionConfig(), use_layout_for_markdown=True)", "command": ["{work}/venvs/xberg/bin/python", "-I", "{here}/convert_one.py", "xberg-layout", "{input}", "{out}"], "models": true},
+  "anydoc": {"tool": "anydoc", "kind": "equal and default", "shown": "anydoc.to_markdown(FILE, ocr=\"reject\")", "command": ["{work}/venvs/anydoc/bin/python", "-I", "{here}/convert_one.py", "anydoc", "{input}", "{out}"]},
+  "docling-equal": {"tool": "docling", "kind": "equal", "shown": "docling convert FILE --to md --output-file OUT.md --no-ocr --image-export-mode placeholder", "command": ["{work}/venvs/docling/bin/docling", "convert", "{input}", "--to", "md", "--output-file", "{out}", "--no-ocr", "--image-export-mode", "placeholder"], "pdf_command": ["{work}/venvs/docling/bin/docling", "convert", "{input}", "--to", "md", "--output-file", "{out}", "--pipeline", "native", "--from", "pdf", "--image-export-mode", "placeholder"], "note": ". For PDF `--pipeline native --from pdf` replaces `--no-ocr`"},
+  "docling-default": {"tool": "docling", "kind": "default", "formats": ["pdf"], "memory_mb": 4000, "shown": "docling convert FILE --to md --output-file OUT.md", "command": ["{work}/venvs/docling/bin/docling", "convert", "{input}", "--to", "md", "--output-file", "{out}", "--artifacts-path", "{work}/models/docling"], "models": true, "note": ", with models downloaded beforehand"},
+  "liteparse-equal": {"tool": "liteparse", "kind": "equal", "shown": "lit parse FILE --format markdown --no-ocr -o OUT.md", "command": ["{work}/venvs/liteparse/bin/lit", "parse", "{input}", "--format", "markdown", "--no-ocr", "-o", "{out}"]},
+  "liteparse-default": {"tool": "liteparse", "kind": "default", "formats": ["pdf"], "shown": "lit parse FILE --format markdown -o OUT.md", "command": ["{work}/venvs/liteparse/bin/lit", "parse", "{input}", "--format", "markdown", "-o", "{out}"], "models": true},
+  "pymupdf4llm-equal": {"tool": "pymupdf4llm", "kind": "equal", "shown": "pymupdf4llm.use_layout(False); pymupdf4llm.to_markdown(FILE)", "command": ["{work}/venvs/pymupdf4llm/bin/python", "-I", "{here}/convert_one.py", "pymupdf4llm-equal", "{input}", "{out}"]},
+  "pymupdf4llm-default": {"tool": "pymupdf4llm", "kind": "default", "formats": ["pdf"], "shown": "pymupdf4llm.to_markdown(FILE)", "command": ["{work}/venvs/pymupdf4llm/bin/python", "-I", "{here}/convert_one.py", "pymupdf4llm-default", "{input}", "{out}"]},
+  "pandoc-equal": {"tool": "pandoc", "kind": "equal", "sets": ["corpus", "agentdocbench"], "shown": "pandoc +RTS -M2g -RTS --sandbox -t gfm --wrap=none FILE -o OUT.md", "command": ["{work}/bin/pandoc", "+RTS", "-M2g", "-RTS", "--sandbox", "-t", "gfm", "--wrap=none", "{input}", "-o", "{out}"]},
+  "pandoc-default": {"tool": "pandoc", "kind": "default", "sets": ["corpus", "agentdocbench"], "shown": "pandoc +RTS -M2g -RTS -t gfm FILE -o OUT.md", "command": ["{work}/bin/pandoc", "+RTS", "-M2g", "-RTS", "-t", "gfm", "{input}", "-o", "{out}"]}
+ },
+ "saved": {
+  "brewdoc-article": {"tool": "brewdoc", "kind": "equal", "shown": "brewdoc PAGE.html --article --body-only --out OUT.md", "command": ["{brewdoc}", "-I", "-m", "brewdoc.cli", "{input}", "--article", "--body-only", "--out", "{out}"]},
+  "brewdoc-page": {"tool": "brewdoc", "kind": "whole page", "shown": "brewdoc PAGE.html --body-only --out OUT.md", "command": ["{brewdoc}", "-I", "-m", "brewdoc.cli", "{input}", "--body-only", "--out", "{out}"]},
+  "brewdoc-file": {"tool": "brewdoc", "kind": "default", "candidate_only": true, "shown": "brewdoc PAGE.html --out OUT.md", "command": ["{brewdoc}", "-I", "-m", "brewdoc.cli", "{input}", "--out", "{out}"]},
+  "brewdoc-readable": {"tool": "brewdoc", "kind": "readable only", "shown": "render_html(PAGE, article=True)", "command": ["{brewdoc}", "-I", "{here}/convert_one.py", "brewdoc-article", "{input}", "{out}"]},
+  "trafilatura-equal": {"tool": "trafilatura", "kind": "equal", "shown": "extract(HTML, output_format=\"markdown\", include_links=True, include_formatting=True, include_tables=True)", "command": ["{work}/venvs/trafilatura/bin/python", "-I", "{here}/convert_one.py", "trafilatura-equal", "{input}", "{out}"]},
+  "trafilatura-default": {"tool": "trafilatura", "kind": "default", "stdin": true, "shown": "trafilatura --markdown < PAGE.html", "command": ["{work}/venvs/trafilatura/bin/trafilatura", "--markdown"]},
+  "defuddle-equal": {"tool": "defuddle", "kind": "equal", "shown": "Defuddle(document, undefined, {markdown: true, useAsync: false})", "command": ["{node}", "{here}/convert_html.mjs", "{work}/node/defuddle", "{input}"]},
+  "defuddle-default": {"tool": "defuddle", "kind": "with the page address", "shown": "Defuddle(document, URL, {markdown: true, useAsync: false})", "command": ["{node}", "{here}/convert_html.mjs", "{work}/node/defuddle", "{input}", "{url}"]},
+  "webclaw-equal": {"tool": "webclaw", "kind": "equal", "shown": "webclaw --file PAGE.html --format markdown --only-main-content", "command": ["{work}/bin/webclaw", "--file", "{input}", "--format", "markdown", "--only-main-content"]},
+  "webclaw-default": {"tool": "webclaw", "kind": "default", "shown": "webclaw --file PAGE.html --format markdown", "command": ["{work}/bin/webclaw", "--file", "{input}", "--format", "markdown"]},
+  "crawl4ai-equal": {"tool": "crawl4ai", "kind": "equal", "memory_mb": 4000, "shown": "crwl file://PAGE.html -o markdown-fit", "command": ["{work}/venvs/crawl4ai/bin/crwl", "file://{input}", "-o", "markdown-fit"]},
+  "crawl4ai-default": {"tool": "crawl4ai", "kind": "default", "memory_mb": 4000, "shown": "crwl file://PAGE.html -o markdown", "command": ["{work}/venvs/crawl4ai/bin/crwl", "file://{input}", "-o", "markdown"]}
+ },
+ "live": {
+  "brewdoc-url": {"tool": "brewdoc", "kind": "with --body-only", "shown": "brewdoc --url URL --body-only --out OUT.md", "command": ["{brewdoc}", "-I", "-m", "brewdoc.cli", "--url", "{url}", "--body-only", "--out", "{out}"]},
+  "trafilatura": {"tool": "trafilatura", "kind": "default", "shown": "trafilatura --markdown -u URL", "command": ["{work}/venvs/trafilatura/bin/trafilatura", "--markdown", "-u", "{url}"]},
+  "defuddle": {"tool": "defuddle", "kind": "default", "shown": "defuddle parse URL --markdown", "command": ["{node}", "{work}/node/defuddle/node_modules/defuddle/dist/cli.js", "parse", "{url}", "--markdown"]},
+  "webclaw": {"tool": "webclaw", "kind": "default", "shown": "webclaw URL --format markdown", "command": ["{work}/bin/webclaw", "{url}", "--format", "markdown"], "note": ". The release binary has no browser support"},
+  "lightpanda": {"tool": "lightpanda", "kind": "default", "shown": "lightpanda fetch --dump markdown URL", "command": ["{work}/venvs/lightpanda/bin/lightpanda", "fetch", "--dump", "markdown", "{url}"]},
+  "lightpanda-wait": {"tool": "lightpanda", "kind": "waits for a quiet network", "shown": "lightpanda fetch --dump markdown --wait-until networkidle --wait-script true --wait-ms 30000 URL", "command": ["{work}/venvs/lightpanda/bin/lightpanda", "fetch", "--dump", "markdown", "--wait-until", "networkidle", "--wait-ms", "30000", "--wait-script", "true", "{url}"]},
+  "crawl4ai": {"tool": "crawl4ai", "kind": "default", "memory_mb": 4000, "shown": "crwl URL -o markdown", "command": ["{work}/venvs/crawl4ai/bin/crwl", "{url}", "-o", "markdown"]},
+  "crawl4ai-wait": {"tool": "crawl4ai", "kind": "waits for a quiet network", "memory_mb": 4000, "shown": "crwl URL -c wait_until=networkidle -o markdown", "command": ["{work}/venvs/crawl4ai/bin/crwl", "{url}", "-c", "wait_until=networkidle", "-o", "markdown"]}
+ }
+}
