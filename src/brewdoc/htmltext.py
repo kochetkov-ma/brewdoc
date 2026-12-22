@@ -8,8 +8,9 @@ from pathlib import Path
 from brewdoc._html_encoding import _decode_html
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
-                            _emphasis, _escape_markdown_text, _merge_list, _ordered_marker,
-                            _source_lines, _superscript, _url_target, new_tally, reading)
+                            _emphasis, _escape_markdown_text, _link_target as _target, _link_tokens,
+                            _merge_list, _ordered_marker, _source_lines, _superscript, _url_target,
+                            new_tally, reading)
 
 _EXCLUDED = frozenset({"head", "script", "style", "template", "object", "embed", "iframe",
                        "audio", "video", "applet"})
@@ -176,22 +177,6 @@ def _literal_text(node) -> str:
     return "".join(parts)
 
 
-def _target(source: str | None) -> tuple[str, str | None]:
-    """Classify a decoded destination without fetching or activating it."""
-    if not source:
-        return "missing", None
-    cleaned = re.sub(r"[\x00-\x20\x7f]", "", source)
-    scheme = re.match(r"([A-Za-z][A-Za-z0-9+.-]*):", cleaned)
-    if scheme is None:
-        return "relative", source
-    name = scheme.group(1).lower()
-    if name == "data":
-        return "data", None
-    if name not in ("http", "https", "mailto"):
-        return "unsupported", None
-    return "external", source
-
-
 def _link_line(anchor) -> str | None:
     """Write a safe anchor whose text a fence consumed as one link; blank text shows the target."""
     target, literal = _target(anchor.attributes.get("href"))[1], _literal_text(anchor)
@@ -350,11 +335,10 @@ def _context(node) -> dict:
         marker = _EMPHASIS[node.tag]
         return {"opening": (marker, True), "closing": (marker, False), "active": False, "text": False,
                 "fallback": False, "target": None}
-    target = _target(node.attributes.get("href"))[1]
-    target = None if target is None else _url_target(target)
-    return {"opening": "" if target is None else ("[", True),
-            "closing": "" if target is None else ("](%s)" % target, False),
-            "active": False, "text": False, "fallback": False, "target": target}
+    link = _link_tokens(node.attributes.get("href"))
+    opening, closing = link or ("", "")
+    return {"opening": opening, "closing": closing, "active": False, "text": False, "fallback": False,
+            "target": link}
 
 
 def _open(contexts: list[dict], parts: list) -> None:
@@ -769,7 +753,7 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
     selected = article and "article_fallback" not in tally
     omissions = ((ARTICLE_OMISSION,) if selected else ()) + (() if links else (LINKS_OMISSION,))
     rendered = _assemble(path, ROUTE.name, ROUTE.unit_kind, 1, [(1, title, blocks)], tally,
-                         not_carried=ROUTE.not_carried + omissions, preserve_unicode=True)
+                         not_carried=ROUTE.not_carried + omissions, preserve_unicode=True, escaped=True)
     if len(rendered[0].encode("utf-8")) > _MARKDOWN_BYTE_LIMIT:
         raise BrewdocError("HTML Markdown byte limit exceeded: %d" % _MARKDOWN_BYTE_LIMIT)
     return rendered

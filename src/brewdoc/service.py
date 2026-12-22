@@ -62,8 +62,8 @@ def _html_receipt_route(article: bool, links: bool = True) -> Route:
 
 def _line(route: Route, file_ok: bool, reason: str, path, tally: dict | None = None,
           out=None, unit_keys: tuple[str, ...] = (), artifacts: tuple[dict, ...] = (),
-          selected_sheets=None, inspection: dict | None = None) -> dict:
-    """Copy rendering counters and any independent inspection evidence into a receipt."""
+          selected_sheets=None, inspection: dict | None = None, found: tuple[str, ...] = ()) -> dict:
+    """Copy rendering counters, `found` omissions and any independent inspection evidence into a receipt."""
     tally = tally or new_tally()
     line = {"file_ok": file_ok, "route": route.name, "reason": reason,
             "source": Path(path).name, "out": str(out) if out else None,
@@ -72,10 +72,8 @@ def _line(route: Route, file_ok: bool, reason: str, path, tally: dict | None = N
             "text_regions": tally["text_regions"], "columns_split": tally["columns_split"],
             "dropped": dict(tally["dropped"]),
             "broken_ligature_words": tally["broken_ligature_words"],
-            "not_carried": list(route.not_carried)}
+            "not_carried": [*route.not_carried, *found]}
     if file_ok:
-        if route.name == "pdf":
-            line["not_carried"].extend(tally.get("_pdf_omissions", ()))
         line.update({"artifacts": list(artifacts), "markdown_schema": route.markdown_schema,
                      "unit_keys": list(unit_keys)})
         if selected_sheets is not None:
@@ -163,7 +161,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
                 _epub_limit("markdown_bytes", complete_size)
             elif route.name == "html" and complete_size > htmltext._MARKDOWN_BYTE_LIMIT:
                 raise BrewdocError("HTML Markdown byte limit exceeded: %d" % htmltext._MARKDOWN_BYTE_LIMIT)
-            markdown = (_append_inspection(_body_only(markdown, unit_keys), supplement)
+            markdown = (_append_inspection(_body_only(markdown, unit_keys, rendered.outline), supplement)
                         if body_only and route.markdown_schema == MARKDOWN_SCHEMA else combined)
             references = rendered_references + inspected_references
         except BrewdocError as exc:
@@ -212,4 +210,4 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
                   route.name, len(unit_keys), route.unit_kind, tally["tables"],
                   tally["text_regions"], tally["columns_split"]))
     return EXIT_OK, _line(route, True, reason, path, tally, out, unit_keys,
-                          receipt_artifacts, sheets, inspection), markdown
+                          receipt_artifacts, sheets, inspection, rendered.found), markdown

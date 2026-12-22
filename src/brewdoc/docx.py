@@ -135,7 +135,7 @@ def _doc_rows(table, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
         for cell in row:
             if not _word_tag(cell, "tc"):
                 continue
-            cells.append(" ".join(_doc_lines(cell, tally, preserve_unicode=preserve_unicode)))
+            cells.append(" ".join(_doc_lines(cell, tally, preserve_unicode=preserve_unicode)).replace("\n", " "))
             cells += [""] * (_doc_span(cell) - 1)
         if cells:
             rows.append(cells)

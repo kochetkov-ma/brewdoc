@@ -441,47 +441,30 @@ def written(path: Path, text: str) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("markdown", "unit_keys", "expected"),
+    ("body", "unit_keys", "outline", "expected"),
     [
-        pytest.param(ENVELOPE, (), "", id="no-units"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\nhello\n", PAGES[:1], "hello\n", id="one-unit"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n", PAGES[:1], "", id="one-empty-unit"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n## Not a unit\n", PAGES[:1],
-                     "## Not a unit\n", id="one-unit-keeps-source-heading"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\nhello\n\n" + PAGE_TWO, PAGES,
+        pytest.param("", (), (), "", id="no-units"),
+        pytest.param(FIRST + "\n## Page 1\n\nhello\n", PAGES[:1], ((1, 0, None),), "hello\n", id="one-unit"),
+        pytest.param(FIRST + "\n## Page 1\n", PAGES[:1], ((1, 0, None),), "", id="one-empty-unit"),
+        pytest.param(FIRST + "\n## Page 1\n\n### Source\n", PAGES[:1], ((1, 0, None), (3, 1, None)),
+                     "### Source\n", id="one-unit-keeps-source-heading"),
+        pytest.param(FIRST + "\n## Page 1\n\nhello\n\n" + PAGE_TWO, PAGES, ((1, 0, None), (6, 0, None)),
                      "## Page 1\n\nhello\n\n## Page 2\n\nworld\n", id="two-units"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n```text\n" + SECOND + "\n```\n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n```text\n" + SECOND + "\n```\n\n## Page 2\n\nworld\n",
-                     id="backtick-fence-with-info"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n~~~\n" + SECOND + "\n~~~\n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n~~~\n" + SECOND + "\n~~~\n\n## Page 2\n\nworld\n",
-                     id="tilde-fence"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n````\n```\n" + SECOND + "\n````\n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n````\n```\n" + SECOND + "\n````\n\n## Page 2\n\nworld\n",
-                     id="shorter-run-does-not-close"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n```\n~~~\n" + SECOND + "\n```\n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n```\n~~~\n" + SECOND + "\n```\n\n## Page 2\n\nworld\n",
-                     id="other-character-does-not-close"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n   ```\n" + SECOND + "\n   ```\t \n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n   ```\n" + SECOND + "\n   ```\t \n\n## Page 2\n\nworld\n",
-                     id="indented-fence-and-padded-close"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n    ```\n" + PAGE_TWO, PAGES,
-                     "## Page 1\n\n    ```\n## Page 2\n\nworld\n", id="four-space-indent-is-no-fence"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n```a`b\n" + PAGE_TWO, PAGES,
-                     "## Page 1\n\n```a`b\n## Page 2\n\nworld\n", id="backtick-info-is-no-fence"),
+        pytest.param(FIRST + "\n## Page 1\n\n```text\n" + PAGE_TWO + "```\n\n" + PAGE_TWO, PAGES,
+                     ((1, 0, None), (11, 0, None)),
+                     "## Page 1\n\n```text\n" + PAGE_TWO + "```\n\n## Page 2\n\nworld\n", id="fenced-lookalike"),
         pytest.param('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "x"\n\n'
                      '<a id="brewdoc-chapter-000001-fragment-000001"></a>\nText\n', ("chapter/000001",),
-                     '<a id="brewdoc-chapter-000001-fragment-000001"></a>\nText\n',
+                     ((1, 0, None),), '<a id="brewdoc-chapter-000001-fragment-000001"></a>\nText\n',
                      id="fragment-anchor-stays"),
     ],
 )
-def test_body_only_helper_strips_the_envelope_and_unit_anchors_outside_fences(
-        markdown, unit_keys, expected):
-    # GIVEN a schema 2 document shape and its ordered unit keys
+def test_body_only_helper_removes_the_envelope_and_unit_lines_by_number(body, unit_keys, outline, expected):
+    # GIVEN a schema 2 document and the line numbers of its generated unit lines
     # WHEN only the body is derived from it
-    body = common._body_only(markdown, unit_keys)
-    # THEN envelope and unit anchors go, fenced lines stay, one heading only for several units
-    assert body == expected, "body-only must remove generated navigation and keep source lines verbatim"
+    actual = common._body_only(ENVELOPE + body, unit_keys, outline)
+    # THEN envelope and unit anchors go, equal source lines stay, one heading only for several units
+    assert actual == expected, "body-only must remove generated navigation and keep source lines verbatim"
 
 
 @pytest.mark.parametrize(

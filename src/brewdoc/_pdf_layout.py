@@ -242,6 +242,12 @@ def _layout_block(page, band, tally: dict, *, preserve_unicode: bool = True) -> 
     return ["```", *rows, "```"] if rows else []
 
 
+def _clean_rows(grid, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
+    """Clean every cell and join its wrapped lines with spaces, because no source break separates them."""
+    return [[sanitise(cell or "", tally, preserve_unicode=preserve_unicode).strip().replace("\n", " ")
+             for cell in row] for row in grid]
+
+
 def _caption_table(page, band, start: int, end: int, tally: dict, *,
                    preserve_unicode: bool = True) -> list[list] | None:
     rows = band[start:end]
@@ -256,7 +262,7 @@ def _caption_table(page, band, start: int, end: int, tally: dict, *,
     grid = [row for row in tables[0] if any(cell and cell.strip() for cell in row)]
     if len(grid) < MIN_TABULAR_LINES or max((len(row) for row in grid), default=0) < 2:
         return None
-    return [[sanitise(cell or "", tally, preserve_unicode=preserve_unicode).strip() for cell in row] for row in grid]
+    return _clean_rows(grid, tally, preserve_unicode=preserve_unicode)
 
 
 def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list[str],
@@ -286,8 +292,7 @@ def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list[str],
         if ruled:
             first, last, cells = ruled
             blocks += [("text", lines(band[:first])),
-                       ("table", [[sanitise(cell, tally, preserve_unicode=preserve_unicode).strip() for cell in row]
-                                  for row in cells]),
+                       ("table", _clean_rows(cells, tally, preserve_unicode=preserve_unicode)),
                        ("text", lines(band[last:]))]
             tally["tables"] += 1
         else:
@@ -1301,8 +1306,10 @@ def _local_caption(page, bbox):
     return extent, caption
 
 
-def render_page(page, tally: dict, *, preserve_unicode: bool = False) -> tuple[list[tuple], list[str]]:
-    """Render qualified table boxes and preserve the text beside them in column order."""
+def render_page(page, tally: dict, *, preserve_unicode: bool = False,
+                found: list[str] | None = None) -> tuple[list[tuple], list[str]]:
+    """Render qualified table boxes and preserve the text beside them in column order.
+    Omissions seen on this page are added to `found`."""
     page = _structural_page(_pdf_page(page, preserve_unicode=preserve_unicode))
     physical = components(page)
     ruled = {i for table in physical for i in table.eligible}
@@ -1344,8 +1351,8 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False) -> tuple[l
                 continue
         regions.append((bbox, result.matrix, "table"))
     if conflicts:
-        tally.setdefault("_pdf_omissions", []).append(
-            f"Page {page.page_number}: ambiguous table geometry; content preserved as layout text.")
+        if found is not None:
+            found.append(f"Page {page.page_number}: ambiguous table geometry; content preserved as layout text.")
         for ids in conflicts:
             source = page.filter(lambda obj: obj["object_type"] == "char" and obj["_source_index"] in ids)
             lines = source.extract_text_lines(**WORD_GAP)
@@ -1392,8 +1399,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False) -> tuple[l
         tally["tables"] += 1
         caption = cells[1] if kind == "caption" else None
         grid = cells[0] if caption is not None else cells
-        blocks = [("table", [[sanitise(cell, tally, preserve_unicode=preserve_unicode).strip()
-                              for cell in row] for row in grid])]
+        blocks = [("table", _clean_rows(grid, tally, preserve_unicode=preserve_unicode))]
         if caption is not None:
             tally["text_regions"] += 1
             blocks.append(("text", _text_lines(page, caption, tally, margins, preserve_unicode=preserve_unicode)))

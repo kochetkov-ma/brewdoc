@@ -216,7 +216,7 @@ def _table_rows(table: ET.Element, clean: Callable[[str], str]) -> list[list[str
                 cells.append("")
                 continue
             lines = _shape_lines(cell, clean)
-            cells.append(" ".join(lines))
+            cells.append(" ".join(lines).replace("\n", " "))
         rows.append(cells)
     return rows
 
