@@ -1,7 +1,9 @@
 """Check the comparison with values computed by hand and the lock against a second run.
 setup.py runs it with test_score.py."""
 
+import os
 from pathlib import Path
+import shutil
 import sys
 
 import pytest
@@ -45,6 +47,26 @@ def second(**changed):
     return case
 
 
+def trial(name: str, settings: list[str] | None):
+    """Return a case that starts a trial with the sealed list or a copy of it and returns the refusal."""
+
+    def case(folder: Path) -> str:
+        copy = shutil.copy(measure.LIST, folder / "copy.tsv")
+        listed = {"relative": Path(os.path.relpath(measure.LIST)), "copy": Path(copy)}[name]
+        with pytest.raises(SystemExit) as refused:
+            measure.choose(listed, settings)
+        return str(refused.value)
+
+    return case
+
+
+def places(_folder: Path) -> tuple:
+    """Return how many published files count in the averages, the Arabic ones and those that count only as read."""
+    items = measure.read(measure.LIST)
+    found = compare.groups(items)
+    return len(found["sealed"]), found["arabic"], {item["id"] for item in items} - found["sealed"]
+
+
 def published(_folder: Path) -> tuple:
     """Return the file counts, all titles, the rows of the first table and every sign of a ranking."""
     settings = {
@@ -56,10 +78,10 @@ def published(_folder: Path) -> tuple:
         "settings": settings,
         "problems": [],
         "poppler": "26",
-        "references": {"a": "usable", "b": "right to left", "c": "unusable"},
+        "references": {"a": "usable", "b": "usable", "c": "unusable"},
         "outcomes": {name: {"sealed": {"success": 3}} for name in settings},
         "sealed": {"mean": {"brewdoc-body@2": far, "markitdown": near}},
-        "right_to_left": {"mean": {"brewdoc-body@2": far, "markitdown": near}},
+        "arabic": {"mean": {"brewdoc-body@2": far, "markitdown": near}},
     }
     compare.tables.SETS["sealed"] = "three files"
     lines = compare.build(result, {"a": "A", "b": "B", "c": "C"})
@@ -92,18 +114,24 @@ CASES = {
     "other version": (second(settings=["brewdoc-body@3", "markitdown"]), REFUSED),
     "other wheel": (second(wheel_sha256="bb"), REFUSED),
     "other folder": (second(out="/out-2"), REFUSED),
+    "sealed list by a relative path": (
+        trial("relative", ["brewdoc-body"]),
+        "the sealed files are measured with all settings",
+    ),
+    "copy of the sealed list": (trial("copy", None), "another list may not name a sealed file"),
+    "files in the averages": (places, (28, {"brochure-2"}, {"report-3", "law-3"})),
     "all tables without a leader": (
         published,
         (
-            "1 of the 3 files count in the averages. 1 is written from right to left and has its own table. "
+            "2 of the 3 files count in the averages. "
             "1 count only as read, because Poppler finds no readable text in them: c (C).",
             [
                 "How close does each tool come to Poppler's text on PDFs nobody looked at?",
                 "And only the numbers?",
                 "And with each tool's own default?",
                 "And only the numbers, by default?",
-                "And Arabic?",
-                "And only the numbers in Arabic?",
+                "And the Arabic file alone?",
+                "And only its numbers?",
                 "What does each tool do with these files?",
             ],
             [

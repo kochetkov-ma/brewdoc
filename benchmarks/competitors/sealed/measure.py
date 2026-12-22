@@ -16,6 +16,23 @@ sys.path.insert(0, str(HERE.parent))
 import run
 
 
+def read(listed: Path) -> list[dict]:
+    """Return the rows of a list of files."""
+    with listed.open(encoding="utf-8", newline="") as stream:
+        return list(csv.DictReader(stream, delimiter="\t"))
+
+
+def choose(listed: Path, settings: list[str] | None) -> list[dict]:
+    """Return the files to measure; no trial may touch a sealed file, whatever its list is called."""
+    rows, sealed = read(listed), {row["sha256"] for row in read(LIST)}
+    if listed.resolve() == LIST:
+        if settings:
+            raise SystemExit("the sealed files are measured with all settings")
+    elif sealed & {row["sha256"] for row in rows}:
+        raise SystemExit("another list may not name a sealed file")
+    return rows
+
+
 def claim(opened: Path, this: dict) -> None:
     """Open the set once: only an interrupted run of the same versions and the same wheel may continue."""
     if not opened.exists():
@@ -41,20 +58,17 @@ def main() -> int:
     parser.add_argument("--list", type=Path, default=LIST, help="other files, only for trying the measurement")
     parser.add_argument("--settings", nargs="+", metavar="NAME", help="only with another list")
     args = parser.parse_args()
-    if args.settings and args.list == LIST:
-        parser.error("the sealed files are measured with all settings")
     folder = args.work.resolve() / "data/sealed"
-    with args.list.open(encoding="utf-8", newline="") as stream:
-        rows = [
-            {
-                "set": "sealed",
-                "id": item["id"],
-                "format": "pdf",
-                "path": folder / f"{item['id']}.pdf",
-                "sha256": item["sha256"],
-            }
-            for item in csv.DictReader(stream, delimiter="\t")
-        ]
+    rows = [
+        {
+            "set": "sealed",
+            "id": item["id"],
+            "format": "pdf",
+            "path": folder / f"{item['id']}.pdf",
+            "sha256": item["sha256"],
+        }
+        for item in choose(args.list, args.settings)
+    ]
     run.MANIFEST["sealed"] = {
         name: spec
         for name, spec in run.MANIFEST["documents"].items()
@@ -72,14 +86,18 @@ def main() -> int:
         wheel = runner.sizes()[f"brewdoc@{args.brewdoc}"].get("wheel_sha256")
         if wheel is None:
             raise SystemExit(f"BrewDoc {args.brewdoc} was not installed from a wheel file")
+        folder.mkdir(parents=True, exist_ok=True)
+        # A wrong archive or list has to stop here, because the next step opens the set for good.
+        with tarfile.open(args.sealed) as archive:
+            if set(archive.getnames()) != {row["path"].name for row in rows}:
+                raise SystemExit("the archive does not hold the listed files")
+            archive.extractall(folder, filter="data")
+        runner.check_inputs()
         claim(
             args.sealed.with_name("opened.json"),
             {"out": str(runner.out), "settings": list(runner.settings), "wheel_sha256": wheel},
         )
         runner.out.mkdir(parents=True, exist_ok=True)
-        folder.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(args.sealed) as archive:
-            archive.extractall(folder, filter="data")
         runner.run()
     python = runner.work / "venvs/scorer/bin/python"
     return subprocess.run([python, "-B", HERE / "compare.py", runner.work, runner.out, args.list.resolve()]).returncode

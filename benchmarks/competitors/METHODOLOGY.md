@@ -115,11 +115,17 @@ files with 842 pages. [sealed/list.tsv](sealed/list.tsv) names address, licence,
 |---|---|
 | 06:15 | Selection rules fixed, before any file was chosen |
 | 06:30 | 40 candidates written down in their order, before the first download |
-| 06:31 to 06:35 | Files downloaded and checked by counts of pages and words. Nobody opened one |
+| 06:31 to 06:35 | Files downloaded and checked by counts of pages, words and letters. Nobody looked at one |
 | 06:41 | 30 files packed and their hashes recorded |
 
-**One rule came after the download**, also at 06:41: two files count only as read, because Poppler finds no
-readable text in them. The rule follows from word counts alone, and no tool under test had read a file by then.
+28 files count in the averages. **One rule came after the download**, at 06:41: `report-3` and `law-3` count only as
+read, because Poppler finds no readable text in them. It rests on counts of letters and common words in Poppler's
+text of all 30 files, and its limits were set after those counts were known.
+
+**A second rule from 06:41 was withdrawn** at 07:56. It took the Arabic file out of the averages, three minutes after
+a trial on a known Arabic file had shown BrewDoc at 0.049 in word order, Docling at 0.483 and LiteParse at 0.519. A
+rule that helps BrewDoc and was written after BrewDoc did badly may not stand, however good its reason is. The Arabic
+file counts in the averages again and is also shown alone. No tool under test had read a sealed file at either time.
 
 The files have no reference answers, so the comparison uses the text of Poppler's `pdftotext`:
 
@@ -144,8 +150,8 @@ python3 benchmarks/competitors/sealed/measure.py "$work" "$out/sealed" <sealed.t
 
 The first start writes `opened.json` beside the archive. After that only the same command may continue an
 interrupted run: another version, another wheel or another result folder is refused. `--list` and `--settings` are
-for trying the script with other files, and those results start with **DO NOT PUBLISH**. `pdftotext` has to be
-installed.
+for trying the script with other files, and those results start with **DO NOT PUBLISH**. A list that names a
+sealed file is refused. `pdftotext` has to be installed.
 
 ## Results
 

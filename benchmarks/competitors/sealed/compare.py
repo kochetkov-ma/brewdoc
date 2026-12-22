@@ -79,14 +79,22 @@ def differences(rows: list[dict], texts: dict) -> dict:
     return found
 
 
+def groups(items: list[dict]) -> dict[str, set]:
+    """Return the files of the averages, and of these the Arabic ones, which are also shown alone."""
+    usable = [item for item in items if item["reference"] == "usable"]
+    return {
+        "sealed": {item["id"] for item in usable},
+        "arabic": {item["id"] for item in usable if item["language"] == "ar"},
+    }
+
+
 def files(references: dict, names: dict) -> str:
     """Say which files count where."""
     count = Counter(references.values())
     unread = " and ".join(f"{key} ({names[key]})" for key, kind in references.items() if kind == "unusable")
     return (
-        f"{count['usable']} of the {len(references)} files count in the averages. {count['right to left']} is written "
-        f"from right to left and has its own table. {count['unusable']} count only as read, because Poppler finds no "
-        f"readable text in them: {unread or 'none'}."
+        f"{count['usable']} of the {len(references)} files count in the averages. {count['unusable']} count only as "
+        f"read, because Poppler finds no readable text in them: {unread or 'none'}."
     )
 
 
@@ -124,10 +132,13 @@ def build(result: dict, names: dict) -> list[str]:
     add(page, "And only the numbers?", NO_RANKING, NUMBERS, result["sealed"], equal, {})
     add(page, "And with each tool's own default?", f"{own} {NO_RANKING}", WORDS, result["sealed"], default, read)
     add(page, "And only the numbers, by default?", f"{own} {NO_RANKING}", NUMBERS, result["sealed"], default, {})
-    if result["right_to_left"]["mean"]:
-        arabic = "Poppler itself writes parts of Arabic words in the wrong order, so correct text does not reach 1."
-        add(page, "And Arabic?", f"{arabic} {NO_RANKING}", WORDS, result["right_to_left"], equal, {})
-        add(page, "And only the numbers in Arabic?", NO_RANKING, NUMBERS, result["right_to_left"], equal, {})
+    if result["arabic"]["mean"]:
+        arabic = (
+            "The averages above include this file. Poppler itself writes parts of Arabic words in the wrong order, so "
+            f"correct text does not reach 1. {NO_RANKING}"
+        )
+        add(page, "And the Arabic file alone?", arabic, WORDS, result["arabic"], equal, {})
+        add(page, "And only its numbers?", NO_RANKING, NUMBERS, result["arabic"], equal, {})
     page.outcomes("What does each tool do with these files?", list(settings), "sealed", "sealed")
     return page.lines
 
@@ -162,14 +173,14 @@ def main() -> int:
             name: {"sealed": Counter(row["outcome"] for row in rows if row["setting"] == name)} for name in settings
         },
     }
-    for key, kind in (("sealed", "usable"), ("right_to_left", "right to left")):
-        result[key] = compare(rows, {name: text for name, text in texts.items() if references[name] == kind})
+    for key, chosen in groups(items).items():
+        result[key] = compare(rows, {name: text for name, text in texts.items() if name in chosen})
     tables.SETS["sealed"] = (
         f"[{len(items)} public PDFs](../benchmarks/competitors/sealed/list.tsv), chosen by us by "
         "[fixed rules](../benchmarks/competitors/sealed/RULES.md)"
     )
     lines = build(result, {item["id"]: item["publisher"] for item in items})
-    values = {key: result[key].pop("per_input") for key in ("sealed", "right_to_left")}
+    values = {key: result[key].pop("per_input") for key in ("sealed", "arabic")}
     for name, content in (("scores", values), ("results", result), ("differences", differences(rows, texts))):
         (out / f"{name}.json").write_text(json.dumps(content, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "rows.md").write_text("\n".join(lines), encoding="utf-8")
