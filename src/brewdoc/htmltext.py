@@ -890,11 +890,19 @@ def _bracket_readings(parser) -> None:
     """Put a ruby reading that no `rp` encloses into brackets, which keep it apart from its base text."""
     for reading in parser.css("rt"):
         before = reading.prev
-        if before is not None and before.tag == "-text" and not before.text().strip():
+        while before is not None and (before.tag == "-comment" or before.tag == "-text" and not before.text().strip()):
             before = before.prev
         if reading.text().strip() and (before is None or before.tag != "rp"):
             reading.child.insert_before("(")
             reading.insert_child(")")
+
+
+def _repeated(size: int, text: str) -> int:
+    """Add the length of an address or a name that many links may repeat, before it fills the memory."""
+    size += len(text)
+    if size > _MARKDOWN_BYTE_LIMIT:
+        raise BrewdocError("HTML Markdown byte limit exceeded: %d" % _MARKDOWN_BYTE_LIMIT)
+    return size
 
 
 def _prepare_destinations(parser, links: bool) -> None:
@@ -902,13 +910,7 @@ def _prepare_destinations(parser, links: bool) -> None:
     by `aria-labelledby` and hide permalinks of a sign or an icon. Without `links`, every href goes."""
     base = next((href for node in parser.css("base[href]") if (href := (node.attributes["href"] or "").strip())), "")
     base = base if len(base) <= 2048 and _target(base)[0] in ("relative", "external") else ""
-    wanted = {label for node in parser.css("a[aria-labelledby]") for label in _labels(node)}
-    names = {}
-    for node in parser.css("[id]") if wanted else ():
-        # A longer text is no name, and many links may repeat it.
-        if (label := node.attributes["id"]) in wanted and label not in names and len(node.text()) <= 200:
-            names[label] = node.text().strip()
-    spoken, silent, size = set(), [], 0
+    spoken, silent, named, size = set(), [], [], 0
     for node in parser.css("a[href], img"):
         attributes, name = node.attributes, "href" if node.tag == "a" else "src"
         source = (attributes.get(name) or "").strip()
@@ -917,13 +919,15 @@ def _prepare_destinations(parser, links: bool) -> None:
             if "#" in source and text in ("#", "\u00b6", "\u00a7") and _is_permalink(node, source) or (
                     not text and source.startswith("#") and node.css_first("img") is None):
                 node.attrs["hidden"] = ""
+                for part in list(node.traverse(include_text=True)) if text else ():
+                    if part.tag == "-text":
+                        part.decompose()               # a heading that names another link leaves its sign out
                 continue
             if not links:
                 del node.attrs["href"]
                 continue
-            if name_text := " ".join(filter(None, map(names.get, _labels(node)))):
-                node.attrs["aria-label"] = name_text
-                size += len(name_text)
+            if labels := _labels(node):
+                named.append((node, labels))
         elif _target(source)[1] is None:
             source = next(iter((attributes.get("srcset") or "").split()), "").rstrip(",")
         if base and source:
@@ -931,14 +935,20 @@ def _prepare_destinations(parser, links: bool) -> None:
                 source = urljoin(base, source)
             except ValueError:
                 pass                                   # the malformed address stays as written
-        # A base address or a name that many links repeat must not fill the memory first.
-        size += len(source)
-        if size > _MARKDOWN_BYTE_LIMIT:
-            raise BrewdocError("HTML Markdown byte limit exceeded: %d" % _MARKDOWN_BYTE_LIMIT)
+        size = _repeated(size, source)
         if source != attributes.get(name):
             node.attrs[name] = source
         if node.tag == "a":
             spoken.add(source) if text else silent.append((node, source))
+    wanted, names = {label for _node, labels in named for label in labels}, {}
+    for node in parser.css("[id]") if wanted else ():
+        # A longer text is no name, and many links may repeat it.
+        if (label := node.attributes["id"]) in wanted and label not in names and len(node.text()) <= 200:
+            names[label] = node.text().strip()
+    for node, labels in named:
+        if name := " ".join(filter(None, map(names.get, labels))):
+            node.attrs["aria-label"] = name
+            size = _repeated(size, name)
     for node, target in silent:
         if target in spoken and "aria-label" in node.attributes:
             del node.attrs["aria-label"]
@@ -1005,13 +1015,13 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
 
 ROUTE = Route("html", "chapter", (".html", ".htm"), _render_html,
               ("dynamic browser content, scripts and stylesheets",
-               "graphical SVG content, canvas pixels and MathML semantics",
+               "graphical SVG content and canvas pixels",
                "active media and embeds",
-               "inline code styling in headings and inline layout of fenced examples",
-               "inline code monospace inside table cells",
-               "form controls and values except contextual button labels",
+               "text styling and layout inside code",
+               "form controls and values except contextual button labels and task list checkboxes",
                "images without alt text",
-               "navigation, header, footer and aside landmarks outside main or article content"),
+               "navigation, footer and aside landmarks and headers without a page title, "
+               "outside main or article content"),
               options=("article", "links"))
 
 

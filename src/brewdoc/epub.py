@@ -41,7 +41,8 @@ LIMITS = {
     "spine_items": 4_096, "table_columns": 256, "table_slots": 65_536,
     "total_table_slots": 262_144, "markdown_bytes": 8_388_608,
 }
-OMISSIONS = ("CSS, layout, pagination and font rendering", "scripts, forms and active media",
+OMISSIONS = ("CSS, layout, pagination and font rendering",
+             "scripts, form controls except task list checkboxes, and active media",
              "image pixels, images without alt text and graphical SVG content",
              "navigation semantics beyond declared TOC hierarchy")
 FIXED_LAYOUT = "page layout of this fixed-layout book, whose text follows the source order"

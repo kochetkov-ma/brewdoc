@@ -399,10 +399,9 @@ ARTICLE_MARKDOWN = (
     "| VBA source module capability | not applicable |\n| VBA source module count | not applicable |\n\n"
     "## Artifacts\n\nNone.\n\n## Known omissions\n\n"
     "- dynamic browser content, scripts and stylesheets\n"
-    "- graphical SVG content, canvas pixels and MathML semantics\n- active media and embeds\n"
-    "- inline code styling in headings and inline layout of fenced examples\n- inline code monospace inside table cells\n"
-    "- form controls and values except contextual button labels\n- images without alt text\n"
-    "- navigation, header, footer and aside landmarks outside main or article content\n"
+    "- graphical SVG content and canvas pixels\n- active media and embeds\n- text styling and layout inside code\n"
+    "- form controls and values except contextual button labels and task list checkboxes\n- images without alt text\n"
+    "- navigation, footer and aside landmarks and headers without a page title, outside main or article content\n"
     "- body content outside the selected article or main subtree and navigation inside it; "
     "complete page coverage is not claimed\n\n"
     '<a id="brewdoc-contents"></a>\n## Contents\n\n- [Chapter 1: "Page"](#brewdoc-chapter-000001)\n\n'

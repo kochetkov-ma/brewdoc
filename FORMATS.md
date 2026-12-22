@@ -330,13 +330,12 @@ Markdown viewer may load external images. Source IDs never become output anchors
 HTML receipts list the following `not_carried` entries in order.
 
 1. dynamic browser content, scripts and stylesheets
-2. graphical SVG content, canvas pixels and MathML semantics
+2. graphical SVG content and canvas pixels
 3. active media and embeds
-4. inline code styling in headings and inline layout of fenced examples
-5. inline code monospace inside table cells
-6. form controls and values except contextual button labels
-7. images without alt text
-8. navigation, header, footer and aside landmarks outside main or article content
+4. text styling and layout inside code
+5. form controls and values except contextual button labels and task list checkboxes
+6. images without alt text
+7. navigation, footer and aside landmarks and headers without a page title, outside main or article content
 
 Comments/head/scripts/styles/templates/active embeds are excluded. The `hidden` attribute,
 `aria-hidden=true` and effective inline `display:none`, `visibility:hidden` or
