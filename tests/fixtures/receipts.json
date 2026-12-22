@@ -68,15 +68,13 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "doc",
   "tables": 1,
-  "text_regions": 10,
+  "text_regions": 12,
   "unit_keys": [
    "chapter/000001",
-   "chapter/000002",
-   "chapter/000003",
-   "chapter/000004"
+   "chapter/000002"
   ],
   "unit_kind": "chapter",
-  "units": 4
+  "units": 2
  },
  "docx/tika-testWORD_various.docx": {
   "artifacts": [],
@@ -86,7 +84,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "doc",
   "tables": 1,
-  "text_regions": 28,
+  "text_regions": 30,
   "unit_keys": [
    "chapter/000001"
   ],

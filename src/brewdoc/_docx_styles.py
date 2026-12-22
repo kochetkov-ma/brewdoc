@@ -46,12 +46,14 @@ LEGAL_FORMATS = {**dict.fromkeys(DECIMAL_FORMATS | frozenset("""
 
 @dataclass(frozen=True, slots=True)
 class WordParagraph:
-    """Heading 1 to 9 or 0 for body text, and kind "bullet", "number" or "" with its label."""
+    """Heading 1 to 9 or 0 for body text, and kind "bullet", "number" or "" with its label.
+    An `unnumbered` paragraph has a number whose text is unknown."""
 
     heading: int = 0
     kind: str = ""
     label: str = ""
     level: int = 0
+    unnumbered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,8 +103,12 @@ def _word_tag(element: Element, local_name: str) -> bool:
 
 
 def _word_child(element: Element | None, local_name: str) -> Element | None:
-    return next((child for child in (() if element is None else element)
-                 if _word_tag(child, local_name)), None)
+    if element is not None:
+        names = W + local_name, W_STRICT + local_name
+        for child in element:
+            if child.tag in names:
+                return child
+    return None
 
 
 def _word_attribute(element: Element | None, name: str = "val") -> str | None:
@@ -320,7 +326,9 @@ class WordStyles:
         if current is None:
             return WordParagraph(heading)
         kind, label = self._label(current, list_id, index, story)
-        return WordParagraph(heading, kind, label, index) if label else WordParagraph(heading)
+        if not label:
+            return WordParagraph(heading, unnumbered=kind == "unknown")
+        return WordParagraph(heading, kind, label, index)
 
     def _label(self, current: _List, list_id: int, index: int, story: object) -> tuple[str, str]:
         """Advance the counters of this story, then write the level text if every number is known."""
@@ -360,5 +368,5 @@ class WordStyles:
                 form = LEGAL_FORMATS.get(form, "")
             numbers[digit] = _number_text(None if story in self._lost else counts[place], form)
             if numbers[digit] is None:
-                return "", ""
+                return "unknown" if level.text.strip(BLANKS) else "", ""
         return "number", PLACEHOLDER_RE.sub(lambda match: numbers[match[1]], level.text).strip(BLANKS)

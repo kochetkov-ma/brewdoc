@@ -527,7 +527,7 @@ def _is_on(properties: dict[str, str | None], name: str) -> bool:
     return name in properties and properties[name] not in ("0", "false", "off")
 
 
-def _run_text(child: Element) -> str:
+def _run_character(child: Element) -> str:
     """Return the characters one child adds to a math run."""
     kind = _local(child)
     if kind == "sym":
@@ -544,7 +544,7 @@ def _run_text(child: Element) -> str:
 def _run_nodes(element: Element, upright: bool, aligned: bool) -> list[Node]:
     """Split one math run into numbers, letters or upright words, spaces and operators."""
     properties = _properties(element)
-    text = "".join(map(_run_text, element))
+    text = "".join(map(_run_character, element))
     if _is_on(properties, "nor"):
         return [("mtext", text, [], {})]
     pattern = _UPRIGHT_TOKEN if upright or properties.get("sty") == "p" else _RUN_TOKEN

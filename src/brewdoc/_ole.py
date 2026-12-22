@@ -143,9 +143,10 @@ def embedded_document_name(name, data, context, location):
     """Recognize supported document names or validated container entry structures."""
     if PurePosixPath(name).suffix.lower() in DOCUMENT_SUFFIXES:
         return name
-    if b"%PDF-" in data[:1024]:
+    archived = data.startswith((b"PK\x03\x04", b"PK\x05\x06"))
+    if b"%PDF-" in data[:1024] and not archived:          # an archive may store a PDF at its start
         return name + ".pdf"
-    if data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+    if archived:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 infos = archive.infolist()

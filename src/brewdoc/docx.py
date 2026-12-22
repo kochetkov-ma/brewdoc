@@ -1,190 +1,482 @@
-"""DOCX adapter: OPC main part paragraphs and tables in reading order, stdlib only."""
+"""DOCX adapter: the main story with its styles, numbers, links and notes in reading order, stdlib only."""
 
 from __future__ import annotations
 
 import re
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from dataclasses import replace
+from itertools import chain, groupby, islice
 from pathlib import Path
 from xml.etree.ElementTree import Element
 
-from brewdoc.common import (BrewdocError, Rendered, Route, _ZipBudget, _assemble,
-                            _check_zip_members, _opc_main_part, _xml_part, new_tally,
-                            reading, sanitise)
+from brewdoc._docx_styles import (BULLET, W, W_STRICT, WordStyles, _integer, _setting, _word_attribute,
+                                  _word_child, _word_flag)
+from brewdoc._formula import _run_character, linear_formula, office_formula
+from brewdoc._symbols import symbol_text
+from brewdoc.common import (BrewdocError, Rendered, Route, TextRun, _alternate_branches, _assemble,
+                            _check_zip_members, _flat_list, _link_tokens, _list_marker, _local_name,
+                            _note_blocks, _object_line, _opc_main_part, _optional_xml_part,
+                            _relationship_part, _resolve_ooxml_part, _run_label, _run_text,
+                            _source_lines, _xml_part, _ZipBudget, new_tally, reading, sanitise)
 
-W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-W_STRICT = "{http://purl.oclc.org/ooxml/wordprocessingml/main}"
-W_NAMESPACES = (W, W_STRICT)
-WORD_TAGS = {namespace + name: name for namespace in W_NAMESPACES
-             for name in ("tbl", "tr", "tc", "p", "txbxContent", "t", "tab", "br", "cr")}
-MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 DOC_BODY = "Body"                     # the chapter of a document that declares no headings
-HEADING_STYLE_RE = re.compile(r"(?:Heading[1-9]|Title)")
+TAGS = {namespace + name: name for namespace in (W, W_STRICT) for name in """
+    p tbl tr tc r t tab ptab br cr sym noBreakHyphen ruby drawing hyperlink fldSimple fldChar instrText
+    sdt sdtContent customXml smartTag ins moveTo del moveFrom txbxContent altChunk subDoc
+    footnoteReference endnoteReference commentReference""".split()}
+TAGS |= {namespace + name: name for name in ("oMath", "oMathPara") for namespace in (
+    "{http://schemas.openxmlformats.org/officeDocument/2006/math}",
+    "{http://purl.oclc.org/ooxml/officeDocument/math}")}
+VML = "{urn:schemas-microsoft-com:vml}"
+TAGS |= {VML + name: "shape" for name in "arc curve group image line oval polyline rect roundrect shape".split()}
+TAGS |= {VML + "textbox": "textbox", VML + "textpath": "textpath",
+         "{http://schemas.openxmlformats.org/drawingml/2006/picture}pic": "pic",
+         "{http://purl.oclc.org/ooxml/drawingml/picture}pic": "pic"}
+WRAPPERS = {"sdt", "sdtContent", "customXml", "smartTag", "ins", "moveTo"}
+BLOCKS = ("p", "oMathPara", "tbl")
+BREAKS = {"br": "\n", "cr": "\n", "ptab": " "}
+LEAVES = {"t", "tab", "sym", "noBreakHyphen", "oMath", *BREAKS}
+WHITESPACE = str.maketrans("\t\r\n", "   ")    # a line feed inside w:t is source formatting
+COLUMNS = 63                                  # Word's own maximum of grid columns
+OBJECTS = {"chart": "Chart", "chartex": "Chart", "diagram": "Diagram"}
+PLAIN = (False, False, False, "")             # bold, italic, strike and position of a run
+LINK_FIELD_RE = re.compile(r'\s*HYPERLINK\s+(?:"([^"]*)"|([^\s"\\]\S*))(?:.*?\\l\s+"([^"]*)")?', re.I | re.S)
+CONTENTS_FIELD_RE = re.compile(r"\s*TOC\b", re.I)
+CONTENTS = "contents and figure lists, which repeat headings and captions"
 
 
-def _word_tag(element, local_name: str) -> bool:
-    return element.tag == W + local_name or element.tag == W_STRICT + local_name
+def _link(target: str, bookmark: str | None) -> str:
+    """Add the bookmark of an external target; a link inside the document has no target."""
+    target = target.strip()
+    return "" if target[:1] in ("", "#") else target + ("#" + bookmark if bookmark and "#" not in target else "")
 
 
-def _word_child(element, local_name: str):
-    return next((child for child in element if _word_tag(child, local_name)), None)
+def _field_target(code: str) -> str:
+    """Return the link of a HYPERLINK field, or "" for a bookmark alone and any other field."""
+    link = LINK_FIELD_RE.match(code)
+    return _link(link[1] or link[2] or "", link[3]) if link else ""
 
 
-def _word_value(element) -> str | None:
-    return next((element.get(namespace + "val") for namespace in W_NAMESPACES
-                 if element.get(namespace + "val") is not None), None)
+def _form_value(field: Element) -> str:
+    """Return the box or the chosen entry of a legacy form field."""
+    data = _word_child(field, "ffData")
+    box, choices = _word_child(data, "checkBox"), _word_child(data, "ddList")
+    if box is not None:
+        return "☒" if _word_flag(box, "default" if _word_child(box, "checked") is None else "checked") else "☐"
+    entries = [_word_attribute(entry) or "" for entry in (() if choices is None else choices)
+               if _local_name(entry.tag) == "listEntry"]
+    chosen = _integer(_setting(choices, "result"), _integer(_setting(choices, "default"), 0))
+    return entries[chosen] if chosen in range(len(entries)) else ""
 
 
-def _doc_fragments(node: Element) -> Iterator[tuple[str, Element, bool]]:
-    """Join inline runs within each Word block. Only explicit breaks yield empty strings."""
-    current = []
-    previous = (node, False)
-    stack = [(iter((node,)), previous)]
-    while stack:
-        children, block = stack[-1]
-        element = next(children, None)
-        if element is None:
-            stack.pop()
-        elif element.tag == MC + "AlternateContent":
-            fallback = next((child for child in element if child.tag == MC + "Fallback"), None)
-            if fallback is not None:
-                stack.append((iter(fallback), block))
-        else:
-            tag = WORD_TAGS.get(element.tag)
-            if tag in ("p", "txbxContent", "tbl", "tr", "tc"):
-                block = (element, block[1] or tag == "txbxContent")
-            elif tag in ("tab", "br", "cr") or (tag == "t" and element.text):
-                line_break = tag in ("br", "cr")
-                if current and (block is not previous or line_break):
-                    yield "".join(current), *previous
-                    current.clear()
-                if line_break:
-                    yield "", *block
-                else:
-                    current.append(" " if tag == "tab" else element.text)
-                    previous = block
-            stack.append((iter(element), block))
-    if current:
-        yield "".join(current), *previous
+def _field_results(root: Element) -> dict[Element, str | bool | None]:
+    """Map the leaves of field results to their link, None in a contents table and False behind a form value."""
+    leaves, fields, results, controls = [], [], [], []
+    for element in root.iter():
+        tag = TAGS.get(element.tag)
+        if tag in LEAVES:
+            leaves.append(element)
+        elif tag == "instrText" and fields and fields[-1][2] is None:
+            fields[-1][1].append(element.text or "")
+        elif tag == "fldChar":
+            kind = _word_attribute(element, "fldCharType")
+            if kind == "begin":
+                fields.append([element, [], None])
+            elif kind == "separate" and fields:
+                fields[-1][2] = len(leaves)
+            elif kind == "end" and fields:        # an unclosed field changes nothing
+                begin, code, start = fields.pop()
+                code = "".join(code)
+                target, contents = _field_target(code), CONTENTS_FIELD_RE.match(code)
+                if start is not None and (target or contents or _form_value(begin)):
+                    results.append((start, -len(leaves), target or (None if contents else False)))
+        elif tag == "sdt" and _setting(_word_child(_word_child(element, "sdtPr"), "docPartObj"),
+                                       "docPartGallery") == "Table of Contents":
+            controls.append(element)
+    found, covered = {}, 0
+    for start, stop, target in sorted(results, key=lambda result: result[:2]):     # outer fields first
+        found.update(dict.fromkeys(leaves[max(start, covered):-stop], target))
+        covered = max(covered, -stop)
+    for control in controls:
+        if control not in found:                  # else inside another contents table
+            found.update((element, None) for element in control.iter()
+                         if TAGS.get(element.tag) in LEAVES or TAGS.get(element.tag) == "sdt")
+    return found
 
 
-def _doc_blocks(node: Element, tally: dict, *, preserve_unicode: bool) -> Iterator[str]:
-    """Rejoin host runs across invisible boxes before whitespace cleanup."""
-    pending = []
-    previous = None
-    probe = None
-    for fragment, block, boxed in _doc_fragments(node):
-        if fragment and boxed and block is not previous:
-            if probe is None:
-                probe = new_tally()
-            if not sanitise(fragment, probe, preserve_unicode=preserve_unicode).strip():
-                sanitise(fragment, tally, preserve_unicode=preserve_unicode)
+def _columns(properties: Element | None, name: str, default: int) -> int:
+    """Read a count of grid columns; an unusable one is the default."""
+    count = _integer(_setting(properties, name), default)
+    return min(count, COLUMNS) if count > 0 else default
+
+
+def _own_text(drawing: Element) -> str:
+    """Return the text of a drawing without spaces; the text of a drawing inside it is not its own."""
+    texts, pending = [], list(drawing)
+    while pending:
+        element = pending.pop()
+        tag = TAGS.get(element.tag)
+        if tag == "t":
+            texts.append(element.text or "")
+        if tag not in ("drawing", "textbox"):
+            pending += element
+    return "".join("".join(reversed(texts)).split())
+
+
+def _mark_removed(paragraph: Element) -> bool:
+    """Tell whether a tracked change removes the paragraph mark, which joins the next paragraph."""
+    mark = _word_child(_word_child(paragraph, "pPr"), "rPr")
+    return mark is not None and any(_word_child(mark, name) is not None for name in ("del", "moveFrom"))
+
+
+class _Document:
+    """Read the main story and the notes it cites. Optional parts add structure and never refuse a file."""
+
+    def __init__(self, package: zipfile.ZipFile, part: str, root: Element, body: Element, budget: _ZipBudget,
+                 tally: dict, preserve_unicode: bool) -> None:
+        self.body, self.tally, self.preserve_unicode = body, tally, preserve_unicode
+        self.found: dict[str, int] = {}                         # omissions of this document, 0 without a count
+        self.branches: dict[Element, Element | None] = {}
+        self.targets: dict[Element, str | bool | None] = {}     # links; None and False hide an element
+        self.notes: dict[tuple[str, str | None], Element] = {}
+        self.numbers: dict[tuple[str, str | None], int] = {}
+        self.cited: list[Element] = []                          # notes in reference order
+        optional: dict[str, Element | None] = {}
+        for relationship in self._resolve(package, part, root, budget):
+            kind = relationship.get("Type", "").rpartition("/")[2]
+            if kind not in ("styles", "numbering", "footnotes", "endnotes") or kind in optional:
                 continue
-        if pending and (block is not previous or not fragment):
-            yield "".join(pending)
-            pending.clear()
-        if fragment:
-            pending.append(fragment)
-            previous = block
-        else:
-            yield ""
-            previous = None
-    if pending:
-        yield "".join(pending)
+            try:
+                name = _resolve_ooxml_part(part, relationship.get("Target", ""))
+            except BrewdocError:
+                name = ""
+            content = optional[kind] = _optional_xml_part(package, name, budget)
+            if content is None:
+                self.found["unreadable part: " + kind] = 0
+            elif kind.endswith("notes"):
+                self._resolve(package, name, content, budget)
+                self.notes.update(((kind[:-1] + "Reference", _word_attribute(note, "id")), note) for note in content)
+        self.styles = WordStyles(optional.get("styles"), optional.get("numbering"))
 
+    def _resolve(self, package: zipfile.ZipFile, part: str, root: Element, budget: _ZipBudget) -> Iterable[Element]:
+        """Choose the alternatives and links of one part; return its relationships."""
+        name = _relationship_part(part)
+        relationships = _optional_xml_part(package, name, budget)
+        if relationships is None:
+            relationships = ()
+            if name in package.namelist():
+                self.found["unreadable part: relationships"] = 0
+        links = {item.get("Id"): item.get("Target", "") for item in relationships
+                 if item.get("TargetMode") == "External"}
+        self.branches.update(_alternate_branches(root))
+        self.targets.update(_field_results(root))
+        for element in root.iter():
+            if TAGS.get(element.tag) == "hyperlink":
+                key = next((value for name, value in element.items() if name.endswith("}id")), None)
+                if key in links:
+                    self.targets[element] = _link(links[key], _word_attribute(element, "anchor"))
+        return relationships
 
-def _doc_lines(node, tally: dict, *, preserve_unicode: bool, heading: bool = False) -> list[str]:
-    """Clean each block once against the live tally. Labels retain original Unicode."""
-    lines, current = [], []
-    for fragment in _doc_blocks(node, tally, preserve_unicode=preserve_unicode):
-        if fragment:
-            text = sanitise(fragment, tally, preserve_unicode=preserve_unicode).strip()
-            if text:
-                current.append(fragment.strip() if heading else text)
-        elif current:
-            lines.append(" ".join(current))
-            current.clear()
-    if current:
-        lines.append(" ".join(current))
-    return lines
+    def _count(self, omission: str) -> None:
+        self.found[omission] = self.found.get(omission, 0) + 1
 
-
-def _doc_style(node) -> str:
-    properties = _word_child(node, "pPr")
-    style = _word_child(properties, "pStyle") if properties is not None else None
-    return (_word_value(style) or "") if style is not None else ""
-
-
-def _doc_span(cell) -> int:
-    """Use at least one column; missing or unusable grid spans fall back to one."""
-    properties = _word_child(cell, "tcPr")
-    span = _word_child(properties, "gridSpan") if properties is not None else None
-    try:
-        return max(1, int(_word_value(span))) if span is not None else 1
-    except (TypeError, ValueError):
-        return 1
-
-
-def _doc_rows(table, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
-    """Preserve direct rows with cells, including blank rows, and pad horizontal spans."""
-    rows = []
-    for row in table:
-        if not _word_tag(row, "tr"):
-            continue
-        cells = []
-        for cell in row:
-            if not _word_tag(cell, "tc"):
+    def _inside(self, node: Element, names: tuple[str, ...]) -> Iterator[Element | list[Element]]:
+        """Yield tables, rows, cells or lists of joined paragraphs through wrappers that Word does not show."""
+        stack, joined = [iter(node)], []
+        while stack:
+            element = next(stack[-1], None)
+            if element is None:
+                stack.pop()
                 continue
-            cells.append(" ".join(_doc_lines(cell, tally, preserve_unicode=preserve_unicode)).replace("\n", " "))
-            cells += [""] * (_doc_span(cell) - 1)
-        if cells:
-            rows.append(cells)
-    return rows
+            tag = TAGS.get(element.tag)
+            if tag in names and tag in ("p", "oMathPara"):
+                joined.append(element)
+                if not _mark_removed(element):
+                    yield joined
+                    joined = []
+            elif tag in names:
+                if joined:
+                    yield joined
+                    joined = []
+                if _word_child(_word_child(element, "trPr"), "del") is None:
+                    yield element
+            elif tag in WRAPPERS or element in self.branches:
+                branch = self.branches.get(element, element)
+                if branch is not None:
+                    stack.append(iter(branch))
+            elif tag in ("altChunk", "subDoc"):
+                self._count("embedded documents")
+        if joined:
+            yield joined
+
+    def _plain(self, text: str | None) -> str:
+        return " ".join(sanitise(text or "", self.tally, preserve_unicode=self.preserve_unicode).split())
+
+    def _text(self, runs: list[TextRun]) -> str:
+        return _run_text(runs, self.tally, preserve_unicode=self.preserve_unicode) if runs else ""
+
+    def _record(self, drawing: Element) -> str:
+        """Describe a chart, a picture or a shape without text of its own, and count what stays unsaid."""
+        parts, text = {_local_name(part.tag): part for part in drawing}, ""
+        kind, properties, group = "Image", drawing, drawing.tag == VML + "group"
+        if TAGS[drawing.tag] == "pic":            # one of a group
+            properties = next(iter(parts.get("nvPicPr", ())), {})
+        elif TAGS[drawing.tag] == "drawing":
+            frame = {_local_name(child.tag): child for child in next(iter(drawing), ())}
+            properties, content = frame.get("docPr", {}), next(iter(frame.get("graphic", ())), {})
+            source = content.get("uri", "").rpartition("/")[2]
+            if source == "picture":               # its content repeats the properties
+                self.targets.update(dict.fromkeys(content, False))
+            else:
+                kind, group = OBJECTS.get(source, "Shape"), source in ("wordprocessingGroup", "wordprocessingCanvas")
+                text = _own_text(drawing) if kind == "Shape" else ""
+        elif "imagedata" not in parts:
+            kind, text = "Shape", _own_text(parts.get("textbox", ()))
+            text += "".join(parts.get("textpath", {}).get("string", "").split())
+        alt = (properties.get("descr") or properties.get("alt") or "").strip()
+        title = properties.get("title", "").strip()
+        described = {"".join(value.split()) for value in (alt, title)} - {""}
+        if text and not group:
+            if described - {text}:
+                self._count("alternative text of shapes with text")
+            return ""
+        if described or kind in OBJECTS.values():
+            fields = {"name": "" if kind == "Image" else properties.get("name"), "alt": alt or title,
+                      "caption": title if alt else ""}
+            return _object_line(kind, **{key: self._plain(value) for key, value in fields.items()})
+        if kind == "Image":
+            self._count("pictures without alternative text")
+        elif not text and drawing.tag != VML + "group":      # the shapes of a VML group count on their own
+            self._count("shapes without text or alternative text")
+        return ""
+
+    def _cite(self, kind: str, key: str | None) -> int:
+        """Number a note at its first reference; return 0 when its text is missing."""
+        note = self.notes.get((kind, key))
+        if note is None:
+            self._count("notes without text")
+            return 0
+        if (kind, key) not in self.numbers:
+            self.cited.append(note)
+            self.numbers[kind, key] = len(self.cited)
+        return self.numbers[kind, key]
+
+    def _inline(self, paragraphs: list[Element]) -> tuple[list[TextRun], list[tuple[int, object]]]:
+        """Read one paragraph as runs, and boxes, WordArt or records with the number of runs before each."""
+        runs, beside = [], []
+        # Each frame holds nodes, then bold, italic, strike, position and link of a run, then its font.
+        nodes = chain.from_iterable([item] if TAGS[item.tag] == "oMathPara" else item for item in paragraphs)
+        stack = [(nodes, (*PLAIN, None), None)]
+        while stack:
+            nodes, form, font = stack[-1]
+            node = next(nodes, None)
+            if node is None:
+                stack.pop()
+                continue
+            if isinstance(node, str):
+                runs.append(TextRun(node, *form))
+                continue
+            tag, inner = TAGS.get(node.tag), node
+            if node in self.targets:
+                if self.targets[node] is None:
+                    self.found[CONTENTS] = 0
+                if not isinstance(self.targets[node], str):
+                    continue
+                form = (*form[:4], self.targets[node])
+            if tag in LEAVES:
+                text = (linear_formula(office_formula(node)) if tag == "oMath" else
+                        symbol_text((node.text or "").translate(WHITESPACE), font) if tag == "t" else
+                        BREAKS.get(tag) or _run_character(node))
+                runs.append(TextRun(text, *form))
+                if tag != "t" or not len(node):   # damaged files nest w:t
+                    continue
+            if tag in ("del", "moveFrom") or node.tag.endswith("Pr"):
+                continue
+            if tag in ("p", "tbl", "txbxContent"):
+                beside.append((len(runs), [node] if tag == "p" else node))
+                continue
+            if tag == "r":
+                properties, form, font = _word_child(node, "rPr"), (*PLAIN, form[4]), None
+                if properties is not None:
+                    position = {"superscript": "super", "subscript": "sub"}.get(_setting(properties, "vertAlign"), "")
+                    form = (_word_flag(properties, "b"), _word_flag(properties, "i"),
+                            _word_flag(properties, "strike") or _word_flag(properties, "dstrike"), position, form[4])
+                    fonts = _word_child(properties, "rFonts")
+                    font = _word_attribute(fonts, "hAnsi") or _word_attribute(fonts, "ascii")
+            elif tag == "oMathPara":
+                inner = chain(("\n",), chain.from_iterable((formula, "\n") for formula in node))
+            elif tag == "ruby":
+                parts = {_local_name(part.tag): part for part in node}
+                spoken = "".join(leaf.text or "" for part in parts.get("rt", ()) for leaf in part.iter()
+                                 if TAGS.get(leaf.tag) == "t")
+                inner = chain(parts.get("rubyBase", ()), ("(%s)" % spoken,) if spoken.strip() else ())
+            elif tag == "fldSimple":
+                code = _word_attribute(node, "instr") or ""
+                if CONTENTS_FIELD_RE.match(code):
+                    self.found[CONTENTS] = 0
+                    continue
+                form = (*form[:4], _field_target(code) or form[4])
+            elif tag == "fldChar":
+                inner = (_form_value(node),)
+            elif tag in ("footnoteReference", "endnoteReference"):
+                number = self._cite(tag, _word_attribute(node, "id"))
+                if number:
+                    runs.append(TextRun("[^%d]" % number, literal=True))
+            elif tag == "commentReference":
+                self._count("comments")
+            elif tag in ("altChunk", "subDoc"):
+                self._count("embedded documents")
+            elif tag in ("drawing", "pic", "shape"):
+                line = self._record(node)
+                if line:
+                    beside.append((len(runs), ("text", [line])))
+            elif tag == "textpath":               # the text of a WordArt shape
+                text = self._text([TextRun(node.get("string", ""))])
+                if text:
+                    beside.append((len(runs), ("text", _source_lines(text))))
+            elif node in self.branches:
+                inner = self.branches[node]
+            if inner is not None:
+                stack.append((iter(inner), form, font))
+        return runs, beside
+
+    def _paragraph(self, group: list[Element], story: Element, in_cell: bool = False) -> Iterator[object]:
+        """Yield one paragraph as a block, then its boxes and records; a heading follows those before its text."""
+        facts, cited = self.styles.next_paragraph(group[-1], story), len(self.cited)
+        runs, beside = self._inline(group)
+        heading = facts.heading if story is self.body and not in_cell else 0
+        if heading:
+            start = next((index for index, run in enumerate(runs) if run.text.strip()), len(runs))
+            yield from (item for index, item in beside if index <= start)
+            beside = [(index, item) for index, item in beside if index > start]
+            runs = [replace(run, bold=False, italic=False) for run in runs]
+        listed = facts.kind and not heading and not in_cell
+        marker, label = _list_marker(facts.label) if listed else ("", facts.label.replace(BULLET, ""))
+        text = self._text(runs)
+        if facts.unnumbered and (text or beside):
+            self._count("paragraphs without their automatic number")
+        # A record alone keeps the label of its item.
+        if label.strip() and (text or any(isinstance(item, tuple) for _index, item in beside)):
+            runs.insert(0, TextRun(label.strip() + " "))
+            text = ("%s %s" % (self._text(runs[:1]), text)).rstrip()
+        blocks = []
+        if text and heading == 1:
+            repeat = any(run.literal or run.strike or _link_tokens(run.target) for run in runs)
+            blocks = [("title", text, repeat, _run_label(runs) or "Untitled", cited)]
+        elif text:
+            lines = text.split("\n") if in_cell else _source_lines(text, heading - 1 if heading else None)
+            blocks = [("heading" if heading else "text", [line for line in lines if line])]
+        if listed:                                # records belong to the item, boxes interrupt the list
+            blocks += [item for _index, item in beside if isinstance(item, tuple)]
+            beside = [(index, item) for index, item in beside if not isinstance(item, tuple)]
+            blocks = [("item", facts.level, marker, blocks)] if blocks else []
+        yield from blocks
+        yield from (item for _index, item in beside)
+
+    def _blocks(self, container: Element) -> Iterator[tuple]:
+        """Yield the blocks of a story in reading order; a box numbers its own lists."""
+        stack = [(self._inside(container, BLOCKS), container)]
+        while stack:
+            nodes, story = stack[-1]
+            node = next(nodes, None)
+            if node is None:
+                stack.pop()
+            elif isinstance(node, tuple):
+                self.tally["text_regions"] += len(node[3]) if node[0] == "item" else node[0] != "title"
+                yield node
+            elif isinstance(node, list):
+                stack.append((self._paragraph(node, story), story))
+            elif TAGS[node.tag] == "txbxContent":
+                stack.append((self._inside(node, BLOCKS), node))
+            elif rows := self._rows(node, story):
+                self.tally["tables"] += 1
+                yield "table", rows
+
+    def _rows(self, table: Element, story: Element) -> list[list[str]]:
+        """Keep every row that has cells, blank ones too, and pad the grid columns that no cell starts in."""
+        rows = []
+        for row in self._inside(table, ("tr",)):
+            cells = []
+            for cell in self._inside(row, ("tc",)):
+                cells.append(self._cell(cell, story))
+                cells += [""] * (_columns(_word_child(cell, "tcPr"), "gridSpan", 1) - 1)
+            if cells:
+                before, after = (_columns(_word_child(row, "trPr"), name, 0) for name in ("gridBefore", "gridAfter"))
+                rows.append([""] * before + cells + [""] * after)
+        return rows
+
+    def _cell(self, cell: Element, story: Element) -> str:
+        """Write paragraphs, boxes and nested rows on lines of their own, and the cells of a nested row on one."""
+        parts, joint = [], "\n"
+        stack = [(self._inside(cell, BLOCKS), story, None)]
+        while stack:
+            nodes, story, row = stack[-1]
+            node = next(nodes, None)
+            if node is None:
+                stack.pop()
+                joint = joint if row is None else "\n"
+            elif isinstance(node, tuple):
+                parts += [joint, "\n".join(node[1])]
+                joint = "\n"
+            elif isinstance(node, list):
+                stack.append((self._paragraph(node, story, in_cell=True), story, None))
+            else:
+                tag = TAGS[node.tag]
+                if tag == "tc":
+                    joint = " " if len(parts) > row else "\n"
+                names = {"tbl": ("tr",), "tr": ("tc",)}.get(tag, BLOCKS)
+                stack.append((self._inside(node, names), node if tag == "txbxContent" else story,
+                              len(parts) if tag == "tr" else None))
+        return "".join(parts[1:])
+
+    def _story(self, blocks: Iterable[tuple]) -> list[tuple]:
+        """Nest each unbroken run of list items."""
+        return [block for listed, group in groupby(blocks, lambda block: block[0] == "item")
+                for block in (_flat_list(item[1:] for item in group) if listed else group)]
+
+    def chapters(self) -> list[tuple[int, str, list[tuple]]]:
+        """Split the main story at Title and level 1 headings; notes close the chapter that cites them first."""
+        chapters = [(DOC_BODY, [], 0)]
+        for block in self._blocks(self.body):
+            if block[0] == "title":
+                chapters.append((block[3], [block[:3]], block[4]))
+            else:
+                chapters[-1][1].append(block)
+        if len(chapters) > 1 and not chapters[0][1]:
+            del chapters[0]
+        units, cited = [], enumerate(self.cited, 1)
+        for ordinal, (label, blocks, start) in enumerate(chapters, 1):
+            # The last chapter also takes the notes that only other notes cite.
+            count = chapters[ordinal][2] - start if ordinal < len(chapters) else None
+            blocks = self._story(blocks)
+            for number, note in islice(cited, count):
+                blocks += _note_blocks(number, self._story(self._blocks(note)))
+            units.append((ordinal, label, blocks))
+        return units
 
 
 def _render_doc(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> Rendered:
-    """Render body paragraphs and tables as ordered heading chapters; close the ZIP before assembly."""
-    tally = new_tally()
-    budget = _ZipBudget()
+    """Render the main story as heading chapters; the ZIP is closed before assembly."""
+    tally, budget = new_tally(), _ZipBudget()
     with reading(path, "document"), zipfile.ZipFile(path) as package:
         _check_zip_members(package, budget)
         part = _opc_main_part(package, budget)
-        body = _word_child(_xml_part(package, part, budget), "body")
-    if body is None:
-        raise BrewdocError("no document body: %s carries no <w:body> in %s" % (path, part))
-    chapters, heading, blocks = [], DOC_BODY, []
-    explicit_heading = False
-    for node in body:
-        if _word_tag(node, "tbl"):
-            rows = _doc_rows(node, tally, preserve_unicode=preserve_unicode)
-            if rows:
-                tally["tables"] += 1
-                blocks.append(("table", rows))
-        elif _word_tag(node, "p"):
-            is_heading = bool(HEADING_STYLE_RE.fullmatch(_doc_style(node)))
-            lines = _doc_lines(node, tally, preserve_unicode=preserve_unicode, heading=is_heading)
-            if not lines:
-                continue
-            if is_heading:
-                if blocks or explicit_heading:
-                    chapters.append((heading, blocks))
-                heading = re.sub(r"\s+", " ", " ".join(lines)).strip() or "Untitled"
-                blocks = []
-                explicit_heading = True
-            else:
-                tally["text_regions"] += 1
-                blocks.append(("text", lines))
-    if blocks or explicit_heading or not chapters:
-        chapters.append((heading, blocks))
-    units = [(ordinal, heading, chapter_blocks)
-             for ordinal, (heading, chapter_blocks) in enumerate(chapters, 1)]
-    return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(units), units, tally,
-                     not_carried=ROUTE.not_carried, preserve_unicode=preserve_unicode)
+        root = _xml_part(package, part, budget)
+        body = _word_child(root, "body")
+        if body is None:
+            raise BrewdocError("no document body: %s carries no <w:body> in %s" % (path, part))
+        document = _Document(package, part, root, body, budget, tally, preserve_unicode)
+    units = document.chapters()
+    found = ["%s: %d" % (name, count) if count else name for name, count in document.found.items()]
+    return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(units), units, tally, not_carried=ROUTE.not_carried,
+                     preserve_unicode=preserve_unicode, escaped=True, found=found)
 
 
 ROUTE = Route("doc", "chapter", (".docx",), _render_doc,
-              ("images, charts and the text drawn inside them",
-               "tracked changes, comments, footnotes, headers and footers",
+              ("images, charts, diagrams and embedded objects - only names and alternative text",
+               "deleted and moved-away text, comments, page headers and footers",
+               "text styling other than bold, italic, strikethrough, superscript and subscript",
                "a table's own formatting - only its cells, row by row"))
 
 

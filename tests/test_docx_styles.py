@@ -237,7 +237,7 @@ def test_number_formats_write_the_literal_label(form, number, label):
 
 @pytest.mark.parametrize("form,number", [
     *((values(numFmt=form), 3) for form in ("hex", "chicago", "russianLower", "hebrew1", "aiueo", "dollarText", "x", "")),
-    (CUSTOM % "001, 002, 003, ...", 7), ("<w:numFmt/>", 3), (values(numFmt="decimal"), 2**31),
+    (CUSTOM % "001, 002, 003, ...", 7), ("<w:numFmt/>", 3),
     (values(numFmt="lowerLetter"), 781), (values(numFmt="lowerLetter"), 0), (values(numFmt="upperRoman"), 4000),
     (values(numFmt="upperRoman"), 0),
 ])
@@ -246,8 +246,8 @@ def test_unsupported_formats_give_no_label(form, number):
     reader = WordStyles(None, part("numbering", abstract(0, plain_level(form, number)), instance(1, 0)))
     # WHEN its first paragraph is numbered.
     result = reader.next_paragraph(paragraph(direct(1, 0)))
-    # THEN no label is better than a wrong one.
-    assert result == WordParagraph(), "an unknown number must not be guessed"
+    # THEN no label is better than a wrong one, and the reader says so.
+    assert result == WordParagraph(unnumbered=True), "an unknown number must be named, not guessed"
 
 
 def test_text_boxes_and_notes_count_separately():
@@ -270,8 +270,9 @@ def test_text_boxes_and_notes_count_separately():
     ("Article %2 ", "decimal", WordParagraph(2, "number", "Article 1", 1)),
     ("Note:", "none", WordParagraph(2, "number", "Note:", 1)),
     ("", "none", WordParagraph(2)),
-    ("\uf0b7", "x", WordParagraph(2)),
-], ids=["bullet", "checkbox", "blank-bullet", "number", "text-only", "blank", "unknown-format"])
+    ("", "x", WordParagraph(2)),
+    ("\uf0b7", "x", WordParagraph(2, unnumbered=True)),
+], ids=["bullet", "checkbox", "blank-bullet", "number", "text-only", "blank", "blank-of-unknown-format", "unknown-format"])
 def test_list_kind_and_level(text, form, expected, namespace):
     # GIVEN a heading style on the second level of a list in either Word namespace.
     styles = part("styles", style("H", "heading 2", values(ilvl=1, numId=1)), namespace=namespace)
@@ -294,8 +295,9 @@ def test_list_kind_and_level(text, form, expected, namespace):
     part("numbering", instance(1, 0), abstract(0, values(numStyleLink="Loop"))),
     part("numbering", instance(1, 0), abstract(0, "<w:numStyleLink/>"), abstract(2, "<w:styleLink/>", *OUTLINE)),
     part("numbering", instance(1, 0), abstract(0, level(0, "%1" * 200))),
+    part("numbering", instance(1, 0), abstract(0, plain_level(values(numFmt="decimal"), 2**31))),
 ], ids=["missing", "wrong-root", "missing-definition", "missing-instance", "malformed-ids", "malformed-levels",
-        "malformed-overrides", "link-loop", "empty-links", "oversized-text"])
+        "malformed-overrides", "link-loop", "empty-links", "oversized-text", "oversized-start"])
 @pytest.mark.parametrize("properties", [
     direct(1, 0), direct(1, 9), direct("9" * 5000, "x"), "<w:numPr/>", "",
 ], ids=["numbered", "level-out-of-range", "malformed-numbers", "empty", "plain"])

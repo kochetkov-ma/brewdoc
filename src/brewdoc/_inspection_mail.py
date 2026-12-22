@@ -46,13 +46,13 @@ def _embedded_name(data, filename, media_type, charset, location, context):
     hinted = _MIME_SUFFIXES.get(media_type) or (original_suffix if original_suffix in _SUPPORTED else None)
     base = filename or "mime-%s" % location["mime_path"]
     detected = None
-    if re.search(rb"%PDF-[0-9]\.[0-9]", data[:1024]) and b"%%EOF" in data[-1024:]:
-        detected = ".pdf"
-    elif data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+    if data.startswith((b"PK\x03\x04", b"PK\x05\x06")):       # before PDF, which an archive may store at its start
         recognized = embedded_document_name("mime-payload", data, context, location)
         detected = PurePath(recognized).suffix if recognized else None
         if detected == ".xlsx" and hinted == ".xlsm":
             detected = ".xlsm"
+    elif re.search(rb"%PDF-[0-9]\.[0-9]", data[:1024]) and b"%%EOF" in data[-1024:]:
+        detected = ".pdf"
     elif hinted == ".xls" and len(data) >= 512 and data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         if data[28:30] == b"\xfe\xff" and int.from_bytes(data[30:32], "little") in (9, 12):
             detected = ".xls"

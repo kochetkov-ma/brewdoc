@@ -534,7 +534,7 @@ ODP_NEXT = ("</text:p></draw:text-box></draw:frame></draw:page><draw:page draw:n
         pytest.param("fence.docx", lambda path: docx(path, HEADING % "Intro" + PARAGRAPH % "```"
                                                      + PARAGRAPH % "First" + HEADING % "Next"
                                                      + PARAGRAPH % "Second"),
-                     '## Chapter 1: "Intro"\n\n\\```\n\nFirst\n\n## Chapter 2: "Next"\n\nSecond\n',
+                     '## Chapter 1: "Intro"\n\n\\`\\`\\`\n\nFirst\n\n## Chapter 2: "Next"\n\nSecond\n',
                      id="docx-backticks"),
         pytest.param("fence.pptx", lambda path: two_slides(path, "```"),
                      '## Slide 1: "Untitled"\n\n\\`\\`\\`\n\n## Slide 2: "Untitled"\n\ntwo\n',
