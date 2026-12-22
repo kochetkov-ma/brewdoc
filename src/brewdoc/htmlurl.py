@@ -808,6 +808,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if run_scripts:
                 stage = "javascript"
                 acquisition.update(javascript)
+                answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
@@ -827,8 +828,25 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             or request.get("method", "GET") != "GET" or request.get("body_present")
                             or request.get("headers")):
                         raise URLPolicyError("URL child request policy refused")
-                    return _fetch(request["url"], deadline=deadline, kind=request["kind"], budget=budget,
-                                  origin=request.get("origin"), requested_with=request.get("requested_with", False))
+                    kind = request["kind"]
+                    address, mark, fragment = request["url"].partition("#")
+                    answer = answers.get((kind, address))
+                    if answer is None:
+                        try:
+                            answer = _fetch(address, deadline=deadline, kind=kind, budget=budget,
+                                            origin=request.get("origin"),
+                                            requested_with=request.get("requested_with", False))
+                            aliases = (address, *answer["redirects"], answer["final_url"])
+                        except BrewdocError as exc:
+                            answer, aliases = exc, (address, getattr(exc, "resource_url", address))
+                        if kind != "api":
+                            for alias in aliases:
+                                answers[kind, alias.partition("#")[0]] = answer
+                    if isinstance(answer, BrewdocError):
+                        raise answer
+                    # Every tag sees its own fragment, unless the redirect set one.
+                    final = answer["final_url"]
+                    return answer | {"final_url": final if "#" in final else final + mark + fragment}
 
                 soft_window = max(0.0, started + acquisition["soft_window_seconds"] - time.monotonic())
                 if capture is None:

@@ -20,8 +20,8 @@ from urllib.parse import urljoin, urlsplit
 from .common import BrewdocError
 from ._standalone import child_command
 from ._urljs import LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE
-from ._urlpolicy import (_WRITES, URLPolicyError, URLResourceError, URLSyntaxError, URLTimeoutError, _header, _remaining,
-                         _script_kind, _search_body, _stored_writes, _validate_url)
+from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLSyntaxError,
+                         URLTimeoutError, _header, _remaining, _script_kind, _search_body, _stored_writes, _validate_url)
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
 _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
@@ -34,7 +34,7 @@ _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
 # Typed child stop causes -> parent-labelled original HTML; any other error refuses.
 _FALLBACKS = {'timing': 'initial_html_timeout_fallback', 'heap': 'initial_html_heap_fallback',
-              'dom': 'initial_html_dom_fallback', 'timers': 'initial_html_timer_fallback'}
+              'dom': 'initial_html_dom_fallback', **QUOTA_LABELS}
 
 
 def _capture_errors(errors: list[dict], limit: int) -> list[dict]:
@@ -154,6 +154,13 @@ def _receive(channel):
     if not isinstance(record, dict):
         raise BrewdocError('JS resource IPC record invalid')
     return record
+
+
+def _cut(channel):
+    """End a blocked read or write of the parent; Windows delivers whole messages, so its reads cannot stall."""
+    if sys.platform != 'win32':
+        with contextlib.suppress(OSError), socket.socket(fileno=os.dup(channel.fileno())) as end:
+            end.shutdown(socket.SHUT_RDWR)
 
 
 def _origin(url):
@@ -490,6 +497,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     reported = False
     timing_stop = False
     notified = False
+    quota = None
     parent_errors = []
     parent_error_count = 0
     recovery_deadline = deadline + 1
@@ -507,7 +515,14 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 cancelled = True
             except (ProcessLookupError, PermissionError):
                 pass
-    watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), terminate)
+    def expire():
+        """Stop the worker and, if it survives, end every wait for the rest of a record."""
+        terminate()
+        try:
+            process.wait(1)
+        except subprocess.TimeoutExpired:
+            _cut(parent)
+    watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), expire)
     watchdog.start()
     try:
         _send(parent, {'source': source, 'url': final_url, 'soft_window': soft_window,
@@ -528,6 +543,10 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     terminate()
                     if not cancelled and process.poll() is None:
                         raise BrewdocError('JS child cancellation unproved')
+                    try:
+                        process.wait(1)
+                    except subprocess.TimeoutExpired as exc:
+                        raise BrewdocError('JS child cancellation unproved') from exc
                 continue
             try:
                 message = _receive(parent)
@@ -549,6 +568,11 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                         return fetch(record)
                     response = _host_response(request, acquire, final_url, request_base)
                 except BrewdocError as exc:
+                    if isinstance(exc, URLQuotaError):
+                        # Only the worker knows whether the page also broke a hard rule, so let it stop itself.
+                        quota = exc
+                        _send(parent, {'quota': exc.quota})
+                        continue
                     if isinstance(exc, (URLPolicyError, URLResourceError)):
                         raise
                     if isinstance(exc, URLTimeoutError):
@@ -583,7 +607,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     watchdog.join()
                     recovery_deadline = min(recovery_deadline, offered, received_at + 1)
                     if not cancelled:
-                        watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), terminate)
+                        watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), expire)
                         watchdog.start()
             elif message.get('kind') == 'result':
                 result = message.get('result')
@@ -598,9 +622,12 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 return result
             elif message.get('kind') == 'error':
                 cause = next((name for wire, name in _FALLBACKS.items() if message == {'kind': 'error', 'cause': wire}), None)
-                if cause is None:
+                asked = message.get('cause') == getattr(quota, 'quota', None)
+                if cause is None or message['cause'] == 'script_size' and not asked:
                     raise BrewdocError('JS resource execution refused')
                 reported = fallback = True
+                if asked:
+                    raise quota
                 return _initial_capture(source, soft_window, parent_errors, parent_error_count, cause)
             else:
                 raise BrewdocError('JS resource IPC kind invalid')
@@ -765,6 +792,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         response = _receive(channel)
         if response.get('timing') is True:
             raise URLTimeoutError('JS loading deadline exceeded')
+        if 'quota' in response:
+            raise NativeError('page limit exceeded', resource=True, fallback=response['quota'])
         return response
     def module_source(name):
         """Retain redirected module identity and unknown graph completion; no fetch after the soft window."""
@@ -793,17 +822,24 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                  'Scripts', 'ScriptDone', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation')
         names += ('RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')
         native.save(['__small' + name for name in names])
+        def reached_limit():
+            """Refuse a hard violation, otherwise name the page limit that was hit, if any."""
+            reached = native.call('__smallViolation')
+            if reached == 'hard':
+                raise BrewdocError('JS resource scheduler or write limit exceeded')
+            return reached
         def call(name, *args):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
-                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Violation', 'Snapshot', 'Route', 'BoundBase',
+                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase',
                      'RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')):
                 raise BrewdocError('JS resource recovery callback refused')
             value = native.snapshot() if name == 'Snapshot' else native.call('__small' + name, *args)
-            if name != 'Violation' and int(native.call('__smallViolation')):
-                raise BrewdocError('JS resource scheduler or write limit exceeded')
+            reached = reached_limit()
             if process_memory() > PROCESS_LIMIT:
                 raise BrewdocError('JS resource process memory limit exceeded')
+            if reached:
+                raise NativeError('page limit exceeded', resource=True, fallback=reached)
             return value
         def inspect_pending(timers=None):
             """Observe actual pending work without running completion callbacks."""
@@ -964,6 +1000,14 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 time.sleep(0.005)
     except (NativeError, URLTimeoutError) as exc:
         if isinstance(exc, NativeError) and not exc.timing:
+            if booted and exc.fallback:
+                # One trusted read more, because no stop may hide a hard violation.
+                native.heap_exhausted = native.snapshot_refused = False
+                native.recovery_deadline = time.monotonic() + 1
+                try:
+                    reached_limit()
+                except NativeError as unread:
+                    raise BrewdocError('JS page limit check failed') from unread
             raise
         # Refuse an exceeded quota here: once told about timing, the parent may cancel this worker within one second.
         native.recovery_deadline = deadline + 1 if deadline is not None else time.monotonic() + 1

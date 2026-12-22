@@ -445,13 +445,15 @@ def test_page_native_promises_accept_the_exact_cumulative_job_limit():
     assert captured["counts"] == {"promise_jobs": 2000, "timer_callbacks": 0}, "exact native job accounting must survive the page factory"
 
 
-def test_page_native_promises_refuse_one_over_the_cumulative_job_limit():
+def test_page_native_promises_stop_one_over_the_cumulative_job_limit():
     # GIVEN one job over the unchanged 2,000 native-reaction cap.
     script = "for(let index=0;index<2001;index++)Promise.resolve(index).then(()=>{});emit({queued:2001});"
     # WHEN the cumulative native job pump observes the excess.
-    with pytest.raises(BrewdocError, match="resource"):
-        _capture(script)
-    # THEN no Promise facade or partial marker can downgrade hard resource refusal.
+    captured = _capture(script)
+    # THEN only the acquired page is published, under the job limit's own cause.
+    assert (captured["html"], captured["capture_status"], captured["errors"]) == (
+        _page(script), "partial", [{"category": "initial_html_job_fallback", "resource_url": None}],
+    ), "no Promise facade may publish the DOM of a page above the job limit"
 
 
 @pytest.mark.parametrize("mutation", [

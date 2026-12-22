@@ -97,6 +97,7 @@
   let writeBuffer = '';
   let pendingModules = 0;
   let violation = false;
+  let pageLimit = '';
   let inlineStyleUsed = false;
   let parseState = 'idle';
   let parsedView;
@@ -419,7 +420,7 @@
       const proposed = quota.bytes + utf8Bytes(text) - (existing ? utf8Bytes(stored.get(key)) : 0) +
         (existing ? 0 : utf8Bytes(key));
       if ((!existing && quota.keys >= 200) || proposed > 65536) {
-        violation = true;
+        pageLimit ||= 'storage';
         throw new RangeError('storage quota exceeded');
       }
       stored.set(key, text);
@@ -778,7 +779,7 @@
 
   function setTimer(callback, delay = 0, repeat = false, args = [], frame = false) {
     if (typeof callback !== 'function') throw new TypeError('string timers unsupported');
-    if (timers.size >= 200) { violation = true; throw new RangeError('timer count exceeded'); }
+    if (timers.size >= 200) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
     const id = nextId++;
     const milliseconds = Math.max(0, Math.min(2147483647, Number(delay) || 0));
     const targets = [];
@@ -1067,7 +1068,7 @@
   globalThis.__smallSetBase = url => { baseURL = url; };
   globalThis.__smallRoute = () => route.href;
   globalThis.__smallPending = () => pending.size;
-  globalThis.__smallViolation = () => violation ? 1 : 0;
+  globalThis.__smallViolation = () => violation ? 'hard' : pageLimit;
   globalThis.__smallScripts = () => {
     const found = [];
     for (const node of queryAll('script')) {

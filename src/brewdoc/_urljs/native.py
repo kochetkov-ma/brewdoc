@@ -914,7 +914,7 @@ class Context:
         count = 0
         while self.lib.JS_IsJobPending(self.runtime):
             if self.job_count >= 2000:
-                raise NativeError('native job count exceeded', resource=True)
+                raise NativeError('native job count exceeded', resource=True, fallback='jobs')
             context = _PTR()
             state = self.lib.JS_ExecutePendingJob(self.runtime, ctypes.byref(context))
             self._check(_Value(_Union(integer=0), 6 if state < 0 else 3))

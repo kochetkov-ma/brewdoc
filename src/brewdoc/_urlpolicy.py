@@ -65,6 +65,7 @@ class URLQuotaError(URLResourceError):
     def __init__(self, message: str, quota: str):
         """Accept only a quota that has its own partial label."""
         super().__init__(message)
+        self.quota = quota
         self.label = QUOTA_LABELS[quota]
 
 

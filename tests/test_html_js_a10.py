@@ -522,16 +522,18 @@ storage.setItem('','x'.repeat(65533));
 storage.setItem({toString(){storage.setItem('i','x');return 'o';}},'y');
 """, id="reentrant-key-coercion-cannot-bypass-quota"),
 ])
-def test_caught_ephemeral_storage_overflow_remains_a_hard_refusal_after_clear(mutation):
+def test_caught_ephemeral_storage_overflow_keeps_only_the_acquired_page_after_clear(mutation):
     # GIVEN a real available storage API and one over a key or UTF-8 byte bound.
     _require_storage_api()
     script = "const storage=localStorage;try{" + mutation + """}catch(error){}
 storage.clear();document.querySelector('#result').textContent=JSON.stringify({length:storage.length});
 """
     # WHEN page code catches overflow and clears every stored value.
-    with pytest.raises(BrewdocError, match="resource"):
-        _capture_page(script)
-    # THEN the sticky resource refusal prevents publication despite the empty map.
+    captured = _capture_page(script)
+    # THEN the sticky limit publishes the acquired page under its cause despite the empty map.
+    assert (captured["snapshot_kind"], captured["errors"], ">pending</p>" in captured["html"]) == (
+        "initial_html_storage_fallback", [{"category": "initial_html_storage_fallback", "resource_url": None}], True,
+    ), "a caught storage overflow must not publish what the page wrote after it"
 
 
 STORAGE_STATE_PROBE = """
@@ -560,7 +562,7 @@ def inspect_storage():
         context.eval('globalThis.__storageProbe=()=>{'+sys.argv[1]+';return JSON.stringify(observation);};','storage-unit')
         context.save(['__storageProbe'])
         state=json.loads(context.call('__storageProbe'))
-        return {'state':state,'violation':int(context.call('__smallViolation'))}
+        return {'state':state,'violation':context.call('__smallViolation')}
 
 htmljs._CHILD_ONLY=True
 result=htmljs._guarded_call(inspect_storage,protect=True)
@@ -597,9 +599,9 @@ const observation={rejected,length:storage.length,keys:Object.keys(storage),valu
 """
     # WHEN the unchanged native context executes the real installed glue under the guarded thread.
     checked = subprocess.run([sys.executable, "-I", "-c", STORAGE_STATE_PROBE, script], capture_output=True, timeout=10)
-    # THEN failed writes leave the prior map intact while coercion side effects and sticky violation survive.
+    # THEN failed writes leave the prior map intact while coercion side effects and the sticky limit survive.
     assert (checked.returncode, checked.stderr) == (0, b""), "the guarded storage state probe must finish normally"
-    assert json.loads(checked.stdout) == {"state": expected, "violation": 1}, "quota overflow must be atomic after coercion and retain the sticky violation"
+    assert json.loads(checked.stdout) == {"state": expected, "violation": "storage"}, "quota overflow must be atomic after coercion and retain the sticky limit"
 
 
 def test_ephemeral_storage_overwrite_and_remove_release_existing_byte_usage():

@@ -67,9 +67,7 @@ def test_runaway_script_timing_preserves_valid_available_dom():
     pytest.param('try{function f(){f()}f()}catch(e){}', marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
     pytest.param('try{const code="function f(){let "+Array.from({length:2000},(_,i)=>"v"+i+"=0").join(",")+";f()}f()";eval(code)}catch(e){}', marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
     pytest.param('try{eval("(".repeat(10000)+"0"+")".repeat(10000))}catch(e){}', marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
-    'try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}',
     'try{document.write("x".repeat(8*1024*1024+1))}catch(e){}',
-    'function again(){Promise.resolve().then(again)}again()',
     'document.body.textContent="x".repeat(8*1024*1024+1)',
 ])
 def test_caught_or_runaway_resource_exhaustion_still_refuses(script):
@@ -89,13 +87,15 @@ def test_caught_or_runaway_resource_exhaustion_still_refuses(script):
     ('customElements.define("x-article",class extends HTMLElement{toString(){return "forged"}});document.body.append(document.createElement("x-article"))',
      'initial_html_dom_fallback'),
     ('try{new Uint8Array(80*1024*1024)}catch(e){}', 'initial_html_heap_fallback'),
+    ('try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}', 'initial_html_timer_fallback'),
+    ('function again(){Promise.resolve().then(again)}again()', 'initial_html_job_fallback'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'initial_html_heap_fallback',
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
 ])
-def test_serializer_tampering_or_caught_heap_denial_publishes_labelled_initial_html(script, cause):
-    # GIVEN a page that tampers with serializer capabilities or catches its own heap denial.
+def test_serializer_tampering_or_caught_page_limit_publishes_labelled_initial_html(script, cause):
+    # GIVEN a page that tampers with serializer capabilities or catches its own heap or work limit.
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
-    # WHEN the snapshot guard or sticky heap limit stops the current DOM.
+    # WHEN the snapshot guard or a sticky limit stops the current DOM.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.1)
     # THEN only the acquired page is published, labelled with its cause and unknown JS state.
     assert captured == {
@@ -104,7 +104,7 @@ def test_serializer_tampering_or_caught_heap_denial_publishes_labelled_initial_h
         'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
         'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.18.0',
         'dom_bundle': 'LinkeDOM 0.18.14', 'soft_window_seconds': 0.1, 'unsupported': list(OMISSIONS),
-    }, 'Forged or heap-denied capture must publish the initial page, never the forged or partial JS DOM.'
+    }, 'Forged or limited capture must publish the initial page, never the forged or partial JS DOM.'
 
 
 def test_readiness_callbacks_populate_the_snapshot_in_document_order():
@@ -382,8 +382,8 @@ def test_capture_survives_eperm_from_killing_an_already_exited_worker(exiting_wo
 
 
 def test_refusal_survives_eperm_from_killing_an_already_exited_worker(exiting_worker):
-    # GIVEN a concurrent timer-count quota page whose worker exits only once the owner tries to kill it.
-    source = '<html><body><p>article</p><script>try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}</script></body></html>'
+    # GIVEN a page with a hard violation whose worker exits only once the owner tries to kill it.
+    source = '<html><body><p>article</p><script>try{document.write("x".repeat(8*1024*1024+1))}catch(e){}</script></body></html>'
     # WHEN the refusal unwinds through the expired reap grace.
     with pytest.raises(BrewdocError, match='JS resource execution refused'):
         render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.1)

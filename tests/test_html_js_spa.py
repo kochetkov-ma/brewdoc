@@ -3,10 +3,10 @@
 import pytest
 
 from brewdoc import htmlurl
-from inspection_contract import rendering_result
+from inspection_contract import readable_markdown, rendering_result
 from test_html_js_content import native_supported
 from test_html_timeout import URL, _html_response
-from test_html_url import HTML_TYPE, ok, serve
+from test_html_url import HTML_TYPE, moved, ok, serve
 
 
 pytestmark = native_supported
@@ -194,7 +194,71 @@ def test_storage_namespaces_share_the_capture_limit(monkeypatch, fill):
     assert body.count(b'sessionStorage.setItem') == 1, "one additional session key must exceed the shared budget"
     # WHEN rendering with both storage APIs
     code, receipt, markdown = htmlurl._run_url(URL, render_js="always", body_only=True)
-    # THEN a caught overflow still refuses publication
-    assert (code, receipt["acquisition"]["capture_status"], markdown) == (
-        1, "refused", "",
+    # THEN a caught overflow still stops the scripts and keeps the acquired page
+    assert (code, receipt["acquisition"]["snapshot"]["kind"], readable_markdown(markdown)) == (
+        0, "initial_html_storage_fallback", "Catalog\n",
     ), "opening the second namespace must not double either quota"
+
+
+@pytest.mark.parametrize("tag", ["script", "script type=module"], ids=["classic", "module"])
+def test_script_behind_several_tags_is_requested_once_and_runs_every_time(monkeypatch, tag):
+    # GIVEN one script address in two tags, the second with a fragment, and the address that it redirects to in a third
+    page, start, end = "https://site.test/", "https://site.test/a.js", "https://site.test/b.js"
+    data = "https://site.test/data"
+    tags = "".join("<%s src=%s></script>" % (tag, name) for name in ("/a.js", "/a.js#again", "/b.js"))
+    code = b"fetch('/data').then(r=>r.text()).then(t=>document.querySelector('p').append(t))"
+    calls = serve(htmlurl, monkeypatch, {
+        page: ok((HTML_TYPE,), ("<html><body><p>Seats</p>%s</body></html>" % tags).encode()), start: moved("/b.js"),
+        end: ok((("Content-Type", "text/javascript"),), code), data: ok((("Content-Type", "text/plain"),), b" 8")})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the page runs its scripts
+    status, receipt, markdown = htmlurl._run_url(page, render_js="always", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN every script address is asked once, every tag still runs and page requests are never reused
+    assert (status, acquisition["capture_status"], acquisition["counts"]["requests"], calls,
+            readable_markdown(markdown)) == (
+        0, "settled", 6, [page, start, end, data, data, data], "Seats 8 8 8\n"), "one address must cost one request"
+
+
+@pytest.mark.parametrize("tags,pages,requests,seen", [
+    ("<script type=module src=/a.js#one></script><script type=module src=/a.js#two></script>", {}, ["/a.js"],
+     "/a.js#one /a.js#two"),
+    ("<script type=module src=/a.js></script><script type=module src=/a.js#two></script>", {}, ["/a.js"],
+     "/a.js /a.js#two"),
+    ("<script type=module src=/old.js#one></script><script type=module src=/a.js></script>", {"/old.js": "/a.js"},
+     ["/old.js", "/a.js"], "/a.js#one /a.js"),
+    ("<script type=module src=/old.js#one></script>", {"/old.js": "/a.js#own"}, ["/old.js", "/a.js#own"], "/a.js#own"),
+], ids=["two-fragments", "one-fragment", "redirect", "redirect-with-fragment"])
+def test_every_tag_of_one_module_sees_its_own_fragment(monkeypatch, tags, pages, requests, seen):
+    # GIVEN tags that share one module address and differ in the fragment
+    site = "https://site.test"
+    code = b"document.querySelector('p').append(' '+import.meta.url.slice(17))"
+    script = ok((("Content-Type", "text/javascript"),), code)
+    calls = serve(htmlurl, monkeypatch, {site + "/": ok((HTML_TYPE,), ("<html><body><p></p>%s</body></html>" % tags).encode()),
+                                         site + "/a.js": script, site + "/a.js#own": script}
+                  | {site + start: moved(target) for start, target in pages.items()})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the page runs them
+    status, _receipt, markdown = htmlurl._run_url(site + "/", render_js="always", body_only=True)
+    # THEN the address is asked once and every tag reads its own address
+    assert (status, calls, readable_markdown(markdown).strip()) == (0, [site + "/"] + [site + name for name in requests], seen), \
+        "a kept answer must not carry the fragment of another tag"
+
+
+@pytest.mark.parametrize("tags,script,requests,text", [
+    ("<script src=/a.js></script><script type=module src=/a.js></script>",
+     ok((("Content-Type", "text/javascript"),), b"document.querySelector('p').append(' '+typeof this)"), 2,
+     "Seats object undefined\n"),
+    ("<script src=/a.js></script><script src=/a.js></script>", ok((HTML_TYPE,), b"not a script"), 1, "Seats\n"),
+], ids=["classic-and-module", "failed-script"])
+def test_script_answers_are_kept_by_kind_and_failure(monkeypatch, tags, script, requests, text):
+    # GIVEN one address behind two tags, of two kinds or with an answer that is no script
+    page, address = "https://site.test/", "https://site.test/a.js"
+    calls = serve(htmlurl, monkeypatch, {
+        page: ok((HTML_TYPE,), ("<html><body><p>Seats</p>%s</body></html>" % tags).encode()), address: script})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the page runs its scripts
+    status, _receipt, markdown = htmlurl._run_url(page, render_js="always", body_only=True)
+    # THEN each kind asks once, because their rules differ, and a failure is not asked again
+    assert (status, calls, readable_markdown(markdown)) == (0, [page] + [address] * requests, text), \
+        "no kind may reuse the answer of the other, and no address is asked twice for one kind"

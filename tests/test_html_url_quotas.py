@@ -1,5 +1,8 @@
 """Only four page quotas keep the acquired HTML; every other stop of a script run refuses."""
 
+import time
+from itertools import permutations
+
 import pytest
 
 from brewdoc import htmljs, htmlurl
@@ -17,7 +20,11 @@ DESCRIPTION = " ".join(["A steel kettle for two litres of water."] * 8)
 SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json">{"@type":"Product","description":"%s"}'
          '</script></head><body><div id="root"></div>%%s</body></html>' % DESCRIPTION)
 SOURCE = '<script src="/a.js"></script>'
-wired_later = pytest.mark.xfail(strict=True, reason="htmljs.py still reports this quota as an untyped refusal")
+LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(70000))}catch(e){}",
+          "timers": "try{for(let i=0;i<201;i++)setTimeout(()=>{},9999)}catch(e){}",
+          "jobs": "let p=Promise.resolve();for(let i=0;i<2001;i++)p=p.then(()=>{});"}
+# A search body above its bound: the one hard violation that a module can commit too.
+HARD = "const x=new XMLHttpRequest();x.open('POST','/s');x.send('a'.repeat(16385));"
 
 
 @pytest.fixture
@@ -149,12 +156,7 @@ def test_oversized_script_is_the_typed_size_quota(monkeypatch, runtime, kind, lo
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("source,pages,quota", [
     (SOURCE, {SCRIPT: script(b"//" + b"x" * (8 * 1048576))}, "script_size"),
-    pytest.param("<script>try{localStorage.setItem('k','x'.repeat(70000))}catch(e){}</script>", {}, "storage",
-                 marks=wired_later),
-    pytest.param("<script>try{for(let i=0;i<201;i++)setTimeout(()=>{},9999)}catch(e){}</script>", {}, "timers",
-                 marks=wired_later),
-    pytest.param("<script>let p=Promise.resolve();for(let i=0;i<2001;i++)p=p.then(()=>{})</script>", {}, "jobs",
-                 marks=wired_later),
+    *(("<script>%s</script>" % LIMITS[name], {}, name) for name in ("storage", "timers", "jobs")),
 ], ids=["script-size", "storage", "timers", "jobs"])
 @pytest.mark.parametrize("html,mode,text", [(ARTICLE, "always", TEXT), (SHELL, "implicit", DESCRIPTION)],
                          ids=["article", "shell"])
@@ -169,3 +171,96 @@ def test_real_engine_quota_keeps_the_acquired_html(monkeypatch, source, pages, q
     assert (code, text in readable_markdown(markdown), acquisition["capture_status"],
             QUOTA_LABELS[quota] in [error["category"] for error in acquisition["errors"]]) == (
         0, True, "partial", True), "the default mode must not refuse what the static mode converts"
+
+
+@pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
+@pytest.mark.parametrize("tag", ["script", "script type=module"], ids=["classic", "module"])
+@pytest.mark.parametrize("steps", [pytest.param(order, id="-then-".join(name for name, _code in order)) for order in (
+    *(order for item in LIMITS.items() for order in permutations([("hard", HARD), item])),
+    # Page code never runs on after its heap limit, so this pair has only one order.
+    (("hard", HARD), ("heap", "try{new Uint8Array(80*1048576)}catch(e){}")))])
+def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch, tag, steps):
+    # GIVEN a readable page whose script commits a hard violation right before or after it reaches a page limit
+    source = "<%s>%s</script>" % (tag, "".join(code for _name, code in steps))
+    calls = wire(monkeypatch, {PAGE: page_hop(ARTICLE % source)})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the real engine runs it
+    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
+    # THEN the page refuses as it does for the violation alone
+    assert (code, receipt["acquisition"]["refusal_stage"], markdown, calls) == (1, "javascript", "", [PAGE]), \
+        "a partial result must not hide a hard violation"
+
+
+@pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
+@pytest.mark.parametrize("violation,expected", [
+    (HARD, (1, "javascript", None, [{"category": "javascript", "resource_url": PAGE}])),
+    ("", (0, None, "initial_html_script_size_fallback",
+          [{"category": "initial_html_script_size_fallback", "resource_url": SCRIPT}])),
+], ids=["hard-first", "size-only"])
+@pytest.mark.parametrize("source", ["<script type=module>%s</script>", "<script>Promise.resolve().then(()=>{%s})</script>"],
+                         ids=["module", "job"])
+def test_oversized_import_never_hides_a_hard_violation(monkeypatch, source, violation, expected):
+    # GIVEN a readable page whose script then imports a module above the size of one response
+    source %= violation + "import('/a.js').catch(()=>{})"
+    calls = wire(monkeypatch, {PAGE: page_hop(ARTICLE % source), SCRIPT: script(b"//" + b"x" * (8 * 1048576))})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the real engine runs it
+    code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
+    acquisition = receipt["acquisition"]
+    # THEN the violation refuses the page, and the size alone keeps it and names the script
+    assert (code, acquisition["refusal_stage"], (acquisition["snapshot"] or {}).get("kind"),
+            acquisition["errors"], calls) == (*expected, [PAGE, SCRIPT]), \
+        "the size of a later script must not hide what the page did before"
+
+
+def capture_directly(monkeypatch, code, *, memory=False, stall=False, unread=False):
+    """Run one capture in this process, with one fault that starts when the page stops."""
+    from brewdoc._urljs import native
+    real, stopped = native.Context.call, []
+
+    def call(self, name, *args):
+        """Note when the page has reached a limit, and fail the next look at it on request."""
+        if unread and stopped:
+            raise native.NativeError("execution deadline exceeded", timing=True)
+        value = real(self, name, *args)
+        if name == "__smallViolation" and value:
+            stopped.append(value)
+        return value
+
+    def evaluate(self, *args, **options):
+        """Let the loading deadline pass exactly when the page reaches its limit."""
+        try:
+            return run(self, *args, **options)
+        except native.NativeError:
+            self.loading_deadline = time.monotonic() - 1
+            raise
+
+    run = native.Context.eval
+    monkeypatch.setattr(native.Context, "call", call)
+    monkeypatch.setattr(native, "process_memory", lambda: (htmljs.PROCESS_LIMIT + 1) * bool(memory and stopped))
+    if stall:
+        monkeypatch.setattr(native.Context, "eval", evaluate)
+    try:
+        htmljs._guarded_call(lambda: htmljs._capture("<p>x</p><script>%s</script>" % code, PAGE, None, 5.0,
+                                                    time.monotonic() + 30))
+    except Exception as error:
+        return type(error).__name__, str(error)
+
+
+@pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
+@pytest.mark.parametrize("code,fault,expected", [
+    (LIMITS["storage"], {}, ("NativeError", "resource: page limit exceeded")),
+    (LIMITS["storage"], {"memory": True}, ("BrewdocError", "JS resource process memory limit exceeded")),
+    (LIMITS["storage"], {"unread": True}, ("BrewdocError", "JS page limit check failed")),
+    (HARD + "try{new Uint8Array(80*1048576)}catch(e){}", {"stall": True},
+     ("BrewdocError", "JS resource scheduler or write limit exceeded")),
+    ("try{new Uint8Array(80*1048576)}catch(e){}", {"stall": True},
+     ("NativeError", "resource: native heap limit exceeded")),
+], ids=["limit", "limit-above-process-memory", "limit-without-last-look", "violation-at-the-deadline", "heap-at-the-deadline"])
+def test_page_limit_never_hides_what_is_worse(monkeypatch, code, fault, expected):
+    # GIVEN a page that stops at a limit while something else is wrong or the loading time is over
+    assert htmljs.PROCESS_LIMIT > 0, "the memory limit must be set"
+    # WHEN the capture classifies the stop
+    stopped = capture_directly(monkeypatch, code, **fault)
+    # THEN only the limit itself may keep the acquired page
+    assert stopped == expected, "a page limit must not win over a refusal"
