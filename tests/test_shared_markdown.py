@@ -265,6 +265,17 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
                  "x½ ½x a/½ a÷½ ¾^2 (a)½ ½(a) 2½kg 2½kg (½) 3-½, ½-inch", id="fractions-beside-operands-in-ascii"),
     pytest.param([TextRun("1⁄2 2¹⁄₂ ¹⁄₂² mv²⁄₂ 10²⁄3")], {"preserve_unicode": False},
                  "1/2 2 1/2 (1/2)^2 mv^2/\\_2 10^2/3", "1⁄2 2¹⁄₂ ¹⁄₂² mv²⁄₂ 10²⁄3", id="fraction-slashes-in-ascii"),
+    pytest.param([TextRun("1,250½kg 1.250½ 3.5.2½ 1,½ 12.05.2024 1,250¹⁄₂kg (a+b)²⁄₂ [a]²⁄₂")],
+                 {"preserve_unicode": False}, "(1,250 1/2)kg 1.250 1/2 3.5.2 1/2 1,1/2 12.05.2024 (1,250 1/2)kg"
+                 " (a+b)^2/\\_2 \\[a\\]^2/\\_2", "1,250½kg 1.250½ 3.5.2½ 1,½ 12.05.2024 1,250¹⁄₂kg (a+b)²⁄₂ [a]²⁄₂",
+                 id="whole-numbers-and-squares-in-ascii"),
+    *(pytest.param([TextRun(before), TextRun("3", position="super"), TextRun("/"), TextRun("16", position="sub"),
+                    TextRun("-inch")], {"preserve_unicode": unicode}, text, label, id=name)
+      for name, before, unicode, text, label in [
+          ("raised-and-lowered-fraction-in-ascii", "", False, "3/16-inch", "³/₁₆-inch"),
+          ("raised-and-lowered-mixed-number-in-ascii", "2", False, "2 3/16-inch", "2³/₁₆-inch"),
+          ("cube-over-a-lowered-number-in-ascii", "x", False, "x^3/\\_(16)-inch", "x³/₁₆-inch"),
+          ("raised-and-lowered-fraction", "2 ", True, "2 ³/₁₆-inch", "2 ³/₁₆-inch")]),
     pytest.param([TextRun("é 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2")],
                  {"preserve_unicode": False}, "e 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2",
                  "é 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2", id="ordinary-slashes-in-ascii"),

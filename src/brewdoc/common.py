@@ -624,8 +624,9 @@ def _script_text(text: str, position: str, before: str = "") -> str:
 # Raised or lowered characters that a document holds as such, or that `_script_text` wrote.
 _TYPED_SCRIPT = re.compile("([⁰-ⁿ²³¹ʰ-ʸˠ-ˤᴬ-ᵡᶛ-ᶿⱽ]+)|[₀-ₜᵢ-ᵪⱼ]+")
 _TYPED_FRACTION = re.compile("[¼-¾⅐-⅞↉]")
-# With `2¹⁄₂`, but not the square of `mv²⁄₂` or `(a+b)²⁄₂`.
-_MIXED_NUMBER = re.compile(r"(?<![0-9])([0-9]*)(%s|(?<![^\W\d_)])[⁰¹²³⁴-⁹]+⁄[₀-₉]+)" % _TYPED_FRACTION.pattern)
+# With `1,250½` whole and `2¹⁄₂`, but not the square of `mv²⁄₂` or `(a+b)²⁄₂`.
+_MIXED_NUMBER = re.compile(r"(?<![0-9])(?<![0-9][.,](?=[0-9]))((?:[0-9]+[.,])*[0-9]+|)"
+                           r"(%s|(?<![^\W\d_])(?<![])}|])[⁰¹²³⁴-⁹]+⁄[₀-₉]+)" % _TYPED_FRACTION.pattern)
 # Characters that would take only the numerator of a fraction behind them, or multiply it.
 _BEFORE_FRACTION = tuple("^_/÷⁄)")
 
@@ -1005,11 +1006,29 @@ def _resolved_runs(runs: Iterable[TextRun]) -> Iterator[TextRun]:
         yield run
 
 
+def _join_fractions(runs: Iterable[TextRun]) -> list[TextRun]:
+    """Join written runs such as `³`, `/` and `₁₆` where they are a fraction, which the square of `mv²/₂` is not."""
+    joined: list[TextRun] = []
+    for run in runs:
+        if run.position == "sub" and len(joined) > 1 and joined[-1].text in ("/", "⁄", "∕"):
+            raised, slash = joined[-2:]
+            base = joined[-3].text[-1] if len(joined) > 2 else ""
+            text = raised.text + "⁄" + run.text
+            if (raised.strike == slash.strike == run.strike and not (slash.target or slash.literal)
+                    and _MIXED_NUMBER.fullmatch(base + text, 0 if base.isdecimal() else len(base))):
+                joined[-2:] = [TextRun(text, raised.bold and slash.bold and run.bold,
+                                       raised.italic and slash.italic and run.italic, run.strike)]
+                continue
+        joined.append(run)
+    return joined
+
+
 def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = True) -> str:
     """Clean, count and escape one paragraph of runs as inline Markdown; breaks stay, repeated spaces collapse.
     Pass the result to `_source_lines`, or join paragraphs with line feeds for a table cell."""
     parts, resolved = [], list(_resolved_runs(runs))
     if not preserve_unicode:
+        resolved = _join_fractions(resolved) if len(resolved) > 2 else resolved
         texts = ["", *(run.text for run in resolved), ""]
         resolved = [replace(run, text=_ascii_notation(run.text, before[-1:], after[:1]))
                     for run, before, after in zip(resolved, texts, texts[2:])]
