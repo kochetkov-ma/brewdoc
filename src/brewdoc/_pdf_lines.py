@@ -692,31 +692,7 @@ def _prose_runs(entry):
     return [entry["text"]]
 
 
-class MarginLine(str):
-    """A line in the top or bottom band of a page; `furniture` tells it from an equal line by its identity."""
-
-    __slots__ = ("page", "x0", "bottom", "size", "row")     # `row` is equal for the parts of one printed line, else None
-
-
 def margin_band(page) -> tuple[float, float]:
     """The heights above and below which a running head or a page number stands."""
     height = MARGIN_BAND * (page.bbox[3] - page.bbox[1])
     return page.bbox[1] + height, page.bbox[3] - height
-
-
-def _text_lines(page, band, tally: dict, margins: list[MarginLine], *, preserve_unicode: bool = True) -> list[str]:
-    """Clean the lines of a band and register those in the margin, which may repeat on other pages."""
-    (low, high), out = margin_band(page), []
-    for entry in band:
-        for run in _prose_runs(entry):
-            text = _clean(run, tally, preserve_unicode=preserve_unicode).strip()
-            if not text:
-                continue
-            # A form value is no running head, even where forms repeat it.
-            if (entry["top"] <= low or entry["bottom"] >= high) and not any("form" in char for char in entry["chars"]):
-                text = MarginLine(text)
-                text.page, text.x0, text.bottom, text.row = page.page_number, entry["x0"], entry["bottom"], entry.get("row")
-                text.size = max(char["size"] for char in entry["chars"])
-                margins.append(text)
-            out.append(text)
-    return out

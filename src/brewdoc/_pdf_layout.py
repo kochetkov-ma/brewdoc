@@ -25,8 +25,9 @@ from brewdoc._pdf_columns import RULE, charts, page_boxes, reading_order
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 from brewdoc._pdf_forms import add_form_values
-from brewdoc._pdf_lines import (SUBSCRIPT, WORD_GAP, MarginLine, _baseline_lines, _clean, _line_chars, _lines, _split_runs,
-                                _tabular_run, _text_lines, is_tabular, margin_band, space_unit)
+from brewdoc._pdf_lines import (SUBSCRIPT, WORD_GAP, _baseline_lines, _clean, _line_chars, _lines, _prose_runs, _split_runs,
+                                _tabular_run, is_tabular, margin_band, space_unit)
+from brewdoc._pdf_structure import Line, one_line, styled_line
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
 from brewdoc._pdf_tables import (AMOUNT, YEAR, Component, Resolved, _bold, _cell_text, _continues, _cuts_number, components, paired_component,
                                  resolve)
@@ -145,6 +146,20 @@ def _caption_table(page, band, start: int, end: int, tally: dict, *,
     if len(grid) < MIN_TABULAR_LINES or max((len(row) for row in grid), default=0) < 2:
         return None
     return _clean_rows(grid, tally, preserve_unicode=preserve_unicode)
+
+
+def _text_lines(page, band, tally: dict, margins: list[Line], *, preserve_unicode: bool = True) -> list[Line]:
+    """Clean and style the lines of a band and register those in the margin, which may repeat on other pages."""
+    (low, high), out = margin_band(page), []
+    for entry in band:
+        margin = entry["top"] <= low or entry["bottom"] >= high
+        lines = [styled_line(_clean(run, tally, preserve_unicode=preserve_unicode).strip(), entry, page.page_number, 0, margin)
+                 for run in _prose_runs(entry)]
+        out += filter(None, lines)
+        # A form value is no running head, even where forms repeat it.
+        if margin and not any("form" in char for char in entry["chars"]):
+            margins += filter(None, lines)
+    return out
 
 
 def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list,
@@ -1168,7 +1183,7 @@ def _local_caption(page, bbox):
 
 
 def render_page(page, tally: dict, *, preserve_unicode: bool = False,
-                found: list[str] | None = None) -> tuple[list[tuple], list[MarginLine]]:
+                found: list[str] | None = None) -> tuple[list[tuple], list[Line]]:
     """Render qualified table boxes and preserve the text beside them in column order.
     Omissions seen on this page are added to `found`."""
     page = _structural_page(_pdf_page(page, preserve_unicode=preserve_unicode))
@@ -1355,24 +1370,26 @@ def _near(lines, place, limit):
         yield group
 
 
-def furniture(margins: list[list[MarginLine]]) -> set[int]:
-    """Identities of repeated margin lines: same place and size, equal but for one number that counts the pages."""
+def furniture(margins: list[list[Line]]) -> tuple[set[int], set[int]]:
+    """Identities of repeated margin lines, and of their first uses, which stay.
+    They share place and size and are equal but for one number that counts the pages."""
     rows = [sorted(row, key=attrgetter("x0")) for page in margins for row in _near(page, "bottom", 2)]
     alone = {id(row[0]) for row in rows if len(row) == 1}
     # What stands behind another text may be its value, so only a line that starts a row can prove a page number.
     leading = {id(row[0]) for row in rows}
-    found, groups = set(), defaultdict(list)
+    found, first, groups = set(), set(), defaultdict(list)
     for line in (line for page in margins for line in page):
-        if PAGE_NUMBER_RE.match(line) and (line[0].isalpha() or not line.isdigit() and id(line) in alone):
+        text = line.text
+        if PAGE_NUMBER_RE.match(text) and (text[0].isalpha() or not text.isdigit() and id(line) in alone):
             found.add(id(line))
-        if any(map(str.isalpha, line)):
-            groups[str(line), None].append(line)
-        for number in re.finditer(r"\d+", line):
-            before = line[:number.start()]
+        if any(map(str.isalpha, text)):
+            groups[text, None].append(line)
+        for number in re.finditer(r"\d+", text):
+            before = text[:number.start()]
             if not COUNTED_RE.search(before):
-                groups[before + "#" + line[number.end():], int(number[0]) - line.page].append(line)
+                groups[before + "#" + text[number.end():], int(number[0]) - line.page].append(line)
     for (text, offset), lines in groups.items():
-        letters = any(map(str.isalpha, text)) and not PAGE_NUMBER_RE.match(lines[0])
+        letters = any(map(str.isalpha, text)) and not PAGE_NUMBER_RE.match(lines[0].text)
         named = offset is None or re.search(r"[^\W\d_]\W*$", text.partition("#")[0])
         for near in (near for level in _near(lines, "bottom", 2) for near in _near(level, "size", 0.5)):
             pages = {line.page for line in near}
@@ -1380,15 +1397,16 @@ def furniture(margins: list[list[MarginLine]]) -> set[int]:
             if (len(pages) >= least and len(pages) * 3 > max(pages) - min(pages)
                     and (named or any(id(line) in leading for line in near))):
                 # Text above a table repeats like a running head, so its first line stays.
-                found.update(id(line) for line in near if not letters or line.page > min(pages))
+                for line in near:
+                    (first if letters and line.page == min(pages) else found).add(id(line))
     for row in rows:
         for label, value in pairwise(row):
-            if id(value) not in found and not any(map(str.isalpha, value)):
+            if id(value) not in found and not any(map(str.isalpha, value.text)):
                 found.discard(id(label))        # a value that stays keeps the label before it
-    return found
+    return found, first - found
 
 
-def kept_lines(lines, repeated: set[int]) -> list[str]:
+def kept_lines(lines, repeated: set[int], first: set[int]) -> list:
     """Lines without repeated ones; what is left of one printed margin line is one line again."""
     out, last = [], None
     for line in lines:
@@ -1396,9 +1414,9 @@ def kept_lines(lines, repeated: set[int]) -> list[str]:
             continue
         row = getattr(line, "row", None)
         if row is not None and row == last:
-            out[-1] += " " + line
+            out[-1] = one_line(out[-1], line)
         else:
-            out.append(line)
+            out.append(line._replace(running=True) if id(line) in first else line)
         last = row
     return out
 

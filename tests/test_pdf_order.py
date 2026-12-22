@@ -6,11 +6,14 @@ import pdfplumber
 import pytest
 
 from brewdoc import _pdf_columns, _pdf_layout, common, selfcheck, service
+from test_pdf_regressions import printed
 
 LEFT = ["The council opened on 7 June and heard", "two letters about the old harbour.", "The first letter lists the price of",
         "timber and paint for the summer.", "The other one thanks 9 sailors."]
 RIGHT = ["Visitors wanted a longer market day", "beside the bridge in the lower town.", "The clerk offered a reply before",
          "the first of July and left the room", "at 18.45 after a short debate."]
+JOINED_LEFT = [" ".join(LEFT[:2]), *LEFT[2:]]
+JOINED_RIGHT = [" ".join(RIGHT[:3]), *RIGHT[3:]]
 FIGURES = [["Harbour", "2024", "2025", "Growth"], ["Alder", "2,310", "2,415", "4.5%"], ["Birch", "640", "702", "9.7%"],
            ["Old mill", "1,125", "1,080", "-4.0%"], ["Cedar", "415", "530", "27.7%"], ["All", "4,490", "4,727", "5.3%"]]
 DETAILS = [["Vessel", "Grey heron"], ["Home port", "Upper quay"], ["Owner", "Family Alder"], ["Built in", "Lower yard"],
@@ -25,8 +28,8 @@ def rows(lines, places):
 @pytest.mark.parametrize(("lines", "places", "expected"), [
     pytest.param(FIGURES, (60, 230, 330, 430), [" ".join(line) for line in FIGURES], id="table-without-rules"),
     pytest.param(DETAILS, (60, 300), [" ".join(line) for line in DETAILS], id="labels-and-values"),
-    pytest.param(list(zip(LEFT, RIGHT)), (60, 300), [*LEFT, *RIGHT], id="columns-of-prose"),
-    pytest.param(list(zip(LEFT, RIGHT)), (60, 262), [*LEFT, *RIGHT], id="close-columns-of-prose"),
+    pytest.param(list(zip(LEFT, RIGHT)), (60, 300), [*JOINED_LEFT, *JOINED_RIGHT], id="columns-of-prose"),
+    pytest.param(list(zip(LEFT, RIGHT)), (60, 262), [*JOINED_LEFT, *JOINED_RIGHT], id="close-columns-of-prose"),
 ])
 def test_level_lines_are_columns_only_when_sentences_run_on(tmp_path, lines, places, expected):
     # GIVEN level lines on both sides of a gap, drawn row by row
@@ -178,7 +181,7 @@ def test_sideways_page_reads_like_an_upright_page(tmp_path):
     code, receipt, markdown = service.run(path)
     # THEN the lines keep their order and nothing is reported as left out
     assert (code, selfcheck.chapter_lines(markdown, "Page 1"), [n for n in receipt["not_carried"] if n.startswith("Page")]) == (
-        0, LEFT[:3], []), "a page set sideways must not come out empty"
+        0, JOINED_LEFT[:2], []), "a page set sideways must not come out empty"
 
 
 @pytest.mark.parametrize("lines", [list(zip(LEFT, RIGHT)), FIGURES, FORM], ids=["prose", "figures", "form"])
@@ -192,7 +195,7 @@ def test_every_glyph_stands_in_the_text_once(tmp_path, lines):
         source = Counter(char["text"] for char in page.chars if not char["text"].isspace())
         blocks, _margins = _pdf_layout.render_page(page, common.new_tally(), preserve_unicode=True)
     # THEN the count of every sign equals the source
-    parts = [cell for _kind, data in blocks for row in data if row != "```" for cell in ([row] if isinstance(row, str) else row)]
+    parts = [cell for _kind, data in printed(blocks) for row in data if row != "```" for cell in ([row] if isinstance(row, str) else row)]
     assert Counter(sign for part in parts for sign in part if not sign.isspace()) == source, "a glyph is lost or doubled"
 
 

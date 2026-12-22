@@ -11,7 +11,7 @@ from inspection_contract import rendering_result
 from test_contract import PDF_NOT_CARRIED, zero_tally
 from test_inspect_pdf import _pdf
 from test_pdf_cells import grid as ruled_grid, line
-from test_pdf_regressions import rule, source_lines, symbol_pdf, text_op
+from test_pdf_regressions import printed, rule, source_lines, symbol_pdf, text_op
 
 
 def grid(left, top, rows, width=80):
@@ -160,7 +160,7 @@ def test_uneven_columns_preserve_continuations_and_table_titles(tmp_path, drawin
         tally = zero_tally()
         blocks, _ = _pdf_layout.render_page(page, tally)
     # THEN only the title of a nearby wide table follows the final column
-    assert (blocks, tally) == (
+    assert (printed(blocks), tally) == (
         [("text", column) for column in columns] + table,
         {**zero_tally(), "tables": len(table), "text_regions": len(columns), "columns_split": splits},
     ), "read down the columns and resume after each independent band"
@@ -190,13 +190,15 @@ def test_federal_register_keeps_each_column_around_the_figure(monkeypatch):
             patch.setattr(_pdf_layout, "_text_lines", observe)
             blocks, _ = _pdf_layout.render_page(page, tally, preserve_unicode=True)
     # THEN only running furniture surrounds the five ordered blocks; its footer is cut at its own gaps
-    assert (blocks[1:-5], assigned[1:-5], tally) == (
+    assert (printed(blocks[1:-5]), assigned[1:-5], tally) == (
         [("text", group) for group in groups], expected, {**zero_tally(), "text_regions": 11, "columns_split": 7},
     ), "each source glyph must appear in its original column once"
     code, receipt, markdown = service.run(path)
     assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["columns_split"],
             selfcheck.chapter_lines(markdown, "Page 7"), selfcheck.chapter_lines(markdown, "Page 8")) == (
-        0, 15, 2, 99, 46, [*(line for group in groups for line in group), "Frm 00007"], ["Frm 00008 Sfmt 4725"]), (
+        0, 15, 2, 99, 46, [
+            " ".join(groups[0]), groups[1][0], " ".join(groups[1][1:3]), groups[1][3], " ".join(groups[2]),
+            " ".join(groups[3]), " ".join(groups[4]), "Frm 00007"], ["Frm 00008 Sfmt 4725"]), (
         "preserve public order and raster omission")
 
 

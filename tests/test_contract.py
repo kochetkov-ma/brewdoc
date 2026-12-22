@@ -672,7 +672,7 @@ def test_running_heads_and_page_numbers_are_dropped_and_counted(tmp_path):
     path = pdf(tmp_path / "manual.pdf", *(
         text_op(72, 740, "Running head of the manual") + lines + text_op(300, 40, foot)
         for foot in ("Page 1 of 3", "2", "3")))
-    page = "".join("\nbody line %d of this page" % line for line in range(4))
+    page = "\n" + " ".join("body line %d of this page" % line for line in range(4))
     # WHEN the document is rendered
     markdown, tally = brewdoc.render_pdf(path)
     # THEN the head stands once above the body lines and the rest of the furniture is counted

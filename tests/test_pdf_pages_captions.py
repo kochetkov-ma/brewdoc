@@ -12,7 +12,7 @@ from inspection_contract import rendering_result
 
 from brewdoc import _pdf_layout, common, selfcheck, service
 from test_contract import NOT_APPLICABLE, PDF_NOT_CARRIED, schema_two, zero_tally
-from test_pdf_regressions import rule, text_op
+from test_pdf_regressions import printed, rule, text_op
 
 
 IMAGE = "q 20 0 0 20 100 100 cm BI /W 1 /H 1 /BPC 8 /CS /RGB /F /AHx ID ff0000> EI Q\n"
@@ -216,7 +216,7 @@ def test_local_caption_preserves_neighbor_prose_and_stops_at_full_width_flow(tmp
     # WHEN the public reader partitions only the local inset before resuming full-width text
     actual = rendering_result(service.run(path))
     # THEN table/caption stay adjacent, left prose stays continuous and every source letter survives once
-    body = page_heading(1) + "\n" + "\n".join(LEFT) + "\n\n" + GRID_MARKDOWN + "\n" + "\n".join(CAPTION) + "\n\n" + "\n".join(FULL_WIDTH) + "\n"
+    body = page_heading(1) + "\n" + "\n\n".join([*LEFT, GRID_MARKDOWN + "\n" + " ".join(CAPTION), *FULL_WIDTH]) + "\n"
     rendered_letters = Counter(re.findall(r"[A-Za-z0-9]", "".join(selfcheck.chapter_lines(actual[2], "Page 1"))))
     assert (actual, rendered_letters) == (
         expected_pdf(path, body, tables=1, regions=3, columns=1), source_letters,
@@ -252,7 +252,7 @@ def test_caption_keeps_second_line_when_later_neighbor_prose_widens(tmp_path):
     # WHEN the public PDF route renders the widening neighboring prose beside the caption
     actual = rendering_result(service.run(path))
     # THEN all left lines precede the table, both caption lines follow it and full-width flow resumes whole
-    body = page_heading(1) + "\n" + "\n".join(left) + "\n\n" + GRID_MARKDOWN + "\n" + "\n".join(CAPTION) + "\n\n" + "\n".join(full_width) + "\n"
+    body = page_heading(1) + "\n" + "\n\n".join([*left, GRID_MARKDOWN + "\n" + " ".join(CAPTION), *full_width]) + "\n"
     rendered_letters = Counter(re.findall(r"[A-Za-z0-9]", "".join(selfcheck.chapter_lines(actual[2], "Page 1"))))
     assert (actual, rendered_letters) == (
         expected_pdf(path, body, tables=1, regions=3, columns=1), source_letters,
@@ -262,7 +262,7 @@ def test_caption_keeps_second_line_when_later_neighbor_prose_widens(tmp_path):
 @pytest.mark.parametrize("commands,body,regions,columns", [
     (table_commands(60, 480, (65, 250, 465)) + text_op(60, 635, "Table 2: Global summary.")
      + text_op(60, 620, "Full-width prose is independent."),
-     page_heading(1) + "\n" + GRID_MARKDOWN + "\nTable 2: Global summary.\nFull-width prose is independent.\n", 1, 0),
+     page_heading(1) + "\n" + GRID_MARKDOWN + "\nTable 2: Global summary.\n\nFull-width prose is independent.\n", 1, 0),
     (table_commands() + text_op(60, 635, "Table 7: Unrelated left note.") + text_op(360, 620, "Right data is ordinary."),
      page_heading(1) + "\nTable 7: Unrelated left note.\n\n" + GRID_MARKDOWN + "\nRight data is ordinary.\n", 2, 1),
 ], ids=["full-width-table", "unrelated-caption-in-left-lane"])
@@ -310,7 +310,7 @@ def test_dpo_selected_regions_keep_caption_extents_and_neighbor_flow(
         # WHEN the existing page reader converts only the reviewed local source region
         blocks, _margins = _pdf_layout.render_page(page.crop(region), tally)
     # THEN complete selected blocks, exact cells and all counters preserve the reviewed lane order
-    assert (blocks, tally) == (expected, {**zero_tally(), "tables": 1, "text_regions": regions, "columns_split": 1}), (
+    assert (printed(blocks), tally) == (expected, {**zero_tally(), "tables": 1, "text_regions": regions, "columns_split": 1}), (
         "DPO caption ownership must include outlying characters, keep side prose contiguous and resume ordinary flow")
 
 
@@ -342,7 +342,7 @@ def test_dpo_wrapped_records_keep_each_response_with_its_prompt():
                "fails to generate meaningful responses for more complex problems such as summarization and dialogue."]
     paragraph = ["or dialogue experiment because it produces generally meaningless responses, which we believe is a",
                  "result of unconstrained likelihood minimization."]
-    assert (blocks[:3], margins, tally) == (
+    assert (printed(blocks[:3]), [line.text for line in margins], tally) == (
         [("table", matrix), ("text", caption), ("text", paragraph)], ["22"],
         {**zero_tally(), "tables": 1, "text_regions": 4}), "paired cells must exclude the caption and paragraph"
     assert [(ids, result.owned, result.ambiguous) for _, ids, result in claims] == [
@@ -350,10 +350,10 @@ def test_dpo_wrapped_records_keep_each_response_with_its_prompt():
     code, receipt, markdown = rendering_result(service.run(path))
     lines = selfcheck.chapter_lines(markdown, "Page 22")
     assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["columns_split"],
-            receipt["not_carried"], lines[:8], lines.count(caption[0]), lines.count(caption[1]),
-            [line for line in lines if line.startswith("D")]) == (
+            receipt["not_carried"], lines[:6], lines.count(" ".join(caption)),
+            [line for line in lines if line.startswith("#")]) == (
         0, 27, 3, 156, 3, [*PDF_NOT_CARRIED, *("Page %d: %d rotated characters are not in the text." % turned
                                               for turned in ((1, 34), (7, 13), (8, 14), (23, 14)))],
-        ["| Prompt | Response |", "| --- | --- |", *[f"| {a} | {b} |" for a, b in matrix[1:]], *caption, *paragraph],
-        1, 1, ["D Additional Empirical Results", "D.1 Performance of Best of N baseline for Various N",
-               "D.2 Sample Responses and GPT-4 Judgments"]), "public page order, counts and disclosures"
+        ["| Prompt | Response |", "| --- | --- |", *[f"| {a} | {b} |" for a, b in matrix[1:]], " ".join(caption), " ".join(paragraph)],
+        1, ["#### D Additional Empirical Results", "##### D.1 Performance of Best of N baseline for Various N",
+            "##### D.2 Sample Responses and GPT-4 Judgments"]), "public page order, counts and disclosures"
