@@ -346,12 +346,11 @@ def _run_checks(want) -> None:
              markdown.count("|  |  |  |"), 0)
         want("the caption stays prose", markdown.count("Table 1. Yield by zone."), 3)
         want("two-column prose is read column by column",
-             lines[lines.index("left column line 0 of the body text here") + 1],
-             "left column line 1 of the body text here")
+             markdown.count("left column line 0 of the body text here left column line 1 of the body text here"), 3)
         want("the region was split at the gutter", tally["columns_split"], 3)
-        want("the running head is dropped once per page",
+        want("the running head is dropped after its first use",
              (markdown.count("Seasonal Operations Manual"), tally["dropped"]["running_heads"]),
-             (0, 3))
+             (1, 2))
         want("the page number is dropped", tally["dropped"]["page_numbers"], 3)
         want("determinism sha256", sha256(render_pdf(pdf_path)[0]), sha256(markdown))
 

@@ -64,14 +64,14 @@ HTML_FIXTURES = fixture_files((".html",))
 EPUB_FIXTURES = fixture_files((".epub",))
 PDF_FIXTURES = [rel for rel in fixture_files((".pdf",)) if rel != SCAN]
 PDF_READABLE_SHA256 = {
-    "pdf/arxiv-2302.13971v1.pdf": "e6c9e0cbcc351f60e20c596f0a3bba4052377c2be3b13aade63fe4ca58cefedd",
-    "pdf/arxiv-2305.18290v3.pdf": "673b070cf378a17b5aa57bcf791b8ebb1342f21c0594ca94677ed34ae27962de",
-    "pdf/arxiv-2402.00838v4.pdf": "34a840cb2a36b3e63ddd7915c1e7dacc4b9a464ddbf6199cd51c0bef9fcc8c00",
-    "pdf/eia-steo-table1.pdf": "c07b05b448b8d515bbbc521554d602b6344ab5b8d192579cd02a14f12f8dd638",
-    "pdf/fbi-nics-background-checks-2015-11.pdf": "c6c62350979ddc5dfd87ac3b22c4fc8570e63d60e5113c055a80f940c4d7a8b5",
-    "pdf/federal-register-2020-17221.pdf": "228cc13c0507bce1b676de96a1bce97585821d39ee3276a6dd96a0e966ca9d93",
-    "pdf/nist-sp800-145.pdf": "fb9cd3fb2c3ef5b29d11cec06987456fa34060cc1e3386de57ac64b3532d9196",
-    "pdf/us-senate-expenditures.pdf": "2588869407a72264e388fb2ba70837e4cf56d440dc1bd2a983a96d9e5506925d",
+    "pdf/arxiv-2302.13971v1.pdf": "5aceac171dde13f2d90cab85eb1e2ab2387f536b9ed18081a9778be0c4915ad3",
+    "pdf/arxiv-2305.18290v3.pdf": "78439efc3e5ae3a1293d1ad20b1bab7867e68ac5b7be9a1aa5e3773c7da4bfcb",
+    "pdf/arxiv-2402.00838v4.pdf": "0da4dbc10094a9f07f53f8dc75c9ebf4990c91572c56dae83122136b93a08a08",
+    "pdf/eia-steo-table1.pdf": "0852e69952d0b8745db6cdeff35e27b9389fd11daecef861e7be03d8ca18e1eb",
+    "pdf/fbi-nics-background-checks-2015-11.pdf": "5ee9681ca6b5c8d19938fb8d13d8c74b0cdf1c4d7ab3e87ac9cd0a69c25cf57e",
+    "pdf/federal-register-2020-17221.pdf": "45e6ad76639325d315efcdf350396f4181785199ba3952c0fe38af54221a47af",
+    "pdf/nist-sp800-145.pdf": "fc2f61920c3356cd78753eea67d8ac5ecaf2356bbd98c2d36b53f2251f3f5942",
+    "pdf/us-senate-expenditures.pdf": "c7faf0735c58e0367c0ab13998bad18546ae617fb9b6ecbe67bb9e4638678c02",
 }
 
 

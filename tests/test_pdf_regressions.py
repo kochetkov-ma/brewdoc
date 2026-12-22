@@ -27,6 +27,11 @@ def rule(x, y, width, height=0.5):
     return "%s %s %s %s re f\n" % (x, y, width, height)
 
 
+def printed(blocks):
+    """The blocks of `render_page` with the text of each styled line."""
+    return [(kind, [getattr(row, "text", row) for row in data]) for kind, data in blocks]
+
+
 def source_lines(path):
     """Read source text independently of brewdoc's region and table routing."""
     with pdfplumber.open(path) as document:
@@ -211,7 +216,7 @@ def test_boxed_prose_remains_three_sentences_without_a_false_table(tmp_path):
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN prose stays in reading order without being turned into table cells
     assert (code, receipt["file_ok"]) == (0, True), "the boxed paragraph must render successfully"
-    assert selfcheck.chapter_lines(markdown, "Page 1") == prose, "a decorative box must not change or repeat paragraph structure"
+    assert selfcheck.chapter_lines(markdown, "Page 1") == [" ".join(prose)], "a decorative box must not change or repeat paragraph structure"
     assert receipt["tables"] == 0, "a single prose column is not a data table"
 
 
@@ -751,9 +756,10 @@ def test_rotated_margin_stamp_stays_out_of_upright_prose(tmp_path):
     assert upright_runs(path) == [(True, "Body text"), (False, "arXiv:0000.00000v1")], "the source must hold one upright and one rotated run"
     # WHEN the page is rendered
     code, receipt, markdown = rendering_result(service.run(path))
-    # THEN only upright prose remains and the dropped stamp adds no tally or table
-    assert (code, receipt, selfcheck.chapter_lines(markdown, "Page 1")) == (
-        0, page_receipt("rotated-stamp.pdf", 0, 1), ["Body text"]), "rotated text must not enter prose"
+    # THEN only upright prose remains and the receipt names the stamp
+    expected = page_receipt("rotated-stamp.pdf", 0, 1)
+    expected["not_carried"] = [*expected["not_carried"], "Page 1: 18 rotated characters are not in the text."]
+    assert (code, receipt, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected, ["Body text"]), "rotated text must not enter prose"
 
 
 def test_rotated_header_inside_a_ruled_table_stays_in_its_cell(tmp_path):
@@ -935,7 +941,7 @@ def test_list_signs_stay_with_their_text(tmp_path):
     _code, _receipt, markdown = service.run(path)
     # THEN no line holds only the sign
     assert selfcheck.chapter_lines(markdown, "Page 1") == [
-        line for item in items for line in ("o " + item, "and informs the management of risk")], "a list sign is no column"
+        "- %s and informs the management of risk" % item for item in items], "a list sign is no column"
 
 
 def test_numbers_of_two_chart_axes_keep_their_places(tmp_path):

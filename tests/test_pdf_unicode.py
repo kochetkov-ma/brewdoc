@@ -138,7 +138,7 @@ def wide(x, y, text):
     pytest.param(at(82, 706, "1", 7) + rule(80, 703.5, 8) + at(82, 696, "2", 7) + at(94, 700, "of"), "1/2 of", id="barred-fraction"),
     pytest.param(at(80, 700, "word") + at(104, 704, "[2][3]", 8), "word[2][3]", id="reference-marks-stay"),
     pytest.param(at(80, 700, "L") + at(83, 703, "A", 8) + at(85, 700, "TEX"), "LATEX", id="logo-is-no-script"),
-    pytest.param(at(80, 700, "•") + at(88, 702, "text", 8), "• text", id="bullet-carries-no-script"),
+    pytest.param(at(80, 700, "•") + at(88, 702, "text", 8), "- text", id="bullet-carries-no-script"),
     pytest.param(at(80, 700, "ab ") + at(93, 700, "cd"), "ab cd", id="narrow-printed-space"),
     pytest.param(at(80, 700, "abcd") + at(86, 700, " "), "abcd", id="space-printed-elsewhere"),
     pytest.param(at(80, 700, "2") + at(86, 705, "128", 7), "2¹²⁸", id="more-small-digits-than-text"),

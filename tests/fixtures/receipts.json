@@ -590,7 +590,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 15,
-  "text_regions": 92,
+  "text_regions": 90,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -631,7 +631,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 3,
-  "text_regions": 154,
+  "text_regions": 156,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -672,7 +672,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 8,
-  "text_regions": 79,
+  "text_regions": 76,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -737,7 +737,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 2,
-  "text_regions": 76,
+  "text_regions": 99,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -766,7 +766,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 1,
-  "text_regions": 26,
+  "text_regions": 25,
   "unit_keys": [
    "page/000001",
    "page/000002",

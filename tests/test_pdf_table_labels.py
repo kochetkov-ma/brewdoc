@@ -10,7 +10,7 @@ import pytest
 
 from inspection_contract import rendering_result
 from test_pdf_cells import grid, line
-from test_pdf_regressions import rule, source_lines, text_op
+from test_pdf_regressions import printed, rule, source_lines, text_op
 
 from brewdoc import _pdf_layout, _pdf_tables, common, selfcheck, service
 
@@ -266,11 +266,11 @@ def test_olmo_source_and_centered_type_keep_five_fields(cell_ownership):
         ["Wikipedia", "encyclopedic", "16.2", "6.2", "3.7"], ["Total", "", "11,519", "4,367", "2,668"],
     ]), "the visually reviewed source has five fields, six complete records and one Total with empty Type"
     assert (len(tables), tally["text_regions"], tally["columns_split"], tally["dropped"], margins) == (
-        2, 5, 1, dict.fromkeys(common.DROP_KEYS, 0), []), "field repair must preserve page regions, table count and zero glyph drops"
+        2, 4, 1, dict.fromkeys(common.DROP_KEYS, 0), []), "field repair must preserve page regions, table count and zero glyph drops"
     assert len(cell_ownership) == 2, "both OLMo tables must be resolved once"
     assert [assigned for assigned, _ in cell_ownership] == [expected for _, expected in cell_ownership], "each extraction must assign every original source glyph object to exactly one final cell"
     table_index = blocks.index(("table", tables[1]))
-    assert re.sub(r"\s", "", "".join(blocks[table_index + 1][1])) == (
+    assert re.sub(r"\s", "", "".join(printed(blocks)[table_index + 1][1])) == (
         "Table2:CompositionofDolma.TokenscountsarebasedontheGPT-NeoXtokenizer."), "the source caption must follow its table exactly once before right-column prose resumes"
 
 
@@ -301,7 +301,7 @@ def test_llama_ruled_stub_keeps_every_table8_record_without_an_extra_row(cell_ow
     assert len(cell_ownership) == 2, "both LLaMA tables must be resolved once"
     assert [assigned for assigned, _ in cell_ownership] == [expected for _, expected in cell_ownership], "each extraction must assign every original source glyph object to exactly one final cell"
     table_index = blocks.index(("table", tables[1]))
-    assert [re.sub(r"\s", "", blocks[index][1][0]) for index in (table_index + 1, table_index + 2)] == [
+    assert [re.sub(r"\s", "", printed(blocks)[index][1][0]) for index in (table_index + 1, table_index + 2)] == [
         "Table8:Modelperformanceforcodegeneration.", "3.6MassiveMultitaskLanguage"], "Table 8 must retain its following source caption and subsection in their original order"
 
 
@@ -333,7 +333,7 @@ def test_dpo_contiguous_ref_labels_survive_the_fraction_grid():
     assert (len(math), re.findall(r"\bref\b", denominator), re.findall(r"\blog\b", "\n".join(math[1])),
             (math[3][-3].count("[pi]"), denominator.count("[pi]")),
             [len(re.findall(r"-{3,}", "\n".join(block))) for block in math],
-            tally["tables"], tally["text_regions"], tally["dropped"], margins) == (
+            tally["tables"], tally["text_regions"], tally["dropped"], [line.text for line in margins]) == (
         4, ["ref", "ref"], ["log", "log"], (2, 0), [2, 1, 2, 2], 0, 10, dict.fromkeys(common.DROP_KEYS, 0), ["4"]), "reviewed ref/log labels must survive with four math blocks, all seven fraction bars and the original page folio"
     assert [kind for kind, _ in blocks] == [
         "text", "math", "text", "math", "text", "math", "text", "math", "text", "text"], "all four equations must keep their original neighboring prose order"

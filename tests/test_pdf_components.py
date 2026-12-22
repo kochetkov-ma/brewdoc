@@ -11,7 +11,7 @@ from inspection_contract import rendering_result
 from test_contract import PDF_NOT_CARRIED, zero_tally
 from test_inspect_pdf import _pdf
 from test_pdf_cells import grid as ruled_grid, line
-from test_pdf_regressions import rule, source_lines, symbol_pdf, text_op
+from test_pdf_regressions import printed, rule, source_lines, symbol_pdf, text_op
 
 
 def grid(left, top, rows, width=80):
@@ -59,8 +59,8 @@ def test_full_width_heading_ends_the_preceding_prose_columns(tmp_path):
     left = ["Inspect the lamp.", "Record the glow.", "Replace the bulb."]
     right = ["Check the lens.", "Clean the rim.", "Store the case."]
     heading = "Laboratory observations and operating instructions"
-    drawing = "".join(text_op(60, y, a) + text_op(220, y, b)
-                      for y, a, b in zip((700, 685, 670), left, right))
+    drawing = "".join(text_op(x, y, text) for x, side in ((60, left), (220, right))
+                      for y, text in zip((700, 685, 670), side))
     path = tmp_path / "heading.pdf"
     path.write_bytes(selfcheck.synthetic_pdf([drawing + text_op(60, 655, heading)]))
     with pdfplumber.open(path) as document:
@@ -160,7 +160,7 @@ def test_uneven_columns_preserve_continuations_and_table_titles(tmp_path, drawin
         tally = zero_tally()
         blocks, _ = _pdf_layout.render_page(page, tally)
     # THEN only the title of a nearby wide table follows the final column
-    assert (blocks, tally) == (
+    assert (printed(blocks), tally) == (
         [("text", column) for column in columns] + table,
         {**zero_tally(), "tables": len(table), "text_regions": len(columns), "columns_split": splits},
     ), "read down the columns and resume after each independent band"
@@ -189,14 +189,17 @@ def test_federal_register_keeps_each_column_around_the_figure(monkeypatch):
         with monkeypatch.context() as patch:
             patch.setattr(_pdf_layout, "_text_lines", observe)
             blocks, _ = _pdf_layout.render_page(page, tally, preserve_unicode=True)
-    # THEN only running furniture surrounds the five ordered blocks
-    assert (blocks[1:-1], assigned[1:-1], tally) == (
-        [("text", group) for group in groups], expected, {**zero_tally(), "text_regions": 7, "columns_split": 3},
+    # THEN only running furniture surrounds the five ordered blocks; its footer is cut at its own gaps
+    assert (printed(blocks[1:-5]), assigned[1:-5], tally) == (
+        [("text", group) for group in groups], expected, {**zero_tally(), "text_regions": 11, "columns_split": 7},
     ), "each source glyph must appear in its original column once"
     code, receipt, markdown = service.run(path)
     assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["columns_split"],
             selfcheck.chapter_lines(markdown, "Page 7"), selfcheck.chapter_lines(markdown, "Page 8")) == (
-        0, 15, 2, 76, 23, [line for group in groups for line in group], []), "preserve public order and raster omission"
+        0, 15, 2, 99, 46, [
+            " ".join(groups[0]), groups[1][0], " ".join(groups[1][1:3]), groups[1][3], " ".join(groups[2]),
+            " ".join(groups[3]), " ".join(groups[4]), "Frm 00007"], ["Frm 00008 Sfmt 4725"]), (
+        "preserve public order and raster omission")
 
 
 @pytest.mark.parametrize("extra", ["", ruled_grid((310, 390, 470, 530), (700, 680, 660, 640))],
@@ -248,8 +251,8 @@ PAIR_RULES = (700, 680, 640, 600, 560)
 PAIR_CAPTION = "Table 17: Workshop notes"
 PAIR_ROWS = ["| Concern | Remedy |", "| --- | --- |", r"| Loose wire in fuse box | Check \| test test again |",
              "| Loose wire in fuse | Keep cool always |", "| Loose strap | Try again |"]
-PAIR_FLOW = ["Concern", "Loose wire", "in fuse", "box", "Loose wire", "in fuse", "Loose", "strap",
-             "Remedy", "Check | test", "test again", "Keep", "cool", "always", "Try", "again"]
+PAIR_FLOW = ["Concern Remedy", "Loose wire", "in fuse", "box", "Check | test", "test again",
+             "Loose wire", "in fuse", "Keep", "cool", "always", "Loose", "strap", "Try", "again"]
 SPAN = "A long remark spanning both columns requires its own separate line in the full width."
 
 
@@ -266,11 +269,12 @@ def workshop_pdf(stream):
     ("F1", text_op(55, 547, PAIR_CAPTION), PAIR_RULES, "", 1, [*PAIR_ROWS, PAIR_CAPTION]),
     ("F2", "", PAIR_RULES, "", 1, PAIR_ROWS),
     ("F1", "", PAIR_RULES, "", 0, PAIR_FLOW),
-    ("F2", "", (700, 680, 600, 560), "", 0, PAIR_FLOW),
+    ("F2", "", (700, 680, 600, 560), "", 0,
+     [*PAIR_FLOW[:4], *PAIR_FLOW[6:8], *PAIR_FLOW[4:6], *PAIR_FLOW[8:]]),
     ("F2", "", PAIR_RULES, text_op(80, 564, SPAN), 0, [*PAIR_FLOW, SPAN]),
-    ("F2", "", PAIR_RULES, text_op(214, 586, "third"), 0, [*PAIR_FLOW[:6], "Loose third", *PAIR_FLOW[7:]]),
+    ("F2", "", PAIR_RULES, text_op(214, 586, "third"), 0, [*PAIR_FLOW[:13], "third", *PAIR_FLOW[13:]]),
     ("F2", "", PAIR_RULES, text_op(95, 698, "Outside"), 0, ["Outside", *PAIR_FLOW]),
-    ("F2", "", PAIR_RULES, text_op(95, 557, "Outside"), 0, [*PAIR_FLOW[:8], "Outside", *PAIR_FLOW[8:]]),
+    ("F2", "", PAIR_RULES, text_op(95, 557, "Outside"), 0, [*PAIR_FLOW[:13], "Outside", *PAIR_FLOW[13:]]),
     ("F2", "", PAIR_RULES, text_op(95, 703, "Outside"), 1, ["Outside", *PAIR_ROWS]),
     ("F2", "", PAIR_RULES, text_op(95, 552, "Outside"), 1, [*PAIR_ROWS, "Outside"]),
 ], ids=["caption-above", "caption-below", "bold", "prose", "missing-rule", "spanning", "rival-gutter",
@@ -298,8 +302,7 @@ def test_paired_text_requires_unambiguous_wrapped_records(tmp_path, font, captio
         0, tables, expected), "require both structural and header evidence before claiming prose"
 
 
-OVERFLOW_FLOW = [PAIR_CAPTION, "Question", "Object", "Object", "Answer", "W" * 26, "Change",
-                 "Object Change", "Object Change"]
+OVERFLOW_FLOW = [PAIR_CAPTION, "Question Answer", "Object " + "W" * 26, *["Object Change"] * 3]
 
 
 @pytest.mark.parametrize("order,x,caption,first,expected", [

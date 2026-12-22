@@ -628,7 +628,7 @@ def space_unit(lines) -> float:
 
 
 def is_tabular(line, unit: float) -> bool:
-    """A line with several column-wide gaps. Not the two-column test: see `aligned_columns`."""
+    """A line with several column-wide gaps. Columns of prose are separated before, in `reading_order`."""
     chars = _line_chars(line)
     if len(chars) < 3 or sum(unicodedata.bidirectional(c["text"][0]) in ("R", "AL") for c in chars) * 2 > len(chars):
         return False
@@ -655,6 +655,16 @@ def _tabular_run(flags: list[bool]) -> tuple[int, int]:
     return best
 
 
+def _covered(first, second) -> bool:
+    """The parts of two runs share at least one em; a gap inside a run covers nothing."""
+    parts = []
+    for run in (first, second):
+        cuts = [0, *(at for at in range(1, len(run)) if run[at]["x0"] - run[at - 1]["x1"] >= run[at]["size"]), len(run)]
+        parts.append([(run[a]["x0"], run[b - 1]["x1"]) for a, b in pairwise(cuts)])
+    size = min(first[0]["size"], second[0]["size"])
+    return any(min(a[1], b[1]) - max(a[0], b[0]) >= size for a in parts[0] for b in parts[1])
+
+
 def _prose_runs(entry):
     """Separate overlapping source runs before geometric sorting interleaves their letters."""
     chars = entry["chars"]
@@ -672,8 +682,7 @@ def _prose_runs(entry):
         if runs[-1] and char["x1"] <= runs[-1][-1]["x0"]:
             runs.append([])
         runs[-1].append(char)
-    if any(min(first[-1]["x1"], second[-1]["x1"]) - max(first[0]["x0"], second[0]["x0"])
-           >= min(first[0]["size"], second[0]["size"]) for first, second in pairwise(runs)):
+    if any(_covered(first, second) for first, second in pairwise(runs)):
         home = sorted((c["_source_index"], number) for number, run in enumerate(runs) for c in run)
         for char in chars:
             if char["size"] < body:
@@ -683,18 +692,7 @@ def _prose_runs(entry):
     return [entry["text"]]
 
 
-def _text_lines(page, band, tally: dict, margins: list[str], *, preserve_unicode: bool = True) -> list[str]:
-    # Registered on the rendered strings: a column split turns one running head into two.
-    height = page.bbox[3] - page.bbox[1]
-    top, bottom = page.bbox[1] + MARGIN_BAND * height, page.bbox[3] - MARGIN_BAND * height
-    out = []
-    for entry in band:
-        for run in _prose_runs(entry):
-            text = _clean(run, tally, preserve_unicode=preserve_unicode).strip()
-            if not text:
-                continue
-            # A form value is no running head, even where forms repeat it.
-            if (entry["top"] <= top or entry["bottom"] >= bottom) and not any("form" in char for char in entry["chars"]):
-                margins.append(text)
-            out.append(text)
-    return out
+def margin_band(page) -> tuple[float, float]:
+    """The heights above and below which a running head or a page number stands."""
+    height = MARGIN_BAND * (page.bbox[3] - page.bbox[1])
+    return page.bbox[1] + height, page.bbox[3] - height

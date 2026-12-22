@@ -672,14 +672,14 @@ def test_running_heads_and_page_numbers_are_dropped_and_counted(tmp_path):
     path = pdf(tmp_path / "manual.pdf", *(
         text_op(72, 740, "Running head of the manual") + lines + text_op(300, 40, foot)
         for foot in ("Page 1 of 3", "2", "3")))
-    page = "".join("\nbody line %d of this page" % line for line in range(4))
+    page = "\n" + " ".join("body line %d of this page" % line for line in range(4))
     # WHEN the document is rendered
     markdown, tally = brewdoc.render_pdf(path)
-    # THEN only the body lines remain and the furniture is counted
+    # THEN the head stands once above the body lines and the rest of the furniture is counted
     assert (markdown[markdown.index('<a id="brewdoc-page-000001"></a>'):], tally["dropped"]) == (
-        "\n".join('<a id="brewdoc-page-%06d"></a>\n## Page %d\n%s\n' % (number, number, page)
-                  for number in (1, 2, 3)),
-        {**zero_tally()["dropped"], "running_heads": 3, "page_numbers": 3},
+        "\n".join('<a id="brewdoc-page-%06d"></a>\n## Page %d\n%s%s\n' % (number, number, head, page)
+                  for number, head in ((1, "\nRunning head of the manual\n"), (2, ""), (3, ""))),
+        {**zero_tally()["dropped"], "running_heads": 2, "page_numbers": 3},
     ), "furniture repeats on every page and buries the content a model must read"
 
 
@@ -752,7 +752,7 @@ def test_unexpected_route_error_returns_the_full_refusal_and_preserves_output(tm
     [
         pytest.param("fixture.pdf", three_page_pdf, {
             "artifacts": [], "broken_ligature_words": 0, "columns_split": 3,
-            "dropped": {**zero_tally()["dropped"], "running_heads": 3, "page_numbers": 3},
+            "dropped": {**zero_tally()["dropped"], "running_heads": 2, "page_numbers": 3},
             "file_ok": True, "markdown_schema": "brewdoc.markdown/2",
             "not_carried": PDF_NOT_CARRIED, "receipt_schema": "brewdoc.receipt/1",
             "reason": "pdf rendered: 3 pages, 3 tables, 15 text regions, 3 column splits",
