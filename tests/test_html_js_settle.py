@@ -135,8 +135,8 @@ def test_later_empty_target_keeps_a_multi_write_timer_active(monkeypatch, initia
     'setInterval(()=>{ document.getElementById("rows").innerHTML="<p>Late</p>" },850);',
 ], ids=['filled-before-settle', 'unrelated-timer', 'interval'])
 def test_nonblocking_timers_stay_pending_beside_an_inline_content_writer(monkeypatch, script):
-    # GIVEN an initially empty target and delayed work that cannot establish initial content
-    body = ('<html><body><h1>Catalog</h1><div id="rows"></div><script>' + script + '</script></body></html>').encode()
+    # GIVEN a page with content, an initially empty target and later work that adds nothing it waits for
+    body = ('<html><body><h1>Catalog</h1><p>Open daily</p><div id="rows"></div><script>' + script + '</script></body></html>').encode()
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
     _replace_worker(monkeypatch, SIMULATED_CLOCK)
     assert body.count(b'innerHTML') == 1, 'one candidate write must be present in the source'

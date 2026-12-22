@@ -199,6 +199,7 @@ class Context:
         self.fetch_module = fetch_module
         self.job_count = 0
         self.deadline = 0
+        self.steps = 0  # The engine calls back after a fixed amount of work, equal on every computer.
         self.loading_deadline = loading_deadline
         self.recovery_deadline = None
         self._active_deadline = None
@@ -279,6 +280,7 @@ class Context:
 
     def _interrupt(self, context, opaque):
         """Interrupt on owning-thread CPU budget or wall-clock loading/recovery deadline."""
+        self.steps += 1
         self.interrupted = time.thread_time() >= self.deadline or (
             self._active_deadline is not None and time.monotonic() >= self._active_deadline)
         return int(self.interrupted)
