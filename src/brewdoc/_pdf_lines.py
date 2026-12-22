@@ -693,7 +693,8 @@ def _text_lines(page, band, tally: dict, margins: list[str], *, preserve_unicode
             text = _clean(run, tally, preserve_unicode=preserve_unicode).strip()
             if not text:
                 continue
-            if entry["top"] <= top or entry["bottom"] >= bottom:
+            # A form value is no running head, even where forms repeat it.
+            if (entry["top"] <= top or entry["bottom"] >= bottom) and not any("form" in char for char in entry["chars"]):
                 margins.append(text)
             out.append(text)
     return out

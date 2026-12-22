@@ -39,8 +39,8 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         for page in pdf.pages:
             unpacked.turn(page.page_obj.contents)
             _inline_layout(page, found)
-            if not page.chars:
-                empty += 1
+            if all(char.get("form") == "alone" for char in page.chars):     # the page prints nothing itself
+                empty += all(char["text"] == "\u2610" for char in page.chars)
                 image = bool(page.images)
                 vector = bool(page.lines or page.rects or page.curves)
                 content = ("image and vector drawing content present" if image and vector else

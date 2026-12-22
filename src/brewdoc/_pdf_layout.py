@@ -22,6 +22,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
+from brewdoc._pdf_forms import add_form_values
 from brewdoc._pdf_lines import (MARGIN_BAND, SUBSCRIPT, WIDE_GAP, WORD_GAP, _baseline_lines, _clean, _gaps, _line_chars, _lines, _runs, _split_runs,
                                 _tabular_run, _text_lines, is_tabular, space_unit)
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
@@ -1815,3 +1816,4 @@ def _inline_layout(page, found):
             contents[index].data = bytes(layout)
     if traced or contents != original:
         _traced_layout(page, contents)
+    add_form_values(page, found, lambda: components(_structural_page(_pdf_page(page))))
