@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from brewdoc import _pdf_columns, _pdf_layout, common, selfcheck, service

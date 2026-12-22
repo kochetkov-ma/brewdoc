@@ -60,7 +60,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
     """Release page caches and PDF resources; assemble global furniture and refuse nonempty textless PDFs."""
     # Imported per call so other routes and JavaScript workers never load pdfplumber.
     try:
-        import pdfplumber
+        from brewdoc._vendor import pdfplumber
         from pdfminer.pdftypes import resolve1
         from brewdoc._pdf_filters import page_limit
         from brewdoc._pdf_layout import (PAGE_NUMBER_RE, _inline_layout, _late_trailers, _named_codes, _turned, furniture,

@@ -25,6 +25,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+pdfplumber 0.11.11, unmodified copy of the modules that read a PDF, in brewdoc/_vendor/pdfplumber
+Source: https://files.pythonhosted.org/packages/96/22/6673c563900b0c69d48d4e7f57db296900375b3c2de776e7527a8fae3735/pdfplumber-0.11.11.tar.gz
+Archive SHA256: e38eb7d3a4c822f93067cf6694dcec655f032619f4bd41ebd34f882fc22fbb87
+Its MIT license is in brewdoc/_vendor/pdfplumber/LICENSE.txt.
+
 LinkeDOM 0.18.14 published worker bundle, modified: terser 5.51.4 removed whitespace
 and comments, except those that name an origin or a licence
 Source: https://registry.npmjs.org/linkedom/-/linkedom-0.18.14.tgz

@@ -16,9 +16,9 @@ from pdfminer.pdfinterp import PDFPageInterpreter
 from pdfminer.pdftypes import PDFStream, dict_value, list_value, resolve1, stream_value
 from pdfminer.psparser import KWD, LIT, PSException, PSLiteral
 from pdfminer.utils import apply_matrix_pt, get_bound
-from pdfplumber.page import Page, PDFPageAggregatorWithMarkedContent
-from pdfplumber.utils import extract_text, get_bbox_overlap, resolve_and_decode
-from pdfplumber.utils.exceptions import PdfminerException
+from brewdoc._vendor.pdfplumber.page import Page, PDFPageAggregatorWithMarkedContent
+from brewdoc._vendor.pdfplumber.utils import extract_text, get_bbox_overlap, resolve_and_decode
+from brewdoc._vendor.pdfplumber.utils.exceptions import PdfminerException
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_columns import RULE, charts, page_boxes, reading_order

@@ -1,6 +1,6 @@
 """Edges, joints, padding and header rows of ruled PDF tables, and the work limits of their search."""
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from test_pdf_cells import grid, line

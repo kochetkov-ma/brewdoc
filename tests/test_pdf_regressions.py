@@ -6,7 +6,7 @@ from itertools import groupby
 from operator import itemgetter
 from pathlib import Path
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from inspection_contract import rendering_result
@@ -1020,14 +1020,14 @@ def test_copied_glyphs_equal_the_ones_of_pdfplumber(tmp_path):
 
 
 @pytest.mark.parametrize("missing,reason,hint", [
-    (True, "BrewDoc installation is incomplete: import of pdfplumber halted; None in sys.modules", "Reinstall BrewDoc."),
+    (True, "BrewDoc installation is incomplete: import of brewdoc._pdf_layout halted; None in sys.modules", "Reinstall BrewDoc."),
     (False, "no pages: %s", None),
 ], ids=["missing-library", "zero-pages"])
 def test_render_pdf_refuses_by_name(tmp_path, monkeypatch, missing, reason, hint):
     # GIVEN a PDF without pages, or an installation without the PDF library
     path = tmp_path / "sample.pdf"
     path.write_bytes(selfcheck.synthetic_pdf([]))
-    monkeypatch.setitem(sys.modules, "pdfplumber", {True: None, False: pdfplumber}[missing])
+    monkeypatch.setitem(sys.modules, "brewdoc._pdf_layout", {True: None, False: _pdf_layout}[missing])
     # WHEN the public function renders it
     with pytest.raises(common.BrewdocError) as refusal:
         pdf.render_pdf(path)
@@ -1037,11 +1037,11 @@ def test_render_pdf_refuses_by_name(tmp_path, monkeypatch, missing, reason, hint
 
 def test_the_self_check_names_a_missing_pdf_library(monkeypatch, capsys):
     # GIVEN an installation without the PDF library
-    monkeypatch.setitem(sys.modules, "pdfplumber", None)
+    monkeypatch.setitem(sys.modules, "brewdoc._pdf_layout", None)
     # WHEN the self-check runs
     code = selfcheck.self_check()
     # THEN it prints one FAIL line and its verdict instead of a traceback
     lines = capsys.readouterr().out.splitlines()
     assert (code, lines[0], len(lines), lines[1].startswith("self-check: FAIL (")) == (
-        1, "FAIL BrewDoc installation is incomplete: import of pdfplumber halted; None in sys.modules", 2, True), (
+        1, "FAIL BrewDoc installation is incomplete: import of brewdoc._pdf_layout halted; None in sys.modules", 2, True), (
         "a broken installation must fail the self-check by name")

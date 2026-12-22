@@ -9,7 +9,7 @@ from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from brewdoc import inspect_document, run

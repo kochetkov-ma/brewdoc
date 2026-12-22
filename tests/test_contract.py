@@ -292,7 +292,7 @@ print(json.dumps(list(sys.modules)))"""
 @pytest.mark.parametrize("argument,expected", [
     ("--version", ""),
     ("--help", ""),
-    ("pdf/us-patent-223898-scan.pdf", "pdf _inspection_pdf pdfplumber"),
+    ("pdf/us-patent-223898-scan.pdf", "pdf _inspection_pdf _vendor.pdfplumber"),
     ("docx/libreoffice-negative-cell-margin-twips.docx", "docx _inspection_package"),
     ("pptx/poi-table_test.pptx", "pptx _inspection_package"),
     ("xlsx/calamine-date.xlsx", "sheets _inspection_package _inspection_workbook python_calamine"),
@@ -307,7 +307,7 @@ def test_a_run_loads_only_the_readers_of_its_own_format(argument, expected):
     # GIVEN every reader and native library, except a parser that this Python cannot load
     readers = {route.render.__module__.removeprefix("brewdoc.") for route in service.ROUTES.values()}
     watched = readers | {"_inspection_pdf", "_inspection_package", "_inspection_workbook", "_inspection_html",
-                         "_inspection_mail", "selfcheck", "htmlurl", "pdfplumber", "python_calamine"}
+                         "_inspection_mail", "selfcheck", "htmlurl", "_vendor.pdfplumber", "python_calamine"}
     watched |= {"selectolax"} if HTML_SUPPORTED else set()
     fixture = str(FIXTURES / argument) if "/" in argument else argument
     # WHEN a fresh interpreter runs one command

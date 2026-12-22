@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from brewdoc import _pdf_layout, _pdf_tables, pdf, selfcheck, service

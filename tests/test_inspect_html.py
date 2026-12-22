@@ -446,7 +446,6 @@ import importlib.abc
 import json
 from pathlib import Path
 import sys
-import pdfplumber
 import python_calamine
 
 mode, directory = sys.argv[1], Path(sys.argv[2])

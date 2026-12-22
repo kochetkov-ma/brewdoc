@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from statistics import median, multimode
 
-from pdfplumber.table import DEFAULT_SNAP_TOLERANCE
-from pdfplumber.utils import extract_words
+from brewdoc._vendor.pdfplumber.table import DEFAULT_SNAP_TOLERANCE
+from brewdoc._vendor.pdfplumber.utils import extract_words
 
 from brewdoc._pdf_lines import BULLETS, SUBSCRIPT, WORD_GAP, _baseline, _line_text, _lines, _spaced
 
