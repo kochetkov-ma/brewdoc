@@ -12,6 +12,7 @@ from brewdoc.common import BrewdocError, _zip_member_bytes
 DOCUMENT_SUFFIXES = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb",
                                ".xls", ".ods", ".odt", ".odp", ".html", ".epub",
                                ".eml", ".md", ".txt"))
+ZIP_STARTS = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")      # a member, an empty archive, a split archive
 
 
 class _NativeCursor:
@@ -143,7 +144,7 @@ def embedded_document_name(name, data, context, location):
     """Recognize supported document names or validated container entry structures."""
     if PurePosixPath(name).suffix.lower() in DOCUMENT_SUFFIXES:
         return name
-    archived = data.startswith((b"PK\x03\x04", b"PK\x05\x06"))
+    archived = data.startswith(ZIP_STARTS)
     if b"%PDF-" in data[:1024] and not archived:          # an archive may store a PDF at its start
         return name + ".pdf"
     if archived:
