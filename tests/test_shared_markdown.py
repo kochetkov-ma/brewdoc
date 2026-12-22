@@ -65,6 +65,10 @@ def test_last_character_looks_past_empty_text(parts, expected):
     pytest.param("-6", "super", "0", "⁻⁶", id="signed-integer"),
     pytest.param(" 1 ", "super", "", " ¹ ", id="integer-needs-no-base-and-keeps-spaces"),
     pytest.param("2", "sub", "g", "₂", id="integer-below"),
+    pytest.param("20, 21", "super", " ", "²⁰, ²¹", id="note-numbers-after-a-blank"),
+    pytest.param("1; 3 ", "sub", "", "₁; ₃ ", id="numbers-at-the-start"),
+    pytest.param("20, 21", "super", "x", "^(20, 21)", id="numbers-after-a-base"),
+    pytest.param("20, x", "super", " ", "20, x", id="mixed-list-without-a-base"),
     pytest.param("x", "super", "2", "^x", id="one-character"),
     pytest.param("n+1", "super", "2", "^(n+1)", id="group"),
     pytest.param("2^n", "super", "2", "^(2^n)", id="nested-from-the-inside"),
@@ -279,8 +283,9 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
     pytest.param([TextRun("é 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2")],
                  {"preserve_unicode": False}, "e 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2",
                  "é 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2", id="ordinary-slashes-in-ascii"),
-    pytest.param([TextRun("1", position="super"), TextRun(" Note ² ")], {"preserve_unicode": False},
-                 "1 Note 2", "¹ Note ²", id="scripts-without-a-base-in-ascii"),
+    pytest.param([TextRun("1", position="super"), TextRun(" Note ² in 1974 "), TextRun("20, 21", position="super")],
+                 {"preserve_unicode": False}, "1 Note 2 in 1974 20, 21", "¹ Note ² in 1974 ²⁰, ²¹",
+                 id="scripts-without-a-base-in-ascii"),
 ])
 def test_office_runs_become_inline_markdown_and_a_plain_label(runs, options, text, label):
     # GIVEN the runs of one paragraph

@@ -602,15 +602,17 @@ def _source_lines(text: str, depth: int | None = None) -> list[str]:
 _SUPERSCRIPT = str.maketrans("0123456789+-−", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
 _SUBSCRIPT = str.maketrans("0123456789+-−", "₀₁₂₃₄₅₆₇₈₉₊₋₋")
 _SCRIPT_INTEGER = re.compile(r"[+−-]?[0-9]+")
+_SCRIPT_NUMBERS = re.compile(r"[0-9]+(?:[,;]\s+[0-9]+)+")
 # Ordinal and abbreviation endings read as part of their word, as do letters ending in a dot.
 _WORD_ENDINGS = frozenset("st nd rd th er re ème ère eme ere tm sm rs lle me mme os".split())
 
 
 def _script_text(text: str, position: str, before: str = "") -> str:
-    """Write a `super` or `sub` script as plain text: `⁶`, `^x`, `_max`, `^(n+1)`. Without a base `before` it, or as
-    `th`, `rs.` or `[1]`, it stays. Resolve nested scripts from the inside; text that holds a link is not a script."""
+    """Write a `super` or `sub` script as plain text: `⁶`, `^x`, `_max`, `^(n+1)`. `th`, `rs.` and `[1]` stay, as does all
+    but numbers without a base `before` it. Resolve nested scripts from the inside; text with a link is not a script."""
     script, raised = text.strip(), position == "super"
-    if _SCRIPT_INTEGER.fullmatch(script):
+    # `_ascii_notation` keeps each number of such a list only behind a blank, so `20,21` stays.
+    if _SCRIPT_INTEGER.fullmatch(script) or not before.strip() and _SCRIPT_NUMBERS.fullmatch(script):
         return text.translate(_SUPERSCRIPT if raised else _SUBSCRIPT)
     if (not before.strip() or not any(map(str.isalnum, script))
             or raised and (script.casefold() in _WORD_ENDINGS or re.fullmatch(r"[^\W\d_]+\.|(?:\[[^][]+\])+", script))):

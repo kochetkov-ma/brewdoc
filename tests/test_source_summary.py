@@ -235,12 +235,41 @@ def test_many_and_long_names_stay_within_two_kilobytes_and_no_line_disappears():
 def test_names_from_the_document_cannot_write_markdown_or_a_second_marker():
     # GIVEN names with line breaks, code marks, a heading and a comment
     findings = [{"capability": "macros", "kind": "vba_module", "details": {"module_name": "a`b\n# Title\n<!-- x -->"}},
-                {"capability": "attachments", "kind": "embedded-object", "target": " \t "}]
+                {"capability": "attachments", "kind": "embedded-object", "target": " \t "},
+                {"capability": "hidden_structures", "kind": "sheet", "details": {"state": "hidden"},
+                 "location": {"sheet": "x\r\n# y\u2028z\x01 "}}]
     # WHEN they are summarized
     summary = summary_of(findings)
     # THEN each stays one piece of code on its own line
-    assert summary.splitlines()[2:4] == ["- Macros: 1 (``a`b # Title <!-- x -->``)", "- Attachments: 1 (`?`)"], (
-        "a name is data and never Markdown")
+    assert summary.splitlines()[2:5] == ["- Macros: 1 (``a`b # Title <!-- x -->``)", "- Attachments: 1 (`?`)",
+                                         "- Hidden sheets: 1 (`x # y z  `)"], "a name is data and never Markdown"
+
+
+@pytest.mark.parametrize("name", ["Digest 2019 Table 104.20 ", "Net\u00a0sales", " o\ufb03ce  co\u00adop\u200b"],
+                         ids=["trailing-blank", "no-break-space", "ligature-and-invisible-characters"])
+def test_a_sheet_name_copied_from_the_summary_selects_that_sheet(tmp_path, name):
+    # GIVEN a workbook that hides a sheet whose name does not look the way it is stored
+    path = tmp_path / "book.xlsx"
+    hidden_book(path)
+    rewrite_member(path, "xl/workbook.xml", b'name="Calc"', b'name="%s"' % name.encode())
+    # WHEN the name between the code marks of the summary goes back into the selection
+    shown = re.search(r"^- Hidden sheets: 1 \(`(.*)`\)$", brewdoc.run(path)[2], re.M)[1]
+    code, receipt, _markdown = brewdoc.run(path, sheets=(shown,))
+    # THEN it is the stored name and selects that one sheet
+    assert (shown, code, receipt["unit_keys"]) == (name, 0, ["sheet/000002"]), "--sheet needs the stored name"
+
+
+def test_a_part_name_of_a_text_document_is_shown_as_stored(tmp_path):
+    # GIVEN a Word file with an attachment whose name holds a font code and a private-use character
+    path = tmp_path / "letter.docx"
+    docx(path, "<w:p><w:r><w:t>Body</w:t></w:r></w:p>")
+    with zipfile.ZipFile(path, "a") as package:
+        package.writestr("word/embeddings/a (cid:12) \ue001.bin", b"payload")
+    # WHEN it is converted
+    _code, _receipt, markdown = brewdoc.run(path)
+    # THEN no rule for the glyphs of a PDF changes the name
+    assert [line for line in markdown.split("\n") if line.startswith("- Attachments")] == [
+        "- Attachments: 1 (`word/embeddings/a (cid:12) \ue001.bin`)"], "a wrong name cannot be found in the file"
 
 
 def test_an_action_is_named_by_its_macro_and_a_link_or_a_jump_is_none():
@@ -316,20 +345,20 @@ def test_a_part_of_the_file_has_one_line_or_none(findings, expected):
 
 
 def test_an_incomplete_check_comes_first_and_a_page_from_the_web_names_the_way_to_the_report():
-    # GIVEN a page from the web with three reasons for an incomplete check: at five places, at two and at none
+    # GIVEN a page from the web with four reasons for an incomplete check: at five places, at two, in a sheet and at none
     pages = [{"kind": "pdf", "page": number} for number in range(1, 5)]
     coverage = [{"status": "partial", "reason": "stream is damaged", "capability": name, "locations": locations}
                 for name, locations in (("text", pages), ("links", [{"header_name": "From"}, pages[0]]))]
     coverage += [{"status": "unavailable", "reason": reason, "capability": "text", "locations": locations}
                  for reason, locations in (("limit exceeded", [{"part": "a.xml"}, {"header_name": "To"}]),
-                                           ("no place", []))]
+                                           ("cut", [{"sheet": "Table\u00a01 "}]), ("no place", []))]
     findings = [{"capability": "formulas", "kind": "formula"}]
     # WHEN it is summarized
     summary = summary_of(findings, coverage, kind="snapshot")
     # THEN the reasons and places come first and the last line does not name an option that --url refuses
     assert summary == (
         "## Source summary\n\n- Source check incomplete: `page 1`, `page 2`, `page 3`, 2 more (`stream is damaged`), "
-        "`a.xml`, `To` (`limit exceeded`), `no place`\n- Formulas: 1\n\n"
+        "`a.xml`, `To` (`limit exceeded`), `Table\u00a01 ` (`cut`), `no place`\n- Formulas: 1\n\n"
         + REPORT % (1, ". Download the file and convert it with") + "\n"), "a gap must never be missed"
 
 

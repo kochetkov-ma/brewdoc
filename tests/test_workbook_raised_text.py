@@ -22,7 +22,9 @@ CELLS = (
     (0, (("5", None), ("th", "super")), "5th"),
     (0, (("x", ""), ("max", "sub")), "x_max"),
     (0, (("m", None), ("2", "super"), ("\n", ""), ("1", "super"), (" Note", "")), "m²<br>¹ Note"),
-    (0, (("7", "super"),), "7"),
+    (0, (("1974 ", None), ("20, 21", "super")), "1974 ²⁰, ²¹"),
+    (0, (("a", None), ("n\n1", "super")), "a^(n<br>1)"),
+    (0, (("7", "super"),), "7"),                     # without a base the position carries no value
     (0, (("a", "super"), ("b", "sub")), "ab"),
     (0, (("plain ", None), ("& bold", "")), "plain & bold"),
     (1, (("1", None), (" Note", "")), "¹ Note"),
@@ -39,19 +41,28 @@ def starts(runs, fonts):
             for index, (text, position) in enumerate(runs) if text and position is not None]
 
 
-def xlsx(path, shared):
+FONT = '<vertAlign val="%sscript"/>'
+MARKS = {None: "", "": "<rPr><b/></rPr>", **{position: "<rPr>%s</rPr>" % (FONT % position) for position in ("super", "sub")}}
+
+
+def xlsx_string(runs, beside):
+    """Write one string as runs, or with `beside` its first plain text without a run and a phonetic guide at the end."""
+    written = ['<r>%s<t xml:space="preserve">%s</t></r>' % (MARKS[position], escape(text)) for text, position in runs]
+    if beside and runs[0][1] is None:
+        written[0] = '<t xml:space="preserve">%s</t>' % escape(runs[0][0])
+    return "".join(written) + '<rPh sb="0" eb="1"><t>guide</t></rPh>' * beside
+
+
+def xlsx(path, shared, beside=False):
     """Store the cells as shared strings or inside the sheet."""
-    font = '<font><vertAlign val="%sscript"/></font>'
-    items = ["".join('<r>%s<t xml:space="preserve">%s</t></r>' % (
-        "" if position is None else ('<rPr>%s</rPr>' % (font[6:-7] % position if position else "<b/>")), escape(text))
-        for text, position in runs) for _raised, runs, _shown in CELLS]
+    items = [xlsx_string(runs, beside) for _raised, runs, _shown in CELLS]
     cells = ['<c r="A%d" s="%d" t="s"><v>%d</v></c>' % (row + 1, 5 * CELLS[row][0], row) if shared else
              '<c r="A%d" s="%d" t="inlineStr"><is>%s</is></c>' % (row + 1, 5 * CELLS[row][0], item)
              for row, item in enumerate(items)]
     fidelity_book(path, "".join('<row r="%d">%s</row>' % line for line in enumerate(cells, 1)), "S")
     kind = b"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
     edited(path, path, [
-        ("xl/styles.xml", b'<cellXfs count="5">', b"<fonts><font/>%s</fonts><cellXfs>" % (font % "super").encode()),
+        ("xl/styles.xml", b'<cellXfs count="5">', b"<fonts><font/><font>%s</font></fonts><cellXfs>" % (FONT % "super").encode()),
         ("xl/styles.xml", b"</cellXfs>", b'<xf numFmtId="0" fontId="1"/></cellXfs>'),
         ("xl/_rels/workbook.xml.rels", b"</Relationships>",
          b'<Relationship Id="r3" Type="%s" Target="sharedStrings.xml"/></Relationships>' % kind),
@@ -127,9 +138,11 @@ def xlsb(path):
 @pytest.mark.corpus
 @pytest.mark.parametrize("build, name, label, notes", [
     (partial(xlsx, shared=True), "shared.xlsx", "S", ()), (partial(xlsx, shared=False), "inline.xlsx", "S", ()),
+    (partial(xlsx, shared=True, beside=True), "beside.xlsx", "S", ()),
+    (partial(xlsx, shared=False, beside=True), "inline-beside.xlsx", "S", ()),
     (ods, "styles.ods", "Inputs", ("Hidden sheet.",)), (partial(xls, version=0x0600), "biff8.xls", "S", ()),
     (partial(xls, version=0x0500), "biff5.xls", "S", ()), (xlsb, "records.xlsb", "Sheet1", ()),
-], ids=["xlsx-shared", "xlsx-inline", "ods", "xls-8", "xls-5", "xlsb"])
+], ids=["xlsx-shared", "xlsx-inline", "xlsx-shared-text-beside-runs", "xlsx-inline-text-beside-runs", "ods", "xls-8", "xls-5", "xlsb"])
 def test_raised_and_lowered_text_of_a_cell_keeps_its_meaning(tmp_path, build, name, label, notes):
     # GIVEN exponents, indices, ordinals, footnote signs and text that is raised as a whole
     path = tmp_path / name
@@ -155,7 +168,9 @@ def test_raised_and_lowered_text_of_a_cell_keeps_its_meaning(tmp_path, build, na
      '</text:span></text:p></table:table-cell>', "A", "106"),
     ('<table:table-cell office:value-type="string"><text:p>10 m<text:span text:style-name="Up">2</text:span> net</text:p>'
      '</table:table-cell>', "A", "10 m² net"),
-], ids=["empty-neighbour", "link", "other-stored-text", "number", "plain-text-behind"])
+    ('<table:table-cell office:value-type="string"><text:p>2<text:span text:style-name="Up">n<text:s/>+<text:s/>1</text:span>'
+     '</text:p></table:table-cell>', "A", "2^(n + 1)"),
+], ids=["empty-neighbour", "link", "other-stored-text", "number", "plain-text-behind", "blanks-inside"])
 def test_ods_raised_text_changes_neither_stored_values_nor_the_used_range(tmp_path, cells, columns, shown):
     # GIVEN an ODS row with raised text beside an empty string, in a link, before plain text or below another stored value
     path = tmp_path / "row.ods"

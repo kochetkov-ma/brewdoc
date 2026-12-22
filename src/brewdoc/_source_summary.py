@@ -16,11 +16,13 @@ _LABELS = ("Macros", "Scripts", "Actions", "Attachments", "Embedded pages and me
           "Comments in the page source", "Layers", "Links", "Form fields", "Defined names", "Formulas", "Images",
           "Text outside the body", "Files inside that BrewDoc cannot read")
 _RECORDED_TWICE = ("Macros", "Hidden sheets")     # so that each name counts once per document
+_SHEETS = ("Hidden sheets", "Sheets left out by --sheet")
 _HIDDEN = ("hidden", "veryHidden", "very_hidden")
 # These elements hold or describe a form field that has its own record.
 _NO_FIELDS = ("form", "fieldset", "optgroup", "option", "ocxPr", "textInput", "checkBox", "ddList")
 # Two letters or more before the colon, so that a Windows path is no address; a macro has its own line.
 _ADDRESS = re.compile(r"(?i)(?!data:|vnd\.sun\.star\.script:)[a-z][a-z0-9+.-]+:|//|\\\\")
+_BREAKS = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
 _ANCHOR = re.compile(r"[}/](a|area)\[[0-9]+\]\Z")
 _JUMP = re.compile(r"(GoTo|URI|JavaScript)\Z|ppaction://(hlink(sld|show)jump|noaction)")
 # Word fields that run something or load another file; page numbers and plain links do neither.
@@ -167,9 +169,11 @@ def _hidden(kind: str, target: str | None, details: dict, place: dict) -> tuple[
             "pdf-optional-content": ("Layers", None)}.get(kind)
 
 
-def _name(text: str, longest: int = 120) -> str:
-    """Show a name from the file as inert code on one line, cut to a readable length."""
-    text = " ".join(sanitise(text, new_tally(), preserve_unicode=True, glyphs=False).split()) or "?"
+def _name(text: str, longest: int = 120, *, sheet: bool = False) -> str:
+    """Show a name from the file as inert code on one line, cut to a readable length. A `sheet` name keeps its blanks
+    and invisible characters, because --sheet needs the stored name."""
+    text = (_BREAKS.sub(" ", text) if sheet else
+            " ".join(sanitise(text, new_tally(), preserve_unicode=True, glyphs=False).split())) or "?"
     return _code_span(text if len(text) <= longest else text[:longest] + "…")
 
 
@@ -182,7 +186,7 @@ def _gaps(report: dict) -> list[str]:
             for place in row["locations"]:
                 name = (place.get("part") or place.get("sheet") or place.get("header_name")
                         or ("page %d" % place["page"] if "page" in place else ""))
-                places.update({_name(name): None} if name else {})
+                places.update({_name(name, sheet=name == place.get("sheet")): None} if name else {})
     return [", ".join([*list(places)[:3], *(["%d more" % (len(places) - 3)] if len(places) > 3 else [])])
             + (" (%s)" if places else "%s") % _name(reason, 240) for reason, places in gaps.items()]
 
@@ -296,7 +300,7 @@ def source_summary(report: dict, readable: str, *, sheets=None, links: bool = Tr
             head = "Links: %d" % count + (
                 ", left out by --no-links" if not links else ", all in the text" if not shown else
                 ", not in the text" if len(shown) == count else ", %d not in the text" % len(shown))
-        lines.append((head, [_name(name) for name in shown]))
+        lines.append((head, [_name(name, sheet=label in _SHEETS) for name in shown]))
     details = "All details are in the report (%s entries)%s `--artifact inspection/report=report.json`." % (
         format(len(findings), ","), ":" if report["source"]["kind"] == "local" else
         ". Download the file and convert it with")

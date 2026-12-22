@@ -345,11 +345,12 @@ def _xlsx_position(font: ET.Element) -> str:
 def _xlsx_runs(item: ET.Element, context: InspectionContext) -> str | tuple:
     """Return the text of a string item, or its (text, position) runs if the grid must write a raised one."""
     if context.grid_only and len(item) > 1:
-        runs = [part for part in item if _local_name(part.tag) == "r"]
-        fonts = [_child(run, "rPr") for run in runs]
+        parts = [part for part in item if _local_name(part.tag) != "rPh"]      # text also stands beside the runs
+        fonts = [_child(part, "rPr") for part in parts]
         positions = [None if font is None else _xlsx_position(font) for font in fonts]      # None is the cell's font
         if any(positions) or context.raised and None in positions:
-            return tuple(zip(map(_xlsx_text, runs), positions))
+            return tuple(("".join(node.text or "" for node in _descendants(part, "t")), position)
+                         for part, position in zip(parts, positions))
     return _xlsx_text(item)
 
 
@@ -1218,7 +1219,8 @@ def _unescape(text: str) -> str:
 
 
 def _cell_text(runs: Sequence[tuple[str, str]]) -> str:
-    """Write raised and lowered runs by the rule of all formats. Text raised as a whole has no base and stays."""
+    """Write raised and lowered runs by the rule of all formats. A cell that is raised as a whole stays: without a base
+    its position carries no value, and its number stays readable."""
     if any(position for _text, position in runs) and any(not position and text.strip() for text, position in runs):
         runs = [(run.text, run.position) for run in _resolved_runs(
             TextRun(text, position=position) for text, position in runs)]

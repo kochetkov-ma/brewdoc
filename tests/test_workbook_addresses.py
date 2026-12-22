@@ -277,9 +277,9 @@ def outside_book(path):
         '<c r="A3"><f>1+2</f></c><c r="A4"><v>5</v></c>'))
 
 
-def cut_book(path, sheet_type=0):
+def cut_book(path, sheet_type=0, extra=b""):
     """Write a BIFF8 sheet without its end record, so that zeros follow its last row. calamine does not notice."""
-    source = stream(record(0x0203, struct.pack("<HHHd", 0, 0, 0, 5)), sheet_name="In", sheet_type=sheet_type)[:-4]
+    source = stream(record(0x0203, struct.pack("<HHHd", 0, 0, 0, 5)) + extra, sheet_name="In", sheet_type=sheet_type)[:-4]
     assert len(source) % 4 == 0, "calamine reads the zeros as whole empty records"
     path.write_bytes(compound_book(source))
     return path
@@ -306,6 +306,10 @@ def trailing_book(path):
     (lambda path: edited(path, FIXTURES / "xlsb/calamine-date.xlsb", [
         ("[Content_Types].xml", b"application/vnd.ms-excel.worksheet", b"application/octet-stream")]), "type.xlsb",
      sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS)),
+    (lambda path: edited(path, FIXTURES / "xlsb/calamine-date.xlsb", [
+        ("xl/_rels/workbook.bin.rels", b"</Relationships>", b'<Relationship Id="s9" Type="http://schemas.openxmlformats.org/'
+         b'officeDocument/2006/relationships/sharedStrings" Target="../../../x.bin" TargetMode="External"/></Relationships>')]),
+     "linked.xlsb", sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS)),
     (lambda path: edited(path, fidelity_book(path.with_name("one.xlsx"), '<row r="1"><c r="A1"><v>1</v></c></row>', "S"),
                          members=[("xl/worksheets/SHEET1.XML", "<worksheet/>")]), "two.xlsx",
      sheet_body("S", ("Source range: A1:A1",), "A", "| 1 | 1 |\n")),
@@ -317,9 +321,13 @@ def trailing_book(path):
         "| 1 | 5 |  |\n| 2 |  | 6 |\n")),
     (cut_book, "cut.xls", sheet_body("In", (
         MISSING % ("", "XLS sheet stops before its end record"), "Source range: A1:A1"), "A", "| 1 | 5 |\n")),
+    (partial(cut_book, extra=record(0x0809, struct.pack("<HH", 0x0600, 0x20) + bytes(12)) + record(0x000A)), "drawn.xls",
+     sheet_body("In", (MISSING % ("", "XLS sheet stops before its end record"), "Source range: A1:A1"), "A", "| 1 | 5 |\n")),
     (partial(cut_book, sheet_type=2), "chart.xls", sheet_body("In", ("Chart sheet, no cells.",)) + "\n"),
 ], ids=["part-in-another-letter-case", "invalid-repeat-count", "no-content-types", "wrong-content-type",
-        "part-name-in-two-letter-cases", "cells-outside-a-row", "bytes-behind-the-container", "sheet-without-its-end", "chart-sheet-without-its-end"])
+        "strings-outside-the-package",
+        "part-name-in-two-letter-cases", "cells-outside-a-row", "bytes-behind-the-container", "sheet-without-its-end", "sheet-with-a-chart-without-its-end",
+        "chart-sheet-without-its-end"])
 def test_unusual_sources_keep_every_value_and_name_what_native_reading_missed(tmp_path, build, name, expected):
     # GIVEN a package that calamine reads although it is damaged, or a sheet that the native reader reads only in part
     path = build(tmp_path / name)
@@ -887,14 +895,15 @@ def unit_xlsx(path):
 
 
 def unit_xls(path):
-    """Write the same five numbers and formats as BIFF8 with 1904 dates."""
+    """Write the same five numbers and formats as BIFF8 with 1904 dates, and a chart with another date flag."""
     formats = b"".join(record(0x041E, struct.pack("<HHB", 164 + index, len(code), 0) + code.encode())
                        for index, code in enumerate(UNIT_CODES))
     styles = b"".join(record(0x00E0, struct.pack("<HH", 0, code) + bytes(16)) for code in (0, 14, 164, 165, 166))
     numbers = b"".join(record(0x0203, struct.pack("<HHHd", 0, style, style, value))
                        for style, value in enumerate(UNIT_VALUES))
+    chart = record(0x0809, struct.pack("<HH", 0x0600, 0x20) + bytes(12)) + record(0x0022, b"\0\0") + record(0x000A)
     path = path.with_suffix(".xls")
-    path.write_bytes(compound_book(stream(numbers, globals_records=record(0x0022, b"\1\0") + formats + styles)))
+    path.write_bytes(compound_book(stream(numbers + chart, globals_records=record(0x0022, b"\1\0") + formats + styles)))
     return path
 
 
