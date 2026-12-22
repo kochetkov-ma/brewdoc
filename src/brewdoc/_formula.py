@@ -20,6 +20,7 @@ _CELLS = {"mlabeledtr", "mtr"}
 _BIG = "∑∏∐∫∬∭∮∯∰∱∲∳⋀⋁⋂⋃⨀⨁⨂⨃⨄⨅⨆⨌"
 _PRIMES = "'′″‴⁗"
 _RELATIONS = "=<>≤≥≠≡≈≅≃∼≪≫⩽⩾≦≧≺≻≼≽∈∉∋⊂⊃⊆⊇⊢⊨∝≔≝≜≐→←↔⇒⇐⇔⟶⟵⟷⟹⟸⟺↦⟼"
+_SIGNS = ["+", "-", "−", "±", "∓"]
 _VISIBLE_SPACE = re.compile(r"[0-9.]*[1-9]|(very)*(thin|medium|thick)mathspace")
 # Italic is how a letter in a formula looks anyway; bold and script letters are different symbols.
 _ITALIC = {code: int(unicodedata.decomposition(chr(code)).split()[1], 16)
@@ -226,6 +227,9 @@ def _group(pieces: list[_Piece], links: list[tuple[str, str]], pairs: dict[int, 
         closing[final] += 1
 
     for index, piece in enumerate(pieces):
+        if index and links[index][1] == "times" and piece.text in _SIGNS and index < last:
+            surround(index, pairs.get(index + 1, index + 1))
+            continue
         before = pieces[index - 1] if index else _Piece()
         followed = index < last and not closing[index]
         if "fraction" in (piece.start, piece.end):
@@ -274,7 +278,8 @@ def _line(pieces: list[_Piece]) -> _Piece:
     parts, end = [], ""
     for index, piece in enumerate(pieces):
         start = "open" if index in opening else piece.start
-        gap = _gap(end, start, *links[index]) if index else ""
+        signed = index in opening and piece.text in _SIGNS  # 2·(−3), where the times sign was invisible
+        gap = "·" if signed else _gap(end, start, *links[index]) if index else ""
         parts += [gap, "(" if index in opening else "", piece.text, ")" * closing[index]]
         end = "value" if closing[index] else piece.end
     shape = "row"

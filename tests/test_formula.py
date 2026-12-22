@@ -131,6 +131,7 @@ def _office(content, namespace=TRANSITIONAL):
     pytest.param(f"<munder><munder>{SUM}<mo>⏟</mo></munder><mi>n</mi></munder>", "underbrace(a+b)_n", id="brace"),
     pytest.param("<mn>2</mn><mo>&#x2062;</mo><mi>x</mi><mphantom><mi>y</mi></mphantom>", "2x", id="invisible-parts"),
     pytest.param("<mn>2</mn><mo>&#x2062;</mo><mn>3</mn>", "2·3", id="invisible-times-between-numbers"),
+    pytest.param("<mn>2</mn><mo>&#x2062;</mo><mo>−</mo><mn>3</mn>", "2·(−3)", id="invisible-times-before-sign"),
     pytest.param("<msub><mi>a</mi><mrow><mn>1</mn><mo>&#x2063;</mo><mn>2</mn></mrow></msub>", "a_(1,2)",
                  id="invisible-comma"),
     pytest.param("<maction selection='2'><mi>a</mi><mi>b</mi></maction>", "b", id="selected-child"),
