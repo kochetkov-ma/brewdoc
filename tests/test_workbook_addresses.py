@@ -217,12 +217,12 @@ def test_repeated_blank_rows_above_the_native_limit_are_disclosed_beside_complet
     code, _receipt, markdown = brewdoc.run(path)
     # THEN the value is kept and the sheet names the facts that could not be checked
     assert (code, body(markdown)) == (0, sheet_body(
-        "Inputs", "A1:A1", "A", "| 1 | A1: 7.0 |\n", note=UNMARKED % "records limit 4000000")), (
+        "Inputs", "A1:A1", "A", "| 1 | A1: 7.0 |\n", note=UNMARKED % "records limit 4000000 reached")), (
         "incomplete native facts must be visible without refusing a complete table")
 
 
 UNMARKED = ("All stored values are shown, but formula errors, missing cached results, merged ranges and explicit blanks "
-            "may be unmarked and appear empty or as 0: native %s reached.\n\n")
+            "may be unmarked and appear empty or as 0: native %s.\n\n")
 
 
 @pytest.mark.parametrize("cells, shown", [
@@ -288,22 +288,45 @@ def test_xlsb_with_more_styled_blanks_than_one_member_allows_keeps_its_values(tm
     code, _receipt, markdown = brewdoc.run(path)
     # THEN the sheet is complete and names the unchecked facts instead of being refused
     assert (code, body(markdown)) == (0, sheet_body(
-        "Sheet1", "A1:B3", "AB", DATE_ROWS % ((".0",) * 3), note=UNMARKED % "zip.member_bytes limit 20000")), (
+        "Sheet1", "A1:B3", "AB", DATE_ROWS % ((".0",) * 3), note=UNMARKED % "zip.member_bytes limit 20000 reached")), (
         "a complete table must not be refused because native facts could not be read")
 
 
+def recased_book(path):
+    """Add an error and a blank to the dated XLSB fixture, then store its sheet part in another letter case."""
+    cells = _row(3) + _record(3, _cell(0, b"\x07")) + _record(1, _cell(1, b""))
+    cells += _row(4) + _record(5, _cell(0, struct.pack("<d", 7)))
+    with zipfile.ZipFile(module_book(path.with_name("plain.xlsb"), cells, module=False)) as source:
+        with zipfile.ZipFile(path, "w") as target:
+            for info in source.infolist():
+                target.writestr(info.filename.replace("worksheets/sheet1", "Worksheets/Sheet1"), source.read(info))
+    return path
+
+
+def early_book(path):
+    """Write an ODS formula error below an invalid repeat count."""
+    path.write_bytes(_ods(
+        '<table:table-row><table:table-cell office:value-type="float" office:value="7"/></table:table-row>'
+        '<table:table-row><table:table-cell table:number-columns-repeated="0"/></table:table-row>'
+        '<table:table-row><table:table-cell table:formula="of:=1/0" office:value-type="float" office:value="0" '
+        'calcext:value-type="error"><text:p>#DIV/0!</text:p></table:table-cell></table:table-row>'))
+    return path
+
+
 @pytest.mark.corpus
-def test_xlsb_sheet_part_stored_in_another_letter_case_keeps_its_values(tmp_path):
-    # GIVEN a sheet part whose archive name differs from its relationship only in letter case
-    path = tmp_path / "case.xlsb"
-    with zipfile.ZipFile(FIXTURES / "xlsb/calamine-date.xlsb") as source, zipfile.ZipFile(path, "w") as target:
-        for info in source.infolist():
-            target.writestr(info.filename.replace("worksheets/sheet1.bin", "Worksheets/Sheet1.bin"), source.read(info))
-    # WHEN calamine loads it although the native reader cannot find it
+@pytest.mark.parametrize("build, name, expected", [
+    (recased_book, "case.xlsb", ("Sheet1", "A1:B5", "AB",
+                                 DATE_ROWS % ((".0",) * 3) + "| 4 |  |  |\n| 5 | A5: 7.0 |  |\n")),
+    (early_book, "early.ods", ("Inputs", "A1:A3", "A", "| 1 | A1: 7.0 |\n| 2 |  |\n| 3 | A3: 0.0 |\n")),
+], ids=["part-in-another-letter-case", "invalid-repeat-count"])
+def test_sheet_that_native_reading_leaves_early_keeps_values_with_a_notice(tmp_path, build, name, expected):
+    # GIVEN a sheet that calamine loads although the native reader stops early or cannot find its part
+    path = build(tmp_path / name)
+    # WHEN it is converted
     code, _receipt, markdown = brewdoc.run(path)
-    # THEN the complete sheet is not refused
-    assert (code, body(markdown)) == (0, sheet_body("Sheet1", "A1:B3", "AB", DATE_ROWS % ((".0",) * 3))), (
-        "a part that calamine can open must not be reported as missing")
+    # THEN the sheet is complete, and its notice names no limit because none was reached
+    assert (code, body(markdown)) == (0, sheet_body(*expected, note=UNMARKED % "reader did not finish this sheet")), (
+        "an error or a blank must not disappear without the notice")
 
 
 def test_unselected_sheets_do_not_spend_the_budget_of_a_selected_sheet(tmp_path, monkeypatch):
