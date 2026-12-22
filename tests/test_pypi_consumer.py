@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 VERSION = "0.3.3"
-ABSENT = ("Using Python 3.12.14 environment at: /consumer\n"
+ABSENT = ("Using Python 3.12.16 environment at: /consumer\n"
           "error: No solution found when resolving dependencies\n"
           "  cause: Because there is no version of brewdoc==0.3.3 and you require brewdoc==0.3.3, "
           "we can conclude that your requirements are unsatisfiable.\n").encode()

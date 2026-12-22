@@ -11,8 +11,11 @@ from urllib.parse import urlencode
 
 import pytest
 
-from brewdoc import cli, htmljs, htmlurl
+from brewdoc import _urlpolicy, cli, htmljs, htmlurl
+from inspection_contract import readable_markdown
+from test_html_js import AVAILABLE
 from test_html_timeout import _html_response
+from test_html_url import HTML_TYPE, ok, serve
 
 
 DOCUMENT = "https://hn.algolia.com/"
@@ -32,7 +35,7 @@ BODY = '''{ "query":"питон 🙂", "analyticsTags":[], "page":0, "hitsPerPag
 @pytest.fixture
 def trusted_search_key(monkeypatch):
     """Pin synthetic public input without replacing any real profile validator."""
-    monkeypatch.setattr(htmlurl, "_SEARCH_KEY_SHA256", hashlib.sha256(PUBLIC_KEY.encode()).hexdigest(), raising=False)
+    monkeypatch.setattr(_urlpolicy, "_SEARCH_KEY_SHA256", hashlib.sha256(PUBLIC_KEY.encode()).hexdigest(), raising=False)
 
 
 def search_record(**changes):
@@ -327,7 +330,7 @@ def test_outgoing_body_and_response_share_inclusive_aggregate_and_last_request_b
     budget = {"accepted_requests": 99, "decoded_bytes": 32 * 1048576 - len(original) - len(reply)}
     calls = []
 
-    def request(url, deadline, accept, origin, **options):
+    def request(url, deadline, accept, origin, *connections, **options):
         """Record the actual admitted outgoing payload before a bounded unit reply."""
         calls.append((url, origin, options))
         return {"status": 200, "headers": (), "entity": reply, "body": reply}
@@ -371,7 +374,7 @@ def test_every_post_redirect_status_is_refused_after_one_send_without_body_repla
     # GIVEN an admitted POST receiving a redirect status and an otherwise public target.
     calls = []
 
-    def request(url, deadline, accept, origin, **options):
+    def request(url, deadline, accept, origin, *connections, **options):
         """Return one controlled redirect while counting actual body submissions."""
         calls.append((url, options))
         return {"status": status, "headers": (("Location", "https://example.test/target"),), "entity": b"", "body": b""}
@@ -550,3 +553,48 @@ def test_admitted_search_reaches_real_http_with_original_utf8_bytes_and_form_hea
          b"origin": b"https://hn.algolia.com", b"content-type": FORM.encode(),
          b"content-length": str(len(BODY.encode("utf-8"))).encode()},
     ), "guarded POST must preserve original UTF-8/form bytes and host-controlled headers"
+
+
+@pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
+@pytest.mark.parametrize("page,outcome", [
+    ("https://site.test/", (0, "partial", "request_options_unsupported", "Seat 8 EUR\n")),
+    (DOCUMENT, (1, "refused", "javascript", "")),
+], ids=["ordinary-page", "search-page"])
+@pytest.mark.parametrize("body", [
+    pytest.param(sized_body(16385), id="long-body"),
+    pytest.param(search_body(tagFilters=[[[["story"]]]]), id="deep-body"),
+    pytest.param(search_body(analyticsTags=["x"] * 254), id="many-entries"),
+])
+def test_excessive_body_refuses_only_the_page_that_may_search(page, outcome, body, monkeypatch):
+    # GIVEN a page that reports its own error by POST and then goes on
+    script = ("const x=new XMLHttpRequest();x.open('POST','/report');x.send(" + json.dumps(body) + ");"
+              "document.querySelector('p').textContent='Seat 8 EUR'")
+    calls = serve(htmlurl, monkeypatch, {page: ok((HTML_TYPE,), (
+        "<html><body><p>Loading</p><script>" + script + "</script></body></html>").encode())})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN its scripts run
+    code, receipt, markdown = htmlurl._run_url(page, render_js="always", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN the body is never sent, and an ordinary page keeps its content with one entry
+    assert (code, acquisition["capture_status"], [error["category"] for error in acquisition["errors"]],
+            markdown and readable_markdown(markdown), calls) == (
+        *outcome[:2], [outcome[2]], outcome[3], [page]), "the search bounds belong to the one page that may search"
+
+
+@pytest.mark.parametrize("url,shown", [
+    (DOCUMENT, {"content-type": "text/plain", "x-total": "3"}),
+    ("https://other.test/data", {"content-type": "text/plain"}),
+], ids=["same-site", "other-site"])
+def test_page_never_sees_a_cookie_header(url, shown):
+    # GIVEN an answer with cookies that another site even exposes by CORS
+    headers = (("Content-Type", "text/plain"), ("Set-Cookie", "a=1"), ("set-cookie2", "b=2"), ("X-Total", "3"),
+               ("Access-Control-Allow-Origin", "*"), ("Access-Control-Expose-Headers", "Set-Cookie, Set-Cookie2"))
+    shown = shown | ({"access-control-allow-origin": "*", "access-control-expose-headers": "Set-Cookie, Set-Cookie2"}
+                     if url == DOCUMENT else {})
+    assert dict(headers)["Set-Cookie"] == "a=1", "the server must send a cookie"
+    # WHEN the page asks for it
+    response = htmljs._host_response({"url": url}, lambda request: {
+        "status": 200, "headers": headers, "final_url": request["url"], "body": b"x"}, DOCUMENT, DOCUMENT)
+    # THEN every other permitted header arrives without the cookies
+    assert response == {"body": "x", "status": 200, "headers": shown, "url": url, "redirected": False}, \
+        "a browser hides cookie headers from scripts"

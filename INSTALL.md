@@ -1,280 +1,171 @@
 # Installation
 
-The Python commands install 0.11.1 from PyPI. For standalone downloads, npm and
-Homebrew, use channels listed as available in the [0.11.1 release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1).
-X.Y.Z marks an exact published update version to replace.
-After installation, local conversion and self-check need no network or runtime downloads.
+BrewDoc can be installed as a Python package, with npm or Homebrew, or as a download that needs nothing else.
 
-Article mode is introduced in 0.4.0. Use local `brewdoc page.html --article`, or combine
-`--article` with `--url` and optional `--render-js`. See the [article contract](FORMATS.md#article-selection).
-Version 0.6.0 adds `--body-only` and document URLs, for example
-`brewdoc --url https://arxiv.org/pdf/1706.03762 --body-only --out attention.md`.
-Version 0.7.0 added `--render-js auto` and HTML `--no-links`; see the [URL policy](FORMATS.md#url-acquisition).
-Version 0.7.1 checks `--url` TLS against the operating system trust store and converts embedded
-text from some JavaScript shell pages as a partial result.
-Version 0.8.0 added independent static inspection and exact artifact retrieval for all
-15 supported extensions. No additional runtime components are needed.
-For example, `brewdoc file.pdf --artifact inspection/report=inspection.json --out file.md`
-saves the report beside readable output. See [inspection limits](FORMATS.md#static-inspection).
-Version 0.9.0 preserves decoded PDF Unicode and improves table reconstruction.
-Use `brewdoc --url https://books.toscrape.com/ --fetch-css --out catalog.md` to include
-supported same-origin stylesheets. This option needs no extra packages or browser.
-Version 0.9.1 preserves DOCX Unicode in the CLI and `run()` without additional dependencies.
+| You have | Use | Works on |
+|---|---|---|
+| Python 3.12 or newer | [pip](#pip), [uv](#uv) or [pipx](#pipx) | Windows, macOS, Linux |
+| Node.js 24.21 to 26 | [npm](#npm-and-npx) | macOS with Apple Silicon, Linux x64 |
+| Homebrew | [Homebrew](#homebrew) | macOS 15 or newer with Apple Silicon, Linux x64 |
+| None of these | [Standalone download](#standalone) | Windows x64, macOS with Apple Silicon, Linux x64 |
 
-## Python prerequisites
+Every way installs the same program, including the engine for web pages with scripts. After the installation local files are converted offline, and nothing is downloaded later.
 
-Python packages require Python 3.12+. Local and URL HTML require CPython 3.12-3.14;
-other `--url` documents do not.
-All Python installs include pdfplumber, python-calamine and `truststore==0.10.5`, which
-checks `--url` TLS certificates with the operating system trust store. Python and platform
-markers select the [JavaScript engine](#optional-javascript-capture) and HTML parser.
-
-```text
-selectolax==1.0.2; python_version < '3.15' and platform_python_implementation == 'CPython'
-```
-
-Other runtimes retain the HTML API/route and refuse explicitly. On supported CPython,
-a missing/broken parser makes HTML conversion and self-check fail. On unsupported
-HTML runtimes, self-check verifies that refusal and the other formats.
-
-### pip
-
-Use a dedicated virtual environment; these paths need no activation or PATH change.
-Linux/macOS:
+**Check any installation** with these two commands. The first prints the version, the second ends with `self-check: ok`.
 
 ```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install "brewdoc==0.11.1"
-.venv/bin/python -c "from importlib.metadata import version; print(version('brewdoc'))"
-.venv/bin/brewdoc --self-check
-.venv/bin/brewdoc file.pdf --out file.md
+brewdoc --version
+brewdoc --self-check
+```
+
+In the commands below replace `X.Y.Z` with the version you want. All versions: [changes](CHANGELOG.md).
+
+## pip
+
+macOS and Linux, in a folder of its own:
+
+```sh
+python3.12 -m venv brewdoc-env
+brewdoc-env/bin/python -m pip install "brewdoc==0.12.0"
+brewdoc-env/bin/brewdoc report.pdf --out report.md
 ```
 
 Windows PowerShell:
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install "brewdoc==0.11.1"
-.\.venv\Scripts\python.exe -c "from importlib.metadata import version; print(version('brewdoc'))"
-.\.venv\Scripts\brewdoc.exe --self-check
-.\.venv\Scripts\brewdoc.exe file.pdf --out file.md
+py -3.12 -m venv brewdoc-env
+.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.12.0"
+.\brewdoc-env\Scripts\brewdoc.exe report.pdf --out report.md
 ```
 
-Update with the same environment's Python and an exact published version:
-`-m pip install --upgrade "brewdoc==X.Y.Z"`, then self-check. Replace X.Y.Z first.
-Remove with `.venv/bin/python -m pip uninstall brewdoc` on Unix or
-`.\.venv\Scripts\python.exe -m pip uninstall brewdoc` in PowerShell. Dependencies
-remain; remove the dedicated environment when no longer needed. Keep inputs/output outside it.
-For a container recipe using installed Python: `RUN pip install brewdoc==0.11.1`.
+- **Update:** the same install command with `"brewdoc==X.Y.Z"`.
+- **Remove:** delete the folder `brewdoc-env`.
+- **Container:** `RUN pip install brewdoc==0.12.0` in an image with Python 3.12.
+- `python -m brewdoc` works like `brewdoc`. Old commands with `brewdoc[render-js]` still work, the addition changes nothing.
 
-### uv
+## uv
 
-Requires installed [uv](https://docs.astral.sh/uv/getting-started/installation/);
-uv can obtain Python when needed. Temporary invocations:
+Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which also brings Python.
+
+Run it once without installing:
 
 ```sh
-uvx --python 3.12 --from "brewdoc==0.11.1" brewdoc --self-check
-uvx --python 3.12 --from "brewdoc==0.11.1" brewdoc file.pdf --out file.md
+uvx --python 3.12 --from "brewdoc==0.12.0" brewdoc report.pdf --out report.md
 ```
 
-uvx uses a cached environment, creates no persistent PATH command and needs no
-uninstall. Choose another exact version on the next invocation to update.
-`uv cache clean brewdoc` removes cached package data, not a managed tool.
-
-For a persistent tool:
+Install it as a command:
 
 ```sh
-uv tool install --python 3.12 "brewdoc==0.11.1"
+uv tool install --python 3.12 "brewdoc==0.12.0"
 uv tool update-shell
 ```
 
-Open a new terminal, then run `uv tool list`, `brewdoc --self-check` and
-`brewdoc file.pdf --out file.md`. Update with
-`uv tool install --force --python 3.12 "brewdoc==X.Y.Z"`, then self-check.
-Replace X.Y.Z first. Remove with `uv tool uninstall brewdoc`.
+Open a new terminal, so that it finds the command.
 
-### pipx
+- **Update:** `uv tool install --force --python 3.12 "brewdoc==X.Y.Z"`
+- **Remove:** `uv tool uninstall brewdoc`
+- **Run from source:** in a clone of the repository `uv sync --locked`, then `uv run --locked brewdoc report.pdf --out report.md`
 
-Requires installed [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) and Python 3.12.
+## pipx
+
+Needs [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) and Python 3.12.
 
 ```sh
-pipx install --python 3.12 "brewdoc==0.11.1"
+pipx install --python 3.12 "brewdoc==0.12.0"
 pipx ensurepath
 ```
 
-Open a new terminal, then run `pipx list`, `brewdoc --self-check` and
-`brewdoc file.pdf --out file.md`. Update with
-`pipx install --force --python 3.12 "brewdoc==X.Y.Z"`, then self-check.
-Replace X.Y.Z first. Remove with `pipx uninstall brewdoc`.
+Open a new terminal, so that it finds the command.
 
-For managed tools, check the selected executable with `command -v brewdoc` on Unix
-or `Get-Command brewdoc` in PowerShell. `uv tool list` and `pipx list` show versions.
-For pip, use installed metadata as above; brewdoc has no version flag.
+- **Update:** `pipx install --force --python 3.12 "brewdoc==X.Y.Z"`
+- **Remove:** `pipx uninstall brewdoc`
+
+## npm and npx
+
+Needs Node.js 24.21 to 26. The package brings its own Python. Keep optional packages switched on, because the program is in one of them.
+
+```sh
+npm install --global brewdoc@0.12.0
+```
+
+Run it once without installing:
+
+```sh
+npx --yes --package brewdoc@0.12.0 brewdoc report.pdf --out report.md
+```
+
+- **Update:** `npm install --global brewdoc@X.Y.Z`
+- **Remove:** `npm uninstall --global brewdoc`
+
+## Homebrew
+
+```sh
+brew install kochetkov-ma/brew/brewdoc
+```
+
+- **Update:** `brew update`, then `brew upgrade kochetkov-ma/brew/brewdoc`
+- **Remove:** `brew uninstall brewdoc`
+- Linux needs glibc 2.28 or newer in the system itself. The one from Homebrew does not count.
 
 ## Standalone
 
-Download the archive matching your target; Python/dependencies are bundled.
-The native verification matrix is Linux x64/glibc on Ubuntu 22.04/glibc 2.35, Windows x64
-on Windows Server 2025 and macOS ARM64 on macOS 15/Apple Silicon. This does not
-establish older OS support. Linux musl/ARM64 and macOS Intel are outside this set.
+Download the archive for your system, check it, unpack it and start the program inside. Keep the whole folder together.
 
-Linux x64/glibc:
+macOS with Apple Silicon:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.11.1/brewdoc-0.11.1-linux-x64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.11.1/SHA256SUMS"
-sha256sum brewdoc-0.11.1-linux-x64.tar.gz
-awk '$2 == "brewdoc-0.11.1-linux-x64.tar.gz" { print }' SHA256SUMS
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0/brewdoc-0.12.0-macos-arm64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0/SHA256SUMS"
+shasum -a 256 --ignore-missing -c SHA256SUMS
+tar -xzf brewdoc-0.12.0-macos-arm64.tar.gz
+./brewdoc/brewdoc report.pdf --out report.md
 ```
 
-Continue only when the two SHA-256 values match:
+Linux x64:
 
 ```sh
-mkdir brewdoc-0.11.1-linux-x64
-tar -xzf brewdoc-0.11.1-linux-x64.tar.gz -C brewdoc-0.11.1-linux-x64
-cd brewdoc-0.11.1-linux-x64
-cat brewdoc/version.json
-./brewdoc/brewdoc --self-check
-./brewdoc/brewdoc /absolute/path/file.pdf --out file.md
-export PATH="$PWD/brewdoc:$PATH"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0/brewdoc-0.12.0-linux-x64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0/SHA256SUMS"
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf brewdoc-0.12.0-linux-x64.tar.gz
+./brewdoc/brewdoc report.pdf --out report.md
 ```
 
-macOS ARM64:
-
-```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.11.1/brewdoc-0.11.1-macos-arm64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.11.1/SHA256SUMS"
-shasum -a 256 brewdoc-0.11.1-macos-arm64.tar.gz
-awk '$2 == "brewdoc-0.11.1-macos-arm64.tar.gz" { print }' SHA256SUMS
-```
-
-Continue only when the two SHA-256 values match:
-
-```sh
-mkdir brewdoc-0.11.1-macos-arm64
-tar -xzf brewdoc-0.11.1-macos-arm64.tar.gz -C brewdoc-0.11.1-macos-arm64
-cd brewdoc-0.11.1-macos-arm64
-cat brewdoc/version.json
-./brewdoc/brewdoc --self-check
-./brewdoc/brewdoc /absolute/path/file.pdf --out file.md
-export PATH="$PWD/brewdoc:$PATH"
-```
+The check must print `OK` behind the archive name. Go on only then.
 
 Windows PowerShell:
 
 ```powershell
-Invoke-WebRequest "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.11.1/brewdoc-0.11.1-windows-x64.zip" -OutFile "brewdoc-0.11.1-windows-x64.zip"
-Invoke-WebRequest "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.11.1/SHA256SUMS" -OutFile SHA256SUMS
-(Get-FileHash "brewdoc-0.11.1-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
-Select-String -Path SHA256SUMS -SimpleMatch "  brewdoc-0.11.1-windows-x64.zip"
+$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0"
+Invoke-WebRequest "$base/brewdoc-0.12.0-windows-x64.zip" -OutFile brewdoc.zip
+Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
+(Get-FileHash brewdoc.zip).Hash.ToLower()
+Select-String "windows-x64.zip" SHA256SUMS
+Expand-Archive brewdoc.zip -DestinationPath .
+.\brewdoc\brewdoc.exe report.pdf --out report.md
 ```
 
-Continue only when the SHA-256 values match:
+The two long values must be equal. Go on only then.
 
-```powershell
-Expand-Archive "brewdoc-0.11.1-windows-x64.zip" -DestinationPath "brewdoc-0.11.1-windows-x64"
-Set-Location "brewdoc-0.11.1-windows-x64"
-Get-Content .\brewdoc\version.json
-.\brewdoc\brewdoc.exe --self-check
-.\brewdoc\brewdoc.exe "C:\path\file.pdf" --out file.md
-$env:Path = "$PWD\brewdoc;$env:Path"
-```
+- **Use it from any folder:** add the unpacked `brewdoc` folder to your `PATH`. For this terminal only, run `export PATH="$PWD/brewdoc:$PATH"` on macOS and Linux or `$env:Path = "$PWD\brewdoc;$env:Path"` in PowerShell. To keep it, add the full path to your shell profile or to the user `PATH` of Windows, then open a new terminal.
+- **Update:** unpack the new version into a new folder and change the `PATH`.
+- **Remove:** delete the folder and its `PATH` entry.
+- The Windows program is not signed, and the macOS program is not notarized by Apple. Your system may ask before it starts.
 
-The PATH changes above last for this terminal. For persistence, add the absolute
-brewdoc directory to your shell profile or Windows user PATH and open a new terminal.
-Check command selection as above. Keep the complete directory, _internal and licenses.
-The manifest reports version/source/Python/target. Do not merge bundle versions.
+## Platforms
 
-Update by verifying a new exact release, extracting to a fresh directory, checking
-its manifest and self-check, then repointing PATH. Remove the old directory after
-verification. Uninstall by removing the dedicated directory and its PATH entry.
-Windows is unsigned; macOS has an ad hoc signature without Developer ID/notarization.
-Linux archives have checksums without a detached publisher signature. OS policy may prevent launch.
+| System | Python package | Standalone, npm, Homebrew |
+|---|---|---|
+| Windows x64 | Yes | Standalone, for Windows 10 or later, tested on Windows Server 2025 |
+| macOS, Apple Silicon | Yes | Yes, tested on macOS 15 |
+| Linux x64 with glibc (Debian, Ubuntu) | Yes | Yes, with glibc 2.28 or newer: RHEL 8 and 9, Amazon Linux 2023, Debian 12, Ubuntu 22.04 and later |
+| Linux ARM64 with glibc | Yes | No |
+| Alpine Linux, x64 and ARM64 | Yes | No |
+| Intel Mac | Not tested and not supported. Web pages convert without scripts | No |
+| Windows ARM64, 32-bit systems | Not supported | No |
 
-## Homebrew
+- **Python versions.** BrewDoc needs Python 3.12 or newer. HTML files and web pages need the standard CPython, 3.12 to 3.15. On another Python, HTML is refused by name and all other formats work.
+- **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and on Debian, Ubuntu and Alpine for x64 and ARM64.
+- **Certificates.** `--url` uses the certificates of your operating system.
 
-Use these commands only when the exact release notes list Homebrew as available.
-The formula installs the complete native bundle without Python dependencies.
-It requires macOS 15+ ARM64 or Linux
-x64 with system glibc 2.35+; Homebrew's separate glibc does not satisfy that floor.
-
-```sh
-brew tap kochetkov-ma/brew
-brew install kochetkov-ma/brew/brewdoc
-brew list --versions brewdoc
-command -v brewdoc
-cat "$(brew --prefix brewdoc)/libexec/version.json"
-brewdoc --self-check
-brewdoc file.pdf --out file.md
-```
-
-The tap supplies its published formula version; check the installed manifest before use.
-Update with `brew update` then `brew upgrade kochetkov-ma/brew/brewdoc`, and repeat
-the manifest/self-check checks. `brew unlink brewdoc` removes the command link;
-`brew link brewdoc` restores it. Remove with `brew uninstall brewdoc`; optionally remove
-the dedicated tap with `brew untap kochetkov-ma/brew`. Keep inputs and outputs outside
-the managed keg. Other installations on PATH can still provide a `brewdoc` command.
-
-## Optional JavaScript capture
-
-Use the [plain pip install](#pip) for 0.11.1 with standard 64-bit CPython 3.12-3.14.
-Existing commands using `brewdoc[render-js]` still work. The extra adds no dependencies.
-
-- **Windows x64** uses the bundled QuickJS-NG 0.18.0 DLL in both Python and standalone builds.
-- **Linux x86_64 or aarch64** uses `quickjs-ng==0.18.0.2` on glibc (Debian,
-  Ubuntu) and musl (Alpine).
-- **macOS on Apple Silicon** uses `quickjs-ng==0.18.0.2`.
-
-All three use bundled LinkeDOM 0.18.14. JavaScript capture excludes Intel Macs,
-32-bit and free-threaded Python. The 0.11.1 standalone and npm packages include
-the engine on Linux x64 with glibc and macOS ARM64.
-
-Since 0.11.0, plain `--url` uses GET only and checks the engine when the initial HTML
-shows signs of missing content. Use `--no-render-js` or `--render-js never`
-for static capture. Releases through 0.10.1 default to static capture.
-
-```sh
-brewdoc --url https://quotes.toscrape.com/js-delayed/ --out quotes.md
-brewdoc --url https://example.com --no-render-js --out page.md
-```
-
-Bare `--render-js` means `always` and can hit an engine quota on a page that
-converts statically. A partial capture
-adds a warning to `reason` in the first JSON line on stdout, even with `--out`.
-Increasing `--timeout` can help a slow download. The JS waiting window remains
-capped at 12 seconds, and extra time cannot add missing browser features.
-
-No Node/browser/driver/engine downloads occur during conversion. Explicit --url
-fetches the requested page or document and page resources under the [URL policy](FORMATS.md#url-acquisition).
-Explicit `--render-js auto` and `--render-js always` check the engine before HTTP and
-allow the HN Algolia search POST exception.
-From source, run `uv sync --locked` and `uv run --locked brewdoc --url URL`.
-
-## npm and npx
-
-The npm channel targets Linux x64/glibc and macOS ARM64 only. Windows uses the
-GitHub native archive or Python installation above; there is no Windows npm package.
-
-Use npm/npx only when listed as available in [the release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1).
-The launcher tests use Node 24.24.0 and npm 12.2.3.
-Keep optional platform packages enabled. Missing packages/unsupported targets refuse.
-
-```sh
-npm install --global brewdoc@0.11.1
-npm list --global brewdoc --depth=0
-brewdoc --self-check
-brewdoc file.pdf --out file.md
-```
-
-Check PATH selection as above. Update with `npm install --global brewdoc@X.Y.Z`
-for another exact published version; uninstall with `npm uninstall --global brewdoc`.
-Temporary cached invocation:
-
-```sh
-npx --yes --package brewdoc@0.11.1 brewdoc --self-check
-npx --yes --package brewdoc@0.11.1 brewdoc file.pdf --out file.md
-```
-
-npx creates no persistent global tool and needs no tool uninstall. Choose another
-exact version on the next invocation to update. Neither launcher nor conversion
-downloads runtime components during invocation. Avoid clearing unrelated npm cache.
+Up: [BrewDoc](README.md) · Next: [Command line](docs/cli.md) · [Websites](docs/web.md)

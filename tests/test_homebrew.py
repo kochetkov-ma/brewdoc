@@ -116,6 +116,20 @@ def test_homebrew_command_renders_exact_public_unix_bundle_formula(release):
         "the formula must retain whole bundles, precise platform floors, preservation flags and offline probes")
 
 
+@pytest.mark.parametrize("tested,lines", [
+    ("Ubuntu 22.04, glibc 2.35", ["<=> [2, 35]) >= 0", 'glibc 2.35 or newer"']),
+    ("AlmaLinux 8, glibc 2.28", ["<=> [2, 28]) >= 0", 'glibc 2.28 or newer"']),
+], ids=["published", "current"])
+def test_formula_requires_the_glibc_that_its_own_release_was_tested_on(release, homebrew, tested, lines):
+    # GIVEN one release whose sealed manifest names its oldest tested system
+    facts = admit(release, "public")
+    facts["targets"]["linux-x64"]["minimum_tested"] = tested
+    # WHEN its formula is rendered, for a new release or again for a published one
+    formula = homebrew.guide.render_homebrew(facts)
+    # THEN the check and its message use that version
+    assert [line in formula for line in lines] == [True, True], "a published formula must stay reproducible"
+
+
 @pytest.mark.skipif(shutil.which("ruby") is None, reason="Executing the emitted Homebrew install selection requires Ruby.")
 def test_emitted_homebrew_install_excludes_staging_home_and_retains_hidden_payload(tmp_path, release, homebrew):
     # GIVEN a real staging tree containing bundle payload and Homebrew's unrelated staging home
@@ -512,9 +526,9 @@ def test_published_formula_refuses_wrong_file_or_foreign_bytes(release, homebrew
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Homebrew executable entrypoints require Unix")
-@pytest.mark.parametrize("inspection", [True, False], ids=["current-release", "pre-inspection-bootstrap"])
+@pytest.mark.parametrize("version", ["0.12.0", "0.4.1"], ids=["current-release", "pre-inspection-bootstrap"])
 def test_installed_probe_uses_the_passed_executable_for_sealed_stdout_and_file_outputs(
-        tmp_path, homebrew, monkeypatch, inspection):
+        tmp_path, homebrew, monkeypatch, version):
     # GIVEN a task-local installed entrypoint and a sealed source-engine HTML probe
     import brewdoc
 
@@ -537,9 +551,9 @@ def test_installed_probe_uses_the_passed_executable_for_sealed_stdout_and_file_o
         commands.append(command)
         return original_command(command, **keywords)
 
-    def refusal(command, work, environment, *, inspection):
+    def refusal(command, work, environment, **form):
         """Record the existing refusal boundary without claiming native proof."""
-        boundaries.append(("refusal", command, inspection))
+        boundaries.append(("refusal", command, form))
         return {"unit_boundary": "refusal"}
 
     def children(executable, work, environment, javascript):
@@ -554,24 +568,26 @@ def test_installed_probe_uses_the_passed_executable_for_sealed_stdout_and_file_o
     work = tmp_path / "consumer-work"
     # WHEN stdout and --out probes run through the consumer
     actual = homebrew.installed_probe(binary, {"verification_scope": "smoke", "probes": [row]}, work,
-                                      inspection=inspection)
+                                      refusal=homebrew.refusal_form(version))
     # THEN every real command and subordinate check uses the passed installed executable
     assert (actual, commands, boundaries, (work / "html.md").read_bytes()) == (
         {"self_check": 38, "probes": ["html"], "zip_xml_refusal": {"unit_boundary": "refusal"},
          "children": {"unit_boundary": "children"}},
         [[str(binary), "--self-check"], [str(binary), str(work / "probe.html")],
          [str(binary), str(work / "probe.html"), "--out", str(work / "html.md")]],
-        [("refusal", [str(binary)], inspection), ("children", binary, True)], markdown.encode(),
+        [("refusal", [str(binary)], homebrew.refusal_form(version)), ("children", binary, True)], markdown.encode(),
     ), "installed probes must reuse the installed path and exact sealed output without extracting another archive"
 
 
-@pytest.mark.parametrize("version,expected", [("0.4.1", False), ("0.7.1", False), ("0.8.0", True), ("0.10.0", True)])
-def test_inspection_refusal_form_is_selected_by_the_installed_release_version(homebrew, version, expected):
+@pytest.mark.parametrize("version,inspection,current", [
+    ("0.4.1", False, False), ("0.7.1", False, False), ("0.8.0", True, False), ("0.11.1", True, False), ("0.12.0", True, True)])
+def test_refusal_form_is_selected_by_the_installed_release_version(homebrew, version, inspection, current):
     # GIVEN an installed release version from admitted native facts
     # WHEN the consumer selects the refusal probe form
-    actual = homebrew.supports_inspection(version)
-    # THEN only releases shipping the inspection artifact get the inspection form
-    assert actual is expected, "the bootstrap keeps its own refusal form and the current release keeps inspection"
+    actual = homebrew.refusal_form(version)
+    # THEN every published release keeps the receipt that it shipped with
+    assert actual == {"inspection": inspection, "current": current}, (
+        "the bootstrap keeps its own refusal form and only 0.12.0 has hints and artifact totals")
 
 
 def test_failed_install_stops_upgrade_retains_command_evidence_and_cleans_temporary_work(

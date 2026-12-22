@@ -28,15 +28,16 @@ ACCEPTED_OUTPUTS = {
 # Derived from the live route table, never a literal: a new route must bring its corpus with it.
 SUPPORTED = tuple(sorted(service.ROUTES))
 UNSUPPORTED = (".csv", ".tsv")
-HTML_SUPPORTED = platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 15)
+HTML_SUPPORTED = platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 16)
 RECEIPT_KEYS = ("route", "receipt_schema", "unit_kind", "units", "tables", "text_regions")
 SNAPSHOT_KEYS = {
     False: RECEIPT_KEYS,
     True: RECEIPT_KEYS + ("markdown_schema", "unit_keys", "artifacts"),
 }
 SCAN = "pdf/us-patent-223898-scan.pdf"
-CORPUS_FILES = 68
-CORPUS_BYTES = 5_978_461
+EMPTY = ("odp/tika-testMasterFooter.odp", "odp/tika-testODPMacro.odp")   # no text on any slide
+CORPUS_FILES = 69
+CORPUS_BYTES = 6_013_287
 PROVENANCE = ("SOURCES.md", "receipts.json")
 ROW = re.compile(r"^\| `(?P<path>[^`]+)` \| (?P<url>\S+) \| \[(?P<license>[^\]]+)\]\((?P<link>[^)]+)\)"
                  r" \| `(?P<sha256>[0-9a-f]{64})` \| (?P<size>\d+) \| (?P<shape>.+) \|$")
@@ -57,20 +58,20 @@ ENCODINGS = {suffix: "utf-8" for suffix in
              (".docx", ".pptx", ".ods", ".xls", ".xlsb", ".xlsm", ".xlsx", ".odt", ".odp", ".eml")}
 RENDERABLE = [(rel, ENCODINGS.get(Path(rel).suffix.lower(), "ascii"))
               for rel in fixture_files(SUPPORTED)
-              if Path(rel).suffix.lower() not in {".html", ".epub", ".md", ".txt", ".pdf"}]
+              if Path(rel).suffix.lower() not in {".html", ".epub", ".md", ".txt", ".pdf"} and rel not in EMPTY]
 TEXT_FIXTURES = fixture_files((".md", ".txt"))
 HTML_FIXTURES = fixture_files((".html",))
 EPUB_FIXTURES = fixture_files((".epub",))
 PDF_FIXTURES = [rel for rel in fixture_files((".pdf",)) if rel != SCAN]
 PDF_READABLE_SHA256 = {
-    "pdf/arxiv-2302.13971v1.pdf": "d732f87eef012cc5ab9260e62eb9db2b8791e1288e9bde634e90e02b18432a0d",
-    "pdf/arxiv-2305.18290v3.pdf": "9b049bf83be4d6ae2e1f3ece86d2f2e2905ade0c7a372107fcc2303a30250dc5",
-    "pdf/arxiv-2402.00838v4.pdf": "6524c96ff593c3f7201383ac2875648e117c974c015bcbd032bad3c3b55c94c8",
-    "pdf/eia-steo-table1.pdf": "c07b05b448b8d515bbbc521554d602b6344ab5b8d192579cd02a14f12f8dd638",
-    "pdf/fbi-nics-background-checks-2015-11.pdf": "c6c62350979ddc5dfd87ac3b22c4fc8570e63d60e5113c055a80f940c4d7a8b5",
-    "pdf/federal-register-2020-17221.pdf": "f2bccdaa11889e36c79692f6f9ab519aaa5cd0048f66c067ee94de0cfd94b495",
-    "pdf/nist-sp800-145.pdf": "63f0be26558f11656a39ec8cee1aadc4bbc6a22f23b4c50693030c4688407759",
-    "pdf/us-senate-expenditures.pdf": "2588869407a72264e388fb2ba70837e4cf56d440dc1bd2a983a96d9e5506925d",
+    "pdf/arxiv-2302.13971v1.pdf": "5aceac171dde13f2d90cab85eb1e2ab2387f536b9ed18081a9778be0c4915ad3",
+    "pdf/arxiv-2305.18290v3.pdf": "78439efc3e5ae3a1293d1ad20b1bab7867e68ac5b7be9a1aa5e3773c7da4bfcb",
+    "pdf/arxiv-2402.00838v4.pdf": "0da4dbc10094a9f07f53f8dc75c9ebf4990c91572c56dae83122136b93a08a08",
+    "pdf/eia-steo-table1.pdf": "0852e69952d0b8745db6cdeff35e27b9389fd11daecef861e7be03d8ca18e1eb",
+    "pdf/fbi-nics-background-checks-2015-11.pdf": "5ee9681ca6b5c8d19938fb8d13d8c74b0cdf1c4d7ab3e87ac9cd0a69c25cf57e",
+    "pdf/federal-register-2020-17221.pdf": "45e6ad76639325d315efcdf350396f4181785199ba3952c0fe38af54221a47af",
+    "pdf/nist-sp800-145.pdf": "fc2f61920c3356cd78753eea67d8ac5ecaf2356bbd98c2d36b53f2251f3f5942",
+    "pdf/us-senate-expenditures.pdf": "c7faf0735c58e0367c0ab13998bad18546ae617fb9b6ecbe67bb9e4638678c02",
 }
 
 
@@ -141,7 +142,7 @@ def test_text_fixture_preserves_source_bytes_without_a_document_envelope(rel, tm
     ), "text corpus must retain its full source bytes and pass-through receipt"
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 @pytest.mark.parametrize("rel", HTML_FIXTURES)
 def test_html_fixture_renders_deterministically_to_its_utf8_snapshot(rel, tmp_path):
     # GIVEN a licensed HTML source and its successful receipt on a supported runtime
@@ -170,11 +171,11 @@ def test_html_fixture_is_explicitly_refused_on_an_unsupported_runtime(rel, tmp_p
     assert (snapshot(rc, line), line["reason"], markdown, out.read_bytes()) == (
         {"rc": 1, "file_ok": False, "receipt_schema": "brewdoc.receipt/1", "route": "html",
          "unit_kind": "chapter", "units": 0, "tables": 0, "text_regions": 0},
-        "HTML requires CPython 3.12-3.14", "", b"existing output\n",
+        "HTML requires CPython 3.12-3.15", "", b"existing output\n",
     ), "unsupported runtimes must explicitly refuse every HTML fixture with an unchanged output"
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 @pytest.mark.parametrize("rel,sha256", [
     pytest.param("html/mdn-first-form-styled.html",
                  "cd7c192dc6e230737064e053f92947a5159e82e72cd8740d2529c4f1a8abad06", id="form"),
@@ -197,8 +198,8 @@ def test_original_html_without_article_or_main_falls_back_to_the_default_documen
     ), "original forms and unmarked references must fall back to the whole clean page"
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
-def test_original_mdn_peer_articles_render_in_order_without_the_page_header(tmp_path):
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
+def test_original_mdn_peer_articles_render_in_order_below_the_page_title(tmp_path):
     from test_html_article import article_document, article_receipt
 
     # GIVEN the original licensed flexbox example: a page header and three peer articles
@@ -213,23 +214,23 @@ def test_original_mdn_peer_articles_render_in_order_without_the_page_header(tmp_
         "leggings salvia iPhone photo booth health goth gastropub hammock.\n"
     )
     content = (
-        "#### First article\n\n" + prose + "\n#### Second article\n\n" + prose
+        "### Sample flexbox example\n\n#### First article\n\n" + prose + "\n#### Second article\n\n" + prose
         + "\n#### Third article\n\n" + prose + "\nCray food truck brunch, XOXO +1 keffiyeh pickled "
         "chambray waistcoat ennui. Organic small batch paleo 8-bit. Intelligentsia umami wayfarers "
         "pickled, asymmetrical kombucha letterpress kitsch leggings cold-pressed squid chartreuse put a "
         "bird on it. Listicle pickled man bun cornhole heirloom art party.\n"
     )
-    expected = article_document(path, content, 7, title="Flexbox 0 — starting code").replace(
+    expected = article_document(path, content, 8, title="Flexbox 0 — starting code").replace(
         "sample.html", "mdn-flexbox0.html")
     # WHEN article mode selects every top-level article of the original page
     result = rendering_result(service.run(path, out, article=True), out)
-    # THEN all three articles keep source order and the header outside them is not carried
+    # THEN all three articles keep source order below the title that the page header holds
     assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, article_receipt(path, out, 7), expected), expected.encode("utf-8")
+        (0, article_receipt(path, out, 8), expected), expected.encode("utf-8")
     ), "licensed peer articles must all render in DOM order with the article disclosure"
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(tmp_path):
     from test_html_article import article_document, article_receipt
 
@@ -239,7 +240,7 @@ def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(
         "8623d0ff8d0696128844a2315d8c23840cf839d52fab09fcd06eabb3e5e966ec"
     ), "positive article corpus input must remain byte-identical to the licensed source"
     content = (
-        "#### Article heading\n\nLorem ipsum dolor sit amet, consectetur adipisicing elit. "
+        "### Header\n\n#### Article heading\n\nLorem ipsum dolor sit amet, consectetur adipisicing elit. "
         "Donec a diam lectus. Set sit amet ipsum mauris. Maecenas congue ligula as quam "
         "viverra nec consectetur ant hendrerit. Donec et mollis dolor. Praesent et diam eget "
         "libero egestas mattis sit amet vitae augue. Nam tincidunt congue enim, ut porta "
@@ -258,13 +259,13 @@ def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(
         "- [Oh I do like to be beside the seaside](#)\n- [Oh I do like to be beside the sea](#)\n"
         "- [Although in the North of England](#)\n- [It never stops raining](#)\n- [Oh well…](#)\n"
     )
-    expected = article_document(path, content, 14, title="My page title").replace(
+    expected = article_document(path, content, 15, title="My page title").replace(
         "sample.html", "mdn-document-structure.html")
     # WHEN article mode renders the whole main, which holds the article and an aside
     result = rendering_result(service.run(path, out, article=True), out)
-    # THEN article and in-main aside keep source order with no page header, navigation, search or footer
+    # THEN article and in-main aside keep source order below the page title, with no navigation, search or footer
     assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, article_receipt(path, out, 14), expected), expected.encode("utf-8")
+        (0, article_receipt(path, out, 15), expected), expected.encode("utf-8")
     ), "licensed article evidence must render the whole main in source order and drop only page chrome"
 
 
@@ -307,6 +308,19 @@ def test_the_scanned_patent_is_refused_by_name():
         "no text layer: 5 of 5 pages carry zero characters in %s - this reader does no OCR" % path,
         "",
     ), "a scan must be refused, never rendered empty"
+
+
+@pytest.mark.parametrize("rel", EMPTY)
+def test_a_presentation_without_text_is_refused_and_keeps_the_output(rel, tmp_path):
+    # GIVEN a real presentation with only empty placeholders and one shape without text, and an earlier output
+    out = tmp_path / "earlier.md"
+    out.write_bytes(b"earlier output")
+    # WHEN it is converted
+    rc, line, markdown = service.run(FIXTURES / rel, out)
+    # THEN the snapshot is a refusal that names the cause, and the output stays
+    assert (snapshot(rc, line), line["reason"], markdown, out.read_bytes()) == (
+        RECEIPTS[rel], "no readable text: %s" % (FIXTURES / rel), "", b"earlier output",
+    ), "a document without any text must be refused, never rendered empty"
 
 
 def test_every_unsupported_format_fixture_is_refused_by_suffix():

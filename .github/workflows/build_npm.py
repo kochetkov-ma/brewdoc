@@ -34,6 +34,8 @@ REGISTRY_VISIBILITY_TIMEOUT = 20 * 60
 REGISTRY_POLL_INTERVAL = 15
 NODE_VERSION = "24.24.0"
 NPM_VERSION = "12.2.3"
+# Reviewed growth over the native archive: manifests add 0.23 MB and npm's own compression about 0.5 MB.
+PACKAGE_OVERHEAD = 900_000
 PACKAGES = {"linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}
 TARGETS = {"linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc", "executable": "binary/brewdoc"},
            "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc"}}
@@ -117,7 +119,7 @@ def package_metadata(version: str, target: str | None = None) -> dict:
     else:
         minimum = read_json(ROOT / ".github/distribution.json")["targets"]["linux-x64"]["minimum_glibc"]
         metadata.update({"bin": {"brewdoc": "bin/brewdoc.cjs"}, "files": ["bin/"],
-                         "engines": {"node": ">=24.21.0 <25"},
+                         "engines": {"node": ">=24.21.0 <27"},
                          "optionalDependencies": {name: version for name in PACKAGES.values()},
                          "brewdocTargets": {key: {**value, "package": PACKAGES[key],
                              **({"minimumLibc": minimum} if key == "linux-x64" else {})} for key, value in TARGETS.items()}})
@@ -219,7 +221,7 @@ def isolated_environment(folder: Path) -> dict[str, str]:
     environment.update({"HOME": str(folder), "USERPROFILE": str(folder),
                         "NPM_CONFIG_USERCONFIG": str(user_config), "NPM_CONFIG_GLOBALCONFIG": str(global_config),
                         "NPM_CONFIG_CACHE": str(folder / "cache"), "NPM_CONFIG_AUDIT": "false", "NPM_CONFIG_FUND": "false",
-                        "NPM_CONFIG_LOGLEVEL": "silent"})
+                        "NPM_CONFIG_LOGLEVEL": "silent", "NPM_CONFIG_ENGINE_STRICT": "true"})
     return environment
 
 
@@ -356,12 +358,12 @@ def run_npm(arguments: list[str], cwd: Path, environment: dict, timeout: int = 1
     return result
 
 
-def check_tools(environment: dict, cwd: Path) -> None:
+def check_tools(environment: dict, cwd: Path, node_version: str = NODE_VERSION) -> None:
     """Require the exact reviewed Node and npm tool versions."""
     node = subprocess.run([shutil.which("node"), "--version"], env=environment, capture_output=True, check=True)
     npm = run_npm(["--version"], cwd, environment)
-    if (node.stdout.strip(), npm.stdout.strip()) != (f"v{NODE_VERSION}".encode(), NPM_VERSION.encode()):
-        raise ValueError(f"npm tooling must be Node {NODE_VERSION} and npm {NPM_VERSION}")
+    if (node.stdout.strip(), npm.stdout.strip()) != (f"v{node_version}".encode(), NPM_VERSION.encode()):
+        raise ValueError(f"npm tooling must be Node {node_version} and npm {NPM_VERSION}")
 
 
 def file_inventory(folder: Path, *, target: str | None = None) -> dict:
@@ -474,6 +476,7 @@ def pack_native(native_dir: Path, output: Path) -> None:
         record = pack_directory(folder, output, {"target": target, "version": version, "source_sha": manifest["source_sha"],
                                 "native_archive": archive, "links": mappings,
                                 "verification_scope": verification_scope(manifest)})
+    native_builder().verifier().check_size(record["filename"], record["bytes"], archive["bytes"] + PACKAGE_OVERHEAD)
     write_json(output / "platform-record.json", record)
 
 
@@ -882,7 +885,7 @@ def cancellation_probe(launcher: Path, work: Path, environment: dict, javascript
 
 
 def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = False,
-          public_evidence: Path | None = None) -> None:
+          public_evidence: Path | None = None, node_version: str = NODE_VERSION) -> None:
     """Prove npm global/local and actual npx consumers outside the checkout."""
     if target not in PACKAGES:
         raise ValueError(f"Unsupported npm target: {target}")
@@ -915,7 +918,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
         with tempfile.TemporaryDirectory(prefix="brewdoc npm consumer Unicode-é ") as temporary:
             work = Path(temporary).resolve()
             environment = isolated_environment(work / "config")
-            check_tools(environment, work)
+            check_tools(environment, work, node_version)
             environment["NPM_CONFIG_REGISTRY"] = f"http://127.0.0.1:{server.server_port}" if server else REGISTRY
             node = npm_command([])[0]
             environment["PATH"] = str(Path(node).parent)
@@ -985,7 +988,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
             write_json(output, {"schema": 1, "verdict": "PASS", "mode": mode, "target": target,
                        "verification_scope": scope,
                        "version": manifest["version"], "source_sha": manifest["source_sha"],
-                       "node": NODE_VERSION, "npm": NPM_VERSION,
+                       "node": node_version, "npm": NPM_VERSION,
                        "packages": {record["metadata"]["name"]: record["integrity"] for record in manifest["packages"]},
                        "consumers": consumers, "signatures": signatures, "cancellation": cancellation})
     finally:
@@ -1006,6 +1009,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["local", "public"], default="local")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--public-evidence", type=Path)
+    parser.add_argument("--node", default=NODE_VERSION, help="Require this exact Node version for a consumer probe")
     args = parser.parse_args()
     required = {"pack": ("native_dir", "output"), "aggregate": ("input", "output"),
                 "probe": ("input", "target", "output")}.get(args.operation, ("input",))
@@ -1024,7 +1028,7 @@ def main() -> None:
         check_public(args.input.resolve(), args.output.resolve() if args.output else None)
     else:
         probe(args.input.resolve(), args.target, args.mode, args.output.resolve(), args.smoke,
-              args.public_evidence.resolve() if args.public_evidence else None)
+              args.public_evidence.resolve() if args.public_evidence else None, args.node)
 
 
 if __name__ == "__main__":

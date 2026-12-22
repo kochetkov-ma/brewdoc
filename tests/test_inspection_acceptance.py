@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import inspect_document, read_document_artifact, run
+from brewdoc import inspect_document, read_document_artifact, run, selfcheck
+from brewdoc.inspection import readable_projection
 from test_documents import document, paragraph
 from test_extraction_regressions import _image_button_pdf
 from test_inspect_workbook import _ods
@@ -678,7 +679,7 @@ NORMAL_PACKAGES = {
     ".docx": "docx/tika-testWORD.docx", ".pptx": "pptx/poi-testPPT.pptx",
     ".xlsm": "xlsm/calamine-vba.xlsm", ".xlsb": "xlsb/calamine-issues.xlsb",
     ".ods": "ods/calamine-any_sheets.ods", ".odt": "odt/tika-testODFwithOOo3.odt",
-    ".odp": "odp/tika-testMasterFooter.odp", ".epub": "epub/epubcheck-minimal.epub",
+    ".epub": "epub/epubcheck-minimal.epub",
 }
 
 
@@ -686,6 +687,8 @@ def _readable_source(directory, suffix):
     """Use original licensed native packages where the minimal inspection fixture cannot render."""
     if suffix in NORMAL_PACKAGES:
         return _package_safety((FIXTURES / NORMAL_PACKAGES[suffix]).read_bytes()), TARGET, SCRIPT
+    if suffix == ".odp":                       # neither licensed ODP has any text, so both are refused
+        return _package_safety(selfcheck._synthetic_odf("odp")), TARGET, SCRIPT
     if suffix == ".pdf":
         from test_inspect_pdf import _features_pdf, _pdf, _stream
 
@@ -694,26 +697,30 @@ def _readable_source(directory, suffix):
         objects[4] = _stream(b"BT /F1 12 Tf 72 700 Td (Readable body) Tj ET\n")
         return _pdf(objects), target, script.decode().rstrip()
     payload, target = _STATIC_SAFETY[suffix](directory)
-    return payload, target, {".xls": 'EXEC("static-proof")'}.get(suffix, SCRIPT)
+    body = {".html": b"<p>Readable body</p>"}.get(suffix, b"")
+    return payload + body, target, {".xls": 'EXEC("static-proof")'}.get(suffix, SCRIPT)
 
 
 @pytest.mark.corpus
 @pytest.mark.parametrize("suffix", [".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
                                      ".ods", ".odt", ".odp", ".epub", ".html", ".eml"])
-def test_normal_conversion_of_each_parsed_format_exposes_exact_original_active_content(tmp_path, suffix):
+def test_normal_conversion_of_each_parsed_format_summarizes_and_reports_active_content(tmp_path, suffix):
     # GIVEN a real readable native source with an original active target and source code
     payload, target, script = _readable_source(tmp_path, suffix)
     source = tmp_path / ("normal" + suffix)
     source.write_bytes(payload)
     assert source.read_bytes() == payload, "native readable inputs must preserve their admitted source bytes"
     # WHEN default public conversion renders and atomically publishes actual inspected Markdown
-    output = tmp_path / "out.md"
-    code, receipt, markdown = run(source, output)
-    # THEN each parsed format exposes real findings without any projection-normalization helper
-    assert (code, receipt["file_ok"], target in markdown, script in markdown,
-            "## Links" in markdown, "## Active content" in markdown) == (
-        0, True, True, True, True, True,
-    ), "every native parsed format must expose exact original targets and literal active source by default"
+    output, saved = tmp_path / "out.md", tmp_path / "report.json"
+    code, receipt, markdown = run(source, output, artifact_outputs={"inspection/report": saved})
+    findings = json.loads(saved.read_bytes())["findings"]
+    summary = markdown[len(readable_projection(markdown)):]
+    # THEN the report has the exact original target and source, and the summary counts both
+    assert (code, receipt["file_ok"], target in {item["target"] for item in findings},
+            any(script in (item["text"] or "") for item in findings), "- Links: " in summary,
+            any(label in summary for label in ("- Scripts: ", "- Macros: ")), len(summary.encode("utf-8")) <= 2048) == (
+        0, True, True, True, True, True, True,
+    ), "every native parsed format must report original active source and name it in the summary"
     assert output.read_bytes() == markdown.encode("utf-8"), "the on-disk Markdown must match full actual public output bytes"
 
 

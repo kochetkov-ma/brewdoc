@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 from itertools import chain
+import logging
 import re
 import xml.etree.ElementTree as ET
 import zlib
@@ -13,12 +13,13 @@ from pdfminer.pdfdevice import PDFTextDevice
 from pdfminer.pdffont import PDFUnicodeNotDefined
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.pdfpage import PDFPage
-from pdfminer.pdftypes import PDFObjRef, PDFStream
+from pdfminer.pdftypes import PDFObjRef, PDFStream, stream_value
 from pdfminer.psparser import PSKeyword, PSLiteral
 from pdfminer.utils import decode_text
 
 from brewdoc._inspection_common import InspectionLimit, json_bytes
 from brewdoc._pdf_content import ContentError, iter_content
+from brewdoc._pdf_filters import _decode_stream, _name, _resolve
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 from brewdoc._pdf_xref import PDFReference, read_pdf_source
 from brewdoc.common import BrewdocError, _local_name, _xml_preflight
@@ -31,15 +32,6 @@ ACTION_TYPES = frozenset(("GoTo", "GoToR", "GoToE", "Launch", "Thread", "URI", "
                           "JavaScript", "SetOCGState", "Rendition", "Trans", "GoTo3DView"))
 TEXT_KEYS = frozenset(("Contents", "ActualText", "Alt", "TU", "TM", "Title", "Subject",
                       "Author", "Keywords", "Creator", "Producer", "RC"))
-IMAGE_FILTERS = frozenset(("DCTDecode", "DCT", "JPXDecode", "JBIG2Decode", "CCITTFaxDecode", "CCF"))
-
-
-class _StreamLimit(BrewdocError):
-    """A pure stream decoder refused growth before its byte allowance was exceeded."""
-
-
-def _name(value) -> str:
-    return str(value.name) if isinstance(value, (PSLiteral, PSKeyword)) else ""
 
 
 def _action_position(location):
@@ -47,18 +39,6 @@ def _action_position(location):
     path = location["dictionary_path"]
     return ("/Resources/" not in path and "/CharProcs/" not in path and bool(re.search(
         r"/(?:A|OpenAction|Next)(?:\[\d+\])?$|/AA/[^/\[\]]+$", path)))
-
-
-def _resolve(value):
-    """Resolve indirect scalar chains without hiding missing or cyclic references."""
-    seen = set()
-    while isinstance(value, PDFObjRef):
-        identity = id(value.doc), value.objid, getattr(value, "generation", None)
-        if identity in seen:
-            raise BrewdocError("PDF indirect reference cycle: object %d" % value.objid)
-        seen.add(identity)
-        value = value.resolve()
-    return value
 
 
 def _text(value) -> str:
@@ -92,250 +72,6 @@ def _plain(value, depth=0):
     if isinstance(value, (bytes, PSLiteral, PSKeyword)):
         return _text(value)
     return value if value is None or isinstance(value, (str, int, float, bool)) else repr(value)
-
-
-def _bounded_runlength(data: bytes, limit: int) -> bytes:
-    output, offset = bytearray(), 0
-    while offset < len(data):
-        count = data[offset]
-        offset += 1
-        if count == 128:
-            return bytes(output)
-        length = count + 1 if count < 128 else 257 - count
-        if len(output) + length > limit:
-            raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
-        needed = length if count < 128 else 1
-        if offset + needed > len(data):
-            raise BrewdocError("PDF RunLength stream is truncated")
-        output.extend(data[offset:offset + length] if count < 128 else data[offset:offset + 1] * length)
-        offset += needed
-    raise BrewdocError("PDF RunLength stream has no end marker")
-
-
-def _bounded_lzw(data: bytes, limit: int, early_change: int) -> bytes:
-    """Decode PDF LZW with a bounded table and output, requiring its end marker."""
-    if early_change not in (0, 1):
-        raise BrewdocError("PDF LZW EarlyChange must be zero or one")
-    table, output, previous = [bytes((item,)) for item in range(256)] + [None, None], bytearray(), b""
-    width, bit = 9, 0
-    while bit + width <= len(data) * 8:
-        code = 0
-        for _ in range(width):
-            code = (code << 1) | ((data[bit // 8] >> (7 - bit % 8)) & 1)
-            bit += 1
-        if code == 256:
-            table, width, previous = [bytes((item,)) for item in range(256)] + [None, None], 9, b""
-            continue
-        if code == 257:
-            return bytes(output)
-        if code < len(table) and table[code] is not None:
-            item = table[code]
-        elif code == len(table) and previous:
-            item = previous + previous[:1]
-        else:
-            raise BrewdocError("PDF LZW stream has an invalid code")
-        if len(output) + len(item) > limit:
-            raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
-        output.extend(item)
-        if previous and len(table) < 4096:
-            table.append(previous + item[:1])
-            if width < 12 and len(table) == (1 << width) - early_change:
-                width += 1
-        previous = item
-    raise BrewdocError("PDF LZW stream has no end marker")
-
-
-def _bounded_ascii85(data: bytes, limit: int) -> bytes:
-    encoded = re.sub(rb"\s+", b"", data).removeprefix(b"<~")
-    if not encoded.endswith(b"~>"):
-        raise BrewdocError("PDF ASCII85 stream has no end marker")
-    output, group = bytearray(), bytearray()
-    for value in encoded[:-2]:
-        if value == ord("z"):
-            if group:
-                raise BrewdocError("PDF ASCII85 zero group occurs inside another group")
-            chunk = b"\x00" * 4
-        else:
-            group.append(value)
-            if len(group) < 5:
-                continue
-            chunk = base64.a85decode(group, adobe=False)
-            group.clear()
-        if len(output) + len(chunk) > limit:
-            raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
-        output.extend(chunk)
-    if len(group) == 1:
-        raise BrewdocError("PDF ASCII85 trailing group is incomplete")
-    chunk = base64.a85decode(group, adobe=False) if group else b""
-    if len(output) + len(chunk) > limit:
-        raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
-    return bytes(output) + chunk
-
-
-def _filtered(data, filter_name, parameter, remaining):
-    """Decode one admitted filter; check expansion before materializing its result."""
-    if filter_name in ("FlateDecode", "Fl"):
-        decoder = zlib.decompressobj()
-        decoded = decoder.decompress(data, remaining + 1)
-        if len(decoded) > remaining or decoder.unconsumed_tail:
-            raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
-        if not decoder.eof:
-            raise BrewdocError("PDF Flate stream is truncated")
-        return decoded
-    if filter_name in ("ASCIIHexDecode", "AHx"):
-        encoded = re.sub(rb"\s+", b"", data)
-        if not encoded.endswith(b">"):
-            raise BrewdocError("PDF ASCIIHex stream has no end marker")
-        encoded = encoded[:-1]
-        if (len(encoded) + 1) // 2 > remaining:
-            raise _StreamLimit("PDF decoded stream exceeds its remaining byte allowance")
-        return bytes.fromhex((encoded + (b"0" if len(encoded) % 2 else b"")).decode("ascii"))
-    if filter_name in ("ASCII85Decode", "A85"):
-        return _bounded_ascii85(data, remaining)
-    if filter_name in ("RunLengthDecode", "RL"):
-        return _bounded_runlength(data, remaining)
-    if filter_name in ("LZWDecode", "LZW"):
-        return _bounded_lzw(data, remaining, int(parameter.get("EarlyChange", 1)))
-    if filter_name in IMAGE_FILTERS:
-        raise BrewdocError("PDF image codec retained without pixel decoding: %s" % filter_name)
-    raise BrewdocError("PDF stream filter is unsupported: %s" % filter_name)
-
-
-def _sample(data, offset, bits):
-    """Read one high-order-first component without expanding the packed row."""
-    if bits == 16:
-        return (data[offset // 8] << 8) | data[offset // 8 + 1]
-    return (data[offset // 8] >> (8 - bits - offset % 8)) & ((1 << bits) - 1)
-
-
-def _set_sample(data, offset, bits, value):
-    """Replace one packed component while preserving neighbors and padding bits."""
-    if bits == 16:
-        data[offset // 8:offset // 8 + 2] = value.to_bytes(2, "big")
-    else:
-        shift, mask = 8 - bits - offset % 8, (1 << bits) - 1
-        data[offset // 8] = (data[offset // 8] & ~(mask << shift)) | (value << shift)
-
-
-def _predicted(data: bytes, parameter: dict, remaining: int) -> bytes:
-    """Reverse declared TIFF/PNG byte transforms within checked row and output bounds."""
-    predictor = parameter.get("Predictor", 1)
-    if type(predictor) is not int:
-        raise BrewdocError("PDF Predictor is not an integer")
-    if predictor == 1:
-        return data
-    if predictor != 2 and not 10 <= predictor <= 15:
-        raise BrewdocError("PDF predictor is unsupported: %d" % predictor)
-    colors, columns, bits = (parameter.get("Colors", 1), parameter.get("Columns", 1),
-                             parameter.get("BitsPerComponent", 8))
-    if (type(colors) is not int or colors < 1 or type(columns) is not int or columns < 1
-            or type(bits) is not int or bits not in (1, 2, 4, 8, 16)):
-        raise BrewdocError("PDF predictor dimensions or BitsPerComponent are invalid")
-    row_bytes = (colors * columns * bits + 7) // 8
-    if row_bytes > remaining:
-        raise _StreamLimit("PDF predictor row exceeds its remaining byte allowance")
-    stride = row_bytes + (predictor >= 10)
-    if len(data) % stride:
-        raise BrewdocError("PDF predictor row is truncated")
-    output_size = len(data) // stride * row_bytes
-    if output_size > remaining:
-        raise _StreamLimit("PDF predictor output exceeds its remaining byte allowance")
-    if predictor == 2:
-        output = bytearray(data)
-        mask = (1 << bits) - 1
-        for row in range(0, len(output), row_bytes):
-            for sample in range(colors, colors * columns):
-                offset = row * 8 + sample * bits
-                value = (_sample(output, offset, bits) + _sample(output, offset - colors * bits, bits)) & mask
-                _set_sample(output, offset, bits, value)
-        return bytes(output)
-    output, previous = bytearray(output_size), bytearray(row_bytes)
-    pixel_bytes = (colors * bits + 7) // 8
-    for row, start in enumerate(range(0, len(data), stride)):
-        tag = data[start]
-        if tag > 4:
-            raise BrewdocError("PDF PNG predictor row tag is invalid: %d" % tag)
-        current = bytearray(row_bytes)
-        for index in range(row_bytes):
-            left = current[index - pixel_bytes] if index >= pixel_bytes else 0
-            above = previous[index]
-            upper_left = previous[index - pixel_bytes] if index >= pixel_bytes else 0
-            if tag == 0:
-                prediction = 0
-            elif tag == 1:
-                prediction = left
-            elif tag == 2:
-                prediction = above
-            elif tag == 3:
-                prediction = (left + above) // 2
-            else:
-                value = left + above - upper_left
-                distances = abs(value - left), abs(value - above), abs(value - upper_left)
-                prediction = (left if distances[0] <= distances[1] and distances[0] <= distances[2]
-                              else above if distances[1] <= distances[2] else upper_left)
-            current[index] = (data[start + 1 + index] + prediction) & 255
-        output[row * row_bytes:(row + 1) * row_bytes] = current
-        previous = current
-    return bytes(output)
-
-
-def _decode_stream(stream: PDFStream, context, location: dict) -> bytes:
-    """Decode textual or embedded streams before growth; image codecs stay encoded."""
-    failure = getattr(stream, "_inspection_decode_error", None)
-    if failure is not None:
-        raise BrewdocError(failure)
-    if stream.data is not None:
-        return stream.data
-    try:
-        return _admit_stream(stream, context, location)
-    except (BrewdocError, ValueError, zlib.error) as exc:
-        stream._inspection_decode_error = str(exc)
-        raise
-
-
-def _admit_stream(stream, context, location):
-    """Admit every filter/predictor result to the same cumulative decoder allowance."""
-    data = stream.rawdata or b""
-    context.check("payload_bytes", len(data), location)
-    if stream.decipher is not None:
-        data = stream.decipher(stream.objid, stream.genno, data, stream.attrs)
-    filters = _resolve(stream.attrs.get("Filter", stream.attrs.get("F", [])))
-    filters = filters if isinstance(filters, list) else [filters]
-    parameters = _resolve(stream.attrs.get("DecodeParms", stream.attrs.get("DP", {})))
-    parameters = parameters if isinstance(parameters, list) else [parameters] * len(filters)
-    if len(parameters) != len(filters):
-        raise BrewdocError("PDF stream filter and parameter counts differ")
-    for filter_value, parameter in zip(filters, parameters):
-        filter_name = _name(_resolve(filter_value))
-        parameter = _resolve(parameter) or {}
-        if not isinstance(parameter, dict):
-            raise BrewdocError("PDF stream decoder parameters are not a dictionary")
-        remaining = min(context.remaining("decoded_bytes"), context.limits["payload_bytes"])
-        try:
-            data = _filtered(data, filter_name, parameter, remaining)
-        except _StreamLimit:
-            context.check("payload_bytes", remaining + 1, location)
-            context.charge("decoded_bytes", remaining + 1, location)
-            raise
-        context.check("payload_bytes", len(data), location)
-        context.charge("decoded_bytes", len(data), location)
-        prediction = {key: _resolve(parameter.get(key, default)) for key, default in (
-            ("Predictor", 1), ("Colors", 1), ("Columns", 1), ("BitsPerComponent", 8))}
-        if type(prediction["Predictor"]) is not int or prediction["Predictor"] != 1:
-            if filter_name not in ("FlateDecode", "Fl", "LZWDecode", "LZW"):
-                raise BrewdocError("PDF predictors require a Flate or LZW filter")
-            remaining = min(context.remaining("decoded_bytes"), context.limits["payload_bytes"])
-            try:
-                data = _predicted(data, prediction, remaining)
-            except _StreamLimit:
-                context.check("payload_bytes", remaining + 1, location)
-                context.charge("decoded_bytes", remaining + 1, location)
-                raise
-            context.charge("decoded_bytes", len(data), location)
-    if not filters:
-        context.charge("decoded_bytes", len(data), location)
-    stream.data = data
-    return data
 
 
 def _pages(document, context):
@@ -713,10 +449,10 @@ def _inspect_graph(document, objects, components, streams, sources, context, doc
 class _ImageOccurrences:
     """Replay admitted source content while keeping payload inventory physically distinct."""
 
-    def __init__(self, pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots):
+    def __init__(self, pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays):
         self.pdf, self.pages, self.objects, self.sources = pdf, pages, objects, sources
         self.context, self.document, self.version = context, document, version
-        self.decode_stream, self.cache = decode_stream, cache
+        self.decode_stream, self.cache, self.replays = decode_stream, cache, replays
         self.parsed, self.interpretations, self.content_seen, self.annotations_seen = {}, set(), set(), set()
         self.active_fonts, self.active_declarations = set(), set()
         location = {"kind": "pdf", "dictionary_path": "Images/AlternateRoots"}
@@ -918,18 +654,32 @@ class _ImageOccurrences:
             identities.append((identity["encoded_artifact"], identity["decoded_artifact"]))
         key = tuple(identities), interpretation, self.version
         if key not in self.parsed:
+            # Only inline images read colours or the exact version, so plain programs fit every supported revision.
+            program = self.version > (0, 0), *(segment["data"] for segment in segments)
+            known, used = (self.replays or {}).get(program), self.context.consumed.copy()
+            if known is not None and self.context.admit(*known[0]):
+                self.parsed[key] = known[1], [segment["source"] for segment in segments]
+                return self.parsed[key], interpretation
             records = []
             try:
                 for record in iter_content(segments, self.context, location,
                                            resolve_color=lambda name: self.color(colors.get(name)),
                                            version=self.version, decode=self.inline_decode):
                     self.context.charge("records", 1, location)
+                    record.pop("operands", None)
                     records.append(record)
             except ContentError as exc:
                 origin = exc.segments[0]["source"] if exc.segments else location
                 self.problem(str(exc), self.location(origin, decoded_span=exc.span, source_segments=exc.segments))
+                program = None
             self.context.charge("records", 1, location)
-            self.parsed[key] = records
+            self.parsed[key] = records, None
+            # Past half the record limit another whole revision rarely fits, so storing would mostly hold memory.
+            if (self.replays is not None and program and self.context.consumed["records"] * 2 < self.context.limits["records"]
+                    and all(record["operator"] != "BI" for record in records)):
+                stored = list(_located(records, [None] * len(segments)))
+                self.replays[program] = _spent(self.context, used), stored
+                self.parsed[key] = stored, [segment["source"] for segment in segments]
         return self.parsed[key], interpretation
 
     def inline(self, record, interpretation, bundle):
@@ -1118,7 +868,7 @@ class _ImageOccurrences:
             xobjects = self.value(bundle["values"].get("XObject", {}))
             if not isinstance(xobjects, dict):
                 raise BrewdocError("PDF XObject resources is not a dictionary")
-            for record in records:
+            for record in _located(*records):
                 location = self.location(record["segments"][0]["source"], operator=record["operator"],
                                          operator_ordinal=record["operator_ordinal"], operator_span=record["span"],
                                          source_segments=record["segments"])
@@ -1256,11 +1006,26 @@ class _ImageOccurrences:
                     self.problem(exc, location)
         except InspectionLimit as exc:
             self.problem(str(exc), location)
+            raise
 
 
-def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=()):
-    """Inspect one admitted revision view; only physical inline identity survives in cache."""
-    _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots).run()
+def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=(), replays=None):
+    """Inspect one admitted revision view; only inline identity and plain programs survive it."""
+    _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays).run()
+
+
+def _spent(context, used):
+    """Total the charges `InspectionContext.admit` can repeat."""
+    return [context.consumed[name] - used[name] for name in ("decoded_bytes", "retained_bytes", "records")]
+
+
+def _located(records, sources):
+    """Bind operator records to one view's content sources, or to none while they are stored."""
+    if sources is None:
+        yield from records
+        return
+    for record in records:
+        yield record | {"segments": [part | {"source": sources[part["segment_ordinal"] - 1]} for part in record["segments"]]}
 
 
 def _difference_names(encoding):
@@ -1286,10 +1051,10 @@ def _difference_names(encoding):
 class _FontManager(PDFResourceManager):
     """Bind recovered source encodings to actual font instances instead of BaseFont names."""
 
-    def __init__(self, objects, components, streams, context, document):
+    def __init__(self, objects, components, streams, context, document, replays):
         super().__init__()
         self.objects, self.components, self.streams = objects, components, streams
-        self.context, self.document = context, document
+        self.context, self.document, self.replays, self.frozen = context, document, replays, {}
         self.font_sources, self.named_sources, self.headers = {}, {}, {}
         self.named_glyphs = 0
 
@@ -1366,6 +1131,57 @@ class _FontManager(PDFResourceManager):
         return source
 
 
+def _frozen(value, objects):
+    """List every value a font can read; a missing, undecoded or widely linked one never compares equal."""
+    pending, known, seen = [value], [repr(value)], set()
+    while pending:
+        item = pending.pop()
+        if isinstance(item, PDFObjRef):
+            if item.objid in seen:
+                continue
+            seen.add(item.objid)
+            item = objects.get(item.objid) if len(seen) <= 64 else None
+            known.append(object() if item is None else repr(item))
+        if isinstance(item, PDFStream):
+            known.append(object() if item.data is None else item.data)
+            item = item.attrs
+        if isinstance(item, (dict, list)):
+            pending.extend(item.values() if isinstance(item, dict) else item)
+    return tuple(known)
+
+
+class _TextInterpreter(PDFPageInterpreter):
+    """Reuse decoded text between revisions only for equal content, fonts and colour spaces."""
+
+    def do_Do(self, xobjid_arg):
+        self.device.replayable = False
+        super().do_Do(xobjid_arg)
+
+    def execute(self, streams):
+        """Replay after resolving, because what a reference charges depends on its revision chain."""
+        device, manager = self.device, self.rsrcmgr
+        admitted = [manager.objects.get(getattr(item, "objid", None)) for item in streams]
+        if manager.replays is None or not device.replayable or not all(isinstance(item, PDFStream) for item in admitted):
+            return super().execute(streams)
+        filters = [[item.attrs.get(name) for name in ("Filter", "F", "DecodeParms", "DP", "FDecodeParms")] for item in admitted]
+        fonts = [(name, manager.frozen.get(font) or manager.frozen.setdefault(
+            font, _frozen(manager.font_sources[font][1], manager.objects))) for name, font in self.fontmap.items()]
+        key = tuple(item.data for item in admitted), _frozen(filters, {}), repr(self.csmap), tuple(fonts)
+        streams = [stream_value(item) for item in streams]
+        known, used, created = manager.replays.get(key), device.context.consumed.copy(), len(manager.font_sources)
+        if known is not None and device.context.admit(*known[0]):
+            return device.fragments.append(known[1])
+        logger = logging.getLogger("pdfminer.pdfinterp")
+        logger.addFilter(device.warned)
+        try:
+            super().execute(streams)
+        finally:
+            logger.removeFilter(device.warned)
+        # An undefined font name builds a fallback font here, whose warnings each revision repeats.
+        if device.replayable and len(manager.font_sources) == created:
+            manager.replays[key] = _spent(device.context, used), "".join(device.fragments)
+
+
 class _TextDevice(PDFTextDevice):
     """Use the installed font decoder without retaining a second page layout."""
 
@@ -1373,7 +1189,12 @@ class _TextDevice(PDFTextDevice):
         super().__init__(manager)
         self.context, self.document, self.location = context, document, location
         self.fragments, self.byte_size = [], 0
-        self.text_show_ordinal = 0
+        self.text_show_ordinal, self.replayable = 0, True
+
+    def warned(self, _record):
+        """Decode a page that logs warnings in every revision, so stderr repeats them."""
+        self.replayable = False
+        return True
 
     def _append(self, text):
         size = len(text.encode("utf-8"))
@@ -1399,6 +1220,7 @@ class _TextDevice(PDFTextDevice):
                 try:
                     text = font.to_unichr(cid)
                 except PDFUnicodeNotDefined:
+                    self.replayable = False
                     source = self.rsrcmgr.named_source(font)
                     glyph = source["mapping"].get(cid)
                     if glyph is None:
@@ -1425,9 +1247,9 @@ class _TextDevice(PDFTextDevice):
         self._append("\n")
 
 
-def _page_text(document, pages, objects, components, streams, context, document_id, sources):
+def _page_text(document, pages, objects, components, streams, context, document_id, sources, replays):
     """Recover page and standalone Form XObject text after bounded stream admission."""
-    manager = _FontManager(objects, components, streams, context, document_id)
+    manager = _FontManager(objects, components, streams, context, document_id, replays)
     text_sources = [(attributes, sources[object_id]["location"] | scope | {
         "dictionary_path": "Page/Contents"}, "pdf-page-text") for object_id, attributes, scope in pages]
     text_sources.extend((value, sources[object_id]["location"] | {"dictionary_path": "Object"}, "pdf-xobject-text")
@@ -1439,14 +1261,14 @@ def _page_text(document, pages, objects, components, streams, context, document_
                 attributes = {"MediaBox": _resolve(attributes.attrs.get("BBox", [0, 0, 1, 1])),
                               "Resources": _resolve(attributes.attrs.get("Resources", {})), "Contents": attributes}
             with _TextDevice(manager, context, document_id, location) as device:
-                PDFPageInterpreter(manager, device).process_page(
+                _TextInterpreter(manager, device).process_page(
                     PDFPage(document, location["object_id"], attributes, None))
             text = "".join(device.fragments)
             if text.strip("\x0c\n\r\t "):
                 context.finding(document_id, "text", kind, location, text=text)
-        except InspectionLimit:
-            raise
         except Exception as exc:
+            if isinstance(exc, InspectionLimit) and not _one_stream(context, exc):
+                raise
             context.problem(document_id, ("text",), "PDF text unreadable: %s" % exc, location)
     return manager.named_glyphs
 
@@ -1472,7 +1294,45 @@ def _pdf_member_paths(roots, context):
     return paths
 
 
-def _admit_pdf_object(source, pdf, row, context, document, inventory):
+def _reached(context, refusal):
+    """Find the exhausted limit that a refusal names."""
+    return next((item for item in reversed(context.exhausted) if " %s " % item["limit"] in str(refusal)),
+                context.exhausted[-1])
+
+
+def _one_stream(context, refusal):
+    """Tell a stream that does not fit from a counter that leaves nothing for the rest of the file."""
+    return _reached(context, refusal)["limit"] in ("payload_bytes", "decoded_bytes", "retained_bytes")
+
+
+def _half_used(context, *limits):
+    """Tell whether images could take what findings and page text still need from one of these limits."""
+    return any(context.consumed[name] * 2 > context.limits[name] for name in limits)
+
+
+def _unpack_object(source, pdf, row, value, result, location, context, document, inventory):
+    """Retain the decoded bytes of one stream; one that does not fit is a gap, not the end of the inspection."""
+    image, raw = _name(value.attrs.get("Subtype")) == "Image", value.rawdata
+    try:
+        decoded = source.decode(value, pdf, location)
+        if decoded != raw:
+            decoded_key = "decoded-payload", value._source_span, hashlib.sha256(decoded).hexdigest()
+            result["decoded_artifact"] = inventory.setdefault(decoded_key, value.decoded_artifact)
+        if decoded != raw and ("decoded", row["id"]) not in inventory:
+            inventory["decoded", row["id"]] = context.component(
+                document, "decoded-stream", location | {"encoding": "decoded"}, data=decoded,
+                artifact=result["decoded_artifact"], encoded_artifact=result["encoded_artifact"])
+    except InspectionLimit as exc:
+        if not _one_stream(context, exc):
+            raise
+        context.problem(document, ("images", "inventory") if image else CAPABILITIES,
+                        "PDF %s was not unpacked: %s" % ("image" if image else "stream", exc), location)
+    except (BrewdocError, ValueError, zlib.error) as exc:
+        if not image:
+            context.problem(document, CAPABILITIES, str(exc), location)
+
+
+def _admit_pdf_object(source, pdf, row, context, document, inventory, waiting):
     """Link one physical source row to a view-local value without retaining its native graph."""
     occurrence = pdf.read_occurrence(row)
     value, original = occurrence["value"], occurrence["data"]
@@ -1485,6 +1345,10 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory):
         "object-source", location["byte_basis"], location.get("object_stream_offset"),
         location["byte_start"], location["byte_end"])
     artifact = source.retain(identity, kind, location, raw)
+    # Several views stay open together, so they share the retained bytes instead of holding copies.
+    occurrence["data"] = None
+    if stream:
+        value.rawdata = context.payloads[artifact]
     if row["id"] not in inventory:
         component = context.component(document, kind, location, data=raw, artifact=artifact,
                                       disposition="opaque" if stream else "extracted",
@@ -1504,59 +1368,49 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory):
     result = {"location": view_location, "component": inventory[row["id"]], "encoded_artifact": artifact,
               "decoded_artifact": artifact}
     if stream:
-        try:
-            decoded = source.decode(value, pdf, location)
-            if decoded != raw:
-                decoded_key = "decoded-payload", value._source_span, hashlib.sha256(decoded).hexdigest()
-                if decoded_key not in inventory:
-                    context.charge("records", len(source.decoded), location)
-                    inventory[decoded_key] = next(artifact for key, artifact in source.decoded.items()
-                                                  if key[1] == value._source_span and context.payloads[artifact] is decoded)
-                result["decoded_artifact"] = inventory[decoded_key]
-            if decoded != raw and ("decoded", row["id"]) not in inventory:
-                inventory["decoded", row["id"]] = context.component(
-                    document, "decoded-stream", location | {"encoding": "decoded"}, data=decoded,
-                    artifact=result["decoded_artifact"], encoded_artifact=artifact)
-        except InspectionLimit:
-            raise
-        except (BrewdocError, ValueError, zlib.error) as exc:
-            if not image:
-                context.problem(document, CAPABILITIES, str(exc), location)
+        work = source, pdf, row, value, result, location, context, document, inventory
+        if image and _half_used(context, "decoded_bytes", "retained_bytes"):   # pixels wait for the page text
+            waiting.append(work)
+        else:
+            _unpack_object(*work)
     return value, result
 
 
-def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embedded):
-    """Inspect effective rows through one checked resolver and discard all native maps afterward."""
-    objects, sources, alternate = {}, {}, []
+def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embedded, replays):
+    """Inspect effective rows through one checked resolver, pausing between graph findings and page content."""
+    objects, sources, alternate, waiting = {}, {}, [], []
     pdf._inspection_id = document
     pdf._inspection_retain = source.retain
     pdf.inspection_version = pdf.version()
     pdf._inspection_page_key = "page" if pdf.revision["ordinal"] == 0 else "revision_page"
-    for section in source.chain(pdf.revision["section"]):
-        for row in section["rows"]:
-            object_id = row["object_id"]
-            if object_id == 0 or object_id in objects or source.lookup(pdf.revision["section"], object_id) is not row:
-                continue
-            if row["type"] not in (1, 2):
-                continue
-            try:
-                value, entry = _admit_pdf_object(source, pdf, row, context, document, inventory)
-                objects[object_id], sources[object_id] = value, entry
-            except InspectionLimit:
-                raise
-            except Exception as exc:
-                location = source.row_location(row) | {"dictionary_path": "Object"}
-                if row["id"] not in inventory:
-                    inventory[row["id"]] = context.component(document, "pdf-object", location,
-                                                              disposition="unreadable", reason=str(exc))
-                context.problem(document, CAPABILITIES, "PDF object unreadable: %s" % exc, location)
+    rows = [row for section in source.chain(pdf.revision["section"]) for row in section["rows"]]
+    # Rows new to the report come first, so a limit cuts only repeats of what another revision showed.
+    for row in sorted(rows, key=lambda row: row["id"] in inventory):
+        object_id = row["object_id"]
+        if object_id == 0 or object_id in objects or source.lookup(pdf.revision["section"], object_id) is not row:
+            continue
+        if row["type"] not in (1, 2):
+            continue
+        try:
+            value, entry = _admit_pdf_object(source, pdf, row, context, document, inventory, waiting)
+            objects[object_id], sources[object_id] = value, entry
+        except InspectionLimit:
+            raise
+        except Exception as exc:
+            location = source.row_location(row) | {"dictionary_path": "Object"}
+            if row["id"] not in inventory:
+                inventory[row["id"]] = context.component(document, "pdf-object", location,
+                                                          disposition="unreadable", reason=str(exc))
+            context.problem(document, CAPABILITIES, "PDF object unreadable: %s" % exc, location)
+    # Later passes depend on object order, which must not follow from what another revision showed.
+    objects = {row["object_id"]: objects[row["object_id"]] for row in rows if row["object_id"] in objects}
     for row in source.rows:
         if row["revision_id"] != pdf.revision["id"] or row["type"] not in (1, 2) or row["object_id"] == 0:
             continue
         if source.lookup(pdf.revision["section"], row["object_id"]) is row:
             continue
         try:
-            value, entry = _admit_pdf_object(source, pdf, row, context, document, inventory)
+            value, entry = _admit_pdf_object(source, pdf, row, context, document, inventory, waiting)
             alternate.append((row["object_id"], value, entry))
         except InspectionLimit:
             raise
@@ -1571,24 +1425,64 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
     components = {key: entry["component"] for key, entry in sources.items()}
     streams = {key: entry["decoded_artifact"] for key, entry in sources.items() if isinstance(objects[key], PDFStream)}
     pages = _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded)
+    roots = [(value, entry["location"] | {"source_component": entry["component"],
+               "source_selection": "nonselected-xref-row"}, ()) for _object_id, value, entry in alternate]
+    try:
+        _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded, roots=roots, pages=[])
+    except InspectionLimit:
+        raise
+    except Exception as exc:
+        context.problem(document, CAPABILITIES, "PDF alternate source unreadable: %s" % exc, getattr(exc, "location", {"kind": "pdf"}))
+    yield 0
     page_rows = [(object_id, attributes, {pdf._inspection_page_key: ordinal})
                  for ordinal, (object_id, attributes) in enumerate(pages, 1) if object_id in sources]
     version = tuple(map(int, pdf.inspection_version["effective"].split("."))) if pdf.inspection_version["supported"] else (0, 0)
 
     def decode(stream, _context, location):
         """Keep temporary inline streams outside native physical-stream caches."""
-        return source.decode(stream, pdf, location) if hasattr(stream, "_source_span") else _decode_stream(stream, context, location)
+        try:
+            return source.decode(stream, pdf, location) if hasattr(stream, "_source_span") else _decode_stream(stream, context, location)
+        except InspectionLimit as exc:
+            if not _one_stream(context, exc):
+                raise
+            raise BrewdocError(str(exc)) from exc
 
-    _image_occurrences(pdf, page_rows, objects, sources, context, document,
-                       version=version, decode_stream=decode, cache=image_cache, roots=alternate)
-    if context.exhausted:
-        exhausted = context.exhausted[-1]
-        raise InspectionLimit("inspection %s limit exceeded: %d" % (exhausted["limit"], exhausted["maximum"]))
-    named_glyphs = _page_text(pdf, page_rows, objects, components, streams, context, document, sources)
-    roots = [(value, entry["location"] | {"source_component": entry["component"],
-               "source_selection": "nonselected-xref-row"}, ()) for _object_id, value, entry in alternate]
-    _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded, roots=roots, pages=[])
-    return named_glyphs
+    def text():
+        return _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
+
+    # Page content has no type of its own: it is every stream that names none, and every form.
+    content = sum(len(value.data or b"") for value in objects.values() if isinstance(value, PDFStream) and (
+        _name(value.attrs.get("Subtype")) == "Form" or not value.attrs.keys() & {"Type", "Subtype", "Length1", "N"}))
+    # Images read the content again, and on real pages 0.9 to 2 bytes of it cost them one record.
+    first = content > context.remaining("records") * 1.3 or _half_used(
+        context, "decoded_bytes", "retained_bytes", "records", "report_bytes")
+    named, stopped = text() if first else None, None
+    try:
+        _image_occurrences(pdf, page_rows, objects, sources, context, document,
+                           version=version, decode_stream=decode, cache=image_cache, roots=alternate, replays=replays)
+    except InspectionLimit as exc:
+        if _reached(context, exc)["limit"] in ("records", "report_bytes"):
+            raise                                  # nothing is left for page text
+        stopped = exc                              # already a gap of the images
+    named = text() if named is None else named
+    for work in waiting:
+        _unpack_object(*work)
+    if stopped is not None and _reached(context, stopped)["limit"] != "nesting":
+        raise stopped
+    return named
+
+
+def _passes(source, view):
+    """Order work so that a limit cuts source accounting first, then page content, and findings of a revision last."""
+    linked = [(revision, view(revision)) for revision in source.revisions]
+    # Four open revisions at a time bound memory and keep the newest page text when a file has many.
+    for start in range(0, len(linked), 4):
+        yield from linked[start:start + 4] * 2
+    # Accounting also runs without a linked revision, because it finds the sections a damaged file ends on.
+    source.account_regions()
+    if not source.accounting_stopped:
+        for revision in source.revisions[len(linked):]:
+            yield from [(revision, view(revision))] * 2
 
 
 def _pdf_source_evidence(source, context, document, inventory):
@@ -1655,32 +1549,51 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
     context.component(document, "pdf-source", location, data=data, artifact=artifact,
                       disposition="opaque", reason="Original admitted PDF container")
     source = read_pdf_source(data, context, document, _decode_stream)
-    source.account_regions()
     if context.exhausted:
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
-    named_glyphs = 0
+    named_glyphs, replays, unopened = 0, {}, []
 
     def embedded(payload, filename, _context, **metadata):
         """Inspect each physical attachment once while retaining every trigger finding."""
         identity = metadata.get("component"), filename
         context.charge("records", 1, metadata["location"])
-        if identity not in embedded_seen:
-            embedded_seen.add(identity)
-            scan_embedded(payload, filename, context, **metadata)
-
-    for revision in source.revisions:
-        try:
-            with source.view(revision["id"]) as pdf:
-                named_glyphs += _pdf_view(source, pdf, context, document, inventory, image_cache,
-                                           embedded if scan_embedded is not None else None)
-        except InspectionLimit as exc:
-            location = context.exhausted[-1]["location"] if context.exhausted else {"kind": "pdf"}
-            context.problem(document, CAPABILITIES, str(exc), location)
+        if identity in embedded_seen:
             return
+        embedded_seen.add(identity)
+        try:
+            if not unopened:
+                scan_embedded(payload, filename, context, **metadata)
+        except InspectionLimit as exc:
+            if context.exhausted[-1]["limit"] != "documents":
+                raise
+            unopened.append(str(exc))
+        # Attachments past the documents limit are gaps; findings and text of this file go on.
+        if unopened:
+            context.problem(document, CAPABILITIES, unopened[0], metadata["location"])
+
+    def view(revision):
+        """Yield after the findings of a revision and again after its page content, when its graph is dropped."""
+        with source.view(revision["id"]) as pdf:
+            named = yield from _pdf_view(source, pdf, context, document, inventory, image_cache,
+                                         embedded if scan_embedded is not None else None,
+                                         replays if len(source.revisions) > 1 else None)
+        yield named
+
+    for revision, steps in _passes(source, view):
+        try:
+            named_glyphs += next(steps, 0)
+        except InspectionLimit as exc:
+            last = _reached(context, exc)
+            context.problem(document, CAPABILITIES, str(exc), last["location"])
+            # One oversized payload ends one pass; a full counter leaves nothing for the next ones.
+            if last["limit"] != "payload_bytes":
+                return
         except Exception as exc:
             context.problem(document, CAPABILITIES, "PDF revision unreadable: %s: %s" % (type(exc).__name__, exc),
                             getattr(exc, "location", {"kind": "pdf", "revision_id": revision["id"]}))
+    if source.accounting_stopped:
+        return
     _pdf_source_evidence(source, context, document, inventory)
     for capability in CAPABILITIES:
         reason = ("All source text recovered as Unicode or named glyph identities; Unicode unavailable for %d occurrences"

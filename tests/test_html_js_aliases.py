@@ -19,8 +19,8 @@ _PARENT = '<section>' + _EMPTY + '</section>'
 _SET_PARENT = _BIND + _LATE + '</script><script>rows.parentElement.setAttribute("style","{}")'
 _LOADING = '<main><h1>{}</h1><p id="rows">Loading Prices…</p></main>'
 _DIRECT = 'setTimeout(()=>document.getElementById("rows").textContent="Iron",850)'
-_PRICES = ("settled", 1, 0, "Catalog\n\n### Prices\n\nIron\n")
-_MISMATCH = ("static", 0, None, "Catalog\n\n### Stock\n\nLoading Prices…\n")
+_PRICES = ("settled", 1, 0, "Catalog\n\n# Prices\n\nIron\n")
+_MISMATCH = ("static", 0, None, "Catalog\n\n# Stock\n\nLoading Prices…\n")
 _STATIC = ("static", 0, None, "Catalog\n")
 _PENDING = ("partial", 0, 1, "Catalog\n")
 _IRON = ("settled", 1, 0, "Catalog\n\nIron\n")

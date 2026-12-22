@@ -5,6 +5,7 @@ import importlib.util
 import ast
 import base64
 import contextlib
+from io import BytesIO
 import hashlib
 import json
 import os
@@ -18,6 +19,8 @@ import queue
 import struct
 import zipfile
 from types import SimpleNamespace
+from unittest.mock import Mock
+from urllib.error import HTTPError
 
 import pytest
 
@@ -447,17 +450,22 @@ def test_native_zip_member_probe_requires_the_real_cli_refusal_and_preserves_out
     report = json.loads(report_path.read_bytes())
     assert (rendering, output.read_bytes(), actual['inspection']['source_sha256'],
             actual['artifacts']) == (
-        expected, b'preserve existing output\n', hashlib.sha256(source.read_bytes()).hexdigest(),
+        {**expected, 'artifacts_total': 1 + len(report['artifacts'])}, b'preserve existing output\n',
+        hashlib.sha256(source.read_bytes()).hexdigest(),
         [{'key': 'inspection/report', 'kind': 'inspection-report', 'availability': 'available',
           'count': 1, 'location': 'source', 'media_type': 'application/json',
           'byte_size': report_path.stat().st_size, 'sha256': hashlib.sha256(report_path.read_bytes()).hexdigest(),
-          'out': str(report_path)}, *report['artifacts']],
+          'out': str(report_path)}],
     ), 'CLI refusal preserves the complete rendering receipt, exact inspection bytes and destination'
 
 
 def test_native_zip_member_probe_pre_inspection_form_sends_no_artifact_request(tmp_path, monkeypatch):
-    # GIVEN a pre-0.8.0 consumer that answers the plain refusal receipt
-    source, output, expected = BUILDER.zip_xml_refusal_case(tmp_path)
+    # GIVEN a pre-0.8.0 consumer that answers the plain refusal receipt with its own DOCX omission text
+    source, output, expected = BUILDER.zip_xml_refusal_case(tmp_path, current=False)
+    assert (expected['not_carried'][:2], 'hint' in expected) == (
+        ['images, charts and the text drawn inside them',
+         'tracked changes, comments, footnotes, headers and footers'], False), (
+        'every release up to 0.11 shipped exactly this text and no hint')
     stdout = (json.dumps(expected, ensure_ascii=True, sort_keys=True) + os.linesep).encode('ascii')
     commands = []
 
@@ -468,7 +476,7 @@ def test_native_zip_member_probe_pre_inspection_form_sends_no_artifact_request(t
 
     monkeypatch.setattr(BUILDER.subprocess, 'run', run)
     # WHEN the bootstrap form of the probe runs
-    actual = BUILDER.zip_xml_refusal_probe(['brewdoc'], tmp_path, {}, inspection=False)
+    actual = BUILDER.zip_xml_refusal_probe(['brewdoc'], tmp_path, {}, inspection=False, current=False)
     # THEN the command carries no inspection artifact and the exact plain receipt is admitted
     assert (actual, commands, output.read_bytes()) == (
         expected, [['brewdoc', str(source), '--out', str(output)]], b'preserve existing output\n',
@@ -509,7 +517,7 @@ def test_native_verify_logs_tls_probe_stage_before_preserving_refusal(tmp_path, 
         directory.mkdir(parents=True)
     archive = output / 'archive.tar.gz'
     archive.write_bytes(b'x')
-    identity = {'version': '0.3.3', 'source_sha': 'a' * 40, 'python': '3.12.14', 'target': 'macos-arm64'}
+    identity = {'version': '0.3.3', 'source_sha': 'a' * 40, 'python': '3.12.16', 'target': 'macos-arm64'}
     manifest = {'schema': 1, **identity, 'oracle': [], 'probes': [], 'inventory': {}, 'executable': 'brewdoc/brewdoc',
                 'archive': {'filename': archive.name, 'bytes': 1, 'sha256': BUILDER.digest(archive)}}
     BUILDER.write_json(output / 'manifest.json', manifest)
@@ -522,6 +530,7 @@ def test_native_verify_logs_tls_probe_stage_before_preserving_refusal(tmp_path, 
     monkeypatch.setattr(BUILDER, 'consumer_environment', lambda work: {})
     monkeypatch.setattr(BUILDER, 'child_checks', lambda *args: {})
     monkeypatch.setattr(BUILDER, 'zip_xml_refusal_probe', lambda *args: {})
+    monkeypatch.setattr(BUILDER, 'east_asian_probe', lambda *args: None)
     commands = {('--self-check',): f'self-check: ok (38 checks){os.linesep}'.encode(),
                 ('--url', 'https://example.org/', '--timeout', '30'): json.dumps({
                     'file_ok': True, 'acquisition': {'capture_status': 'static'}}).encode()}
@@ -548,6 +557,30 @@ def test_native_verify_logs_tls_probe_stage_before_preserving_refusal(tmp_path, 
         ['--url', 'https://expired.rootca1.demo.amazontrust.com/', '--timeout', '30'],
     ], ['Frozen TLS probe could not reach TLS: refusal_stage=dns; trying backup',
         'Frozen TLS probe failed: exit=1 refusal_stage=connect'])
+
+
+FETCHED = subprocess.CompletedProcess(['brewdoc'], 0, b'{"file_ok": true, "acquisition": {"capture_status": "static"}}', b'')
+
+
+@pytest.mark.parametrize('brewdoc,website,outcome,messages', [
+    (FETCHED, None, contextlib.nullcontext(), []),
+    (ValueError('Command failed: brewdoc'), OSError('no route'), contextlib.nullcontext(),
+     ['https://example.org/ is down, HTTPS is not verified here: no route']),
+    (ValueError('Command failed: brewdoc'), HTTPError('', 503, 'busy', None, None), contextlib.nullcontext(),
+     ['https://example.org/ is down, HTTPS is not verified here: HTTP Error 503: busy']),
+    (ValueError('Command failed: brewdoc'), HTTPError('', 403, 'no', None, None),
+     pytest.raises(ValueError, match='^Command failed: brewdoc$'), []),
+    (ValueError('Command failed: brewdoc'), BytesIO(), pytest.raises(ValueError, match='^Command failed: brewdoc$'), []),
+], ids=['works', 'no-connection', 'server-error', 'website-refuses-python', 'only-brewdoc-fails'])
+def test_website_outage_never_fails_an_extra_system_but_a_defect_does(tmp_path, monkeypatch, caplog, brewdoc, website, outcome, messages):
+    # GIVEN what the archive and a plain request get from the public page
+    monkeypatch.setattr(BUILDER, 'command', Mock(side_effect=[brewdoc]))
+    monkeypatch.setattr(BUILDER.urllib.request, 'urlopen', Mock(side_effect=[website]))
+    # WHEN one more system checks HTTPS
+    with outcome:
+        assert BUILDER.extra_system_probe(tmp_path / 'brewdoc', tmp_path, {}) is None, 'an outage must not stop a release'
+    # THEN a skipped proof is visible and a page that others can read makes it a defect
+    assert caplog.messages == messages, 'the log must say what was not verified'
 
 
 @pytest.mark.parametrize('first_code,first_stage,expected_calls', [
@@ -716,6 +749,54 @@ def test_normal_cli_arguments_and_exit_code_are_forwarded_unchanged(monkeypatch,
     # THEN public argument parsing and its conversion-failure code belong to the existing CLI
     assert (code, calls) == (1, [arguments]), (
         "standalone dispatch must preserve normal CLI operands and the delegated exit code")
+
+
+# Runs the real entry as a frozen bundle whose pdfminer has no map files, then reports whether pdfminer loaded.
+FROZEN_ENTRY = '''import os,sys
+from brewdoc import _standalone
+exists=os.path.exists
+os.path.exists=lambda path: not str(path).endswith('.json.gz') and exists(path)
+sys.frozen,sys._MEIPASS=True,sys.argv[1]
+code=_standalone.main(sys.argv[2:])
+print('pdfminer' in sys.modules,file=sys.stderr)
+sys.exit(code)
+'''
+
+
+@pytest.mark.parametrize('removed,outcome', [
+    (None, contextlib.nullcontext()),
+    ('japanese', pytest.raises(ValueError, match='^Standalone character maps lost East Asian text: Japan1$')),
+], ids=['complete', 'missing-japanese'])
+def test_frozen_entry_reads_east_asian_text_only_through_its_packed_maps(tmp_path, removed, outcome):
+    # GIVEN a bundle folder with the packed maps that the four-script page needs
+    upstream = Path(importlib.util.find_spec('pdfminer').origin).with_name('cmap')
+    source, packed = tmp_path / 'cmap', tmp_path / 'character-maps'
+    source.mkdir()
+    names = [name for collection, encoding, _codec, _text in BUILDER.EAST_ASIAN_LINES
+             for name in (encoding + '.json.gz', f'to-unicode-Adobe-{collection}.json.gz')]
+    for name in [*names, 'README.txt']:
+        shutil.copyfile(upstream / name, source / name)
+    BUILDER.pack_character_maps(source, packed)
+    index = json.loads((packed / 'index.json').read_bytes())
+    assert len(index) == 8, 'each script needs its encoding map and its Unicode map'
+    BUILDER.write_json(packed / 'index.json', {name: row for name, row in index.items() if row[0] != removed})
+    # WHEN the native probe converts that page through the frozen entry
+    # THEN every script is readable and one missing family is refused by name
+    with outcome:
+        assert BUILDER.east_asian_probe([sys.executable, '-c', FROZEN_ENTRY, str(tmp_path)], tmp_path, os.environ.copy()) is None, (
+            'text checked by Python codecs must survive the packed maps')
+
+
+def test_frozen_entry_loads_no_pdf_library_or_character_map_for_a_text_file(tmp_path):
+    # GIVEN a text file and a bundle folder without any packed maps
+    source = tmp_path / 'note.txt'
+    source.write_bytes(b'plain text')
+    # WHEN the frozen entry converts it to stdout
+    result = subprocess.run([sys.executable, '-c', FROZEN_ENTRY, str(tmp_path / 'absent'), str(source)],
+                            cwd=tmp_path, capture_output=True, timeout=30)
+    # THEN the conversion succeeds before anything asks for pdfminer or a map file
+    assert (result.returncode, result.stdout.splitlines()[-1], result.stderr.split()) == (0, b'plain text', [b'False']), (
+        'only a PDF may load the map loader')
 
 
 def test_dns_child_timeout_retains_the_named_acquisition_failure(monkeypatch):

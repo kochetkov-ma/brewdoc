@@ -5,7 +5,7 @@ import zlib
 import pytest
 from pdfminer.pdftypes import PDFStream
 
-from brewdoc._inspection_common import InspectionContext
+from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_pdf import _decode_stream, _image_occurrences, _pages
 from brewdoc._pdf_xref import PDFSourceError, read_pdf_source
 from test_inspect_pdf import _pdf, _stream
@@ -213,8 +213,9 @@ def test_existing_context_limit_refuses_before_occurrence_growth():
     context.limits["records"] = maximum
     assert context.remaining("records") == 2, "the operation has exactly the preconsumed remaining allowance"
     # WHEN orchestration reaches a guarded metadata or source growth boundary
-    _image_occurrences(native, pages, values, sources, context, document,
-                       version=(1, 7), decode_stream=_decode_stream, cache=cache)
+    with pytest.raises(InspectionLimit, match="records limit exceeded: %d" % maximum):
+        _image_occurrences(native, pages, values, sources, context, document,
+                           version=(1, 7), decode_stream=_decode_stream, cache=cache)
     # THEN no fresh budget or payload cache can hide the refusal
     assert context.exhausted[0]["maximum"] == maximum, "the caller's original cumulative record limit governs the pass"
     assert cache == {}, "an unadmitted inline source cannot enter the persistent payload identity map"

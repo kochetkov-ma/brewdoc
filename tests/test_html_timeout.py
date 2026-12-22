@@ -6,10 +6,12 @@ import json
 import os
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,12 +21,11 @@ from inspection_contract import readable_markdown
 
 
 URL = "https://fixture.test/article"
+ASK = json.dumps({"kind": "request", "request": {"url": "/a.js", "kind": "script", "route_url": URL}}).encode()
 MARKDOWN = "# Ready article\n"
 RECEIPT = {"receipt_schema": "brewdoc.receipt/2", "route": "html", "file_ok": True}
 MAX_TIMEOUT_SECONDS = min(threading.TIMEOUT_MAX, 2147483.647)
 CHAPTER = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Untitled"\n\n'
-# Child start, settle and conversion under parallel load; below the 12.5 s timer and 10 s window.
-SETTLE_BOUND = 3.0
 
 
 @pytest.mark.parametrize("flags,mode", [
@@ -387,24 +388,24 @@ def test_response_headers_after_five_seconds_use_the_remaining_request_budget(mo
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Native timeout regressions require isolated Linux.")
 @pytest.mark.parametrize("timeout,soft_window", [
-    pytest.param(1.0, 0.5, id="short-budget-halves-soft-window"),
-    pytest.param(20.0, 10.0, id="larger-budget-halves-soft-window"),
+    pytest.param(20.0, 10.0, id="budget-halves-soft-window"),
+    pytest.param(30.0, 12.0, id="default-budget-caps-soft-window"),
 ])
 def test_late_timer_beyond_settle_window_never_delays_capture(timeout, soft_window, monkeypatch):
     # GIVEN useful initial HTML and real page content arriving after twelve seconds.
     body = b"<html><body><p>Initial article</p><script>setTimeout(()=>document.querySelector('p').textContent='Late article',12500)</script></body></html>"
     monkeypatch.setattr(htmlurl, "_fetch", lambda url, **options: _html_response(body, **options))
     assert b"12500" in body, "the real page timer must exceed the historical twelve-second window"
-    # WHEN this individual request supplies its shorter or longer waiting budget.
+    # WHEN this individual request supplies its waiting budget.
     started = time.monotonic()
     code, receipt, markdown = htmlurl._run_url(URL, render_js=True, timeout=timeout)
     elapsed = time.monotonic() - started
     acquisition = receipt["acquisition"]
-    # THEN capture settles at once with the timer pending, inside the explicit startup tolerance.
+    # THEN capture ends before its window with the timer pending; only a waiting capture uses the whole window.
     assert (code, _chapter_body(markdown), acquisition["capture_status"], acquisition["errors"],
             acquisition["timeout_seconds"], acquisition["soft_window_seconds"], acquisition["soft_window_origin"],
-            elapsed) == (
-        0, "Initial article\n", "partial", [], timeout, soft_window, "request", pytest.approx(0.0, abs=SETTLE_BOUND),
+            elapsed < soft_window) == (
+        0, "Initial article\n", "partial", [], timeout, soft_window, "request", True,
     ), "a one-shot timer due after the 500 ms settle window must neither block capture nor run"
 
 
@@ -563,9 +564,11 @@ def test_worker_failure_or_buffered_hard_error_never_becomes_timeout_fallback(so
                  id="serializer-tamper-before-loop"),
     pytest.param("try{new Uint8Array(80*1024*1024)}catch(error){};", "initial_html_heap_fallback",
                  id="caught-heap-denial-before-loop"),
+    pytest.param("try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(error){};", "initial_html_timer_fallback",
+                 id="caught-timer-count-before-loop"),
 ])
-def test_dom_or_heap_fallback_cause_keeps_priority_over_actual_script_timing_stop(violation, cause, monkeypatch, tmp_path):
-    # GIVEN acquired content and a DOM-guard or heap fallback cause before a timing loop.
+def test_named_fallback_cause_keeps_priority_over_actual_script_timing_stop(violation, cause, monkeypatch, tmp_path):
+    # GIVEN acquired content and a DOM-guard, heap or timer fallback cause before a timing loop.
     body = ('<html><body><p>Initial article</p><script>' + violation + 'while(true){}</script></body></html>').encode()
     output = tmp_path / "article.md"
     output.write_bytes(b"previous output\n")
@@ -578,12 +581,12 @@ def test_dom_or_heap_fallback_cause_keeps_priority_over_actual_script_timing_sto
     assert (code, _chapter_body(markdown), acquisition["capture_status"], acquisition["errors"],
             acquisition["snapshot"]["kind"], output.read_bytes()) == (
         0, "Initial article\n", "partial", [{"category": cause, "resource_url": None}], cause, markdown.encode(),
-    ), "a DOM-guard or heap fallback cause must survive a trusted timing interruption"
+    ), "a named fallback cause must survive a trusted timing interruption"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Native safety regressions require isolated Linux.")
 @pytest.mark.parametrize("violation", [
-    pytest.param("try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(error){};", id="caught-timer-count-quota-before-loop"),
+    pytest.param("try{document.write('x'.repeat(8*1024*1024+1))}catch(error){};", id="caught-write-bound-before-loop"),
 ])
 def test_hard_violation_keeps_priority_over_actual_script_timing_stop(violation, monkeypatch, tmp_path):
     # GIVEN acquired content and an actual safety violation before a timing loop.
@@ -597,13 +600,13 @@ def test_hard_violation_keeps_priority_over_actual_script_timing_stop(violation,
     # THEN timeout recovery cannot erase hard safety evidence or publish a fallback.
     assert (code, markdown, receipt["acquisition"]["capture_status"], output.read_bytes()) == (
         1, "", "refused", b"previous output\n",
-    ), "quota failure must dominate a trusted timing interruption"
+    ), "a hard violation must dominate a trusted timing interruption"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Native policy regressions require isolated Linux.")
 def test_caught_forbidden_request_remains_hard_with_a_short_timeout(monkeypatch, tmp_path):
     # GIVEN a page hiding a forbidden request and a previous output transaction.
-    body = b"<html><body><p>Initial article</p><script>fetch('http://127.0.0.1/').catch(()=>{});setTimeout(()=>{},10000)</script></body></html>"
+    body = b"<html><body><p>Initial article</p><script>fetch('https://127.0.0.1/').catch(()=>{});setTimeout(()=>{},10000)</script></body></html>"
     output = tmp_path / "article.md"
     output.write_bytes(b"previous output\n")
 
@@ -629,9 +632,69 @@ def test_caught_forbidden_request_remains_hard_with_a_short_timeout(monkeypatch,
     ), "a forbidden destination must remain a hard authoritative refusal"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows delivers whole messages, so a read cannot stop halfway.")
+@pytest.mark.parametrize("sent", [
+    b"\0\0\1\0abc", struct.pack("!i", len(ASK)) + ASK,
+], ids=["half-a-record", "answer-never-read"])
+def test_unkillable_worker_cannot_block_the_channel(monkeypatch, sent):
+    # GIVEN a worker that survives its kill and either stops halfway through a record or never reads its answer
+    ours, theirs = socket.socketpair()
+    process = SimpleNamespace(pid=987654, returncode=None, poll=lambda: None)
+
+    def wait(timeout):
+        """Report the still-running worker without spending the wait."""
+        raise subprocess.TimeoutExpired("worker", timeout)
+
+    process.wait = wait
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
+    monkeypatch.setattr(htmljs, "_start_worker", lambda: (process, htmljs.Connection(ours.detach()), None))
+    monkeypatch.setattr(htmljs.os, "killpg", lambda pid, number: None)
+    theirs.sendall(sent)
+    answer = {"status": 200, "headers": (("Content-Type", "text/javascript"),), "body": b"x" * 4_000_000}
+    outcome = []
+
+    def render():
+        """Keep the refusal, so that a blocked channel fails the test instead of the run."""
+        try:
+            htmljs.render("<p>Seats</p>", URL, lambda request: answer, time.monotonic() + 0.2, soft_window=0.1)
+        except Exception as error:
+            outcome.append((type(error).__name__, str(error)))
+
+    supervisor = threading.Thread(target=render, daemon=True)
+    # WHEN the loading deadline and the recovery second pass
+    supervisor.start()
+    supervisor.join(10)
+    ended = list(outcome)
+    theirs.close()
+    # THEN the parent stops waiting and refuses while the worker still holds its end
+    assert ended == [("BrewdocError", "JS child cancellation unproved")], "no channel state may outlive the deadline"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The channel double is a POSIX socket.")
+def test_worker_cannot_claim_a_script_size_that_the_parent_never_reported(monkeypatch):
+    # GIVEN a worker that ends with the size limit although no script was too large
+    ours, theirs = socket.socketpair()
+    record = json.dumps({"kind": "error", "cause": "script_size"}).encode()
+    process = SimpleNamespace(pid=987654, returncode=0, poll=lambda: 0, wait=lambda timeout: 0)
+    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
+    monkeypatch.setattr(htmljs, "_start_worker", lambda: (process, htmljs.Connection(ours.detach()), None))
+    theirs.sendall(struct.pack("!i", len(record)) + record)
+    # WHEN the parent reads it
+    with pytest.raises(BrewdocError) as refused:
+        htmljs.render("<p>Seats</p>", URL, lambda request: None, time.monotonic() + 5, soft_window=1)
+    theirs.close()
+    # THEN no partial result comes from the claim
+    assert (type(refused.value), str(refused.value)) == (BrewdocError, "JS resource execution refused"), \
+        "only the parent knows the size of a script"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Process-group signals are POSIX-only.")
-def test_unkillable_silent_worker_refuses_within_recovery_and_reap_waits(monkeypatch):
-    # GIVEN a silent worker that never exits while every group signal is refused.
+@pytest.mark.parametrize("answer,elapsed", [
+    pytest.param([PermissionError(1, "group signal refused")], 2.6, id="refused-signal"),
+    pytest.param([], 3.6, id="signal-without-effect"),
+])
+def test_unkillable_silent_worker_refuses_within_recovery_and_reap_waits(monkeypatch, answer, elapsed):
+    # GIVEN a silent worker that never exits while every group signal is refused like by macOS, or has no effect.
     clock = [100.0]
     kills = []
     ticks = iter(range(10_000))
@@ -681,23 +744,24 @@ def test_unkillable_silent_worker_refuses_within_recovery_and_reap_waits(monkeyp
         def join(self):
             """Stay inert."""
 
-    def refuse(pid, number):
-        """Refuse every group signal like macOS EPERM."""
+    def signal_group(pid, number):
+        """Record the group signal and give the modeled answer."""
         kills.append((pid, number))
-        raise PermissionError(1, "group signal refused")
+        for refusal in answer:
+            raise refusal
 
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs.subprocess, "Popen", lambda *args, **options: Process())
     monkeypatch.setattr(htmljs, "Connection", Channel)
     monkeypatch.setattr(htmljs.threading, "Timer", Watchdog)
     monkeypatch.setattr(htmljs.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(htmljs.os, "killpg", refuse)
+    monkeypatch.setattr(htmljs.os, "killpg", signal_group)
     assert (clock, kills) == ([100.0], []), "the worker starts unsignalled at modeled time 100"
     # WHEN the 0.5 s loading deadline and its 1 s recovery pass without a successful signal.
     with pytest.raises(Exception) as refused:
         htmljs.render("<p>Initial article</p>", URL, lambda request: None, 100.5, soft_window=0.5)
-    # THEN refusal lands after recovery (1.5 s) and within existing reap waits 0.1 + 1 s plus 0.15 s slack.
+    # THEN refusal lands after recovery (1.5 s), one second for a sent signal and the reap waits of 0.1 + 1 s.
     assert (type(refused.value).__name__, str(refused.value), clock[0] - 100.0, set(kills)) == (
-        "BrewdocError", "JS child cancellation unproved", pytest.approx((1.5 + 2.75) / 2, abs=(2.75 - 1.5) / 2),
+        "BrewdocError", "JS child cancellation unproved", pytest.approx(elapsed, abs=0.15),
         {(Process.pid, signal.SIGKILL)},
     ), "an unkillable silent worker must refuse within a bounded time, never spin or claim fallback"

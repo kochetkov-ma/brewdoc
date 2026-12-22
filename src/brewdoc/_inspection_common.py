@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 
 from brewdoc.common import ArtifactRef, BrewdocError, _ZipBudget
 
@@ -29,12 +30,52 @@ ODF_MEDIA_SUFFIXES = {
     "application/vnd.oasis.opendocument.text": ".odt",
     "application/vnd.oasis.opendocument.presentation": ".odp",
 }
+REPORT_SLICE = 64                                 # records that are serialized together
+_ATOMS = frozenset((str, int, float, bool, type(None)))
+
+
+# `json.dumps` with options builds an encoder per call, and every record is written at least once.
+_ENCODER = json.JSONEncoder(ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
 
 
 def json_bytes(value: object) -> bytes:
     """Serialize inspection evidence without platform-dependent framing."""
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
-            + "\n").encode("utf-8")
+    return (_ENCODER.encode(value) + "\n").encode("utf-8")
+
+
+def _copied(value: object) -> object:
+    """Copy evidence as a JSON round trip returns it: sorted keys, lists for tuples, nothing shared with the reader."""
+    kind = type(value)
+    if kind is dict:
+        return {key: value[key] if type(value[key]) in _ATOMS else _copied(value[key]) for key in sorted(value)}
+    if kind is list or kind is tuple:
+        return [item if type(item) in _ATOMS else _copied(item) for item in value]
+    return json.loads(json_bytes(value))
+
+
+def _report_parts(report: dict) -> Iterator[bytes]:
+    """Serialize a report in slices of records. Joined, the parts equal `json_bytes(report)`."""
+    for index, (name, value) in enumerate(sorted(report.items())):
+        yield (b"," if index else b"{") + json_bytes(name)[:-1] + b":"
+        if isinstance(value, list):
+            for start in range(0, len(value), REPORT_SLICE):
+                yield (b"," if start else b"[") + json_bytes(value[start:start + REPORT_SLICE])[1:-2]
+            yield b"]" if value else b"[]"
+        else:
+            yield json_bytes(value)[:-1]
+    yield b"}\n"
+
+
+def serialize_report(report: dict, keep: bool) -> tuple[ArtifactRef, bytes]:
+    """Measure and hash the report without building it. Its bytes are kept only on request."""
+    size, digest, kept = 0, hashlib.sha256(), io.BytesIO()
+    for part in _report_parts(report):
+        size += len(part)
+        digest.update(part)
+        if keep:
+            kept.write(part)
+    return ArtifactRef(REPORT_KEY, "inspection-report", "available", 1, "source", "application/json",
+                       size, digest.hexdigest()), kept.getvalue()
 
 
 class InspectionLimit(BrewdocError):
@@ -59,6 +100,8 @@ class _InspectionZipBudget(_ZipBudget):
 
 class InspectionContext:
     """Own one report, retained payloads and shared limits across nested documents."""
+
+    grid_only = False                              # the grid scan sets this to skip report-only work
 
     def __init__(self, *, limits: dict[str, int] | None = None):
         self.limits = INSPECTION_LIMITS.copy()
@@ -109,6 +152,18 @@ class InspectionContext:
         self.check(counter, value, location)
         self.consumed[counter] = value
 
+    def admit(self, decoded: int, retained: int, records: int) -> bool:
+        """Charge three counters together, or none when one would pass its limit."""
+        used, limits = self.consumed, self.limits
+        decoded += used["decoded_bytes"]
+        retained += used["retained_bytes"]
+        records += used["records"]
+        if (decoded > limits["decoded_bytes"] or retained > limits["retained_bytes"]
+                or records > limits["records"]):
+            return False
+        used["decoded_bytes"], used["retained_bytes"], used["records"] = decoded, retained, records
+        return True
+
     def remaining(self, counter: str) -> int:
         """Return remaining cumulative capacity for bounded decoder reads."""
         maximum = self.limits[counter] - (self._reserve if counter == "report_bytes" else 0)
@@ -116,9 +171,8 @@ class InspectionContext:
 
     def _record(self, record: dict, location: dict) -> dict:
         self.charge("records", 1, location)
-        encoded = json_bytes(record)
-        self.charge("report_bytes", len(encoded) + 64, location)
-        return json.loads(encoded)
+        self.charge("report_bytes", len(json_bytes(record)) + 64, location)
+        return _copied(record)
 
     def component(self, document: str, kind: str, location: dict, *, data: bytes | None = None,
                   disposition: str = "extracted", artifact: str | None = None,
@@ -150,6 +204,18 @@ class InspectionContext:
         if (document, capability) in self._failed and coverage is not None:
             coverage["status"] = "partial"
         return key
+
+    def cell(self, document: str, location: dict, *, style=None, component: str | None = None,
+             **details) -> str:
+        """Record one workbook cell. Only the grid scan reads its number format reference."""
+        return self.finding(document, "cells", "cell", location, component=component, **details)
+
+    def blank_block(self, sheet: str, ordinal: int, bounds: tuple[int, int, int, int], explicit: bool) -> bool:
+        """Take a repeated blank as one block, which only the grid scan does."""
+        return False
+
+    def cell_formats(self, load: Callable[[], tuple]) -> None:
+        """Load the number formats and raised fonts of a workbook, which only the grid scan needs."""
 
     def cover(self, document: str, capability: str, status: str, reason: str,
               locations: Iterable[dict] = ()) -> None:

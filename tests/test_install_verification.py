@@ -2,7 +2,9 @@
 
 import importlib.util
 import base64
+import contextlib
 import copy
+import csv
 import hashlib
 import io
 import json
@@ -436,7 +438,7 @@ def test_actual_inspection_probe_refuses_a_missing_public_api(tmp_path, monkeypa
     import brewdoc
 
     source, expected = public_api_case(tmp_path)
-    monkeypatch.delattr(brewdoc, api)
+    monkeypatch.delitem(brewdoc._MODULES, api)
     # WHEN a fresh consumer invokes its generic API probe
     # THEN remaining imports cannot substitute for the missing operation
     with pytest.raises(ValueError, match="Installed public inspection API is unavailable"):
@@ -607,9 +609,10 @@ def test_runtime_pair_and_actual_verify_bind_fixture_authority_in_both_direction
     lambda actual: (actual[0], {**actual[1], "inspection": {**actual[1]["inspection"], "findings": -1}}, actual[2]),
     lambda actual: (actual[0], {**actual[1], "artifacts": [
         {**actual[1]["artifacts"][0], "sha256": "0" * 64}, *actual[1]["artifacts"][1:]]}, actual[2]),
-    lambda actual: (actual[0], actual[1], actual[2].replace("literal();", "changed();", 1)),
+    lambda actual: (actual[0], {**actual[1], "artifacts_total": 1}, actual[2]),
+    lambda actual: (actual[0], actual[1], actual[2].replace("- Scripts: 1", "- Scripts: 2", 1)),
     lambda actual: (actual[0], actual[1], actual[2] + "unbound extra content\n"),
-], ids=["summary", "report-artifact", "literal-script", "unknown-extra-content"])
+], ids=["receipt", "report-artifact", "artifacts-total", "summary-line", "unknown-extra-content"])
 def test_installed_projection_requires_exact_source_bound_inspection_before_legacy_seals(tmp_path, damage):
     # GIVEN a valid full inspected output and its unchanged readable projection
     import brewdoc
@@ -619,10 +622,11 @@ def test_installed_projection_requires_exact_source_bound_inspection_before_lega
     actual = brewdoc.run(source)
     expected = brewdoc.render_html(source)[0]
     assert verification.checked_projection(source, actual) == (
-        0, {key: [] if key == "artifacts" else value for key, value in actual[1].items() if key != "inspection"},
+        0, {key: [] if key == "artifacts" else value for key, value in actual[1].items()
+            if key not in ("inspection", "artifacts_total")},
         expected,
     ), "unchanged source-bound evidence must pass before readable seals are considered"
-    # WHEN a summary, artifact hash, script source or unbound suffix changes
+    # WHEN a receipt field, artifact hash, summary line or unbound suffix changes
     altered = damage(copy.deepcopy(actual))
     # THEN a matching readable prefix cannot excuse changed inspection evidence
     with pytest.raises(ValueError, match="^Installed inspection differs from source-bound evidence$"):
@@ -649,7 +653,7 @@ def test_expected_runtime_rejects_wrong_interpreter_platform_or_abi(change):
 
 @pytest.mark.parametrize("version,target,system,machine,libc,soabi,os_name,os_version", [
     ("3.13.15", "linux-x64", "Linux", "x86_64", ["glibc", "2.35"], "cpython-313-x86_64-linux-gnu", "ubuntu", "22.04"),
-    ("3.14.7", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-314-darwin", "Darwin", "15.8.1"),
+    ("3.15.3", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-315-darwin", "Darwin", "15.8.1"),
     ("3.14.7", "windows-x64", "Windows", "AMD64", ["", ""], "cp314-win_amd64", "Windows Server 2025 Datacenter", "10.0.26100"),
 ])
 def test_expected_runtime_accepts_the_exact_selected_cells(version, target, system, machine, libc, soabi, os_name, os_version):
@@ -671,7 +675,7 @@ def test_expected_runtime_accepts_the_exact_selected_cells(version, target, syst
 ])
 def test_js_prerequisite_receipt_rejects_wrong_reason_stage_or_requests(change):
     # GIVEN a superficially refused JS call with one incorrect contract field
-    receipt = {"reason": "URL acquisition refused during prerequisites", "file_ok": False,
+    receipt = {"reason": "JavaScript engine unavailable", "file_ok": False,
                "receipt_schema": "brewdoc.receipt/2",
                "acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}
     # WHEN a missing or unsupported engine result is consumed
@@ -775,34 +779,88 @@ def _windows_inventory():
     return rows
 
 
-@pytest.mark.parametrize("external,other_bytes,total,allowance", [
-    (True, 12_000_000, 12_686_329, 686_329),
-    (False, 11_313_671, 12_000_000, 0),
-])
-def test_installed_size_reports_the_entire_payload_and_only_the_pinned_allowance(external, other_bytes, total, allowance):
-    # GIVEN the actual two Windows files and a runtime at its precise byte limit
-    inventory = _windows_inventory()
-    inventory.append({"path": "site/other", "bytes": other_bytes, "sha256": "0" * 64})
-    # WHEN an external Python engine is present or the DLL is the only engine
-    actual = verification._runtime_sizes(inventory, Path("site"), external)
-    # THEN only the separate engine installation can exceed the original total
-    assert actual == {"added_installed_bytes": total, "windows_payload_bytes": 686_329,
-                      "windows_allowance_bytes": allowance, "budgeted_bytes": 12_000_000}, (
-        "report every installed byte and the exact allowance separately")
-    with pytest.raises(ValueError, match="exceeds cap"):
-        verification._runtime_sizes(inventory + [{"path": "site/extra", "bytes": 1}], Path("site"), external)
+def test_url_runtime_counts_every_engine_and_script_byte_up_to_its_exact_limit():
+    # GIVEN the actual two Windows files and other JavaScript support up to the precise byte limit
+    inventory = _windows_inventory() + [{"path": "site/engine.so", "bytes": 10_000_000 - 686_329, "sha256": "0" * 64}]
+    # WHEN the installed files are admitted
+    actual = verification.check_url_runtime(inventory, "site")
+    # THEN the whole total is reported and one more byte is refused
+    assert actual == 10_000_000, "the Windows files count like every other file"
+    with pytest.raises(ValueError, match="^Installed URL runtime exceeds its size budget: 10000001 > 10000000 bytes$"):
+        verification.check_url_runtime(inventory + [{"path": "site/extra", "bytes": 1, "sha256": "0" * 64}], "site")
+
+
+@pytest.mark.skipif(verification.sys.platform == "win32", reason="Windows uses the bundled DLL without an engine package")
+def test_url_runtime_counts_the_real_engine_package_and_the_bundled_scripts(monkeypatch):
+    # GIVEN the installed engine with its own RECORD and the source tree of the editable package
+    source = HELPER.parents[2] / "src"
+    engine = verification.importlib.metadata.distribution("quickjs-ng")
+    rows = [row for row in csv.reader(engine.read_text("RECORD").splitlines()) if not row[0].endswith(".pyc")]
+    assert sum(name.endswith(".so") for name, *_rest in rows) == 1, "the package brings one native engine"
+    recorded = {Path(verification.os.path.normpath(engine.locate_file(name))): size for name, _digest, size in rows}
+    bundled = [source / "brewdoc" / name for name in (
+        "_urljs/glue.js", "_vendor/linkedom-worker.js", "_vendor/quickjs-windows-x64.dll", "_vendor/quickjs-windows-x64-LICENSE.txt")]
+    expected = {path: int(size or path.stat().st_size) for path, size in recorded.items()}  # RECORD has no size for itself
+    expected |= {path: path.stat().st_size for path in bundled}
+    monkeypatch.setattr(verification.sys, "prefix", source.anchor)
+    # WHEN the verifier counts what JavaScript support adds
+    actual = verification.installed_url_runtime(True)
+    # THEN no engine or script file is left out and nothing else is counted
+    assert ({Path(source.anchor, item["path"]): item["bytes"] for item in actual["inventory"]},
+            actual["added_installed_bytes"]) == (expected, sum(expected.values())), (
+        "the size limit must cover every file that --url needs")
+
+
+def test_vendored_script_library_is_the_file_that_its_recipe_and_notice_name():
+    # GIVEN the rebuild recipe and the notice that ships beside the library
+    recipe = pack_script("build_linkedom")
+    notice = recipe.WORKER.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    # WHEN the vendored file is identified
+    actual = verification.digest(recipe.WORKER)
+    # THEN both name exactly this file and its upstream archive
+    assert (actual, f"Included worker SHA256: {actual}\n" in notice, f"Archive SHA256: {recipe.LINKEDOM[1]}\n" in notice) == (
+        recipe.WORKER_SHA256, True, True), "an unreviewed library must not ship under the old notice"
+
+
+def test_copied_pdf_reader_is_the_one_that_its_recipe_and_notice_name():
+    # GIVEN the comparison script, the notice and the license that ships beside the copy
+    recipe = pack_script("build_pdfplumber")
+    notice = recipe.COPY.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    # WHEN every file of the copy is identified
+    files = recipe.copied()
+    # THEN no file was edited, added or lost since it was compared with the source package
+    assert (recipe.identity(files), "LICENSE.txt" in files, f"Source: {recipe.SOURCE}\nArchive SHA256: {recipe.SOURCE_SHA256}\n" in notice) == (
+        recipe.COPY_SHA256, True, True), "local changes belong in BrewDoc's own modules"
 
 
 @pytest.mark.parametrize("change", [{"bytes": 678_913}, {"sha256": "0" * 64}, {"path": "other/quickjs-windows-x64.dll"}])
-def test_windows_allowance_rejects_altered_missing_or_duplicate_identity(change):
+def test_url_runtime_rejects_an_altered_or_missing_windows_engine(change):
     # GIVEN a complete inventory of the two pinned files
     rows = _windows_inventory()
-    # WHEN the DLL changes or occurs twice
-    # THEN neither a substitute nor a repeated entry earns an allowance
+    # WHEN the DLL changes or is absent
+    # THEN a substitute never passes for the reviewed engine
     with pytest.raises(ValueError, match="Windows engine"):
-        verification._runtime_sizes([rows[0] | change, rows[1]], Path("site"), True)
-    with pytest.raises(ValueError, match="Windows engine"):
-        verification._runtime_sizes(rows + [rows[0]], Path("site"), True)
+        verification.check_url_runtime([rows[0] | change, rows[1]], "site")
+
+
+@pytest.mark.parametrize("system,machine,sizes,outcome", [
+    ("darwin", "arm64", {"brewdoc": 39_999_999, "extra": 1}, contextlib.nullcontext()),
+    ("darwin", "arm64", {"brewdoc": 40_000_000, "extra": 1},
+     pytest.raises(ValueError, match="^macOS ARM64 installation exceeds its size budget: 40000001 > 40000000 bytes$")),
+    ("linux", "aarch64", {"brewdoc": 50_000_000}, contextlib.nullcontext()),
+], ids=["exact-limit", "one-byte-more", "other-platform"])
+def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch, system, machine, sizes, outcome):
+    # GIVEN installed distributions of known size on one platform
+    monkeypatch.setattr(verification.sys, "platform", system)
+    monkeypatch.setattr(verification.platform, "machine", lambda: machine)
+    monkeypatch.setattr(verification.importlib.metadata, "distributions",
+                        lambda: [types.SimpleNamespace(metadata={"Name": name}) for name in sizes])
+    monkeypatch.setattr(verification, "_distribution_files", lambda name: name)
+    monkeypatch.setattr(verification, "_file_records", lambda name: [{"bytes": sizes[name]}])
+    # WHEN the consumer sums what pip installed
+    # THEN every package counts
+    with outcome:
+        assert verification.installed_sizes() == sizes, "every distribution keeps its own reported size"
 
 
 @pytest.mark.parametrize("system,machine,implementation,version,expected", [
@@ -811,7 +869,8 @@ def test_windows_allowance_rejects_altered_missing_or_duplicate_identity(change)
     ("linux", "aarch64", "CPython", (3, 14), True),
     ("darwin", "x86_64", "CPython", (3, 14), False),
     ("win32", "AMD64", "CPython", (3, 13), False),
-    ("linux", "x86_64", "CPython", (3, 15), False),
+    ("linux", "x86_64", "CPython", (3, 15), True),
+    ("linux", "x86_64", "CPython", (3, 16), False),
     ("linux", "aarch64", "PyPy", (3, 12), False),
 ])
 def test_default_and_compatibility_extra_require_the_same_engine(monkeypatch, system, machine, implementation,
@@ -875,7 +934,7 @@ def test_optional_refusal_probe_rejects_wrong_direct_reason_exit_or_stderr(monke
     packages = {False: [], True: [types.SimpleNamespace(metadata={"Name": "quickjs-ng"})]}[enabled]
     monkeypatch.setattr(verification.importlib.metadata, "distributions", lambda: packages)
     monkeypatch.setattr(verification, "installed_url_runtime", lambda value: {"added_installed_bytes": 1})
-    receipt = {"reason": "URL acquisition refused during prerequisites", "file_ok": False,
+    receipt = {"reason": "JavaScript engine unavailable", "file_ok": False,
                "route": "html", "receipt_schema": "brewdoc.receipt/2",
                "acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}
     stdout = (json.dumps(receipt, sort_keys=True) + verification.os.linesep).encode()
@@ -1077,6 +1136,67 @@ def test_private_archive_content_is_rejected_before_export(tmp_path, archive, na
         verification.prepare(checkout, bundle)
 
 
+def pack_script(name):
+    """Load one packing script beside the verifier that it shares."""
+    spec = importlib.util.spec_from_file_location(name, HELPER.with_name(name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def sized_file(path, size):
+    """Create a sparse file of the exact size without writing its bytes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as stream:
+        stream.truncate(size)
+    return path
+
+
+def prepare_sized_pair(tmp_path, monkeypatch, size, name):
+    """Prepare a pair in which only the named archive has a size."""
+    pair = [sized_file(tmp_path / item, {name: size}.get(item, 0)) for item in ("brewdoc.whl", "brewdoc.tar.gz")]
+    monkeypatch.setattr(verification, "check_module_sources", lambda *args: {})
+    monkeypatch.setattr(verification, "distributions", lambda folder: pair)
+    verification.prepare(HELPER.parents[2], tmp_path)
+
+
+def pack_sized_bundle(tmp_path, monkeypatch, size, name, target):
+    """Pack a standalone bundle whose archive has the given size."""
+    builder = pack_script("build_standalone")
+    monkeypatch.setattr(builder, "archive_bundle", lambda root, asset, kind: sized_file(asset, size) and {})
+    builder.pack_bundle(tmp_path, tmp_path / name, target, "tar.gz")
+
+
+def pack_sized_npm(tmp_path, monkeypatch, size, name):
+    """Pack an npm platform package of the given size from an empty native archive."""
+    builder = pack_script("build_npm")
+    native = types.SimpleNamespace(verifier=lambda: verification, admit_manifest=lambda path: {
+        "target": "macos-arm64", "version": PROJECT_VERSION, "schema": 1, "source_sha": "a" * 40,
+        "archive": {"bytes": 0}, "inventory": {}})
+    monkeypatch.setattr(builder, "native_builder", lambda: native)
+    monkeypatch.setattr(builder, "stage_native", lambda *args, **options: {})
+    monkeypatch.setattr(builder, "pack_directory", lambda *args: {"filename": name, "bytes": size})
+    (tmp_path / "verification.json").write_text("{}")
+    builder.pack_native(tmp_path, tmp_path / "npm")
+
+
+@pytest.mark.parametrize("pack,limit,details", [
+    (prepare_sized_pair, 1_110_000, ["brewdoc.whl"]),
+    (prepare_sized_pair, 1_100_000, ["brewdoc.tar.gz"]),
+    (pack_sized_bundle, 19_700_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
+    (pack_sized_bundle, 18_900_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
+    (pack_sized_bundle, 18_700_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
+    (pack_sized_npm, 900_000, ["brewdoc-darwin-arm64.tgz"]),
+], ids=["wheel", "sdist", "linux", "macos", "windows", "npm-over-native"])
+def test_every_download_is_refused_one_byte_above_its_reviewed_limit(tmp_path, monkeypatch, pack, limit, details):
+    # GIVEN one packing step whose archive is a single byte above the reviewed limit
+    name = details[0]
+    # WHEN the step finishes its archive
+    # THEN it stops with this exact limit, so a raised limit or a missing check is noticed
+    with pytest.raises(ValueError, match=f"^{name} exceeds its size budget: {limit + 1} > {limit} bytes$"):
+        pack(tmp_path, monkeypatch, limit + 1, *details)
+
+
 @pytest.mark.parametrize("wheel_epub,sdist_epub", [(False, True), (True, False), (False, False)])
 def test_preparation_rejects_distributions_missing_the_epub_adapter(tmp_path, wheel_epub, sdist_epub):
     # GIVEN a distribution pair with one or both EPUB modules absent
@@ -1179,4 +1299,4 @@ def test_epub_probe_accepts_the_real_wrapper_full_tally_and_reviewed_bytes(tmp_p
     actual = verification.probe_epub(path, brewdoc.run(path), accepted, console)
     # THEN the verifier accepts the complete tally and all three console output modes
     assert (actual["wrapper_tally"], len(actual["cli"]), actual["markdown_utf8_bytes"]) == (
-        expected_tally, 3, 1949), "strict package verification must accept the real wrapper without dropping slides"
+        expected_tally, 3, 1998), "strict package verification must accept the real wrapper without dropping slides"

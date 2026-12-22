@@ -12,7 +12,7 @@ from brewdoc import htmljs, htmlurl
 from inspection_contract import rendering_result
 from brewdoc.common import BrewdocError
 from brewdoc.htmljs import OMISSIONS, render
-from test_html_js import AVAILABLE
+from test_html_js import AVAILABLE, CLOCKED_WORKER
 from test_html_timeout import CHAPTER, URL, _html_response, _replace_worker
 from test_html_timeout_guards import WORKER_BOOT
 from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, static_page
@@ -103,7 +103,7 @@ def test_delayed_writes_wait_only_for_empty_targets_within_the_soft_window(monke
     # THEN a filled target or out-of-budget timer remains untouched
     acquisition = receipt['acquisition']
     assert (code, acquisition['capture_status'], acquisition['counts']['timer_callbacks'], markdown.strip()) == (
-        0, status, callbacks, ('### Catalog\n\n' + result).strip(),
+        0, status, callbacks, ('# Catalog\n\n' + result).strip(),
     ), 'only a plausible missing content timer should extend settling'
 
 
@@ -123,7 +123,7 @@ def test_later_empty_target_keeps_a_multi_write_timer_active(monkeypatch, initia
     # THEN a populated first destination cannot mask the empty second one
     acquisition = receipt['acquisition']
     assert (code, acquisition['capture_status'], acquisition['counts']['timer_callbacks'], markdown) == (
-        0, 'settled', 1, '### Catalog\n\nAux\n\nLate\n',
+        0, 'settled', 1, '# Catalog\n\nAux\n\nLate\n',
     ), 'all eligible destinations must participate in the wait decision'
 
 
@@ -135,8 +135,8 @@ def test_later_empty_target_keeps_a_multi_write_timer_active(monkeypatch, initia
     'setInterval(()=>{ document.getElementById("rows").innerHTML="<p>Late</p>" },850);',
 ], ids=['filled-before-settle', 'unrelated-timer', 'interval'])
 def test_nonblocking_timers_stay_pending_beside_an_inline_content_writer(monkeypatch, script):
-    # GIVEN an initially empty target and delayed work that cannot establish initial content
-    body = ('<html><body><h1>Catalog</h1><div id="rows"></div><script>' + script + '</script></body></html>').encode()
+    # GIVEN a page with content, an initially empty target and later work that adds nothing it waits for
+    body = ('<html><body><h1>Catalog</h1><p>Open daily</p><div id="rows"></div><script>' + script + '</script></body></html>').encode()
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
     _replace_worker(monkeypatch, SIMULATED_CLOCK)
     assert body.count(b'innerHTML') == 1, 'one candidate write must be present in the source'
@@ -331,7 +331,7 @@ def test_main_document_tls_failure_stays_a_hard_refusal(monkeypatch):
     acquisition = receipt['acquisition']
     # THEN the main-document TLS failure is never softened like a sub-request.
     assert (code, markdown, receipt['reason'], acquisition['capture_status'], acquisition['refusal_stage']) == (
-        1, '', 'URL acquisition refused during tls', 'refused', 'tls',
+        1, '', 'URL TLS certificate refused', 'refused', 'tls',
     ), 'only sub-request transport failures may become ancillary; the main document must refuse'
 
 
@@ -498,7 +498,7 @@ def test_legacy_javascript_mime_script_runs_through_the_url_boundary(monkeypatch
     bodies = {URL: page, 'https://fixture.test/legacy.js': script}
     requested = []
 
-    def request(url, deadline, accept, origin, requested_with=False):
+    def request(url, deadline, accept, origin, requested_with=False, *connections):
         """Serve the synthetic page and script below real media validation."""
         requested.append(url)
         return {'status': 200, 'headers': responses[url], 'entity': bodies[url], 'body': bodies[url]}
@@ -568,8 +568,9 @@ def owned_workers(monkeypatch):
     pytest.param(LARGE_PAGE, id='during-parse'),
     pytest.param('<html><body><p>article</p><script>' + CAUGHT_HEAP + '</script></body></html>', id='caught-during-script'),
 ])
-def test_native_heap_exhaustion_falls_back_to_labelled_initial_html(owned_workers, source):
-    # GIVEN a page that exhausts the 64 MiB native heap before or after any script runs.
+def test_native_heap_exhaustion_falls_back_to_labelled_initial_html(owned_workers, monkeypatch, source):
+    # GIVEN a page that exhausts the 64 MiB native heap before or after any script runs, on a computer of any speed.
+    _replace_worker(monkeypatch, CLOCKED_WORKER % (None, 0))
     # WHEN capture meets the sticky heap denial.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 30, soft_window=SOFT_WINDOW)
     # THEN original HTML is published under the heap cause and the worker exits cleanly.
@@ -710,7 +711,7 @@ def test_slow_initial_scripts_end_the_url_capture_at_the_soft_window_inside_the_
     media = {URL: 'text/html', **dict.fromkeys(SCRIPTS, 'text/javascript')}
     requested = []
 
-    def request(url, deadline, accept, origin, requested_with=False):
+    def request(url, deadline, accept, origin, requested_with=False, *connections):
         """Serve the page at once and each script after its delay, bounded by the real deadline."""
         requested.append(url)
         threading.Event().wait(min(delays[url], max(0.0, deadline - time.monotonic())))
@@ -787,12 +788,14 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 
 
 @pytest.mark.parametrize(('script', 'expected'), [
+    pytest.param('try{document.write("x".repeat(8*1024*1024+1))}catch(e){}while(true){}',
+                 (1, 'refused', 'javascript', None, ''), id='hard-violation-refuses'),
     pytest.param('try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
-                 (1, 'refused', 'javascript', None, ''), id='exceeded-quota-refuses'),
+                 (0, 'partial', None, 'initial_html_timer_fallback', 'Catalog\n'), id='page-limit-names-itself'),
     pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
                  id='plain-timing-falls-back'),
 ])
-def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
+def test_stop_cause_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
     # GIVEN a runaway script whose worker gets no processor time once it has reported timing.
     body = ('<html><body><p>Catalog</p><script>' + script + '</script></body></html>').encode()
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
@@ -801,11 +804,11 @@ def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypat
     # WHEN the CPU limit interrupts the script.
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
     acquisition = receipt['acquisition']
-    # THEN an exceeded quota still refuses, and only pure timing publishes the original HTML.
+    # THEN a hard violation still refuses, a page limit keeps its own name and pure timing publishes the original HTML.
     assert (code, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['snapshot']['kind'],
             markdown, len(processes)) == (
         *expected, 1,
-    ), 'a parent cancellation must never turn a hard quota refusal into a successful fallback'
+    ), 'a parent cancellation must never turn a hard refusal into a successful fallback'
 
 
 _PRODUCT_WORKER = 'import os,sys\nfrom brewdoc import htmljs\nhtmljs._worker_fd(int(sys.argv[1]),os.getppid())\n'

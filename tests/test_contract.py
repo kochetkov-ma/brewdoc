@@ -1,3 +1,4 @@
+import ast
 import copy
 import hashlib
 import html
@@ -19,12 +20,13 @@ from inspection_contract import rendering_bytes, rendering_result
 import brewdoc
 from brewdoc import common, selfcheck, service
 from brewdoc.cli import main
+from brewdoc.docx import ROUTE as DOC_ROUTE
 
-from test_fixtures import HTML_SUPPORTED, RECEIPTS, SUPPORTED, fixture_files, sources_rows
+from test_fixtures import FIXTURES, HTML_SUPPORTED, RECEIPTS, SUPPORTED, fixture_files, sources_rows
 
-CLI_USAGE = ("usage: brewdoc [-h] [--url URL] [--fetch-css] [--timeout SECONDS] "
-             "[--render-js [{auto,always,never}] | --no-render-js] [--article] [--no-links] [--body-only] "
-             "[--out OUT] [--sheet SHEET] [--artifact ARTIFACT] [--self-check] [document]")
+CLI_USAGE = """usage: brewdoc FILE [--out FILE.md] [options]
+       brewdoc --url URL [--out FILE.md] [options]
+       brewdoc --self-check | --version | --help"""
 OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
 HEADING = '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>%s</w:t></w:r></w:p>'
@@ -119,7 +121,7 @@ def schema_two(path: Path, body: str, **fields) -> str:
 
 def inspection_receipt(path: Path) -> dict:
     """Expected additive service evidence, bound to the independent inspection API."""
-    report = brewdoc.inspect_document(path)
+    report, references = brewdoc.inspect_document(path), brewdoc.list_document_artifacts(path)
     statuses = ("complete", "partial", "unavailable", "not_applicable")
     return {
         "inspection": {"schema": "brewdoc.inspection/1", "artifact": "inspection/report",
@@ -130,7 +132,7 @@ def inspection_receipt(path: Path) -> dict:
                        "components": len(report["components"]), "findings": len(report["findings"]),
                        "coverage": {status: sum(row["status"] == status for row in report["coverage"])
                                     for status in statuses}},
-        "artifacts": [item.to_dict() for item in brewdoc.list_document_artifacts(path)],
+        "artifacts": [references[0].to_dict()], "artifacts_total": len(references),
     }
 
 
@@ -246,6 +248,75 @@ def test_public_api_is_exactly_the_package_exports():
     ], "the public API must change only by a deliberate edit of brewdoc.__all__"
 
 
+def test_the_package_root_offers_its_names_and_modules_before_any_reader_is_loaded():
+    # GIVEN a fresh interpreter that imports only the package root
+    code = """import json, sys, brewdoc
+from unittest import mock
+loaded = [name for name in sys.modules if name.startswith("brewdoc.")]
+listed = [name for name in dir(brewdoc) if not name.startswith("__")]
+with mock.patch("brewdoc.service.run", return_value="mocked"):
+    results = [brewdoc.run("missing.pdf")]
+results.append(brewdoc.run("missing.pdf")[0])
+missing = [name for name in brewdoc.__all__ if getattr(brewdoc, name, None) is None]
+unknown = [hasattr(brewdoc, name) for name in ("render_unknown", "service.run", "a.b")]
+print(json.dumps([loaded, listed, results, brewdoc.service.ROUTES[".eml"].name, missing, unknown]))"""
+    names = set(brewdoc.__all__) - {"__version__"}
+    readers = {route.render.__module__.removeprefix("brewdoc.") for route in service.ROUTES.values()}
+    # WHEN it asks for every public name, a submodule, unknown names and a function that a test replaces for a moment
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300)
+    # THEN each one is found on first use, the replacement ends and only the unknown names are missing
+    assert (proc.stderr, json.loads(proc.stdout)) == ("", [
+        [], sorted(names | readers | {"common", "inspection", "output", "selfcheck", "service"}), ["mocked", 1],
+        "eml", [], [False, False, False]]), "callers must not notice when a module loads"
+
+
+def test_type_checkers_read_the_same_public_names_as_the_loader():
+    # GIVEN the imports in the package root that only type checkers and PyInstaller follow
+    tree = ast.parse(Path(brewdoc.__file__).read_text(encoding="utf-8"))
+    typed = {alias.name: node.module.removeprefix("brewdoc.") for node in ast.walk(tree)
+             if isinstance(node, ast.ImportFrom) and node.module.startswith("brewdoc.") for alias in node.names}
+    # WHEN they are compared with the table of the loader and the declared exports
+    names = set(brewdoc.__all__) - {"__version__"}
+    # THEN a public name can be neither untyped nor unknown at run time
+    assert (typed, set(typed)) == (brewdoc._MODULES, names), "add a public name in all three places"
+
+
+LOADED_MODULES = """import contextlib, io, json, sys
+from brewdoc.cli import main
+with (contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()),
+      contextlib.suppress(SystemExit)):
+    main(sys.argv[1:])
+print(json.dumps(list(sys.modules)))"""
+
+
+@pytest.mark.parametrize("argument,expected", [
+    ("--version", ""),
+    ("--help", ""),
+    ("pdf/us-patent-223898-scan.pdf", "pdf _inspection_pdf _vendor.pdfplumber"),
+    ("docx/libreoffice-negative-cell-margin-twips.docx", "docx _inspection_package"),
+    ("pptx/poi-table_test.pptx", "pptx _inspection_package"),
+    ("xlsx/calamine-date.xlsx", "sheets _inspection_package _inspection_workbook python_calamine"),
+    ("xls/calamine-date.xls", "sheets _inspection_workbook python_calamine"),
+    ("html/mdn-first-form-styled.html", "htmltext _inspection_html selectolax"),
+    ("epub/epubcheck-minimal.epub", "epub _inspection_package _inspection_html selectolax"),
+    ("eml/tika-testRFC822_dkim.eml", "eml _inspection_mail _inspection_html selectolax"),
+    ("txt/nasa-giss-global-temperature-index.txt", "text _inspection_html selectolax"),
+    ("odt/tika-testODTStyles2.odt", "odf _inspection_package"),
+])
+def test_a_run_loads_only_the_readers_of_its_own_format(argument, expected):
+    # GIVEN every reader and native library, except a parser that this Python cannot load
+    readers = {route.render.__module__.removeprefix("brewdoc.") for route in service.ROUTES.values()}
+    watched = readers | {"_inspection_pdf", "_inspection_package", "_inspection_workbook", "_inspection_html",
+                         "_inspection_mail", "selfcheck", "htmlurl", "_vendor.pdfplumber", "python_calamine"}
+    watched |= {"selectolax"} if HTML_SUPPORTED else set()
+    fixture = str(FIXTURES / argument) if "/" in argument else argument
+    # WHEN a fresh interpreter runs one command
+    proc = subprocess.run([sys.executable, "-c", LOADED_MODULES, fixture], capture_output=True, text=True, timeout=300)
+    # THEN no reader of another format costs time or can stop the run
+    loaded = {name.removeprefix("brewdoc.") for name in json.loads(proc.stdout)}
+    assert loaded & watched == set(expected.split()) & watched, "a foreign reader slows every run of this format"
+
+
 @pytest.mark.parametrize("anchors,invalid", [
     (("brewdoc-chapter-000001-fragment-000000",), "brewdoc-chapter-000001-fragment-000000"),
     (("brewdoc-chapter-000000-fragment-000001",), "brewdoc-chapter-000000-fragment-000001"),
@@ -334,7 +405,7 @@ def test_public_functions_preserve_positional_and_keyword_call_contracts(name, e
     assert parameters == expected, "public parameter kinds and defaults must remain compatible"
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 def test_public_html_wrapper_and_uppercase_suffix_keep_exact_utf8_output(tmp_path):
     # GIVEN a synthetic Unicode source under an uppercase registered suffix
     path, out = tmp_path / "document.HTML", tmp_path / "document.md"
@@ -351,16 +422,27 @@ def test_public_html_wrapper_and_uppercase_suffix_keep_exact_utf8_output(tmp_pat
     ), "render_html must share the registered case-insensitive route and lossless file output"
 
 
-def test_two_routes_claiming_one_suffix_are_refused_when_the_suffix_map_is_folded():
-    # GIVEN a second route claiming a suffix the live pdf route already owns
-    clash = common.Route("clash", "page", (".pdf",), lambda path, sheets: None, ())
-    # WHEN the suffix map is folded over both
-    with pytest.raises(common.BrewdocError) as error:
-        service._route_map(service.ROUTES[".pdf"], clash)
-    # THEN it names the suffix and both routes instead of letting the last one silently win
-    assert str(error.value) == "suffix '.pdf' is claimed by both the pdf and clash routes", (
-        "a duplicate suffix must be refused where the routes are folded, not resolved by order"
-    )
+def test_the_route_table_finds_every_suffix_that_a_record_claims():
+    # GIVEN the live route table, which names the module of each record
+    table = service.ROUTES
+    # WHEN every record is loaded and lists its own suffixes
+    claimed = [(suffix, route.name) for route in dict.fromkeys(table.values()) for suffix in route.suffixes]
+    # THEN no suffix is lost, claimed twice or answered by another record
+    assert claimed == [(suffix, route.name) for suffix, route in table.items()], (
+        "a new suffix belongs to its record and to the table")
+
+
+def test_each_route_names_only_options_that_its_renderer_accepts():
+    # GIVEN the options on every live route record
+    declared = {route.name: route.options for route in service.ROUTES.values()}
+    # WHEN they are compared with the signature of the renderer
+    accepted = {route.name: tuple(name for name in route.options if name in inspect.signature(route.render).parameters)
+                for route in service.ROUTES.values()}
+    # THEN every option can be passed on, and only web pages and workbooks have public ones
+    public = {name: options for name, options in declared.items() if any(not item.startswith("_") for item in options)}
+    assert (accepted, public) == (declared, {
+        "html": ("article", "links"), "sheet": ("sheets", "_zip_budget")}), (
+        "a wrong option on a record would refuse or crash a conversion")
 
 
 def test_every_supported_suffix_has_a_fixture_a_receipt_row_and_a_provenance_row():
@@ -369,8 +451,8 @@ def test_every_supported_suffix_has_a_fixture_a_receipt_row_and_a_provenance_row
     # WHEN the listing is reduced to covered suffixes, receipt rows and provenance rows
     covered = {Path(rel).suffix.lower() for rel in fixtures}
     documented = sorted({row["path"] for row in sources_rows()}.intersection(fixtures))
-    # THEN all three cover exactly the supported formats - a directory listing, so the fast gate runs it
-    assert (covered, sorted(RECEIPTS), documented) == (set(SUPPORTED), fixtures, fixtures), (
+    # THEN all three cover exactly the supported formats; .htm is only another name of .html
+    assert (covered, sorted(RECEIPTS), documented) == (set(SUPPORTED) - {".htm"}, fixtures, fixtures), (
         "every suffix in service.ROUTES needs a corpus fixture, a receipts.json row and a"
         " SOURCES.md row; add them with the route, not after it"
     )
@@ -440,7 +522,7 @@ def test_cli_prints_the_api_refusal_receipt_and_exits_one(tmp_path, capsys):
         pytest.param(
             "brief.doc", lambda path: path.write_bytes(b"\xd0\xcf\x11\xe0"), "none",
             "unsupported suffix '.doc' in {path}: brewdoc reads "
-            ".docx .eml .epub .html .md .odp .ods .odt .pdf .pptx .txt .xls .xlsb .xlsm .xlsx",
+            ".docx .eml .epub .htm .html .md .odp .ods .odt .pdf .pptx .txt .xls .xlsb .xlsm .xlsx",
             id="binary-word"),
         pytest.param("absent.pdf", lambda path: None, "pdf", "no such file: {path}",
                      id="missing-file"),
@@ -590,14 +672,14 @@ def test_running_heads_and_page_numbers_are_dropped_and_counted(tmp_path):
     path = pdf(tmp_path / "manual.pdf", *(
         text_op(72, 740, "Running head of the manual") + lines + text_op(300, 40, foot)
         for foot in ("Page 1 of 3", "2", "3")))
-    page = "".join("\nbody line %d of this page" % line for line in range(4))
+    page = "\n" + " ".join("body line %d of this page" % line for line in range(4))
     # WHEN the document is rendered
     markdown, tally = brewdoc.render_pdf(path)
-    # THEN only the body lines remain and the furniture is counted
+    # THEN the head stands once above the body lines and the rest of the furniture is counted
     assert (markdown[markdown.index('<a id="brewdoc-page-000001"></a>'):], tally["dropped"]) == (
-        "\n".join('<a id="brewdoc-page-%06d"></a>\n## Page %d\n%s\n' % (number, number, page)
-                  for number in (1, 2, 3)),
-        {**zero_tally()["dropped"], "running_heads": 3, "page_numbers": 3},
+        "\n".join('<a id="brewdoc-page-%06d"></a>\n## Page %d\n%s%s\n' % (number, number, head, page)
+                  for number, head in ((1, "\nRunning head of the manual\n"), (2, ""), (3, ""))),
+        {**zero_tally()["dropped"], "running_heads": 2, "page_numbers": 3},
     ), "furniture repeats on every page and buries the content a model must read"
 
 
@@ -617,11 +699,11 @@ def test_the_cli_usage_states_its_contract(monkeypatch, capsys):
     # WHEN a caller asks for --help
     with pytest.raises(SystemExit) as raised:
         main(["--help"])
-    usage = capsys.readouterr().out.partition("\n")[0]
-    # THEN it exits 0 and usage lists exactly the documented options
+    usage = capsys.readouterr().out.partition("\n\n")[0]
+    # THEN it exits 0 and usage shows exactly the three ways to call it
     assert (raised.value.code, usage) == (
         0, CLI_USAGE,
-    ), "the CLI surface must expose repeatable sheet and artifact requests"
+    ), "usage must show a local file, a web address and the calls without input"
 
 
 def test_cli_without_a_document_returns_usage_two_on_stdout(monkeypatch, capsys):
@@ -655,6 +737,7 @@ def test_unexpected_route_error_returns_the_full_refusal_and_preserves_output(tm
     assert (result, out.read_bytes(), sorted(item.name for item in tmp_path.iterdir())) == (
         (1, {"file_ok": False, "route": "pdf",
              "reason": f"pdf unreadable: {path}: ValueError: synthetic parser failure",
+             "hint": "The file is damaged or has the wrong ending. Open it in its own program and save it again.",
              "source": "document.pdf", "out": None, "receipt_schema": "brewdoc.receipt/1",
              "unit_kind": "page", "units": 0, "tables": 0, "text_regions": 0,
              "columns_split": 0, "dropped": zero_tally()["dropped"],
@@ -669,7 +752,7 @@ def test_unexpected_route_error_returns_the_full_refusal_and_preserves_output(tm
     [
         pytest.param("fixture.pdf", three_page_pdf, {
             "artifacts": [], "broken_ligature_words": 0, "columns_split": 3,
-            "dropped": {**zero_tally()["dropped"], "running_heads": 3, "page_numbers": 3},
+            "dropped": {**zero_tally()["dropped"], "running_heads": 2, "page_numbers": 3},
             "file_ok": True, "markdown_schema": "brewdoc.markdown/2",
             "not_carried": PDF_NOT_CARRIED, "receipt_schema": "brewdoc.receipt/1",
             "reason": "pdf rendered: 3 pages, 3 tables, 15 text regions, 3 column splits",
@@ -682,7 +765,7 @@ def test_unexpected_route_error_returns_the_full_refusal_and_preserves_output(tm
             "dropped": zero_tally()["dropped"], "file_ok": True,
             "markdown_schema": "brewdoc.markdown/2", "not_carried": [
                 "cell formulas in Markdown content - only cached values are rendered",
-                "formatting, colours, comments and data validation",
+                "formatting, colours, comments, link targets and data validation",
                 "charts and embedded images", "readable VBA source modules"],
             "receipt_schema": "brewdoc.receipt/1",
             "reason": "sheet rendered: 1 sheets, 1 tables, 0 text regions, 0 column splits",
@@ -692,10 +775,7 @@ def test_unexpected_route_error_returns_the_full_refusal_and_preserves_output(tm
         pytest.param("growth.docx", lambda path: docx(path, GROWTH_REGULATORS), {
             "artifacts": [], "broken_ligature_words": 0, "columns_split": 0,
             "dropped": zero_tally()["dropped"], "file_ok": True,
-            "markdown_schema": "brewdoc.markdown/2", "not_carried": [
-                "images, charts and the text drawn inside them",
-                "tracked changes, comments, footnotes, headers and footers",
-                "a table's own formatting - only its cells, row by row"],
+            "markdown_schema": "brewdoc.markdown/2", "not_carried": list(DOC_ROUTE.not_carried),
             "receipt_schema": "brewdoc.receipt/1",
             "reason": "doc rendered: 1 chapters, 1 tables, 1 text regions, 0 column splits",
             "route": "doc", "source": "growth.docx", "tables": 1, "unit_kind": "chapter",
@@ -752,22 +832,20 @@ def test_cli_stdout_is_the_receipt_line_then_the_exact_out_file_bytes(tmp_path, 
                  keys="sheet/000001", pages=0, sheets=1, chapters=0, tables=1, text_regions=0,
                  formula="available", formula_count="0", vba="unavailable", vba_count="unknown",
                  omissions="- cell formulas in Markdown content - only cached values are "
-                           "rendered\n- formatting, colours, comments and data validation\n"
+                           "rendered\n- formatting, colours, comments, link targets and data validation\n"
                            "- charts and embedded images\n- readable VBA source modules",
                  contents='- [Sheet 1: "Zones"](#brewdoc-sheet-000001)'),
             '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Zones"\n\n'
             "Source range: A1:C3\n\n| Row | A | B | C |\n| --- | --- | --- | --- |\n"
-            "| 1 | A1: Zone | B1: Area | C1: Sown |\n"
-            "| 2 | A2: North | B2: 12.5 | C2: 2026-07-18 |\n"
-            "| 3 | A3: South | B3: 9.0 |  |\n", id="xlsx-date-and-empty-cell"),
+            "| 1 | Zone | Area | Sown |\n"
+            "| 2 | North | 12.5 | 2026-07-18 |\n"
+            "| 3 | South | 9 |  |\n", id="xlsx-date-and-empty-cell"),
         pytest.param(
             "growth.docx", lambda path: docx(path, GROWTH_REGULATORS),
             dict(NOT_APPLICABLE, name="growth.docx", suffix=".docx", route="doc",
                  unit="chapter", count=1, keys="chapter/000001", pages=0, sheets=0, chapters=1,
                  tables=1, text_regions=1,
-                 omissions="- images, charts and the text drawn inside them\n"
-                           "- tracked changes, comments, footnotes, headers and footers\n"
-                           "- a table's own formatting - only its cells, row by row",
+                 omissions="\n".join("- " + item for item in DOC_ROUTE.not_carried),
                  contents='- [Chapter 1: "Growth regulators"](#brewdoc-chapter-000001)'),
             '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Growth regulators"\n\n'
             "first line\nsecond line\n\n| Dose table |  |  |\n| --- | --- | --- |\n"
@@ -900,8 +978,14 @@ def test_a_pipe_in_a_source_filename_is_escaped_once_not_twice(tmp_path):
                      id="design-mix"),
         pytest.param('e.g. 3.5 - see "this" & that', {}, 'e.g. 3.5 - see "this" & that',
                      id="plain-prose"),
-        pytest.param("Hello, world! (see: {a} ~~x~~ = 1 + 2; 50% #1 | ok)", {},
-                     "Hello, world! (see: {a} ~~x~~ = 1 + 2; 50% #1 | ok)", id="inert-punctuation"),
+        pytest.param("Hello, world! (see: {a} ~5 ~/bin = 1 + 2; 50% #1 | ok)", {},
+                     "Hello, world! (see: {a} ~5 ~/bin = 1 + 2; 50% #1 | ok)", id="inert-punctuation"),
+        pytest.param("~~x~~ from ~5 to 10~ in REPORT~1.PDF \u00a0~6", {"preserve_unicode": True},
+                     "\\~\\~x\\~\\~ from ~5 to 10\\~ in REPORT\\~1.PDF \u00a0~6", id="tilde"),
+        # A bare address becomes a link, where a backslash would break it.
+        pytest.param("https://example.org/~rwh/ 5/~ x", {}, "https://example.org/~rwh/ 5/\\~ x", id="tilde-address"),
+        # GitHub reads `&#160;~ ` as a closing mark, because the reference ends in punctuation.
+        pytest.param("5\u00a0~ x\t~", {"literal": True}, "5&#160;\\~ x&#9;\\~", id="tilde-after-a-reference"),
         pytest.param("a `b` c", {}, "a \\`b\\` c", id="backtick"),
         pytest.param("_lead trail_ a_b 1_2 __init__ tika-testWORD_various", {},
                      "\\_lead trail\\_ a_b 1_2 \\_\\_init\\_\\_ tika-testWORD_various",
@@ -949,7 +1033,7 @@ def test_the_markdown_escaper_marks_only_inline_syntax(text, options, expected):
         pytest.param("===", "\\===", id="setext-equals"),
         pytest.param("---", "\\---", id="setext-dash"),
         pytest.param("```", "\\`\\`\\`", id="backtick-fence"),
-        pytest.param("~~~ x", "\\~~~ x", id="tilde-fence"),
+        pytest.param("~~~ x", "\\~\\~\\~ x", id="tilde-fence"),
         pytest.param("| a | b |", "\\| a | b |", id="leading-pipe"),
         pytest.param(":-- | --:", "\\:-- | --:", id="delimiter-row"),
         pytest.param(":-", "\\:-", id="pipeless-left-delimiter"),
@@ -1002,7 +1086,7 @@ def test_the_escaper_budget_refuses_one_byte_below_the_escaped_size(text, option
         "an escaped field larger than its budget must be refused")
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 def test_an_html_line_break_before_a_pipeless_delimiter_row_cannot_forge_a_table(tmp_path):
     # GIVEN an HTML paragraph whose break puts a pipeless `:-` delimiter row under one cell
     path = tmp_path / "forge.html"
@@ -1074,8 +1158,8 @@ def test_a_docx_heading_cannot_forge_a_contents_link_or_unit_anchor(tmp_path):
 @pytest.mark.parametrize(
     ("fence", "escaped"),
     [
-        pytest.param("```", "\\```", id="backtick-fence"),
-        pytest.param("~~~~ x", "\\~~~~ x", id="tilde-fence-with-info"),
+        pytest.param("```", "\\`\\`\\`", id="backtick-fence"),
+        pytest.param("~~~~ x", "\\~\\~\\~\\~ x", id="tilde-fence-with-info"),
     ],
 )
 def test_a_docx_fence_line_cannot_swallow_the_next_chapter_heading(tmp_path, fence, escaped):
@@ -1089,7 +1173,7 @@ def test_a_docx_fence_line_cannot_swallow_the_next_chapter_heading(tmp_path, fen
     assert (code, markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):]) == (
         0, '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Intro"\n\n%s\n\nFirst\n\n'
            '<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "Next"\n\nSecond\n' % escaped,
-    ), "raw-route source text must not open a code block over later generated headings"
+    ), "source text must not open a code block over later generated headings"
 
 
 @pytest.mark.parametrize(
@@ -1109,9 +1193,9 @@ def test_a_docx_fence_line_cannot_swallow_the_next_chapter_heading(tmp_path, fen
                                                 ENTITY_XML),
             '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Zones"\n\n'
             "Source range: A1:C3\n\n| Row | A | B | C |\n| --- | --- | --- | --- |\n"
-            "| 1 | A1: Zone | B1: Area | C1: Sown |\n"
-            "| 2 | A2: %s | B2: 12.5 | C2: 2026-07-18 |\n"
-            "| 3 | A3: South | B3: 9.0 |  |\n" % ENTITY_SAFE, id="xlsx-cell"),
+            "| 1 | Zone | Area | Sown |\n"
+            "| 2 | %s | 12.5 | 2026-07-18 |\n"
+            "| 3 | South | 9 |  |\n" % ENTITY_SAFE, id="xlsx-cell"),
         pytest.param(
             "one.pptx", lambda path: rezipped(path, selfcheck.synthetic_pptx(), "North field",
                                               ENTITY_XML),
@@ -1131,7 +1215,7 @@ def test_a_docx_fence_line_cannot_swallow_the_next_chapter_heading(tmp_path, fen
             "one.html", lambda path: path.write_text("<p>%s</p>" % ENTITY_XML, encoding="utf-8"),
             '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Untitled"\n\n%s\n' % ENTITY_SAFE,
             id="html-markup-route-once",
-            marks=pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")),
+            marks=pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")),
     ],
 )
 def test_entity_shaped_source_text_is_escaped_once_on_every_body_route(
@@ -1193,7 +1277,7 @@ def test_fixed_layout_block_keeps_source_angle_brackets_and_ampersands_literal(t
     ("name", "build", "options", "reason"),
     [
         pytest.param("one.pdf", lambda path: pdf(path, text_op(72, 700, "hello")),
-                     {"sheets": ("Sheet1",)}, "--sheet and --artifact are workbook-only options", id="pdf-sheet"),
+                     {"sheets": ("Sheet1",)}, "--sheet works only with workbooks", id="pdf-sheet"),
         pytest.param("growth.docx", lambda path: docx(path, GROWTH_REGULATORS),
                      {"artifact_outputs": {"formula/sheet/000001": "calc.json"}},
                      "unknown artifact key: formula/sheet/000001", id="docx-artifact"),

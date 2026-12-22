@@ -24,7 +24,7 @@ def healthy_native():
     assert (marker, suffix.endswith('};\n')) == ('\nexport {', True), 'The fixture must load the real installed DOM export boundary.'
     glue = Path(htmljs.__file__).with_name('_urljs').joinpath('glue.js').read_text()
     with native_module.Context({}.__getitem__) as native:
-        native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'ownership-bootstrap')
+        native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'ownership-bootstrap', budget=float('inf'))
         native.save(['__smallParseStart', '__smallParseEnd', '__smallBoot', '__smallSnapshot',
                      '__smallRawRoot', '__smallRawCurrent', '__smallRawAdvance',
                      '__smallRawKey', '__smallRawDependency'])

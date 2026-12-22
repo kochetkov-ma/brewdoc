@@ -26,6 +26,12 @@ OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 SCRIPT = "urn:oasis:names:tc:opendocument:xmlns:script:1.0"
 FORM = "urn:oasis:names:tc:opendocument:xmlns:form:1.0"
+DRAWING = "http://schemas.openxmlformats.org/drawingml/2006/main"
+STRICT_DRAWING = "http://purl.oclc.org/ooxml/drawingml/main"
+SHEET = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+STRICT_SHEET = "http://purl.oclc.org/ooxml/spreadsheetml/main"
+THREADED = "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"
+APPLE_DOUBLE = bytes.fromhex("0005160700020000") + b"Mac OS X        " + bytes(26)
 
 
 def _package(entries):
@@ -223,6 +229,60 @@ def test_malformed_xml_retains_exact_bytes_and_cannot_claim_complete_text(payloa
             expected in context.coverage[document, "text"]["reason"]) == (
         (2, "unused.xml", payload), payload, "partial", True,
     ), "an unreadable unreferenced XML part cannot disappear into an empty complete report"
+
+
+@pytest.mark.parametrize("link, gap", [
+    ('<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/>', False),
+    ('<a:hlinkMouseOver r:id="" action="ppaction://macro?name=Run"/>', False),
+    ('<a:hlinkClick r:id="" action="ppaction://media"/>', False),
+    ('<a:hlinkClick r:id="" action="ppaction://hlinksldjump"/>', True),
+    ('<a:hlinkClick r:id="" action="ppaction://unknown"/>', True),
+    ('<a:hlinkClick r:id=""/>', True),
+    ('<a:hlinkClick r:id="rId9" action="ppaction://media"/>', True),
+    ('<a:blip r:embed="" action="ppaction://media"/>', True),
+], ids=["jump", "macro", "media", "slide-without-target", "unknown-action", "no-action", "missing-id", "no-link"])
+def test_slide_action_without_a_target_is_no_missing_relationship(link, gap):
+    # GIVEN a slide link whose relationship identifier names nothing
+    slide = '<p:sld xmlns:p="urn:p" xmlns:a="%s" xmlns:r="%s">%s</p:sld>' % (DRAWING, OFFICE, link)
+    # WHEN the package is inspected
+    context, document, _members, _nested = _inspect(_package([("ppt/slides/slide1.xml", slide)]), "a.pptx")
+    # THEN only an action that needs no target leaves the links complete, and the reference stays listed
+    assert (sum(item["kind"] == "relationship-reference" for item in context.findings),
+            context.coverage[document, "links"]["status"], context.coverage[document, "links"]["reason"]) == (
+        1, *(("partial", "relationship reference is missing or ambiguous") if gap else
+             ("complete", "all package member occurrences scanned"))), "a jump inside the show has no target to miss"
+
+
+@pytest.mark.parametrize("part", ["__MACOSX/word/._document.xml", "__MACOSX/_rels/._.rels", "__MACOSX/word/._a.html",
+                                  "__MACOSX/word/media/._a.png", "__MACOSX/word/._vbaProject.bin",
+                                  "__MACOSX/word/embeddings/._a.xlsx", "__MACOSX/word/._a.js"])
+def test_apple_double_member_is_another_file_and_no_unreadable_part(part):
+    # GIVEN the attributes that macOS stores beside a member, under the suffix of that member
+    data = _package([("word/document.xml", b"<root>body</root>"), (part, APPLE_DOUBLE)])
+    # WHEN the package is inspected
+    context, document, members, nested = _inspect(data)
+    # THEN its bytes are listed once, no capability has a gap and no workbook reader gets them
+    assert ([(item["kind"], item["disposition"], context.payloads[item["artifact"]]) for item in context.components
+             if item["location"].get("part") == part],
+            [(item["capability"], item["kind"]) for item in context.findings if item["location"].get("part") == part],
+            members, nested, {context.coverage[document, capability]["status"]
+                              for capability in package_inspection.PACKAGE_CAPABILITIES}) == (
+        [("package-member", "opaque", APPLE_DOUBLE)], [("attachments", "opaque-package-resource")],
+        ((1, "word/document.xml", b"<root>body</root>"),), [], {"complete"}), (
+        "file attributes of macOS are neither markup nor a macro project")
+
+
+@pytest.mark.parametrize("part, payload", [
+    ("__MACOSX/._a.xml", b"<root><broken></root>"), ("word/a.xml", APPLE_DOUBLE)], ids=["no-signature", "no-prefix"])
+def test_damaged_xml_that_only_resembles_apple_double_stays_a_gap(part, payload):
+    # GIVEN an unreadable XML member with only the name or only the signature of AppleDouble
+    data = _package([("word/document.xml", b"<root>body</root>"), (part, payload)])
+    # WHEN the package is inspected
+    context, document, _members, _nested = _inspect(data)
+    # THEN the text stays incompletely checked
+    row = context.coverage[document, "text"]
+    assert (row["status"], row["reason"].partition(":")[0], [place.get("part") for place in row["locations"]]) == (
+        "partial", "XML unreadable", [part]), "a damaged part must not pass as a file of macOS"
 
 
 def test_encrypted_zip_member_is_inventoried_without_claiming_inspection():
@@ -774,7 +834,7 @@ def test_invalid_deflate_stream_keeps_its_encoded_bytes_and_later_member_invento
 
 
 @pytest.mark.parametrize("namespace", [WORD, "http://purl.oclc.org/ooxml/wordprocessingml/main"])
-def test_public_docx_form_descendant_name_and_default_are_recovered_in_normal_markdown(tmp_path, namespace):
+def test_public_docx_form_descendant_name_and_default_are_recovered_in_the_report(tmp_path, namespace):
     # GIVEN a readable DOCX whose form values exist only on descendant property attributes
     body = ('<w:p><w:r><w:t>Readable body</w:t></w:r></w:p>'
             '<w:p><w:r><w:fldChar w:fldCharType="begin"><w:ffData>'
@@ -790,15 +850,15 @@ def test_public_docx_form_descendant_name_and_default_are_recovered_in_normal_ma
     report = inspect_document(path)
     code, receipt, markdown = run(path)
     properties = [item for item in report["findings"] if item["kind"] == "form-property"]
-    # THEN individual properties retain their source QName and nearest control and become visible
+    # THEN individual properties retain their source QName and nearest control, and the summary counts the field
     assert ([(item["details"]["property"], item["details"]["value"], item["details"]["qname"],
               item["details"]["control_qname"], item["location"]["part"])
              for item in properties], code, receipt["file_ok"],
-            "FormNameNeedle" in markdown, "DefaultValueNeedle" in markdown) == (
+            "- Form fields: 1\n" in markdown) == (
         [("name", "FormNameNeedle", "{%s}name" % namespace, "{%s}ffData" % namespace, "word/document.xml"),
          ("enabled", None, "{%s}enabled" % namespace, "{%s}ffData" % namespace, "word/document.xml"),
          ("default", "DefaultValueNeedle", "{%s}default" % namespace, "{%s}textInput" % namespace, "word/document.xml")],
-        0, True, True, True,
+        0, True, True,
     ), "known form names and defaults cannot disappear behind complete form coverage or opaque whole-XML retrieval"
 
 
@@ -837,10 +897,11 @@ def test_legacy_form_checkbox_dropdown_and_macro_bindings_keep_scoped_original_v
              if item["kind"] == "form-macro-binding"],
             [item["text"] for item in report["findings"] if item["kind"] == "vba_module"
              and item["details"]["module_name"] == "testVBA"],
-            code, "CheckboxNeedle" in markdown, "SecondNeedle" in markdown, "Public Sub test()" in markdown) == (
+            code, markdown.split("## Source summary\n\n")[1].splitlines()[:3]) == (
         [("testVBA.test", "{%s}val" % WORD), ("ExitMacroNeedle", "{%s}val" % WORD)],
         ['Attribute VB_Name = "testVBA"\r\nPublic Sub test()\r\n    MsgBox "Hello from vba!"\r\nEnd Sub\r\n'],
-        0, True, True, True,
+        0, ["- Macros: 1 (`testVBA`)",
+            "- Actions: 2 (`testVBA.test`, `ExitMacroNeedle`)", "- Form fields: 2"],
     ), "bindings must remain literal and available VBA source must retain its independent passive extraction"
 
 
@@ -868,7 +929,7 @@ def test_nested_content_controls_keep_aliases_list_defaults_and_text_with_neares
              for item in report["findings"] if item["kind"] == "form-value"],
             [(item["details"]["value"], item["details"]["attributes"]["{%s}displayText" % WORD])
              for item in report["findings"] if item["kind"] == "form-property" and item["details"]["property"] == "listItem"],
-            code, "OuterAliasNeedle" in markdown, "InnerDefaultNeedle" in markdown) == (
+            code, "- Form fields: 2\n" in markdown, "InnerDefaultNeedle" in markdown) == (
         [("OuterAliasNeedle", owners[0]), ("InnerAliasNeedle", owners[1])],
         [("OuterDefaultNeedle", owners[0]), ("InnerDefaultNeedle", owners[1])],
         [("one", "DisplayOne"), ("two", "DisplayTwo")], 0, True, True,
@@ -921,3 +982,43 @@ def test_nested_form_properties_use_no_subtree_text_walk_and_keep_deep_source_or
               item["details"]["control_qname"]) for item in context.findings if item["kind"] == "form-property"]) == (
         depth + 1, [("DeepFormNeedle", depth + 3, None, "{%s}text" % FORM)],
     ), "deep form extraction must remain iterative and source-exact without quadratic text joins"
+
+
+@pytest.mark.parametrize("namespace,body,expected", [
+    (DRAWING, '<n:font script="Jpan" typeface="Yu Gothic"/><font script="run()"/>', [("script", "run()")]),
+    (STRICT_DRAWING, '<n:font script="Arab" typeface="Arial"/><n:shape script="run()"/>', [("script", "run()")]),
+    (DRAWING, '<n:font script="Jpan" onclick="run()"/>', [("onclick", "run()")]),
+    ("urn:other", '<n:font script="run()"/>', [("script", "run()")]),
+    ("urn:sheet-drawing", '<n:sp macro=""/><n:sp macro="[0]!Run"/>', [("macro", "[0]!Run")]),
+    (DRAWING, '<n:hlinkClick action="ppaction://macro?name=Run"/>', [("action", "ppaction://macro?name=Run")]),
+    ("urn:ribbon", '<n:button onAction="Run"/>', [("onAction", "Run")]),
+])
+def test_event_bindings_skip_writing_systems_and_empty_macros_but_keep_real_targets(namespace, body, expected):
+    # GIVEN theme fonts and unassigned macros beside attributes that start code
+    data = _package([("part.xml", ('<root xmlns:n="%s">%s</root>' % (namespace, body)).encode())])
+    # WHEN the package is inspected
+    context, _document, _members, _nested = _inspect(data, "source.xlsx")
+    # THEN only attributes that can start code are active content
+    actual = [(item["location"]["attribute"], item["target"])
+              for item in context.findings if item["kind"] == "event-binding"]
+    assert actual == expected, "font writing systems and empty macros must not hide or imitate real bindings"
+
+
+@pytest.mark.parametrize("namespace,element,reference,place", [
+    (SHEET, "comment", "B5", {"cell": "B5"}), (STRICT_SHEET, "comment", "$b$5", {"cell": "B5"}),
+    (THREADED, "threadedComment", "B5", {"cell": "B5"}), (SHEET, "comment", "$A$1:B2", {"range": "A1:B2"}),
+    (SHEET, "comment", "", {}), (SHEET, "comment", "A1 B2", {}), (SHEET, "comment", "XFE1", {}),
+    (SHEET, "comment", "A1:B2:C3", {}),
+    ("urn:other", "comment", "B5", {}),
+])
+def test_workbook_comment_text_names_its_cell(namespace, element, reference, place):
+    # GIVEN text before, inside, right after and well after a comment with a reference
+    xml = ('<list xmlns="%s"><author>Ann</author><%s ref="%s"><text><t>Check</t> it</text></%s>after'
+           '<%s><text>No cell</text></%s></list>' % (namespace, element, reference, *[element] * 3)).encode()
+    # WHEN the package is inspected
+    context, _document, _members, _nested = _inspect(_package([("xl/comments1.xml", xml)]), "source.xlsx")
+    # THEN only the text inside that comment carries its normalized cell or range
+    actual = [(item["text"], {key: item["location"][key] for key in ("cell", "range") if key in item["location"]})
+              for item in context.findings if item["kind"] in ("xml-text", "xml-tail")]
+    assert actual == [("Ann", {}), ("after", {}), ("Check", place), (" it", place), ("No cell", {})], (
+        "a comment must name its own valid cell and never lend it to other text")

@@ -2,6 +2,8 @@
 
 import importlib.util
 import base64
+import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -23,6 +25,106 @@ BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
 
 
+def character_map_sources(folder):
+    """Copy one real pdfminer map per script family and its license."""
+    upstream = Path(importlib.util.find_spec('pdfminer').origin).with_name('cmap')
+    folder.mkdir()
+    for name in ('ETen-B5-H.json.gz', 'GBK-EUC-V.json.gz', 'KSCms-UHC-H.json.gz', 'to-unicode-Adobe-Japan1.json.gz', 'README.txt'):
+        (folder / name).write_bytes((upstream / name).read_bytes())
+    return folder
+
+
+@pytest.mark.parametrize('damage,expected', [
+    ('none', (0, '4', '')),
+    ('changed-map', (1, '', 'Packed character map differs from pdfminer: ETen-B5-H')),
+    ('changed-method', (1, '', 'pdfminer CMapDB changed: review brewdoc._standalone before updating its hash')),
+])
+def test_build_admits_only_packed_character_maps_that_load_like_pdfminer(tmp_path, damage, expected):
+    # GIVEN four real maps packed from every script family, then one possible upstream difference
+    source, packed = character_map_sources(tmp_path / 'cmap'), tmp_path / 'character-maps'
+    BUILDER.pack_character_maps(source, packed)
+    assert sorted(path.name for path in packed.iterdir()) == [
+        'README.txt', 'chinese-simplified.xz', 'chinese-traditional.xz', 'index.json', 'japanese.xz', 'korean.xz'], \
+        'the bundle folder holds four families, their index and the Adobe license'
+    path = source / 'ETen-B5-H.json.gz'
+    changed = {'changed-map': (b'"IS_VERTICAL":false', b'"IS_VERTICAL":true')}.get(damage, (b'', b''))
+    path.write_bytes(gzip.compress(gzip.decompress(path.read_bytes()).replace(*changed, 1)))
+    reviewed = {'changed-method': '0' * 64}.get(damage, BUILDER.CMAPDB_SHA256)
+    # WHEN the build compares the packed loader with the installed pdfminer in a fresh interpreter
+    result = subprocess.run([sys.executable, '-c', BUILDER.CHARACTER_MAP_CODE, str(source), str(packed), reviewed],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    # THEN only complete equality with the reviewed loader lets the build continue
+    assert (result.returncode, result.stdout.strip(), result.stderr.strip()) == expected, 'any changed map or method must stop the build by name'
+
+
+def test_bundle_guard_refuses_unused_packages_sources_and_metadata_only():
+    # GIVEN names of files that conversions need and files that only add download size
+    expected = {'pycparser-3.12.dist-info/RECORD': True,
+                'cffi/__init__.py': True, 'pdfminer/cmap/H.json.gz': True, 'selectolax/lexbor.c': True, 'selectolax/lexbor.pyi': True,
+                'selectolax/parser.cpython-312-darwin.so': True, 'cryptography-51.0.1.dist-info/METADATA': True,
+                'ucrtbase': True, 'ucrtbase.dll': True, 'api-ms-win-crt-heap-l1-1-0.dll': True, 'libgcc_s.so.1': True,
+                'VCRUNTIME140.dll': False, 'python312.dll': False, '_cffi_backend.cpython-312-darwin.so': False, 'character-maps/japanese.xz': False,
+                'selectolax/lexbor.cpython-312-darwin.so': False, 'selectolax/lexbor.cp312-win_amd64.pyd': False,
+                'pdfminer_six-20260107.dist-info/METADATA': False, 'quickjs_ng-0.18.0.2.dist-info/METADATA': False,
+                'cryptography/hazmat/bindings/_rust.abi3.so': False, 'brewdoc/licenses/installed/cffi/LICENSE': False}
+    # WHEN the shared bundle rule classifies each path
+    actual = {name: bool(BUILDER.UNUSED_FILES.match(name)) for name in expected}
+    # THEN it drops exactly the unused files and keeps native engines, run-time metadata and licenses
+    assert actual == expected, 'the spec filter and the inventory guard share this exact boundary'
+
+
+@pytest.mark.parametrize('change,outcome', [
+    ({}, contextlib.nullcontext()),
+    ({'units': 99}, pytest.raises(ValueError, match='^Standalone EPUB oracle differs from independently reviewed output$')),
+], ids=['reviewed', 'changed-receipt'])
+def test_full_verification_matches_reviewed_epub_receipts_that_also_carry_inspection(change, outcome):
+    # GIVEN a reviewed EPUB receipt sealed together with its later inspection summary and artifact
+    records = json.loads((CHECKOUT / 'tests/fixtures/receipts.json').read_text(encoding='utf-8'))
+    accepted = records['epub/epubcheck-minimal.epub']['accepted_output']
+    receipt = {**accepted['receipt'], **change, 'inspection': {'schema': 'brewdoc.inspection/1'},
+               'artifacts': [{'key': 'inspection/report'}, *accepted['receipt']['artifacts']]}
+    # WHEN full native verification compares the sealed row with the review
+    # THEN inspection data is no difference, but any reviewed receipt field still is
+    with outcome:
+        assert BUILDER.check_reviewed_row({'source_sha256': accepted['source_sha256'], 'receipt': receipt}, accepted) is None, (
+            'the reviewed receipt fields must match exactly')
+
+
+FREEZE_REPORT = """missing module named msvcrt - imported by subprocess (optional), getpass (optional)
+missing module named 'xmlrpc.client' - imported by multiprocessing.connection (delayed)
+excluded module named _pydecimal - imported by decimal (optional)
+excluded module named _pydatetime - imported by datetime (optional)
+excluded module named tarfile - imported by shutil (delayed)
+excluded module named unittest - imported by pdfminer.ccitt (delayed, conditional)
+"""
+
+
+def refusal(message):
+    """Expect the build to stop with exactly this reason."""
+    return pytest.raises(ValueError, match='^' + message + '$')
+
+
+@pytest.mark.parametrize('excluded,log,changed,outcome', [
+    ((), '', ('', ''), contextlib.nullcontext()),
+    ((), '', ('shutil (delayed)', 'shutil (delayed), brewdoc.epub (top-level)'),
+     refusal('Review the importers of excluded modules: tarfile')),
+    ((), '', ('excluded module named unittest', 'missing module named other'),
+     refusal('Review the importers of excluded modules: unittest')),
+    (('truststore',), '', ('missing module named msvcrt', 'excluded module named truststore'),
+     refusal('Review the importers of excluded modules: truststore')),
+    ((), "WARNING: Failed to run strip on '/cache/libpython3.12.dylib'!", ('', ''),
+     refusal('PyInstaller could not strip every native library')),
+], ids=['reviewed', 'new-importer', 'lost-importer', 'new-exclusion', 'strip-failed'])
+def test_freeze_admits_only_reviewed_imports_of_excluded_modules_and_stripped_libraries(monkeypatch, excluded, log, changed, outcome):
+    # GIVEN the five reviewed rows of a real PyInstaller report and one possible difference
+    monkeypatch.setattr(BUILDER, 'UNUSED_MODULES', (*BUILDER.UNUSED_MODULES, *excluded))
+    assert FREEZE_REPORT.count('excluded module named') + FREEZE_REPORT.count("module named '") == 5, 'the sample holds every reviewed row'
+    # WHEN the build checks its own freeze evidence before it copies anything else
+    # THEN a missing module that conversions could need stops the build by name
+    with outcome:
+        assert BUILDER.check_freeze(log, FREEZE_REPORT.replace(*changed, 1)) is None, 'the reviewed report must pass'
+
+
 def native_record(tmp_path, target='linux-x64'):
     """Create a bounded real archive and its sealed admission record."""
     directory = tmp_path / target
@@ -37,7 +139,7 @@ def native_record(tmp_path, target='linux-x64'):
     rows = [{'path': f'tests/fixtures/input-{number}.pdf', 'source_sha256': 'a' * 64,
              'code': 0, 'receipt': {'out': None}, 'markdown_bytes': 1, 'markdown_sha256': 'b' * 64}
             for number in range(11)]
-    manifest = {'schema': 1, 'source_sha': 'a' * 40, 'version': '0.3.0', 'python': '3.12.14',
+    manifest = {'schema': 1, 'source_sha': 'a' * 40, 'version': '0.3.0', 'python': '3.12.16',
                 'target': target, 'wheel_sha256': 'b' * 64, 'lock_sha256': 'c' * 64,
                 'executable': 'brewdoc/' + executable.name, 'inventory': records, 'oracle': rows,
                 'archive': {'filename': filename, 'bytes': asset.stat().st_size, 'sha256': BUILDER.digest(asset)},
@@ -50,104 +152,36 @@ def native_record(tmp_path, target='linux-x64'):
     return directory, manifest
 
 
-def linux_runtime_fixture(tmp_path, monkeypatch):
-    """Provide actual copied library bytes with package-query I/O isolated at its edge."""
-    root, host = tmp_path / 'brewdoc', tmp_path / 'host'
-    (root / '_internal').mkdir(parents=True)
-    sources = []
-    owners = {'libgcc_s.so.1': 'libgcc-s1:amd64', 'libstdc++.so.6': 'libstdc++6:amd64'}
-    for filename, package in owners.items():
-        source = host / 'usr/lib' / filename
-        source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_bytes(('actual ' + filename).encode())
-        (root / '_internal' / filename).write_bytes(source.read_bytes())
-        sources.append({'name': filename, 'source': str(source), 'bytes': source.stat().st_size,
-                        'sha256': BUILDER.digest(source)})
-    notice = host / 'usr/share/doc/gcc-12-base/copyright'
-    notice.parent.mkdir(parents=True)
-    notice.write_text('GCC copyright\nGCC RUNTIME LIBRARY EXCEPTION\nVersion 3.1, 31 March 2009\n'
-                      '0. Definitions.\n1. Grant of Additional Permission.\n2. No Weakening of GCC Copyleft.\n'
-                      'The availability of this Exception does not imply any general presumption that third-party '
-                      'software is unaffected by the copyleft requirements of the license of GCC.\n'
-                      'GPL3: /usr/share/common-licenses/GPL-3\n')
-    for package in owners.values():
-        folder = host / 'usr/share/doc' / package.split(':')[0]
-        folder.mkdir(parents=True)
-        (folder / 'copyright').symlink_to(notice)
-    gpl = host / 'usr/share/common-licenses/GPL-3'
-    gpl.parent.mkdir(parents=True)
-    gpl.write_text('GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n'
-                   '0. Definitions.\n17. Interpretation of Sections 15 and 16.\n'
-                   'END OF TERMS AND CONDITIONS\nHow to Apply These Terms to Your New Programs\n'
-                   '<http://www.gnu.org/licenses/why-not-lgpl.html>.\n')
-    versions = {**{package: '12.3.0-1ubuntu1~22.04.2' for package in owners.values()},
-                'gcc-12-base:amd64': '12.3.0-1ubuntu1~22.04.2', 'base-files': '12ubuntu4.7'}
-
-    def query(arguments, **kwargs):
-        """Emulate only dpkg's installed package ownership and file metadata."""
-        operation, name = arguments[1], arguments[-1]
-        if operation == '-W':
-            source_package = {'base-files': 'base-files'}.get(name, 'gcc-12')
-            output = '\t'.join((name, versions[name], source_package, versions[name], 'installed')) + '\n'
-        elif operation == '-L':
-            paths = {'libgcc-s1:amd64': ['/usr/lib/libgcc_s.so.1'],
-                     'libstdc++6:amd64': ['/usr/lib/libstdc++.so.6'],
-                     'gcc-12-base:amd64': ['/usr/share/doc/gcc-12-base/copyright']}
-            output = '\n'.join(paths[name]) + '\n'
-        else:
-            output = {'/usr/share/common-licenses/GPL-3': 'base-files: /usr/share/common-licenses/GPL-3\n'}.get(
-                name, 'gcc-12-base:amd64: /usr/share/doc/gcc-12-base/copyright\n')
-        return subprocess.CompletedProcess(arguments, 0, output.encode(), b'')
-
-    monkeypatch.setattr(BUILDER, 'command', query)
-    return root, host, sources, notice, gpl, versions
+@pytest.mark.parametrize('payload,outcome', [
+    (b'\x7fELF\0GLIBC_2.2.5\0GLIBC_2.28\0', contextlib.nullcontext()),
+    (b'text that names GLIBC_2.99\0', contextlib.nullcontext()),
+    (b'\x7fELF\0GLIBC_2.4\0GLIBC_2.34\0', refusal(r'engine\.so needs GLIBC_2\.34, but the archive promises glibc 2\.28')),
+    (b'\x7fELF\0GLIBC_ABI_DT_RELR\0', refusal(r'engine\.so needs GLIBC_ABI_DT_RELR, but the archive promises glibc 2\.28')),
+], ids=['promised', 'no-program', 'newer', 'newer-linker'])
+def test_linux_bundle_refuses_a_native_file_that_needs_a_newer_glibc(tmp_path, payload, outcome):
+    # GIVEN one file somewhere below the bundle root
+    path = tmp_path / '_internal/package/engine.so'
+    path.parent.mkdir(parents=True)
+    path.write_bytes(payload)
+    # WHEN the build compares its needs with the promise of the archive
+    # THEN any system between the promised and the needed version would refuse the file, so the build stops
+    with outcome:
+        assert BUILDER.check_glibc(tmp_path, '2.28') is None, 'older or equal needs must pass'
 
 
-def test_linux_native_runtime_libraries_retain_matching_package_notices_and_hashes(tmp_path, monkeypatch):
-    # GIVEN copied compiler libraries whose installed owners and source notices agree
-    root, host, sources, notice, gpl, _versions = linux_runtime_fixture(tmp_path, monkeypatch)
-    assert len(sources) == 2, 'both actual compiler runtime payloads need retained notices'
-    # WHEN the pre-archive collector binds host ownership to the copied runtime bytes
-    retained, libraries = BUILDER.collect_linux_runtime_notices(root, sources, host=host)
-    # THEN complete notice files and actual library hashes enter the existing retention records
-    assert [row['name'] for row in libraries] == ['libgcc_s.so.1', 'libstdc++.so.6'], 'the fixed runtime pair is recorded'
-    assert [(root / row['path']).read_bytes() for row in retained] == [gpl.read_bytes(), notice.read_bytes()], (
-        'the collector retains complete original copyright and GPL3 bytes without rewriting them')
-    copyright_record = {'package': 'gcc-12-base:amd64', 'version': '12.3.0-1ubuntu1~22.04.2',
-                        'source_package': 'gcc-12', 'source_version': '12.3.0-1ubuntu1~22.04.2'}
-    gpl_record = {'package': 'base-files', 'version': '12ubuntu4.7', 'source_package': 'base-files', 'source_version': '12ubuntu4.7'}
-    expected_notices = [{'path': 'licenses/installed/native-runtime/' + name, 'bytes': len(payload),
-                         'sha256': hashlib.sha256(payload).hexdigest()} for name, payload in
-                        [('gcc-12-base-amd64-copyright', notice.read_bytes()), ('GPL-3', gpl.read_bytes())]]
-    expected = [{'name': name, 'package': package, 'version': '12.3.0-1ubuntu1~22.04.2',
-                 'source_package': 'gcc-12', 'source_version': '12.3.0-1ubuntu1~22.04.2',
-                 'path': '_internal/' + name, 'bytes': len(('actual ' + name).encode()),
-                 'sha256': hashlib.sha256(('actual ' + name).encode()).hexdigest(),
-                 'copyright_package': copyright_record, 'gpl_package': gpl_record, 'notices': expected_notices}
-                for name, package in [('libgcc_s.so.1', 'libgcc-s1:amd64'), ('libstdc++.so.6', 'libstdc++6:amd64')]]
-    assert libraries == expected, 'complete public records bind exact binary/source versions, shipped bytes and full notice identities'
-
-
-@pytest.mark.parametrize('change', ['missing-notice', 'truncated-exception', 'missing-gpl', 'truncated-gpl', 'wrong-source',
-                                  'copied-bytes', 'source-bytes', 'missing-library', 'missing-source', 'duplicate-source'])
-def test_linux_native_notice_collection_refuses_unbound_or_incomplete_license_inputs(tmp_path, monkeypatch, change):
-    # GIVEN an otherwise complete actual library/package/notice source mapping
-    root, host, sources, notice, gpl, versions = linux_runtime_fixture(tmp_path, monkeypatch)
-    assert (root / '_internal/libgcc_s.so.1').read_bytes() == b'actual libgcc_s.so.1', 'the source copy starts exact'
-    changes = {'missing-notice': notice.unlink, 'truncated-exception': lambda: notice.write_text('GCC copyright\n'),
-               'missing-gpl': gpl.unlink, 'wrong-source': lambda: versions.update({'gcc-12-base:amd64': '12.2.0'}),
-               'truncated-gpl': lambda: gpl.write_text(gpl.read_text().replace('why-not-lgpl.html>.', '')),
-               'copied-bytes': lambda: (root / '_internal/libgcc_s.so.1').write_bytes(b'substituted library'),
-               'source-bytes': lambda: Path(sources[0]['source']).write_bytes(b'changed host library'),
-               'missing-library': lambda: (root / '_internal/libgcc_s.so.1').unlink(),
-               'missing-source': lambda: sources.pop(),
-               'duplicate-source': lambda: sources.append(sources[0])}
-    changes[change]()
-    # WHEN admission runs before any distributable archive is written
-    with pytest.raises(ValueError, match='Linux runtime'):
-        BUILDER.collect_linux_runtime_notices(root, sources, host=host)
-    # THEN the incomplete notice set cannot become archive input
-    assert (root / 'licenses/installed/native-runtime').exists() is False, 'all evidence is validated before retention'
+@pytest.mark.parametrize('observed,outcome', [
+    (('glibc', '2.28'), contextlib.nullcontext()),
+    (('glibc', '2.5'), refusal(r'Linux standalone requires glibc 2\.28')),
+    (('', ''), refusal(r'Linux standalone requires glibc 2\.28')),
+], ids=['promised', 'older', 'musl'])
+def test_linux_target_runs_from_the_promised_glibc(monkeypatch, observed, outcome):
+    # GIVEN an x64 Linux host with one C library
+    monkeypatch.setattr(BUILDER, 'platform', SimpleNamespace(
+        system=lambda: 'Linux', machine=lambda: 'x86_64', libc_ver=lambda: observed))
+    # WHEN the reviewed target table admits the host
+    # THEN its single glibc value decides
+    with outcome:
+        assert BUILDER.facts(CHECKOUT, 'linux-x64')['targets']['linux-x64']['minimum_glibc'] == '2.28', 'the promise of 0.12.0'
 
 
 def runtime_hook_fixture(tmp_path, monkeypatch):
@@ -190,6 +224,19 @@ def test_actual_included_hook_sources_keep_full_original_attribution_and_pinned_
                              'sha256': hashlib.sha256(payload).hexdigest()}})
     assert hooks == expected, 'full original hook source and retained notice identities are bound to each exact installed tool'
     assert (str(environment) in json.dumps(hooks)) is False, 'shipped runtime metadata contains no private host source paths'
+
+
+def test_library_of_the_build_machine_never_enters_the_bundle(tmp_path, monkeypatch):
+    # GIVEN native files from the build environment, its interpreter and the operating system
+    environment, scripts, versions, _packages = runtime_hook_fixture(tmp_path, monkeypatch)
+    owned = [('engine.so', str(environment / 'engine.so'), 'EXTENSION'),
+             ('libpython.so', str(Path(sys.base_prefix) / 'lib/libpython.so'), 'BINARY')]
+    assert set(BUILDER.capture_native_sources(owned, scripts, environment, versions)) == {'hooks'}, 'pinned files must pass'
+    # WHEN the capture also meets a library without a reviewed notice
+    # THEN it names that library
+    with refusal(r'Libraries of the build machine entered the standalone bundle: libz\.so\.1'):
+        BUILDER.capture_native_sources([*owned, ('libz.so.1', str(tmp_path / 'usr/lib/libz.so.1'), 'BINARY')],
+                                       scripts, environment, versions)
 
 
 @pytest.mark.parametrize('change', ['changed', 'missing', 'duplicate', 'unsafe-name', 'empty'])
@@ -428,6 +475,7 @@ def test_zip_special_file_type_is_refused_before_extraction(tmp_path):
 @pytest.mark.parametrize('delta,reason', [
     ({'target': 'linux-arm64'}, 'manifest identity'),
     ({'python': '3.12.3'}, 'manifest identity'),
+    ({'version': '0.12.0', 'python': '3.12.14'}, 'manifest identity'),
     ({'source_sha': 'f' * 39}, 'source or artifact hash'),
     ({'archive': {'filename': '../external', 'bytes': 1, 'sha256': 'a' * 64}}, 'archive identity'),
     ({'oracle': []}, 'oracle differs'),

@@ -22,7 +22,7 @@ from test_contract import CLI_USAGE, HEADING, docx, pdf, rezipped, text_op
 from test_epub import CONTAINER, write_epub, xhtml
 from test_fixtures import HTML_SUPPORTED
 from test_presentations import base_parts, paragraph, pptx, shape, slide
-from test_spreadsheets import CALC_TABLE, FORMULA_KEYS, formula_book, refused, zero_sheet_book
+from test_spreadsheets import CALC_TABLE, FORMULA_KEYS, formula_book, formula_row, refused, zero_sheet_book
 
 
 def tree_state(root: Path) -> dict:
@@ -48,27 +48,17 @@ def observable_mode(posix_mode: int) -> int:
     return windows_mode if os.name == "nt" else posix_mode
 
 
-@pytest.mark.parametrize(
-    ("artifact_outputs", "reason"),
-    [
-        (["formula/sheet/000002"], "malformed artifact assignment: formula/sheet/000002"),
-        (["missing/key=missing.json"], "unknown artifact key: missing/key"),
-        (["formula/sheet/000002=a.json", "formula/sheet/000002=b.json"],
-         "duplicate artifact key: formula/sheet/000002"),
-    ],
-)
-def test_invalid_artifact_requests_fail_before_any_write(
-        tmp_path, monkeypatch, capsys, artifact_outputs, reason):
-    # GIVEN an invalid CLI artifact request resolved inside tmp_path and a valid Markdown destination
+def test_an_unknown_artifact_key_fails_before_any_write_and_lists_the_known_ones(tmp_path, monkeypatch, capsys):
+    # GIVEN a CLI artifact request for a key that does not exist and a valid Markdown destination
     monkeypatch.chdir(tmp_path)
     path = formula_book(tmp_path / "book.xlsx")
     before = tree_state(tmp_path)
     # WHEN the request is validated
-    code = main([str(path), "--out", str(tmp_path / "book.md"), "--sheet", "Calc",
-                 *(f"--artifact={item}" for item in artifact_outputs)])
+    code = main([str(path), "--out", str(tmp_path / "book.md"), "--sheet", "Calc", "--artifact=missing/key=missing.json"])
     # THEN stdout is the one exact refusal receipt line and nothing is written
+    expected = {**refused("unknown artifact key: missing/key"), "artifacts": [formula_row(2, 4, None)]}
     assert (code, rendering_stdout(capsys.readouterr().out), tree_state(tmp_path)) == (
-        1, json.dumps(refused(reason), ensure_ascii=True, sort_keys=True) + "\n", before,
+        1, json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n", before,
     ), "invalid artifact requests must be refused before any write"
 
 
@@ -212,6 +202,9 @@ def test_canonically_equivalent_artifact_paths_collide_before_any_write(tmp_path
         pytest.param(("parent",), (), (), "parent/book.md", ((FORMULA_KEYS[0], "calc.json"),),
                      "output parent is not a directory: {out.parent}",
                      id="markdown-parent-is-file"),
+        pytest.param((), (), (("symlink_to", "loop.docx", "loop.docx"),), "loop.docx/book.md",
+                     ((FORMULA_KEYS[0], "calc.json"),),
+                     "output parent is not a directory: {out.parent}", id="markdown-parent-is-link-loop"),
     ],
 )
 def test_invalid_output_plans_are_refused_before_any_write(
@@ -229,12 +222,15 @@ def test_invalid_output_plans_are_refused_before_any_write(
     outputs = [(key, tmp_path / name) for key, name in artifacts]
     before = tree_state(tmp_path)
     # WHEN the plan is requested through the public run path
-    actual = brewdoc.run(path, markdown_out, artifact_outputs=dict(outputs))
+    actual = rendering_result(brewdoc.run(path, markdown_out, artifact_outputs=dict(outputs)))
     # THEN it is refused with the exact reason and no file or stage changes
     assert (actual, tree_state(tmp_path)) == (
         (1, refused(reason.format(out=markdown_out, artifacts=[item for _key, item in outputs])),
          ""), before,
     ), "invalid output plans must be refused before any byte is written"
+
+
+UNWRITTEN = [formula_row(1, 1, None), formula_row(2, 4, None)]
 
 
 def existing_targets(tmp_path: Path) -> list[Path]:
@@ -263,9 +259,9 @@ def test_failed_replace_restores_earlier_targets_and_removes_new_ones(
     # WHEN publishing fails part way through
     actual = rendering_result(brewdoc.run(path, targets[0], artifact_outputs=dict(zip(FORMULA_KEYS, targets[1:]))), targets[0])
     # THEN originals keep bytes and modes, the new target is absent, and no stage remains
-    assert (actual, tree_state(tmp_path)) == ((1, refused(
+    assert (actual, tree_state(tmp_path)) == ((1, {**refused(
         "output write failed: could not replace %s: injected replace failure"
-        % targets[failing_call - 1]), ""), before,
+        % targets[failing_call - 1]), "artifacts": UNWRITTEN}, ""), before,
     ), "a failed replace must restore every target and name the failed one"
 
 
@@ -285,9 +281,9 @@ def test_failed_restore_after_failed_replace_names_every_unrestored_target(
     # WHEN the third replace and both restores fail
     actual = rendering_result(brewdoc.run(path, markdown_out, artifact_outputs=dict(zip(FORMULA_KEYS, (first, later)))), markdown_out)
     # THEN run fails, names every unrestored target, and leaves new bytes but no stage
-    assert (actual, tree_state(tmp_path)) == ((1, refused(
+    assert (actual, tree_state(tmp_path)) == ((1, {**refused(
         "output write failed: could not replace %s: injected failure; could not restore "
-        "%s (injected failure), %s (injected failure)" % (later, markdown_out, first)), ""), {
+        "%s (injected failure), %s (injected failure)" % (later, markdown_out, first)), "artifacts": UNWRITTEN}, ""), {
         **before, "book.md": (markdown.encode("utf-8"), observable_mode(0o640)),
         "first.json": (brewdoc.read_book_artifact(path, FORMULA_KEYS[0]), observable_mode(0o600)),
     }), "an unrestored target must be reported, never silently left replaced"
@@ -308,7 +304,7 @@ def test_staging_failure_fails_with_a_receipt_and_leaves_no_file(tmp_path, monke
         zip(FORMULA_KEYS, (tmp_path / "a.json", tmp_path / "b.json")))), tmp_path / "book.md")
     # THEN the receipt reports the failure and neither outputs nor stages exist
     assert (actual, tree_state(tmp_path)) == (
-        (1, refused("output write failed: injected staging failure"), ""), before,
+        (1, {**refused("output write failed: %s: injected staging failure" % tmp_path), "artifacts": UNWRITTEN}, ""), before,
     ), "a staging failure must leave the directory exactly as it was"
 
 
@@ -374,7 +370,7 @@ def test_parent_symlink_retarget_cannot_redirect_publish_or_leak_stage(tmp_path,
     ), "publish must use the real parent captured before staging"
 
 
-HTML_ONLY = pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+HTML_ONLY = pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 PARAGRAPH = "<w:p><w:r><w:t>%s</w:t></w:r></w:p>"
 ENVELOPE = ('# "doc.pdf"\n\n<a id="brewdoc-contents"></a>\n## Contents\n\n'
             "- [Page 1](#brewdoc-page-000001)\n- [Page 2](#brewdoc-page-000002)\n\n")
@@ -403,11 +399,12 @@ ARTICLE_MARKDOWN = (
     "| VBA source module capability | not applicable |\n| VBA source module count | not applicable |\n\n"
     "## Artifacts\n\nNone.\n\n## Known omissions\n\n"
     "- dynamic browser content, scripts and stylesheets\n"
-    "- graphical SVG content, canvas pixels and MathML semantics\n- active media and embeds\n"
-    "- inline code styling in headings and inline layout of fenced examples\n- inline code monospace inside table cells\n"
-    "- form controls and values except contextual button labels\n- images without alt text\n"
-    "- navigation, header, footer and aside landmarks outside main or article content\n"
-    "- body content outside the selected article or main subtree; complete page coverage is not claimed\n\n"
+    "- graphical SVG content and canvas pixels\n- active media and embeds\n"
+    "- text styling and layout inside code and formulas\n"
+    "- form controls and values except contextual button labels and task list checkboxes\n- images without alt text\n"
+    "- navigation, footer and aside landmarks and headers without a page title, outside main or article content\n"
+    "- body content outside the selected article or main subtree and navigation inside it; "
+    "complete page coverage is not claimed\n\n"
     '<a id="brewdoc-contents"></a>\n## Contents\n\n- [Chapter 1: "Page"](#brewdoc-chapter-000001)\n\n'
     '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Page"\n\nKept\n'
 )
@@ -441,47 +438,30 @@ def written(path: Path, text: str) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("markdown", "unit_keys", "expected"),
+    ("body", "unit_keys", "outline", "expected"),
     [
-        pytest.param(ENVELOPE, (), "", id="no-units"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\nhello\n", PAGES[:1], "hello\n", id="one-unit"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n", PAGES[:1], "", id="one-empty-unit"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n## Not a unit\n", PAGES[:1],
-                     "## Not a unit\n", id="one-unit-keeps-source-heading"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\nhello\n\n" + PAGE_TWO, PAGES,
-                     "## Page 1\n\nhello\n\n## Page 2\n\nworld\n", id="two-units"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n```text\n" + SECOND + "\n```\n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n```text\n" + SECOND + "\n```\n\n## Page 2\n\nworld\n",
-                     id="backtick-fence-with-info"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n~~~\n" + SECOND + "\n~~~\n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n~~~\n" + SECOND + "\n~~~\n\n## Page 2\n\nworld\n",
-                     id="tilde-fence"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n````\n```\n" + SECOND + "\n````\n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n````\n```\n" + SECOND + "\n````\n\n## Page 2\n\nworld\n",
-                     id="shorter-run-does-not-close"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n```\n~~~\n" + SECOND + "\n```\n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n```\n~~~\n" + SECOND + "\n```\n\n## Page 2\n\nworld\n",
-                     id="other-character-does-not-close"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n   ```\n" + SECOND + "\n   ```\t \n\n" + PAGE_TWO,
-                     PAGES, "## Page 1\n\n   ```\n" + SECOND + "\n   ```\t \n\n## Page 2\n\nworld\n",
-                     id="indented-fence-and-padded-close"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n    ```\n" + PAGE_TWO, PAGES,
-                     "## Page 1\n\n    ```\n## Page 2\n\nworld\n", id="four-space-indent-is-no-fence"),
-        pytest.param(ENVELOPE + FIRST + "\n## Page 1\n\n```a`b\n" + PAGE_TWO, PAGES,
-                     "## Page 1\n\n```a`b\n## Page 2\n\nworld\n", id="backtick-info-is-no-fence"),
+        pytest.param("", (), (), "", id="no-units"),
+        pytest.param(FIRST + "\n## Page 1\n\nhello\n", PAGES[:1], ((1, 0, None),), "hello\n", id="one-unit"),
+        pytest.param(FIRST + "\n## Page 1\n", PAGES[:1], ((1, 0, None),), "", id="one-empty-unit"),
+        pytest.param(FIRST + "\n## Page 1\n\n### Source\n", PAGES[:1], ((1, 0, None), (3, 1, None)),
+                     "# Source\n", id="one-unit-keeps-source-heading"),
+        pytest.param(FIRST + "\n## Page 1\n\nhello\n\n" + PAGE_TWO, PAGES, ((1, 0, None), (6, 0, None)),
+                     "# Page 1\n\nhello\n\n# Page 2\n\nworld\n", id="two-units"),
+        pytest.param(FIRST + "\n## Page 1\n\n```text\n" + PAGE_TWO + "```\n\n" + PAGE_TWO, PAGES,
+                     ((1, 0, None), (11, 0, None)),
+                     "# Page 1\n\n```text\n" + PAGE_TWO + "```\n\n# Page 2\n\nworld\n", id="fenced-lookalike"),
         pytest.param('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "x"\n\n'
                      '<a id="brewdoc-chapter-000001-fragment-000001"></a>\nText\n', ("chapter/000001",),
-                     '<a id="brewdoc-chapter-000001-fragment-000001"></a>\nText\n',
+                     ((1, 0, None),), '<a id="brewdoc-chapter-000001-fragment-000001"></a>\nText\n',
                      id="fragment-anchor-stays"),
     ],
 )
-def test_body_only_helper_strips_the_envelope_and_unit_anchors_outside_fences(
-        markdown, unit_keys, expected):
-    # GIVEN a schema 2 document shape and its ordered unit keys
+def test_body_only_helper_removes_the_envelope_and_unit_lines_by_number(body, unit_keys, outline, expected):
+    # GIVEN a schema 2 document and the line numbers of its generated unit lines
     # WHEN only the body is derived from it
-    body = common._body_only(markdown, unit_keys)
-    # THEN envelope and unit anchors go, fenced lines stay, one heading only for several units
-    assert body == expected, "body-only must remove generated navigation and keep source lines verbatim"
+    actual = common._body_only(ENVELOPE + body, unit_keys, outline)
+    # THEN envelope and unit anchors go, equal source lines stay, made-up unit lines only for several units
+    assert actual == expected, "body-only must remove generated navigation and keep source lines verbatim"
 
 
 @pytest.mark.parametrize(
@@ -490,19 +470,18 @@ def test_body_only_helper_strips_the_envelope_and_unit_anchors_outside_fences(
         pytest.param("one.pdf", lambda path: pdf(path, text_op(72, 700, "hello")), {}, "hello\n",
                      id="pdf-one-page"),
         pytest.param("two.pdf", lambda path: pdf(path, text_op(72, 700, "hello"), text_op(72, 700, "world")),
-                     {}, "## Page 1\n\nhello\n\n## Page 2\n\nworld\n", id="pdf-two-pages"),
+                     {}, "# Page 1\n\nhello\n\n# Page 2\n\nworld\n", id="pdf-two-pages"),
         pytest.param("one.docx", lambda path: docx(path, PARAGRAPH % "Plain words"), {}, "Plain words\n",
                      id="docx-one-chapter"),
         pytest.param("two.docx", lambda path: docx(path, HEADING % "Intro" + PARAGRAPH % "First"
                                                    + HEADING % "Next" + PARAGRAPH % "Second"), {},
-                     '## Chapter 1: "Intro"\n\nFirst\n\n## Chapter 2: "Next"\n\nSecond\n',
-                     id="docx-two-chapters"),
-        pytest.param("book.xlsx", formula_book, {"sheets": ["Calc"]}, CALC_TABLE,
+                     "# Intro\n\nFirst\n\n# Next\n\nSecond\n", id="docx-two-chapters"),
+        pytest.param("book.xlsx", formula_book, {"sheets": ["Calc"]}, "# Calc\n\n" + CALC_TABLE,
                      id="xlsx-one-selected-sheet"),
         pytest.param("book.xlsx", formula_book, {},
-                     '## Sheet 1: "Inputs"\n\nSource range: A1:A3\n\n'
-                     '| Row | A |\n| --- | --- |\n| 1 | A1: 1.0 |\n| 2 | A2: 2.0 |\n| 3 | A3: 3.0 |\n\n'
-                     '## Sheet 2: "Calc"\n\n' + CALC_TABLE + '\n## Sheet 3: "Empty"\n',
+                     '# Inputs\n\nSource range: A1:A3\n\n'
+                     '| Row | A |\n| --- | --- |\n| 1 | 1 |\n| 2 | 2 |\n| 3 | 3 |\n\n'
+                     '# Calc\n\n' + CALC_TABLE + '\n# Empty\n\nEmpty sheet.\n',
                      id="xlsx-three-sheets"),
         pytest.param("empty.xlsm", zero_sheet_book, {}, "", id="xlsm-no-sheets"),
         pytest.param("page.html", lambda path: written(path, HTML_PAGE), {},
@@ -511,10 +490,10 @@ def test_body_only_helper_strips_the_envelope_and_unit_anchors_outside_fences(
         pytest.param("one.epub", lambda path: epub(path, "<p>Only text</p>"), {}, "Only text\n",
                      id="epub-one-chapter"),
         pytest.param("two.epub", lambda path: epub(path, EPUB_FENCED, "<p>Second</p>"), {},
-                     '## Chapter 1: "C1"\n\n<a id="brewdoc-chapter-000001-fragment-000001"></a>\n'
+                     '# Chapter 1: "C1"\n\n<a id="brewdoc-chapter-000001-fragment-000001"></a>\n'
                      "First [self](#brewdoc-chapter-000001-fragment-000001) [next](#brewdoc-chapter-000002)"
                      '\n\n```\n<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "Two"\n```\n\n'
-                     '## Chapter 2: "C2"\n\nSecond\n', id="epub-two-chapters"),
+                     '# Chapter 2: "C2"\n\nSecond\n', id="epub-two-chapters"),
         pytest.param("note.md", lambda path: written(path, NOTE), {}, NOTE, id="markdown-pass-through"),
         pytest.param("note.txt", lambda path: written(path, NOTE), {}, NOTE, id="text-pass-through"),
     ],
@@ -529,6 +508,50 @@ def test_body_only_run_returns_the_default_receipt_and_only_the_body(tmp_path, n
     # THEN the complete receipt is unchanged and the readable prefix keeps only the unit body
     assert (result[0], result[1], rendering_result(result)[2]) == (0, receipt, body), (
         "body-only must retain the complete inspection receipt and the exact readable body")
+
+
+def word(path: Path, *paragraphs: tuple[int, str]) -> Path:
+    """Write a DOCX whose paragraphs have a heading level, or 0 for body text."""
+    return docx(path, "".join(HEADING.replace("Heading1", "Heading%d" % level) % text if level else PARAGRAPH % text
+                              for level, text in paragraphs))
+
+
+def titled_slides(path: Path) -> Path:
+    """Write a PPTX with one titled and one untitled slide."""
+    parts = base_parts([("rId1", "slides/one.xml", False), ("rId2", "slides/two.xml", False)])
+    parts["deck/slides/one.xml"] = slide(shape("Title", paragraph("Plan"), placeholder="title"),
+                                         shape("Body", paragraph("one")))
+    parts["deck/slides/two.xml"] = slide(shape("Body", paragraph("two")))
+    return pptx(path, parts)
+
+
+@pytest.mark.parametrize(
+    ("name", "build", "body"),
+    [
+        pytest.param("a.docx", lambda path: word(path, (1, "Only heading"), (0, "Body text.")),
+                     "# Only heading\n\nBody text.\n", id="one-title-from-the-body"),
+        pytest.param("a.docx", lambda path: word(path, (1, "One"), (2, "Two"), (4, "Four"), (7, "Seven"), (0, "x")),
+                     "# One\n\n## Two\n\n#### Four\n\n###### Seven\n\nx\n", id="skipped-and-deep-levels"),
+        pytest.param("a.docx", lambda path: word(path, (0, "Before"), (1, "One"), (2, "Two"), (1, "Next"), (0, "x")),
+                     "Before\n\n# One\n\n## Two\n\n# Next\n\nx\n", id="text-before-the-first-title"),
+        pytest.param("a.docx", lambda path: word(path, (2, "Two"), (3, "Three"), (0, "x")),
+                     "# Two\n\n## Three\n\nx\n", id="no-title"),
+        pytest.param("a.docx", lambda path: word(path, (1, "Rating #"), (0, "x")), "# Rating \\#\n\nx\n",
+                     id="title-with-a-closing-mark"),
+        pytest.param("a.pptx", titled_slides, '# Plan\n\none\n\n# Slide 2: "Untitled"\n\ntwo\n', id="slides"),
+        pytest.param("a.html", lambda path: written(path, "<title>Page</title><h2>Two</h2><h3>Three</h3><h6>Six</h6>"),
+                     "# Two\n\n## Three\n\n##### Six\n", id="web-page", marks=HTML_ONLY),
+        pytest.param("a.epub", lambda path: epub(path, "<h1>One</h1><p>x</p>", "<h2>Two</h2>"),
+                     '# Chapter 1: "C1"\n\n## One\n\nx\n\n# Chapter 2: "C2"\n\n### Two\n', id="book"),
+    ],
+)
+def test_body_only_counts_heading_levels_from_the_top_of_the_document(tmp_path, name, build, body):
+    # GIVEN a document whose labels come from its body, from BrewDoc or from both
+    path = build(tmp_path / name)
+    # WHEN only its body is rendered
+    code, _receipt, markdown = brewdoc.run(path, body_only=True)
+    # THEN titles of the body stay, made-up labels go and no heading outranks its unit
+    assert (code, markdown) == (0, body), "the levels must match the structure of the document"
 
 
 def two_slides(path: Path, first: str) -> Path:
@@ -551,22 +574,22 @@ ODP_NEXT = ("</text:p></draw:text-box></draw:frame></draw:page><draw:page draw:n
         pytest.param("fence.docx", lambda path: docx(path, HEADING % "Intro" + PARAGRAPH % "```"
                                                      + PARAGRAPH % "First" + HEADING % "Next"
                                                      + PARAGRAPH % "Second"),
-                     '## Chapter 1: "Intro"\n\n\\```\n\nFirst\n\n## Chapter 2: "Next"\n\nSecond\n',
+                     "# Intro\n\n\\`\\`\\`\n\nFirst\n\n# Next\n\nSecond\n",
                      id="docx-backticks"),
         pytest.param("fence.pptx", lambda path: two_slides(path, "```"),
-                     '## Slide 1: "Untitled"\n\n\\```\n\n## Slide 2: "Untitled"\n\ntwo\n',
+                     '# Slide 1: "Untitled"\n\n\\`\\`\\`\n\n# Slide 2: "Untitled"\n\ntwo\n',
                      id="pptx-backticks"),
         pytest.param("fence.odt", lambda path: rezipped(path, selfcheck._synthetic_odf("odt"), ODF_TEXT,
                                                         "~~~" + ODT_NEXT),
-                     '## Chapter 1: "Title"\n\n\\~~~\n\nFirst\n\n## Chapter 2: "Next"\n\nSecond\n',
+                     "# Title\n\n\\~\\~\\~\n\nFirst\n\n# Next\n\nSecond\n",
                      id="odt-tildes"),
         pytest.param("fence.odp", lambda path: rezipped(path, selfcheck._synthetic_odf("odp"), ODF_TEXT,
                                                         "````" + ODP_NEXT),
-                     '## Slide 1: "Title"\n\n\\````\n\n## Slide 2: "Two"\n\ntwo\n',
+                     "# Title\n\n\\`\\`\\`\\`\n\n# Two\n\ntwo\n",
                      id="odp-long-backticks"),
         pytest.param("fence.pdf", lambda path: pdf(path, text_op(72, 700, "~~~") + text_op(72, 680, "hello"),
                                                    text_op(72, 700, "world")),
-                     "## Page 1\n\n\\~~~\nhello\n\n## Page 2\n\nworld\n", id="pdf-tildes"),
+                     "# Page 1\n\n\\~~~\nhello\n\n# Page 2\n\nworld\n", id="pdf-tildes"),
     ],
 )
 def test_body_only_drops_later_unit_anchors_after_a_raw_route_fence_line(tmp_path, name, build, body):
@@ -607,11 +630,11 @@ def test_body_only_refuses_exactly_like_the_default_run(tmp_path, name, build, o
 
 
 def test_body_only_keeps_the_full_document_output_limit(tmp_path, monkeypatch):
-    # GIVEN a two-chapter EPUB whose Markdown limit is one byte under its full document
+    # GIVEN a two-chapter EPUB whose Markdown limit is one byte under its readable document
     path = epub(tmp_path / "two.epub", "<p>First</p>", "<p>Second</p>")
     out = tmp_path / "kept.md"
     out.write_bytes(b"existing output\n")
-    size = len(brewdoc.run(path)[2].encode("utf-8"))
+    size = len(readable_markdown(brewdoc.run(path)[2]).encode("utf-8"))
     monkeypatch.setitem(importlib.import_module("brewdoc.epub").LIMITS, "markdown_bytes", size - 1)
     default = brewdoc.run(path, out)
     assert (default[0], default[2], out.read_bytes()) == (1, "", b"existing output\n"), (
@@ -627,7 +650,7 @@ def test_body_only_keeps_the_full_document_output_limit(tmp_path, monkeypatch):
     ("name", "build", "body"),
     [
         pytest.param("two.pdf", lambda path: pdf(path, text_op(72, 700, "hello"), text_op(72, 700, "world")),
-                     "## Page 1\n\nhello\n\n## Page 2\n\nworld\n", id="pdf-two-pages"),
+                     "# Page 1\n\nhello\n\n# Page 2\n\nworld\n", id="pdf-two-pages"),
         pytest.param("page.html", lambda path: written(path, HTML_PAGE),
                      'Body café\n\n```\n<a id="brewdoc-chapter-000001"></a>\n```\n',
                      id="html-one-chapter", marks=HTML_ONLY),
@@ -651,7 +674,7 @@ def test_cli_body_only_prints_the_default_receipt_then_the_body(tmp_path, capsys
     ("name", "build", "body"),
     [
         pytest.param("two.pdf", lambda path: pdf(path, text_op(72, 700, "hello"), text_op(72, 700, "world")),
-                     b"## Page 1\n\nhello\n\n## Page 2\n\nworld\n", id="pdf-ascii"),
+                     b"# Page 1\n\nhello\n\n# Page 2\n\nworld\n", id="pdf-ascii"),
         pytest.param("page.html", lambda path: written(path, HTML_PAGE),
                      'Body café\n\n```\n<a id="brewdoc-chapter-000001"></a>\n```\n'.encode("utf-8"),
                      id="html-utf8", marks=HTML_ONLY),
@@ -706,9 +729,10 @@ class Output(io.FileIO):
 sys.stdout = io.TextIOWrapper(io.BufferedWriter(Output(1, "wb", closefd=False)))
 """]
 INVALID_PATH = ["-c", STUB % """
-def refuse(self):
-    raise OSError(errno.EINVAL, "Invalid argument", str(self))
-pathlib.Path.is_file = refuse
+import brewdoc.cli
+def refuse(name, *arguments, **options):
+    raise OSError(errno.EINVAL, "Invalid argument", name)
+brewdoc.cli.run = refuse
 """]
 NO_DESCRIPTOR = ["-c", STUB % """
 class Output(io.StringIO):

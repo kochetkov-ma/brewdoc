@@ -10,14 +10,11 @@ from inspection_contract import (rendering_bytes, rendering_result, rendering_st
 
 import brewdoc
 from brewdoc import cli, htmljs, htmltext, htmlurl, service
+from brewdoc.docx import ROUTE as DOC_ROUTE
 from test_contract import docx, zero_tally
-from test_html import HTML_OMISSIONS, expected_document, expected_receipt, supported_html
+from test_html import (ARTICLE_OMISSION, HTML_OMISSIONS, expected_document, expected_receipt, expected_refusal,
+                       supported_html)
 from test_html_url import RAN_ENGINE, expected_url_success
-
-
-ARTICLE_OMISSION = (
-    "body content outside the selected article or main subtree; complete page coverage is not claimed"
-)
 
 
 def refused_receipt(path, reason):
@@ -197,25 +194,15 @@ def test_article_selection_preserves_exact_supported_descendants(tmp_path, sourc
     pytest.param('<article><p hidden>H</p></article><p>Out</p>', "Out\n", 1, 0,
                  id="empty-attempt-adds-no-counts"),
     pytest.param('<main></main><p>Out</p>', "Out\n", 1, 0, id="empty-main"),
-    pytest.param('<main></main><main></main>', "", 0, 0, id="two-empty-mains"),
-    pytest.param('<article></article>', "", 0, 0, id="empty-selected-article"),
-    pytest.param('<article><p hidden>Hidden</p><script>ignored</script></article>', "", 0, 0,
-                 id="selected-article-renders-empty"),
-    pytest.param('<nav><article><p>Only navigation article</p></article></nav>', "", 0, 0,
-                 id="landmark-only-candidate"),
     pytest.param('<header><article><p>Head</p></article></header><p>Body</p>', "Body\n", 1, 0,
                  id="header-candidate-skipped"),
     pytest.param('<div role="navigation"><article><p>N</p></article></div><p>Body</p>', "Body\n", 1, 0,
                  id="aria-landmark-candidate-skipped"),
-    pytest.param('<html hidden><body><article><p>Secret</p></article></body></html>', "", 0, 0,
-                 id="hidden-html-ancestor"),
-    pytest.param('<html><body hidden><article><p>Secret</p></article></body></html>', "", 0, 0,
-                 id="hidden-body"),
     pytest.param('<main><blockquote> </blockquote></main><p>Out</p>', "Out\n", 1, 0,
                  id="empty-quote-root-falls-back"),
     pytest.param('<article><blockquote><p hidden>x</p></blockquote></article><p>Out</p>', "Out\n", 1, 0,
                  id="hidden-only-quote-root-falls-back"),
-    pytest.param('<main><ul><li></li></ul></main><p>Out</p>', "-\n\nOut\n", 1, 0,
+    pytest.param('<main><ul><li></li></ul></main><p>Out</p>', "Out\n", 1, 0,
                  id="empty-item-root-falls-back"),
 ])
 def test_article_fallback_renders_clean_whole_body_with_one_receipt_signal(
@@ -249,18 +236,31 @@ def test_render_html_article_fallback_exposes_the_tally_signal(tmp_path):
 
 
 @supported_html
-@pytest.mark.parametrize("html_attribute", ['hidden', 'aria-hidden="true"', 'style="display:none"'])
-def test_default_mode_renders_nothing_under_a_hidden_body_ancestor(tmp_path, html_attribute):
-    # GIVEN visible body prose under a hidden html element
-    path = tmp_path / "sample.html"
-    path.write_text('<html %s><body><p>Secret</p></body></html>' % html_attribute, encoding="utf-8")
-    assert path.is_file() is True, "the hidden-ancestor source must exist"
-    # WHEN default mode converts the page
-    result = rendering_result(brewdoc.run(path))
-    # THEN no body content is carried and the receipt has no fallback key
-    assert result == (0, dict(expected_receipt(path, None, 0), out=None),
-                      expected_document(path, "", 0)), (
-        "a hidden ancestor of body must hide the whole body in default mode")
+@pytest.mark.parametrize("article,refusal", [
+    (False, lambda path, reason: expected_refusal(reason)), (True, refused_receipt)], ids=["default", "article"])
+@pytest.mark.parametrize("source", [
+    pytest.param('<html hidden><body><article><p>Secret</p></article></body></html>', id="hidden-html"),
+    pytest.param('<html aria-hidden="true"><body><p>Secret</p></body></html>', id="aria-hidden-html"),
+    pytest.param('<html style="display:none"><body><p>Secret</p></body></html>', id="undisplayed-html"),
+    pytest.param('<html><body hidden><article><p>Secret</p></article></body></html>', id="hidden-body"),
+    pytest.param('', id="empty-file"),
+    pytest.param('<title>Name</title><main></main><main></main>', id="title-and-empty-mains"),
+    pytest.param('<article><p hidden>Hidden</p><script>ignored</script></article>', id="script-only-article"),
+    pytest.param('<nav><article><p>Only navigation article</p></article></nav>', id="navigation-only"),
+    pytest.param('<img src="photo.png"><hr><ul><li></li></ul><a href="/x"></a><input value="x">',
+                 id="marks-without-text"),
+])
+def test_a_page_without_readable_text_refuses_before_output(tmp_path, source, article, refusal):
+    # GIVEN a page that shows no text, table, link label or image text, and an existing destination
+    path, out = tmp_path / "sample.html", tmp_path / "preserved.md"
+    path.write_text(source, encoding="utf-8")
+    out.write_bytes(b"preserved")
+    assert out.read_bytes() == b"preserved", "the refusal must start with intact output"
+    # WHEN the page converts in default or article mode
+    result = rendering_result(brewdoc.run(path, out, article=article), output=out)
+    # THEN one plain reason replaces an empty document that looks like a success
+    assert (result, out.read_bytes()) == ((1, refusal(path, "no readable text: %s" % path), ""), b"preserved"), (
+        "a page without readable text must refuse like a PDF without text")
 
 
 @supported_html
@@ -301,7 +301,7 @@ def test_public_article_arguments_are_keyword_only_and_render_html_agrees_with_r
 
 @supported_html
 @pytest.mark.parametrize("outside,depth_limit,reason", [
-    pytest.param('<table><tr><td colspan="2">Outside</td></tr></table>',
+    pytest.param('<table><tr><td>Outside</td><td>More</td></tr></table>',
                  256, "HTML table cells limit exceeded: 1", id="outside-table-expansion"),
     pytest.param('<table><tr><td>One</td></tr></table><table><tr><td>Two</td></tr></table>',
                  256, "HTML table cells limit exceeded: 1", id="aggregate-outside-table-budget"),
@@ -343,10 +343,8 @@ def test_article_self_check_combination_returns_usage_without_running_check(monk
 SELECTED, FALLBACK = (article_document, article_receipt), (expected_document, fallback_receipt)
 UNSELECTABLE_OR_PEER_PAGES = [
     pytest.param('<p>Unmarked prose</p>', "Unmarked prose\n", 1, FALLBACK, id="no-candidate-fallback"),
-    pytest.param('<main></main><main></main>', "", 0, FALLBACK, id="empty-mains-fallback"),
     pytest.param('<article><p>One</p></article><article></article>', "One\n", 1, SELECTED,
                  id="peer-articles-selected"),
-    pytest.param('<article></article>', "", 0, FALLBACK, id="empty-selected-fallback"),
 ]
 
 
@@ -380,9 +378,7 @@ def test_non_html_article_api_and_cli_return_normal_refusal_before_output(tmp_pa
     out.write_bytes(b"preserved")
     assert rendering_result(brewdoc.run(path))[0] == 0, "the non-HTML source must otherwise convert successfully"
     expected = dict(refused_receipt(path, "--article is an HTML-only option"), route="doc",
-                    not_carried=["images, charts and the text drawn inside them",
-                                 "tracked changes, comments, footnotes, headers and footers",
-                                 "a table's own formatting - only its cells, row by row"])
+                    not_carried=list(DOC_ROUTE.not_carried))
     # WHEN public API and CLI request article mode for a non-HTML document
     result = rendering_result(brewdoc.run(path, out, article=True), output=out)
     code = cli.main([str(path), "--article", "--out", str(out)])
@@ -426,25 +422,24 @@ def test_article_mode_preserves_document_title_without_promoting_visible_metadat
 
 
 @supported_html
-def test_article_cli_invalid_artifact_retains_article_omission_in_normal_refusal(tmp_path, capsys):
-    # GIVEN an article source, malformed artifact assignment and intact destination
+def test_article_cli_refusal_before_reading_retains_the_article_omission(tmp_path, capsys):
+    # GIVEN a missing article source and an intact destination
     path, out = tmp_path / "sample.html", tmp_path / "preserved.md"
-    path.write_text('<article><p>Kept</p></article>', encoding="utf-8")
     out.write_bytes(b"preserved")
-    assert out.read_bytes() == b"preserved", "malformed-option refusal must start with intact output"
-    # WHEN the CLI refuses malformed artifact syntax before conversion
-    code = cli.main([str(path), "--article", "--artifact", "malformed", "--out", str(out)])
+    assert (path.exists(), out.read_bytes()) == (False, b"preserved"), "only the destination may exist"
+    # WHEN the CLI refuses before any conversion
+    code = cli.main([str(path), "--article", "--out", str(out)])
     captured = capsys.readouterr()
     # THEN the complete article refusal envelope includes its required omission
     assert (code, rendering_stdout(captured.out), captured.err, out.read_bytes()) == (
-        1, json.dumps(refused_receipt(path, "malformed artifact assignment: malformed"),
+        1, json.dumps(refused_receipt(path, "no such file: %s" % path),
                       ensure_ascii=True, sort_keys=True) + "\n", "", b"preserved",
     ), "early CLI refusals in article mode must retain its omission and normal receipt schema"
 
 
 URL = "https://example.com/article"
 UNIX_RESOURCES = ["stylesheets", "images", "subframes", "media", "service_workers", "websockets",
-                  "web_rtc", "navigation", "layout", "canvas", "shadow_roots", "browser_state",
+                  "web_rtc", "navigation", "layout", "canvas", "closed_shadow_roots", "browser_state",
                   "parser_blocking_order", "async_script_order"]
 STATIC_RESOURCES = ["scripts", "stylesheets", "images", "subframes", "media", "browser_state"]
 

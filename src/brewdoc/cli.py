@@ -6,16 +6,78 @@ import argparse
 import errno
 import json
 import os
+import re
 import stat
 import sys
+from difflib import get_close_matches
 from pathlib import Path
+from typing import NoReturn
 
+from brewdoc import __version__
 from brewdoc.common import BrewdocError
-from brewdoc.selfcheck import self_check
-from brewdoc.service import (EXIT_FAIL, EXIT_OK, EXIT_USAGE, SUFFIXES, _html_receipt_route,
-                             _line, _route, run)
+from brewdoc.output import _check_name
+from brewdoc.service import EXIT_FAIL, EXIT_OK, EXIT_USAGE, INPUT_FORMATS, KEY_HINT, LOCAL_ONLY, ROUTES, run
 
 RENDERED_BY = "brewdoc"
+USAGE = """brewdoc FILE [--out FILE.md] [options]
+       brewdoc --url URL [--out FILE.md] [options]
+       brewdoc --self-check | --version | --help"""
+DESCRIPTION = """\
+Convert one document or web page to Markdown. Works offline for local files.
+No OCR, no AI model, no cloud service.
+
+examples:
+  brewdoc report.pdf --out report.md
+  brewdoc report.pdf --body-only --out report.md       no metadata or contents
+  brewdoc book.xlsx --sheet Q1 --sheet Q2 --out q.md   two sheets, this order
+  brewdoc page.html --article --out page.md            main article only
+  brewdoc --url https://example.com/ --out page.md     web page or online file
+  brewdoc a.docx --out a.md --artifact inspection/report=a.json"""
+EPILOG = """\
+what is printed:
+  stdout, line 1    JSON receipt: "file_ok" is true or false, "reason" says why,
+                    "hint" says what to do after a refusal
+  stdout, the rest  the Markdown, only when --out is not given
+  To get a clean Markdown file use --out. "brewdoc a.pdf > a.md" would put the
+  JSON receipt on the first line of a.md.
+
+exit codes:
+  0  converted
+  1  refused, read "reason" and "hint" in the receipt
+  2  wrong options, no receipt is printed
+
+not supported:
+  more than one input per run, folders, standard input
+  scanned PDF without a text layer (there is no OCR)
+  .doc .ppt .rtf .csv and images
+
+Formats and limits:
+  https://github.com/kochetkov-ma/brewdoc/blob/v%s/FORMATS.md""" % __version__
+
+
+def _printable(text: str) -> str:
+    """Escape control codes, which file and sheet names may hold, before text reaches a terminal."""
+    return "".join(char if char.isprintable() else ascii(char)[1:-1] for char in text)
+
+
+def _explained(reason: str, hint: str | None) -> str:
+    """Put the next step on its own line below the cause."""
+    return _printable(reason) + ("\nhint: " + _printable(hint) if hint else "")
+
+
+def self_check() -> int:
+    """Run the self-check, whose module loads every reader."""
+    from brewdoc.selfcheck import self_check as check
+
+    return check()
+
+
+class _Parser(argparse.ArgumentParser):
+    """Argument parser whose usage errors are safe to print and may name the fix."""
+
+    def error(self, message: str, hint: str | None = None) -> NoReturn:
+        """Exit 2 with usage, the message and an optional hint on stderr."""
+        super().error(_explained(message, hint))
 
 
 def _timeout_seconds(value: str) -> float:
@@ -29,69 +91,120 @@ def _timeout_seconds(value: str) -> float:
 
 
 def _artifact_assignments(assignments) -> dict[str, str] | None:
-    """Turn repeated CLI KEY=PATH values into the `run` mapping; refuse bad or repeated keys."""
+    """Turn repeated KEY=PATH values into the `run` mapping; refuse bad or repeated keys."""
     if assignments is None:
         return None
     mapping = {}
     for assignment in assignments:
         key, separator, path = assignment.partition("=")
         if not (separator and key and path):
-            raise BrewdocError("malformed artifact assignment: %s" % assignment)
+            raise BrewdocError("malformed artifact assignment: %s" % assignment, KEY_HINT)
         if key in mapping:
-            raise BrewdocError("duplicate artifact key: %s" % key)
+            raise BrewdocError("duplicate artifact key: %s" % key, "Name each key once.")
         mapping[key] = path
     return mapping
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the CLI parser for document, sheet, artifact, and self-check requests."""
-    parser = argparse.ArgumentParser(
-        prog=RENDERED_BY,
-        description="Fast, deterministic document-to-Markdown conversion for agent systems. Easy to install. "
-                    "No model weights, OCR or external services.",
-        epilog="Both paths may be absolute or relative; a relative one is resolved against the "
-               "current working directory, never against this script's location, and --out "
-               "creates its parent directories. "
-               "Reads %s. A document with no text layer is REFUSED by name - there is no OCR here. "
-               "One JSON route line always goes to stdout: it names the route, what was rendered, "
-               "every sanitised item dropped, and what this route structurally cannot carry. "
-               "Without --out the Markdown follows that line on stdout."
-               % SUFFIXES)
-    parser.add_argument("document", nargs="?",
-                        help="the PDF, DOCX, PPTX, EPUB, HTML, ODT, ODP, EML or spreadsheet to render; "
-                             "UTF-8 .md/.txt pass through unchanged")
-    parser.add_argument("--url", help="acquire one public HTTP(S) HTML page or supported document "
-                                     "instead of a local document")
-    parser.add_argument("--fetch-css", action="store_true",
-                        help="check same-origin stylesheets for hidden content on --url HTML pages")
-    parser.add_argument("--timeout", type=_timeout_seconds, metavar="SECONDS",
-                        help="maximum waiting for one --url call and JS; positive finite seconds "
-                             "within supported clock range, default 30")
-    scripts = parser.add_mutually_exclusive_group()
+def build_parser() -> _Parser:
+    """Build the CLI parser with its options grouped by the input they apply to."""
+    parser = _Parser(prog=RENDERED_BY, usage=USAGE, description=DESCRIPTION, epilog=EPILOG,
+                     formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False)
+    source = parser.add_argument_group("input, choose one")
+    source.add_argument("document", nargs="?", metavar="FILE", help=" ".join(ROUTES))
+    source.add_argument("--url", action="append", help="public page or document, starting with http:// or https://")
+    output = parser.add_argument_group("output")
+    output.add_argument("--out", action="append", metavar="PATH",
+                        help="write the Markdown to this file; missing folders are created, an existing "
+                             "file is replaced; names of other input formats, such as a.docx, are refused; "
+                             "-o and --output mean the same")
+    output.add_argument("--body-only", action="store_true",
+                        help="leave out the title, metadata, list of what was lost, contents and anchors")
+    output.add_argument("--artifact", action="append", metavar="KEY=PATH",
+                        help="local files only: also save one item by its key; inspection/report is the "
+                             "full source report and lists the other inspection/ keys, the receipt lists "
+                             "the formula/ and vba/ keys; repeatable")
+    sheets = parser.add_argument_group("spreadsheets")
+    sheets.add_argument("--sheet", action="append", metavar="NAME",
+                        help="local files only: convert only this sheet, exact name; repeat to choose "
+                             "several and their order")
+    html = parser.add_argument_group("HTML files and web pages")
+    html.add_argument("--article", action="store_true",
+                      help="keep only the main article; the whole page if there is none")
+    html.add_argument("--no-links", dest="links", action="store_false",
+                      help="keep link text, drop link addresses from the readable text")
+    web = parser.add_argument_group("web pages, only with --url")
+    scripts = web.add_mutually_exclusive_group()
     scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
-                         help="run bounded JavaScript for --url. Auto (default) uses GET only and runs "
-                              "scripts on signs of missing content. Explicit auto and always require "
-                              "the engine before fetching. The bare flag means always. Use never for "
-                              "static capture. JS requires CPython 3.12-3.14 on Windows x64, "
-                              "Linux x64/ARM64 or macOS ARM64.")
-    scripts.add_argument("--no-render-js", action="store_true",
-                         help="capture --url without running JavaScript")
-    parser.add_argument("--article", action="store_true",
-                        help="keep main or article content; with none, render the whole clean page "
-                             "and set receipt article_fallback: true")
-    parser.add_argument("--no-links", dest="links", action="store_false",
-                        help="HTML only: omit readable-link destinations; inspection retains original targets")
-    parser.add_argument("--body-only", action="store_true",
-                        help="omit the title, metadata, omissions, contents and unit anchors; "
-                             "keep unit headings only for several units")
-    parser.add_argument("--out", help="write inspected Markdown here as UTF-8; default stdout")
-    parser.add_argument("--sheet", action="append",
-                        help="render only this exact workbook sheet; repeat for caller order")
-    parser.add_argument("--artifact", action="append",
-                        help="write a listed artifact as KEY=PATH, including inspection/report; repeat as needed")
-    parser.add_argument("--self-check", action="store_true", dest="self_check",
-                        help="render synthetic fixtures twice and compare; exits 0 when green")
+                         help="page scripts: auto runs them when content looks missing, always forces them, "
+                              "never turns them off; the flag alone means always; without it, auto "
+                              "with GET requests only")
+    scripts.add_argument("--no-render-js", action="store_true", help="same as --render-js never")
+    web.add_argument("--fetch-css", action="store_true",
+                     help="load the page's own stylesheets to leave out text they hide")
+    web.add_argument("--timeout", type=_timeout_seconds, metavar="SECONDS",
+                     help="longest total wait for the network and scripts, default 30")
+    other = parser.add_argument_group("other")
+    other.add_argument("--self-check", action="store_true",
+                       help="test this installation offline; exit code 0 means it works")
+    other.add_argument("--version", action="version", version="%s %s" % (RENDERED_BY, __version__),
+                       help="print the version")
+    other.add_argument("-h", "--help", action="help", help="print this help")
     return parser
+
+
+def _parse_arguments(parser: _Parser, argv) -> argparse.Namespace:
+    """Parse one request; wrong options exit 2, with a hint where the fix is known."""
+    words = list(sys.argv[1:] if argv is None else argv)
+    end = words.index("--") if "--" in words else len(words)
+    # A registered -o would read -out=a.md as the file ut=a.md and swallow names such as "-old report.txt".
+    words[:end] = [re.sub(r"\A(-o|--output)(?=\Z|=)", "--out", word) for word in words[:end]]
+    args, extras = parser.parse_known_args(words)
+    if extras:
+        parser.error("unrecognized arguments: " + " ".join(extras), _extras_hint(parser, extras))
+    for name, hint in (("url", "One address per run. Run brewdoc once for each address."),
+                       ("out", "One Markdown file per run.")):
+        values = getattr(args, name)
+        if values is not None and len(values) > 1:
+            parser.error("--%s was given %d times" % (name, len(values)), hint)
+        setattr(args, name, values and values[0])
+    if args.url is not None and (args.document is not None or args.self_check):
+        parser.error("--url cannot be combined with a local document or --self-check")
+    url_only = {"--render-js": args.render_js, "--no-render-js": args.no_render_js,
+                "--fetch-css": args.fetch_css, "--timeout": args.timeout}
+    for name, value in url_only.items():
+        if value and args.url is None:
+            parser.error("%s requires --url" % name)
+    conversion_only = {"--article": args.article, "--no-links": not args.links, "--body-only": args.body_only,
+                       "a document": args.document is not None, "--out": args.out is not None,
+                       "--sheet": args.sheet, "--artifact": args.artifact}
+    for name, value in conversion_only.items():
+        if value and args.self_check:
+            parser.error("%s cannot be combined with --self-check" % name)
+    if args.url is not None and (args.sheet or args.artifact):
+        parser.error(LOCAL_ONLY, "Leave them out, or download the file and convert it from disk.")
+    try:
+        args.artifact = _artifact_assignments(args.artifact)
+        if args.out is not None:
+            _check_name(args.out, None, INPUT_FORMATS, Path(args.document or "page").stem)
+        for key, path in (args.artifact or {}).items():
+            _check_name(path, key, INPUT_FORMATS)
+    except BrewdocError as exc:
+        parser.error(str(exc), exc.hint)
+    return args
+
+
+def _extras_hint(parser: _Parser, extras: list[str]) -> str:
+    """Suggest the closest option for a mistyped flag; a second input needs its own run."""
+    flag = next((word.partition("=")[0] for word in extras if word.startswith("-")), None)
+    if flag is None:
+        return ("One file per run. Quote names with spaces, repeat --sheet for each sheet, "
+                "save with --out FILE.md.")
+
+    # Compare --no- names only with each other, so that a suggestion never means the opposite.
+    negative = flag.lstrip("-").startswith("no")
+    names = [name for name in (*parser._option_string_actions, "--output") if name.startswith("--no-") == negative]
+    close = get_close_matches(flag, names, n=1, cutoff=0.85)
+    return "Did you mean %s?" % close[0] if close else "Run brewdoc --help"
 
 
 def main(argv=None) -> int:
@@ -119,23 +232,7 @@ def main(argv=None) -> int:
 def _run_command(argv) -> int:
     """Print the JSON receipt, then the Markdown unless `--out` was given."""
     parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.url is not None and (args.document is not None or args.self_check):
-        parser.error("--url cannot be combined with a local document or --self-check")
-    if args.render_js and args.url is None:
-        parser.error("--render-js requires --url")
-    if args.no_render_js and args.url is None:
-        parser.error("--no-render-js requires --url")
-    if args.fetch_css and args.url is None:
-        parser.error("--fetch-css requires --url")
-    if args.timeout is not None and args.url is None:
-        parser.error("--timeout requires --url")
-    if args.article and args.self_check:
-        parser.error("--article cannot be combined with --self-check")
-    if not args.links and args.self_check:
-        parser.error("--no-links cannot be combined with --self-check")
-    if args.body_only and args.self_check:
-        parser.error("--body-only cannot be combined with --self-check")
+    args = _parse_arguments(parser, argv)
     if args.self_check:
         return self_check()
     if args.url is not None:
@@ -151,19 +248,14 @@ def _run_command(argv) -> int:
         parser.print_usage()
         return EXIT_USAGE
     else:
-        try:
-            artifact_outputs = _artifact_assignments(args.artifact)
-        except BrewdocError as exc:
-            route = _route(Path(args.document))
-            if route.name == "html":
-                route = _html_receipt_route(args.article, args.links)
-            rc, line, markdown = EXIT_FAIL, _line(route, False, str(exc), args.document), ""
-        else:
-            rc, line, markdown = run(
-                args.document, args.out, sheets=args.sheet, artifact_outputs=artifact_outputs,
-                article=args.article, body_only=args.body_only, links=args.links)
+        rc, line, markdown = run(args.document, args.out, sheets=args.sheet, artifact_outputs=args.artifact,
+                                 article=args.article, body_only=args.body_only, links=args.links)
     print(json.dumps(line, ensure_ascii=True, sort_keys=True))
+    if rc != EXIT_OK and sys.stderr and sys.stderr.isatty():
+        print("%s: error: %s" % (RENDERED_BY, _explained(line["reason"], line.get("hint"))), file=sys.stderr)
     if rc == EXIT_OK and not args.out:
+        if sys.stdout is None:  # started without stdout, so nobody received the Markdown
+            return EXIT_FAIL
         if hasattr(sys.stdout, "buffer"):
             sys.stdout.flush()
             sys.stdout.buffer.write(markdown.encode("utf-8"))

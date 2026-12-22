@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import zlib
 from bisect import bisect_right
 
 from pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
@@ -16,6 +17,7 @@ from brewdoc._inspection_common import InspectionLimit
 
 CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms",
                 "attachments", "images", "external_references", "hidden_structures")
+WHITE_SPACE = b"\x00\t\n\x0c\r "
 
 
 class PDFSourceError(BrewdocError):
@@ -157,8 +159,9 @@ class _Parser(PDFParser):
             value._source_span = self.fp.start + start, self.fp.start + start + length
             self.source.claim(*value._source_span, "stream-payload")
             self.push((pos, value))
-        elif self.stream_mode and token in (self.KEYWORD_OBJ, self.KEYWORD_ENDOBJ):
-            raise PDFSourceError("PDF ObjStm body contains indirect-object keywords", self.location)
+        elif self.stream_mode and token is not self.KEYWORD_NULL:
+            # Native dispatch would drop the value before `xref` or keep an unknown word as a value.
+            raise PDFSourceError("PDF ObjStm body or trailer contains a keyword that is not an object", self.location)
         else:
             super().do_keyword(pos, token)
 
@@ -376,6 +379,20 @@ class PDFRevision(PDFDocument):
         self.close()
 
 
+def header_base(data: bytes) -> int:
+    """Return where the document starts behind other bytes when its offsets count from its header, else 0."""
+    starts = [match.start() for match in re.finditer(rb"%PDF-", data[:1024])]
+    if not starts or not starts[0]:
+        return 0
+    declared = re.findall(rb"startxref\s+(\d{1,20})", data)
+    at, section = min(int(declared[-1]), len(data)) if declared else 0, re.compile(rb"(?<!\d)(?:xref|\d+\s+\d+\s+obj)")
+    # An exact hit decides: blanks before a section also stand there when the offset misses it by a few bytes.
+    for start in (0, *starts):
+        if section.match(data, start + at):
+            return start
+    return 0 if section.match(data[at:at + 64].lstrip()) else starts[0]
+
+
 class PDFSource:
     """Own physical rows, section links and source accounting for one PDF operation."""
 
@@ -383,20 +400,20 @@ class PDFSource:
 
     def __init__(self, data, context, document, decode_stream):
         self.data, self.context, self.document, self.decoder = data, context, document, decode_stream
-        self.source = self
+        self.source, self.base = self, header_base(data)
         self.sections, self.rows, self.revisions = [], [], []
         self.claims, self.orphans, self.regions, self.problems = [], [], [], []
-        self.by_offset, self.payloads, self.decoded = {}, {}, {}
+        self.by_offset, self.payloads, self.decoded, self.refused = {}, {}, {}, {}
         self.row_indexes = {}
         self._offsets, self._offset_index = set(), None
         self._problem_keys, self._claim_keys = set(), set()
-        self._accounting_stopped = False
+        self.accounting_stopped = False
         self.validated_rows = set()
         self.conflicts = []
         context.check("source_bytes", len(data), {"kind": "pdf"})
         parser = _Parser(_Cursor(data, context, {"kind": "pdf"}), self, self, {"kind": "pdf"})
         try:
-            start = PDFDocument.find_xref(self, parser)
+            start = self.base + PDFDocument.find_xref(self, parser)
             self._read_chain(start)
             self._linearization()
             self._revisions(start)
@@ -431,6 +448,10 @@ class PDFSource:
             raise PDFSourceError("PDF %s is outside its valid integer range" % field, location)
         return value
 
+    def _position(self, value, field, location, *, end=False):
+        """Turn a declared offset into its place in the file; an `end` may equal the file length."""
+        return self.base + self._integer(value, field, location, maximum=len(self.data) - self.base - (not end))
+
     def _read_chain(self, start):
         active, stack = set(), [(start, "main", False)]
         while stack:
@@ -458,12 +479,12 @@ class PDFSource:
             trailer = section["trailer"]
             if role != "supplement" and "Prev" in trailer:
                 edge = location | {"reference_field": "Prev", "target_offset": trailer["Prev"]}
-                previous = self._integer(trailer["Prev"], "Prev offset", edge, maximum=len(self.data) - 1)
+                previous = self._position(trailer["Prev"], "Prev offset", edge)
                 section["previous"] = previous
                 stack.append((previous, "main", False))
             if "XRefStm" in trailer:
                 edge = location | {"reference_field": "XRefStm", "target_offset": trailer["XRefStm"]}
-                supplement = self._integer(trailer["XRefStm"], "XRefStm offset", edge, maximum=len(self.data) - 1)
+                supplement = self._position(trailer["XRefStm"], "XRefStm offset", edge)
                 section["supplement"] = supplement
                 stack.append((supplement, "supplement", False))
 
@@ -486,7 +507,7 @@ class PDFSource:
                 fields = line.strip().split()
                 if not fields:
                     continue
-                if fields[0] == b"trailer":
+                if fields[0].startswith(b"trailer"):
                     parser.seek(position)
                     _position, keyword = parser.nexttoken()
                     parser.stream_mode = True
@@ -556,6 +577,7 @@ class PDFSource:
         if object_id in self.row_indexes[section["offset"]]:
             raise PDFSourceError("PDF xref section repeats an object ID", location)
         self.context.charge("records", 1, location)
+        target += self.base if kind == 1 else 0
         row = {"id": "xref@%d/row/%d" % (section["offset"], len(section["rows"]) + 1),
                "section": section["offset"], "ordinal": len(section["rows"]) + 1,
                "object_id": object_id, "type": kind, "target": target,
@@ -578,14 +600,16 @@ class PDFSource:
     def _linearization(self):
         """Group only a measured Appendix F first-page/main pair in the original base."""
         location = {"kind": "pdf", "linearization": True}
-        parser = _Parser(_Cursor(self.data, self.context, location, 0, min(1024, len(self.data))), self, self, location)
+        opening = min(self.base + 1024, len(self.data))
+        parser = _Parser(_Cursor(self.data, self.context, location, self.base, opening), self, self, location)
         try:
             offset, object_id = parser.nexttoken()
+            offset += self.base
             _, generation = parser.nexttoken()
             _, keyword = parser.nexttoken()
             if type(object_id) is not int or type(generation) is not int or keyword is not KWD(b"obj"):
                 return
-            value, _, end = self.read_object(offset, object_id, generation, self, bound=min(1024, len(self.data)))
+            value, _, end = self.read_object(offset, object_id, generation, self, bound=opening)
         except InspectionLimit:
             raise
         except Exception:
@@ -595,17 +619,18 @@ class PDFSource:
         try:
             if type(value["Linearized"]) not in (int, float) or value["Linearized"] != 1:
                 raise PDFSourceError("PDF Linearized marker is invalid", location)
-            length = self._integer(value.get("L"), "linearized L", location, maximum=len(self.data))
-            target = self._integer(value.get("T"), "linearized T", location, maximum=length - 1)
+            length = self._position(value.get("L"), "linearized L", location, end=True)
+            target = self._position(value.get("T"), "linearized T", location)
             first_page = self._integer(value.get("O"), "linearized O", location)
             count = self._integer(value.get("N"), "linearized N", location)
-            page_end = self._integer(value.get("E"), "linearized E", location, maximum=length)
+            page_end = self._position(value.get("E"), "linearized E", location, end=True)
             hint = value.get("H")
             if (not first_page or not count or not isinstance(hint, list) or len(hint) not in (2, 4)
                     or any(type(item) is not int or item < 0 for item in hint)
-                    or any(start + size > length for start, size in zip(hint[::2], hint[1::2]))):
+                    or not target < length or page_end > length
+                    or any(self.base + start + size > length for start, size in zip(hint[::2], hint[1::2]))):
                 raise PDFSourceError("PDF linearization page or hint bounds are invalid", location)
-            first = next((part for part in self.sections if end <= part["offset"] < 1024
+            first = next((part for part in self.sections if end <= part["offset"] < self.base + 1024
                           and _metadata_only(self.data[end:part["offset"]])), None)
             main = self.by_offset.get(first["previous"]) if first else None
             if (main is None or main["previous"] is not None or not end < first["offset"] < page_end <= main["offset"] < length
@@ -615,22 +640,25 @@ class PDFSource:
             if self.data[main["offset"]:main["offset"] + 4] == b"xref":
                 entry_start = rows[0]["row_start"] if rows else 0
                 if (not rows or rows[0]["type"] != 0 or target + 1 != entry_start
-                        or self.data[target] not in (0, 9, 10, 12, 13, 32)
+                        or self.data[target] not in WHITE_SPACE
                         or [row["object_id"] for row in rows] != list(range(len(rows)))
                         or any(row["type"] != 1 for row in rows[1:])):
                     raise PDFSourceError("PDF linearized main table does not match T or consecutive rows", location)
-            elif target != main["offset"]:
+            elif target != main["offset"] and not (target + 1 == main["offset"] and self.data[target] in WHITE_SPACE):
                 raise PDFSourceError("PDF linearized main stream does not match T", location)
             first_rows = self.row_indexes[first["offset"]]
             all_ids = set(first_rows) | set(self.row_indexes[main["offset"]])
-            linear = first_rows.get(object_id)
+            linear, page = first_rows.get(object_id), first_rows.get(first_page)
+            # Xref streams also list free rows and objects compressed in a first-page container.
+            containers = [first_rows.get(row["target"]) for row in first_rows.values() if row["type"] == 2]
             if (linear is None or linear["type"] != 1 or linear["target"] != offset
-                    or first_page not in first_rows or any(row["type"] != 1 for row in first_rows.values())
+                    or page is None or page["type"] == 0 or any(row["type"] not in (0, 1, 2) for row in first_rows.values())
+                    or any(row is None or row["type"] != 1 for row in containers)
                     or set(first_rows) & set(self.row_indexes[main["offset"]])
                     or first["trailer"].get("Size") != max(all_ids) + 1):
                 raise PDFSourceError("PDF linearized first-page rows do not match the base inventory", location)
             base_parser = _Parser(_Cursor(self.data, self.context, location, 0, length), self, self, location)
-            if PDFDocument.find_xref(self, base_parser) != first["offset"]:
+            if self.base + PDFDocument.find_xref(self, base_parser) != first["offset"]:
                 raise PDFSourceError("PDF linearized L does not end at the original base footer", location)
             first["linearized_main"] = main["offset"]
             main["linearized_owner"] = first["offset"]
@@ -767,26 +795,34 @@ class PDFSource:
         span = getattr(stream, "_source_span", (location.get("xref_offset"), stream.objid))
         identity = ("decoded-stream", span, repr(metadata), view.revision["id"] if getattr(view, "decipher", None) else "plain")
         if identity in self.decoded:
-            stream.data = self.context.payloads[self.decoded[identity]]
+            stream.decoded_artifact = self.decoded[identity]
+            stream.data = self.context.payloads[stream.decoded_artifact]
             return stream.data
+        if identity in self.refused:
+            # Unpacking it again for every revision would cost time that no counter sees.
+            kind, stream._inspection_decode_error = self.refused[identity]
+            raise kind(stream._inspection_decode_error)
         self.retain(("raw-stream", span), "pdf-stream", location, stream.rawdata or b"")
         stream.attrs = original | metadata
         try:
             decoded = self.decoder(stream, self.context, location)
+        except (BrewdocError, ValueError, zlib.error) as exc:
+            self.refused[identity] = InspectionLimit if isinstance(exc, InspectionLimit) else BrewdocError, str(exc)
+            raise
         finally:
             stream.attrs = original
         artifact = self.retain(identity, "pdf-decoded-stream", location | {"encoding": "decoded"}, decoded)
-        self.decoded[identity] = artifact
+        self.decoded[identity] = stream.decoded_artifact = artifact
         return decoded
 
     def account_regions(self):
         """Retain unknown source spans and discover disconnected sections without stream-body searches."""
-        if self._accounting_stopped:
+        if self.accounting_stopped:
             return tuple(self.regions)
         try:
             return self._account_regions()
         except InspectionLimit as exc:
-            self._accounting_stopped = True
+            self.accounting_stopped = True
             location = self.context.exhausted[-1]["location"] if self.context.exhausted else {"kind": "pdf"}
             self.problem(str(exc), location)
             return tuple(self.regions)
@@ -794,6 +830,9 @@ class PDFSource:
     def _account_regions(self):
         """Propagate shared exhaustion immediately while continuing ordinary malformed-source recovery."""
         examined = set()
+        if self.base:
+            # Bytes before the document stay as evidence; they are no gap in reading it.
+            self._keep(0, self.base, "pdf-unclaimed-source")
         while True:
             pending = [revision for revision in self.revisions if revision["id"] not in examined]
             for revision in pending:
@@ -845,6 +884,13 @@ class PDFSource:
         for item in self.orphans:
             self.problem("PDF unindexed object has no established revision context", item["location"])
         return tuple(self.regions)
+
+    def _keep(self, start, end, kind):
+        """Retain source bytes that hold no object and claim their span."""
+        location, data = {"kind": "pdf", "byte_start": start, "byte_end": end, "byte_basis": "file"}, self.data[start:end]
+        artifact = self.retain(("region", start, end), kind, location, data)
+        self.regions.append({"kind": kind, "location": location, "data": data, "artifact": artifact})
+        self.claim(start, end, kind)
 
     def _region(self, start, end):
         location = {"kind": "pdf", "byte_start": start, "byte_end": end, "byte_basis": "file"}
@@ -923,9 +969,7 @@ class PDFSource:
             remaining.append(data[cursor:])
             nontrivial = nontrivial or not _metadata_only(b"".join(remaining))
             kind = "pdf-unclaimed-source" if nontrivial else "pdf-source-metadata"
-            artifact = self.retain(("region", start, end), kind, location, data)
-            self.regions.append({"kind": kind, "location": location, "data": data, "artifact": artifact})
-            self.claim(start, end, kind)
+            self._keep(start, end, kind)
             if nontrivial:
                 self.problem("PDF source region remains opaque and unparsed", location)
         return discovered

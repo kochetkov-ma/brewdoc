@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from inspection_contract import rendering_bytes, rendering_result
+from inspection_contract import rendering_result
 
 import brewdoc
 from test_contract import NOT_APPLICABLE, schema_two, zero_tally
@@ -35,12 +35,13 @@ def test_docx_ignores_near_match_namespaces_inside_valid_word_body(tmp_path, nam
     ), "namespace suffixes, unqualified tags and different local-name case must stay excluded"
 
 
-def test_empty_docx_body_keeps_one_empty_chapter_and_exact_success_receipt(tmp_path):
-    # GIVEN an empty main-story body with no heading or paragraph
+def test_empty_docx_body_keeps_one_empty_chapter_and_the_service_refuses_it(tmp_path):
+    # GIVEN an empty main-story body with no heading or paragraph and an earlier output
     path = docx(tmp_path / "empty.docx", "")
     out = tmp_path / "empty.md"
-    omissions = ["images, charts and the text drawn inside them",
-                 "tracked changes, comments, footnotes, headers and footers",
+    omissions = ["images, charts, diagrams and embedded objects - only names and alternative text",
+                 "deleted and moved-away text, comments, page headers and footers",
+                 "text styling other than bold, italic, strikethrough, superscript and subscript",
                  "a table's own formatting - only its cells, row by row"]
     expected = schema_two(
         path, '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n',
@@ -48,20 +49,19 @@ def test_empty_docx_body_keeps_one_empty_chapter_and_exact_success_receipt(tmp_p
         count=1, keys="chapter/000001", pages=0, sheets=0, chapters=1, tables=0, text_regions=0,
         omissions="\n".join("- " + item for item in omissions),
         contents='- [Chapter 1: "Body"](#brewdoc-chapter-000001)')
-    receipt = {"file_ok": True, "route": "doc", "source": "empty.docx", "out": str(out),
-               "reason": "doc rendered: 1 chapters, 0 tables, 0 text regions, 0 column splits",
-               "receipt_schema": "brewdoc.receipt/1", "unit_kind": "chapter", "units": 1,
+    receipt = {"file_ok": False, "route": "doc", "source": "empty.docx", "out": None,
+               "reason": "no readable text: %s" % path,
+               "receipt_schema": "brewdoc.receipt/1", "unit_kind": "chapter", "units": 0,
                "tables": 0, "text_regions": 0, "columns_split": 0, "broken_ligature_words": 0,
-               "dropped": zero_tally()["dropped"], "not_carried": omissions, "artifacts": [],
-               "markdown_schema": "brewdoc.markdown/2", "unit_keys": ["chapter/000001"]}
-    assert out.exists() is False, "the empty-document output must start absent"
+               "dropped": zero_tally()["dropped"], "not_carried": omissions}
+    out.write_bytes(b"earlier output")
     # WHEN both adapter and service render the empty document
     rendered = brewdoc.render_doc(path)
-    result = rendering_result(brewdoc.run(path, out), out)
-    # THEN the empty Body chapter is navigable and counted without a text region
-    assert (rendered, result, rendering_bytes(out.read_bytes())) == (
-        (expected, {**zero_tally(), "chapters": 1}), (0, receipt, expected), expected.encode("ascii"),
-    ), "empty DOCX must preserve complete metadata, body hashes, receipt and output bytes"
+    result = rendering_result(brewdoc.run(path, out))
+    # THEN the adapter keeps the empty Body chapter and the service refuses it without touching the output
+    assert (rendered, result, out.read_bytes()) == (
+        (expected, {**zero_tally(), "chapters": 1}), (1, receipt, ""), b"earlier output",
+    ), "an empty DOCX must keep its adapter document and must not become an empty success"
 
 
 def package(path: Path, members: dict[str, str | bytes]) -> Path:
@@ -128,7 +128,7 @@ def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, na
         "<m:AlternateContent><m:Choice>" + paragraph("wrong") + "</m:Choice>"
         "<m:Fallback><w:tbl><w:tr>" + cell("kept") + cell("again") + "</w:tr></w:tbl></m:Fallback>"
         "<m:Fallback>" + paragraph("later") + "</m:Fallback></m:AlternateContent>",
-        paragraph_xml("<w:t>ab</w:t><m:AlternateContent><m:Choice><w:t>wrong</w:t></m:Choice>"
+        paragraph_xml("<w:t>ab</w:t><m:AlternateContent><m:Choice><w:t> only </w:t></m:Choice>"
                       "</m:AlternateContent><w:t>cd</w:t>"),
         paragraph_xml('<w:t>in</w:t><x:p xmlns:x="urn:other"><x:t>wrong</x:t><w:t>line</w:t></x:p>'),
         paragraph("wide\u2003") + paragraph("\u2003spaces") + paragraph("raw\n") + paragraph("break"),
@@ -142,13 +142,13 @@ def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, na
     # WHEN rendering through the Unicode service and ASCII wrapper
     code, receipt, markdown = rendering_result(brewdoc.run(path))
     legacy, tally = brewdoc.render_doc(path)
-    # THEN only nonempty groups separate, with one outer span and one escaped pipe
+    # THEN nonempty paragraphs and nested rows are lines, with one outer span and one escaped pipe
     expected = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
-                "| café 東京 |  | \\| |\n| --- | --- | --- |\n"
-                "| before A B B after |  |  |\n| international 42 |  |  |\n"
-                "| a b c d e |  |  |\n| kept again |  |  |\n| abcd |  |  |\n| inline |  |  |\n"
-                "| wide spaces raw break |  |  |\n")
-    ascii_body = expected.replace("café 東京", "cafe ??").replace("wide spaces", "wide? ?spaces")
+                "| café<br>東京 |  | \\| |\n| --- | --- | --- |\n"
+                "| before<br>A B<br>B<br>after |  |  |\n| international<br>42 |  |  |\n"
+                "| a b<br>c<br>d<br>e |  |  |\n| kept again |  |  |\n| ab only cd |  |  |\n| inline |  |  |\n"
+                "| wide<br>spaces<br>raw<br>break |  |  |\n")
+    ascii_body = expected.replace("café<br>東京", "cafe<br>??").replace("wide<br>spaces", "wide?<br>?spaces")
     counts = {**zero_tally(), "chapters": 1, "tables": 1}
     assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["dropped"],
             body(markdown), body(legacy), tally) == (
@@ -160,15 +160,16 @@ def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, na
 @pytest.mark.corpus
 @pytest.mark.parametrize("stem,digest,table_count,headings,regions,table", [
     ("tika-testWORD", "67797f5691cb5346201f1c40000a959f9f08d05d0b4493b4291e8d5f16e81e65", 2,
-     ["Sample Word Document Title", "Heading Level 1", "Heading Level 2", "Heading Level 3"], 10,
-     "| This is a table |  |\n| --- | --- |\n|  | Nested table More of our nested table |\n"
+     ["Sample Word Document Title", "Heading Level 1"], 12,
+     "| This is a table |  |\n| --- | --- |\n|  | Nested table<br>More of our nested table |\n"
      "| The table has things in it |  |\n"),
     ("poi-deep-table-cell", "31c5bfe1f68c98699cb356891de2e02fe223f633706d666c430ca79fd2cdf6bb",
-     5000, ["Body"], 0, "| " + " ".join(f"Nested level {i}" for i in range(5000)) + " |\n| --- |\n"),
+     5000, ["Body"], 0, "| " + "<br>".join(f"Nested level {i}" for i in range(5000)) + " |\n| --- |\n"),
     ("libreoffice-negative-cell-margin-twips",
      "874b4a87e9230f42383ca7f15077081b4f9733d3d5c45bf8c0411f48b91b1108", 1, ["Body"], 0,
-     "| Party time |  |  |\n| --- | --- | --- |\n"
-     "| Full Legal Name: | Appalatian Leather Co. -hereinafter Foo- | Spaghetti Hurling Inc. -hereinafter Baa |\n"
+     "| ***Party time*** |  |  |\n| --- | --- | --- |\n"
+     "| *Full Legal Name:* | **Appalatian Leather Co.**<br>-hereinafter **Foo**- "
+     "| **Spaghetti Hurling Inc.**<br>-hereinafter **Baa** |\n"
      "|  |  |  |\n"),
 ], ids=["tika", "deep", "sibling"])
 def test_docx_corpus_preserves_cell_boundaries(stem, digest, table_count, headings, regions, table):
@@ -255,15 +256,14 @@ def test_docx_recognizes_only_title_and_heading_one_through_nine(tmp_path):
     # WHEN the document is rendered
     markdown, tally = brewdoc.render_doc(path)
 
-    # THEN Title, Heading1, and Heading9 split chapters while Heading0 remains body text
+    # THEN Title and Heading1 split chapters, Heading9 stays inside one and Heading0 remains body text
     expected = (
         '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Document title"\n\ntitle body\n\n'
         '<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "First"\n\nfirst body\n\n'
-        '<a id="brewdoc-chapter-000003"></a>\n## Chapter 3: "Ninth"\n\n'
-        "Heading zero\n\nninth body\n"
+        "###### Ninth\n\nHeading zero\n\nninth body\n"
     )
     assert body(markdown) == expected, "Heading0 must not be promoted to a document chapter"
-    assert tally["chapters"] == 3, "only the three supported heading styles must create chapters"
+    assert tally["chapters"] == 2, "only Title and level 1 headings must create chapters"
 
 
 def test_docx_treats_tabs_breaks_and_carriage_returns_as_text_controls(tmp_path):

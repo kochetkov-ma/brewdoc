@@ -30,9 +30,9 @@ MAX_ASSET = 512 * 1024 * 1024
 CONTROLS = {"release-manifest.json", "SHA256SUMS", "staged-body.md"}
 CI_ARTIFACTS = ("ci-dist", "ci-native-assets", "ci-npm-release",
                 *("ci-npm-consumer-" + target for target in NPM_TARGETS))
-TOOLS = {"python": "3.12.14", "uv": "0.14.0", "node": "24.24.0", "npm": "12.2.3"}
+TOOLS = {"python": "3.12.16", "uv": "0.14.0", "node": "24.24.0", "npm": "12.2.3"}
 LIGHTWEIGHT_FILES = {
-    "RELEASING.md",
+    "RELEASING.md", "tests/test_docs.py",
     ".github/workflows/release.yml", ".github/workflows/release_assets.py", "tests/test_release_assets.py",
 }
 

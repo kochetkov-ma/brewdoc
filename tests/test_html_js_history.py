@@ -170,8 +170,8 @@ def test_inline_module_inserted_after_push_uses_the_effective_base(base, directo
 
 
 @pytest.mark.parametrize("url,reason", [
-    ("https://fixture.test:0443/item", "URL ambiguous port refused"),
-    ("https://user@fixture.test/item", "URL scheme, host or credentials refused"),
+    ("https://fixture.test:0443/item", "URL port refused"),
+    ("https://user@fixture.test/item", "URL credentials refused"),
 ])
 def test_history_cannot_normalize_away_a_parent_policy_refusal(url, reason):
     # GIVEN a forbidden request spelling after a valid route change

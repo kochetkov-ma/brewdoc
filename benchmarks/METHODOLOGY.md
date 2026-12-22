@@ -2,8 +2,8 @@
 
 Run from the repository checkout with its prepared Python 3.12 environment.
 Use [corpus.json](corpus.json) and [capture_results.py](capture_results.py).
-Do not install or discover tools during measurement. The corpus contains 55
-inputs: 13 `core` documents and 42 `feature_probe` documents. Select all 55;
+Do not install or discover tools during measurement. The corpus contains 56
+inputs: 13 `core` documents and 43 `feature_probe` documents. Select all 56;
 report the groups separately. These inputs are also test fixtures, not a
 held-out evaluation set.
 
@@ -11,11 +11,13 @@ A targeted HTML run selects the seven `format: html` records and records that
 selection explicitly. Its 14 capture locations are a partial corpus run.
 An EPUB acceptance run selects the two existing `format: epub` records, with
 four accepted capture locations. Failed quality captures remain separate evidence.
-Complete current runs have 110 locations, one per input per pass. Historical
+Complete current runs have 112 locations, one per input per pass. Historical
 runs retain their own frozen manifests, input counts and results; this
 expansion does not alter them.
 Coordinate quiet timing windows under the active task's resource protocol.
 Concurrent heavy checks cannot establish performance acceptance.
+The two-pass capture reviews output quality and repeatability. To compare the speed
+of two releases, use [the speed comparison](#compare-speed-with-an-earlier-release).
 
 ## Freeze the context
 
@@ -149,13 +151,109 @@ available files, and explain the missing record in the summary.
 `elapsed_seconds` measures wall time around subprocess invocation, including
 interpreter startup, imports, rendering, output writes and termination cleanup.
 It excludes input hashing and final artifact inventory. It is neither CPU time
-nor extraction-only time. Report seconds for both passes and their totals.
+nor extraction-only time. On macOS and Linux the helper blocks until the process
+ends. Up to 0.11.0, a run with a timeout checked for the end in steps of up to 50 ms,
+so do not compare those seconds with newer ones. Report seconds for both passes and
+their totals.
 Ordered passes can differ because of filesystem caches and system load; do not
 label them cold/warm measurements or infer a speed improvement from two values.
 
+## Compare speed with an earlier release
+
+A release claims a change of instructions of at least 3%, and of peak memory only if the ranges of both versions do
+not overlap, from three runs of each version in turn on one computer that counts instructions. It claims nothing from
+processor time, from wall time on a busy computer or from values of two computers. The 0.12.0 table compares with 0.11.1
+and was measured on the Mac with the M4 Max by a script outside this repository. The rest of this section describes the
+tool in this repository.
+
+[compare_latency.py](compare_latency.py) measures two Git revisions on one macOS or
+Linux host. It reads the module list from each revision and the documents from
+`corpus.json`, so new modules and new inputs need no change to the tool.
+
+Use a quiet host on mains power with no other jobs. Commit the candidate first,
+because uncommitted changes are not measured. The output directory must be new:
+
+```sh
+.venv/bin/python benchmarks/compare_latency.py compare \
+  --baseline-ref v0.11.0 --candidate-ref HEAD --output <new-directory>
+```
+
+What the tool does:
+
+1. It exports `src/brewdoc` of both revisions with `git archive`. It compiles these
+   modules and the installed dependencies, as an installation does. One probe process
+   per revision confirms that the exported copy is the one imported. Both revisions run
+   with the Python and the dependencies of the current environment. `context.json` lists
+   the locked dependencies of each revision. If `same_dependencies` is `false`, they
+   differ and the result shows the change in BrewDoc's source only.
+2. It checks every corpus document against its recorded hash and generates nine
+   scale documents: HTML tables with 10,000 and 90,000 cells, workbooks with 10,000
+   dense and 10,000 sparse cells, 1,000 rows with and without merged cells, an ODS
+   sheet with 10,000 cells, a DOCX table with 1,000 rows and a deck with 200 slides.
+3. It writes `context.json` with revisions, versions, settings and all hashes. Then it
+   runs four blocks in the order baseline, candidate, candidate, baseline. A block
+   starts 7 fresh processes per document and mode (`--samples`), one at a time.
+4. It checks the sources and the documents again after the last block.
+
+There are two modes. `complete` is the command line conversion with inspection and
+receipt. `readable` calls the public function that only renders Markdown:
+`render_pdf`, `render_html`, `render_doc`, `render_presentation` or `render_epub`.
+Workbooks have no `readable` row because `render_book` reads cells through the
+inspection code. EML, ODT, ODP, Markdown and text have no public renderer.
+
+| Value | Meaning |
+|---|---|
+| `wall_seconds` | From process start until it has ended, without polling |
+| `cpu_seconds` | User plus system time |
+| `peak_memory_bytes` | Largest resident size. The tool converts the KiB that Linux reports |
+| `instructions` | From `/usr/bin/time -l` on macOS or `perf stat` on Linux, otherwise `null` |
+
+The counter program starts the measured process, so its own small cost is part of both
+revisions. On macOS the instruction count covers only that process, not any child it
+starts, while CPU time covers both. On Linux a process also inherits the peak memory of
+the comparison itself, recorded as `harness_peak_memory_bytes`. A Linux value at or near
+it means "at most this much".
+
+The tool reads the one-minute load before and after each block and after every
+process. If any reading is above `--load-limit`, it discards the whole block. The
+default is 2.5, because the comparison itself adds about 1. Discarded blocks stay in
+`block-N.json` but do not enter the summary, and the exit code is 1. Repeat the whole
+run in that case. `--load-limit 0` turns the check off. Use that only to test the tool
+and never to publish numbers. A process that runs longer than `--timeout` (60 seconds)
+is stopped with its children.
+
+`comparison.json` has one record per document and mode:
+
+- `outcome` is `converted` (exit code 0, a positive receipt and a Markdown file),
+  `refused` (exit code 1, a negative receipt and no Markdown file), `failed` or
+  `timeout`. Only conversions enter the cost figures. A process killed under `perf`
+  after it wrote both the Markdown file and the receipt is not detected and counts as
+  `converted`.
+- `output` compares exit code, standard output, standard error and Markdown bytes.
+  `same` means that every run of both revisions matched. The receipt contains the hash
+  of the inspection report, so this covers the report too. `changed` means that the
+  revisions differ. An optimization must not cause that. For a release, list the
+  approved output changes next to the speed figures. `unstable` means that one revision
+  gave different results for the same document, which is a defect.
+- Each value has its count, minimum and median for baseline `A` and candidate `B`.
+- `speed` is `faster` or `slower` only if every run of both revisions converted, both
+  block pairs agree, the change of median CPU time is more than three times the relative
+  interquartile range and the instructions, where available, moved the same way.
+  Everything else is `unproven`.
+
+The last line of the output counts failed, timed out, refused, changed and unstable rows.
+Exit code 0 only means that no block was discarded. It does not mean that both revisions
+gave the same output, so read these counts before using any figure.
+
+Files in `outputs/` are named by their hash, so any two results can be compared.
+Publish minimum, median and count, and keep `core`, `feature_probe` and `scale` apart.
+A run with `--inputs` covers part of the corpus, has `all_inputs: false` and cannot
+support a release claim. Most corpus documents are small and mainly measure process
+start. Repeated `run()` calls inside one process are not measured.
+
 ## Compare observations
 
-For a complete current run, check all 110 capture locations, helper exits, tool
+For a complete current run, check all 112 capture locations, helper exits, tool
 statuses and `capture_errors`. A command exit of zero does not override incomplete capture.
 Verify hashes of saved artifacts before review. Keep scan refusals and other
 failures visible in the result table.
@@ -225,7 +323,7 @@ bundle in `benchmarks/results/<run-id>/` is versioned in the repository.
 The [results registry](results/README.md) links reviewed comparisons and historical
 bundles with their summaries and actual outputs.
 
-Select a completed full run explicitly for sharing. It must account for all 55
+Select a completed full run explicitly for sharing. It must account for all 56
 inputs in every pass, including refusals and failures, and retain provenance,
 source identity, output-integrity checks and source-based quality review.
 Quality failures belong in the bundle; a green quality verdict is not required.

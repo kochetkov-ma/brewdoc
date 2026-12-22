@@ -1,12 +1,15 @@
 """Original HTML and pass-through text inspection regressions."""
 
 import socket
+import codecs
 import html
 import base64
 import hashlib
+import io
 import json
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
@@ -307,6 +310,38 @@ def test_data_url_payloads_keep_exact_bytes_metadata_and_shared_recursive_callba
     assert "byte_start" not in calls[0][4], "decoded payload bytes must not claim original encoded-source offsets"
 
 
+def test_a_processing_instruction_has_a_valid_path_in_the_recovered_tree():
+    # GIVEN server code that a browser leaves in the page as a processing instruction
+    source = b"<p>a<?php echo 1 ?>b</p>"
+    context = InspectionContext()
+    document = context.document(source, "page.html", parent=None, location={"kind": "source"})
+    # WHEN the recovered tree is recorded
+    inspect_html(source, "page.html", context, document)
+    # THEN each child of the paragraph has its own XPath step
+    paths = [item["location"]["xpath"].partition("/p[1]/")[2] for item in context.components if item["kind"] == "dom_node"]
+    assert list(filter(None, paths)) == ["text()[1]", "processing-instruction()[1]", "text()[2]"], (
+        "a path that names no node type cannot be followed in the page")
+
+
+@pytest.mark.parametrize("media", ["application/octet-stream", "application/pdf"])
+def test_an_inline_archive_that_stores_a_pdf_is_not_read_as_a_pdf(media):
+    # GIVEN an archive whose first member is a stored PDF
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("report.pdf", b"%PDF-1.4\n%%EOF\n")
+    payload = stream.getvalue()
+    assert b"%PDF-" in payload[:1024], "the PDF header must lie within the searched bytes"
+    source = b'<object data="data:%s;base64,%s"></object>' % (media.encode(), base64.b64encode(payload))
+    context, calls = InspectionContext(), []
+    document = context.document(source, "data.html", parent=None, location={"kind": "source"})
+    # WHEN the page is inspected with a scanner for documents inside it
+    inspect_html(source, "data.html", context, document, scan_embedded=lambda *args, **_options: calls.append(args))
+    # THEN the exact bytes stay as an opaque part that no document reader opens
+    parts = [(context.payloads[item["artifact"]], item["disposition"]) for item in context.components
+             if item["kind"] == "data_url_payload"]
+    assert (parts, calls) == ([(payload, "opaque")], []), "an archive must never be named and opened as a PDF"
+
+
 @pytest.mark.parametrize("url", ["data:image/png;base64,%%%%", "data:text/plain,%GG", "data:image/png;base64,AQ="])
 def test_malformed_data_url_payloads_leave_explicit_incomplete_coverage(url):
     # GIVEN malformed inline bytes whose source URL remains intact
@@ -411,7 +446,6 @@ import importlib.abc
 import json
 from pathlib import Path
 import sys
-import pdfplumber
 import python_calamine
 
 mode, directory = sys.argv[1], Path(sys.argv[2])
@@ -423,7 +457,7 @@ class NativeBlocker(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError("simulated native parser absence")
 sys.meta_path.insert(0, NativeBlocker())
 if mode == "unsupported-version":
-    sys.version_info = (3, 15, 0, "final", 0)
+    sys.version_info = (3, 16, 0, "final", 0)
 from brewdoc import inspect_document, read_document_artifact, run
 from brewdoc.selfcheck import synthetic_docx
 source, legacy = directory / "source.html", directory / "legacy.docx"
@@ -515,22 +549,6 @@ def test_script_data_resource_unknown_charset_keeps_bytes_and_incomplete_source_
         "script declarations alone cannot complete unavailable literal-source decoding")
 
 
-def test_normal_markdown_contains_literal_data_script_source_in_active_content(tmp_path):
-    # GIVEN readable HTML whose script resource is available as UTF-8 data bytes
-    from brewdoc import run
-    code = 'window.message = "café";\r\n'
-    url = "data:application/javascript;charset=utf-8;base64," + base64.b64encode(code.encode()).decode()
-    source = tmp_path / "resource.html"
-    source.write_text('<p>Readable</p><script src="' + url + '"></script>', encoding="utf-8")
-    # WHEN normal conversion includes passive inspection findings
-    status, receipt, markdown = run(source)
-    active = markdown.split("## Active content\n", 1)[1].split("## Extracted content\n", 1)[0]
-    # THEN the resource is represented by literal source rather than only its encoded destination
-    assert (status, receipt["file_ok"]) == (0, True), "available static script source must preserve readable success"
-    assert code.rstrip("\r\n") in active, "normal Active content must include decoded literal Unicode script source"
-    assert '"mode":"source_only"' in active, "source recovery must explicitly avoid a runtime execution claim"
-
-
 @pytest.mark.parametrize("label", ["iso-8859-1", "ascii"])
 def test_html_whatwg_aliases_preserve_semantic_euro_and_actual_source_spans(label):
     # GIVEN Windows-1252 bytes declared using WHATWG aliases rather than Python codec semantics
@@ -546,6 +564,35 @@ def test_html_whatwg_aliases_preserve_semantic_euro_and_actual_source_spans(labe
         "WHATWG alias decoding must recover euro while retaining original script bytes")
     assert [(item["target"], source[item["location"]["byte_start"]:item["location"]["byte_end"]])
             for item in links] == [("/€", b"/\x80")], "semantic URL values must retain measured original spans"
+
+
+MIXED = '<a href="/a\u00e9\u6771\U0001f600">x</a><a href="/z">y</a>'
+# As many characters of three UTF-8 bytes as ASCII ones: the page then has one size in UTF-8 and in UTF-16.
+EVEN = MIXED + "\u6771" * (sum(map(str.isascii, MIXED)) - 1)
+
+
+@pytest.mark.parametrize("bom,codec,page,targets", [
+    pytest.param(codecs.BOM_UTF8, "utf-8", MIXED, ["/a\u00e9\u6771\U0001f600", "/z"], id="utf-8-with-mark"),
+    pytest.param(b"", "utf-8", MIXED, ["/a\u00e9\u6771\U0001f600", "/z"], id="utf-8"),
+    pytest.param(codecs.BOM_UTF16_LE, "utf-16-le", EVEN, ["/a\u00e9\u6771\U0001f600", "/z"], id="utf-16-le"),
+    pytest.param(codecs.BOM_UTF16_BE, "utf-16-be", EVEN, ["/a\u00e9\u6771\U0001f600", "/z"], id="utf-16-be"),
+    pytest.param(b"", "cp932", '<meta charset="shift_jis"><a href="/a\uff71\u6771">x</a><a href="/z">y</a>',
+                 ["/a\uff71\u6771", "/z"], id="shift-jis"),
+    pytest.param(b"", "cp1251", '<meta charset="windows-1251"><a href="/\u0446">x</a>', ["/\u0446"], id="windows-1251"),
+    pytest.param(b"", "utf-8", "", [], id="empty"),
+])
+def test_byte_spans_count_each_character_in_the_charset_of_the_page(bom, codec, page, targets):
+    # GIVEN links between characters of one to four bytes
+    source = bom + page.encode(codec)
+    assert source[len(bom):].decode(codec) == page, "the page must be exact in its charset"
+    context = InspectionContext()
+    document = context.document(source, "page.html", parent=None, location={"kind": "source"})
+    # WHEN the original bytes are inspected
+    inspect_html(source, "page.html", context, document)
+    # THEN every span cuts exactly its target out of the original bytes
+    assert [(item["target"], source[item["location"]["byte_start"]:item["location"]["byte_end"]])
+            for item in context.findings if item["kind"] == "url_attribute"] == [
+        (target, target.encode(codec)) for target in targets], "a span must be usable on the file itself"
 
 
 def test_html_charset_meta_inside_script_never_changes_source_decoding():

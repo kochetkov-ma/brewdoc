@@ -20,16 +20,16 @@ formats and local hashes retain their meanings. Added fields are:
 | `sha256`, `size_bytes` | Identity of the stored input bytes, independent of the current remote response. |
 | `annotation_path` | Repository-relative path to an existing annotation bound to the same input hash. |
 
-All 55 current inputs are `public`. The 42 `feature_probe` inputs comprise 20 Calamine
+All 56 current inputs are `public`. The 43 `feature_probe` inputs comprise 20 Calamine
 fixtures, 10 DOCX/PPTX examples, one EPUBCheck fixture, three Tika email and OpenDocument
-examples, two UTF-8 documents and six MDN HTML examples. The MDN examples use
+examples, one Docling presentation, two UTF-8 documents and six MDN HTML examples. The MDN examples use
 `origin_kind: upstream_learning_example`. Selection group and provenance are separate.
 The `core` group holds 13 original documents, including the Apache HTML reference
 and Herland EPUB novel.
 All inputs already appear in the test suite, so neither group is held out.
 Private company documents and private source-derived test shapes are prohibited.
 
-For 48 inputs a completed HTTP 200 GET matched both stored hash and size.
+For 49 inputs a completed HTTP 200 GET matched both stored hash and size.
 Five more match retained [source records](../../tests/fixtures/SOURCES.md)
 without a fresh download. HEAD accessibility alone is insufficient. A mismatch or
 unavailable source never authorizes replacing an input. The USPTO endpoint
@@ -49,7 +49,7 @@ source order, including empty sheets, image-only pages, hidden and empty slides.
 
 `annotation_scope` is `all_pages`, `all_sheets`, `main_story`, `all_slides`,
 `full_body` for HTML, `declared_spine` for EPUB, `declared_text_body` for ODT,
-`declared_slide_and_master_footer` for ODP, `root_message` for EML or
+`declared_slide_and_master_footer` or `declared_slides_and_speaker_notes` for ODP, `root_message` for EML or
 `opaque_utf8_text` for MD and TXT.
 `review_status` is `complete`, `complete within declared scope` or `partial`.
 State what was inspected and what remains uncertain.
@@ -166,3 +166,42 @@ A generator must not consume private documents or derive test shapes from them.
 Do not label a downloaded upstream test fixture as locally generated. New files
 need their own provenance and license record; no generated inputs are present
 in the current manifest.
+
+## EPUB acceptance
+
+The two existing EPUB 3 sources add 17 declared spine units. Minimal EPUBCheck
+source review covers all members and reading text. Herland review covers all 16
+spine items and navigation, complete titlepage, imprint, colophon and uncopyright,
+and paragraph samples in chapters 1, 6 and 12, including chapter 6 verse.
+It does not establish exhaustive novel or visual layout fidelity. EPUB 2
+evidence is synthetic; no additional EPUB corpus is included.
+
+Each source receives two targeted captures for output acceptance. The scoped
+EPUB iteration compares the previous 47-input selection once before and once
+after shared changes. This compatibility comparison is separate from a complete
+two-pass 56-input benchmark. Historical result bundles retain their denominators.
+
+The accepted capture pair for each EPUB agrees byte for byte and retains the
+same complete receipt after only output-path normalization. All 17 units, declared
+metadata, source headings, reviewed text, Unicode, alt-text images and links
+survive the stated review scope. Herland has 1,428 text regions: 1,410 source
+paragraphs, 16 headings and 2 images. Four earlier captures exposed a lost
+`hgroup` heading and remain quality-failure evidence; there were eight capture
+attempts in total, of which four were accepted.
+
+BrewDoc 0.12.0 changed both accepted outputs. Minimal EPUBCheck now has 1,998 bytes,
+SHA-256 `afb39eebeb1bac41a30c32cb1725281da4a8a86acbbf307fadf98f70cb715217`,
+1 unit, 2 text regions and 0 tables (was 1,949 bytes). Without the source summary,
+Herland now has 316,868 bytes, SHA-256 `f1c93121c05cafd8cb7d392824d8f35095a3b72fa65a34dee1586e3738a533cb`,
+16 units, 1,428 text regions and 0 tables (was 317,606 bytes). Both lose the
+omission for SVG and MathML, because formulas and drawing text are read now, and
+name the form controls and the styling inside code and formulas that stay out.
+Herland loses 16 anchors that no link uses and gains nine `***` lines, one for each
+`<hr/>` of the source. Nothing else changed: all 1,410 source paragraphs and 16
+headings appear in spine order.
+
+Optional `accepted_output` objects in fixture receipts identify reviewed UTF-8
+Markdown by hash and byte length and retain the full receipt with only `out`
+normalized to null. The object is internal evidence, not a public receipt field
+or an authored Markdown golden. Detailed observed Markdown and review notes
+remain in local capture trees.

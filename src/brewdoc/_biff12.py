@@ -6,16 +6,21 @@ import math
 import struct
 import xml.etree.ElementTree as ET
 
+from brewdoc._biff_strings import split_runs
 from brewdoc._inspection_common import InspectionContext
+from brewdoc._merge_index import MergeIndex
 from brewdoc._excel_formula import _column, decode_formula
-from brewdoc.common import _local_name, _resolve_ooxml_part, _xml_preflight
+from brewdoc.common import BrewdocError, _local_name, _resolve_ooxml_part, _xml_preflight
 
 ERRORS = {0: "#NULL!", 7: "#DIV/0!", 15: "#VALUE!", 23: "#REF!", 29: "#NAME?",
           36: "#NUM!", 42: "#N/A", 43: "#GETTING_DATA"}
 SHARED_STRINGS_TYPE = "application/vnd.ms-excel.sharedStrings"
+COMMENTS_TYPE = "application/vnd.ms-excel.comments"
 OFFICE_RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 SEMANTICS = ("text", "cells", "formulas", "names", "links", "external_references",
              "hidden_structures", "macros", "forms", "attachments")
+SHORT_CELLS = range(12, 19)                        # the cell types 1 to 7 without a column number
+COMMENT_RECORDS = range(628, 638)
 FRAME_RECORDS = {35, 36, 37, 38, 40, 42, 128, 129, 130, 131, 132, 133, 134,
                  135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
                  147, 151, 152, 153, 154, 155, 157, 158, 159, 160, 177, 178,
@@ -58,7 +63,7 @@ def _range(data: bytes) -> tuple[str, tuple[int, int, int, int]]:
 def iter_biff12(data: bytes, context: InspectionContext, document: str,
                  location: dict):
     """Yield source records after validating complete variable-length framing."""
-    offset = 0
+    offset, places = 0, {}
     while offset < len(data):
         start = offset
         record_type = data[offset] & 127
@@ -81,8 +86,11 @@ def iter_biff12(data: bytes, context: InspectionContext, document: str,
         else:
             raise ValueError("unterminated BIFF12 length at byte %d" % start)
         end = offset + size
-        here = {**location, "record_offset": start, "record_type": record_type,
-                "payload_offset": offset, "record_size": end - start}
+        if context.grid_only:                      # the grid shows no offsets, so records of one type share a place
+            here = places.get(record_type) or places.setdefault(record_type, {**location, "record_type": record_type})
+        else:
+            here = {**location, "record_offset": start, "record_type": record_type,
+                    "payload_offset": offset, "record_size": end - start}
         if end > len(data):
             raise ValueError("truncated BIFF12 record %d at byte %d" % (record_type, start))
         context.check("payload_bytes", size, here)
@@ -184,6 +192,14 @@ def _native_content_types(members, context, document):
         if declared.startswith("application/vnd.ms-excel.") and not declared.endswith("+xml"):
             result[part] = declared
     return result
+
+
+def _linked_types(members, relationships):
+    """Name the shared strings by their relationship. python-calamine needs no content types, nor does the grid."""
+    strings = {_resolve_ooxml_part(owner, item.get("Target", "")) for owner, item in relationships
+               if item.get("Type") == OFFICE_RELATIONSHIPS + "sharedStrings" and item.get("TargetMode") != "External"}
+    return {part: SHARED_STRINGS_TYPE if part in strings else "" for _ordinal, part, _payload in members
+            if part.endswith(".bin")}
 
 
 def _active_strings(parts, native_types, relationships, workbook_part, context, document):
@@ -303,23 +319,35 @@ def _rich_string(data, offset, context, location):
         phonetic, end = _wide(data, end)
         count = _u32(data, end)
         end += 4
-        if count > 32_767 or end + count * 10 > len(data):
+        # MS-XLSB 2.5.103 ends every run with a font and flags. Excel writes that pair once, after all runs.
+        once = len(data) - end == count * 6 + 4
+        if count > 32_767 or not once and end + count * 10 > len(data):
             raise ValueError("invalid or truncated rich phonetic run count")
         context.charge("records", count, location)
         previous_phonetic, previous_source = -1, -1
         for _index in range(count):
-            first, source, length, font, native_flags = struct.unpack_from("<HHHHH", data, end)
+            first, source, length = struct.unpack_from("<HHH", data, end)
+            font, native_flags = struct.unpack_from("<HH", data, len(data) - 4 if once else end + 6)
             if not previous_phonetic < first < phonetic_characters or not previous_source < source < characters:
                 raise ValueError("rich phonetic run indexes are invalid or unordered")
             if source + length > characters:
                 raise ValueError("rich phonetic run exceeds source string")
             phonetic_runs.append({"phonetic_character": first, "source_character": source,
                                   "source_length": length, "font_index": font, "flags": native_flags})
-            previous_phonetic, previous_source, end = first, source, end + 10
+            previous_phonetic, previous_source, end = first, source, end + (6 if once else 10)
+        end += 4 * once
     if end != len(data):
         raise ValueError("trailing bytes in native rich string")
     return text, {"flags": flags, "coordinate_unit": "utf16-code-units", "runs": runs,
                   "phonetic": phonetic, "phonetic_runs": phonetic_runs}
+
+
+def _shown_text(text, rich, context):
+    """Return the runs of a rich string for the readable grid if the workbook has a raised font."""
+    if not (context.grid_only and context.fonts and rich["runs"]):
+        return text
+    return split_runs(text.encode("utf-16le"), ((run["character"], run["font_index"]) for run in rich["runs"]),
+                      context.fonts)
 
 
 def _quote(text):
@@ -568,11 +596,14 @@ def _related_occurrences(relationships, owner, relation, context, document, loca
         if resolved is None:
             context.problem(document, capabilities,
                             "binary control/drawing/object requires an internal package relationship", location)
-        components = [item for item in context.components if item["document"] == document
-                      and item["location"].get("part") == resolved and item["artifact"] is not None]
-        if resolved is not None and len(components) > 1:
+        artifacts = {}                # one per package member: its XML tree is a second component of the same bytes
+        for item in context.components:
+            if (item["document"] == document and item["location"].get("part") == resolved
+                    and item["artifact"] is not None):
+                artifacts.setdefault(item["location"].get("member_ordinal"), item["artifact"])
+        if resolved is not None and len(artifacts) > 1:
             context.problem(document, capabilities, "binary object package target is ambiguous", location)
-        yield (target, resolved, components[0]["artifact"] if len(components) == 1 else None,
+        yield (target, resolved, next(iter(artifacts.values())) if len(artifacts) == 1 else None,
                match["inspection_location"])
 
 
@@ -1265,20 +1296,40 @@ def _data_table(data):
                     "operation": "TABLE(" + ",".join(operands) + ")"}
 
 
+def _cell_formats(parts, workbook_records):
+    """Read the format codes, the raised fonts, the format and font of each cell style and the 1904 date flag."""
+    codes, fonts, styles, active, count = {}, {}, [], False, 0
+    for _part, _ordinal, records in parts:
+        for kind, data, _location, _component in records if records and records[0][0] == 278 else ():
+            if kind == 44:
+                codes[struct.unpack_from("<H", data)[0]] = _wide(data, 2)[0]
+            elif kind == 43:
+                position = struct.unpack_from("<H", data, 6)[0]
+                if position in (1, 2):
+                    fonts[count] = "super" if position == 1 else "sub"
+                count += 1
+            elif kind in (617, 618):
+                active = kind == 617
+            elif kind == 47 and active:
+                styles.append(struct.unpack_from("<HH", data, 2))
+    date1904 = any(kind == 153 and data[0] & 1 for kind, data, _location, _component in workbook_records)
+    return codes, fonts, styles, date1904
+
+
 def _sheet(records, sheet, strings, names, external, relationships, context, document,
            *, external_names=None, tables=None, metadata=None, caller_scopes=()):
     external = list(external)
     for scope in caller_scopes:
         external[scope] = _quote(sheet["name"])
     row = 0
-    merges = []
+    merges = MergeIndex()
     groups = []
     data_tables = []
     for kind, data, location, component in records:
         try:
             if kind == 176:
                 label, bounds = _range(data)
-                merges.append((label, bounds))
+                merges.add(*bounds, label)
             elif kind in (426, 427):
                 label, bounds = _range(data)
                 tokens, extra, _end = _formula_container(data, 17 if kind == 426 else 16)
@@ -1296,8 +1347,9 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                                 text=details["operation"], artifact=artifact, component=component, **details)
         except (ValueError, IndexError, KeyError, struct.error, UnicodeError) as exc:
             context.problem(document, ("cells",) if kind == 176 else ("formulas",), str(exc), location)
-    occupied = []
+    rows, columns = set(), set()
     pending_metadata = {}
+    column = -1
     for kind, data, original, component in records:
         location = {**original, "sheet": sheet["name"], "sheet_ordinal": sheet["ordinal"],
                     "workbook_scope": "unreferenced" if sheet["state"] == "unreferenced" else "workbook"}
@@ -1307,7 +1359,7 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                     context.problem(document, ("cells",),
                                     "metadata reference is not followed by a source cell in its row", location)
                     pending_metadata.clear()
-                row = _u32(data)
+                row, column = _u32(data), -1
                 _address(row, 0)
                 context.finding(document, "hidden_structures", "row", location, row=row + 1,
                                 hidden=bool(data[11] & 16), flags=data[11:13].hex())
@@ -1317,8 +1369,10 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                 if metadata is None or not 1 <= index <= len(metadata[category]):
                     raise ValueError("cell references an absent source metadata block")
                 pending_metadata[category] = {**metadata[category][index - 1], "reference_location": location}
-            elif 1 <= kind <= 11 or kind == 62:
+            elif 1 <= kind <= 18 or kind == 62:
                 cell_metadata, pending_metadata = pending_metadata, {}
+                if kind in SHORT_CELLS:            # these stand right behind the cell before
+                    kind, data = kind - 11, struct.pack("<I", column + 1) + data
                 column = _u32(data)
                 address = _address(row, column)
                 location.update(kind="workbook-cell", cell=address,
@@ -1326,6 +1380,7 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                 rich = None
                 if kind == 62:
                     value, rich = _rich_string(data, 8, context, location)
+                    value = _shown_text(value, rich, context)
                     value_type, end = "string", len(data)
                 else:
                     value, value_type, end = _cell_value(kind, data, strings)
@@ -1344,21 +1399,22 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                     formula = table_source["operation"]
                     is_formula = True
                     table_source = {**table_source, "source_location": source_location}
-                match = [item for item in merges if item[1][0] <= row <= item[1][1]
-                         and item[1][2] <= column <= item[1][3]]
-                context.finding(document, "cells", "cell", location, component=component,
-                                value=value, value_type=value_type, formula=formula,
-                                cached_value_state=("blank" if value_type == "blank" else "present")
-                                if is_formula else "not_formula",
-                                error=value if value_type == "error" else None,
-                                merge_origin=match[0][0].split(":")[0] if match else None,
-                                merge_range=match[0][0] if match else None,
-                                style_reference=_u32(data, 4) & 0xFFFFFF,
-                                **({"metadata": cell_metadata} if cell_metadata else {}),
-                                **({"data_table": table_source} if table_source else {}),
-                                **({"shared_string_index": _u32(data, 8)} if kind == 7 else {}),
-                                **({"rich_text": rich} if rich is not None else {}))
-                occupied.append((row, column))
+                merge = merges.find(row, column)
+                style = _u32(data, 4) & 0xFFFFFF
+                context.cell(document, location, style=style, component=component,
+                             value=value, value_type=value_type, formula=formula,
+                             cached_value_state=("blank" if value_type == "blank" else "present")
+                             if is_formula else "not_formula",
+                             error=value if value_type == "error" else None,
+                             merge_origin=merge.split(":")[0] if merge else None,
+                             merge_range=merge,
+                             style_reference=style,
+                             **({"metadata": cell_metadata} if cell_metadata else {}),
+                             **({"data_table": table_source} if table_source else {}),
+                             **({"shared_string_index": _u32(data, 8)} if kind == 7 else {}),
+                             **({"rich_text": rich} if rich is not None else {}))
+                rows.add(row)
+                columns.add(column)
             elif kind == 60:
                 first, last = _u32(data), _u32(data, 4)
                 _address(0, first)
@@ -1457,16 +1513,60 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
         for source in pending_metadata.values():
             context.problem(document, ("cells",), "metadata reference has no following source cell",
                             source["reference_location"])
-    if occupied:
-        first_row, last_row = min(item[0] for item in occupied), max(item[0] for item in occupied)
-        first_col, last_col = min(item[1] for item in occupied), max(item[1] for item in occupied)
-        occupied_range = _address(first_row, first_col) + ":" + _address(last_row, last_col)
-    else:
-        occupied_range = None
+    # A cut part has no end of its cells. A chart sheet has no cells, so its own end is enough.
+    kinds = {record[0] for record in records}
+    if 146 not in kinds and (145 in kinds or 130 not in kinds):
+        context.problem(document, ("cells",), "XLSB sheet part stops before the end of its cells",
+                        {"kind": "workbook-sheet", "sheet": sheet["name"], "sheet_ordinal": sheet["ordinal"]})
+    occupied_range = _address(min(rows), min(columns)) + ":" + _address(max(rows), max(columns)) if rows else None
     context.finding(document, "hidden_structures", "sheet", sheet["location"],
                     sheet=sheet["name"], sheet_ordinal=sheet["ordinal"],
                     state=sheet["state"], occupied_range=occupied_range,
                     relationship_id=sheet["relationship"], sheet_id=sheet["sheet_id"])
+
+
+def _comments(parts, native_types, relationships, sheets, context, document):
+    """Report every cell comment with its author. `sheets` maps each worksheet part to its sheet."""
+    owners = {}
+    for owner, item in relationships:
+        if owner in sheets and item.get("Type") == OFFICE_RELATIONSHIPS + "comments":
+            try:
+                owners.setdefault(_resolve_ooxml_part(owner, item.get("Target", "")), []).append(sheets[owner])
+            except BrewdocError as exc:
+                context.problem(document, ("text",), str(exc), item["inspection_location"])
+    for part, ordinal, records in parts:
+        if native_types[part] != COMMENTS_TYPE:
+            continue
+        found = owners.get(part, ())
+        if len(found) != 1:
+            context.problem(document, ("text",), "comment part does not belong to exactly one sheet",
+                            {"kind": "biff12", "part": part, "member_ordinal": ordinal})
+        authors, place = [], None
+        for kind, data, location, component in records:
+            try:
+                if kind == 632:
+                    authors.append(_wide(data)[0])
+                elif kind == 635:
+                    place = _u32(data), _range(data[4:])[1]
+                elif kind == 637:
+                    if place is None:
+                        raise ValueError("BIFF12 comment text has no cell")
+                    author, (row, _last_row, column, _last_column) = place
+                    where = {**location, "cell": _address(row, column)}
+                    if len(found) == 1:
+                        where.update(sheet=found[0]["name"], sheet_ordinal=found[0]["ordinal"], qualified_cell=(
+                            _quote(found[0]["name"]) + "!" + where["cell"]))
+                    if author >= len(authors):
+                        context.problem(document, ("text",), "BIFF12 comment names an absent author", where)
+                    text, rich = _rich_string(data, 0, context, location)
+                    context.finding(document, "text", "comment", where, component=component, text=text,
+                                    author=authors[author] if author < len(authors) else None, rich_text=rich)
+                    place = None
+                elif kind == 636 and place is not None:
+                    place = None
+                    raise ValueError("BIFF12 comment has no readable text")
+            except (ValueError, IndexError, struct.error, UnicodeError) as exc:
+                context.problem(document, ("text",), str(exc), location)
 
 
 def inspect_biff12(data: bytes, name: str, context: InspectionContext, document: str,
@@ -1474,7 +1574,8 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
     """Inspect every admitted XLSB binary part independently of readable sheet selection."""
     del data, name
     relationships = _relationships(members, context, document)
-    native_types = _native_content_types(members, context, document)
+    native_types = (_linked_types(members, relationships) if context.grid_only else
+                    _native_content_types(members, context, document))
     parts = []
     for ordinal, part, payload in members:
         if payload is None or part not in native_types:
@@ -1483,7 +1584,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
         try:
             records = tuple(iter_biff12(payload, context, document, location))
             parts.append((part, ordinal, records))
-            for start, end in ((131, 132), (129, 130)):
+            for start, end in ((131, 132), (129, 130), (628, 629)):
                 if any(kind == start for kind, *_rest in records):
                     if sum(kind == start for kind, *_rest in records) != 1 or records[-1][0] != end:
                         context.problem(document, SEMANTICS,
@@ -1510,6 +1611,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
         return
     workbook_part, _ordinal, workbook_records = matching[0]
     active_strings = _active_strings(parts, native_types, relationships, workbook_part, context, document)
+    context.cell_formats(lambda: _cell_formats(parts, workbook_records))
     sheets = []
     names = []
     name_records = []
@@ -1540,7 +1642,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
                                     scope="workbook" if (part, ordinal) == active_strings else "unreferenced",
                                     workbook_part=workbook_part if (part, ordinal) == active_strings else None)
                     if (part, ordinal) == active_strings:
-                        strings.append(value)
+                        strings.append(_shown_text(value, rich, context))
                 except (ValueError, IndexError, UnicodeError, struct.error) as exc:
                     if (part, ordinal) == active_strings:
                         strings.append(None)
@@ -1568,12 +1670,13 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
                     raise ValueError("invalid BIFF12 sheet visibility")
                 sheet = {"name": sheet_name, "ordinal": len(sheets) + 1,
                          "sheet_id": _u32(payload, 4), "relationship": relation,
-                         "state": ("visible", "hidden", "veryHidden")[state], "location": location}
+                         "state": ("visible", "hidden", "veryHidden")[state],
+                         "location": {**location, "sheet": sheet_name, "sheet_ordinal": len(sheets) + 1}}
                 sheets.append(sheet)
                 if relation is None:
                     if state != 2:
                         raise ValueError("BIFF12 module sheet is not very hidden")
-                    context.finding(document, "macros", "module-sheet", location,
+                    context.finding(document, "macros", "module-sheet", sheet["location"],
                                     sheet=sheet_name, sheet_ordinal=sheet["ordinal"], state=sheet["state"])
             elif kind == 39:
                 value, end = _wide(payload, 9)
@@ -1659,7 +1762,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
                                 formula=formula, trailing_strings=comments)
         except (ValueError, IndexError, KeyError, struct.error, UnicodeError) as exc:
             context.problem(document, ("names", "macros", "formulas"), str(exc), location)
-    scanned = set()
+    scanned, sheet_parts = set(), {}
     for sheet in sheets:
         try:
             if sheet["relationship"] is None:
@@ -1671,6 +1774,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
             matching = [item for item in parts if item[0] == target]
             if len(matching) != 1:
                 raise ValueError("missing or duplicate BIFF12 sheet part: " + target)
+            sheet_parts[target] = sheet
             _sheet(matching[0][2], sheet, strings, names, external, relationships, context, document,
                    external_names=external_names, tables=table_context, metadata=metadata,
                    caller_scopes=caller_scopes)
@@ -1681,19 +1785,25 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
         if (part, ordinal) not in scanned and any(kind == 129 for kind, *_rest in records):
             sheet = {"name": part, "ordinal": len(sheets) + 1, "state": "unreferenced",
                      "relationship": None, "sheet_id": None,
-                     "location": {"kind": "biff12", "part": part, "member_ordinal": ordinal}}
+                     "location": {"kind": "biff12", "part": part, "member_ordinal": ordinal,
+                                  "sheet": part, "sheet_ordinal": len(sheets) + 1}}
             sheets.append(sheet)
+            sheet_parts[part] = sheet
             _sheet(records, sheet, (), (), (), relationships, context, document)
+    if not context.grid_only:
+        _comments(parts, native_types, relationships, sheet_parts, context, document)
     understood = FRAME_RECORDS | STYLE_RECORDS | set(range(12)) | set(range(20, 33)) | {19, 39, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 62, 64, 148, 156,
                   176, 355, 357, 358, 359, 360, 362, 363, 364, 366, 367, 368, 369, 370, 371,
-                  426, 427, 428, 472, 479, 494, 550, 551, 552, 577, 578, 579, 580, 581, 582, 583,
+                  426, 427, 428, 472, 479, 494, 537, 550, 551, 552, 577, 578, 579, 580, 581, 582, 583,
                   584, 585, 586, 587, 588, 639, 644, 667, 2071, 332, 333, 334, 335, 336, 337,
                   338, 339, 340, 343, 344, 347, 348, 351, 352, 183, 184, 255, 256, 1036, 1053,
                   187, 188, 189, 190, 191, 192, 243, 244, 245, 246, 257, 258, 259, 260,
                   4096, 4097, 5002, 5003, 5099, 5108}
-    for _part, _ordinal, records in parts:
+    for part, _ordinal, records in parts:
+        in_sheet = any(kind == 129 for kind, *_rest in records)
+        known = SHORT_CELLS if in_sheet else COMMENT_RECORDS if native_types[part] == COMMENTS_TYPE else ()
         for kind, payload, location, component in records:
-            if kind not in understood:
+            if kind not in understood and kind not in known:
                 context.finding(document, "inventory", "opaque-biff12-record", location,
                                 component=component, byte_size=len(payload),
                                 record_name=None, affected_capabilities=list(SEMANTICS))

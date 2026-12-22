@@ -180,7 +180,7 @@ globalThis.__testCurrent=()=>JSON.stringify({controls:controls(document),
 """
     glue = Path(htmljs.__file__).with_name("_urljs").joinpath("glue.js").read_text()
     with Context({}.__getitem__) as native:
-        native.eval("(()=>{'use strict';" + _installed_bundle() + "\n" + instrumentation + "\n" + glue + "})();", "inner-text-counterpart")
+        native.eval("(()=>{'use strict';" + _installed_bundle() + "\n" + instrumentation + "\n" + glue + "})();", "inner-text-counterpart", budget=float("inf"))
         native.save(["__testOriginal", "__testCurrent", "__smallParseStart", "__smallParseEnd", "__smallBoot"])
         original = json.loads(native.call("__testOriginal"))
         assert original["style"] == ["p{color:blue}", "p{color:blue}", True], "the installed style override must invalidate its native cached stylesheet"

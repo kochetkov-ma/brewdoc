@@ -1,0 +1,468 @@
+"""DOCX structure: controls, formulas, symbols, changes, headings, lists, runs, notes and records."""
+
+from pathlib import Path
+import zipfile
+
+import pytest
+
+import brewdoc
+from brewdoc import docx
+from inspection_contract import rendering_result
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+MATH = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+PICTURE = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+STRICT = {W: "http://purl.oclc.org/ooxml/wordprocessingml/main",
+          RELATIONS: "http://purl.oclc.org/ooxml/officeDocument/relationships",
+          MATH: "http://purl.oclc.org/ooxml/officeDocument/math",
+          PICTURE: "http://purl.oclc.org/ooxml/drawingml/picture"}
+NAMESPACES = " ".join('xmlns:%s="%s"' % item for item in {
+    "w": W, "r": RELATIONS, "m": MATH, "pic": PICTURE, "v": "urn:schemas-microsoft-com:vml",
+    "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+    "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main"}.items())
+STATIC = ["images, charts, diagrams and embedded objects - only names and alternative text",
+          "deleted and moved-away text, comments, page headers and footers",
+          "text styling other than bold, italic, strikethrough, superscript and subscript",
+          "a table's own formatting - only its cells, row by row"]
+CONTENTS = "contents and figure lists, which repeat headings and captions"
+
+
+def word(path: Path, body: str, links=(), note_links=(), **parts: str) -> Path:
+    """Write a DOCX with optional parts and `(id, target)` external hyperlinks of the main part and its footnotes."""
+    related = "".join('<Relationship Id="p-%s" Type="%s/%s" Target="%s.xml"/>' % (name, RELATIONS, name, name)
+                      for name in parts)
+    external = ["".join('<Relationship Id="%s" Type="%s/hyperlink" Target="%s" TargetMode="External"/>'
+                        % (key, RELATIONS, target) for key, target in owned) for owned in (links, note_links)]
+    relationships = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">%s</Relationships>'
+    with zipfile.ZipFile(path, "w") as package:
+        package.writestr("_rels/.rels", relationships % (
+            '<Relationship Id="rId1" Type="%s/officeDocument" Target="word/document.xml"/>' % RELATIONS))
+        package.writestr("word/_rels/document.xml.rels", relationships % (related + external[0]))
+        package.writestr("word/_rels/footnotes.xml.rels", relationships % external[1])
+        package.writestr("word/document.xml",
+                         "<w:document %s><w:body>%s</w:body></w:document>" % (NAMESPACES, body))
+        for name, content in parts.items():
+            package.writestr("word/%s.xml" % name, "<w:%s %s>%s</w:%s>" % (name, NAMESPACES, content, name))
+    return path
+
+
+def run(text: str, properties="") -> str:
+    """Return one text run with optional direct formatting."""
+    return '<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r>' % (
+        "<w:rPr>%s</w:rPr>" % properties if properties else "", text)
+
+
+def par(content="", properties="") -> str:
+    """Return one paragraph; plain text becomes one run."""
+    content = content if content.startswith("<") or not content else run(content)
+    return "<w:p>%s%s</w:p>" % ("<w:pPr>%s</w:pPr>" % properties if properties else "", content)
+
+
+def styled(text: str, style: str) -> str:
+    return par(text, '<w:pStyle w:val="%s"/>' % style)
+
+
+def listed(text: str, number: int, level=0) -> str:
+    return par(text, '<w:numPr><w:ilvl w:val="%d"/><w:numId w:val="%d"/></w:numPr>' % (level, number))
+
+
+def control(content: str, properties="") -> str:
+    return "<w:sdt><w:sdtPr>%s</w:sdtPr><w:sdtContent>%s</w:sdtContent></w:sdt>" % (properties, content)
+
+
+def cell(content="", properties="") -> str:
+    return "<w:tc>%s%s</w:tc>" % ("<w:tcPr>%s</w:tcPr>" % properties if properties else "",
+                                  content if content.startswith("<") else par(content))
+
+
+def row(*cells: str, properties="") -> str:
+    return "<w:tr>%s%s</w:tr>" % ("<w:trPr>%s</w:trPr>" % properties if properties else "", "".join(cells))
+
+
+def table(*rows: str, columns=0) -> str:
+    return "<w:tbl><w:tblPr/><w:tblGrid>%s</w:tblGrid>%s</w:tbl>" % ("<w:gridCol/>" * columns, "".join(rows))
+
+
+def field(code: str, result="", data="") -> str:
+    """Return a complex field whose code, result and end are separate runs."""
+    mark = '<w:r><w:fldChar w:fldCharType="%s">%s</w:fldChar></w:r>'
+    return (mark % ("begin", data) + '<w:r><w:instrText xml:space="preserve"> %s </w:instrText></w:r>' % code
+            + (mark % ("separate", "") + result if result else "") + mark % ("end", ""))
+
+
+def box(content: str, attributes="") -> str:
+    return vml("<v:textbox><w:txbxContent>%s</w:txbxContent></v:textbox>" % content, attributes)
+
+
+def vml(content="", attributes="", shape="shape") -> str:
+    return "<w:r><w:pict><v:%s %s>%s</v:%s></w:pict></w:r>" % (shape, attributes, content, shape)
+
+
+def drawing(kind: str, attributes: str, content="") -> str:
+    return ('<w:r><w:drawing><wp:inline><wp:docPr id="1" %s/><a:graphic><a:graphicData uri="http://schemas.'
+            'openxmlformats.org/drawingml/2006/%s">%s</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>'
+            % (attributes, kind, content))
+
+
+def picture(attributes: str) -> str:
+    return '<pic:pic><pic:nvPicPr><pic:cNvPr id="2" %s/></pic:nvPicPr></pic:pic>' % attributes
+
+
+def style(key: str, name: str, properties="", based="") -> str:
+    return '<w:style w:type="paragraph" w:styleId="%s"><w:name w:val="%s"/>%s<w:pPr>%s</w:pPr></w:style>' % (
+        key, name, '<w:basedOn w:val="%s"/>' % based if based else "", properties)
+
+
+def level(index: int, form: str, text: str) -> str:
+    return ('<w:lvl w:ilvl="%d"><w:start w:val="1"/><w:numFmt w:val="%s"/><w:lvlText w:val="%s"/></w:lvl>'
+            % (index, form, text))
+
+
+def note(kind: str, key: int, *content: str) -> str:
+    return '<w:%s w:id="%d">%s</w:%s>' % (kind, key, "".join(content), kind)
+
+
+def cite(kind: str, key: int) -> str:
+    return '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:%sReference w:id="%d"/></w:r>' % (kind, key)
+
+
+HEADINGS = "".join(style("Heading%d" % index, "heading %d" % index) for index in range(1, 5))
+NUMBERED = "".join(style("Heading%d" % index, "heading %d" % index, '<w:numPr><w:ilvl w:val="%d"/><w:numId w:val="1"/>'
+                         "</w:numPr>" % (index - 1)) for index in (1, 2))
+LISTS = "".join('<w:abstractNum w:abstractNumId="%d">%s</w:abstractNum>' % item for item in enumerate((
+    level(0, "decimal", "%1.") + level(1, "lowerLetter", "%2)"),
+    level(0, "bullet", "&#xF0B7;") + level(1, "bullet", "o"),
+    level(0, "decimal", "Article %1") + level(1, "decimal", "%1.%2"), level(0, "hebrew1", "%1.")))) + "".join(
+    '<w:num w:numId="%d"><w:abstractNumId w:val="%d"/>%s</w:num>' % item for item in (
+        (1, 0, ""), (2, 1, ""), (3, 0, '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride>'),
+        (4, 2, ""), (5, 3, "")))
+LEGAL = ('<w:abstractNum w:abstractNumId="0">' + level(0, "decimal", "%1") + level(1, "decimal", "%1.%2")
+         + '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>')
+MEAN = ("<m:oMath><m:f><m:num><m:r><m:t>a+b</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath>")
+GALLERY = '<w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj>'
+CHECKED = "<w:ffData><w:checkBox>%s</w:checkBox></w:ffData>"
+CHOICES = '<w:ffData><w:ddList>%s<w:listEntry w:val="Red"/><w:listEntry w:val="Blue"/></w:ddList></w:ffData>'
+SYMBOL = '<w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/>'
+WORDART = '<v:textpath string="BIG * SALE"/>'
+CHANGE = 'w:id="1" w:author="A"'
+
+
+def sym(font: str, character: str) -> str:
+    return '<w:r><w:sym w:font="%s" w:char="%s"/></w:r>' % (font, character)
+
+
+CASES = {
+    # Content controls and custom XML hide nothing, and their cells keep their columns.
+    "content-controls": (
+        par("Before") + control(styled("Heading inside control", "Heading1") + par("Block control paragraph")
+                                + table(row(cell("k"), cell("v")), row(cell("a"), cell("1"))))
+        + par(run("Name: ") + control(run("Jane Doe")) + run(" signed."))
+        + "<w:customXml>%s</w:customXml>" % par("Custom XML paragraph") + par("After"), {"styles": HEADINGS},
+        ["Before", "## Heading inside control", "Block control paragraph", "| k | v |\n| --- | --- |\n| a | 1 |",
+         "Name: Jane Doe signed.", "Custom XML paragraph", "After"], []),
+    "row-and-cell-controls": (
+        table(row(cell("Item"), cell("Price")), control(row(cell("Repeating row"), cell("10"))),
+              row(control(cell("Cell control")), cell("20"))), {},
+        ["| Item | Price |\n| --- | --- |\n| Repeating row | 10 |\n| Cell control | 20 |"], []),
+    "contents-tables": (
+        control(styled("Contents", "TOCHeading") + par(field('TOC \\o "1-3"', '<w:hyperlink w:anchor="_1">%s</w:hyperlink>'
+                % (run("Scope") + "<w:r><w:tab/></w:r>" + field("PAGEREF _1", run("3"))))), GALLERY)
+        + styled("Scope", "Heading1") + par(field('TOC \\c "Figure"', run("Figure 1 Pump 4")) + run("Text")),
+        {"styles": HEADINGS}, ["## Scope", "Text"], [CONTENTS]),
+    "other-contents-fields": (
+        par('<w:fldSimple w:instr=" TOC ">%s</w:fldSimple>' % run("Scope 3") + run("After"))
+        + par(field("TOC", field('HYPERLINK "https://example.org/"', run("Scope")) + run(" 3")) + run("Text")), {},
+        ["After", "Text"], [CONTENTS]),
+    "unclosed-contents-field": (
+        par('<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>TOC</w:instrText></w:r>'
+            '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' + run("Scope 3")) + par("Text"), {},
+        ["Scope 3", "Text"], []),
+    # Formulas: inline in place, display ones on their own line.
+    "formulas": (
+        par(run("The mean is ") + MEAN + run(" exactly.")) + par("<m:oMathPara>%s</m:oMathPara>" % MEAN)
+        + "<m:oMathPara>%s</m:oMathPara>" % MEAN + par(run("As") + "<m:oMathPara>%s</m:oMathPara>" % MEAN + run("shows")),
+        {}, ["The mean is (a+b)/2 exactly.", "(a+b)/2", "(a+b)/2", "As\n(a+b)/2\nshows"], []),
+    # Symbols and the no-break hyphen keep their Unicode characters.
+    "symbols": (
+        par(run("Dose 5 ") + sym("Symbol", "F06D") + run("g ") + sym("Symbol", "00B1") + run(" 1"))
+        + par(run("co") + "<w:r><w:noBreakHyphen/></w:r>" + run("operate, 2020") + "<w:r><w:noBreakHyphen/></w:r>"
+              + run("2021")) + par(sym("Wingdings", "F0FE") + run(" Yes ") + sym("Wingdings", "F0A8") + run(" No"))
+        + par(run("Tab") + "<w:r><w:ptab/></w:r>" + run("right")) + par(run("p ") + run("&#xF0A3;", SYMBOL) + run(" 0.05 ")
+                                                                            + run("&#xF0A3;", '<w:rFonts w:ascii="Symbol"/>'))
+        + par(sym("Arial", "2022") + run(" point")) + par(run("bad") + sym("Symbol", "zz")), {},
+        ["Dose 5 μg ± 1", "co‑operate, 2020‑2021", "☑ Yes ☐ No", "Tab right", "p ≤ 0.05 ≤", "• point", "bad"], []),
+    # A row that starts late or ends early keeps its values under their headers.
+    "grid-offsets": (
+        table(row(cell("A"), cell("B"), cell("C")),
+              row(cell("under B"), cell("under C"), properties='<w:gridBefore w:val="1"/>'),
+              row(cell("under A"), properties='<w:gridAfter w:val="2"/>'),
+              row(cell("bad"), properties='<w:gridBefore w:val="x"/><w:gridAfter w:val="-1"/>'), columns=3), {},
+        ["| A | B | C |\n| --- | --- | --- |\n|  | under B | under C |\n| under A |  |  |\n| bad |  |  |"], []),
+    # Accepted view of tracked changes.
+    "tracked-changes": (
+        par(run("Pay within ") + "<w:del %s><w:r><w:delText>30</w:delText><w:tab/></w:r></w:del>" % CHANGE
+            + "<w:ins %s>%s</w:ins>" % (CHANGE, run("60")) + run(" days."))
+        + par("<w:moveFrom %s>%s</w:moveFrom>" % (CHANGE, run("The moved clause."))) + par("Middle paragraph.")
+        + par("<w:moveTo %s>%s</w:moveTo>" % (CHANGE, run("The moved clause.")))
+        + par("Joined ", "<w:rPr><w:del %s/></w:rPr>" % CHANGE) + par("sentence.")
+        + par("Kept ", "<w:rPr><w:moveFrom %s/></w:rPr>" % CHANGE)
+        + table(row(cell("head")), row(cell(), properties="<w:del %s/>" % CHANGE), row(cell("last"))), {},
+        ["Pay within 60 days.", "Middle paragraph.", "The moved clause.", "Joined sentence.", "Kept",
+         "| head |\n| --- |\n| last |"], []),
+    "joined-paragraphs": (
+        par("A heading ", '<w:pStyle w:val="Heading1"/><w:rPr><w:del %s/></w:rPr>' % CHANGE) + listed("became an item", 1)
+        + par("Moved ", "<w:rPr><w:moveFrom %s/></w:rPr>" % CHANGE) + par("mark."), {"styles": HEADINGS, "numbering": LISTS},
+        ["1. A heading became an item", "Moved mark."], []),
+    # A text box follows its host, or precedes a heading whose own text it precedes.
+    "text-boxes": (
+        par(box(par("Jane Doe") + par("Address line")) + run("Objective") + box(par("Late box")), '<w:pStyle w:val="Heading1"/>')
+        + par("To work.") + par(box(par("Sidebar title") + table(row(cell("Phone"), cell("555")))))
+        + par(run("A long sentence that is ") + box(styled("SIDE NOTE", "Heading1") + par(box(par("inner")) + run("outer")))
+              + run("interrupted here."))
+        + table(row(cell(par(run("cell") + box(par("boxed")) + run(" text"))))), {"styles": HEADINGS},
+        ["Jane Doe", "Address line", "## Objective", "Late box", "To work.", "Sidebar title",
+         "| Phone | 555 |\n| --- | --- |", "A long sentence that is interrupted here.", "SIDE NOTE", "outer", "inner",
+         "| cell text<br>boxed |\n| --- |"], []),
+    "form-fields": (
+        par(field("FORMCHECKBOX", data=CHECKED % "<w:checked/>") + run(" Implemented")
+            + field("FORMCHECKBOX", data=CHECKED % '<w:default w:val="0"/>') + run(" Planned"))
+        + par(field("FORMCHECKBOX", data=CHECKED % '<w:default/><w:checked w:val="0"/>') + run(" Off ")
+              + field("FORMCHECKBOX", data=CHECKED % "<w:default/>") + run(" On"))
+        + par(field("FORMDROPDOWN", run("Blue"), CHOICES % '<w:result w:val="1"/>') + run(" colour"))
+        + par(field("FORMDROPDOWN", data=CHOICES % '<w:default w:val="1"/>') + run(" by default"))
+        + par(run("Bad: ") + field("FORMDROPDOWN", data=CHOICES % '<w:result w:val="9"/>')), {},
+        ["☒ Implemented☐ Planned", "☐ Off ☒ On", "Blue colour", "Blue by default", "Bad:"], []),
+    # Heading levels come from style names and outline levels, never from English style ids alone.
+    "localized-headings": (
+        styled("Jahresbericht", "Titel") + styled("Einleitung", "berschrift1") + par("Text eins")
+        + styled("Umfang", "berschrift2") + styled("Custom based on heading 1", "MyHead")
+        + par("Direct outline", '<w:outlineLvl w:val="0"/>') + par("Text"),
+        {"styles": style("berschrift1", "heading 1") + style("berschrift2", "heading 2") + style("Titel", "Title")
+         + style("MyHead", "Chapter Head", based="berschrift1")},
+        ["## Jahresbericht", "## Einleitung", "Text eins", "### Umfang", "## Custom based on heading 1",
+         "## Direct outline", "Text"], []),
+    "nested-heading-levels": (
+        "".join(styled(text, "Heading%d" % depth) for text, depth in (("One", 1), ("Two", 2), ("Three", 3), ("Again", 1)))
+        + par(run("Bold", "<w:b/><w:i/>") + run(" title"), '<w:pStyle w:val="Heading2"/>'), {"styles": HEADINGS},
+        ["## One", "### Two", "#### Three", "## Again", "### Bold title"], []),
+    "numbered-headings": (
+        styled("Definitions", "Heading1") + styled("Terms", "Heading2") + styled("Payment", "Heading1")
+        + styled("", "Heading2") + styled("Late fees", "Heading2") + par("As stated in section 2.2.")
+        + styled(drawing("picture", 'descr="Seal"'), "Heading2"), {"styles": NUMBERED, "numbering": LEGAL},
+        ["## 1 Definitions", "### 1.1 Terms", "## 2 Payment", "### 2.2 Late fees", "As stated in section 2.2.",
+         'Image: alt="Seal"'], []),
+    "lists": (
+        listed("First", 1) + listed("Sub a", 1, 1) + listed("Sub b", 1, 1) + listed("Second", 1) + par("See step 2 above.")
+        + listed("Bullet", 2) + listed("Nested bullet", 2, 1) + listed("Restart at five", 3) + listed("Six", 3)
+        + listed("Payment", 4) + listed("Due in 30 days", 4, 1) + par("Then")
+        + listed(run("Step") + drawing("picture", 'name="P" descr="Dialog"'), 4)
+        + table(row(cell(listed("dot", 2) + listed("seven", 3))))
+        + par(box(listed("Own count", 1))), {"numbering": LISTS},
+        ["1. First\n   - a) Sub a\n   - b) Sub b\n2. Second", "See step 2 above.", "- Bullet\n  - Nested bullet",
+         "5. Restart at five\n6. Six", "- Article 1 Payment\n  - 1.1 Due in 30 days", "Then",
+         '- Article 2 Step\n\n  Image: alt="Dialog"', "| dot<br>7. seven |\n| --- |", "1. Own count"], []),
+    # A box interrupts its list, a picture alone keeps the label of its item, and an unknown number is counted.
+    "list-item-content": (
+        listed(run("One") + box(par("Boxed")), 1) + listed("Two", 1) + listed(drawing("picture", 'descr="Dialog"'), 1, 1)
+        + table(row(cell(listed(drawing("picture", 'descr="Key"'), 3)))) + listed("Alef", 5) + listed("", 5),
+        {"numbering": LISTS},
+        ["1. One", "Boxed", '2. Two\n   - a)\n\n     Image: alt="Dialog"', '| 5.<br>Image: alt="Key" |\n| --- |', "Alef"],
+        ["paragraphs without their automatic number: 1"]),
+    "cells-hold-plain-blocks": (
+        table(row(cell(styled("Heading in a cell", "Heading1")), cell(table(row(cell("inner"), cell())) + par("after")))),
+        {"styles": HEADINGS}, ["| Heading in a cell | inner<br>after |\n| --- | --- |"], []),
+    # Direct run formatting, links and typed Markdown.
+    "inline-formatting": (
+        par(run("Plain ") + run("bold", "<w:b/>") + run(" and ") + run("italic", "<w:i/>") + run(" and ")
+            + run("struck price", "<w:strike/>") + run(", E = mc") + run("2", '<w:vertAlign w:val="superscript"/>')
+            + run(", 10") + run("-6", '<w:vertAlign w:val="superscript"/>') + run(" m."))
+        + par(run("off", '<w:b w:val="0"/><w:i w:val="false"/>') + run(" H") + run("2", '<w:vertAlign w:val="subscript"/>')
+              + run("O ") + run("old", "<w:dstrike/>")), {},
+        ["Plain **bold** and *italic* and ~~struck price~~, E = mc², 10⁻⁶ m.", "off H₂O ~~old~~"], []),
+    "links": (
+        par(run("See ") + '<w:hyperlink r:id="web">%s</w:hyperlink>' % (run("the ") + run("policy", "<w:b/>")) + run("."))
+        + par('<w:hyperlink r:id="web" w:anchor="part">%s</w:hyperlink>' % run("part")
+              + '<w:hyperlink w:anchor="_top">%s</w:hyperlink>' % run(" top")
+              + '<w:hyperlink r:id="lost">%s</w:hyperlink>' % run(" lost")
+              + '<w:hyperlink r:id="script">%s</w:hyperlink>' % run(" script")
+              + '<w:hyperlink r:id="p-styles">%s</w:hyperlink>' % run(" file "))
+        + par('<w:hyperlink r:id="hash" w:anchor="part">%s</w:hyperlink>' % run("hash"))
+        + par(run("Field ") + field('HYPERLINK "https://example.org/f" \\o "tip"', run("one"))
+              + run(" ") + field('HYPERLINK "https://example.org/f" \\l "x"', run("two"))
+              + run(" ") + field('HYPERLINK \\l "x"', run("three")) + run(" ") + field('HYPERLINK "" \\l "x"', run("four"))
+              + '<w:hyperlink r:id="inside">%s</w:hyperlink>' % run(" five"))
+        + par('<w:fldSimple w:instr=" HYPERLINK https://example.org/s ">%s</w:fldSimple>' % run("simple")
+              + '<w:fldSimple w:instr=" PAGE ">%s</w:fldSimple>' % run(" 7"))
+        + '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:hyperlink r:id="web">%s</w:hyperlink></w:p>' % run("Linked"),
+        {"styles": HEADINGS, "links": (("web", "https://example.org/policy"), ("script", "javascript:alert(1)"),
+                                       ("inside", "#x"), ("hash", "https://example.org/#own"))},
+        ["See [the **policy**](https://example.org/policy).", "[part](https://example.org/policy#part) top lost script file",
+         "[hash](https://example.org/#own)",
+         "Field [one](https://example.org/f) [two](https://example.org/f#x) three four five", "[simple](https://example.org/s) 7",
+         "## Linked", "[Linked](https://example.org/policy)"], []),
+    "typed-markdown": (
+        "".join(map(par, ("# Not a heading", "1. Typed number", "- typed dash", "a * b * c and x_1_y", "[x](y)",
+                          "&lt;b&gt;tag&lt;/b&gt; &amp;amp; 3 &lt; 4", "| a | b |", "+ plus", "&gt; quote", "---",
+                          "**not bold**", "====", "```", "$5 and $6 cost", "    indented four")))
+        + table(row(cell("1. a|b"), cell("&lt;br&gt;"))), {},
+        ["\\# Not a heading", "1\\. Typed number", "\\- typed dash", "a \\* b \\* c and x_1_y", "\\[x\\](y)",
+         "&lt;b>tag&lt;/b> &amp;amp; 3 &lt; 4", "\\| a | b |", "\\+ plus", "\\> quote", "\\---", "\\*\\*not bold\\*\\*",
+         "\\====", "\\`\\`\\`", "$5 and $6 cost", "indented four", "| 1. a\\|b | &lt;br> |\n| --- | --- |"], []),
+    # Notes share one count in reference order and close the chapter that refers to them.
+    "notes": (
+        par(run("Revenue grew 5%") + cite("footnote", 2) + run(" and costs fell") + cite("endnote", 2) + run("."))
+        + par(run("Check this number.") + '<w:r><w:commentReference w:id="0"/></w:r>') + table(row(cell(
+            par(run("cell") + cite("footnote", 3)))))
+        + par(run("Next") + cite("footnote", 4), '<w:pStyle w:val="Heading1"/>') + par(run("Lost") + cite("footnote", 9)),
+        {"styles": HEADINGS, "links": (("web", "https://example.org/main"),), "note_links": (("web", "https://example.org/note"),),
+         "footnotes": note("footnote", 2, par("<w:r><w:footnoteRef/></w:r>" + run(" Excluding ")
+                                              + '<w:hyperlink r:id="web">%s</w:hyperlink>' % run("currency") + run(" effects.")))
+         + note("footnote", 3, par("One"), par("Two"), table(row(cell("x")))) + note("footnote", 4, par("Title note")),
+         "endnotes": note("endnote", 2, par("See annex B."))},
+        ["Revenue grew 5%[^1] and costs fell[^2].", "Check this number.", "| cell[^3] |\n| --- |",
+         "[^1]: Excluding [currency](https://example.org/note) effects.", "[^2]: See annex B.", "[^3]: One", "    Two", "    | x |\n    | --- |",
+         "## Next\\[^4\\]", "Next[^4]", "Lost", "[^4]: Title note"], ["comments: 1", "notes without text: 1"]),
+    # A picture, a chart or a shape without text is a line; what neither a line nor text shows is counted.
+    "records": (
+        par(run("Figure: ") + drawing("picture", 'name="P" descr="Sales by &quot;region&quot;"', picture('descr="twin"'))
+            + run("above."))
+        + par(drawing("chart", 'name="Chart 3"')) + par(drawing("diagram", 'name="D" title="Flow"'))
+        + par(drawing("picture", 'name="Picture 4"', picture('name="Picture 4"')))
+        + '<w:altChunk r:id="rA"/>' + par('<w:subDoc r:id="rB"/>' + run("Kept")), {},
+        ["Figure: above.", 'Image: alt="Sales by &quot;region&quot;"', 'Chart: name="Chart 3"', 'Diagram: name="D"; alt="Flow"',
+         "Kept"], ["pictures without alternative text: 1", "embedded documents: 2"]),
+    "shapes": (
+        par(drawing("wordprocessingShape", 'name="Arrow" descr="To the exit" title="Exit"'))
+        + par(drawing("wordprocessingShape", 'name="Line 2"'))
+        + par(drawing("wordprocessingShape", 'name="Box" descr="A note"', "<w:txbxContent>%s</w:txbxContent>" % par("Boxed")))
+        + par(drawing("wordprocessingShape", 'name="Box" descr="Boxed too"',
+                      "<w:txbxContent>%s</w:txbxContent>" % par("Boxed too")))
+        + par(drawing("wordprocessingGroup", 'name="Map" descr="Site map"', picture('descr="Gate" title="Photo"')
+                      + picture('name="P"') + "<w:txbxContent>%s</w:txbxContent>" % par("Legend")))
+        + par(drawing("wordprocessingShape", 'name="Frame" descr="Holds a box"', "<w:txbxContent>%s</w:txbxContent>"
+                      % par(drawing("wordprocessingShape", 'name="Inner"', "<w:txbxContent>%s</w:txbxContent>" % par("Held"))))), {},
+        ['Shape: name="Arrow"; alt="To the exit"; caption="Exit"', "Boxed", "Boxed too",
+         'Shape: name="Map"; alt="Site map"', 'Image: alt="Gate"; caption="Photo"', "Legend",
+         'Shape: name="Frame"; alt="Holds a box"', "Held"],
+        ["shapes without text or alternative text: 1", "alternative text of shapes with text: 1",
+         "pictures without alternative text: 1"]),
+    "vml-shapes": (
+        par(vml('<v:shape alt="Photo"><v:imagedata/></v:shape><v:line/>', 'alt="Old art"', "group"))
+        + par("<w:r><w:object><v:shapetype/><v:group><v:shape><v:imagedata/></v:shape></v:group></w:object></w:r>")
+        + par(run("Our ") + vml(WORDART, 'alt="BIG * SALE"') + run("offer")) + par(vml(WORDART, 'alt="Banner"'))
+        + par(vml(attributes='title="Seal"', shape="oval")) + table(row(cell(par(vml(WORDART))))), {},
+        ['Shape: alt="Old art"', 'Image: alt="Photo"', "Our offer", "BIG \\* SALE", "BIG \\* SALE", 'Shape: alt="Seal"',
+         "| BIG \\* SALE |\n| --- |"],
+        ["shapes without text or alternative text: 1", "pictures without alternative text: 1",
+         "alternative text of shapes with text: 1"]),
+    # A damaged file can hold several bodies; lists, fields, chapters and notes run on through them.
+    "several-bodies": (
+        listed("One", 1) + "<w:sectPr/></w:body><w:body>" + listed("Two", 1) + par(run("Same") + cite("footnote", 1))
+        + "</w:body><w:body/><w:body>" + par("Next", '<w:pStyle w:val="Heading1"/>') + table(row(cell("x")))
+        + par(field('HYPERLINK "https://example.org/"', run("Same"))),
+        {"styles": HEADINGS, "numbering": LISTS, "footnotes": note("footnote", 1, par("Aside"))},
+        ["1. One\n2. Two", "Same[^1]", "[^1]: Aside", "## Next", "| x |\n| --- |", "[Same](https://example.org/)"], []),
+    "nested-text": (par("<w:r><w:t>outer <w:t>inner</w:t></w:t></w:r>"), {}, ["outer inner"], []),
+    "ruby": (
+        par("<w:r><w:ruby><w:rubyPr/><w:rt>%s</w:rt><w:rubyBase>%s</w:rubyBase></w:ruby></w:r>" % (
+            run("とうきょう"), run("東京")) + run("へ")), {}, ["東京(とうきょう)へ"], []),
+}
+
+
+def expected(blocks: list[str]) -> tuple[str, int]:
+    """Write chapters in the unit frame; a `## ` block opens one, and text before the first is `Body`."""
+    blocks = blocks if blocks[0].startswith("## ") else ["## Body", *blocks]
+    count, out = 0, []
+    for block in blocks:
+        if block.startswith("## "):
+            count += 1
+            block = '<a id="brewdoc-chapter-%06d"></a>\n## Chapter %d: "%s"' % (count, count, block[3:])
+        out.append(block)
+    return "\n\n".join(out) + "\n", count
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["transitional", "strict"])
+@pytest.mark.parametrize("name", CASES)
+def test_docx_structure_reaches_markdown(tmp_path, name, strict):
+    # GIVEN one construct in a Word package of either namespace family
+    source, parts, blocks, found = CASES[name]
+    path = word(tmp_path / "sample.docx", source, **parts)
+    if strict:
+        with zipfile.ZipFile(path) as package:
+            members = {member: package.read(member).decode() for member in package.namelist()}
+        with zipfile.ZipFile(path, "w") as package:
+            for member, text in members.items():
+                for old, new in STRICT.items():
+                    text = text.replace(old, new)
+                package.writestr(member, text)
+    # WHEN the public service renders it
+    code, receipt, markdown = rendering_result(brewdoc.run(path))
+    # THEN the whole body, the chapter count and the omissions of this document match
+    body, count = expected(blocks)
+    start = markdown.index('<a id="brewdoc-chapter-000001"></a>')
+    assert (code, receipt["units"], receipt["not_carried"], markdown[start:]) == (0, count, STATIC + found, body), (
+        "%s must keep its text, structure and named omissions" % name)
+
+
+WHOLE = {"styles": style("kop", "heading 1"), "numbering": LISTS, "footnotes": note("footnote", 1, par("Aside")),
+         "links": (("web", "https://example.org/"),)}
+
+
+@pytest.mark.parametrize("part,blocks,found", [
+    ("word/styles.xml", ["Kop", "1. Item[^1]", "[Site](https://example.org/)", "[^1]: Aside"], ()),
+    ("word/numbering.xml", ["## Kop", "Item[^1]", "[Site](https://example.org/)", "[^1]: Aside"], ()),
+    ("word/footnotes.xml", ["## Kop", "1. Item", "[Site](https://example.org/)"], ("notes without text: 1",)),
+    ("word/_rels/document.xml.rels", ["Kop", "Item", "Site"], ("notes without text: 1",)),
+], ids=["styles", "numbering", "footnotes", "relationships"])
+@pytest.mark.parametrize("damage", ["<broken", None, "deep"], ids=["malformed", "missing", "over-limit"])
+def test_a_damaged_optional_part_costs_its_structure_and_is_named(tmp_path, request, part, blocks, found, damage):
+    # GIVEN a document whose named optional part cannot be read
+    path = word(tmp_path / "sample.docx", styled("Kop", "kop") + listed(run("Item") + cite("footnote", 1), 1)
+                + par('<w:hyperlink r:id="web">%s</w:hyperlink>' % run("Site")), **WHOLE)
+    with zipfile.ZipFile(path) as package:
+        members = {name: package.read(name) for name in package.namelist()}
+    assert part in members, "the damaged part must exist in the whole document"
+    members[part] = {"<broken": b"<broken", None: None, "deep": b"<a>" * 20000 + b"</a>" * 20000}[damage]
+    with zipfile.ZipFile(path, "w") as package:
+        for name, payload in members.items():
+            if payload is not None:
+                package.writestr(name, payload)
+    # WHEN the adapter reads it
+    markdown, tally, _keys, _artifacts = rendered = docx._render_doc(path)
+    # THEN the text converts, and a part that the package declares is named as unreadable
+    body, count = expected(blocks)
+    undeclared = damage is None and part.endswith(".rels")
+    name = request.node.callspec.id.rpartition("-")[2]
+    assert (markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):], tally["chapters"], rendered.found) == (
+        body, count, (() if undeclared else ("unreadable part: " + name,)) + found), (
+        "%s must fall back to plain text and never refuse" % part)
+
+
+def test_ascii_output_keeps_the_value_of_formulas(tmp_path):
+    # GIVEN a formula with signs that ASCII lacks in a heading, a paragraph and a cell, and a shape with raised digits
+    formula = "<m:oMath><m:r><m:t>2½·√2≮π</m:t></m:r></m:oMath>"
+    shape = '<w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" alt="10⁶ m²"/></w:pict>'
+    path = word(tmp_path / "sample.docx", par(run("If ") + formula, '<w:pStyle w:val="Heading1"/>') + par(formula)
+                + par("<w:r>%s</w:r>" % shape)
+                + table(row(cell(par(formula)))), styles=HEADINGS)
+    # WHEN the legacy wrapper renders it
+    markdown, tally = brewdoc.render_doc(path)
+    # THEN each place names the signs, and nothing counts as lost
+    text = "2 1/2\\*sqrt 2\\[not less-than\\]pi"
+    assert (markdown[markdown.index("## Chapter 1"):], tally["dropped"]["non_ascii_replaced"]) == (
+        '## Chapter 1: "If %s"\n\n%s\n\nShape: alt="10^6 m^2"\n\n| %s |\n| --- |\n' % (text, text, text), 0), (
+        "another value must never replace a formula")
+
+
+def test_a_huge_span_is_bounded_and_ascii_output_keeps_values_apart(tmp_path):
+    # GIVEN an absurd grid and span beside a no-break hyphen, which has an ASCII form
+    path = word(tmp_path / "sample.docx", table(row(cell("x", '<w:gridSpan w:val="2000000000"/>')), columns=100)
+                + par(run("2020") + "<w:r><w:noBreakHyphen/></w:r>" + run("2021")))
+    # WHEN the legacy wrapper renders it
+    markdown, tally = brewdoc.render_doc(path)
+    # THEN the table stops at Word's 63 columns and folded characters stay readable
+    assert (markdown[markdown.index("| x |"):], tally["tables"], tally["dropped"]["non_ascii_replaced"]) == (
+        "| x |" + "  |" * 62 + "\n|" + " --- |" * 63 + "\n\n2020-2021\n", 1, 0), (
+        "bounded columns and ASCII folding must hold together")

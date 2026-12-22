@@ -18,8 +18,9 @@ from test_documents import STRICT, TRANSITIONAL, cell, docx, paragraph, paragrap
 
 MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 OMISSIONS = [
-    "images, charts and the text drawn inside them",
-    "tracked changes, comments, footnotes, headers and footers",
+    "images, charts, diagrams and embedded objects - only names and alternative text",
+    "deleted and moved-away text, comments, page headers and footers",
+    "text styling other than bold, italic, strikethrough, superscript and subscript",
     "a table's own formatting - only its cells, row by row",
 ]
 BODY_START = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
@@ -84,26 +85,26 @@ def test_first_direct_qualified_fallback_is_selected_once(tmp_path, namespace, p
         "the input must contain two Choices and two separately closed direct fallbacks")
     # WHEN the public reader renders one logical alternative
     actual = rendering_result(brewdoc.run(path))
-    # THEN the exact full document and receipt contain only the first direct fallback
-    assert actual == expected_result(path, BODY_START + "before Kept after\n"), (
+    # THEN the whole host paragraph precedes the text box of the first direct fallback
+    assert actual == expected_result(path, BODY_START + "before after\n\nKept\n", regions=2), (
         "fallback selection must use qualified names, survive prefix aliases and preserve surrounding text")
 
 
 @pytest.mark.parametrize("branches", [
-    choice(textbox("Unsupported"), requires="unknown"),
-    choice(alternative(fallback(textbox("Nested wrong")))),
+    choice(textbox("Only branch"), requires="unknown"),
+    choice(alternative(fallback(textbox("Only branch")))),
 ], ids=["choice-only", "fallback-under-choice-only"])
-def test_alternatives_without_a_direct_fallback_omit_choice_content(tmp_path, branches):
+def test_alternatives_without_a_direct_fallback_keep_choice_content(tmp_path, branches):
     # GIVEN an alternative with no direct fallback between two ordinary paragraphs
     content = alternative(branches)
     path = docx(tmp_path / "sample.docx", paragraph("before") + paragraph_xml(content) + paragraph("after"))
     root = ET.fromstring('<root xmlns:w="%s">%s</root>' % (TRANSITIONAL, content))
     assert root[0].find("{%s}Fallback" % MC) is None, "the outer alternative must have no direct fallback"
-    # WHEN Choice-only content is read through the narrowed fallback contract
+    # WHEN the reader finds text in the Choice alone
     actual = rendering_result(brewdoc.run(path))
-    # THEN unsupported content adds neither text nor an empty region
-    assert actual == expected_result(path, BODY_START + "before\n\nafter\n", regions=2), (
-        "a fallback hidden inside a Choice must not become the outer alternative's selected content")
+    # THEN that text is kept in its place
+    assert actual == expected_result(path, BODY_START + "before\n\nOnly branch\n\nafter\n", regions=3), (
+        "text that exists only in a Choice must not disappear")
 
 
 def test_nested_fallback_selection_preserves_surrounding_text_order(tmp_path):
@@ -115,14 +116,14 @@ def test_nested_fallback_selection_preserves_surrounding_text_order(tmp_path):
     assert content.count(":AlternateContent ") == 2, "the input must contain outer and nested alternatives"
     # WHEN both selected branches are traversed in source order
     actual = rendering_result(brewdoc.run(path))
-    # THEN nested selection leaves ordinary text on both sides in place
-    assert actual == expected_result(path, BODY_START + "before inner after\n"), (
+    # THEN nested selection keeps the host text whole and the inner box after it
+    assert actual == expected_result(path, BODY_START + "before after\n\ninner\n", regions=2), (
         "nested fallbacks must preserve depth-first content order without consuming either Choice")
 
 
 @pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
-@pytest.mark.parametrize("left,right", [("", ""), ("\u2003", "\n")], ids=["adjacent", "padded"])
-def test_textbox_boundaries_separate_visible_blocks_without_splitting_runs(tmp_path, namespace, left, right):
+@pytest.mark.parametrize("left,right,space", [("", "", ""), ("\u2003", "\n", "\u2003 ")], ids=["adjacent", "padded"])
+def test_textbox_boundaries_separate_visible_blocks_without_splitting_runs(tmp_path, namespace, left, right, space):
     # GIVEN the same embedded paragraphs in a heading, body paragraph and cell
     box = (f"<w:txbxContent><w:p><w:r><w:t>{left}in</w:t></w:r><w:r><w:t>side</w:t></w:r></w:p>"
            + paragraph("box" + right) + "</w:txbxContent>")
@@ -137,17 +138,19 @@ def test_textbox_boundaries_separate_visible_blocks_without_splitting_runs(tmp_p
     assert source.count("<mc:Fallback>") == 3, "each context must select one visible textbox"
     # WHEN rendering the main story
     actual = rendering_result(brewdoc.run(path))
-    # THEN only the explicit body break starts a new line
-    label = "before inside box after international end"
-    expected = (f'<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "{label}"\n\n'
-                f"before inside box after international\nend one two\n\n| {label} |\n| --- |\n")
-    assert actual == expected_result(path, expected, label=label, tables=1, soft_hyphens=4), (
-        "visible textbox paragraphs separate from their host while empty or skipped boxes contribute nothing")
+    # THEN every host stays whole and its visible box paragraphs follow as blocks or cell lines
+    host = f"before{space}after international"
+    label, boxes = " ".join(f"{host} end".split()), ("inside", "box", "hidden")
+    expected = (f'<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "{label}"\n\n' + "\n\n".join(boxes)
+                + f"\n\n{host}\nend one two\n\n" + "\n\n".join(boxes)
+                + f"\n\n| {'<br>'.join((host, 'end', *boxes))} |\n| --- |\n")
+    assert actual == expected_result(path, expected, label=label, regions=7, tables=1, soft_hyphens=4), (
+        "text boxes must neither split their host nor disappear, while empty boxes add nothing")
 
 
 def test_heading_label_uses_the_same_selected_fallback_as_heading_text(tmp_path):
     # GIVEN different Choice and Fallback labels inside a Heading1 paragraph
-    content = alternative(choice(textbox("Wrong title")), fallback(textbox("Chosen title")))
+    content = alternative(choice("<w:t>Wrong title</w:t>"), fallback("<w:t>Chosen title</w:t>"))
     path = docx(tmp_path / "sample.docx", paragraph_xml(content, "Heading1") + paragraph("body"))
     assert content.count("Chosen title") == 1, "the selected heading label must have one physical source"
     # WHEN a heading defines the chapter label and contents entry
@@ -178,7 +181,7 @@ def test_table_cell_text_selects_fallback_without_changing_column_alignment(tmp_
 @pytest.mark.parametrize("source,rendered,regions,textboxes", [
     (paragraph("Repeat") + paragraph("Repeat"), "Repeat\n\nRepeat\n", 2, 0),
     (paragraph_xml(textbox("Repeat")) + paragraph_xml(textbox("Repeat")), "Repeat\n\nRepeat\n", 2, 2),
-    (paragraph_xml(textbox("Repeat") + textbox("Repeat")), "Repeat Repeat\n", 1, 2),
+    (paragraph_xml(textbox("Repeat") + textbox("Repeat")), "Repeat\n\nRepeat\n", 2, 2),
 ], ids=["separate-paragraphs", "separate-textbox-paragraphs", "textboxes-in-one-paragraph"])
 def test_identical_independent_paragraphs_and_textboxes_are_retained(tmp_path, source, rendered, regions, textboxes):
     # GIVEN two physically independent repetitions without an alternative wrapper
@@ -192,20 +195,20 @@ def test_identical_independent_paragraphs_and_textboxes_are_retained(tmp_path, s
         "alternative selection must not become text-value deduplication")
 
 
-@pytest.mark.parametrize("source,rendered", [
-    (paragraph_xml(textbox("Solo")), "Solo\n"),
-    (paragraph_xml('<w:t>one</w:t><w:tab/><w:t>two</w:t><w:br/><w:t>three</w:t>'), "one two\nthree\n"),
+@pytest.mark.parametrize("source,rendered,regions", [
+    (paragraph_xml(textbox("Solo")), "Solo\n", 1),
+    (paragraph_xml('<w:t>one</w:t><w:tab/><w:t>two</w:t><w:br/><w:t>three</w:t>'), "one two\nthree\n", 1),
     (paragraph_xml(alternative(choice(textbox("Choice")), fallback(textbox("Fallback")), namespace=MC + "/")),
-     "Choice Fallback\n"),
+     "Choice\n\nFallback\n", 2),
 ], ids=["ordinary-textbox", "ordinary-text-controls", "near-match-compatibility-namespace"])
-def test_ordinary_content_without_qualified_alternatives_stays_exact(tmp_path, source, rendered):
+def test_ordinary_content_without_qualified_alternatives_stays_exact(tmp_path, source, rendered, regions):
     # GIVEN a textbox, text controls or lookalike names outside the exact compatibility namespace
     path = docx(tmp_path / "sample.docx", source)
     assert path.is_file() is True, "the unchanged-control input must be a readable synthetic DOCX"
     # WHEN the public reader follows ordinary qualified Word text
     actual = rendering_result(brewdoc.run(path))
     # THEN full bytes and receipts preserve the existing ordinary-content behavior
-    assert actual == expected_result(path, BODY_START + rendered), (
+    assert actual == expected_result(path, BODY_START + rendered, regions=regions), (
         "only exact compatibility AlternateContent names may trigger fallback selection")
 
 
@@ -280,17 +283,18 @@ def test_licensed_textbox_alternative_renders_once_with_exact_receipt():
     actual = rendering_result(brewdoc.run(path))
     # THEN the logical textbox appears once while every other body region and receipt field survives
     expected_body = BODY_START + (
-        "Here is a text box Footnote appears here\n\n"
-        "Bold italic underline superscript subscript strikethrough\n\nitalic\n\nitalic\n\nunderline\n\n"
-        "Here is a list:\n\nBullet 1\n\nBullet 2\n\nBullet 3\n\nHere is a numbered list:\n\n"
-        "Number bullet 1\n\nNumber bullet 2\n\nNumber bullet 3\n\nKeyword1 Keyword2\n\n"
-        "This is a hyperlink\n\nSubject is here\n\n"
+        "Footnote appears here[^1]\n\nHere is a text box\n\n"
+        "**Bold** *italic* underline superscript subscript ~~strikethrough~~\n\n"
+        "*ita*~~*li*~~*c*\n\n*ita*~~*li*~~*c*\n\n*unde*~~*r*~~*line*\n\n"
+        "Here is a list:\n\n- Bullet 1\n- Bullet 2\n- Bullet 3\n\nHere is a numbered list:\n\n"
+        "1. Number bullet 1\n2. Number bullet 2\n3. Number bullet 3\n\nKeyword1 Keyword2\n\n"
+        "[This is a hyperlink](http://tika.apache.org/)\n\nSubject is here\n\n"
         "| Row 1 Col 1 | Row 1 Col 2 | Row 1 Col 3 |\n| --- | --- | --- |\n"
         "| Row 2 Col 1 | Row 2 Col 2 | Row 2 Col 3 |\n\nSuddenly some Japanese text:\n\nゾルゲと尾崎、淡々と最期\n\n"
         "（ＧＨＱ）\n\nAnd then some Gothic text:\n\n𐌲𐌿𐍄𐌹𐍃𐌺\n\nHere is a citation:\n\n(Kramer)\n\n"
         "Figure 1 This is a caption for Figure 1\n\nRow 1 column 1\n\nRow 2 column 1\n\n"
-        "Row 1 column 2\n\nRow 2 column 2\n")
+        "Row 1 column 2\n\nRow 2 column 2\n\n[^1]: This is a footnote.\n")
     assert actual == expected_result(
-        path, expected_body, regions=28, tables=1,
+        path, expected_body, regions=30, tables=1,
         shown_name="tika-testWORD_various.docx"), (
         "the licensed duplicate must disappear without dropping independent document text or changing counters")

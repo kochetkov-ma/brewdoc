@@ -13,7 +13,7 @@ from brewdoc.inspection import readable_projection
 
 
 pytestmark = pytest.mark.skipif(
-    sys.implementation.name != "cpython" or sys.version_info >= (3, 15) or sys.maxsize < 2**32
+    sys.implementation.name != "cpython" or sys.version_info >= (3, 16) or sys.maxsize < 2**32
     or (sys.platform, platform.machine().lower()) not in {
         ("win32", "amd64"), ("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64"),
     },
@@ -81,9 +81,14 @@ def test_native_worker_renders_a_delayed_price_after_routing(
     ), "The worker must retain the route, callback and price in the same capture."
 
 
-def test_native_worker_reaps_a_runaway_script_after_a_hard_quota_refusal(monkeypatch, tmp_path):
-    # GIVEN a script that catches a timer quota fault and then spins forever
-    calls = _serve(monkeypatch, 'try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}')
+@pytest.mark.parametrize("fault,expected", [
+    ('document.write("x".repeat(8*1024*1024+1))', (1, "refused", "javascript", None, "", True)),
+    ("for(let n=0;n<201;n++)setTimeout(()=>{},10000)",
+     (0, "partial", None, "initial_html_timer_fallback", "Loading...\n", False)),
+], ids=["hard-violation", "page-limit"])
+def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, tmp_path, fault, expected):
+    # GIVEN a script that catches a hard violation or a page limit and then spins forever
+    calls = _serve(monkeypatch, "try{" + fault + "}catch(e){}while(true){}")
     destination = tmp_path / "offer.md"
     destination.write_bytes(b"previous")
     htmljs._check_runtime()
@@ -98,13 +103,13 @@ def test_native_worker_reaps_a_runaway_script_after_a_hard_quota_refusal(monkeyp
     monkeypatch.setattr(subprocess, "Popen", record)
     assert (destination.read_bytes(), calls) == (b"previous", []), "Preflight must leave output and transport alone."
     # WHEN native execution reaches its CPU limit
-    code, receipt, body = htmlurl._run_url(PAGE, out=destination, render_js="always")
+    code, receipt, body = htmlurl._run_url(PAGE, out=destination, render_js="always", body_only=True)
     acquisition = receipt["acquisition"]
-    # THEN a hard refusal reaps the worker before returning and leaves the destination intact
-    assert (code, acquisition["capture_status"], acquisition["refusal_stage"], calls, body,
-            destination.read_bytes(), [child.returncode in STOPPED for child in processes]) == (
-        1, "refused", "javascript", [PAGE], "", b"previous", [True],
-    ), "The parent must reap its only worker without a crash and withhold the interrupted result."
+    # THEN the worker is reaped before returning and only the page limit replaces the destination
+    assert (code, acquisition["capture_status"], acquisition["refusal_stage"], acquisition["snapshot"]["kind"],
+            readable_projection(body), destination.read_bytes() == b"previous", calls,
+            [child.returncode in STOPPED for child in processes]) == (*expected, [PAGE], [True]), \
+        "The parent must reap its only worker without a crash and never publish an interrupted result."
 
 
 @pytest.mark.parametrize("peak,expected", [

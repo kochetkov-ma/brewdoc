@@ -7,21 +7,45 @@ import secrets
 import shutil
 import stat
 import unicodedata
+from collections.abc import Container
 from pathlib import Path
 
 from brewdoc.common import BrewdocError
 
 
-def _output_targets(source: Path, out,
-                    pairs: tuple[tuple[str, Path, str], ...]) -> tuple[Path, ...]:
-    """Resolve Markdown then artifact targets; refuse source aliases, collisions, bad targets."""
+def _check_name(shown: str, key: str | None, formats: Container[str], stem: str = "page") -> None:
+    """Refuse an output name that is no file name or has the ending of another input format.
+    `key` names an artifact, None means Markdown; `stem` is the document's name for the suggestion."""
+    name = shown.rstrip(". ")                     # as Windows stores it
+    base, suffix = os.path.splitext(name)
+    if shown == "-" and key is None:
+        raise BrewdocError("output name is not a file name: -",
+                           "Leave out --out to print the Markdown on stdout after the receipt line.")
+    if shown == "-" or not os.path.basename(shown).strip(". "):
+        raise BrewdocError("output name is not a file name: %s" % shown,
+                           "Use --out %s" % os.path.join(shown, stem + ".md") if key is None
+                           else "Use --artifact %s=FILE" % key)
+    if suffix.lower() in formats:
+        raise BrewdocError("output name has the ending of an input format: %s" % shown,
+                           "Use --out %s.md" % base if key is None else "Use --artifact %s=%s.bin" % (key, name))
+
+
+def _output_targets(source: Path, out, pairs: tuple[tuple[str, Path, str], ...],
+                    formats: Container[str], stem: str) -> tuple[Path, ...]:
+    """Resolve Markdown then artifact targets; refuse source aliases, bad names, collisions, bad targets.
+    `stem` is the name that hints suggest, because the source may be a temporary file."""
     named = (((None, Path(out), str(out)),) if out is not None else ()) + pairs
     seen = []
     for key, path, shown in named:
-        target = path.parent.resolve() / path.name
+        if "\0" in shown:
+            raise BrewdocError("output name is not a file name: %r" % shown, "Leave out the null character.")
+        # Not Path.resolve, which raises on a link loop in Python 3.12 only.
+        target = Path(os.path.realpath(path.parent), path.name)
         if _same_file(source, target):
             raise BrewdocError("Markdown output aliases the source: %s" % shown if key is None
-                               else "artifact output aliases the source: %s=%s" % (key, shown))
+                               else "artifact output aliases the source: %s=%s" % (key, shown),
+                               "This would replace the document. Choose another name.")
+        _check_name(shown, key, formats, stem)
         # Casefold + NFC on every filesystem: one plan must not depend on where it runs.
         folded = Path(unicodedata.normalize("NFC", str(target)).casefold())
         for earlier_key, earlier, earlier_folded in seen:
@@ -29,19 +53,24 @@ def _output_targets(source: Path, out,
                     or _same_file(earlier, target)):
                 raise BrewdocError("Markdown and artifact outputs collide: %s" % shown
                                    if earlier_key is None else
-                                   "artifact outputs collide: %s and %s" % (earlier_key, key))
+                                   "artifact outputs collide: %s and %s" % (earlier_key, key),
+                                   "Give every output its own file.")
         if os.path.lexists(target) and not stat.S_ISREG(target.lstat().st_mode):
-            raise BrewdocError("output target is not a regular file: %s" % path)
-        parent = next((folder for folder in target.parents if folder.exists()),
-                      target.parents[-1])
-        if not parent.is_dir():
-            raise BrewdocError("output parent is not a directory: %s" % parent)
+            raise BrewdocError("output target is not a regular file: %s" % path,
+                               ("It is a folder. Use --out %s" % (path / (stem + ".md")) if key is None
+                                else "It is a folder. Use --artifact %s=%s" % (key, path / "FILE"))
+                               if os.path.isdir(target) else "It is a link or a device. Choose another name.")
+        # os.path answers False where Path raises, so that a closed folder fails later as a write error.
+        parent = next((folder for folder in target.parents if os.path.lexists(folder)), target.parents[-1])
+        if not os.path.isdir(parent):
+            raise BrewdocError("output parent is not a directory: %s" % parent,
+                               "A part of the path is not a folder. Choose another folder.")
         seen.append((key, target, folded))
     return tuple(target for _key, target, _folded in seen)
 
 
 def _same_file(first: Path, second: Path) -> bool:
-    return first.exists() and second.exists() and os.path.samefile(first, second)
+    return os.path.exists(first) and os.path.exists(second) and os.path.samefile(first, second)
 
 
 def _stage(target: Path, payload: bytes, stages: list[Path]) -> Path:
@@ -69,22 +98,29 @@ def _restore(targets: list[Path], originals: list[bytes | None], stages: list[Pa
             else:
                 os.replace(_stage(target, original, stages), target)
         except OSError as exc:
-            failures.append("%s (%s)" % (target, exc))
+            failures.append("%s (%s)" % (target, exc.strerror or exc))
     return failures
 
 
 def _write_outputs(outputs: tuple[tuple[Path, bytes], ...]) -> None:
     """Stage every payload, then replace targets in order; a failed replace restores earlier ones."""
     targets = [target for target, _payload in outputs]
+    originals: list[bytes | None] = []
     stages: list[Path] = []
+    staged = []
     try:
-        originals = [target.read_bytes() if target.exists() else None for target in targets]
-        staged = [_stage(target, payload, stages) for target, payload in outputs]
+        for target, payload in outputs:
+            try:
+                originals.append(target.read_bytes() if os.path.exists(target) else None)
+                staged.append(_stage(target, payload, stages))
+            except OSError as exc:  # its own text may name the random stage file
+                place = target if exc.filename == str(target) else target.parent
+                raise BrewdocError("%s: %s" % (place, exc.strerror or exc)) from exc
         for index, (target, stage) in enumerate(zip(targets, staged)):
             try:
                 os.replace(stage, target)
             except OSError as exc:
-                reason = "could not replace %s: %s" % (target, exc)
+                reason = "could not replace %s: %s" % (target, exc.strerror or exc)
                 failures = _restore(targets[:index], originals, stages)
                 if failures:
                     reason += "; could not restore %s" % ", ".join(failures)

@@ -3,8 +3,10 @@
 import importlib
 import gzip
 import hashlib
+import http.client
 import io
 import platform
+import re
 import socket
 import ssl
 import time
@@ -16,6 +18,7 @@ import truststore
 
 from brewdoc import run, selfcheck
 from inspection_contract import readable_markdown, rendering_result
+from brewdoc._urlrefusal import _STATUSES, REASONS
 from brewdoc.common import BrewdocError
 from brewdoc.service import ROUTES
 from test_contract import docx, text_op, zero_tally, zones_book
@@ -31,6 +34,8 @@ def htmlurl():
 
 class Response:
     """Expose bounded response reads without real sockets or ambient credentials."""
+
+    will_close = True
 
     def __init__(self, body, headers=()):
         self.stream = io.BytesIO(body)
@@ -257,7 +262,7 @@ JS_ENVELOPE = {
     "engine": {"name": "quickjs-ng", "version": None, "dom_name": "linkedom", "dom_version": None},
     "unsupported_resources": ["stylesheets", "images", "subframes", "media", "service_workers",
                               "websockets", "web_rtc", "navigation", "layout", "canvas",
-                              "shadow_roots", "browser_state", "parser_blocking_order",
+                              "closed_shadow_roots", "browser_state", "parser_blocking_order",
                               "async_script_order"], "render_js": "always"}
 RAN_ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
               "dom_name": "linkedom", "dom_version": "0.18.14"}
@@ -385,7 +390,7 @@ def test_url_refusal_pending_envelope_retains_unknown_promise_state(htmlurl, ren
     # WHEN actual orchestration rejects a non-HTTP scheme.
     result = htmlurl._run_url("file:///private", render_js=render_js)
     # THEN unobserved promise state is null rather than implicitly complete.
-    assert result == (1, invalid_url(**envelope), ""), \
+    assert result == (1, invalid_url("URL scheme refused", **envelope), ""), \
         "Pre-execution refusals must retain the complete unknown-work envelope."
 
 
@@ -478,16 +483,16 @@ def test_redirect_hops_are_bounded_instead_of_retrying_forever(htmlurl, monkeypa
     # WHEN static acquisition tries to follow the chain
     with pytest.raises(BrewdocError):
         htmlurl._fetch("https://example.com/start")
-    # THEN at most five redirect destinations are requested after the original page
-    assert calls == ["https://example.com/start"] + [f"https://example.com/hop{index}" for index in range(1, 6)], "five redirect hops are inclusive"
+    # THEN at most ten redirect destinations are requested after the original page
+    assert calls == ["https://example.com/start"] + [f"https://example.com/hop{index}" for index in range(1, 11)], "ten redirect hops are inclusive"
 
 
 @pytest.mark.parametrize("headers,body,stage", [
-    ((("Content-Type", "application/xhtml+xml"),), b"<p>x</p>", "media"),
-    ((), b"<p>x</p>", "media"),
+    ((("Content-Type", "application/xml"),), b"<p>x</p>", "media"),
+    ((), b"x", "media"),
     ((("Content-Type", "text/html"), ("Content-Type", "text/plain")), b"<p>x</p>", "media"),
     ((("Content-Type", "text/html; charset=shift_jis"),), b"<p>\x81</p>", "encoding"),
-], ids=["xhtml", "missing-type", "duplicate-type", "invalid-shift-jis"])
+], ids=["xml", "missing-type", "duplicate-type", "invalid-shift-jis"])
 def test_main_document_refuses_unsupported_ambiguous_or_undecodable_html(htmlurl, monkeypatch, headers, body, stage):
     # GIVEN successful transport carrying unsupported, ambiguous or undecodable HTML
     hop = {"status": 200, "headers": headers, "entity": body, "body": body}
@@ -564,6 +569,21 @@ def test_pinned_https_connection_verifies_hostname_and_keeps_tls_required(htmlur
         [("93.184.216.34", 443)], [30.0, 30.0, 30.0], [("example.com", truststore.SSLContext, True, ssl.CERT_REQUIRED)],
         True,
     ), "numeric connection must verify the original host against the OS trust store and close its socket"
+
+
+def test_closed_connection_refuses_a_second_request_instead_of_reconnecting_by_name(htmlurl, monkeypatch):
+    # GIVEN a pinned connection that is closed, and a recorder in place of a connect by host name
+    reconnects = []
+    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: Socket())
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", lambda self: reconnects.append(self.host))
+    connection = htmlurl._connect("http://example.com/a", "93.184.216.34", time.monotonic() + 30)
+    connection.close()
+    assert connection.sock is None, "the pinned socket must be gone"
+    # WHEN another request uses it
+    with pytest.raises(Exception) as refusal:
+        connection.request("GET", "/a")
+    # THEN it refuses without any connect that would skip the address checks
+    assert (refusal.type, reconnects) == (http.client.NotConnected, []), "a request must never open its own connection"
 
 
 def test_https_connection_offers_exactly_http11_alpn_on_the_context_it_wraps_with(htmlurl, monkeypatch):
@@ -676,7 +696,7 @@ def test_private_dns_hard_failure_preserves_existing_output_and_exact_safe_recei
     # WHEN the URL orchestration applies its real DNS containment policy
     result = htmlurl._run_url(requested, out)
     expected = {
-        "file_ok": False, "route": "html", "reason": "URL acquisition refused during dns",
+        "file_ok": False, "route": "html", "reason": "URL private or special-use destination refused",
         "source": shown, "out": None, "receipt_schema": "brewdoc.receipt/2",
         "unit_kind": "chapter", "units": 0, "tables": 0, "text_regions": 0,
         "columns_split": 0, "dropped": zero_tally()["dropped"], "broken_ligature_words": 0,
@@ -694,6 +714,7 @@ def test_private_dns_hard_failure_preserves_existing_output_and_exact_safe_recei
             "soft_window_origin": None, "timeout_seconds": 30.0, "http_status": None, "redirect_count": 0,
             "challenge": None, "charset": None, "charset_source": None, "render_js": None,
         },
+        "hint": "Private addresses are refused. Save the page as .html and convert the file.",
     }
     # THEN the whole refusal is sanitized and no snapshot or output is published
     assert (result, out.read_bytes(), sorted(path.name for path in tmp_path.iterdir())) == (
@@ -858,13 +879,23 @@ def refused(route, shown, url, stage, resource_url, **changes):
             "source": shown, "out": None, "receipt_schema": "brewdoc.receipt/2",
             "unit_kind": route.unit_kind, "units": 0, "tables": 0, "text_regions": 0,
             "columns_split": 0, "dropped": zero_tally()["dropped"], "broken_ligature_words": 0,
-            "not_carried": list(route.not_carried), "acquisition": acquisition | changes}
+            "not_carried": list(route.not_carried), "acquisition": acquisition | changes,
+            "hint": "Try again later, or download the page and convert it from disk."}
 
 
-def invalid_url(**changes):
+def because(reason):
+    """Return the receipt fields of a listed reason; test_html_url_refusals.py checks the hints themselves."""
+    by_status = {"URL HTTP status refused: %d" % status: hint for status, hint in _STATUSES.items()}
+    listed = (hint for template, hint in REASONS.items()
+              if re.fullmatch(re.escape(template).replace("%s", ".+").replace("%d", r"\d+"), reason))
+    return {"reason": reason, "hint": by_status.get(reason) or next(listed)}
+
+
+def invalid_url(reason="URL host refused", **changes):
     """Return the exact HTML refusal of a URL rejected before any request; `changes` replace acquisition keys."""
-    return refused(ROUTES[".html"], "[invalid URL]", "", "url", None, requested_url=None, url_sha256=None,
-                   counts={"requests": 0, "promise_jobs": 0, "timer_callbacks": 0}, **changes)
+    return dict(refused(ROUTES[".html"], "[invalid URL]", "", "url", None, requested_url=None, url_sha256=None,
+                        counts={"requests": 0, "promise_jobs": 0, "timer_callbacks": 0}, **changes),
+                **because(reason))
 
 
 def failing(make):
@@ -974,14 +1005,16 @@ def test_url_document_with_render_js_records_javascript_as_not_applied(htmlurl, 
     ), "documents must skip JS capture and say so in the receipt"
 
 
-@pytest.mark.parametrize("headers,build,suffix", [
-    ((("Content-Type", "application/pdf"),), docx_bytes, ".pdf"),
-    ((("Content-Type", DOCX_TYPE),), pdf_bytes, ".docx"),
-    ((("Content-Type", XLSX_TYPE),), lambda path: zones_book(path).read_bytes(), ".xlsx"),
-    ((OCTET, ("Content-Disposition", 'attachment; filename="zones.xlsx"')), pdf_bytes, ".xlsx"),
-], ids=["pdf-claims-zip", "docx-claims-pdf", "xlsx-without-content-types", "octet-xlsx-claims-pdf"])
+@pytest.mark.parametrize("headers,build,suffix,reason", [
+    ((("Content-Type", "application/pdf"),), docx_bytes, ".pdf",
+     "URL document does not match its media type: labelled a PDF (.pdf), holds a Word document (.docx)"),
+    ((("Content-Type", DOCX_TYPE),), pdf_bytes, ".docx",
+     "URL document does not match its media type: labelled a Word document (.docx), holds a PDF (.pdf)"),
+    ((("Content-Type", XLSX_TYPE),), lambda path: zones_book(path).read_bytes(), ".xlsx",
+     "URL .xlsx content does not match its media type"),
+], ids=["pdf-claims-zip", "docx-claims-pdf", "xlsx-without-content-types"])
 def test_url_document_magic_mismatch_refuses_at_media_with_the_claimed_route(
-        htmlurl, monkeypatch, tmp_path, headers, build, suffix):
+        htmlurl, monkeypatch, tmp_path, headers, build, suffix, reason):
     # GIVEN a response whose bytes contradict its claimed document type
     url = "https://example.com/files/report"
     body = build(tmp_path / ("source" + suffix))
@@ -990,7 +1023,9 @@ def test_url_document_magic_mismatch_refuses_at_media_with_the_claimed_route(
     # WHEN static URL acquisition classifies the response
     result = htmlurl._run_url(url)
     # THEN it refuses at media and reports the claimed document route and the failing URL
-    assert (result, calls) == ((1, refused(ROUTES[suffix], url, url, "media", url, http_status=200), ""), [url]), \
+    assert (result, calls) == (
+        (1, dict(refused(ROUTES[suffix], url, url, "media", url, http_status=200),
+                 **because(reason)), ""), [url]), \
         "magic mismatch must refuse at media under the detected route"
 
 
@@ -1007,7 +1042,7 @@ def test_url_document_with_article_refuses_at_options_after_classification(htmlu
     # THEN article mode refuses with the trusted option message under the PDF route
     assert (result, calls) == ((1, dict(
         refused(ROUTES[".pdf"], url, url, "options", None, final_url=url, response=response, http_status=200),
-        reason="--article is an HTML-only option"), ""), [url]), \
+        **because("--article is an HTML-only option")), ""), [url]), \
         "--article with a document URL must refuse at options with the detected route"
 
 
@@ -1024,8 +1059,8 @@ def test_url_text_transcoded_past_the_document_cap_refuses_at_resource(htmlurl, 
     result = htmlurl._run_url(url)
     # THEN the oversized UTF-8 snapshot refuses at resource under the text route
     assert (result, calls) == (
-        (1, refused(ROUTES[".txt"], url, url, "resource", url, final_url=url, response=response,
-                    http_status=200), ""), [url],
+        (1, dict(refused(ROUTES[".txt"], url, url, "resource", url, final_url=url, response=response,
+                         http_status=200), **because("URL text snapshot byte limit exceeded: 64")), ""), [url],
     ), "a transcoded text snapshot over the document cap must refuse at resource"
 
 
@@ -1121,16 +1156,17 @@ def test_redirect_location_whitespace_is_percent_encoded_before_validation(htmlu
 
 
 TARGET = "URL redirect target refused"
-MEDIA = "URL acquisition refused during media"
-ENCODING = "URL acquisition refused during encoding"
-LIMIT = "URL redirect limit exceeded after 5 hops (last status %d)"
+UNPROVED = "URL document format not recognized"
+DISPOSITION = "URL content disposition refused"
+ENCODING = "URL html encoding refused"
+LIMIT = "URL redirect limit exceeded after 10 hops (last status %d)"
 
 
 def redirect_chain(last_status):
-    """Return six redirects from SECRET_URL whose sixth hop answers `last_status`."""
+    """Return eleven redirects from SECRET_URL whose last hop answers `last_status`."""
     hops = {SECRET_URL: moved("/hop1")}
-    hops.update({"https://example.com/hop%d" % index: moved("/hop%d" % (index + 1)) for index in range(1, 6)})
-    hops["https://example.com/hop5"]["status"] = last_status
+    hops.update({"https://example.com/hop%d" % index: moved("/hop%d" % (index + 1)) for index in range(1, 11)})
+    hops["https://example.com/hop10"]["status"] = last_status
     return hops
 
 
@@ -1142,27 +1178,27 @@ def redirect_chain(last_status):
      SECRET_SHOWN, 1, 302, 0),
     ({SECRET_URL: moved("/next"), "https://example.com/next": dict(ok((HTML_TYPE,), b""), status=404)},
      "status", "URL HTTP status refused: 404", "https://example.com/next", 2, 404, 1),
-    ({SECRET_URL: ok((("Content-Type", "application/zip"),), b"PK\x03\x04")}, "media", MEDIA,
+    ({SECRET_URL: ok((("Content-Type", "application/zip"),), b"PK\x03\x04")}, "media", UNPROVED,
      SECRET_SHOWN, 1, 200, 0),
     ({SECRET_URL: ok((OCTET, ("Content-Disposition", 'attachment; filename="a.pdf"'),
                       ("Content-Disposition", 'attachment; filename="b.pdf"')), b"%PDF-")},
-     "media", MEDIA, SECRET_SHOWN, 1, 200, 0),
+     "media", "URL duplicate content-disposition header refused", SECRET_SHOWN, 1, 200, 0),
     ({SECRET_URL: ok((("Content-Type", "text/html; charset=x-bogus"),), b"<p>x</p>")}, "encoding", ENCODING,
      SECRET_SHOWN, 1, 200, 0),
     ({SECRET_URL: ok((("Content-Type", "text/html; charset=iso-2022-kr"),), b"<p>x</p>")},
      "encoding", ENCODING, SECRET_SHOWN, 1, 200, 0),
     ({SECRET_URL: ok((("Content-Type", "text/html; charset=utf-8; charset=koi8-r"),), b"<p>x</p>")},
-     "encoding", ENCODING, SECRET_SHOWN, 1, 200, 0),
-    ({SECRET_URL: ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"%PDF-")}, "media", MEDIA,
+     "encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0),
+    ({SECRET_URL: ok((OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), b"%PDF-")}, "media", DISPOSITION,
      SECRET_SHOWN, 1, 200, 0),
-    ({SECRET_URL: ok((OCTET, ("Content-Disposition", NUL_DISPOSITION)), b"%PDF-")}, "media", MEDIA,
+    ({SECRET_URL: ok((OCTET, ("Content-Disposition", NUL_DISPOSITION)), b"%PDF-")}, "media", DISPOSITION,
      SECRET_SHOWN, 1, 200, 0),
     ({SECRET_URL: dict(ok((HTML_TYPE,), b"<p>blocked</p>"), status=403)}, "status",
      "URL HTTP status refused: 403", SECRET_SHOWN, 1, 403, 0),
     ({SECRET_URL: {"status": 302, "headers": (), "entity": b"", "body": b""}}, "redirect", TARGET,
      SECRET_SHOWN, 1, 302, 0),
-    (redirect_chain(302), "redirect", LIMIT % 302, "https://example.com/hop5", 6, 302, 5),
-    (redirect_chain(307), "redirect", LIMIT % 307, "https://example.com/hop5", 6, 307, 5),
+    (redirect_chain(302), "redirect", LIMIT % 302, "https://example.com/hop10", 11, 302, 10),
+    (redirect_chain(307), "redirect", LIMIT % 307, "https://example.com/hop10", 11, 307, 10),
 ], ids=["lone-percent", "backslash", "userinfo", "downgrade", "status-after-redirect", "unsupported-media",
         "duplicate-disposition", "unknown-charset", "replacement-charset", "two-charsets",
         "malformed-disposition", "nul-disposition", "status-403", "redirect-without-location",
@@ -1177,17 +1213,19 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(
     # THEN the refusal names its stage, trusted status/redirect reason, main-document status and failing URL
     assert result == (1, dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, stage, resource_url, counts={
         "requests": requests, "promise_jobs": 0, "timer_callbacks": 0}, http_status=http_status,
-        redirect_count=redirect_count), reason=reason), ""), \
+        redirect_count=redirect_count), **because(reason)), ""), \
         "every refusal must carry its real stage, reason, main-document status and redacted resource URL"
 
 
-@pytest.mark.parametrize("connect,stage", [
-    (failing(lambda: ConnectionRefusedError("synthetic refusal")), "connect"),
-    (lambda *args: Unsent(None), "connect"),
-    (lambda *args: Connection(Reset(b"", (HTML_TYPE,))), "bytes"),
-    (failing(lambda: ssl.SSLCertVerificationError("synthetic certificate mismatch")), "tls"),
-], ids=["tcp-refused", "request-send", "body-read", "certificate"])
-def test_transport_refusal_reports_its_phase_and_redacted_failing_url(htmlurl, monkeypatch, connect, stage):
+@pytest.mark.parametrize("connect,stage,reason", [
+    (failing(lambda: ConnectionRefusedError("synthetic refusal")), "connect", "URL transport failed"),
+    (lambda *args: Unsent(None), "connect", "URL transport failed"),
+    (lambda *args: Connection(Reset(b"", (HTML_TYPE,))), "bytes", "URL transport failed"),
+    (failing(lambda: ssl.SSLCertVerificationError("synthetic certificate mismatch")), "tls",
+     "URL TLS certificate refused"),
+    (failing(lambda: ssl.SSLError("synthetic handshake failure")), "tls", "URL TLS failed"),
+], ids=["tcp-refused", "request-send", "body-read", "certificate", "handshake"])
+def test_transport_refusal_reports_its_phase_and_redacted_failing_url(htmlurl, monkeypatch, connect, stage, reason):
     # GIVEN one public address and a transport failing in one phase
     monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
     monkeypatch.setattr(htmlurl, "_connect", connect)
@@ -1195,7 +1233,8 @@ def test_transport_refusal_reports_its_phase_and_redacted_failing_url(htmlurl, m
     # WHEN URL acquisition runs
     result = htmlurl._run_url(SECRET_URL)
     # THEN connect, body-read and TLS failures keep distinct stages and name the URL
-    assert result == (1, refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, stage, SECRET_SHOWN), ""), \
+    assert result == (1, dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, stage, SECRET_SHOWN),
+                              **because(reason)), ""), \
         "transport refusals must carry their phase and redacted resource URL"
 
 
@@ -1210,10 +1249,11 @@ def test_timeout_inside_fetch_names_the_redacted_url_being_fetched(htmlurl, monk
     # WHEN URL acquisition runs
     result = htmlurl._run_url(SECRET_URL)
     # THEN the timeout names the redacted hop being fetched and the last received redirect
-    assert (result, calls) == ((1, refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "timeout",
-                                           "https://example.com/next?token=[redacted]", counts={
-                                               "requests": 2, "promise_jobs": 0, "timer_callbacks": 0},
-                                           http_status=302, redirect_count=1), ""),
+    assert (result, calls) == ((1, dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "timeout",
+                                                "https://example.com/next?token=[redacted]", counts={
+                                                    "requests": 2, "promise_jobs": 0, "timer_callbacks": 0},
+                                                http_status=302, redirect_count=1),
+                                        **because("URL deadline exceeded")), ""),
                                [SECRET_URL, target]), "a fetch timeout must carry the URL it was fetching"
 
 
@@ -1235,7 +1275,9 @@ def test_sub_request_refusal_keeps_the_main_document_status_and_redirect_count(h
     expected = dict(refused(ROUTES[".html"], url, url, "redirect", script, **JS_ENVELOPE, final_url=page,
                             response=response, counts={"requests": 3, "promise_jobs": 0, "timer_callbacks": 0},
                             http_status=200, redirect_count=1, charset="UTF-8", charset_source="default"),
-                    reason="URL HTTPS downgrade refused")
+                    reason="URL HTTPS downgrade refused",
+                    hint="A script of the page caused this. Use --render-js never to read the page without its "
+                         "scripts.")
     assert calls == [], "acquisition starts without a request"
     # WHEN JS acquisition fails on the script's redirect
     result = htmlurl._run_url(url, render_js=True)
@@ -1267,9 +1309,9 @@ def test_connect_phase_failure_moves_to_the_next_address_with_a_sliced_deadline(
     assert attempts == [], "no connect precedes the request"
     # WHEN one request runs with 30 seconds left
     captured = htmlurl._request("https://example.com/a", 130.0, "text/html")
-    # THEN the first attempt gets a 3 s slice and the last gets the rest
+    # THEN the first attempt gets a 3 s slice and the last gets the rest of the 10 s for connecting
     assert (attempts, [method for method, *_ in connection.requests], captured) == (
-        [("93.184.216.34", 103.0), ("8.8.8.8", 130.0)], ["GET"],
+        [("93.184.216.34", 103.0), ("8.8.8.8", 110.0)], ["GET"],
         {"status": 200, "headers": (HTML_TYPE,), "entity": b"<p>public</p>", "body": b"<p>public</p>"},
     ), "a connect-phase failure must try the next validated address once"
 
@@ -1294,10 +1336,10 @@ def test_tcp_connect_timeout_on_the_first_address_falls_back_to_the_second_withi
     assert (dead.connections, alive.connections) == ([], []), "no connect precedes the request"
     # WHEN one request runs with 30 seconds left
     captured = htmlurl._request("https://example.com/a", 130.0, "text/html")
-    # THEN the dead address uses its 3 s slice, the second gets the rest and serves the GET once
+    # THEN the dead address uses its 3 s slice, the second gets the 10 s connect cap and serves the GET once
     assert (dead.connections, dead.timeouts, dead.closed, alive.connections, alive.timeouts, alive.closed,
             [method for method, *_ in connection.requests], captured) == (
-        [("93.184.216.34", 443)], [3.0], True, [("8.8.8.8", 443)], [30.0, 30.0, 30.0], True, ["GET"],
+        [("93.184.216.34", 443)], [3.0], True, [("8.8.8.8", 443)], [10.0, 30.0, 30.0], True, ["GET"],
         {"status": 200, "headers": (HTML_TYPE,), "entity": b"<p>public</p>", "body": b"<p>public</p>"},
     ), "a TCP connect timeout on one address must fall back to the next, not refuse at timeout"
 
@@ -1316,7 +1358,7 @@ def test_address_fallback_interleaves_families_and_stops_after_three_attempts(ht
         htmlurl._request("https://example.com/a", 130.0, "text/html")
     # THEN families interleave from the first answer, three attempts run and the stage stays connect
     assert (attempts, getattr(refusal.value, "acquisition_stage", None)) == (
-        [("2606:4700:4700::1111", 103.0), ("93.184.216.34", 103.0), ("2001:4860:4860::8888", 130.0)], "connect",
+        [("2606:4700:4700::1111", 103.0), ("93.184.216.34", 103.0), ("2001:4860:4860::8888", 110.0)], "connect",
     ), "address fallback must interleave families and cap attempts at three"
 
 
@@ -1356,7 +1398,7 @@ def test_search_post_is_sent_once_after_a_connect_phase_fallback(htmlurl, monkey
     captured = htmlurl._request("https://example.com/query", 130.0, "*/*", search_body=b'{"query":""}')
     # THEN the fallback happens before the POST, which is sent exactly once
     assert (attempts, connection.requests, captured["body"]) == (
-        [("93.184.216.34", 103.0), ("8.8.8.8", 130.0)], [("POST", "/query", b'{"query":""}')], b'{"hits":[]}',
+        [("93.184.216.34", 103.0), ("8.8.8.8", 110.0)], [("POST", "/query", b'{"query":""}')], b'{"hits":[]}',
     ), "address fallback must end before request bytes so a POST is never re-sent"
 
 
@@ -1785,7 +1827,7 @@ def page_refused(shown, body, stage, reason, *, redirect_count=0, **changes):
     counts = {"requests": redirect_count + 1, "promise_jobs": 0, "timer_callbacks": 0}
     return dict(refused(ROUTES[".html"], PAGE, PAGE, stage, shown, **({
         "final_url": shown, "response": response, "http_status": 200, "redirect_count": redirect_count,
-        "counts": counts, "charset": "UTF-8", "charset_source": "default"} | changes)), reason=reason)
+        "counts": counts, "charset": "UTF-8", "charset_source": "default"} | changes)), **because(reason))
 
 
 def scripted(htmlurl, monkeypatch, hops, html):
@@ -1823,7 +1865,8 @@ def test_existing_challenge_rule_refuses_titled_cloudflare_and_login_pages_at_th
 
 
 @pytest.mark.parametrize("html", [
-    CLOUDFLARE_SCRIPT_ARTICLE, MOMENT_ARTICLE, LOGIN_FORM % "Account settings", SIGN_IN_LINKS,
+    CLOUDFLARE_SCRIPT_ARTICLE, MOMENT_ARTICLE,
+    (LOGIN_FORM % "Account settings").replace("<form", "<p>Change it here</p><form"), SIGN_IN_LINKS,
 ], ids=["cloudflare-script-without-title", "title-without-cloudflare-marker", "password-form-other-title",
         "login-title-without-password"])
 def test_existing_challenge_rule_converts_pages_with_only_half_of_its_evidence(htmlurl, monkeypatch, tmp_path, html):
@@ -1902,7 +1945,7 @@ def test_non_success_html_names_a_recognized_challenge_and_otherwise_keeps_the_s
     # GIVEN a non-2xx HTML answer to the main document
     calls = serve(htmlurl, monkeypatch, {PAGE: dict(ok(headers, html.encode()), status=status)})
     expected = dict(refused(ROUTES[".html"], PAGE, PAGE, stage, PAGE, http_status=status, challenge=challenge),
-                    reason=reason)
+                    **because(reason))
     assert calls == [], "acquisition starts without a request"
     # WHEN static URL acquisition receives it
     result = htmlurl._run_url(PAGE)
@@ -1919,7 +1962,7 @@ def test_non_success_html_on_an_unsupported_html_runtime_keeps_the_status_refusa
                                                        CLOUDFLARE.encode()), status=403)})
     monkeypatch.setattr(htmltext, "_SUPPORTED_RUNTIME", False)
     expected = dict(refused(ROUTES[".html"], PAGE, PAGE, "status", PAGE, http_status=403),
-                    reason="URL HTTP status refused: 403")
+                    **because("URL HTTP status refused: 403"))
     assert (calls, htmltext.LexborHTMLParser is None) == ([], False), \
         "the parser stays importable; only runtime support is off"
     # WHEN static URL acquisition receives it
@@ -1935,7 +1978,7 @@ def test_success_html_on_an_unsupported_html_runtime_refuses_at_prerequisites_be
 
     calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(ARTICLE)})
     monkeypatch.setattr(htmltext, "_SUPPORTED_RUNTIME", False)
-    expected = page_refused(PAGE, ARTICLE.encode(), "prerequisites", "URL acquisition refused during prerequisites",
+    expected = page_refused(PAGE, ARTICLE.encode(), "prerequisites", "URL HTML parser unavailable",
                             charset=None, charset_source=None)
     assert (calls, htmltext.LexborHTMLParser is None) == ([], False), \
         "the parser stays importable; only runtime support is off"
@@ -2238,9 +2281,11 @@ def test_javascript_modes_check_the_runtime_before_any_request(htmlurl, monkeypa
     from brewdoc import htmljs
 
     calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(HN_SHELL)})
-    monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: htmljs.JSUnavailableError("JS runtime unavailable")))
-    expected = refused(ROUTES[".html"], PAGE, PAGE, "prerequisites", None,
-                       counts={"requests": 0, "promise_jobs": 0, "timer_callbacks": 0}, **envelope)
+    monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: htmljs.JSUnavailableError(
+        "JS runtime unavailable; install brewdoc[render-js]")))
+    expected = dict(refused(ROUTES[".html"], PAGE, PAGE, "prerequisites", None,
+                            counts={"requests": 0, "promise_jobs": 0, "timer_callbacks": 0}, **envelope),
+                    **because("JavaScript engine unavailable"))
     assert calls == [], "acquisition starts without a request"
     # WHEN the caller explicitly requests auto or always mode
     result = htmlurl._run_url(PAGE, render_js=render_js)
@@ -2257,7 +2302,8 @@ def test_auto_without_a_runtime_refuses_an_empty_shell_after_one_request(htmlurl
 
     calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
     monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: htmljs.JSUnavailableError("JS runtime unavailable")))
-    expected = page_refused(PAGE, html.encode(), "prerequisites", "URL acquisition refused during prerequisites",
+    expected = page_refused(PAGE, html.encode(), "prerequisites",
+                            "URL page needs JavaScript and the engine is unavailable",
                             render_js="auto")
     assert calls == [], "acquisition starts without a request"
     # WHEN Auto detects missing content
@@ -2336,7 +2382,8 @@ def test_unknown_render_js_mode_refuses_at_options_before_any_request(htmlurl, m
     # GIVEN a render_js value outside None, False, True, "auto" and "always", and an observable runtime
     events = scripted(htmlurl, monkeypatch, {PAGE: page_hop(HN_SHELL)}, RENDERED_HN)
     expected = dict(refused(ROUTES[".html"], PAGE, PAGE, "options", None, requested_url=None, url_sha256=None,
-                            counts={"requests": 0, "promise_jobs": 0, "timer_callbacks": 0}), reason=RENDER_JS_MODES)
+                            counts={"requests": 0, "promise_jobs": 0, "timer_callbacks": 0}),
+                    **because(RENDER_JS_MODES))
     assert events == [], "acquisition starts without events"
     # WHEN a Python caller passes it to URL acquisition
     result = htmlurl._run_url(PAGE, render_js=render_js)

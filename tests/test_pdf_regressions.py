@@ -1,43 +1,20 @@
 """Synthetic regressions for PDF record boundaries, prose and technical notation."""
 
 import re
+import sys
 from itertools import groupby
 from operator import itemgetter
-from types import SimpleNamespace
+from pathlib import Path
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
 from inspection_contract import rendering_result
 
-from brewdoc import common, pdf, selfcheck, service
+from brewdoc import _pdf_layout, common, pdf, selfcheck, service
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 
 FONT_NAME = "BDTEST+CMEX10"
-
-
-@pytest.mark.parametrize("boxes,bbox,indices", [
-    pytest.param([(23, 0, 40, 0), (10, 0, 20, 0), (0, 0, 7, 0),
-                  (0, 100, 20, 100), (23, 0, 40, 0)],
-                 (0, 0, 1, 1), [0, 1, 2, 4], id="transitive-source-order-and-equal-edges"),
-    pytest.param([(13, 0, 20, 0), (0, 0, 10, 0)],
-                 (0, 0, 1, 1), [0, 1], id="horizontal-inclusive-tolerance"),
-    pytest.param([(0, 13, 0, 20), (0, 0, 0, 10)],
-                 (0, 0, 1, 1), [0, 1], id="vertical-inclusive-tolerance"),
-    pytest.param([(13.001, 0, 20, 0), (0, 0, 10, 0)],
-                 (0, 0, 1, 1), [1], id="outside-tolerance-stays-disconnected"),
-])
-def test_connected_rules_keep_transitive_edges_in_source_order(boxes, bbox, indices):
-    # GIVEN synthetic source edges with literal connectivity and a disconnected footer
-    edges = [dict(zip(("x0", "top", "x1", "bottom"), box)) for box in boxes]
-    page = SimpleNamespace(edges=edges, width=384)
-    assert pdf.RULE_SNAP == 3.0, "the geometry cases require the current three-point tolerance"
-    # WHEN rule discovery follows every edge reachable from the source region
-    actual = pdf._ruled_region(page, bbox)
-    # THEN equal edges keep distinct source identities and disconnected edges stay out
-    assert (actual, [id(edge) for edge in actual]) == (
-        [edges[index] for index in indices], [id(edges[index]) for index in indices],
-    ), "connected rules must preserve exact source objects and source-index order"
 
 
 def text_op(x, y, text):
@@ -50,6 +27,11 @@ def rule(x, y, width, height=0.5):
     return "%s %s %s %s re f\n" % (x, y, width, height)
 
 
+def printed(blocks):
+    """The blocks of `render_page` with the text of each styled line."""
+    return [(kind, [getattr(row, "text", row) for row in data]) for kind, data in blocks]
+
+
 def source_lines(path):
     """Read source text independently of brewdoc's region and table routing."""
     with pdfplumber.open(path) as document:
@@ -58,11 +40,15 @@ def source_lines(path):
 
 def symbol_pdf(commands):
     """Add an explicitly encoded Symbol font while retaining valid PDF offsets."""
-    document = selfcheck.synthetic_pdf([commands])
-    fonts = (rb"/Font << /F1 \1 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Symbol "
-             rb"/Encoding << /Differences [45 /minus 98 /beta 112 /pi 229 /summation] >> >> >>")
-    document = re.sub(rb"/Font << /F1 (\d+) 0 R >>", fonts, document)
-    prefix = document[:document.index(b"xref\n")]
+    return with_font(selfcheck.synthetic_pdf([commands]),
+                     b"/Type /Font /Subtype /Type1 /BaseFont /Symbol "
+                     b"/Encoding << /Differences [45 /minus 98 /beta 112 /pi 229 /summation] >>")
+
+
+def with_font(document, font, extra=b""):
+    """Add the font `/F2` and the object text `extra`, then write a new cross-reference table."""
+    document = re.sub(rb"/Font << /F1 (\d+) 0 R >>", rb"/Font << /F1 \1 0 R /F2 << " + font + b" >> >>", document)
+    prefix = document[:document.index(b"xref\n")] + extra
     objects = list(re.finditer(rb"(?m)^\d+ 0 obj$", prefix))
     size = len(objects) + 1
     offsets = b"".join(f"{match.start():010d} 00000 n \n".encode() for match in objects)
@@ -113,7 +99,7 @@ def test_shared_type1_header_parser_accepts_only_literal_unambiguous_encoding_so
     # WHEN both PDF consumers use the same passive source-name primitive
     actual = type1_encoding(header)
     # THEN comments, strings and executable constructs cannot become authoritative glyph declarations
-    assert (actual, pdf.PDF_FONT_GLYPHS is PDF_FONT_GLYPHS) == (
+    assert (actual, _pdf_layout.PDF_FONT_GLYPHS is PDF_FONT_GLYPHS) == (
         expected, True,
     ), "literal source names and legacy public mapping identity must remain precise without program execution"
 
@@ -230,7 +216,7 @@ def test_boxed_prose_remains_three_sentences_without_a_false_table(tmp_path):
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN prose stays in reading order without being turned into table cells
     assert (code, receipt["file_ok"]) == (0, True), "the boxed paragraph must render successfully"
-    assert selfcheck.chapter_lines(markdown, "Page 1") == prose, "a decorative box must not change or repeat paragraph structure"
+    assert selfcheck.chapter_lines(markdown, "Page 1") == [" ".join(prose)], "a decorative box must not change or repeat paragraph structure"
     assert receipt["tables"] == 0, "a single prose column is not a data table"
 
 
@@ -261,11 +247,12 @@ def test_scientific_notation_keeps_the_decoded_mathematical_minus(tmp_path):
     commands += text_op(104.95, 690, "4")
     path.write_bytes(symbol_pdf(commands))
     assert source_lines(path) == ["3.0e−4"], "the source font must decode a mathematical minus rather than an ASCII hyphen"
-    # WHEN scientific notation is converted to the PDF route's ASCII representation
+    # WHEN scientific notation is converted as Unicode and as ASCII
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN the exponent sign and numeric magnitude remain unambiguous
     assert (code, receipt["file_ok"]) == (0, True), "the explicitly encoded PDF must render successfully"
-    assert selfcheck.chapter_lines(markdown, "Page 1") == ["3.0e-4"], "a negative exponent must not become an unknown glyph"
+    assert [selfcheck.chapter_lines(text, "Page 1") for text in (markdown, pdf.render_pdf(path)[0])] == [["3.0e−4"], ["3.0e-4"]], (
+        "a negative exponent must not become an unknown glyph")
     assert receipt["dropped"]["non_ascii_replaced"] == 0, "a recognized minus is preserved rather than replaced"
 
 
@@ -278,19 +265,20 @@ def test_greek_and_operator_glyphs_keep_distinct_pdf_tokens(tmp_path):
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN their identities remain distinct without inventing equation layout
     assert (code, receipt["file_ok"]) == (0, True), "the explicitly encoded symbols must render successfully"
-    assert selfcheck.chapter_lines(markdown, "Page 1") == ["[beta]=[pi]+[sum]"], "decoded Greek letters and operators need stable distinct ASCII tokens"
+    assert [selfcheck.chapter_lines(text, "Page 1") for text in (markdown, pdf.render_pdf(path)[0])] == [
+        ["β=π+∑"], ["[beta]=[pi]+[sum]"]], "decoded signs print as they are, and ASCII output keeps stable distinct tokens"
     assert receipt["dropped"]["non_ascii_replaced"] == 0, "recognized symbols must not be counted as replacement loss"
 
 
-def test_pdf_notation_contract_does_not_change_shared_text_sanitising():
+def test_shared_ascii_text_keeps_a_minus_but_no_pdf_notation():
     # GIVEN the same glyphs outside the PDF-specific extraction route
     raw = "3.0e−4 β=π+∑"
     tally = common.new_tally()
     # WHEN the shared text sanitizer is used directly
     actual = common.sanitise(raw, tally)
-    # THEN the existing non-PDF normalization contract stays intact
+    # THEN the minus survives and the symbols that only the PDF route names stay counted losses
     assert (actual, tally["dropped"]["non_ascii_replaced"]) == (
-        "3.0e?4 ?=?+?", 4), "PDF notation support must not silently change shared text normalization"
+        "3.0e-4 ?=?+?", 3), "an exponent must keep its sign, and PDF notation must not leak into other routes"
 
 
 def test_displayed_fraction_keeps_its_bar_between_numerator_and_denominator(tmp_path):
@@ -309,16 +297,16 @@ def test_displayed_fraction_keeps_its_bar_between_numerator_and_denominator(tmp_
     blocks = re.findall(r"```\n(.*?)\n```", markdown, re.DOTALL)
     assert len(blocks) == 1, "a displayed fraction needs one fixed-layout block rather than detached prose"
     block = blocks[0]
-    assert [block.count(token) for token in ("[beta]", "[sum]", "[pi]", "+", "(1)")] == [1, 1, 1, 1, 1], "each source symbol and the equation label must occur exactly once"
+    assert [block.count(token) for token in ("β", "∑", "π", "+", "(1)")] == [1, 1, 1, 1, 1], "each source symbol and the equation label must occur exactly once"
     lines = block.splitlines()
-    numerator = next(index for index, line in enumerate(lines) if "[beta]" in line)
-    denominator = next(index for index, line in enumerate(lines) if "[pi]" in line)
+    numerator = next(index for index, line in enumerate(lines) if "β" in line)
+    denominator = next(index for index, line in enumerate(lines) if "π" in line)
     bars = [(index, match) for index, line in enumerate(lines) for match in re.finditer(r"-{3,}", line)]
     assert len(bars) == 1, "the source fraction rule must appear once as a horizontal bar"
     bar_row, bar = bars[0]
     assert numerator < bar_row < denominator, "the fraction bar must separate numerator and denominator rows"
-    assert "[sum]" in lines[numerator], "the summation symbol belongs beside beta in the numerator"
-    columns = (lines[numerator].index("[beta]"), lines[denominator].index("[pi]"))
+    assert "∑" in lines[numerator], "the summation symbol belongs beside beta in the numerator"
+    columns = (lines[numerator].index("β"), lines[denominator].index("π"))
     assert bar.start() <= min(columns) <= max(columns) < bar.end(), "the bar must overlap both source-aligned numerator and denominator columns"
 
 
@@ -582,7 +570,7 @@ def test_fused_header_token_keeps_body_supported_heads_and_every_character_once(
                 "-%Info+True", "-%Info+True", 0.5, 2.0, 265.815, 261.335, 270.225, 265.78,
             ), "pdfplumber must fuse the token while the percent centre lies left of the body boundary inside its glyph"
     ownership = []
-    logical_rows, fold_subscripts = pdf._logical_rows, pdf._fold_subscripts
+    logical_rows, fold_subscripts = _pdf_layout._logical_rows, _pdf_layout._fold_subscripts
 
     def observe_rows(page, bbox, xs, table=None):
         """Observe final cell ownership without changing the real extraction or folding."""
@@ -598,12 +586,12 @@ def test_fused_header_token_keeps_body_supported_heads_and_every_character_once(
                           and bbox[0] <= (char["x0"] + char["x1"]) / 2 < bbox[2]
                           and bbox[1] <= (char["top"] + char["bottom"]) / 2 < bbox[3])
         with monkeypatch.context() as patch:
-            patch.setattr(pdf, "_fold_subscripts", observe_folding)
+            patch.setattr(_pdf_layout, "_fold_subscripts", observe_folding)
             grid = logical_rows(page, bbox, xs, table)
         ownership.append((sorted(owned), expected))
         return grid
 
-    monkeypatch.setattr(pdf, "_logical_rows", observe_rows)
+    monkeypatch.setattr(_pdf_layout, "_logical_rows", observe_rows)
     # WHEN the fused word is associated with the independently established body columns
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN complete headers follow their body centres and every source glyph survives once
@@ -768,9 +756,10 @@ def test_rotated_margin_stamp_stays_out_of_upright_prose(tmp_path):
     assert upright_runs(path) == [(True, "Body text"), (False, "arXiv:0000.00000v1")], "the source must hold one upright and one rotated run"
     # WHEN the page is rendered
     code, receipt, markdown = rendering_result(service.run(path))
-    # THEN only upright prose remains and the dropped stamp adds no tally or table
-    assert (code, receipt, selfcheck.chapter_lines(markdown, "Page 1")) == (
-        0, page_receipt("rotated-stamp.pdf", 0, 1), ["Body text"]), "rotated text must not enter prose"
+    # THEN only upright prose remains and the receipt names the stamp
+    expected = page_receipt("rotated-stamp.pdf", 0, 1)
+    expected["not_carried"] = [*expected["not_carried"], "Page 1: 18 rotated characters are not in the text."]
+    assert (code, receipt, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected, ["Body text"]), "rotated text must not enter prose"
 
 
 def test_rotated_header_inside_a_ruled_table_stays_in_its_cell(tmp_path):
@@ -805,3 +794,254 @@ def test_rotated_header_reading_bottom_to_top_keeps_its_reading_order(tmp_path):
     assert (code, receipt, selfcheck.chapter_lines(markdown, "Page 1")) == (
         0, page_receipt("upward-header.pdf", 1, 0), ["| Rot | Name |", "| --- | --- |", "| 11 | Alpha |"]), (
         "an upward header must not read reversed")
+
+
+def moved_offsets(document, distance):
+    """Count every cross-reference offset from `distance` bytes before the header."""
+    moved = re.sub(rb"(?m)^(\d{10})(?= \d{5} n)", lambda m: b"%010d" % (int(m[1]) + distance), document)
+    return re.sub(rb"(?<=startxref\n)\d+", lambda m: b"%d" % (int(m[0]) + distance), moved)
+
+
+HTTP_HEADER = b"Content-Type: application/pdf\r\n\r\n"
+
+
+@pytest.mark.parametrize("before,distance,opened", [
+    (b"", 0, "file"), (HTTP_HEADER, 0, "document"), (HTTP_HEADER, len(HTTP_HEADER), "file"), (b"x" * 1024, 0, "file"),
+    (b"\n", 0, "document"), (b"\r\n", 0, "document"), (b"\xef\xbb\xbf", 0, "document"), (b"X-Note: %PDF-1.4\r\n\r\n", 0, "document"),
+], ids=["no-other-bytes", "offsets-from-header", "offsets-from-file-start", "header-too-late",
+        "one-byte", "two-bytes", "byte-order-mark", "header-named-before"])
+def test_bytes_before_the_header_are_left_out_only_when_offsets_count_from_it(tmp_path, before, distance, opened):
+    # GIVEN a PDF that another program stored behind its own bytes
+    padded = selfcheck.synthetic_pdf([text_op(72, 700, "hello")]).replace(b"\nxref\n", b"\n      xref\n")
+    document = moved_offsets(re.sub(rb"(?<=startxref\n)\d+", lambda m: b"%d" % (int(m[0]) + 6), padded), distance)
+    path = tmp_path / "stored.pdf"
+    path.write_bytes(before + document)
+    # WHEN the reader chooses the bytes to open
+    source = pdf._from_header(path)
+    # THEN only a document with offsets from its own header is cut out of the file
+    assert getattr(source, "getvalue", lambda: source)() == {"file": path, "document": document}[opened], (
+        "the chosen source must match the offsets of the cross-reference table")
+
+
+def test_a_line_before_a_linearized_pdf_does_not_change_its_text(tmp_path):
+    # GIVEN a real PDF with several cross-reference sections behind one foreign line
+    fixture = Path(__file__).parent / "fixtures" / "pdf" / "nist-sp800-145.pdf"
+    path = tmp_path / fixture.name
+    path.write_bytes(HTTP_HEADER + fixture.read_bytes())
+    # WHEN both files are rendered
+    (shown, tally), (expected, counts) = pdf.render_pdf(path), pdf.render_pdf(fixture)
+    # THEN every page and counter is the same
+    assert (shown.partition("\n## Contents\n")[2], tally) == (expected.partition("\n## Contents\n")[2], counts), (
+        "bytes before the header must not hide pages")
+
+
+FONT = b"/Type /Font /Subtype /Type1 /BaseFont /BDTEST /FirstChar 0 /LastChar 255 /Widths [" + b"500 " * 256 + b"] "
+UNMAPPED = b"beginbfchar\n<31> <FFFD>\n<32> <FFFD>\n<33> <0000>\nendbfchar\n"
+TO_UNICODE = b"6 0 obj\n<< /Length %d >>\nstream\n%s\nendstream\nendobj\n" % (len(UNMAPPED), UNMAPPED)
+
+
+@pytest.mark.parametrize("encoding,extra,shown,expected", [
+    (b"/Encoding << /Differences [194 /a194] >>", b"", "a\\302b", "a[font-glyph:unknown:194]b"),
+    (b"/Encoding << /Differences [49 /a49 194 /Acircumflex] >>", b"", "1\\302", "1\u00c2"),
+    (b"/Encoding << /Differences [49 /one.SP 51 /three] >> /ToUnicode 6 0 R", TO_UNICODE, "312", "31\ufffd"),
+    (b"/Encoding << /Differences [163 /a163] >>", b"", "\\2431", "\u00a31"),
+    (b"/Encoding << /Differences [97 /a97 163 /a163] >>", b"", "a\\243", "a[font-glyph:unknown:163]"),
+], ids=["unknown-name", "known-name-and-ascii-code", "name-for-unmapped-code", "sign-font", "letter-font"])
+def test_glyph_names_decide_codes_that_the_font_maps_to_nothing(tmp_path, encoding, extra, shown, expected):
+    # GIVEN a font whose encoding names single codes
+    path = tmp_path / "named-codes.pdf"
+    path.write_bytes(with_font(selfcheck.synthetic_pdf(["BT /F2 10 Tf 72 700 Td (%s) Tj ET" % shown]), FONT + encoding, extra))
+    # WHEN the page is rendered
+    code, _receipt, markdown = service.run(path)
+    # THEN a known name gives its letter and an unknown one above ASCII gives no letter
+    assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, [expected]), (
+        "a letter of the base encoding must not stand for a glyph with another name")
+
+
+def segment(marker, payload):
+    """One JPEG segment with its length."""
+    return bytes([255, marker]) + (len(payload) + 2).to_bytes(2, "big") + payload
+
+
+JPEG = (b"\xff\xd8" + segment(0xFE, b" EI ") + segment(0xC0, bytes([8, 0, 1, 0, 1, 1, 1, 17, 0]))
+        + segment(0xDA, bytes([1, 1, 0, 0, 63, 0])) + b"\x00\xff\xd9")
+INLINE_JPEG = (b"q BI /W 1 /H 1 /CS /G /BPC 8 /F /DCT ID " + JPEG + b"\nEI Q ").decode("latin-1")
+
+
+@pytest.mark.parametrize("content,lines,found", [
+    (text_op(72, 700, "x\\501y \\\\477 \\101"), ["xAy \\477 A"], []),
+    (text_op(72, 700, "one") + INLINE_JPEG + text_op(72, 600, "two"), ["one", "two"], []),
+    (text_op(72, 700, "one") + INLINE_JPEG + "a\xe9b " + text_op(72, 600, "two"), ["one", "two"],
+     ["Page 1: inline image data may stand in the text."]),
+], ids=["octal-overflow", "inline-jpeg", "unknown-operator-beside-inline-jpeg"])
+def test_unusual_page_contents_keep_their_text(tmp_path, content, lines, found):
+    # GIVEN page contents that pdfminer refuses or that hide the end of an image
+    path = tmp_path / "contents.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([content]))
+    # WHEN the page is rendered
+    code, receipt, markdown = service.run(path)
+    # THEN the whole text stays and a skipped repair is named
+    assert (code, selfcheck.chapter_lines(markdown, "Page 1"), receipt["not_carried"]) == (
+        0, lines, [*pdf.ROUTE.not_carried, *found]), "one odd escape or operator must not refuse the file"
+
+
+def test_octal_overflow_inside_a_form_keeps_the_page(tmp_path):
+    # GIVEN a page that draws a form whose text holds an octal escape above 377
+    content = b"BT /F1 10 Tf 72 700 Td (x\\501y) Tj ET"
+    form = b"6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Length %d >>\nstream\n%s\nendstream\nendobj\n"
+    path = tmp_path / "form.pdf"
+    path.write_bytes(with_font(selfcheck.synthetic_pdf(["/X1 Do /X1 Do"]), FONT + b" >> >> /XObject << /X1 6 0 R /X2 <<",
+                               form % (len(content), content)))
+    # WHEN the page is rendered
+    code, _receipt, markdown = service.run(path)
+    # THEN the form prints as PDF programs read it
+    assert (code, "xAy" in markdown) == (0, True), "an odd escape in a form must not refuse the file"
+
+
+@pytest.mark.parametrize("name,data", [
+    ("ASCII85Decode", b"zz{{|~~~abc"), ("ASCIIHexDecode", b"4x5"), ("LZWDecode", b"\xff\xff\xff\xff"), ("RunLengthDecode", b"\x05a"),
+])
+def test_a_damaged_form_that_no_page_draws_does_not_refuse_the_file(tmp_path, name, data):
+    # GIVEN a page that names a form with unreadable data but never draws it
+    form = b"6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Filter /%s /Length %d >>\nstream\n%s\nendstream\nendobj\n"
+    path = tmp_path / "unused.pdf"
+    path.write_bytes(with_font(selfcheck.synthetic_pdf([text_op(72, 700, "one")]), FONT + b" >> >> /XObject << /X1 6 0 R /X2 <<",
+                               form % (name.encode(), len(data), data)))
+    # WHEN the file is converted
+    code, _receipt, markdown = service.run(path)
+    # THEN the page prints
+    assert (code, selfcheck.chapter_lines(markdown or "", "Page 1")) == (0, ["one"]), "only a drawn form may refuse a page"
+
+
+def test_program_code_in_prose_keeps_its_indentation(tmp_path):
+    # GIVEN prose around two lines of code in a fixed-pitch font and around numbered steps
+    prose = [(700, "Some words of prose stand over the code and are not part of it"), (640, "The steps of the method follow here")]
+    code = [(80, 680, "if value > limit:"), (100, 668, "return maximum"), (80, 656, "return value")]
+    steps = [(80, 620, "1: for each row do"), (80, 608, "2:"), (110, 608, "add the row"), (80, 596, "3: end for")]
+    content = "".join(text_op(72, y, text) for y, text in prose) + "".join(text_op(x, y, text) for x, y, text in steps)
+    content += "".join(text_op(x, y, text).replace("/F1", "/F2") for x, y, text in code)
+    path = tmp_path / "code.pdf"
+    path.write_bytes(with_font(selfcheck.synthetic_pdf([content]), FONT))
+    # WHEN the page is converted
+    _code, _receipt, markdown = service.run(path)
+    # THEN the code and the steps are blocks with their indentation and the prose is not
+    assert selfcheck.chapter_lines(markdown, "Page 1") == [
+        prose[0][1], "```", "if value > limit:", "   return maximum", "return value", "```",
+        prose[1][1], "```", "1: for each row do", "2:  add the row", "3: end for", "```"], "indentation is part of the code"
+
+
+def test_list_signs_stay_with_their_text(tmp_path):
+    # GIVEN a list whose signs are the letter `o` far before wrapped text
+    items = ["GV.OC-0%d: The mission is understood" % i for i in range(1, 6)]
+    commands = "".join(text_op(90, 700 - 30 * i, "o") + text_op(108, 700 - 30 * i, item) + text_op(108, 688 - 30 * i, "and informs the management of risk")
+                       for i, item in enumerate(items))
+    path = tmp_path / "list.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([commands]))
+    # WHEN the page is converted
+    _code, _receipt, markdown = service.run(path)
+    # THEN no line holds only the sign
+    assert selfcheck.chapter_lines(markdown, "Page 1") == [
+        "- %s and informs the management of risk" % item for item in items], "a list sign is no column"
+
+
+def test_numbers_of_two_chart_axes_keep_their_places(tmp_path):
+    # GIVEN two charts side by side whose axes have different steps
+    left = [(80, 700 - 30 * i, "%.1f" % (1 - i / 5)) for i in range(5)]
+    right = [(300, 692 - 20 * i, "%.1f" % (0.6 - i / 10)) for i in range(6)]
+    path = tmp_path / "charts.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf(["".join(text_op(*item) for item in left + right)]))
+    # WHEN the page is converted
+    _code, _receipt, markdown = service.run(path)
+    # THEN every number stays under the numbers of its own axis
+    lines = selfcheck.chapter_lines(markdown, "Page 1")
+    columns = [[line[:20].strip() for line in lines[1:-1]], [line[20:].strip() for line in lines[1:-1]]]
+    assert (lines[0], lines[-1], [[n for n in column if n] for column in columns]) == (
+        "```", "```", [[text for *_, text in left], [text for *_, text in right]]), "a tick belongs to one axis"
+
+
+def test_two_bad_streams_of_one_page_give_one_notice(tmp_path):
+    # GIVEN a page whose contents hold an inline JPEG beside an unknown operator, in two streams
+    document = selfcheck.synthetic_pdf([INLINE_JPEG + "a\xe9b "])
+    path = tmp_path / "twice.pdf"
+    path.write_bytes(document)
+    found = []
+    # WHEN both streams are repaired
+    with pdfplumber.open(path) as document:
+        document.pages[0].page_obj.contents *= 2
+        _pdf_layout._inline_layout(document.pages[0], found)
+    # THEN the page is named once
+    assert found == ["Page 1: inline image data may stand in the text."], "one notice says everything about the page"
+
+
+@pytest.mark.parametrize("behind", [b"startxref\n0\n%%EOF\n", b"9 0 obj\n<< /Note (saved) >>\nendobj\n"], ids=["offset", "object"])
+def test_an_object_right_behind_a_trailer_does_not_hide_older_tables(tmp_path, behind):
+    # GIVEN a file saved twice, where an offset or an object follows the trailer of the first save
+    document = selfcheck.synthetic_pdf([text_op(72, 700, "hello")])
+    save, tables = b"xref\n0 0\ntrailer\n<< /Size 9 /Root 1 0 R /Prev %d >>\n", (document.index(b"xref\n"), len(document))
+    document += save % tables[0] + behind
+    path = tmp_path / "saved.pdf"
+    path.write_bytes(document + save % tables[1] + b"startxref\n%d\n%%%%EOF\n" % len(document))
+    # WHEN the file is rendered
+    code, _receipt, markdown = service.run(path)
+    # THEN its page is there
+    assert (code, selfcheck.chapter_lines(markdown or "", "Page 1")) == (0, ["hello"]), "the first table holds all objects"
+
+
+@pytest.mark.parametrize(("damage", "expected"), [
+    ((b"", b""), []), ((b"/Count 1", b"/Count 2"), ["The page tree is damaged: pages may be missing."]),
+    ((b"/Pages 2 0 R", b"/Pages 9 0 R"), ["The page tree is damaged: pages may be missing."]),
+], ids=["whole", "fewer-pages-than-counted", "no-tree"])
+def test_pages_that_the_tree_does_not_reach_are_named(tmp_path, damage, expected):
+    # GIVEN a document whose page tree is whole, counts one page more or cannot be found
+    document = selfcheck.synthetic_pdf([text_op(72, 700, "hello")])
+    assert damage[0] in document, "the damage must meet the tree"
+    path = tmp_path / "tree.pdf"
+    path.write_bytes(document.replace(*damage, 1))
+    # WHEN it is rendered
+    rendered = pdf._render_pdf(path)
+    # THEN its page is there and a possible loss has a name
+    assert (selfcheck.chapter_lines(rendered[0], "Page 1"), list(rendered.found)) == (["hello"], expected), "no silent loss of pages"
+
+
+def test_copied_glyphs_equal_the_ones_of_pdfplumber(tmp_path):
+    # GIVEN colored and tagged glyphs on a page whose media box does not start at zero
+    path = tmp_path / "glyphs.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf(["/P << /MCID 3 >> BDC 1 0 0 rg 0.5 G " + text_op(72, 700, "ab") + "EMC"]).replace(
+        b"[0 0 612 792]", b"[9 5 612 792]"))
+    with pdfplumber.open(path) as document:
+        expected = document.pages[0].chars
+    assert [(c["text"], c["mcid"], c["x0"]) for c in expected] == [("a", 3, 72), ("b", 3, 77.56)], "the source must hold two tagged glyphs"
+    # WHEN the glyphs are copied without the search for references
+    with pdfplumber.open(path) as document:
+        _pdf_layout._char_objects(document.pages[0])
+        actual = document.pages[0].chars
+    # THEN every attribute has the value pdfplumber gives it
+    assert actual == expected, "the direct copy must not change an attribute"
+
+
+@pytest.mark.parametrize("missing,reason,hint", [
+    (True, "BrewDoc installation is incomplete: import of brewdoc._pdf_layout halted; None in sys.modules", "Reinstall BrewDoc."),
+    (False, "no pages: %s", None),
+], ids=["missing-library", "zero-pages"])
+def test_render_pdf_refuses_by_name(tmp_path, monkeypatch, missing, reason, hint):
+    # GIVEN a PDF without pages, or an installation without the PDF library
+    path = tmp_path / "sample.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([]))
+    monkeypatch.setitem(sys.modules, "brewdoc._pdf_layout", {True: None, False: _pdf_layout}[missing])
+    # WHEN the public function renders it
+    with pytest.raises(common.BrewdocError) as refusal:
+        pdf.render_pdf(path)
+    # THEN the refusal names the cause and never an empty success
+    assert (str(refusal.value), refusal.value.hint) == (reason.replace("%s", str(path)), hint), "each cause has its own words"
+
+
+def test_the_self_check_names_a_missing_pdf_library(monkeypatch, capsys):
+    # GIVEN an installation without the PDF library
+    monkeypatch.setitem(sys.modules, "brewdoc._pdf_layout", None)
+    # WHEN the self-check runs
+    code = selfcheck.self_check()
+    # THEN it prints one FAIL line and its verdict instead of a traceback
+    lines = capsys.readouterr().out.splitlines()
+    assert (code, lines[0], len(lines), lines[1].startswith("self-check: FAIL (")) == (
+        1, "FAIL BrewDoc installation is incomplete: import of brewdoc._pdf_layout halted; None in sys.modules", 2, True), (
+        "a broken installation must fail the self-check by name")

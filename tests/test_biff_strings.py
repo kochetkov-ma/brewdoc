@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc._biff_strings import parse_sst, parse_xl_unicode_segments
+from brewdoc._biff_strings import parse_sst, parse_xl_unicode_segments, split_runs
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 
 LOCATION = {"kind": "biff-record", "stream": "Workbook", "record_offset": 0, "record_type": "0x00FC"}
@@ -39,6 +39,32 @@ def test_rich_and_extension_boundaries_do_not_consume_a_spurious_encoding_flag(s
     actual = parse_sst(segments, InspectionContext(), LOCATION)
     # THEN raw formatting/extension bytes and the next header remain correctly aligned
     assert actual == ("A", "Z"), "noncharacter continuations must not discard their first byte"
+
+
+def test_runs_that_span_continue_records_split_a_string_only_with_raised_fonts():
+    # GIVEN "106" with one raised run whose four bytes stand in two records
+    head = struct.pack("<IIHBH", 1, 1, 3, 8, 1) + b"106"
+    segments = [head + b"\x02", b"\x00\x05\x00"]
+    # WHEN the table is read with and without a raised font 5
+    actual = [parse_sst(segments, InspectionContext(), LOCATION, fonts) for fonts in ({5: "super"}, {}, None)]
+    # THEN the raised digit is a run of its own, and nothing else changes
+    assert actual == [((("10", None), ("6", "super")),), ("106",), ("106",)], "runs across a record boundary"
+
+
+@pytest.mark.parametrize("data, runs, encoding, width, expected", [
+    ("😀2".encode("utf-16le"), [(2, 5)], "utf-16le", 2, (("😀", None), ("2", "super"))),
+    ("😀2".encode("utf-16le"), [(1, 5)], "utf-16le", 2, (("", None), ("😀2", "super"))),
+    ("表2".encode("cp932"), [(2, 5), (3, 0)], "cp932", 1, (("表", None), ("2", "super"), ("", ""))),
+    (b"abcd", [(3, 5), (1, 0), (9, 5)], "cp1252", 1, (("abc", None), ("", "super"), ("d", ""), ("", "super"))),
+    (b"", [(0, 5)], "cp1252", 1, (("", None), ("", "super"))),
+], ids=["behind-a-pair", "inside-a-pair", "double-byte", "unordered-and-beyond-the-end", "empty"])
+def test_run_boundaries_neither_lose_nor_repeat_characters(data, runs, encoding, width, expected):
+    # GIVEN encoded text with runs at usual and damaged positions
+    assert len(data) % width == 0, "the fixture must hold whole code units"
+    # WHEN it is split
+    actual = split_runs(data, runs, {5: "super"}, encoding, width)
+    # THEN the parts join to the stored text and keep their positions
+    assert actual == expected, "every character must belong to exactly one run"
 
 
 @pytest.mark.parametrize(("segments", "reason"), [

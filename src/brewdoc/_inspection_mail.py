@@ -5,22 +5,31 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import posixpath
 import quopri
 import re
 from email import policy
 from email.header import decode_header
+from email.headerregistry import AddressHeader
+from email.message import EmailMessage
 from email.parser import BytesHeaderParser
 from pathlib import PurePath
 
 from brewdoc._inspection_common import InspectionContext
-from brewdoc._ole import embedded_document_name
+from brewdoc._ole import ZIP_STARTS, embedded_document_name
 from brewdoc.common import BrewdocError
 
 _MAIL_CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms",
                       "attachments", "images", "external_references", "hidden_structures")
 _SUPPORTED = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
-                        ".ods", ".odt", ".odp", ".html", ".epub", ".eml", ".md", ".txt"))
+                        ".ods", ".odt", ".odp", ".html", ".htm", ".epub", ".eml", ".md", ".txt"))
+# Characters of a header that describes a part, and of an address list; Python parses both in quadratic time.
+MAX_MIME_HEADER = 4_096
+MAX_ADDRESS_HEADER = 65_536
+_UNBROKEN = re.compile(r"\S{%d}" % (MAX_MIME_HEADER + 1))
 _ENCODED_WORD = re.compile(r"=\?([^?]+)\?([bBqQ])\?([^?]*)\?=")
+# Quoted strings are matched only to skip them.
+_EMPTY_GROUP = re.compile(r'("(?:\\.|[^"\\])*+"?)|:;', re.S)
 # Keep CRLF indivisible even when adjacent lines use different endings.
 _HEADER_SEPARATOR = re.compile(rb"(?>\r\n|[\r\n]){2}")
 _MIME_SUFFIXES = {
@@ -40,25 +49,36 @@ _MIME_SUFFIXES = {
 }
 
 
+class BoundedMessage(EmailMessage):
+    """A message that keeps only the start of an overlong MIME header, which still names the media type."""
+    shortened = False
+
+    def set_raw(self, name: str, value: str) -> None:
+        """Store one header as the parser found it."""
+        if name.lower().startswith("content-") and len(value) > MAX_MIME_HEADER:
+            self.shortened, value = True, value[:MAX_MIME_HEADER]
+        super().set_raw(name, value)
+
+
 def _embedded_name(data, filename, media_type, charset, location, context):
     """Choose a supported attachment format from bounded source structure and hints."""
-    original_suffix = PurePath(filename or "").suffix.lower()
+    original_suffix = posixpath.splitext(filename or "")[1].lower()  # pathlib differs since Python 3.14
     hinted = _MIME_SUFFIXES.get(media_type) or (original_suffix if original_suffix in _SUPPORTED else None)
     base = filename or "mime-%s" % location["mime_path"]
     detected = None
-    if re.search(rb"%PDF-[0-9]\.[0-9]", data[:1024]) and b"%%EOF" in data[-1024:]:
-        detected = ".pdf"
-    elif data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+    if data.startswith(ZIP_STARTS):       # before PDF, which an archive may store at its start
         recognized = embedded_document_name("mime-payload", data, context, location)
         detected = PurePath(recognized).suffix if recognized else None
         if detected == ".xlsx" and hinted == ".xlsm":
             detected = ".xlsm"
+    elif re.search(rb"%PDF-[0-9]\.[0-9]", data[:1024]) and b"%%EOF" in data[-1024:]:
+        detected = ".pdf"
     elif hinted == ".xls" and len(data) >= 512 and data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         if data[28:30] == b"\xfe\xff" and int.from_bytes(data[30:32], "little") in (9, 12):
             detected = ".xls"
     elif hinted == ".eml" and re.match(rb"[!-9;-~]+:", data) and _HEADER_SEPARATOR.search(data):
         detected = ".eml"
-    elif hinted in (".html", ".txt", ".md"):
+    elif hinted in (".html", ".htm", ".txt", ".md"):
         context.check("decoded_bytes", context.consumed["decoded_bytes"] + len(data) * 4, location)
         text = data.decode(charset)
         context.charge("decoded_bytes", len(text.encode("utf-8")), location)
@@ -165,6 +185,22 @@ def inspect_mail(data: bytes, name: str, context: InspectionContext,
         context.problem(document, _MAIL_CAPABILITIES, "MIME inspection failed: %s" % exc, root_location)
 
 
+def _parsed_header(headers, name: str, value: str):
+    """Parse one header and reject the defects the standard library reports."""
+    if issubclass(headers.policy.header_factory[name], AddressHeader):
+        if len(value) > MAX_ADDRESS_HEADER or _UNBROKEN.search(value):
+            raise ValueError("address list too long to check")
+        # Python reads a comment or blank after "name: ;" but not after "name:;".
+        value = _EMPTY_GROUP.sub(lambda match: match[1] or ": ;", value)
+    try:
+        parsed = headers.policy.header_fetch_parse(name, value)
+    except AttributeError as exc:  # Python 3.12 fails on other text after a group.
+        raise ValueError("malformed header: InvalidHeaderDefect") from exc
+    if parsed.defects:
+        raise ValueError("malformed header: " + ", ".join(type(item).__name__ for item in parsed.defects))
+    return parsed
+
+
 def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionContext,
            document: str, scan_html, scan_embedded, scan_text, source_offset=0) -> None:
     """Read one bounded header block and traverse its original body spans."""
@@ -179,9 +215,11 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
         body_start = separator.end() if separator else len(raw)
         count = sum(1 for _ in re.finditer(rb"(?:^|[\r\n])[^ \t\r\n][^:\r\n]*:", raw[:header_end]))
         context.check("records", context.consumed["records"] + count + 2, location)
-        headers = BytesHeaderParser(policy=policy.default).parsebytes(raw[:body_start])
+        headers = BytesHeaderParser(policy=policy.default.clone(message_factory=BoundedMessage)).parsebytes(raw[:body_start])
         if headers.defects:
             raise ValueError("malformed MIME headers: " + ", ".join(type(item).__name__ for item in headers.defects))
+        if headers.shortened:
+            raise ValueError("MIME header character limit exceeded: %d" % MAX_MIME_HEADER)
         location["content_id"] = str(headers.get("Content-ID")) if headers.get("Content-ID") else None
         for ordinal, (header_name, value) in enumerate(headers.raw_items(), 1):
             header_location = dict(location, header_ordinal=ordinal, header_name=header_name)
@@ -192,11 +230,11 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
                 context.check("decoded_bytes", context.consumed["decoded_bytes"] + len(original) * 4, header_location)
                 text = _decoded_header(value)
                 context.charge("decoded_bytes", len(text.encode("utf-8")), header_location)
-                parsed = headers.policy.header_fetch_parse(header_name, value)
-                if parsed.defects:
-                    raise ValueError("malformed header: " + ", ".join(type(item).__name__ for item in parsed.defects))
+                parsed = _parsed_header(headers, header_name, value)
+                groups = [{"name": group.display_name, "members": [str(member) for member in group.addresses]}
+                          for group in getattr(parsed, "groups", ()) if group.display_name is not None]
                 context.finding(document, "text", "mime-header", header_location,
-                                text=text, raw=original.decode("latin1"))
+                                text=text, raw=original.decode("latin1"), **({"groups": groups} if groups else {}))
             except (ValueError, LookupError, UnicodeError, binascii.Error) as exc:
                 context.finding(document, "text", "mime-header", header_location,
                                 raw=original.decode("latin1"), decoding_error=str(exc))
@@ -291,7 +329,7 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
                       context, document, location=dict(location, charset=charset))
         if supported:
             nested = scan_embedded(decoded, embedded_name, parent=document,
-                                   location=dict(location, charset=charset) if embedded_name.lower().endswith(".html") else location,
+                                   location=dict(location, charset=charset) if embedded_name.lower().endswith((".html", ".htm")) else location,
                                    component=component)
             context.finding(document, "attachments", "mime-embedded-document", location,
                             component=component, artifact=artifact, nested_document=nested)

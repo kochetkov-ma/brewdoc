@@ -20,7 +20,7 @@ PACKAGE_CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "for
                         "attachments", "images", "external_references", "macros", "hidden_structures")
 WORKBOOK_SUFFIXES = frozenset((".xlsx", ".xlsm", ".xlsb", ".ods"))
 DOCUMENT_SUFFIXES = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb",
-                               ".xls", ".ods", ".odt", ".odp", ".html", ".epub",
+                               ".xls", ".ods", ".odt", ".odp", ".html", ".htm", ".epub",
                                ".eml", ".md", ".txt"))
 IMAGE_SUFFIXES = frozenset((".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff",
                             ".webp", ".emf", ".wmf", ".svg", ".ico"))
@@ -55,8 +55,16 @@ WORD_FORM_PROPERTIES = {
     "checkbox": frozenset(("checked", "checkedState", "uncheckedState")),
 }
 TABLE_NAMESPACE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+DRAWING_NAMESPACE = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
 SPREADSHEET_NAMESPACES = frozenset(("http://schemas.openxmlformats.org/spreadsheetml/2006/main",
                                     "http://purl.oclc.org/ooxml/spreadsheetml/main"))
+COMMENT_TAGS = frozenset("{%s}comment" % namespace for namespace in SPREADSHEET_NAMESPACES) | {
+    "{http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments}threadedComment"}
+DRAWING_FONTS = frozenset(("{http://schemas.openxmlformats.org/drawingml/2006/main}font",
+                           "{http://purl.oclc.org/ooxml/drawingml/main}font"))
+# These slide actions act on the show itself, so PowerPoint writes them with an empty relationship identifier.
+SLIDE_LINKS = frozenset(("hlinkClick", "hlinkHover", "hlinkMouseOver"))
+SLIDE_ACTION = re.compile(r"ppaction://(?:customshow|hlinkshowjump|macro|media|noaction|ole)(?:\?|$)")
 FIELD_COMMAND = re.compile(r"^\s*(HYPERLINK|INCLUDETEXT|INCLUDEPICTURE|DDEAUTO|DDE|LINK)\b", re.I)
 FIELD_ARGUMENT = re.compile(r'\s*(?:"((?:[^"\\]|\\.)*)"|([^\s]+))')
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
@@ -66,6 +74,7 @@ MEDIA_TYPES = {".xml": "application/xml", ".rels": "application/xml",
                ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".gif": "image/gif", ".svg": "image/svg+xml", ".txt": "text/plain"}
 CFB_SIGNATURE = bytes.fromhex("d0cf11e0a1b11ae1")
+APPLE_DOUBLE_SIGNATURE = bytes.fromhex("00051607")
 MANIFEST = "{urn:oasis:names:tc:opendocument:xmlns:manifest:1.0}"
 ODF_MEDIA = {"application/vnd.oasis.opendocument.spreadsheet": ".ods",
              "application/vnd.oasis.opendocument.text": ".odt",
@@ -138,6 +147,12 @@ def _member_kind(part: str) -> str:
     if "/embeddings/" in part or part.startswith("Object "):
         return "embedded-object"
     return "package-member"
+
+
+def _is_apple_double(part: str, payload: bytes | None) -> bool:
+    """Tell the file attributes that macOS stores as `._name` from a real part with the suffix of that name."""
+    return (payload is not None and PurePosixPath(part).name.startswith("._")
+            and payload.startswith(APPLE_DOUBLE_SIGNATURE))
 
 
 def _parse_xml(data: bytes, part: str, context: InspectionContext) -> ET.Element:
@@ -262,6 +277,17 @@ def _form_node(node, namespace, local, depth, location, context, document, compo
                         control_qname=owner["qname"], control_location=owner["location"])
 
 
+def _comment_place(reference: str) -> dict[str, str]:
+    """Locate a comment by its one cell or its range, written like other addresses; other text locates nothing."""
+    from brewdoc._inspection_workbook import _address, _coordinate
+
+    try:
+        points = [_address(*_coordinate(point)) for point in reference.split(":")]
+    except ValueError:
+        return {}
+    return {"cell" if len(points) == 1 else "range": ":".join(points)} if len(points) < 3 else {}
+
+
 def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
                  context: InspectionContext, component: str, relationship_index: dict,
                  *, workbook: bool) -> None:
@@ -269,9 +295,18 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
     fields = []
     form_controls, form_parents = [], []
     cell_depth, annotation_depth = None, None
+    comment_depth, comment_place = None, {}
     for node, node_location, depth in _xml_nodes(root):
         namespace, local = _split_tag(node.tag)
         location = {"kind": "package", "part": part, "member_ordinal": ordinal, **node_location}
+        if comment_depth is not None and depth <= comment_depth:
+            comment_depth = None
+        if node.tag in COMMENT_TAGS and "ref" in node.attrib:
+            comment_depth, comment_place = depth, _comment_place(node.attrib["ref"])
+        tail_location = location                  # text after `</comment>` is outside it
+        if comment_depth is not None:
+            location = location | comment_place
+            tail_location = location if depth > comment_depth else tail_location
         if cell_depth is not None and depth <= cell_depth:
             cell_depth = None
         if annotation_depth is not None and depth <= annotation_depth:
@@ -279,7 +314,9 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
         if workbook and ((namespace in SPREADSHEET_NAMESPACES and local == "c")
                          or (namespace == TABLE_NAMESPACE and local in ("table-cell", "covered-table-cell"))):
             cell_depth = depth
-        if cell_depth is not None and local in ("annotation", "comment"):
+        # The workbook reader leaves this text out of the cell value. A nested drawing must not end the outer one.
+        if cell_depth is not None and annotation_depth is None and (
+                local in ("annotation", "comment", "ruby-text") or namespace == DRAWING_NAMESPACE):
             annotation_depth = depth
         cell_text = cell_depth is not None and annotation_depth is None
         attributes = dict(node.attrib)
@@ -339,8 +376,8 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
             if node.text and node.text.strip():
                 context.finding(document, "text", "xml-text", location,
                                 component=component, text=node.text)
-            if node.tail and node.tail.strip():
-                context.finding(document, "text", "xml-tail", {**location, "text_position": "tail"},
+            if node.tail and node.tail.strip() and depth != annotation_depth:     # that tail is cell text
+                context.finding(document, "text", "xml-tail", {**tail_location, "text_position": "tail"},
                                 component=component, text=node.tail)
         for attribute, value in attributes.items():
             attr_namespace, attr_local = _split_tag(attribute)
@@ -356,7 +393,9 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
                                 component=component, target=matches[0][0] if len(matches) == 1 else None,
                                 relationship_id=value,
                                 relationship_locations=[match[1] for match in matches])
-                if len(matches) != 1:
+                inside_show = (not value and local in SLIDE_LINKS
+                               and SLIDE_ACTION.match(attributes.get("action", "")))
+                if len(matches) != 1 and not inside_show:
                     context.problem(document, ("links",),
                                     "relationship reference is missing or ambiguous", attr_location)
             elif lowered in URL_ATTRIBUTES:
@@ -365,8 +404,11 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
                 if URL_SCHEME.match(value) or value.startswith("//"):
                     context.finding(document, "external_references", "xml-url", attr_location,
                                     component=component, target=value)
-            if (lowered in ("macro", "onaction", "script", "action")
-                    or attr_namespace == SCRIPT_NAMESPACE or lowered.startswith("on")):
+            # A DrawingML font names a writing system in `script`; an empty `macro` names nothing.
+            inert = ((attribute == "script" and node.tag in DRAWING_FONTS)
+                     or (attribute == "macro" and not value))
+            if not inert and (lowered in ("macro", "onaction", "script", "action")
+                              or attr_namespace == SCRIPT_NAMESPACE or lowered.startswith("on")):
                 context.finding(document, "actions", "event-binding", attr_location,
                                 component=component, target=value, attributes=attributes)
             if "dde-" in lowered:
@@ -752,9 +794,10 @@ def inspect_package(data: bytes, name: str, context: InspectionContext, document
                 context.check("decoded_bytes", context.consumed["decoded_bytes"] + info.file_size, location)
                 payload = _zip_member_bytes(archive, info, context.zip_budget)
                 context.charge("decoded_bytes", len(payload), location)
-                artifact = context.payload(document, kind, location, payload,
-                                           MEDIA_TYPES.get(PurePosixPath(part).suffix.lower(),
-                                                           "application/octet-stream"))
+                media_type = MEDIA_TYPES.get(PurePosixPath(part).suffix.lower(), "application/octet-stream")
+                if _is_apple_double(part, payload):
+                    kind, media_type = "package-member", "application/octet-stream"
+                artifact = context.payload(document, kind, location, payload, media_type)
                 disposition = "extracted" if kind == "directory" else "opaque"
                 component = context.component(document, kind, location, data=payload,
                                               artifact=artifact, disposition=disposition,
@@ -836,6 +879,7 @@ def inspect_package_members(members, name: str, context: InspectionContext, docu
             is_xml = suffix in XML_SUFFIXES or any(
                 media in ("application/xml", "text/xml") or media.endswith("+xml") for media in media_types)
             if (payload is None or not is_xml or part in encrypted or _is_html(part, media_types)
+                    or _is_apple_double(part, payload)
                     or (payload == b"" and ((part in empty_resources and not media_types) or part.endswith("/")))
                     or any(part.startswith(child_prefix) for child_prefix in child_prefixes)
                     or member_stage != stage):
@@ -877,7 +921,8 @@ def inspect_package_members(members, name: str, context: InspectionContext, docu
         component, artifact = records[ordinal]
         suffix = PurePosixPath(part).suffix.lower()
         media_types = resource_types.get(part, [])
-        kind = _resource_kind(part, media_types)
+        apple_double = _is_apple_double(part, payload)
+        kind = "package-member" if apple_double else _resource_kind(part, media_types)
         if media_types:
             context.finding(document, "inventory", "package-resource-types", location,
                             component=component, artifact=artifact, target=part, media_types=media_types)
@@ -903,6 +948,8 @@ def inspect_package_members(members, name: str, context: InspectionContext, docu
             context.finding(document, "attachments", "opaque-package-resource", location,
                             component=component, artifact=artifact, target=part,
                             reason="no semantic reader for this resource type")
+        if apple_double:
+            continue
         if _is_html(part, media_types):
             scan_html(payload, part, context, document, location=location)
         elif (ordinal, part) in roots and suffix != ".rels":
@@ -933,5 +980,5 @@ def inspect_package_members(members, name: str, context: InspectionContext, docu
         context.cover(document, capability, "complete", "all package member occurrences scanned")
     _inspect_directories(groups, members, source_index, context, document, scan_embedded_members)
     return tuple((ordinal, part, None if source_index[ordinal, part].get("encrypted") else payload)
-                 for ordinal, part, payload in members
-                 if not any(part.startswith(child_prefix) for child_prefix in child_prefixes))
+                 for ordinal, part, payload in members if not _is_apple_double(part, payload)
+                 and not any(part.startswith(child_prefix) for child_prefix in child_prefixes))

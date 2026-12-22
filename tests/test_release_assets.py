@@ -121,9 +121,12 @@ def test_ci_path_gate_skips_only_proven_nonpackage_documentation(paths, expected
     ([".github/workflows/release.yml"], False),
     ([".github/workflows/release_assets.py"], False),
     (["tests/test_release_assets.py", "docs/architecture.md"], False),
+    (["docs/cli.md", "tests/test_docs.py"], False),
+    (["CHANGELOG.md", "docs/cli.md"], True),
     ([".github/workflows/ci.yml"], True),
     ([".github/workflows/release_assets.py", ".github/workflows/build_npm.py"], True),
-], ids=["release-workflow", "release-controller", "controller-tests-and-docs", "package-ci", "mixed-package-input"])
+], ids=["release-workflow", "release-controller", "controller-tests-and-docs", "docs-and-their-tests",
+        "last-entry-before-the-tag", "package-ci", "mixed-package-input"])
 def test_ci_path_gate_skips_exact_release_controls_and_keeps_package_changes(paths, expected):
     # GIVEN controller-only changes or a nearby package-producing input
     snapshot = list(paths)
@@ -275,7 +278,7 @@ def sealed_release(tmp_path, monkeypatch):
         extension = {"windows-x64": "zip", "linux-x64": "tar.gz", "macos-arm64": "tar.gz"}[target]
         archive = native / f"brewdoc-{VERSION}-{target}.{extension}"
         inventory = builder.archive_bundle(root, archive, extension)
-        targets[target] = {"schema": 1, "source_sha": SOURCE, "version": VERSION, "python": "3.12.14",
+        targets[target] = {"schema": 1, "source_sha": SOURCE, "version": VERSION, "python": "3.12.16",
                            "target": target, "wheel_sha256": builder.digest(wheel),
                            "lock_sha256": builder.digest(checkout / "uv.lock"), "inventory": inventory,
                            "executable": "brewdoc/" + executable,
@@ -503,7 +506,8 @@ def current_release_inputs(tmp_path, monkeypatch, delivery):
         "the complete fixture packet must retain the current independently checked source module map"
     version, source_sha = packet["version"], packet["source_sha"]
     (checkout / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n', encoding="utf-8")
-    for name in modules:
+    files = [*modules, *packages.WINDOWS_ENGINE]
+    for name in files:
         destination = checkout / "src" / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(CHECKOUT / "src" / name, destination)
@@ -514,10 +518,10 @@ def current_release_inputs(tmp_path, monkeypatch, delivery):
     wheel = bundle / f"dist/brewdoc-{version}-py3-none-any.whl"
     sdist = bundle / f"dist/brewdoc-{version}.tar.gz"
     with zipfile.ZipFile(wheel, "w") as archive:
-        for name in modules:
+        for name in files:
             archive.write(checkout / "src" / name, name)
     with tarfile.open(sdist, "w:gz") as archive:
-        for name in modules:
+        for name in files:
             archive.add(checkout / "src" / name, arcname=f"brewdoc-{version}/src/{name}")
     producer = {"version": version, "checkout_sha": source_sha, "verification_scope": "smoke",
                 "module_sources": modules, "module_sources_sha256": packet["module_sources_sha256"],

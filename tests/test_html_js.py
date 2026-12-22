@@ -16,6 +16,7 @@ import pytest
 
 from brewdoc.htmljs import OMISSIONS, render
 from brewdoc.common import BrewdocError
+from test_html_timeout import _replace_worker
 
 try:
     importlib.metadata.version('quickjs-ng')
@@ -63,22 +64,89 @@ def test_runaway_script_timing_preserves_valid_available_dom():
     ), 'Timing alone must preserve available DOM without claiming completed JS.'
 
 
+# Processor time stands still, so no step stops for time, except for one named step that has none left.
+# The second value moves the wall clock during that step.
+CLOCKED_WORKER = """
+import os,sys,time
+from types import SimpleNamespace
+from brewdoc import htmljs
+from brewdoc._urljs import native
+slow_step,wall=%r,%r
+spent,slow,invoke,evaluate=[0],[False],native.Context._invoke,native.Context.eval
+def step(self,name,arguments,**options):
+    slow[0]=name==slow_step
+    return invoke(self,name,arguments,**options)
+def load(self,source,name,*arguments,**options):
+    slow[0]=name==slow_step
+    try:
+        return evaluate(self,source,name,*arguments,**options)
+    finally:
+        slow[0]=False
+def used():
+    spent[0]+=slow[0]
+    return spent[0]
+native.Context._invoke,native.Context.eval=step,load
+native.time=SimpleNamespace(monotonic=lambda:time.monotonic()+wall*slow[0],thread_time=used)
+htmljs._worker_fd(int(sys.argv[1]),os.getppid())
+"""
+SLOW_WRITER = CLOCKED_WORKER % ('__smallSnapshot', 0)
+
+
 @pytest.mark.parametrize('script', [
     pytest.param('try{function f(){f()}f()}catch(e){}', marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
     pytest.param('try{const code="function f(){let "+Array.from({length:2000},(_,i)=>"v"+i+"=0").join(",")+";f()}f()";eval(code)}catch(e){}', marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
     pytest.param('try{eval("(".repeat(10000)+"0"+")".repeat(10000))}catch(e){}', marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
-    'try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}',
     'try{document.write("x".repeat(8*1024*1024+1))}catch(e){}',
-    'function again(){Promise.resolve().then(again)}again()',
     'document.body.textContent="x".repeat(8*1024*1024+1)',
 ])
-def test_caught_or_runaway_resource_exhaustion_still_refuses(script):
-    # GIVEN script work that exhausts one hard structural or execution bound.
+def test_caught_or_runaway_resource_exhaustion_still_refuses(monkeypatch, script):
+    # GIVEN script work that exhausts one hard structural or execution bound, on a computer of any speed.
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
+    _replace_worker(monkeypatch, CLOCKED_WORKER % (None, 0))
     # WHEN the page tries to catch errors or retain useful initial text.
     with pytest.raises(BrewdocError, match='resource|crash'):
         render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=12)
     # THEN exhaustion still prevents publication of a partial snapshot.
+
+
+@pytest.mark.parametrize('script', [
+    'document.body.textContent="x".repeat(8*1024*1024+1)',
+    'const half="\u00e9".repeat(3*1024*1024);document.body.append(half,half)',
+    'for(let n=0;n<9;n++)document.body.append("x".repeat(1024*1024))', 'document.body.title="x".repeat(8*1024*1024+1)',
+], ids=['one-text', 'two-byte-letters', 'many-texts', 'attribute'])
+def test_output_limit_refuses_a_page_even_if_the_computer_is_too_slow_to_write_it(monkeypatch, script):
+    # GIVEN a page above the limit and a computer that cannot write it in time
+    source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
+    _replace_worker(monkeypatch, SLOW_WRITER)
+    # WHEN the page is captured
+    # THEN the size limit holds as on a fast computer
+    with pytest.raises(BrewdocError, match='^JS resource execution refused$'):
+        render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+
+
+@pytest.mark.parametrize('wall,expected', [
+    (0, ('settled', None, '<html><body><p>25 EUR</p>')), (3600, ('partial', 'initial_html_timeout_fallback', '<html><body><p>price</p>')),
+], ids=['inside-the-total-time', 'beyond-the-total-time'])
+def test_only_the_total_time_limits_the_load_of_the_dom_library(monkeypatch, wall, expected):
+    # GIVEN a computer that needs more processor time for the library than one step of a page may take
+    source = '<html><body><p>price</p><script>document.querySelector("p").textContent="25 EUR"</script></body></html>'
+    _replace_worker(monkeypatch, CLOCKED_WORKER % ('installed-bootstrap', wall))
+    # WHEN a page with a script is captured
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+    # THEN the script runs, unless the time of the whole page is over
+    assert (captured['capture_status'], captured.get('snapshot_kind'), captured['html'].partition('<script')[0]) == expected, \
+        'a page must not lose its scripts to the start of the engine'
+
+
+def test_page_that_a_slow_computer_cannot_write_keeps_its_original_text_as_partial(monkeypatch):
+    # GIVEN a page below the limit and a computer that cannot write it in time
+    source = '<html><body><p>article</p><script>document.body.append("x".repeat(4*1024*1024))</script></body></html>'
+    _replace_worker(monkeypatch, SLOW_WRITER)
+    # WHEN the page is captured
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+    # THEN the text is whole and nothing claims that the scripts ran to the end
+    assert (captured['html'], captured['capture_status'], captured['snapshot_kind']) == (
+        source, 'partial', 'initial_html_timeout_fallback'), 'slowness must never publish cut text'
 
 
 @pytest.mark.parametrize(('script', 'cause'), [
@@ -89,13 +157,15 @@ def test_caught_or_runaway_resource_exhaustion_still_refuses(script):
     ('customElements.define("x-article",class extends HTMLElement{toString(){return "forged"}});document.body.append(document.createElement("x-article"))',
      'initial_html_dom_fallback'),
     ('try{new Uint8Array(80*1024*1024)}catch(e){}', 'initial_html_heap_fallback'),
+    ('try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}', 'initial_html_timer_fallback'),
+    ('function again(){Promise.resolve().then(again)}again()', 'initial_html_job_fallback'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'initial_html_heap_fallback',
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
 ])
-def test_serializer_tampering_or_caught_heap_denial_publishes_labelled_initial_html(script, cause):
-    # GIVEN a page that tampers with serializer capabilities or catches its own heap denial.
+def test_serializer_tampering_or_caught_page_limit_publishes_labelled_initial_html(script, cause):
+    # GIVEN a page that tampers with serializer capabilities or catches its own heap or work limit.
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
-    # WHEN the snapshot guard or sticky heap limit stops the current DOM.
+    # WHEN the snapshot guard or a sticky limit stops the current DOM.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.1)
     # THEN only the acquired page is published, labelled with its cause and unknown JS state.
     assert captured == {
@@ -104,7 +174,7 @@ def test_serializer_tampering_or_caught_heap_denial_publishes_labelled_initial_h
         'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
         'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.18.0',
         'dom_bundle': 'LinkeDOM 0.18.14', 'soft_window_seconds': 0.1, 'unsupported': list(OMISSIONS),
-    }, 'Forged or heap-denied capture must publish the initial page, never the forged or partial JS DOM.'
+    }, 'Forged or limited capture must publish the initial page, never the forged or partial JS DOM.'
 
 
 def test_readiness_callbacks_populate_the_snapshot_in_document_order():
@@ -382,8 +452,8 @@ def test_capture_survives_eperm_from_killing_an_already_exited_worker(exiting_wo
 
 
 def test_refusal_survives_eperm_from_killing_an_already_exited_worker(exiting_worker):
-    # GIVEN a concurrent timer-count quota page whose worker exits only once the owner tries to kill it.
-    source = '<html><body><p>article</p><script>try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}</script></body></html>'
+    # GIVEN a page with a hard violation whose worker exits only once the owner tries to kill it.
+    source = '<html><body><p>article</p><script>try{document.write("x".repeat(8*1024*1024+1))}catch(e){}</script></body></html>'
     # WHEN the refusal unwinds through the expired reap grace.
     with pytest.raises(BrewdocError, match='JS resource execution refused'):
         render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.1)
@@ -434,7 +504,7 @@ def _worker_exited(pid):
     if sys.platform == 'linux':
         try:
             status = Path(f'/proc/{pid}/stat').read_bytes()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             return True
         return status.rsplit(b') ', 1)[1].split()[0] == b'Z'
     probe = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True)

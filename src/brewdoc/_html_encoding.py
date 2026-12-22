@@ -65,7 +65,10 @@ def _meta_attributes(prefix: str):
 
 
 _BOMS = {b"\xef\xbb\xbf": "utf-8", b"\xfe\xff": "utf-16be", b"\xff\xfe": "utf-16le"}
-# WHATWG Encoding Standard labels; replacement and x-user-defined labels are absent, so they refuse.
+# WHATWG labels never decoded here: its replacement encodings and x-user-defined.
+_REFUSED_LABELS = frozenset(("csiso2022kr", "hz-gb-2312", "iso-2022-cn", "iso-2022-cn-ext", "iso-2022-kr",
+                             "replacement", "x-user-defined"))
+# Every other WHATWG Encoding Standard label.
 _ENCODINGS = {label: (name, codec) for name, codec, labels in (
     ("UTF-8", "utf-8", "unicode-1-1-utf-8 unicode11utf8 unicode20utf8 utf-8 utf8 x-unicode20utf8"),
     ("IBM866", "cp866", "866 cp866 csibm866 ibm866"),
@@ -118,6 +121,15 @@ _ENCODINGS = {label: (name, codec) for name, codec, labels in (
 ) for label in labels.split()}
 _STRICT_CODECS = frozenset({"utf-8", "utf-16-be", "utf-16-le", "gb18030", "big5hkscs", "euc_jp",
                             "iso2022_jp", "cp932", "cp949"})
+_SINGLE_BYTE_CODECS = frozenset(codec for _name, codec in _ENCODINGS.values()) - _STRICT_CODECS
+# Latin tables that fit any bytes; no pair of letters in real words is also UTF-8, unlike ÓŁ in Latin-2.
+_LATIN_CODECS = frozenset({"cp1252", "cp1254", "cp1257", "cp1258", "iso8859_13", "iso8859_15"})
+# What single-byte tables give for bytes that are not text in that encoding.
+_NOT_TEXT = re.compile("[\x80-\x9f\ufffd]")
+# Fewer valid multi-byte sequences may be an accident; of 996,490 short legacy phrases 37 reach 4.
+_UTF8_SEQUENCES = 4
+# A lone surrogate marks one invalid sequence; no WHATWG codec decodes to a surrogate.
+_INVALID_UTF8 = "\ud800"
 
 
 def _gb18030_euro(error: UnicodeDecodeError) -> tuple[str, int]:
@@ -127,15 +139,22 @@ def _gb18030_euro(error: UnicodeDecodeError) -> tuple[str, int]:
     return "\u20ac", error.start + 1
 
 
+def _mark_invalid(error: UnicodeDecodeError) -> tuple[str, int]:
+    """Mark an invalid sequence and go on after it; 0x80 stays U+20AC in gb18030."""
+    if error.encoding == "gb18030" and error.object[error.start] == 0x80:
+        return _gb18030_euro(error)
+    return _INVALID_UTF8, error.end
+
+
 codecs.register_error("brewdoc.gb18030-euro", _gb18030_euro)
-# One lone surrogate per invalid UTF-8 sequence; strict UTF-8 never decodes to a surrogate.
-_INVALID_UTF8 = "\ud800"
-codecs.register_error("brewdoc.utf8-invalid", lambda error: (_INVALID_UTF8, error.end))
+codecs.register_error("brewdoc.mark-invalid", _mark_invalid)
 # Latin text when at most half its high bytes touch another; Cyrillic words pair them.
 _LATIN_PAIRED_SHARE = 0.5
 # Cyrillic letters are 0xC0-0xFF in windows-1251 and KOI8-R; measured CJK text stays below 0.72.
 _CYRILLIC_SHARE = 0.8
 _HIGH_RUNS = re.compile(rb"[\x80-\xff]{2,}")
+# An accented letter beside an ASCII one, which Cyrillic words do not have.
+_LATIN_WORD = re.compile(rb"[A-Za-z][\xc0-\xff]|[\xc0-\xff][A-Za-z]")
 _ASCII = bytes(range(128))
 # 20 two-byte codes Python's 2005 tables decode to Private Use Area, plus WHATWG's swap of
 # A8 BC and 81 35 F4 37; Python decodes these 21 characters from no other bytes.
@@ -147,12 +166,17 @@ _WHATWG_GB18030 = dict(zip(
 _GB18030_PRIVATE_USE = re.compile("[%s]" % "".join(_WHATWG_GB18030))
 
 
-def _codec(label: str) -> tuple[str, str]:
-    """Resolve a WHATWG label to (encoding name, Python codec); refusals never echo the label."""
-    label = label.strip("\t\n\f\r ")
+def _label(declared: str) -> str:
+    """Normalize a declared label: no outer whitespace or one pair of quotes, lower case."""
+    label = declared.strip("\t\n\f\r ")
     if len(label) > 1 and label[0] == label[-1] and label[0] in "\"'":
         label = label[1:-1]
-    if (found := _ENCODINGS.get(label.lower())) is None:
+    return label.lower()
+
+
+def _codec(label: str) -> tuple[str, str]:
+    """Resolve a WHATWG label to (encoding name, Python codec); refusals never echo the label."""
+    if (found := _ENCODINGS.get(_label(label))) is None:
         raise BrewdocError("HTML charset declaration refused")
     return found
 
@@ -165,28 +189,70 @@ def _single_byte_table(codec: str) -> str:
                    for byte, character in enumerate(decoded))
 
 
+def _codec_text(raw: bytes, codec: str, errors: str = "strict") -> str:
+    """Decode by codec with WHATWG tables for single bytes, which never fail, and for gb18030."""
+    if codec in _SINGLE_BYTE_CODECS:
+        return codecs.charmap_decode(raw, "strict", _single_byte_table(codec))[0]
+    if codec != "gb18030":
+        return raw.decode(codec, errors)
+    return _GB18030_PRIVATE_USE.sub(lambda match: _WHATWG_GB18030[match.group()], raw.decode(
+        codec, "brewdoc.gb18030-euro" if errors == "strict" else errors))
+
+
+def _strict_text(raw: bytes, name: str, codec: str) -> str:
+    """Decode by codec or refuse with the encoding name."""
+    try:
+        return _codec_text(raw, codec)
+    except UnicodeError as exc:
+        if codec == "utf-8":
+            raise BrewdocError("HTML UTF-8 decoding failed: %s" % exc) from exc
+        raise BrewdocError("HTML %s encoding refused: invalid bytes" % name) from exc
+
+
+def _valid_utf8(raw: bytes) -> str | None:
+    """Return strictly decoded UTF-8, or None."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def _decode_bytes(raw: bytes, label: str | None) -> str:
     """Decode by BOM, then `label`, then strict UTF-8; single-byte encodings never fail."""
     for bom, bom_label in _BOMS.items():
         if raw.startswith(bom):
             raw, label = raw[len(bom):], bom_label
             break
-    name, codec = _codec("utf-8" if label is None else label)
-    if codec not in _STRICT_CODECS:
-        return codecs.charmap_decode(raw, "strict", _single_byte_table(codec))[0]
+    return _strict_text(raw, *_codec("utf-8" if label is None else label))
+
+
+def _non_ascii(text: str) -> int:
+    """Count characters beyond ASCII."""
+    return len(text) - len(text.encode("ascii", "ignore"))
+
+
+def _decode_declared(raw: bytes, name: str, codec: str, source: str) -> tuple[str, str, str]:
+    """Decode as UTF-8 if enough text proves it, else by the declared codec if it fits, else as any UTF-8,
+    else with U+FFFD where valid characters prevail. A label kept on valid UTF-8 is a fallback too."""
+    utf8 = None if codec == "utf-8" or raw.isascii() else _valid_utf8(raw)
+    if utf8 is not None and (codec in _LATIN_CODECS or _non_ascii(utf8) >= _UTF8_SEQUENCES):
+        return utf8, "UTF-8", "fallback"
     try:
-        if codec == "gb18030":
-            return _GB18030_PRIVATE_USE.sub(lambda match: _WHATWG_GB18030[match.group()],
-                                            raw.decode(codec, "brewdoc.gb18030-euro"))
-        return raw.decode(codec)
-    except UnicodeDecodeError as exc:
-        if codec == "utf-8":
-            raise BrewdocError("HTML UTF-8 decoding failed: %s" % exc) from exc
-        raise BrewdocError("HTML %s encoding refused: invalid bytes" % name) from exc
+        text = _strict_text(raw, name, codec)
+    except BrewdocError:
+        if utf8 is not None:
+            return utf8, "UTF-8", "fallback"
+        text = _codec_text(raw, codec, "brewdoc.mark-invalid")
+        if _non_ascii(text) <= 2 * text.count(_INVALID_UTF8):
+            raise
+        return text.replace(_INVALID_UTF8, "\ufffd"), name, "fallback"
+    if utf8 is not None and codec in _SINGLE_BYTE_CODECS and _NOT_TEXT.search(text):
+        return utf8, "UTF-8", "fallback"
+    return text, name, source if utf8 is None else "fallback"
 
 
 def _meta_charset(source_attributes: str) -> str | None:
-    """Return one meta's declared label, "" for a valueless declaration, or None if it declares none."""
+    """Return one meta's declared label, or None without a complete declaration."""
     attributes = {}
     for item in _ATTRIBUTE.finditer(source_attributes):
         value = next((value for value in item.groups()[1:] if value is not None), "")
@@ -196,16 +262,14 @@ def _meta_charset(source_attributes: str) -> str | None:
     if attributes.get("http-equiv", "").strip().lower() != "content-type":
         return None
     charset = re.search(r"(?:^|;)\s*charset\b([^;]*)", attributes.get("content", ""), re.I)
-    if charset is None:
-        return None
-    declared = re.fullmatch(r"\s*=\s*([^\s]+)\s*", charset.group(1))
-    return declared.group(1) if declared else ""
+    declared = charset and re.fullmatch(r"\s*=\s*([^\s]+)\s*", charset.group(1))
+    return declared.group(1) if declared else None
 
 
 def _meta_labels(prefix: bytes):
-    """Yield declared meta charset labels within the prefix in source order."""
-    return (declared for attributes in _meta_attributes(prefix.decode("latin1"))
-            if (declared := _meta_charset(attributes)) is not None)
+    """Yield WHATWG labels declared by metas in source order; others are ignored, as browsers do."""
+    labels = (_label(_meta_charset(attributes) or "") for attributes in _meta_attributes(prefix.decode("latin1")))
+    return (label for label in labels if label in _ENCODINGS or label in _REFUSED_LABELS)
 
 
 def _legacy_charset(sample: bytes) -> str | None:
@@ -221,34 +285,45 @@ def _legacy_charset(sample: bytes) -> str | None:
     return "windows-1251" if 2 * lower >= len(letters) else "KOI8-R"
 
 
-def _decode_html(raw: bytes, header_charset: str | None = None) -> tuple[str, str, str]:
+def _shared_charset(raw: bytes, shared: str) -> str | None:
+    """Name undeclared mail bytes by a label `shared` in the message, else by Latin words or statistics.
+    No label, UTF-8 and windows-1252 tell nothing about them; None means unknown."""
+    name = _ENCODINGS.get(shared, ("UTF-8",))[0]
+    if name not in ("UTF-8", "windows-1252"):
+        try:
+            _decode_bytes(raw, name)
+            return name
+        except BrewdocError:
+            pass                                       # the message mixes charsets
+    if 4 * len(_LATIN_WORD.findall(raw)) > len(raw.translate(None, bytes(range(0xC0)))):
+        return "windows-1252"
+    name = _legacy_charset(raw[:65536])
+    return None if shared and name == "KOI8-R" else name    # upper-case text of any origin looks like KOI8-R
+
+
+def _decode_html(raw: bytes, header_charset: str | None = None, *, meta: bool = True,
+                 shared: str | None = None) -> tuple[str, str, str]:
     """Decode by BOM, header, meta in 1024 bytes, then UTF-8; return text, WHATWG name and its source.
-    Failing UTF-8 stays lossy if valid non-ASCII outnumbers invalid, else uses a 16 KiB meta or statistics."""
-    bom = next((label for bom, label in _BOMS.items() if raw.startswith(bom)), None)
-    label, source = (bom, "bom") if bom else (header_charset, "header")
-    if label is None:
+    Other bytes use a 16 KiB meta, then statistics. Mail sets `shared`, maybe empty, and `meta` off for plain text."""
+    if bom := next((label for bom, label in _BOMS.items() if raw.startswith(bom)), None):
+        return _decode_bytes(raw, bom), _codec(bom)[0], "bom"
+    label, source = header_charset, "header"
+    if label is None and meta:
         label, source = next(_meta_labels(raw[:1024]), None), "meta"
     if label is None:
         label, source = "utf-8", "default"
     name, codec = _codec(label)
     if source == "meta" and codec in ("utf-16-be", "utf-16-le"):
         name, codec = "UTF-8", "utf-8"
-    if codec not in _STRICT_CODECS and not raw.isascii():
-        try:
-            return raw.decode("utf-8"), "UTF-8", "fallback"
-        except UnicodeDecodeError:
-            pass
-    if codec != "utf-8" or source == "bom":
-        return _decode_bytes(raw, label), name, source
-    text = raw.decode("utf-8", "brewdoc.utf8-invalid")
-    if (invalid := text.count(_INVALID_UTF8)) == 0:
-        return text, name, source
-    # Invalid sequences never take an ASCII byte, so each ASCII byte stays one character.
-    if len(text) - invalid - len(raw.translate(None, bytes(range(128, 256)))) > invalid:
-        return text.replace(_INVALID_UTF8, "\ufffd"), "UTF-8", "fallback"
-    del text
+    try:
+        return _decode_declared(raw, name, codec, source)
+    except BrewdocError:
+        if codec != "utf-8":
+            raise
     late = next((declared for label in _meta_labels(raw[:16384])
-                 if (declared := _codec(label)[0]) not in ("UTF-8", "UTF-16BE", "UTF-16LE")), None)
-    name = late or _legacy_charset(raw[:65536])
+                 if (declared := _codec(label))[0] not in ("UTF-8", "UTF-16BE", "UTF-16LE")), None) if meta else None
+    if late:
+        return _decode_declared(raw, *late, "meta")
+    name = _shared_charset(raw, shared) if shared is not None else _legacy_charset(raw[:65536])
     # No name repeats strict UTF-8, which refuses these bytes.
-    return _decode_bytes(raw, name), name, "meta" if late else "fallback"
+    return _decode_bytes(raw, name), name, "fallback"

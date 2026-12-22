@@ -1,6 +1,6 @@
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import htmlurl, service
 from inspection_contract import rendering_result
 from test_html_js_content import native_supported
 from test_html_timeout import URL
@@ -38,7 +38,7 @@ def test_javascript_instructions_in_a_complete_article_are_not_a_shell(monkeypat
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
     # THEN the heading and both instructional paragraphs survive
     assert (code, receipt["acquisition"]["capture_status"], calls, markdown) == (
-        0, status, [URL], "### Browser settings\n\nHow to enable JavaScript in your browser\n\n"
+        0, status, [URL], "# Browser settings\n\nHow to enable JavaScript in your browser\n\n"
         "Open Settings and select Site permissions.\n",
     ), "instructional prose must not trigger JavaScript or suppress the article"
 
@@ -65,18 +65,16 @@ def test_instructions_do_not_override_separate_notices(monkeypatch, notice, stag
     ("<nav>Home</nav><main></main>", "defer", "settled", [URL, BOOT], "Station 9\n"),
     ("<app-root></app-root>", "type=module", "settled", [URL, BOOT], "Station 9\n"),
     (PRELOAD_MOUNT, "type=module", "settled", [URL, BOOT], "Station 9\n"),
-    (PRELOAD_MOUNT, "async type=module", "static", [URL], ""),
-    (PRELOAD_MOUNT, "type=application/json", "static", [URL], ""),
     (CATALOG + PRELOAD_MOUNT, "type=module", "static", [URL], "Pear 8 EUR\n"),
     ('<div id="catalog"></div>', "", "settled", [URL, BOOT], "Station 9\n"),
     (ARTICLE.format("Loading <!-- -->Salem<!-- -->…"), "type=module", "settled", [URL, BOOT],
-     "Station 9\n\n### Salem\n"),
+     "Station 9\n\n# Salem\n"),
     (ARTICLE.format("Guide to loading Salem."), "type=module", "static", [URL],
-     "Guide to loading Salem.\n\n### Salem\n"),
+     "Guide to loading Salem.\n\n# Salem\n"),
     (CATALOG + '<aside id="app"></aside>', "defer", "static", [URL], "Pear 8 EUR\n"),
     (CATALOG + '<aside id="root"></aside>', "type=application/json", "static", [URL], "Pear 8 EUR\n"),
     (CATALOG + "<app-root></app-root>", "type=module", "static", [URL], "Pear 8 EUR\n"),
-], ids=["nav", "custom", "preload", "preload-async", "preload-inert", "preload-complete",
+], ids=["nav", "custom", "preload", "preload-complete",
         "identified-div", "named-external", "published", "widget", "inert", "complete"])
 def test_auto_starts_external_scripts_for_missing_primary_content(monkeypatch, body, attrs, status, requests, text):
     # GIVEN one possible startup script and no other resources
@@ -94,6 +92,23 @@ def test_auto_starts_external_scripts_for_missing_primary_content(monkeypatch, b
     ), "only a missing primary record warrants the script request"
 
 
+@pytest.mark.parametrize("attrs,reason", [
+    ("async type=module", "URL page has no readable text without its scripts"),
+    ("type=application/json", "URL page has no readable text"),
+], ids=["async-module", "inert"])
+def test_auto_refuses_an_empty_page_whose_script_is_no_startup_evidence(monkeypatch, attrs, reason):
+    # GIVEN an empty mount beside a script that Auto does not take for its startup
+    html = f'<html><body>{PRELOAD_MOUNT}<script {attrs} src="/boot.js"></script></body></html>'
+    calls = serve(htmlurl, monkeypatch, {URL: page_hop(html)})
+    assert calls == [], "script selection must start without prior requests"
+    # WHEN Auto evaluates the response
+    code, receipt, markdown = htmlurl._run_url(URL, render_js="auto")
+    # THEN no script runs and the empty page is no result
+    assert (code, receipt["reason"], receipt["acquisition"]["refusal_stage"], calls, markdown) == (
+        1, reason, "no_readable_text", [URL], "",
+    ), "an empty page must refuse and name scripts only when they could add text"
+
+
 @pytest.mark.parametrize("initial,script,status,kind,errors,text", [
     ("", FAIL, "partial", FALLBACK, ["unhandled_promise_rejection", FALLBACK],
      "Javascript must be enabled. [Feed](https://fixture.test/feed)\n"),
@@ -102,7 +117,7 @@ def test_auto_starts_external_scripts_for_missing_primary_content(monkeypatch, b
     ('<a href="/old">Help</a>', "document.querySelector('a').href='/new';" + FAIL,
      "partial", "javascript_dom", ["unhandled_promise_rejection"], "[Help](https://fixture.test/new)\n"),
     ('<img alt="Map">', "document.querySelector('img').alt='Status';" + FAIL,
-     "partial", "javascript_dom", ["unhandled_promise_rejection"], "![Status]()\n"),
+     "partial", "javascript_dom", ["unhandled_promise_rejection"], "Status\n"),
     ("<table><tr><th>SKU</th><th>USD</th><th>EUR</th></tr><tr><td>Pear</td><td>8</td></tr></table>",
      "document.querySelector('td').setAttribute('colspan','2');" + FAIL,
      "partial", "javascript_dom", ["unhandled_promise_rejection"],
@@ -147,9 +162,9 @@ def test_auto_startup_hint_does_not_suppress_a_challenge_host(monkeypatch):
     ("<nav>" + "Home " * 210 + '</nav><main><p id="rows"></p></main>', "settled", "Station 9\n"),
     ('<main><p id="rows">Loading…</p></main>', "settled", "Station 9\n"),
     ('<article><p id="rows">Loading <!-- -->Salem<!-- -->…</p><h1>Salem</h1></article>',
-     "settled", "Station 9\n\n### Salem\n"),
+     "settled", "Station 9\n\n# Salem\n"),
     ('<article><p id="rows">Guide to loading Salem.</p><h1>Salem</h1></article>',
-     "static", "Guide to loading Salem.\n\n### Salem\n"),
+     "static", "Guide to loading Salem.\n\n# Salem\n"),
 ], ids=["long-nav", "loading", "named-loading", "prose"])
 def test_auto_replaces_only_empty_or_loading_targets(monkeypatch, body, status, text):
     # GIVEN a literal write into a primary section
@@ -271,12 +286,16 @@ def test_rendered_replacement_supersedes_original_record(monkeypatch, replacemen
     ), "never restore a superseded record"
 
 
+WITHDRAWN = (1, "refused", None, "")
+
+
 @pytest.mark.parametrize("initial,script,expected", [
-    ("Seat 8 EUR", """document.querySelector('main').innerHTML='<img alt="Sold out">'""", "![Sold out]()\n"),
-    ("Seat 8 EUR", """document.body.innerHTML='<main></main><input type="button" value="Sold out">'""", ""),
-    ("<p>Seat 8 EUR</p>", "document.querySelector('p').hidden=true", ""),
-    ("<p>Seat 8 EUR</p>", "document.querySelector('p').style.display='none'", ""),
-    ("<p>Seat 8 EUR</p>", "document.querySelector('p').setAttribute('aria-hidden','true')", ""),
+    ("Seat 8 EUR", """document.querySelector('main').innerHTML='<img alt="Sold out">'""",
+     (0, "settled", "javascript_dom", "Sold out\n")),
+    ("Seat 8 EUR", """document.body.innerHTML='<main></main><input type="button" value="Sold out">'""", WITHDRAWN),
+    ("<p>Seat 8 EUR</p>", "document.querySelector('p').hidden=true", WITHDRAWN),
+    ("<p>Seat 8 EUR</p>", "document.querySelector('p').style.display='none'", WITHDRAWN),
+    ("<p>Seat 8 EUR</p>", "document.querySelector('p').setAttribute('aria-hidden','true')", WITHDRAWN),
 ], ids=["image", "button-outside-main", "hidden", "display", "aria"])
 def test_withdrawn_offer_prevents_stale_price_fallback(monkeypatch, initial, script, expected):
     # GIVEN a price that a script explicitly hides or replaces with an image
@@ -286,10 +305,9 @@ def test_withdrawn_offer_prevents_stale_price_fallback(monkeypatch, initial, scr
     # WHEN rendering removes the last text node
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="always", body_only=True))
     acquisition = receipt["acquisition"]
-    # THEN the final state supersedes the earlier price even without visible text nodes
-    assert (code, acquisition["capture_status"], acquisition["snapshot"]["kind"], markdown, calls) == (
-        0, "settled", "javascript_dom", expected, [URL],
-    ), "an explicit withdrawal must not restore a superseded offer"
+    # THEN the final state supersedes the earlier price, and a page left without text refuses
+    assert ((code, acquisition["capture_status"], acquisition["snapshot"]["kind"], markdown), calls) == (
+        expected, [URL]), "an explicit withdrawal must not restore a superseded offer"
 
 
 @pytest.mark.parametrize("mutation", ['.href="other/"', '.setAttribute("href","other/")'], ids=["property", "attribute"])
@@ -304,9 +322,8 @@ def test_changed_document_base_prevents_stale_offer_recovery(monkeypatch, mutati
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="always", body_only=True))
     acquisition = receipt["acquisition"]
     # THEN a matching HTTP location alone cannot justify restoring the price
-    assert (code, acquisition["capture_status"], acquisition["snapshot"]["kind"], acquisition["effective_base_url"],
-            markdown, calls) == (
-        0, "settled", "javascript_dom", "https://fixture.test/other/", "", [URL],
+    assert (code, receipt["reason"], acquisition["snapshot"]["kind"], markdown, calls) == (
+        1, "URL page has no readable text", None, "", [URL],
     ), "a base change must prevent restoring a stale offer"
 
 
@@ -357,14 +374,21 @@ def test_only_scripted_snapshots_collapse_closed_details(monkeypatch, mode, kind
             '<p>Hidden 14</p></details><details open="false"><summary>Open</summary><p>Shown 8</p>'
             '<details><summary>Nested</summary><p>Hidden 22</p></details></details>'
             '<details><p>Hidden 35</p></details></main>')
-    calls = serve(htmlurl, monkeypatch, {URL: page_hop(html)})
+    calls, reports, inspect = serve(htmlurl, monkeypatch, {URL: page_hop(html)}), [], service._inspect_document
+
+    def inspected(*args, **options):
+        """Keep the report, because --url cannot save one."""
+        result = inspect(*args, **options)
+        reports.append(result[0])
+        return result
+
+    monkeypatch.setattr(service, "_inspect_document", inspected)
     assert html.count("<details") == 4, "one disclosure is open by attribute presence"
     # WHEN rendering the same markup with and without a browser DOM
-    result = htmlurl._run_url(URL, render_js=mode, body_only=True)
-    code, receipt, markdown = rendering_result(result)
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
     # THEN inspection keeps source and DOM text independently of visible disclosure state
-    supplement = result[2][len(markdown):]
-    evidence = tuple(supplement.count(f"\n{label}\n") for label in ("Hidden 14", "Hidden 22", "Hidden 35"))
+    texts = [item["text"] for item in reports[-1]["findings"]]
+    evidence = tuple(map(texts.count, ("Hidden 14", "Hidden 22", "Hidden 35")))
     assert (code, receipt["acquisition"]["snapshot"]["kind"], markdown, evidence, calls) == (
         0, kind, expected, (2, 2, 2), [URL],
     ), "keep only the first closed summary in scripted output and preserve every inspected record"

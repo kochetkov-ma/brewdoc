@@ -13,6 +13,8 @@ import pytest
 from brewdoc import htmljs
 from brewdoc.common import BrewdocError
 from brewdoc._urljs.native import Context, NativeError
+from test_html_js import CLOCKED_WORKER
+from test_html_timeout import _replace_worker
 
 try:
     ENGINE_AVAILABLE = importlib.metadata.version("quickjs-ng") == "0.18.0.2"
@@ -54,7 +56,7 @@ globalThis.original=source=>{
   document.querySelector('#probe').remove();
 """ + _TREE + "return JSON.stringify([document.toString(),tree(document)]);};"
     with Context({}.__getitem__) as native:
-        native.eval("(()=>{" + _installed_bundle() + "\n" + probe + "})();", "original-parser")
+        native.eval("(()=>{" + _installed_bundle() + "\n" + probe + "})();", "original-parser", budget=float("inf"))
         native.save(["original"])
         return json.loads(native.call("original", source))
 
@@ -72,7 +74,7 @@ def test_initial_parser_preserves_ellipsis_and_finalization(source):
     # GIVEN upstream inputs with distinct expansion and finalization behavior.
     probe = "globalThis.original=source=>parseHTML(source).document.toString();"
     with Context({}.__getitem__) as native:
-        native.eval("(()=>{" + _installed_bundle() + "\n" + probe + "})();", "original-parser")
+        native.eval("(()=>{" + _installed_bundle() + "\n" + probe + "})();", "original-parser", budget=float("inf"))
         native.save(["original"])
         expected = native.call("original", source)
     # WHEN the real initialization parses the original input under capture limits.
@@ -124,8 +126,9 @@ def test_initial_parser_preserves_serialized_dom_and_node_boundaries(prefix, lea
     ), "Pausing initial parsing must preserve the full upstream DOM structure."
 
 
-def test_large_initial_dom_finishes_before_page_code_can_observe_it():
-    # GIVEN a bounded document containing 8,192 independently identified elements.
+def test_large_initial_dom_finishes_before_page_code_can_observe_it(monkeypatch):
+    # GIVEN a bounded document with 8,192 independently identified elements, on a computer of any speed.
+    _replace_worker(monkeypatch, CLOCKED_WORKER % (None, 0))
     rows = "".join(f'<p class="row" data-n="{number}">row {number}</p>' for number in range(8192))
     script = """
 document.querySelector('#result').textContent=JSON.stringify({
@@ -136,7 +139,7 @@ document.querySelector('#result').textContent=JSON.stringify({
 """
     source = '<html><body>' + rows + '<p id="result">pending</p><script>' + script + '</script></body></html>'
     assert len(source.encode("utf-8")) < 8 * 1048576, "The witness must remain within the original input limit."
-    # WHEN initialization uses an explicit 30-second caller budget and the original per-call guard.
+    # WHEN initialization uses an explicit 30-second caller budget.
     captured = htmljs.render(source, "https://fixture.test/", lambda request: None,
                             time.monotonic() + 30, soft_window=1)
     # THEN page code sees every element and none of the trusted initialization handles.
@@ -192,7 +195,7 @@ globalThis.__testObserve=()=>{
     glue = Path(htmljs.__file__).with_name("_urljs").joinpath("glue.js").read_text()
     with Context({}.__getitem__) as native:
         native.eval("(()=>{" + _installed_bundle() + "\n" + instrumentation + "\n" + glue + "})();",
-                    "observed-parser-bootstrap")
+                    "observed-parser-bootstrap", budget=float("inf"))
         native.save([*_INITIALIZATION_HANDLES, "__smallBoot", "__smallSnapshot", "__testFail",
                      "__testReset", "__testState", "__testOriginal", "__testObserve", "__testLockEnd",
                      "__testCursor"])

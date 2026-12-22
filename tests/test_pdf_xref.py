@@ -8,7 +8,8 @@ import pytest
 
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_pdf import _decode_stream
-from brewdoc._pdf_xref import PDFReference, PDFRevision, PDFSourceError, read_pdf_source
+from brewdoc.inspection import inspect_document
+from brewdoc._pdf_xref import PDFReference, PDFRevision, PDFSourceError, header_base, read_pdf_source
 from test_inspect_pdf import (_compressed_revisions, _last_xref, _pdf, _revision_base,
                               _revision_catalog, _stream, _table_revision, _xref_stream_entry)
 
@@ -159,9 +160,8 @@ def test_low_record_budget_stops_before_excess_xref_rows_are_stored():
     ), "source indexing must not admit rows after the shared record allowance is exhausted"
 
 
-def _hybrid(original, *, table_action=None):
-    body = rb"5 0 << /S /JavaScript /JS (supplementProof\(\);) >>" + b"\n"
-    container = _stream(body, b"/Type /ObjStm /N 1 /First 4")
+def _hybrid(original, *, table_action=None, body=rb"<< /S /JavaScript /JS (supplementProof\(\);) >>"):
+    container = _stream(b"5 0 " + body + b"\n", b"/Type /ObjStm /N 1 /First 4")
     supplement = _stream(_xref_stream_entry(2, 6, 0),
                           b"/Type /XRef /Size 9 /Root 1 0 R /W [1 4 2] /Index [5 1]")
     updates = [(1, 0, _revision_catalog()), (6, 0, container), (8, 0, supplement)]
@@ -202,6 +202,85 @@ def test_current_supplement_precedes_an_older_free_slot():
             prior.getobj(5, 0)
     # THEN the valid compressed allocation wins without resurrecting a definition from an older view
     assert chosen == b"supplementProof();", "a current supplemental definition must precede an older free tombstone"
+
+
+def test_unreadable_nonselected_source_keeps_the_page_text_of_its_revision(tmp_path):
+    # GIVEN a page and a hybrid supplement whose unused row names a missing attachment
+    original = _pdf({1: _revision_catalog(), 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+                     3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 7 0 R >> >> >>",
+                     4: _stream(b"BT /F1 9 Tf (AB) Tj ET"), 5: b"null", 6: b"null",
+                     7: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"})
+    path = tmp_path / "alternate.pdf"
+    path.write_bytes(_hybrid(original, table_action=rb"<< /S /JavaScript /JS (tableProof\(\);) >>",
+                             body=b"<< /Type /Filespec /EF << /F 99 0 R >> >>"))
+    # WHEN its evidence is inspected beside the selected graph
+    report = inspect_document(path)
+    text = next(item for item in report["coverage"] if item["capability"] == "text")
+    # THEN both revisions keep their text and the gap names its source
+    assert ([(item["location"]["revision"], item["text"]) for item in report["findings"] if item["kind"] == "pdf-page-text"],
+            text["status"], "PDF alternate source unreadable" in text["reason"]) == (
+        [(0, "AB\n"), (1, "AB\n")], "partial", True), "an unused source cannot cost a revision its content"
+
+
+@pytest.mark.parametrize("body,expected", [
+    (b"<< /Trapped null /Count 1 >>", {"Count": 1}),
+    (b"[null 1 null]", [None, 1, None]),
+    (b"null", None),
+])
+def test_object_streams_keep_null_values(body, expected):
+    # GIVEN a compressed object that holds the null keyword
+    revised = _hybrid(_revision_base(), body=body)
+    assert revised.count(b"5 0 " + body) == 1, "the object stream must hold the exact null syntax"
+    # WHEN a checked view reads the object from its stream
+    source, _context = _source(revised)
+    regions = source.account_regions()
+    with source.view(0) as current:
+        occurrence = current.read_occurrence(source.lookup(current.revision["section"], 5))
+    # THEN null is a plain value and the source stays free of failures
+    assert (occurrence["value"], occurrence["data"], source.problems,
+            [item for item in regions if item["kind"] == "pdf-unclaimed-source"]) == (
+        expected, body + b"\n", [], [],
+    ), "a null inside an object stream must not end the inspection of that stream"
+
+
+@pytest.mark.parametrize("body", [
+    b"<< /Count 1 >> xref", b"<< /Count 1 startxref >>", b"<< /Count word >>", b"[5 0 obj]", b"null endobj",
+])
+def test_object_streams_refuse_keywords_that_are_no_object(body):
+    # GIVEN a compressed object that mixes values with a keyword of the file structure or an unknown word
+    revised = _hybrid(_revision_base(), body=body)
+    assert revised.count(b"5 0 " + body) == 1, "the object stream must hold the exact misplaced keyword"
+    # WHEN a checked view reads the object
+    source, _context = _source(revised)
+    # THEN the object is refused by name instead of losing a value or keeping the word as one
+    with source.view(0) as current:
+        with pytest.raises(PDFSourceError, match="PDF ObjStm body or trailer contains a keyword that is not an object"):
+            current.getobj(5)
+
+
+@pytest.mark.parametrize("trailer", [b"trailer<<", b"trailer <<", b"trailer\r\n<<"])
+def test_trailer_dictionary_may_follow_its_keyword_directly(trailer):
+    # GIVEN a valid table whose trailer keyword and dictionary are separated in one of three ways
+    data = _revision_base().replace(b"trailer\n<<", trailer + b" /Info null", 1)
+    assert data.count(trailer) == 1, "the source must hold the exact trailer spelling"
+    # WHEN the section is read
+    source, _context = _source(data)
+    source.account_regions()
+    # THEN every row and the trailer are available
+    assert (len(source.rows), sorted(source.sections[0]["trailer"]), source.problems) == (
+        6, ["Root", "Size"], [],
+    ), "white space between trailer and its dictionary is optional"
+
+
+def test_longer_word_is_not_a_trailer():
+    # GIVEN a word that only starts like the trailer keyword
+    data = _revision_base().replace(b"trailer\n<<", b"trailers <<", 1)
+    assert data.count(b"trailers <<") == 1, "the source must hold the longer word"
+    # WHEN the section is read
+    source, _context = _source(data)
+    # THEN the section stays unreadable by name
+    assert [item["reason"] for item in source.problems] == ["PDF xref trailer is not a dictionary"], (
+        "only the exact keyword may introduce a trailer")
 
 
 def test_source_region_accounting_keeps_unindexed_objects_separate_from_stream_payload_decoys():
@@ -312,18 +391,25 @@ def test_valid_linearized_sections_share_one_base_revision_and_catalog():
     ), "the first-page and main linearized xrefs belong to the same base revision"
 
 
-def _linearized_base():
-    """Build a small table-linearized base with checked fixed-width parameter offsets."""
+def _linearized_base(*, stream=False, before=b"", container=12):
+    """Build a small linearized base with checked fixed-width offsets, its two sections as tables or as xref streams."""
     output, offsets = io.BytesIO(), {}
     output.write(b"%PDF-1.7\n")
     offsets[7] = output.tell()
     output.write(b"7 0 obj\n<< /Linearized 1 /L 0000000000 /O 5 /E 0000000000 /N 1 /T 0000000000 /H [0000000000 0000000000] >>\nendobj\n")
-    first = output.tell()
-    output.write(b"xref\n4 5\n" + b"0000000000 00000 n \n" * 5)
-    output.write(b"trailer\n<< /Size 9 /Root 4 0 R /Prev 0000000000 >>\n")
+    first = offsets[10] = output.tell()
+    if stream:
+        # Objects 4 to 8, this stream, one compressed object, its container and one free object.
+        output.write(b"10 0 obj\n" + _stream(b"?" * 63, b"/Type /XRef /Size 14 /Root 4 0 R /Prev 0000000000 /W [1 4 2] /Index [4 5 10 4]")
+                     + b"\nendobj\n")
+    else:
+        output.write(b"xref\n4 5\n" + b"0000000000 00000 n \n" * 5)
+        output.write(b"trailer\n<< /Size 9 /Root 4 0 R /Prev 0000000000 >>\n")
     objects = {4: b"<< /Type /Catalog /Pages 1 0 R /OpenAction 6 0 R >>",
                5: b"<< /Type /Page /Parent 1 0 R /MediaBox [0 0 100 100] /Contents 3 0 R >>",
                6: b"<< /S /JavaScript /JS (linearOld) >>", 8: _stream(b"")}
+    if stream:
+        objects[12] = _stream(b"11 0 << /Trapped null /Count 7 >>", b"/Type /ObjStm /N 1 /First 5")
     for number, payload in objects.items():
         offsets[number] = output.tell()
         output.write(("%d 0 obj\n" % number).encode() + payload + b"\nendobj\n")
@@ -331,12 +417,22 @@ def _linearized_base():
     for number, payload in {1: b"<< /Type /Pages /Count 1 /Kids [5 0 R] >>", 2: b"null", 3: _stream(b"")}.items():
         offsets[number] = output.tell()
         output.write(("%d 0 obj\n" % number).encode() + payload + b"\nendobj\n")
+    output.write(before)
     main = output.tell()
-    output.write(b"xref\n0 4\n0000000000 65535 f \n")
-    for number in range(1, 4):
-        output.write(("%010d 00000 n \n" % offsets[number]).encode())
-    output.write(("trailer\n<< /Size 4 >>\nstartxref\n%d\n%%%%EOF\n" % first).encode())
+    if stream:
+        rows = [_xref_stream_entry(0, 0, 65535)] + [_xref_stream_entry(1, offset, 0) for offset in (*map(offsets.get, (1, 2, 3)), main)]
+        output.write(b"9 0 obj\n" + _stream(b"".join(rows), b"/Type /XRef /Size 14 /W [1 4 2] /Index [0 4 9 1]") + b"\nendobj\n")
+    else:
+        output.write(b"xref\n0 4\n0000000000 65535 f \n")
+        for number in range(1, 4):
+            output.write(("%010d 00000 n \n" % offsets[number]).encode())
+        output.write(b"trailer\n<< /Size 4 >>\n")
+    output.write(("startxref\n%d\n%%%%EOF\n" % first).encode())
     data = output.getvalue()
+    if stream:
+        rows = [_xref_stream_entry(1, offsets[number], 0) for number in (4, 5, 6, 7, 8, 10)]
+        rows += [_xref_stream_entry(2, container, 0), _xref_stream_entry(1, offsets[12], 0), _xref_stream_entry(0, 0, 0)]
+        data = data.replace(b"?" * 63, b"".join(rows), 1)
     rows = b"".join(("%010d 00000 n \n" % offsets[number]).encode() for number in range(4, 9))
     data = data.replace(b"0000000000 00000 n \n" * 5, rows, 1)
     for key, value in ((b"L", len(data)), (b"E", page_end), (b"T", main + len(b"xref\n0 4\n") - 1), (b"Prev", main)):
@@ -368,6 +464,41 @@ def test_linearized_base_with_incremental_update_requires_exact_parameter_eviden
             [item["reason"] for item in source.problems]) == (
         b"linearNew", b"linearOld", *expected,
     ), "deceptive linearization metadata must never merge arbitrary revision sections or replace historical source"
+
+
+@pytest.mark.parametrize("before,back,joined", [
+    (b"", 0, True), (b"", 1, True), (b" ", 2, False), (b"%x", 1, False),
+], ids=["object", "white space before it", "two bytes before it", "other byte before it"])
+def test_linearized_main_stream_may_be_named_by_the_byte_before_it(before, back, joined):
+    # GIVEN a linearized base whose main xref stream starts `back` bytes after the offset in T
+    data, first, main = _linearized_base(stream=True, before=before)
+    table_t = ("/T %010d" % (main + len(b"xref\n0 4\n") - 1)).encode()
+    data = data.replace(table_t, ("/T %010d" % (main - back)).encode(), 1)
+    assert (data[main:main + 8], data.count(b"/T %010d" % (main - back))) == (b"9 0 obj\n", 1), "T must name the chosen byte"
+    assert b"?" not in data, "the first section must hold its nine real rows"
+    # WHEN the reader checks the linearized pair
+    source, _context = _source(data)
+    source.account_regions()
+    # THEN the object or the white space before it joins both sections; any other byte leaves them apart
+    expected = {True: ([(first, 0)], []),
+                False: ([(first, 0), (main, 1)], ["PDF linearized main stream does not match T"])}[joined]
+    assert ([(item["section"], item["ordinal"]) for item in source.revisions],
+            [item["reason"] for item in source.problems][:1]) == expected, (
+        "a linearized file has one base revision, and a deceptive T must not join sections")
+
+
+@pytest.mark.parametrize("container", [13, 3, 99], ids=["free", "in the main section", "missing"])
+def test_linearized_compressed_row_needs_a_first_page_container(container):
+    # GIVEN a linearized base whose compressed first-page row names a container outside the first section or none
+    data, first, main = _linearized_base(stream=True, container=container)
+    data = data.replace(("/T %010d" % (main + len(b"xref\n0 4\n") - 1)).encode(), ("/T %010d" % (main - 1)).encode(), 1)
+    assert data.count(_xref_stream_entry(2, container, 0)) == 1, "the row must name the chosen container"
+    # WHEN the reader checks the linearized pair
+    source, _context = _source(data)
+    # THEN the sections stay apart, because the first-page part is not complete in itself
+    assert ([(item["section"], item["ordinal"]) for item in source.revisions], [item["reason"] for item in source.problems]) == (
+        [(first, 0), (main, 1)], ["PDF linearized first-page rows do not match the base inventory"],
+    ), "only a complete first-page section may join the main section"
 
 
 @pytest.mark.corpus
@@ -446,3 +577,39 @@ def test_source_accounting_stops_at_first_shared_record_exhaustion(rows, bootstr
           "location": {"kind": "pdf", "object_id": 12, "generation": 0, "xref_offset": 292}}],
         consumed, True,
     ), "exhaustion must preserve admitted rows, close views and stop before later rows, gaps or decoder work"
+
+
+def _linearized_streams():
+    """A linearized base with xref streams whose T names its main section."""
+    data, _first, main = _linearized_base(stream=True)
+    return data.replace(b"/T %010d" % (main + len(b"xref\n0 4\n") - 1), b"/T %010d" % main, 1)
+
+
+@pytest.mark.parametrize("before", [b"\n\n\n", b"Content-Type: application/pdf\r\n\r\n"], ids=["line-breaks", "http-header"])
+@pytest.mark.parametrize("build", [
+    lambda: _linearized_base()[0], _linearized_streams,
+    lambda: _compressed_revisions("hybrid")[1], lambda: _table_revision(_revision_base(), ((3, 0, b"null"),))[0],
+], ids=["linearized-tables", "linearized-streams", "hybrid", "two-tables"])
+def test_offsets_that_count_from_a_late_header_name_the_same_bytes(before, build):
+    # GIVEN a document whose offsets count from its header, alone and behind foreign bytes
+    data = build()
+    # WHEN both sources are read and accounted
+    plain, moved = (_source(source)[0] for source in (data, before + data))
+    regions = [source.account_regions() for source in (plain, moved)]
+    # THEN every span moves by the foreign bytes, which stay as evidence and raise no problem
+    spans = [{(start - source.base, end - source.base, kind) for start, end, kind in source.claims} for source in (plain, moved)]
+    assert (moved.base, plain.problems, moved.problems, spans[1] - spans[0], spans[0] - spans[1], len(moved.rows), regions[1][0]["data"]) == (
+        len(before), [], [], {(-len(before), 0, "pdf-unclaimed-source")}, set(), len(plain.rows), before), (
+        "a late header must not hide sections, rows or objects")
+
+
+@pytest.mark.parametrize(("offset", "base"), [
+    (11, 0), (9, 2), (10, 0), (10 ** 19, 2),
+], ids=["from-file-start", "from-header", "line-break-before", "far-outside"])
+def test_an_object_number_is_matched_from_its_first_digit(offset, base):
+    # GIVEN two foreign bytes before a file whose cross-reference stream is object 12
+    data = b"xx%%PDF-1.7\n12 0 obj\n<< >>\nendobj\nstartxref\n%d\n" % offset
+    assert data.index(b"12 0 obj") == 11, "the section must start at byte 11 of the file"
+    # WHEN the reader decides where offsets count from
+    # THEN `2 0 obj`, two bytes behind the line break, is no section
+    assert header_base(data) == base, "half a number must not move every offset"

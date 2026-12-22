@@ -56,9 +56,9 @@ def test_manifest_structure_is_unique_and_covers_all_container_and_html_fixtures
     # THEN the index is complete, unique and bound to every container fixture
     assert (manifest["schema_version"], len(documents), sum(doc["size_bytes"] for doc in documents)) == (
         2,
-        55,
-        5_742_306,
-    ), "the manifest must retain schema 2 and the indexed 55-input byte total"
+        56,
+        5_777_132,
+    ), "the manifest must retain schema 2 and the indexed 56-input byte total"
     assert duplicate_ids == [], "benchmark document IDs must be unique"
     assert duplicate_paths == [], "each benchmark input path must identify one document"
     assert missing_paths == [], "every benchmark input path must exist in the checkout"
@@ -66,8 +66,8 @@ def test_manifest_structure_is_unique_and_covers_all_container_and_html_fixtures
         "the manifest must cover all six DOCX, two EPUB, four PPTX and seven HTML fixtures"
     )
     assert Counter(document["group"] for document in documents) == {
-        "core": 13, "feature_probe": 42,
-    }, "the new format installation inputs add five source-backed feature probes"
+        "core": 13, "feature_probe": 43,
+    }, "the new format installation inputs add six source-backed feature probes"
 
 
 def test_annotations_bind_to_manifest_with_one_format_unit_collection():

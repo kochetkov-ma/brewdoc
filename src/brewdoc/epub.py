@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import io
 import posixpath
 import re
 import stat
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from html.entities import name2codepoint
 from pathlib import Path
-from urllib.parse import unquote_to_bytes, urlsplit
+from urllib.parse import unquote, unquote_to_bytes, urljoin, urlsplit
 from xml.parsers import expat
 
+from brewdoc._formula import formula_tex, linear_formula
+from brewdoc._htmltree import _code_language, _code_script
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble,
                             _close_list_item, _emphasis, _escape_markdown_text, _join_escaped,
-                            _merge_list, _ordered_marker, _source_lines, _superscript, _url_target,
-                            new_tally, reading)
+                            _last_character, _link_target, _local_name, _merge_list, _ordered_marker,
+                            _script_text, _source_lines, _url_target, new_tally, reading)
 
 CONTAINER = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -27,21 +32,25 @@ NCX = "{http://www.daisy.org/z3986/2005/ncx/}"
 XML = "{http://www.w3.org/XML/1998/namespace}"
 XENC = "{http://www.w3.org/2001/04/xmlenc#}"
 XHTML_MEDIA = "application/xhtml+xml"
-FONT_MEDIA = {"font/otf", "font/ttf", "font/woff", "font/woff2", "application/font-sfnt",
-              "application/font-woff", "application/vnd.ms-opentype", "application/x-font-ttf",
-              "application/x-font-opentype", "application/x-font-truetype"}
 FONT_ALGORITHMS = {"http://www.idpf.org/2008/embedding",
                    "http://ns.adobe.com/pdf/enc#RC"}
 LIMITS = {
-    "source_bytes": 33_554_432, "members": 1_024, "member_bytes": 8_388_608,
-    "declared_bytes": 33_554_432, "consumed_bytes": 33_554_432,
-    "document_elements": 65_536, "total_elements": 262_144, "depth": 64,
-    "spine_items": 512, "table_columns": 256, "table_slots": 65_536,
+    "source_bytes": 268_435_456, "members": 4_096, "member_bytes": 8_388_608,
+    "consumed_bytes": 33_554_432,
+    "document_elements": 65_536, "total_elements": 1_048_576, "depth": 64,
+    "spine_items": 4_096, "table_columns": 256, "table_slots": 65_536,
     "total_table_slots": 262_144, "markdown_bytes": 8_388_608,
 }
-OMISSIONS = ("CSS, layout, pagination and font rendering", "scripts, forms and active media",
+OMISSIONS = ("CSS, layout, pagination and font rendering",
+             "scripts, form controls except task list checkboxes, and active media",
+             "text styling and layout inside code and formulas",
              "image pixels, images without alt text and graphical SVG content",
-             "unsupported SVG and MathML semantics", "navigation semantics beyond declared TOC hierarchy")
+             "navigation semantics beyond declared TOC hierarchy")
+FIXED_LAYOUT = "page layout of this fixed-layout book, whose text follows the source order"
+RENDITIONS = "other renditions of this book, whose first rendition was converted"
+# The names that the XHTML and NCX document types declare; expat knows only the five of XML itself.
+ENTITIES = "".join('<!ENTITY %s "&#%d;">' % item for item in name2codepoint.items()
+                   if item[0] not in {"amp", "lt", "gt", "quot"})
 
 
 def _limit(name: str, value: int) -> None:
@@ -51,11 +60,13 @@ def _limit(name: str, value: int) -> None:
 
 @dataclass(slots=True)
 class _Budget:
-    """Charge physical reads and logical parses across the complete publication."""
+    """Charge the content of each part once, and the text written, across the complete publication."""
 
     consumed_bytes: int = 0
     total_elements: int = 0
     total_table_slots: int = 0
+    markdown_bytes: int = 0
+    parsed: set[str] = field(default_factory=set)
 
     def charge(self, name: str, amount: int) -> None:
         """Refuse an aggregate overrun before retaining the newly consumed content."""
@@ -103,11 +114,21 @@ def _resolve_target(source: str, target: str, *, fragments: bool = False) -> tup
     return resolved, fragment
 
 
+class _Archive(io.BufferedReader):
+    """An archive file with bounded single reads, because `zipfile` loads its whole directory in one."""
+
+    def read(self, size: int | None = -1) -> bytes:
+        """Refuse a directory that no archive within the member limit needs."""
+        if (size or 0) > LIMITS["members"] * 1024:
+            raise BrewdocError("EPUB members limit exceeded")
+        return super().read(size)
+
+
 def _archive_members(package: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
-    """Validate central-directory names, file kinds, compression and declared expansion."""
+    """Validate central-directory names, file kinds and compression."""
     infos = package.infolist()
     _limit("members", len(infos))
-    members, folded, total = {}, set(), 0
+    members, folded = {}, set()
     for info in infos:
         name = info.filename
         bare = name.rstrip("/") if info.is_dir() else name
@@ -124,17 +145,15 @@ def _archive_members(package: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
         if mode not in allowed:
             raise BrewdocError("EPUB unsupported archive member kind: %s" % name)
         if info.flag_bits & 1:
-            raise BrewdocError("EPUB encrypted ZIP member: %s" % name)
+            raise BrewdocError("EPUB is password-protected: %s" % name)
         if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             raise BrewdocError("EPUB unsupported ZIP compression: %s" % name)
-        total += info.file_size
-        _limit("declared_bytes", total)
         members[name] = info
     return members
 
 
 def _read_member(package: zipfile.ZipFile, members: dict, name: str, budget: _Budget) -> bytes:
-    """Read one member in bounded chunks, charging every reread and checking actual length."""
+    """Read one member in bounded chunks and check its actual length."""
     info = members.get(name)
     if info is None or info.is_dir():
         raise BrewdocError("EPUB member is missing: %s" % name)
@@ -158,8 +177,8 @@ def _read_member(package: zipfile.ZipFile, members: dict, name: str, budget: _Bu
     return b"".join(chunks)
 
 
-def _xml_encoding(data: bytes, name: str) -> None:
-    """Admit strict UTF-8/UTF-16 and require XML declarations to match detected byte order."""
+def _xml_text(data: bytes, name: str) -> str:
+    """Decode strict UTF-8/UTF-16 and require XML declarations to match detected byte order."""
     if data.startswith((b"\x00\x00\xfe\xff", b"\xff\xfe\x00\x00", b"\x00\x00\x00<", b"<\x00\x00\x00")):
         raise BrewdocError("EPUB unsupported XML encoding: %s" % name)
     if data.startswith(b"\xff\xfe"):
@@ -182,11 +201,17 @@ def _xml_encoding(data: bytes, name: str) -> None:
         allowed = {"utf-8"} if encoding == "utf-8" else {"utf-16", encoding}
         if declared not in allowed:
             raise BrewdocError("EPUB unsupported or mismatched XML encoding: %s" % name)
+    return decoded
+
+
+# Comments and instructions before a document type, then the declaration itself.
+_DOCTYPE = re.compile(r"((?>\s+|<\?.*?\?>|<!--.*?-->)*+)<!DOCTYPE(?:[^>\"']|\"[^\"]*\"|'[^']*')*+>", re.S)
 
 
 def _parse_xml(data: bytes, name: str, budget: _Budget) -> ET.Element:
-    """Preflight the exact bounded bytes before allocating a namespace-aware XML tree."""
-    _xml_encoding(data, name)
+    """Preflight the exact bounded bytes before allocating a namespace-aware XML tree.
+    An external document type is not fetched; its standard entity names are declared instead."""
+    text = _xml_text(data, name)
     parser = expat.ParserCreate(namespace_separator="}")
     parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
     depth, elements = 0, 0
@@ -208,8 +233,13 @@ def _parse_xml(data: bytes, name: str, budget: _Budget) -> ET.Element:
         depth -= 1
 
     def doctype(tag, system, public, internal):
+        nonlocal text
         if internal or tag not in {"html", "ncx"}:
             raise BrewdocError("EPUB unsupported XML doctype: %s" % name)
+        if system:
+            # Without an external type in the tree parse, an unknown name is an error in attributes too.
+            text = _DOCTYPE.sub(lambda match: "%s<!DOCTYPE %s [%s%s]>" % (
+                match[1], tag, ENTITIES, "\n" * match[0][match.end(1):].count("\n")), text, count=1)
 
     def entity(*arguments):
         raise BrewdocError("EPUB XML entity declaration is unsupported: %s" % name)
@@ -219,13 +249,19 @@ def _parse_xml(data: bytes, name: str, budget: _Budget) -> ET.Element:
     parser.ExternalEntityRefHandler = lambda *arguments: 1
     try:
         parser.Parse(data, True)
-        root = ET.fromstring(data)
+        root = ET.fromstring(text)
     except (expat.ExpatError, ET.ParseError) as exc:
         raise BrewdocError("EPUB malformed XML: %s: %s" % (name, exc)) from exc
     return root
 
 
 def _xml_member(package, members, name: str, budget: _Budget) -> ET.Element:
+    """Parse one part; each charged read allows one free pass, so a book can use its whole allowance."""
+    if name in budget.parsed:
+        budget.parsed.remove(name)
+        budget = _Budget()
+    else:
+        budget.parsed.add(name)
     return _parse_xml(_read_member(package, members, name, budget), name, budget)
 
 
@@ -236,23 +272,21 @@ def _single_child(root: ET.Element, tag: str, noun: str) -> ET.Element:
     return children[0]
 
 
-def _xml_ids(root: ET.Element, name: str) -> dict[str, ET.Element]:
-    """Retain exact declared IDs and refuse ambiguity before source-fragment indexing."""
-    ids = {}
-    for node in root.iter():
-        for key in ("id", XML + "id"):
-            value = node.get(key)
-            if value is not None:
-                if value in ids:
-                    raise BrewdocError("EPUB duplicate XML id: %s in %s" % (value, name))
-                ids[value] = node
-        if XML + "base" in node.attrib or node.tag == XHTML + "base":
-            raise BrewdocError("EPUB base resolution is unsupported: %s" % name)
-    return ids
+def _refuse_repeated_ids(root: ET.Element, name: str) -> None:
+    """The package refers to its parts by ID, so each may occur once there."""
+    seen = set()
+    for value in (node.attrib[key] for node in root.iter() for key in ("id", XML + "id") if key in node.attrib):
+        if value in seen:
+            raise BrewdocError("EPUB duplicate XML id: %s in %s" % (value, name))
+        seen.add(value)
+
+
+def _collapse(text: str) -> str:
+    return re.sub(r"[ \t\r\n]+", " ", text).strip(SPACES)
 
 
 def _plain_text(node: ET.Element) -> str:
-    return re.sub(r"[ \t\r\n]+", " ", "".join(node.itertext())).strip(" \t\r\n")
+    return _collapse("".join(node.itertext()))
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,6 +316,7 @@ class _Publication:
     manifest: dict[str, _Resource]
     spine: list[_SpineItem]
     navigation: str
+    found: list[str]
     metadata: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -305,31 +340,32 @@ def _effective_resource(identifier: str, manifest: dict, members: dict) -> str:
     raise BrewdocError("EPUB unsupported required media without XHTML fallback")
 
 
-def _fixed_layout(root: ET.Element) -> None:
+def _fixed_layout(root: ET.Element) -> bool:
+    """Whether the package or one of its pages declares a fixed layout."""
     for node in root.iter():
-        properties = node.get("properties", "").split()
-        if "rendition:layout-pre-paginated" in properties:
-            raise BrewdocError("EPUB fixed layout is unsupported")
+        if "rendition:layout-pre-paginated" in node.get("properties", "").split():
+            return True
         if node.tag == OPF + "meta":
             prop, name = node.get("property"), node.get("name", "").lower()
             value = _plain_text(node) if prop else node.get("content", "").strip().lower()
             if ((prop == "rendition:layout" and value == "pre-paginated")
                     or (name in {"fixed-layout", "ibooks:fixed-layout", "rendition:layout"}
                         and value in {"true", "yes", "pre-paginated"})):
-                raise BrewdocError("EPUB fixed layout is unsupported")
+                return True
+    return False
 
 
 def _package(package, members: dict, budget: _Budget) -> _Publication:
-    """Resolve the single rendition, ordered manifest/spine and declared publication metadata."""
-    if _read_member(package, members, "mimetype", budget) != b"application/epub+zip":
+    """Resolve the default rendition, ordered manifest/spine and declared publication metadata."""
+    if _read_member(package, members, "mimetype", budget).strip(b" \t\r\n") != b"application/epub+zip":
         raise BrewdocError("EPUB mimetype must be application/epub+zip")
     container = _xml_member(package, members, "META-INF/container.xml", budget)
     if container.tag != CONTAINER + "container":
         raise BrewdocError("EPUB container root has wrong namespace")
     rootfiles = _single_child(container, CONTAINER + "rootfiles", "container rootfiles")
     roots = rootfiles.findall(CONTAINER + "rootfile")
-    if len(roots) != 1:
-        raise BrewdocError("EPUB supported profile requires one rootfile")
+    if not roots:
+        raise BrewdocError("EPUB container declares no rootfile")
     if roots[0].get("media-type") != "application/oebps-package+xml":
         raise BrewdocError("EPUB rootfile has unsupported media type")
     part, _fragment = _resolve_target("", roots[0].get("full-path", ""))
@@ -339,8 +375,7 @@ def _package(package, members: dict, budget: _Budget) -> _Publication:
     version = root.get("version", "")
     if version not in {"2.0", "3.0"}:
         raise BrewdocError("EPUB unsupported package version: %s" % version)
-    _xml_ids(root, part)
-    _fixed_layout(root)
+    _refuse_repeated_ids(root, part)
     manifest_node = _single_child(root, OPF + "manifest", "manifest")
     spine_node = _single_child(root, OPF + "spine", "spine")
     metadata_node = _single_child(root, OPF + "metadata", "metadata")
@@ -395,54 +430,48 @@ def _package(package, members: dict, budget: _Budget) -> _Publication:
         if len(declared) != 1:
             raise BrewdocError("EPUB unique identifier does not resolve: %s" % unique)
         metadata.append(("Unique identifier", _plain_text(declared[0])))
-    del root, container
-    return _Publication(version, manifest, spine, navigation, metadata)
+    found = [RENDITIONS] * (len(roots) > 1) + [FIXED_LAYOUT] * _fixed_layout(root)
+    return _Publication(version, manifest, spine, navigation, found, metadata)
 
 
-def _encryption(package, members: dict, publication: _Publication, budget: _Budget) -> None:
-    """Accept recognized font-only obfuscation declarations without reading font pixels."""
+def _refuse_protected(package, members: dict, publication: _Publication, budget: _Budget) -> None:
+    """Refuse a book with encrypted parts; fonts under a known obfuscation do not matter, because none is read."""
     name = "META-INF/encryption.xml"
     if name not in members:
         return
     root = _xml_member(package, members, name, budget)
     if root.tag != CONTAINER + "encryption":
         raise BrewdocError("EPUB encryption root has wrong structure")
-    targets = set()
-    if not len(root):
-        raise BrewdocError("EPUB encryption declaration is empty")
-    for encrypted in root:
-        if encrypted.tag != XENC + "EncryptedData":
-            raise BrewdocError("EPUB encryption declaration has unsupported structure")
-        method = _single_child(encrypted, XENC + "EncryptionMethod", "encryption method")
-        data = _single_child(encrypted, XENC + "CipherData", "encryption cipher data")
-        reference = _single_child(data, XENC + "CipherReference", "encryption reference")
-        if len(encrypted) != 2 or len(method) or len(data) != 1 or len(reference):
-            raise BrewdocError("EPUB encryption declaration has unsupported structure")
-        target, _fragment = _resolve_target("", reference.get("URI", ""))
-        if target in targets:
-            raise BrewdocError("EPUB duplicate encryption target: %s" % target)
-        targets.add(target)
-        resource = next((item for item in publication.manifest.values()
-                         if not item.external and item.member == target), None)
-        if (method.get("Algorithm") not in FONT_ALGORITHMS or resource is None
-                or resource.media not in FONT_MEDIA or target not in members
-                or members[target].is_dir()):
-            raise BrewdocError("EPUB unsupported encryption declaration: %s" % target)
+    needed = {publication.navigation, *(item.member for item in publication.spine)}
+    for part in root.iter(XENC + "EncryptedData"):
+        method, reference = (next(part.iter(XENC + tag), part) for tag in ("EncryptionMethod", "CipherReference"))
+        target = unquote(reference.get("URI", ""))
+        if method.get("Algorithm") not in FONT_ALGORITHMS or target in needed:
+            raise BrewdocError("EPUB is protected by DRM or encryption: %s" % (target or name))
 
 
 OMITTED = {"script", "style", "template", "input", "button", "select", "option", "optgroup",
            "datalist", "textarea", "output", "progress", "meter",
            "audio", "video", "object", "embed", "iframe", "canvas", "source", "track"}
-BLOCKS = {"p", "div", "section", "article", "header", "footer", "main", "aside", "nav", "hgroup",
-          "address", "figure", "figcaption", "dl", "dt", "dd", "hr", "ul", "ol", "li",
-          "blockquote", "pre", "code", "table", "h1", "h2", "h3", "h4", "h5", "h6",
-          "form", "fieldset", "legend", "label", "details", "summary"}
+SPACES = " \t\r\n"
+HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+LISTS = {"ul", "ol", "menu", "dir"}
+FENCES = {"pre", "listing", "xmp"}
+# Elements that hold running text, so an image between their words stays in the sentence.
+PROSE = HEADINGS | {"p", "dt", "dd", "caption", "legend", "summary", "label"}
+BLOCKS = PROSE | LISTS | FENCES | {
+    "div", "section", "article", "header", "footer", "main", "aside", "nav", "hgroup", "address", "figure",
+    "figcaption", "dl", "hr", "li", "blockquote", "table", "form", "fieldset", "details", "center", "search",
+    "dialog", "body"}
+CONTAINERS = BLOCKS - PROSE
+NOTES = {"footnote", "endnote", "rearnote", "note", "footnotes", "endnotes", "rearnotes"}
+SCRIPTS = {"sup": "super", "sub": "sub"}
 SVG = "{http://www.w3.org/2000/svg}"
+MATH = "{http://www.w3.org/1998/Math/MathML}"
 XLINK = "{http://www.w3.org/1999/xlink}"
+SVG_TEXT = {SVG + "title": "title", SVG + "desc": "desc", SVG + "text": "text", SVG + "foreignObject": "text"}
 PUBLICATION_ANCHOR = "brewdoc-publication-navigation"
-EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**"}
-# Cell whitespace collapses except inside literal code records, which keep source spacing.
-CELL_SPACE = re.compile(r'(Code: text="[^"]*")|[ \t\r\n]+')
+EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
 
 
 def _name(node: ET.Element) -> str:
@@ -450,8 +479,20 @@ def _name(node: ET.Element) -> str:
 
 
 def _omitted(node: ET.Element) -> bool:
-    return (_name(node) in OMITTED or "hidden" in node.attrib
-            or node.get("aria-hidden", "").lower() == "true")
+    """Whether readers never show the element; hidden notes are shown on demand, so they stay."""
+    name = _name(node)
+    if (name in OMITTED or node.get("aria-hidden", "").lower() == "true"
+            or name == "dialog" and "open" not in node.attrib):
+        return True
+    if "hidden" not in node.attrib and not ("style" in node.attrib and _hiding(node.attrib["style"])):
+        return False
+    return NOTES.isdisjoint(node.get(EPUB + "type", "").split())
+
+
+def _hiding(style: str) -> bool:
+    """Whether inline CSS hides an element; the last declaration of a property counts."""
+    declared = dict(re.findall(r"(?:^|;)\s*(display|visibility)\s*:\s*([\w-]+)", style.lower()))
+    return declared.get("display") == "none" or declared.get("visibility") in {"hidden", "collapse"}
 
 
 def _toc(node: ET.Element) -> bool:
@@ -464,55 +505,107 @@ def _body(root: ET.Element, name: str) -> ET.Element:
     bodies = root.findall(XHTML + "body")
     if len(bodies) != 1:
         raise BrewdocError("EPUB reading document requires one qualified body: %s" % name)
-    _xml_ids(root, name)
-    _raise_superscripts(root)
+    _tidy(bodies[0], name)
     return bodies[0]
 
 
-def _raise_superscripts(node: ET.Element) -> None:
-    """Rewrite each childless `sup` outside literal code by the HTML rule, before any text is read."""
+def _tidy(node: ET.Element, member: str, owners: tuple = (), heading: bool = False) -> None:
+    """Empty a permalink sign in a heading, to a bare `#` or to an element around it; others are note marks.
+    A ruby reading without `rp` gets the brackets that keep it apart from its base text."""
+    name, target = _name(node), _trimmed(node.get("href", ""))
+    owners = (*owners, *((member, identifier) for identifier in _identifiers(node)))
+    heading = heading or name in HEADINGS
+    if (name == "a" and "href" in node.attrib and (heading or target == "#" or _place(member, target) in owners)
+            and _collapse(_plain(node)) in {"#", "\u00b6", "\u00a7"}):
+        node[:], node.text = [], None
+        del node.attrib["href"]
+    if name == "ruby" and node.find(XHTML + "rp") is None:
+        for note in (*node.findall(XHTML + "rt"), *node.findall(XHTML + "rtc/" + XHTML + "rt")):
+            if _collapse(_plain(note)):
+                note.text = "(" + (note.text or "")
+                ET.SubElement(note, XHTML + "span").text = ")"
+    for child in node:
+        _tidy(child, member, owners, heading)
+
+
+def _content(node: ET.Element) -> ET.Element:
+    """Follow `epub:switch` to its formula or its default content; any other element is its own content."""
+    if node.tag != EPUB + "switch":
+        return node
+    formula = next((case for case in node.findall(EPUB + "case") if case.find(MATH + "math") is not None), None)
+    return next((case for case in (formula, node.find(EPUB + "default")) if case is not None), node)
+
+
+def _formula(node: ET.Element) -> tuple:
+    """Copy a MathML element for the shared formula writer, which reads text between children as nodes."""
+    children = []
+    for child in node:
+        children += [_formula(child), ("", child.tail or "", [], {})]
+    return _local_name(node.tag), node.text or "", children, dict(node.attrib)
+
+
+def _plain(node: ET.Element) -> str:
+    """Read a label or a raised text without Markdown: scripts and formulas are written, breaks are spaces."""
+    if _omitted(node):
+        return ""
     name = _name(node)
-    if name in {"pre", "code"}:
-        return
-    if name == "sup" and not len(node):
-        node.text = _superscript(node.text or "")
+    if name in ("br", "img") or node.tag == MATH + "math":
+        return " " if name == "br" else node.get("alt", "") if name else linear_formula(_formula(node))
+    if name == "code" or name in FENCES:
+        return _literal_text(node)
+    node, row = _content(node), None
+    text = node.text or ""
     for child in node:
-        _raise_superscripts(child)
+        part = " %s " % _plain(child) if _name(child) in BLOCKS else _plain(child)
+        if _name(child) in SCRIPTS:
+            part = _script_text(part, SCRIPTS[_name(child)], text[-1:])
+        elif child.tag == SVG + "tspan" and (child.get("dy") or child.get("y", row) != row):
+            row, part = child.get("y"), " " + part            # the next line of drawn text
+        text += part + (child.tail or "")
+    return text
 
 
-def _included_text(node: ET.Element) -> str:
-    """Keep text and tails in XML order while excluding omitted descendant subtrees."""
-    if _omitted(node):
-        return ""
-    parts = [node.text or ""]
-    for child in node:
-        parts.append(_included_text(child))
-        parts.append(child.tail or "")
+def _literal_text(node: ET.Element) -> str:
+    """Keep the literal whitespace of code; breaks and block edges start new lines, as in HTML."""
+    parts, edge = [], 0
+
+    def write(text: str | None) -> None:
+        nonlocal edge
+        if text:
+            parts.extend(["\n" * edge, text] if parts else [text])
+            edge = 0
+
+    def visit(element: ET.Element) -> None:
+        nonlocal edge
+        name = _name(element)
+        if _omitted(element):
+            return
+        if name in SCRIPTS and element is not node:
+            write(_code_script(_literal_text(element), SCRIPTS[name]))
+            return
+        lines = 0 if element is node or name not in BLOCKS or name == "label" else 1 + (name == "p")
+        edge = max(edge, lines)
+        write("\n" if name == "br" else element.get("alt") if name == "img"
+              else linear_formula(_formula(element)) if element.tag == MATH + "math" else element.text)
+        for child in () if element.tag == MATH + "math" else element:
+            visit(child)
+            write(child.tail)
+        edge = max(edge, lines)
+
+    visit(node)
     return "".join(parts)
 
 
-def _collapse(text: str) -> str:
-    return re.sub(r"[ \t\r\n]+", " ", text).strip(" \t\r\n")
+def _code_lines(node: ET.Element) -> list[str]:
+    """Split a code block into lines without the line break after its start tag and blank last lines."""
+    lines = _literal_text(node).split("\n")[(node.text or "").startswith("\n"):]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
 
 
-def _has_code(node: ET.Element) -> bool:
-    if _omitted(node):
-        return False
-    return _name(node) == "code" or any(_has_code(child) for child in node)
-
-
-def _prose_text(node: ET.Element) -> str:
-    """Read link labels around literal code without duplicating code into prose."""
-    if _omitted(node) or _name(node) == "code":
-        return ""
-    parts = [node.text or ""]
-    for child in node:
-        parts.extend((_prose_text(child), child.tail or ""))
-    return "".join(parts)
-
-
-def _escape(text: str, *, quoted: bool = False, literal: bool = False) -> str:
-    return _escape_markdown_text(text, preserve_unicode=True, quoted=quoted, literal=literal,
+def _escape(text: str, *, before: str = "", quoted: bool = False, literal: bool = False) -> str:
+    return _escape_markdown_text(text, before=before, preserve_unicode=True, quoted=quoted, literal=literal,
                                  max_markdown_bytes=LIMITS["markdown_bytes"])
 
 
@@ -523,23 +616,24 @@ def _checked_join(parts: list[str], separator: str = "") -> str:
     return separator.join(parts) if separator else _join_escaped(parts)
 
 
-def _inline_text(text: str | None) -> str:
-    return _escape(re.sub(r"[ \t\r\n]+", " ", text or ""))
-
-
-def _region(tokens: list[str | tuple[str, bool]]) -> str:
-    """Resolve one region's text and emphasis tokens into Markdown within the byte limit."""
-    text = _emphasis(tokens)
+def _region(tokens: list[str | tuple[str, bool | str]]) -> str:
+    """Resolve one region's text, code and emphasis tokens into Markdown; no-break spaces at its edges stay."""
+    text = _emphasis(tokens).strip(SPACES)
     _limit("markdown_bytes", len(text.encode("utf-8")))
     return text
 
 
 def _navigation(package, members: dict, publication: _Publication,
-                budget: _Budget) -> list[tuple[int, str, str | None]]:
-    """Read declared TOC entries in document preorder, retaining unlinked groups."""
+                budget: _Budget) -> list[tuple[int, str, tuple[str, str] | None]]:
+    """Read declared TOC entries in document preorder: depth, label or blank, and place in the book."""
     name = publication.navigation
     root = _xml_member(package, members, name, budget)
     entries = []
+
+    def add(depth, label, target):
+        target = _trimmed(target)
+        entries.append((depth, label, _place(name, target) if target else None))
+
     if publication.version == "3.0":
         body = _body(root, name)
 
@@ -567,13 +661,7 @@ def _navigation(package, members: dict, publication: _Publication,
                 labels = [child for child in item if child.tag in (XHTML + "a", XHTML + "span")]
                 if len(labels) != 1 or _omitted(labels[0]):
                     raise BrewdocError("EPUB navigation label is missing: %s" % name)
-                label = _collapse(_included_text(labels[0]))
-                if not label:
-                    raise BrewdocError("EPUB navigation label is missing: %s" % name)
-                target = labels[0].get("href") if labels[0].tag == XHTML + "a" else None
-                if labels[0].tag == XHTML + "a" and not target:
-                    raise BrewdocError("EPUB navigation target is missing: %s" % name)
-                entries.append((depth, label, target))
+                add(depth, _collapse(_plain(labels[0])), labels[0].get("href", ""))
                 for nested in item.findall(XHTML + "ol"):
                     if not _omitted(nested):
                         walk_list(nested, depth + 1)
@@ -582,19 +670,14 @@ def _navigation(package, members: dict, publication: _Publication,
     else:
         if root.tag != NCX + "ncx":
             raise BrewdocError("EPUB NCX root has wrong namespace: %s" % name)
-        _xml_ids(root, name)
         top = _single_child(root, NCX + "navMap", "NCX navigation map")
 
         def walk_points(node, depth):
             for point in node.findall(NCX + "navPoint"):
-                label_node = _single_child(point, NCX + "navLabel", "NCX navigation label")
-                label = _plain_text(_single_child(label_node, NCX + "text", "NCX label text"))
-                if not label:
-                    raise BrewdocError("EPUB navigation label is missing: %s" % name)
-                content = point.findall(NCX + "content")
-                if len(content) > 1 or content and not content[0].get("src"):
-                    raise BrewdocError("EPUB navigation target is missing: %s" % name)
-                entries.append((depth, label, content[0].get("src") if content else None))
+                label = point.find("%snavLabel/%stext" % (NCX, NCX))
+                content = point.find(NCX + "content")
+                add(depth, "" if label is None else _plain_text(label),
+                    "" if content is None else content.get("src", ""))
                 walk_points(point, depth + 1)
 
         walk_points(top, 0)
@@ -605,169 +688,169 @@ def _navigation(package, members: dict, publication: _Publication,
 
 @dataclass(slots=True)
 class _ChapterIndex:
-    """Keep labels and available fragment destinations between independent XML passes."""
+    """Keep labels, link names, link targets and fragment destinations between independent XML passes."""
 
     ordinal: int
     member: str
-    title: str
-    heading: str
-    fragments: dict[str, str]
+    base: str = ""
+    title: str = ""
+    heading: str = ""
+    names: dict[str, str] = field(default_factory=dict)
+    links: set[tuple[str, str]] = field(default_factory=set)
+    fragments: dict[str, str] = field(default_factory=dict)
 
     @property
     def anchor(self) -> str:
         """Return the stable destination for this declared spine occurrence."""
         return "brewdoc-chapter-%06d" % self.ordinal
 
+    @property
+    def label(self) -> str:
+        """Name a chapter that the contents do not name."""
+        return self.title or self.heading or "Chapter %d" % self.ordinal
 
-def _chapter_index(root: ET.Element, member: str, ordinal: int) -> _ChapterIndex:
-    body = _body(root, member)
-    fragments, heading = {}, ""
+    def address(self, source: str) -> str:
+        """Read a link or image address of this chapter; a damaged one stays as written."""
+        target = _trimmed(source)
+        try:
+            base, parts = urlsplit(self.base), urlsplit(target)
+            if base.scheme or base.netloc or parts.scheme or parts.netloc or not parts.path:
+                return urljoin(self.base, target)
+        except ValueError:
+            return target
+        # `urljoin` would drop a leading `..` of a base inside the book.
+        return posixpath.join(posixpath.dirname(base.path), target)
+
+    def name(self, link: ET.Element) -> str:
+        """Return the accessible name of a link that shows no text."""
+        labels = filter(None, map(self.names.get, _label_ids(link)))
+        return " ".join(labels) or _collapse(link.get("aria-label", ""))
+
+
+def _identifiers(node: ET.Element) -> list[str]:
+    return [node.attrib[key] for key in ("id", XML + "id") if key in node.attrib]
+
+
+def _label_ids(link: ET.Element) -> list[str]:
+    """Return the distinct elements that name a link; the bounds stop a few bytes from asking for much text."""
+    return list(dict.fromkeys(link.get("aria-labelledby", "")[:1000].split()))[:10]
+
+
+def _chapter_index(root: ET.Element, member: str, ordinal: int, members: dict) -> _ChapterIndex:
+    bases = (_trimmed(node.get("href", "")) for node in root.findall(XHTML + "head/" + XHTML + "base"))
+    base = next(filter(None, bases), "")
+    if len(base) > 2048 or _link_target(base)[0] not in {"relative", "external"}:
+        base = ""
+    index, body = _ChapterIndex(ordinal, member, base), _body(root, member)
+    wanted = {label for link in body.iter(XHTML + "a") for label in _label_ids(link)}
+    for node in body.iter() if wanted else ():
+        for identifier in _identifiers(node):
+            if identifier in wanted and identifier not in index.names:
+                name = _plain_text(node)
+                index.names[identifier] = name if len(name) <= 200 else ""
 
     def visit(node):
-        nonlocal heading
+        name = _name(node)
         if _omitted(node):
             return
-        svg_metadata = node.tag in {SVG + name for name in ("svg", "title", "desc", "image")}
-        if not (_name(node) or node.tag.startswith(SVG)):
-            return
-        if _name(node) or svg_metadata:
-            for key in ("id", XML + "id"):
-                value = node.get(key)
-                if value is not None:
-                    fragments[value] = "brewdoc-chapter-%06d-fragment-%06d" % (
-                        ordinal, len(fragments) + 1)
-        if not heading and _name(node) in {"h1", "h2", "h3", "h4", "h5", "h6"}:
-            heading = _collapse(_included_text(node))
-        for child in node:
+        index.fragments.update((identifier, "") for identifier in _identifiers(node))
+        # Only a link that will be written needs its destination.
+        if name == "a" and "href" in node.attrib and (
+                _collapse(_plain(node)) or index.name(node) or node.find(".//" + SVG + "svg") is not None):
+            place = _place(member, index.address(node.attrib["href"]))
+            if place and place[0] in members:
+                index.links.add(place)
+        if not index.heading and name in HEADINGS:
+            index.heading = _collapse(_plain(node))
+        for child in _content(node):
             visit(child)
 
     visit(body)
-    titles = root.findall(XHTML + "head/" + XHTML + "title")
-    title = next((_collapse(_included_text(node)) for node in titles
-                  if _collapse(_included_text(node))), "")
-    return _ChapterIndex(ordinal, member, title, heading, fragments)
+    titles = (_collapse(_plain(node)) for node in root.findall(XHTML + "head/" + XHTML + "title"))
+    index.title = next(filter(None, titles), "")
+    return index
 
 
-def _destination(source: str, target: str, indices: list[_ChapterIndex],
-                 current: _ChapterIndex | None = None, *, required: bool = False) -> str | None:
-    """Bind self-links to the current occurrence and other links to the earliest endpoint."""
-    member, fragment = (_resolve_target(source, target, fragments=True) if target else (source, ""))
-    index = current if current is not None and member == current.member else next(
-        (item for item in indices if item.member == member), None)
-    destination = (index.fragments.get(fragment) if fragment else index.anchor) if index else None
-    if required and destination is None:
-        raise BrewdocError("EPUB navigation target is unavailable: %s" % target)
-    return destination
+def _place(member: str, target: str) -> tuple[str, str] | None:
+    """Split an address into its part of the book and its fragment; None when it is external or damaged."""
+    try:
+        return _resolve_target(member, target, fragments=True) if target else (member, "")
+    except (BrewdocError, ValueError):
+        return None
 
 
-def _image(node: ET.Element, source: str) -> str:
-    """Render `![alt](target)`, or nothing without alt text; unsafe targets still refuse.
-    Like HTML, only http(s), mailto and relative targets survive; other schemes give `()`."""
-    target = node.get("src") or ""
-    if target:
-        if "\\" in target or any(ord(char) < 32 or ord(char) == 127 for char in target):
-            raise BrewdocError("EPUB unsafe target: %s" % target)
-        components = urlsplit(target)
-        if not components.scheme and not components.netloc:
-            _resolve_target(source, components.path or target, fragments=True)
-        elif components.scheme.lower() not in {"", "http", "https", "mailto"}:
-            target = ""
+def _locate(source: _ChapterIndex | None, place: tuple[str, str] | None,
+            chapters: dict[str, _ChapterIndex]) -> tuple[_ChapterIndex, str] | None:
+    """Find the chapter and fragment of a place: the occurrence that holds the link first, else the earliest one."""
+    chapter = source if source and place and place[0] == source.member else chapters.get(place[0]) if place else None
+    return None if chapter is None else (chapter, place[1])
+
+
+def _destination(located: tuple[_ChapterIndex, str] | None) -> str | None:
+    """Return the generated anchor of a place; a missing fragment leads to its chapter start."""
+    return located and (located[0].fragments.get(located[1]) or located[0].anchor)
+
+
+def _number_fragments(indices: list[_ChapterIndex], chapters: dict[str, _ChapterIndex],
+                      contents: list[tuple[str, str] | None]) -> None:
+    """Give an anchor to each fragment that a link or the contents use, numbered in source order."""
+    used = {index.ordinal: set() for index in indices}
+    for source, place in [*((index, place) for index in indices for place in index.links),
+                          *((None, place) for place in contents)]:
+        if located := _locate(source, place, chapters):
+            used[located[0].ordinal].add(located[1])
+    for index in indices:
+        kept = (identifier for identifier in index.fragments if identifier in used[index.ordinal])
+        index.fragments = {identifier: "%s-fragment-%06d" % (index.anchor, number)
+                           for number, identifier in enumerate(kept, 1)}
+
+
+def _trimmed(target: str) -> str:
+    """Drop the spaces around an address and the line breaks inside it, as browsers do."""
+    return re.sub(r"[\t\r\n]", "", target).strip("".join(map(chr, range(33))))
+
+
+def _image(node: ET.Element, chapter: _ChapterIndex) -> str:
+    """Render `![alt](target)`, or the alt text alone without a usable target; no alt text writes nothing."""
     alt = _collapse(node.get("alt", ""))
     if not alt:
         return ""
-    return _checked_join(["![", _escape(alt), "](", _url_target(target), ")"])
+    candidate = re.match(r"[\s,]*([^\s,]\S*)", node.get("srcset", ""))
+    declared = _trimmed(node.get("src", "")) or (candidate[1].rstrip(",") if candidate else "")
+    target = _link_target(declared and chapter.address(declared))[1]
+    try:
+        # A relative address must stay inside the book.
+        if target and not urlsplit(target).scheme and not target.startswith("//"):
+            _resolve_target(chapter.member, urlsplit(target).path)
+    except (BrewdocError, ValueError):
+        target = None
+    return _checked_join(["![", _escape(alt), "](", _url_target(target), ")"]) if target else _escape(alt)
 
 
-def _link(label: str, target: str | None, current: _ChapterIndex,
-          indices: list[_ChapterIndex]) -> list[str | tuple[str, bool]]:
-    """Render a link as `_emphasis` tokens, so label edge spaces move outside it.
-    A blank label stays plain text once its target passes the usual checks."""
-    if target is None:
-        return [label]
-    if "\\" in target or any(ord(char) < 32 or ord(char) == 127 for char in target):
-        raise BrewdocError("EPUB unsafe target: %s" % target)
-    components = urlsplit(target)
-    if components.scheme.lower() in {"http", "https", "mailto"}:
-        closing = "](%s)" % _url_target(target)
-        _limit("markdown_bytes", len(label.encode("utf-8")) + len(closing) + 1)
-    else:
-        destination = ""
-        if components.query and not (components.scheme or components.netloc):
-            _resolve_target(current.member, components.path or "#" + components.fragment, fragments=True)
-        elif not (components.scheme or components.netloc):
-            destination = _destination(current.member, target, indices, current)
-        if not destination:
-            return [label, (' (Link target: "%s")' % _escape(target, quoted=True), False)]
-        closing = "](#%s)" % destination
-    return [("[", True), label, (closing, False)] if label.strip(" \t\r\n") else [label]
-
-
-def _inline(node: ET.Element, current: _ChapterIndex, indices: list[_ChapterIndex], *,
-            cell: bool = False, nested_table=None) -> list[str | tuple[str, bool]]:
-    """Render inline text and links as `_emphasis` tokens without dropping excluded-subtree tails."""
-    tag = _name(node)
-    if _omitted(node):
-        return []
-    if tag == "br":
-        return [" / " if cell else "\n"]
-    tokens = [_inline_text(node.text)]
-    for child in node:
-        name = _name(child)
-        if _omitted(child) or not name and not child.tag.startswith(SVG):
-            parts = []
-        elif name == "img":
-            parts = [_image(child, current.member)]
-        elif name == "table":
-            parts = [nested_table(child)] if nested_table is not None else []
-        elif cell and name in {"code", "pre"}:
-            parts = [_checked_join(['Code: text="', _escape(_included_text(child), literal=True), '"'])]
-        elif child.tag == SVG + "svg":
-            parts = [_checked_join(_svg_lines(child, current.member), "; ")]
-        else:
-            parts = _inline(child, current, indices, cell=cell, nested_table=nested_table)
-        if cell and name in BLOCKS and name != "table" and any(
-                isinstance(part, str) and part for part in parts):
-            parts = [" ", *parts, " "]
-        tokens += parts
-        tokens.append(_inline_text(child.tail))
-    if tag in EMPHASIS:
-        return [(EMPHASIS[tag], True), *tokens, (EMPHASIS[tag], False)]
-    if tag == "a" and node.get("href") is not None:
-        return _link(_region(tokens), node.get("href"), current, indices)
-    return tokens
-
-
-def _svg_lines(node: ET.Element, source: str) -> list[str]:
-    """Describe declared SVG text and image references while omitting graphical nodes."""
+def _svg_lines(node: ET.Element) -> list[str]:
+    """Describe the declared text and image references of a drawing in source order."""
     lines = []
-    for child in node:
-        if child.tag in {SVG + "title", SVG + "desc"} and not _omitted(child):
-            lines.append('SVG %s: "%s"' % (child.tag[len(SVG):],
-                                            _escape(_collapse(_included_text(child)), quoted=True)))
-    def included_images(element):
+
+    def visit(element):
         if _omitted(element):
             return
+        if kind := SVG_TEXT.get(element.tag):
+            if text := _collapse(_plain(element)):
+                lines.append('SVG %s: "%s"' % (kind, _escape(text, quoted=True)))
+            return
         if element.tag == SVG + "image":
-            yield element
+            target = element.get("href", element.get(XLINK + "href"))
+            lines.append("SVG image reference: %s" % (
+                '"%s"' % _escape(target, quoted=True) if target is not None else "unspecified"))
         for child in element:
-            yield from included_images(child)
+            visit(child)
 
-    for image in included_images(node):
-        target = image.get("href", image.get(XLINK + "href"))
-        if target:
-            if "\\" in target or any(ord(char) < 32 or ord(char) == 127 for char in target):
-                raise BrewdocError("EPUB unsafe target: %s" % target)
-            components = urlsplit(target)
-            if not components.scheme and not components.netloc:
-                _resolve_target(source, components.path or target, fragments=True)
-        lines.append('SVG image reference: %s' % ('"%s"' % _escape(target, quoted=True)
-                                                if target is not None else "unspecified"))
+    visit(node)
     return lines
 
 
-def _table_rows(node: ET.Element, budget: _Budget, current: _ChapterIndex,
-                indices: list[_ChapterIndex]) -> list[list[str]]:
-    """Resolve row-group spans before allocating the padded grid and nested-cell records."""
+def _table_cells(node: ET.Element, budget: _Budget) -> tuple[int, int, dict[tuple[int, int], ET.Element]]:
+    """Place cells by their spans, then keep only the columns in which a cell starts."""
     groups, direct = [], []
     for child in node:
         if _omitted(child):
@@ -775,264 +858,439 @@ def _table_rows(node: ET.Element, budget: _Budget, current: _ChapterIndex,
         if child.tag == XHTML + "tr":
             direct.append(child)
         elif _name(child) in {"thead", "tbody", "tfoot"}:
-            if direct:
-                groups.append(direct)
-                direct = []
+            groups += [direct] if direct else []
+            direct = []
             groups.append([row for row in child if row.tag == XHTML + "tr" and not _omitted(row)])
-    if direct:
-        groups.append(direct)
+    groups += [direct] if direct else []
     row_count = sum(len(group) for group in groups)
     _limit("table_slots", row_count)
-    occupied, cells, width, offset = set(), {}, 0, 0
+    cells, starts, offset = {}, set(), 0
     for group in groups:
-        for row_number, row in enumerate(group):
-            y, x = offset + row_number, 0
+        spans = []                                # (first row below, first column, next column) of open rowspans
+        for number, row in enumerate(group):
+            spans = sorted((span for span in spans if span[0] > number), key=lambda span: span[1])
+            taken, column = [span[1:] for span in spans], 0
             for cell in row:
                 if _name(cell) not in {"td", "th"} or _omitted(cell):
                     continue
-                while (y, x) in occupied:
-                    x += 1
-                cols = max(1, _ascii_integer(cell.get("colspan"), 1))
+                columns = max(1, _ascii_integer(cell.get("colspan"), 1))
                 rows = _ascii_integer(cell.get("rowspan"), 1)
-                rows = len(group) - row_number if rows == 0 else max(1, rows)
-                _limit("table_columns", x + cols)
-                _limit("table_slots", rows * cols)
-                rows = min(rows, len(group) - row_number)
-                width = max(width, x + cols)
-                _limit("table_slots", row_count * width)
-                _limit("total_table_slots", budget.total_table_slots + row_count * width)
-                for sy in range(y, y + rows):
-                    for sx in range(x, x + cols):
-                        if (sy, sx) in occupied:
-                            raise BrewdocError("EPUB overlapping table spans")
-                        occupied.add((sy, sx))
-                cells[y, x] = cell
-                x += cols
+                for start, end in taken:
+                    if column + columns <= start:
+                        break
+                    column = max(column, end)
+                cells[offset + number, column] = cell
+                starts.add(column)
+                _limit("table_columns", len(starts))
+                _limit("table_slots", row_count * len(starts))
+                if rows > 1 or rows == 0:
+                    spans.append((number + rows if rows else len(group), column, column + columns))
+                column += columns
         offset += len(group)
-    slots = row_count * width
-    _limit("table_slots", slots)
-    budget.charge("total_table_slots", slots)
-    grid = [[""] * width for _row in range(row_count)]
-
-    def nested_records(nested):
-        """Flatten a nested table into one cell: optional caption, then quoted row/column records."""
-        rows = _table_rows(nested, budget, current, indices)
-        records, size = [], 0
-        for ny, row in enumerate(rows):
-            for nx, content in enumerate(row):
-                prefix = '(row %d, column %d) "' % (ny + 1, nx + 1)
-                size += len(prefix) + len(content.encode("utf-8")) + 1 + bool(records) * 2
-                _limit("markdown_bytes", size)
-                records.append(_checked_join([prefix, content, '"']))
-        captions = [_region(_inline(caption, current, indices, cell=True)).strip(" \t\r\n")
-                    for caption in nested.findall(XHTML + "caption") if not _omitted(caption)]
-        prefix = ('Nested table caption: "%s"; ' % _checked_join(captions, " ") if captions else "")
-        return _checked_join([" ", prefix, "Nested table: ", _checked_join(records, "; "), " "])
-
-    for (y, x), cell in cells.items():
-        content = _region(_inline(cell, current, indices, cell=True, nested_table=nested_records))
-        grid[y][x] = CELL_SPACE.sub(lambda match: match[1] or " ", content).strip(" \t\r\n")
-    return grid
+    budget.charge("total_table_slots", row_count * len(starts))
+    order = {column: number for number, column in enumerate(sorted(starts))}
+    return row_count, len(starts), {(row, order[column]): cell for (row, column), cell in cells.items()}
 
 
-def _region_anchors(node: ET.Element, index: _ChapterIndex, *, descendants: bool = True) -> list[str]:
-    anchors = []
+@dataclass(slots=True, eq=False)
+class _Frame:
+    """An emphasis or link element; its markers surround each region that holds some of its content."""
 
-    def visit(element):
-        if _omitted(element):
+    opening: str | tuple[str, bool]
+    closing: tuple[str, bool]
+    link: bool = False
+    active: bool = False
+    text: bool = False
+    skipped: bool = False                         # content that no link can hold was written as a block
+
+
+class _Writer:
+    """Write one chapter body, or one table cell with `cell`, as blocks in source order."""
+
+    def __init__(self, current: _ChapterIndex, chapters: dict[str, _ChapterIndex], budget: _Budget, tally: dict,
+                 *, consume_toc: bool = False, cell: bool = False):
+        self.current, self.chapters, self.budget, self.tally = current, chapters, budget, tally
+        self.consume_toc, self.cell = consume_toc, cell
+        self.blocks, self.tokens, self.frames, self.waiting = [], [], [], []
+        self.wrappers = []                        # classes of the two nearest `div` and `figure` elements
+        self.anchored, self.size = set(), 0
+        self.pictures, self.words = [], False     # images of the region, and whether it holds anything else
+        self.prefix, self.floor, self.depth = "", 0, None
+        self.literal, self.gap, self.lead = False, False, ""
+
+    def mark(self, node: ET.Element, *, inside: bool = False, wait: bool = False) -> None:
+        """Write the used anchors of an element, and of those inside it; a region waits for its first line."""
+        for element in node.iter() if inside else (node,):
+            for identifier in _identifiers(element):
+                anchor = self.current.fragments.get(identifier)
+                if anchor and anchor not in self.anchored:
+                    self.anchored.add(anchor)
+                    self.waiting.append(anchor)
+        if not wait:
+            self.blocks += [("anchor", anchor, self.prefix) for anchor in self.waiting]
+            self.waiting.clear()
+
+    def text(self, lines: list[str], kind: str = "text", *, source: bool = True) -> None:
+        self.budget.charge("markdown_bytes", sum(len(line.encode("utf-8")) + 1 for line in lines))
+        self.blocks.append((kind, lines, self.prefix))
+        self.tally["text_regions"] += source
+
+    def put(self, token: str | tuple[str, str], *, picture: bool = False) -> None:
+        """Add visible content after a pending line break and item marker; wrappers open here, so empty ones do not."""
+        self.reserve(token)
+        self.words |= not picture or bool(self.lead)
+        self.tokens += ["\n", self.lead] if self.gap and self.tokens else [self.lead]
+        self.gap, self.lead = False, ""
+        for frame in self.frames:
+            if not frame.active:
+                self.tokens.append(frame.opening)
+            frame.active = frame.text = True
+        self.tokens.append(token)
+
+    def reserve(self, token: str | tuple) -> None:
+        """Keep one region within the byte limit, because a base address or a name may repeat in it."""
+        self.size += len(token if isinstance(token, str) else token[0])
+        _limit("markdown_bytes", self.size)
+
+    def close(self, frame: _Frame) -> None:
+        """End a wrapper that holds content of this region."""
+        if frame.active:
+            self.reserve(frame.closing)
+            self.tokens.append(frame.closing)
+            frame.active = False
+
+    def write(self, source: str | None) -> None:
+        """Add source text, collapsed and escaped, or as it is inside code."""
+        text = source or ""
+        if self.literal and text.strip():
+            if text[0] in SPACES and not self.after_code():
+                self.tokens.append(" ")
+                text = text.lstrip(SPACES)
+            self.put(("`", text))
+        elif self.literal and text:
+            self.tokens.append(("`", text))
+        elif text.strip():
+            self.put("")
+            self.tokens.append(_escape(re.sub(r"[ \t\r\n]+", " ", text), before=_last_character(self.tokens)))
+        elif text:
+            self.tokens.append(_escape(re.sub(r"[ \t\r\n]+", " ", text)))
+
+    def after_code(self) -> bool:
+        """Whether a code span was written last."""
+        return bool(self.tokens) and self.tokens[-1][:1] == ("`",)
+
+    def end_code(self) -> None:
+        """Move a blank at the end of a code span outside, where Markdown does not show it as code."""
+        if self.after_code() and (code := self.tokens[-1][1]).strip(SPACES):
+            self.tokens[-1:] = [("`", code.rstrip(SPACES)), " " * (code[-1] in SPACES)]
+
+    def flush(self) -> None:
+        """End the region: a paragraph, or a line of a cell. Open wrappers go on in the next region."""
+        if self.cell:
+            self.gap = True
             return
-        for key in ("id", XML + "id"):
-            identifier = element.get(key)
-            if identifier in index.fragments:
-                anchors.append(index.fragments[identifier])
-        if descendants:
-            for child in element:
-                visit(child)
+        for frame in reversed(self.frames):
+            self.close(frame)
+        apart = self.pictures and not self.words and not self.depth
+        texts = self.pictures[:] if apart else [_region(self.tokens)] if self.tokens else []
+        self.tokens.clear()
+        self.pictures.clear()
+        self.size, self.words = 0, False
+        self.blocks += [("anchor", anchor, self.prefix) for anchor in self.waiting]
+        self.waiting.clear()
+        for text in filter(None, texts):
+            self.text(_source_lines(text, self.depth))
 
-    visit(node)
-    return anchors
+    def children(self, node: ET.Element) -> None:
+        self.write(node.text)
+        for child in node:
+            self.walk(child, node)
+            self.write(child.tail)
 
-
-def _render_blocks(body: ET.Element, current: _ChapterIndex, indices: list[_ChapterIndex],
-                   budget: _Budget, tally: dict, *, consume_toc: bool) -> list[tuple]:
-    """Render ordered XHTML regions; list items and quotes carry their nesting as line prefixes."""
-    blocks, emitted = [], set()
-    prefix, floor = "", 0
-    if _omitted(body):
-        return blocks
-
-    def anchors(node, descendants=True):
-        for anchor in _region_anchors(node, current, descendants=descendants):
-            if anchor not in emitted:
-                blocks.append(("anchor", anchor, prefix))
-                emitted.add(anchor)
-
-    def text(lines, *, source=True):
-        if not lines:
-            return
-        _limit("markdown_bytes", sum(len(line.encode("utf-8")) + 1 for line in lines))
-        blocks.append(("text", lines, prefix))
-        if source:
-            tally["text_regions"] += 1
-
-    def list_blocks(node):
-        """Put each item's first text on its marker line; tight item lines share one block."""
-        nonlocal prefix, floor
-        outer, start, scope = prefix, len(blocks), floor
-        items = [child for child in node if child.tag == XHTML + "li" and not _omitted(child)]
-        reversed_order = "reversed" in node.attrib
-        number = _ascii_integer(node.get("start"), len(items) if reversed_order else 1)
-        step = -1 if reversed_order else 1
-        for item in items:
-            number = _ascii_integer(item.get("value"), number)
-            marker = _ordered_marker(number) if _name(node) == "ol" else "- "
-            number += step
-            prefix, first = outer + " " * len(marker), len(blocks)
-            anchors(item, False)
-            floor = len(blocks)
-            flow(item)
-            prefix, floor = outer, scope
-            _close_list_item(blocks, marker, first, outer)
-        _merge_list(blocks, start, floor)
-
-    def walk(node):
-        """Render one visible element as its block kind; unknown containers flow their children."""
-        nonlocal prefix, floor
+    def walk(self, node: ET.Element, parent: ET.Element) -> None:
+        """Write one element as its block or inline kind; containers write their content in order."""
+        name = _name(node)
         if _omitted(node):
             return
-        name = _name(node)
-        if consume_toc and _toc(node):
-            anchors(node)
-            text(["[Publication navigation](#%s)" % PUBLICATION_ANCHOR], source=False)
-        elif name == "table":
-            for caption in node.findall(XHTML + "caption"):
-                walk(caption)
-            anchors(node)
-            rows = _table_rows(node, budget, current, indices)
-            if rows:
-                blocks.append(("table", rows, prefix))
-                tally["tables"] += 1
-        elif name in {"ul", "ol"}:
-            anchors(node, False)
-            list_blocks(node)
-        elif name == "blockquote":
-            anchors(node, False)
-            outer, scope = prefix, floor
-            prefix, floor = prefix + "> ", len(blocks)
-            flow(node)
-            prefix, floor = outer, scope
-            blocks.append(("end", None, prefix))
-        elif name in {"pre", "code"}:
-            anchors(node)
-            code = _included_text(node)
-            _limit("markdown_bytes", len(code.encode("utf-8")) + 2)
-            blocks.append(("block", ["```", *code.split("\n"), "```"], prefix))
-            tally["text_regions"] += 1
-        elif name in {"p", "h1", "h2", "h3", "h4", "h5", "h6", "caption", "dt", "dd"}:
-            level = int(name[1:]) if name.startswith("h") else None
-            if _has_code(node):
-                anchors(node, False)
-                flow(node, heading_level=level)
-                return
-            anchors(node)
-            content = _region(_inline(node, current, indices)).strip(" \t\r\n")
-            if content:
-                text(_source_lines(content, level))
+        if name in FENCES or name == "code" and any(
+                _name(child) == "br" or _name(child) in BLOCKS for child in node.iter()):
+            self.fence(node)
+        elif name == "table" and self.cell:
+            self.put(self.nested(node))
+        elif name in BLOCKS:
+            self.flush()
+            self.block(node, name)
+            self.flush()
+        elif name == "br":
+            self.mark(node, wait=True)
+            self.flush() if self.cell else self.tokens.append("\n")
         elif name == "img":
-            anchors(node)
-            if image := _image(node, current.member):
-                text([image])
+            self.image(node)
         elif node.tag == SVG + "svg":
-            anchors(node)
-            for line in _svg_lines(node, current.member):
-                text([line])
-        elif name:
-            anchors(node, False)
-            flow(node)
+            self.drawing(node, parent)
+        elif node.tag == MATH + "math":
+            self.formula(node)
+        else:
+            self.inline(_content(node), name)     # an unknown element is a plain wrapper
 
-    def flow(node, *, heading_level=None):
-        """Split literal code in place; the text between splits is one emphasis region.
-        A piece carries its open emphasis markers and link elements; a split closes, then reopens them."""
-        pending = [([_inline_text(node.text)], ())]
-        inline_nodes = []
+    def block(self, node: ET.Element, name: str) -> None:
+        """Write a block element between two region ends."""
+        if self.consume_toc and _toc(node):
+            self.mark(node, inside=True)
+            self.text(["[Publication navigation](#%s)" % PUBLICATION_ANCHOR], source=False)
+        elif name == "table":
+            self.table(node)
+        elif name in LISTS:
+            self.list(node, name)
+        elif name == "hr":
+            self.mark(node)
+            self.blocks.append(("text", ["***"], self.prefix))
+        elif name == "blockquote":
+            self.mark(node)
+            outer, scope = self.prefix, self.floor
+            self.prefix, self.floor = outer + "> ", len(self.blocks)
+            self.children(node)
+            self.flush()
+            self.prefix, self.floor = outer, scope
+            self.blocks.append(("end", None, outer))
+        else:
+            self.mark(node, wait=name in PROSE)
+            depth, wrappers = self.depth, self.wrappers
+            self.depth = int(name[1]) if name in HEADINGS else depth
+            self.wrappers = [node.get("class", "") * (name in {"div", "figure"}), *wrappers[:1]]
+            self.children(node)
+            self.flush()
+            self.depth, self.wrappers = depth, wrappers
 
-        def flush():
-            """Emit pending pieces as one region, reopening only frames that change between pieces."""
-            buffers, opened = [[]], ()
-            for tokens, frames in [*pending, ([], ())]:
-                keep = 0
-                while keep < min(len(opened), len(frames)) and opened[keep] == frames[keep]:
-                    keep += 1
-                for frame in reversed(opened[keep:]):
-                    if isinstance(frame, str):
-                        buffers[-1].append((frame, False))
-                        continue
-                    label = _region(buffers.pop())
-                    buffers[-1] += (_link(label, frame.get("href"), current, indices)
-                                    if label.strip(" \t\r\n") else [label])
-                for frame in frames[keep:]:
-                    if isinstance(frame, str):
-                        buffers[-1].append((frame, True))
-                    else:
-                        buffers.append([])
-                buffers[-1] += tokens
-                opened = frames
-            content = _region(buffers[0]).strip(" \t\r\n")
-            for inline_node, descendants in inline_nodes:
-                anchors(inline_node, descendants)
-            if content:
-                text(_source_lines(content, heading_level))
-            pending.clear()
-            inline_nodes.clear()
+    def inline(self, node: ET.Element, name: str) -> None:
+        """Write an inline element: a raised text, code, a link, emphasis or a plain wrapper."""
+        self.mark(node, wait=True)
+        if name in SCRIPTS and not any(
+                _name(child) in {"a", "img", "table"} or child.tag == SVG + "svg" for child in node.iter()):
+            before = "\n" if self.gap else _last_character(self.tokens)
+            text = (_code_script(_literal_text(node), SCRIPTS[name]) if self.literal
+                    else _script_text(re.sub(r"[ \t\r\n]+", " ", _plain(node)), SCRIPTS[name], before))
+            self.mark(node, inside=True, wait=True)
+            self.write(text)
+            return
+        if name in SCRIPTS and self.literal and _literal_text(node).strip():
+            self.write("^" if name == "sup" else "_")                   # a link or an image inside follows it
+        frame = None
+        if name == "a" and node.get("href") is not None:
+            frame = self.link(node.get("href"))
+        elif name in EMPHASIS and not self.literal:
+            frame = _Frame((EMPHASIS[name], True), (EMPHASIS[name], False))
+        outer, self.literal = self.literal, self.literal or name == "code"
+        self.frames += [frame] if frame else []
+        self.children(node)
+        if frame or not outer:
+            self.end_code()
+        self.literal = outer
+        if frame:
+            if frame.link and not frame.text:
+                self.name_link(node, frame)
+            self.frames.pop()
+            self.close(frame)
 
-        def mixed_inline(element, frames=()):
-            """Queue inline pieces with their open frames; code, images and SVG split as blocks."""
-            if _omitted(element):
-                return
-            name = _name(element)
-            if name == "code":
-                flush()
-                walk(element)
-                return
-            if name in EMPHASIS:
-                frames += (EMPHASIS[name],)
-            elif name == "a" and element.get("href") is not None:
-                frames += (element,)
-            inline_nodes.append((element, False))
-            pending.append(([_inline_text(element.text)], frames))
-            for child in element:
-                if _name(child) == "img" or child.tag == SVG + "svg":
-                    flush()
-                    walk(child)
-                elif _has_code(child):
-                    mixed_inline(child, frames)
-                else:
-                    inline_nodes.append((child, True))
-                    pending.append((_inline(child, current, indices), frames))
-                pending.append(([_inline_text(child.tail)], frames))
-            if name == "a" and element.get("href") is not None and not _collapse(_prose_text(element)):
-                flush()
-                text([_region(_link("Link target", element.get("href"), current, indices))], source=False)
+    def link(self, source: str) -> _Frame:
+        """Link to the web or inside the book; an unusable address follows its label as a record."""
+        target = self.current.address(source)
+        try:
+            external = urlsplit(target).scheme.lower() in {"http", "https", "mailto"}
+        except ValueError:
+            external = False
+        if external and not re.search(r"[\\\x00-\x1f\x7f]", target):
+            destination = _url_target(target)
+        else:
+            place = None if external else _place(self.current.member, target)
+            anchor = _destination(_locate(self.current, place, self.chapters))
+            destination = anchor and "#" + anchor
+        if destination:
+            return _Frame(("[", True), ("](%s)" % destination, False), link=True)
+        return _Frame("", (' (Link target: "%s")' % _escape(target, quoted=True), False), link=True)
 
+    def name_link(self, node: ET.Element, frame: _Frame) -> None:
+        """Label a link without inline content by the code it holds, else by its accessible name."""
+        label = _collapse(_literal_text(node)) if frame.skipped else self.current.name(node)
+        if frame.skipped:
+            self.flush()
+        self.write(label)
+        if frame.skipped and label:
+            self.flush()
+
+    def image(self, node: ET.Element) -> None:
+        """Keep an image beside the text of its region; a region of images alone becomes one block for each."""
+        self.mark(node, wait=True)
+        text = _image(node, self.current)
+        if not text:
+            return
+        self.end_code()
+        links = [frame for frame in self.frames if frame.link]
+        self.pictures += [] if links else [text]
+        apart = self.cell or self.literal or any(not frame.text for frame in links)
+        self.put(" %s " % text if apart else text, picture=not links)
+
+    def drawing(self, node: ET.Element, parent: ET.Element) -> None:
+        """Write the records of a drawing, one per line between blocks."""
+        self.mark(node, inside=True, wait=True)
+        lines = _svg_lines(node)
+        if self.cell or _name(parent) not in CONTAINERS:
+            self.put(_checked_join(lines, "; ")) if lines else None
+            return
+        self.flush()
+        for line in lines:
+            self.text([line])
+
+    def formula(self, node: ET.Element) -> None:
+        """Write a formula from its TeX source, else as plain text; a display formula is its own paragraph."""
+        self.mark(node, inside=True, wait=True)
+        formula, apart = _formula(node), node.get("display") == "block" and self.depth is None
+        if apart:
+            self.flush()
+        if tex := formula_tex(formula):
+            self.put(("$", tex))
+        else:
+            self.write(linear_formula(formula))
+        if apart:
+            self.flush()
+
+    def fence(self, node: ET.Element) -> None:
+        """Write code lines as a fenced block; in a cell as a code span, or as a record when they are several."""
+        lines = _code_lines(node)
+        if self.cell and len(lines) < 2:
+            self.flush()
+            self.inline(node, "code")
+            self.flush()
+            return
+        links = [line for anchor in node.iter(XHTML + "a") if (line := self.code_link(anchor))]
+        if self.cell:
+            record = _checked_join(['Code: text="', _escape("\n".join(lines), literal=True), '"'])
+            self.put(" %s " % " ".join([record, *links]))
+            return
+        self.flush()
+        self.mark(node, inside=True)
+        if lines:
+            classes = [element.get("class", "") for element in (*node.iter(XHTML + "code"), node)]
+            self.text(["```" + _code_language(classes + self.wrappers), *lines, "```"], "block")
+            for frame in self.frames:
+                frame.skipped = True
+        for line in links:
+            self.text([line])
+
+    def code_link(self, node: ET.Element) -> str:
+        """Repeat a link of a code block below it, because a fence shows only its text."""
+        label = _collapse(_literal_text(node))
+        if not label or node.get("href") is None or _omitted(node):
+            return ""
+        frame = self.link(node.get("href"))
+        return _region([frame.opening, _escape(label), frame.closing])
+
+    def list(self, node: ET.Element, name: str) -> None:
+        """Write each item under its marker; a list directly inside a list belongs to the item before it."""
+        self.mark(node)
+        outer, start, scope, owner = self.prefix, len(self.blocks), self.floor, None
+        items = sum(child.tag == XHTML + "li" and not _omitted(child) for child in node)
+        step = -1 if "reversed" in node.attrib else 1
+        number = _ascii_integer(node.get("start"), items if step < 0 else 1)
+        self.write(node.text)
         for child in node:
-            name = _name(child)
-            if name in BLOCKS or name == "img" or child.tag == SVG + "svg":
-                flush()
-                walk(child)
-            elif _has_code(child):
-                mixed_inline(child)
+            self.flush()
+            if child.tag == XHTML + "li" and not _omitted(child):
+                number = _ascii_integer(child.get("value"), number)
+                marker = _ordered_marker(number) if name == "ol" else "- "
+                number += step
+                self.prefix, first = outer + " " * len(marker), len(self.blocks)
+                self.mark(child)
+                self.floor = len(self.blocks)
+                self.lead = (marker if self.cell and name == "ol" else "") + _checkbox(child)
+                self.children(child)
+                self.flush()
+                self.lead, owner = "", (self.prefix, first)
+                self.prefix, self.floor = outer, scope
+                if self.cell or first == len(self.blocks) and child.find(".//" + XHTML + "a") is not None:
+                    owner = None                  # a link without any label leaves no item behind
+                else:
+                    _close_list_item(self.blocks, marker, first, outer)
+            elif _name(child) in LISTS and owner:
+                self.prefix, self.floor = owner
+                self.walk(child, node)
+                self.prefix, self.floor = outer, scope
             else:
-                inline_nodes.append((child, True))
-                pending.append((_inline(child, current, indices), ()))
-            pending.append(([_inline_text(child.tail)], ()))
-        flush()
+                count = len(self.blocks)
+                self.walk(child, node)
+                self.flush()
+                owner = owner if count == len(self.blocks) else None
+            owner = None if (child.tail or "").strip() else owner
+            self.write(child.tail)
+        self.flush()
+        if not self.cell:
+            _merge_list(self.blocks, start, scope)
 
-    anchors(body, False)
-    flow(body)
-    for anchor in current.fragments.values():
-        if anchor not in emitted:
-            blocks.append(("anchor", anchor))
-    return blocks
+    def table(self, node: ET.Element) -> None:
+        """Write captions as paragraphs, then the grid."""
+        self.loose(node)
+        self.flush()
+        self.mark(node, inside=True)
+        if any(rows := self.rows(node)):
+            self.budget.charge("markdown_bytes", sum(len(cell.encode("utf-8")) for row in rows for cell in row))
+            self.blocks.append(("table", rows, self.prefix))
+            self.tally["tables"] += 1
+
+    def loose(self, node: ET.Element) -> None:
+        """Write the captions and stray text that a table holds outside its cells; browsers show both above it."""
+        self.write(node.text)
+        for child in node:
+            if _name(child) in {"thead", "tbody", "tfoot", "tr"} and not _omitted(child):
+                self.loose(child)
+            elif _name(node) != "tr" or _name(child) not in {"th", "td"}:
+                self.walk(child, node)
+            self.write(child.tail)
+
+    def rows(self, node: ET.Element) -> list[list[str]]:
+        """Fill the padded grid of one table."""
+        height, width, cells = _table_cells(node, self.budget)
+        grid, size = [[""] * width for _row in range(height)], 0
+        for (row, column), cell in cells.items():
+            grid[row][column] = self.cell_text(_Writer.children, cell)
+            size += len(grid[row][column])
+            _limit("markdown_bytes", size)
+        return grid
+
+    def cell_text(self, write: Callable, node: ET.Element) -> str:
+        """Write a cell, or what a nested table holds outside its cells, on lines that a table joins with `<br>`."""
+        writer = _Writer(self.current, self.chapters, self.budget, self.tally, cell=True)
+        write(writer, node)
+        return _region(writer.tokens)
+
+    def nested(self, node: ET.Element) -> str:
+        """Flatten a nested table into one cell: optional caption, then quoted row and column records."""
+        records = ['(row %d, column %d) "%s"' % (number, column, content)
+                   for number, row in enumerate(self.rows(node), 1) for column, content in enumerate(row, 1)]
+        caption = self.cell_text(_Writer.loose, node)
+        prefix = 'Nested table caption: "%s"; ' % caption if caption else ""
+        return _checked_join([" ", prefix, "Nested table: ", _checked_join(records, "; "), " "])
+
+
+def _checkbox(node: ET.Element) -> str:
+    """Return `[x] ` or `[ ] ` when a checkbox comes first in an item, also inside its paragraph or label."""
+    while not (node.text or "").strip() and len(node):
+        node = node[0]
+        if _name(node) == "input" and node.get("type", "").lower() == "checkbox":
+            return "[x] " if "checked" in node.attrib else "[ ] "
+    return ""
+
+
+def _render_blocks(body: ET.Element, current: _ChapterIndex, chapters: dict[str, _ChapterIndex],
+                   budget: _Budget, tally: dict, *, consume_toc: bool) -> list[tuple]:
+    """Render one chapter body; fragments that no block could take are reachable at its end."""
+    if _omitted(body):
+        return []
+    writer = _Writer(current, chapters, budget, tally, consume_toc=consume_toc)
+    writer.mark(body)
+    writer.children(body)
+    writer.flush()
+    writer.mark(body, inside=True)
+    return writer.blocks
 
 
 def _render_epub(path: Path, _sheets=None) -> Rendered:
@@ -1041,38 +1299,37 @@ def _render_epub(path: Path, _sheets=None) -> Rendered:
     try:
         with reading(path, "EPUB"):
             _limit("source_bytes", path.stat().st_size)
-        with reading(path, "EPUB"), zipfile.ZipFile(path) as package:
+        with (reading(path, "EPUB"), _Archive(io.FileIO(path)) as source, zipfile.ZipFile(source) as package):
             members = _archive_members(package)
             publication = _package(package, members, budget)
-            _encryption(package, members, publication, budget)
+            _refuse_protected(package, members, publication, budget)
             entries = _navigation(package, members, publication, budget)
-            indices = []
+            indices, chapters = [], {}
             for ordinal, item in enumerate(publication.spine, 1):
                 root = _xml_member(package, members, item.member, budget)
-                indices.append(_chapter_index(root, item.member, ordinal))
-                del root
+                indices.append(index := _chapter_index(root, item.member, ordinal, members))
+                chapters.setdefault(item.member, index)
+            _number_fragments(indices, chapters, [place for _depth, _label, place in entries])
             navigation, labels = [], {}
-            for depth, label, target in entries:
-                destination = (_destination(publication.navigation, target, indices, required=True)
-                               if target is not None else None)
-                navigation.append((depth, label, destination))
-                if target is not None:
-                    member, _fragment = _resolve_target(publication.navigation, target, fragments=True)
-                    labels.setdefault(member, label)
+            for depth, label, place in entries:
+                located = _locate(None, place, chapters)
+                if located and label:
+                    labels.setdefault(located[0].member, label)
+                navigation.append((depth, label or (located[0].label if located else "Untitled"),
+                                   _destination(located)))
             units = []
             for item, index in zip(publication.spine, indices):
-                root = _xml_member(package, members, item.member, budget)
-                blocks = _render_blocks(_body(root, item.member), index, indices, budget, tally,
+                body = _body(_xml_member(package, members, item.member, budget), item.member)
+                blocks = _render_blocks(body, index, chapters, budget, tally,
                                         consume_toc=item.member == publication.navigation)
                 if item.auxiliary:
                     blocks.insert(0, ("text", ["Auxiliary content."]))
-                label = labels.get(item.member) or index.title or index.heading or "Chapter %d" % index.ordinal
-                units.append((index.ordinal, label, blocks))
-                del root
+                units.append((index.ordinal, labels.get(item.member) or index.label, blocks))
         metadata = tuple((field, '"%s"' % _escape(value, quoted=True)) for field, value in publication.metadata)
         return _assemble(path, "epub", "chapter", len(publication.spine), units, tally,
                          not_carried=OMISSIONS, preserve_unicode=True, publication_rows=metadata,
-                         publication_navigation=tuple(navigation), max_markdown_bytes=LIMITS["markdown_bytes"])
+                         publication_navigation=tuple(navigation), max_markdown_bytes=LIMITS["markdown_bytes"],
+                         escaped=True, found=publication.found)
     except BrewdocError as exc:
         if str(exc).startswith("Markdown byte limit exceeded:"):
             raise BrewdocError("EPUB markdown_bytes limit exceeded") from exc

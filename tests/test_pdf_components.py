@@ -3,15 +3,15 @@
 import re
 from pathlib import Path
 
-import pdfplumber
+from brewdoc._vendor import pdfplumber
 import pytest
 
-from brewdoc import pdf, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_tables, pdf, selfcheck, service
 from inspection_contract import rendering_result
 from test_contract import PDF_NOT_CARRIED, zero_tally
 from test_inspect_pdf import _pdf
 from test_pdf_cells import grid as ruled_grid, line
-from test_pdf_regressions import rule, source_lines, symbol_pdf, text_op
+from test_pdf_regressions import printed, rule, source_lines, symbol_pdf, text_op
 
 
 def grid(left, top, rows, width=80):
@@ -59,8 +59,8 @@ def test_full_width_heading_ends_the_preceding_prose_columns(tmp_path):
     left = ["Inspect the lamp.", "Record the glow.", "Replace the bulb."]
     right = ["Check the lens.", "Clean the rim.", "Store the case."]
     heading = "Laboratory observations and operating instructions"
-    drawing = "".join(text_op(60, y, a) + text_op(220, y, b)
-                      for y, a, b in zip((700, 685, 670), left, right))
+    drawing = "".join(text_op(x, y, text) for x, side in ((60, left), (220, right))
+                      for y, text in zip((700, 685, 670), side))
     path = tmp_path / "heading.pdf"
     path.write_bytes(selfcheck.synthetic_pdf([drawing + text_op(60, 655, heading)]))
     with pdfplumber.open(path) as document:
@@ -158,9 +158,9 @@ def test_uneven_columns_preserve_continuations_and_table_titles(tmp_path, drawin
             "authored source runs and order")
         # WHEN the renderer infers all boundaries
         tally = zero_tally()
-        blocks, _ = pdf.render_page(page, tally)
+        blocks, _ = _pdf_layout.render_page(page, tally)
     # THEN only the title of a nearby wide table follows the final column
-    assert (blocks, tally) == (
+    assert (printed(blocks), tally) == (
         [("text", column) for column in columns] + table,
         {**zero_tally(), "tables": len(table), "text_regions": len(columns), "columns_split": splits},
     ), "read down the columns and resume after each independent band"
@@ -178,7 +178,7 @@ def test_federal_register_keeps_each_column_around_the_figure(monkeypatch):
                   for a, b in bounds]
         assert ([len(ids) for ids in expected], [len(group) for group in groups], groups[1][-1]) == (
             [88, 120, 118, 71, 62], [3, 4, 4, 2, 2], "2018–23–51.’’"), "reviewed runs and date"
-        assigned, render = [], pdf._text_lines
+        assigned, render = [], _pdf_layout._text_lines
 
         def observe(source, band, *args, **kwargs):
             assigned.append([c["_source_index"] for line in band for c in line["chars"] if c["text"].strip()])
@@ -187,16 +187,19 @@ def test_federal_register_keeps_each_column_around_the_figure(monkeypatch):
         # WHEN the adapter infers the gutters independently above and below the figure
         tally = zero_tally()
         with monkeypatch.context() as patch:
-            patch.setattr(pdf, "_text_lines", observe)
-            blocks, _ = pdf.render_page(page, tally, preserve_unicode=True)
-    # THEN only running furniture surrounds the five ordered blocks
-    assert (blocks[1:-1], assigned[1:-1], tally) == (
-        [("text", group) for group in groups], expected, {**zero_tally(), "text_regions": 7, "columns_split": 3},
+            patch.setattr(_pdf_layout, "_text_lines", observe)
+            blocks, _ = _pdf_layout.render_page(page, tally, preserve_unicode=True)
+    # THEN only running furniture surrounds the five ordered blocks; its footer is cut at its own gaps
+    assert (printed(blocks[1:-5]), assigned[1:-5], tally) == (
+        [("text", group) for group in groups], expected, {**zero_tally(), "text_regions": 11, "columns_split": 7},
     ), "each source glyph must appear in its original column once"
     code, receipt, markdown = service.run(path)
     assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["columns_split"],
             selfcheck.chapter_lines(markdown, "Page 7"), selfcheck.chapter_lines(markdown, "Page 8")) == (
-        0, 15, 2, 76, 23, [line for group in groups for line in group], []), "preserve public order and raster omission"
+        0, 15, 2, 99, 46, [
+            " ".join(groups[0]), groups[1][0], " ".join(groups[1][1:3]), groups[1][3], " ".join(groups[2]),
+            " ".join(groups[3]), " ".join(groups[4]), "Frm 00007"], ["Frm 00008 Sfmt 4725"]), (
+        "preserve public order and raster omission")
 
 
 @pytest.mark.parametrize("extra", ["", ruled_grid((310, 390, 470, 530), (700, 680, 660, 640))],
@@ -248,8 +251,8 @@ PAIR_RULES = (700, 680, 640, 600, 560)
 PAIR_CAPTION = "Table 17: Workshop notes"
 PAIR_ROWS = ["| Concern | Remedy |", "| --- | --- |", r"| Loose wire in fuse box | Check \| test test again |",
              "| Loose wire in fuse | Keep cool always |", "| Loose strap | Try again |"]
-PAIR_FLOW = ["Concern", "Loose wire", "in fuse", "box", "Loose wire", "in fuse", "Loose", "strap",
-             "Remedy", "Check | test", "test again", "Keep", "cool", "always", "Try", "again"]
+PAIR_FLOW = ["Concern Remedy", "Loose wire", "in fuse", "box", "Check | test", "test again",
+             "Loose wire", "in fuse", "Keep", "cool", "always", "Loose", "strap", "Try", "again"]
 SPAN = "A long remark spanning both columns requires its own separate line in the full width."
 
 
@@ -266,11 +269,12 @@ def workshop_pdf(stream):
     ("F1", text_op(55, 547, PAIR_CAPTION), PAIR_RULES, "", 1, [*PAIR_ROWS, PAIR_CAPTION]),
     ("F2", "", PAIR_RULES, "", 1, PAIR_ROWS),
     ("F1", "", PAIR_RULES, "", 0, PAIR_FLOW),
-    ("F2", "", (700, 680, 600, 560), "", 0, PAIR_FLOW),
+    ("F2", "", (700, 680, 600, 560), "", 0,
+     [*PAIR_FLOW[:4], *PAIR_FLOW[6:8], *PAIR_FLOW[4:6], *PAIR_FLOW[8:]]),
     ("F2", "", PAIR_RULES, text_op(80, 564, SPAN), 0, [*PAIR_FLOW, SPAN]),
-    ("F2", "", PAIR_RULES, text_op(214, 586, "third"), 0, [*PAIR_FLOW[:6], "Loose third", *PAIR_FLOW[7:]]),
+    ("F2", "", PAIR_RULES, text_op(214, 586, "third"), 0, [*PAIR_FLOW[:13], "third", *PAIR_FLOW[13:]]),
     ("F2", "", PAIR_RULES, text_op(95, 698, "Outside"), 0, ["Outside", *PAIR_FLOW]),
-    ("F2", "", PAIR_RULES, text_op(95, 557, "Outside"), 0, [*PAIR_FLOW[:8], "Outside", *PAIR_FLOW[8:]]),
+    ("F2", "", PAIR_RULES, text_op(95, 557, "Outside"), 0, [*PAIR_FLOW[:13], "Outside", *PAIR_FLOW[13:]]),
     ("F2", "", PAIR_RULES, text_op(95, 703, "Outside"), 1, ["Outside", *PAIR_ROWS]),
     ("F2", "", PAIR_RULES, text_op(95, 552, "Outside"), 1, [*PAIR_ROWS, "Outside"]),
 ], ids=["caption-above", "caption-below", "bold", "prose", "missing-rule", "spanning", "rival-gutter",
@@ -298,8 +302,7 @@ def test_paired_text_requires_unambiguous_wrapped_records(tmp_path, font, captio
         0, tables, expected), "require both structural and header evidence before claiming prose"
 
 
-OVERFLOW_FLOW = [PAIR_CAPTION, "Question", "Object", "Object", "Answer", "W" * 26, "Change",
-                 "Object Change", "Object Change"]
+OVERFLOW_FLOW = [PAIR_CAPTION, "Question Answer", "Object " + "W" * 26, *["Object Change"] * 3]
 
 
 @pytest.mark.parametrize("order,x,caption,first,expected", [
@@ -337,7 +340,7 @@ def test_long_formula_crossing_two_symbol_tiers_stays_in_one_display(tmp_path):
     # THEN the final parentheses stay on the middle tier
     rows = [line.replace(" ", "") for line in selfcheck.chapter_lines(markdown, "Page 1")]
     assert (code, receipt["text_regions"], rows) == (
-        0, 1, ["```", "[beta]=[pi]+", "exp(f(x))exp(r(x,y))[beta]", "[beta]+[pi]", "```"],
+        0, 1, ["```", "β=π+", "exp(f(x))exp(r(x,y))β", "β+π", "```"],
     ), "one display must contain each tier in order"
 
 
@@ -398,16 +401,16 @@ def test_open_corner_excludes_prose_glyphs_from_cell_ownership(tmp_path, monkeyp
     with pdfplumber.open(path) as document:
         source = "".join(char["text"] for char in document.pages[0].chars)
     assert source == "TrayCountShelfBlue23Keep dry.", "operator order must establish independent source identities"
-    assigned, fold = [], pdf._fold_subscripts
+    assigned, cell_text = [], _pdf_tables._cell_text
 
-    def observe(page, bbox, text, chars):
+    def observe(chars, spaces):
         assigned.append(tuple(char["_source_index"] for char in chars))
-        return fold(page, bbox, text, chars)
+        return cell_text(chars, spaces)
 
     # WHEN final typography receives the original cell glyphs
-    monkeypatch.setattr(pdf, "_fold_subscripts", observe)
+    monkeypatch.setattr(_pdf_tables, "_cell_text", observe)
     code, _, _ = service.run(path)
-    # THEN only the five source cells are folded, exactly once each
+    # THEN only the five source cells are printed, exactly once each
     assert (code, sorted(assigned)) == (
         0, [(0, 1, 2, 3), (4, 5, 6, 7, 8), (9, 10, 11, 12, 13), (14, 15, 16, 17), (18, 19)],
     ), "unruled corner glyphs must never enter a table cell"
@@ -433,13 +436,14 @@ def test_crossing_closed_cells_with_shared_text_disclose_layout_fallback(tmp_pat
     # THEN only the disputed page becomes layout text and both receipts explain why
     note = "Page 2: ambiguous table geometry; content preserved as layout text."
     lines = ["```", "Test       Unit", "Power      Watt        Hours", "          Peak         12", "```"]
-    actual = [(code, receipt["tables"], receipt["text_regions"], receipt["not_carried"],
-               selfcheck.chapter_lines(markdown, "Page 1"), selfcheck.chapter_lines(markdown, "Page 2"))
-              for code, receipt, markdown in (full, body)]
+    actual = [(code, receipt["tables"], receipt["text_regions"], receipt["not_carried"])
+              for code, receipt, _markdown in (full, body)]
+    pages = [selfcheck.chapter_lines(full[2], "Page 1"), selfcheck.chapter_lines(full[2], "Page 2")]
     omissions = full[2].split("## Known omissions\n\n")[1].split("\n\n")[0]
     assert (direct.count(note), tally) == (1, {**zero_tally(), "pages": 2, "text_regions": 2}), (
         "the direct wrapper must disclose fallback without leaking private tally fields")
-    assert (actual, omissions, body[2].count(note)) == (
-        [(0, 0, 2, [*PDF_NOT_CARRIED, note], ["Summary"], lines)] * 2,
-        "\n".join("- " + item for item in [*PDF_NOT_CARRIED, note]), 0,
+    assert (actual, pages, omissions, body[2]) == (
+        [(0, 0, 2, [*PDF_NOT_CARRIED, note])] * 2, [["Summary"], lines],
+        "\n".join("- " + item for item in [*PDF_NOT_CARRIED, note]),
+        "\n".join(["# Page 1", "", "Summary", "", "# Page 2", "", *lines, ""]),
     ), "ambiguous cell claims require a single readable layout block and a page-specific disclosure"

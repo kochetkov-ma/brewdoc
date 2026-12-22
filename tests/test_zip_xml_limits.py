@@ -14,6 +14,8 @@ from inspection_contract import rendering_result, rendering_stdout
 import brewdoc
 from brewdoc import common
 from brewdoc.cli import main
+from brewdoc.docx import ROUTE as DOC_ROUTE
+from brewdoc.pptx import ROUTE as PRESENTATION_ROUTE
 from test_contract import zero_tally
 from test_documents import docx
 from test_output import tree_state
@@ -28,11 +30,7 @@ SMALL_LIMITS = {
 }
 XML_BYTES = b'<r a="ab">c<a/>de</r>'
 XML_TREE = ("r", {"a": "ab"}, "c", None, (("a", {}, None, "de", ()),))
-DOC_OMISSIONS = [
-    "images, charts and the text drawn inside them",
-    "tracked changes, comments, footnotes, headers and footers",
-    "a table's own formatting - only its cells, row by row",
-]
+DOC_OMISSIONS = list(DOC_ROUTE.not_carried)
 
 
 def limits(monkeypatch, **overrides):
@@ -454,8 +452,7 @@ def presentation_refusal(path, reason):
     """Pin the complete existing zero-slide presentation refusal."""
     return {
         **doc_refusal(path, reason), "route": "presentation", "unit_kind": "slide",
-        "not_carried": ["charts, SmartArt and embedded objects", "image pixels, audio and video",
-                        "animations, transitions, layout and master text, styling and visual positioning"],
+        "not_carried": list(PRESENTATION_ROUTE.not_carried),
     }
 
 

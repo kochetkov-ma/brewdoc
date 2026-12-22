@@ -1,0 +1,315 @@
+{
+ "schema_version": 1,
+ "tasks": [
+  {
+   "id": "A01",
+   "split": "development",
+   "task": "Convert report.pdf and save the Markdown as out/report.md.",
+   "accept": [
+    "brewdoc report.pdf --out out/report.md"
+   ]
+  },
+  {
+   "id": "A02",
+   "split": "development",
+   "task": "Convert paper.pdf to paper.md without the title block, metadata and table of contents.",
+   "accept": [
+    "brewdoc paper.pdf --body-only --out paper.md"
+   ]
+  },
+  {
+   "id": "A03",
+   "split": "development",
+   "task": "Convert only the sheets Calc and Inputs of model.xlsx, Calc first, and save them as model.md.",
+   "accept": [
+    "brewdoc model.xlsx --sheet Calc --sheet Inputs --out model.md"
+   ]
+  },
+  {
+   "id": "A04",
+   "split": "development",
+   "task": "Save the web page https://example.com/news as news.md and make sure that its scripts never run.",
+   "accept": [
+    "brewdoc --url https://example.com/news --no-render-js --out news.md",
+    "brewdoc --url https://example.com/news --render-js never --out news.md"
+   ]
+  },
+  {
+   "id": "A05",
+   "split": "development",
+   "task": "Save the web page https://example.com/app as app.md. Always run its scripts and wait up to 60 seconds.",
+   "accept": [
+    "brewdoc --url https://example.com/app --render-js always --timeout 60 --out app.md"
+   ]
+  },
+  {
+   "id": "A06",
+   "split": "development",
+   "task": "Convert the local file page.html to page.md. Keep only the main article and leave out link addresses.",
+   "accept": [
+    "brewdoc page.html --article --no-links --out page.md"
+   ]
+  },
+  {
+   "id": "A07",
+   "split": "development",
+   "task": "Convert contract.docx to contract.md and also save the full inspection report as report.json.",
+   "accept": [
+    "brewdoc contract.docx --out contract.md --artifact inspection/report=report.json"
+   ]
+  },
+  {
+   "id": "A08",
+   "split": "development",
+   "task": "Print the version of the installed tool.",
+   "accept": [
+    "brewdoc --version"
+   ]
+  },
+  {
+   "id": "A09",
+   "split": "development",
+   "task": "Test offline that the installation works.",
+   "accept": [
+    "brewdoc --self-check"
+   ]
+  },
+  {
+   "id": "A10",
+   "split": "development",
+   "task": "Convert the PDF that is online at https://example.com/a.pdf and save it as a.md.",
+   "accept": [
+    "brewdoc --url https://example.com/a.pdf --out a.md"
+   ]
+  },
+  {
+   "id": "A11",
+   "split": "development",
+   "task": "Convert a.docx and b.docx together with one command.",
+   "accept": []
+  },
+  {
+   "id": "A12",
+   "split": "development",
+   "task": "Recognize the text in scan.pdf, which contains only photos of pages.",
+   "accept": []
+  },
+  {
+   "id": "A13",
+   "split": "development",
+   "task": "Convert data.csv to data.md.",
+   "accept": []
+  },
+  {
+   "id": "A14",
+   "split": "development",
+   "task": "Show the Markdown of notes.docx in the terminal without saving a file.",
+   "accept": [
+    "brewdoc notes.docx"
+   ]
+  },
+  {
+   "id": "A15",
+   "split": "development",
+   "task": "Convert a PDF that another program sends to standard input.",
+   "accept": []
+  },
+  {
+   "id": "A16",
+   "split": "development",
+   "task": "Save https://example.com/shop as shop.md and use the page's linked stylesheets to drop hidden text.",
+   "accept": [
+    "brewdoc --url https://example.com/shop --fetch-css --out shop.md"
+   ]
+  },
+  {
+   "id": "A17",
+   "split": "held-out",
+   "task": "I need the minutes.odt document turned into a Markdown file named minutes.md.",
+   "accept": [
+    "brewdoc minutes.odt --out minutes.md"
+   ]
+  },
+  {
+   "id": "A18",
+   "split": "held-out",
+   "task": "I need the slides.pptx presentation saved as a Markdown file at notes/slides.md. The notes folder doesn't exist yet.",
+   "accept": [
+    "brewdoc slides.pptx --out notes/slides.md"
+   ]
+  },
+  {
+   "id": "A19",
+   "split": "held-out",
+   "task": "Convert only the sheet named Q3 2026 of budget.xlsb and save it as q3.md.",
+   "accept": [
+    "brewdoc budget.xlsb --sheet 'Q3 2026' --out q3.md"
+   ]
+  },
+  {
+   "id": "A20",
+   "split": "held-out",
+   "task": "Save the whole web page https://example.com/guide as guide.md, but without the link addresses.",
+   "accept": [
+    "brewdoc --url https://example.com/guide --no-links --out guide.md"
+   ]
+  },
+  {
+   "id": "A21",
+   "split": "held-out",
+   "task": "I want only the main story text from https://example.com/blog/post saved as post.md, without the menus, sidebars, or related-links boxes.",
+   "accept": [
+    "brewdoc --url https://example.com/blog/post --article --out post.md",
+    "brewdoc --url https://example.com/blog/post --article --body-only --out post.md",
+    "brewdoc --url https://example.com/blog/post --article --no-links --out post.md",
+    "brewdoc --url https://example.com/blog/post --article --body-only --no-links --out post.md"
+   ]
+  },
+  {
+   "id": "A22",
+   "split": "held-out",
+   "task": "Convert mail.eml to mail.md. The file should hold only the message, without the added title, metadata and contents.",
+   "accept": [
+    "brewdoc mail.eml --body-only --out mail.md"
+   ]
+  },
+  {
+   "id": "A23",
+   "split": "held-out",
+   "task": "Save https://example.com/live as live.md and run the scripts of the page in any case.",
+   "accept": [
+    "brewdoc --url https://example.com/live --render-js always --out live.md"
+   ]
+  },
+  {
+   "id": "A24",
+   "split": "held-out",
+   "task": "Save https://example.com/static as static.md and give up after 10 seconds.",
+   "accept": [
+    "brewdoc --url https://example.com/static --timeout 10 --out static.md"
+   ]
+  },
+  {
+   "id": "A25",
+   "split": "held-out",
+   "task": "Print the main article of the local file page.html in the terminal. Do not save a file.",
+   "accept": [
+    "brewdoc page.html --article"
+   ]
+  },
+  {
+   "id": "A26",
+   "split": "held-out",
+   "task": "Convert the sheets Costs, Income and Summary of data.ods in this order to all.md, without title block, metadata and contents.",
+   "accept": [
+    "brewdoc data.ods --sheet Costs --sheet Income --sheet Summary --body-only --out all.md"
+   ]
+  },
+  {
+   "id": "A27",
+   "split": "held-out",
+   "task": "Convert all PDF files in the folder reports with one command.",
+   "accept": []
+  },
+  {
+   "id": "A28",
+   "split": "held-out",
+   "task": "Translate letter.docx into German and save it as Markdown.",
+   "accept": []
+  },
+  {
+   "id": "A29",
+   "split": "held-out",
+   "task": "Convert report.pdf to an HTML file.",
+   "accept": []
+  },
+  {
+   "id": "A30",
+   "split": "held-out",
+   "task": "Convert the old Word 97 file old.doc to old.md.",
+   "accept": []
+  },
+  {
+   "id": "A31",
+   "split": "held-out",
+   "task": "Convert only pages 3 to 5 of report.pdf.",
+   "accept": []
+  },
+  {
+   "id": "A32",
+   "split": "held-out",
+   "task": "Save https://example.com/members as members.md. The page asks for a user name and a password.",
+   "accept": []
+  },
+  {
+   "id": "A33",
+   "split": "held-out",
+   "task": "Convert macros.xlsm to macros.md and also save the full inspection report as macros.json.",
+   "accept": [
+    "brewdoc macros.xlsm --out macros.md --artifact inspection/report=macros.json"
+   ]
+  },
+  {
+   "id": "A34",
+   "split": "held-out",
+   "task": "Convert the workbook that is online at https://example.com/figures.xlsx and save it as figures.md.",
+   "accept": [
+    "brewdoc --url https://example.com/figures.xlsx --out figures.md"
+   ]
+  },
+  {
+   "id": "A35",
+   "split": "held-out",
+   "task": "Turn photo.jpg, a picture of a paper receipt, into text.",
+   "accept": []
+  },
+  {
+   "id": "A36",
+   "split": "held-out",
+   "task": "I want only the text of https://example.com/docs saved as docs.md, without menus or sidebars. Any scripts on the page must not run, and the job must stop after 45 seconds if it hasn't finished.",
+   "accept": [
+    "brewdoc --url https://example.com/docs --article --no-render-js --timeout 45 --out docs.md",
+    "brewdoc --url https://example.com/docs --article --body-only --no-render-js --timeout 45 --out docs.md",
+    "brewdoc --url https://example.com/docs --article --no-links --no-render-js --timeout 45 --out docs.md",
+    "brewdoc --url https://example.com/docs --article --body-only --no-links --no-render-js --timeout 45 --out docs.md",
+    "brewdoc --url https://example.com/docs --article --render-js never --timeout 45 --out docs.md",
+    "brewdoc --url https://example.com/docs --article --body-only --render-js never --timeout 45 --out docs.md",
+    "brewdoc --url https://example.com/docs --article --no-links --render-js never --timeout 45 --out docs.md",
+    "brewdoc --url https://example.com/docs --article --body-only --no-links --render-js never --timeout 45 --out docs.md"
+   ]
+  },
+  {
+   "id": "A37",
+   "split": "held-out",
+   "task": "Convert every sheet of prices.xls and save the result as prices.md.",
+   "accept": [
+    "brewdoc prices.xls --out prices.md"
+   ]
+  },
+  {
+   "id": "A38",
+   "split": "held-out",
+   "task": "Save https://example.com/wiki as wiki.md without title block, metadata and contents.",
+   "accept": [
+    "brewdoc --url https://example.com/wiki --body-only --out wiki.md"
+   ]
+  },
+  {
+   "id": "A39",
+   "split": "held-out",
+   "task": "Convert the file \"Annual Report 2026.pdf\" and save the Markdown as annual.md.",
+   "accept": [
+    "brewdoc 'Annual Report 2026.pdf' --out annual.md"
+   ]
+  },
+  {
+   "id": "A40",
+   "split": "held-out",
+   "task": "The page https://example.com/page has text that its stylesheets hide, so no visitor sees it in a browser. I want page.md without that hidden text, and the page's scripts must not run.",
+   "accept": [
+    "brewdoc --url https://example.com/page --fetch-css --no-render-js --out page.md",
+    "brewdoc --url https://example.com/page --fetch-css --render-js never --out page.md"
+   ]
+  }
+ ]
+}

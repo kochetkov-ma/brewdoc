@@ -69,7 +69,7 @@ def _members(sheet_records, *, names=b"", supporting=b"", references=b"", extra=
     for _ordinal, part, _source in extra:
         kind = next((value for prefix, value in (("xl/externalLinks/", "externalLink"), ("xl/tables/", "table"),
                     ("xl/pivotCache/", "pivotCacheDefinition"), ("xl/metadata.bin", "sheetMetadata"),
-                    ("xl/sharedStrings.bin", "sharedStrings"))
+                    ("xl/sharedStrings.bin", "sharedStrings"), ("xl/comments", "comments"))
                      if part.startswith(prefix) and part.endswith(".bin")), None)
         if kind:
             types += '<Override PartName="/' + part + '" ContentType="application/vnd.ms-excel.' + kind + '"/>'
@@ -88,6 +88,103 @@ def _inspect(members, *, limits=None):
     document = context.document(b"synthetic-xlsb", "sample.xlsb", parent=None, location={"kind": "source"})
     inspect_biff12(b"synthetic-xlsb", "sample.xlsb", context, document, members=members)
     return context
+
+
+@pytest.mark.parametrize("sheet, expected", [
+    (b"", ("unavailable", "XLSB sheet part stops before the end of its cells")),
+    (_record(129) + _record(145) + _row(0) + _record(130), (
+        "unavailable", "XLSB sheet part stops before the end of its cells")),
+    (_record(129) + _record(130), ("complete", "all admitted BIFF12 source records inspected")),
+], ids=["empty-part", "end-of-cells-lost", "chart-sheet"])
+def test_xlsb_sheet_part_without_the_end_of_its_cells_is_no_complete_sheet(sheet, expected):
+    # GIVEN a sheet part that is empty, loses the end of its cell table, or never had a cell table
+    members = list(_members(b""))
+    members[2] = (*members[2][:2], sheet)
+    # WHEN the workbook is inspected
+    coverage = _inspect(members).coverage[("document/000001", "cells")]
+    # THEN only the last one counts as read completely
+    assert (coverage["status"], coverage["reason"]) == expected, "coverage of a cut sheet"
+
+
+def _comment(author, row, column, text, more=0):
+    """Frame one comment as Excel writes it, with its cell or `more` rows and columns, an empty identifier and a run."""
+    return (_record(635, struct.pack("<IIIII", author, row, row + more, column, column + more) + bytes(16))
+            + _record(637, b"\1" + _wide(text) + struct.pack("<IHH", 1, 1, 2)) + _record(636))
+
+
+ANN = _record(630) + _record(632, _wide("Ann")) + _record(632, _wide("Bob")) + _record(631)
+CALL = {"coordinate_unit": "utf16-code-units", "flags": 1, "runs": [{"character": 1, "font_index": 2}], "phonetic": None, "phonetic_runs": []}
+END = _record(629)
+OWNED = ("comments", "../comments1.bin")
+SHEET_1 = {"sheet": "Bob's input", "sheet_ordinal": 2}
+
+
+@pytest.mark.parametrize("records, relation, expected, status, reason", [
+    pytest.param(ANN + _record(633) + _comment(1, 4, 2, "Call") + _comment(0, 0, 0, "Total\nchecked") + _record(634) + END,
+                 OWNED, [("Call", "Bob", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"}),
+                              ("Total\nchecked", "Ann", {**SHEET_1, "cell": "A1", "qualified_cell": "'Bob''s input'!A1"})],
+                 "complete", "all admitted BIFF12 source records inspected", id="authors-and-cells"),
+    pytest.param(ANN + _comment(1, 4, 2, "Call", 3) + END, OWNED,
+                 [("Call", "Bob", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
+                 "complete", "all admitted BIFF12 source records inspected", id="merged-cells"),
+    pytest.param(ANN + _comment(0, 4, 2, "Call") + END, ("other", "../comments1.bin"), [("Call", "Ann", {"cell": "C5"})],
+                 "partial", "comment part does not belong to exactly one sheet", id="no-sheet"),
+    pytest.param(ANN + _comment(2, 4, 2, "Call") + END, OWNED,
+                 [("Call", None, {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
+                 "partial", "BIFF12 comment names an absent author", id="absent-author"),
+    pytest.param(ANN + _comment(0, 4, 2, "Call") + END, ("comments", "../../../out.bin"), [("Call", "Ann", {"cell": "C5"})],
+                 "partial", "OOXML relationship target leaves the package: ../../../out.bin; "
+                 "comment part does not belong to exactly one sheet", id="link-out-of-the-package"),
+    pytest.param(_record(637, b"\0" + _wide("Lost")) + _record(635, bytes(36)) + _record(636) + END, OWNED, [],
+                 "unavailable", "BIFF12 comment text has no cell; BIFF12 comment has no readable text", id="text-and-cell-apart"),
+    pytest.param(ANN + _comment(0, 4, 2, "Call"), OWNED,
+                 [("Call", "Ann", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
+                 "partial", "BIFF12 source part has a missing or duplicate container boundary", id="cut-part"),
+    pytest.param(ANN + _record(900) + END, OWNED, [],
+                 "unavailable", "unsupported BIFF12 record 0x0384 may contain required metadata", id="unknown-record"),
+])
+def test_xlsb_comments_name_their_cell_and_author(records, relation, expected, status, reason):
+    # GIVEN a comments part that the relationships of one sheet name
+    members = list(_members(_record(145) + _record(146), extra=((5, "xl/comments1.bin", _record(628) + records),)))
+    link = ('<Relationship Id="c" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" '
+            'Target="%s"/></Relationships>' % relation).encode()
+    members[3] = (*members[3][:2], members[3][2].replace(b"</Relationships>", link))
+    # WHEN the workbook is inspected
+    context = _inspect(members)
+    # THEN each comment is a finding like in XLS, and only damaged ones leave the text incomplete
+    coverage = context.coverage[("document/000001", "text")]
+    actual = [(item["text"], item["details"]["author"], {key: value for key, value in item["location"].items()
+               if key in ("sheet", "sheet_ordinal", "cell", "qualified_cell")}, item["details"]["rich_text"])
+              for item in context.findings if item["kind"] == "comment"]
+    assert (actual, coverage["status"], coverage["reason"]) == ([(*item, CALL) for item in expected], status, reason), (
+        "comments of one XLSB sheet")
+
+
+def test_xlsb_comments_part_of_two_sheets_keeps_its_text_but_claims_no_sheet():
+    # GIVEN two sheets whose relationships name one comments part
+    link = (b'<Relationship Id="c" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" '
+            b'Target="../comments1.bin"/></Relationships>')
+    cells = _record(145) + _record(146)
+    members = list(_members(cells, supporting=_record(156, struct.pack("<II", 0, 3) + _wide("r2") + _wide("Second")), extra=(
+        (5, "xl/comments1.bin", _record(628) + ANN + _comment(1, 4, 2, "Call") + END),
+        (6, "xl/worksheets/sheet2.bin", _record(129) + cells + _record(130)))))
+    links = members[3][2].replace(b"</Relationships>", link)
+    for index, old, new in ((1, b"</Relationships>", b'<Relationship Id="r2" Type="worksheet" '
+                             b'Target="worksheets/sheet2.bin"/></Relationships>'),
+                            (3, b"</Relationships>", link),
+                            (6, b"</Types>", b'<Override PartName="/xl/worksheets/sheet2.bin" '
+                             b'ContentType="application/vnd.ms-excel.worksheet"/></Types>')):
+        assert members[index][2].count(old) == 1, "each part must hold its end tag once"
+        members[index] = (*members[index][:2], members[index][2].replace(old, new))
+    members.append((9, "xl/worksheets/_rels/sheet2.bin.rels", links))
+    # WHEN the workbook is inspected
+    context = _inspect(members)
+    # THEN the text is there without a guessed sheet, and the gap is named
+    coverage = context.coverage[("document/000001", "text")]
+    assert ([(item["text"], item["details"]["author"], item["location"]["cell"], item["location"].get("sheet"))
+             for item in context.findings if item["kind"] == "comment"], coverage["status"], coverage["reason"]) == (
+        [("Call", "Bob", "C5", None)], "partial", "comment part does not belong to exactly one sheet"), (
+        "a shared comment must not be given to one of its sheets")
 
 
 def test_biff12_preserves_offset_error_blank_cells_hidden_metadata_names_and_exact_targets():
@@ -194,6 +291,48 @@ def test_biff12_retains_unknown_record_locations_and_never_claims_complete_seman
         ("xl/worksheets/sheet1.bin", 16_383, 6)], "unknown records must remain located opaque evidence"
     assert context.coverage[("document/000001", "cells")]["status"] == "partial", (
         "an unknown semantic record cannot leave recovered cell coverage complete")
+
+
+def test_biff12_phonetic_display_settings_are_known_and_keep_coverage_complete():
+    # GIVEN a sheet that ends with the font, type and alignment of its phonetic guides (MS-XLSB 2.4.744)
+    records = _row(4) + _record(5, _cell(2, struct.pack("<d", 42))) + _record(537, struct.pack("<HII", 1, 1, 1))
+    # WHEN the workbook is inspected
+    context = _inspect(_members(records))
+    # THEN the settings are no unknown record and no cell counts as possibly missing
+    assert ([item for item in context.findings if item["kind"] == "opaque-biff12-record"],
+            context.coverage[("document/000001", "cells")]["status"]) == ([], "complete"), (
+        "display settings of phonetic guides must not lower the coverage")
+
+
+def test_biff12_short_cells_follow_the_cell_before_and_restart_in_each_row():
+    # GIVEN every short cell record behind a full one, and a row that starts with a short one
+    style = struct.pack("<I", 0)
+    records = (_row(4) + _record(5, _cell(2, struct.pack("<d", 42))) + _record(12, style)
+               + _record(13, style + struct.pack("<I", 7 << 2 | 2)) + _record(14, style + b"\x07")
+               + _record(15, style + b"\x01") + _record(16, style + struct.pack("<d", 5))
+               + _record(17, style + _wide("text")) + _record(18, style + struct.pack("<I", 0))
+               + _row(5) + _record(14, style + b"\x2a"))
+    strings = _record(159, struct.pack("<II", 1, 1)) + _record(19, b"\0" + _wide("shared")) + _record(160)
+    # WHEN the workbook is inspected
+    context = _inspect(_members(records, extra=((7, "xl/sharedStrings.bin", strings),)))
+    # THEN each cell has the next column of its row, and nothing is reported as unsupported
+    cells = [(item["location"]["cell"], item["details"]["value"], item["details"]["value_type"])
+             for item in context.findings if item["kind"] == "cell"]
+    assert (cells, context.coverage[("document/000001", "cells")]["status"]) == ([
+        ("C5", 42.0, "number"), ("D5", None, "blank"), ("E5", 7, "number"), ("F5", "#DIV/0!", "error"),
+        ("G5", True, "boolean"), ("H5", 5.0, "number"), ("I5", "text", "string"), ("J5", "shared", "string"),
+        ("A6", "#N/A", "error")], "complete"), "a short record must keep its address, its value and its error"
+
+
+def test_biff12_short_cell_number_outside_a_sheet_stays_an_unknown_record():
+    # GIVEN the number of a short cell in the workbook part, where Excel writes it for something else
+    context = _inspect(_members(_row(4) + _record(5, _cell(2, struct.pack("<d", 42))), names=_record(16, bytes(8))))
+    # WHEN the unknown records are listed
+    unknown = [(item["location"]["part"], item["location"]["record_type"])
+               for item in context.findings if item["kind"] == "opaque-biff12-record"]
+    # THEN it is not mistaken for a cell that was read
+    assert (unknown, context.coverage[("document/000001", "cells")]["status"]) == (
+        [("xl/workbook.bin", 16)], "partial"), "a record that nobody read must stay visible in the report"
 
 
 def test_biff12_uses_the_operation_record_budget_before_admitting_records():
@@ -331,6 +470,33 @@ def test_biff12_controls_objects_and_drawing_relationships_retain_payload_artifa
     assert actions == [{"automatic_load": True, "linked": False, "update_mode": 0,
                         "shape_id": 8, "progid": "Package.Object"}], (
         "the original automatic object-load action must be visible without running it")
+
+
+@pytest.mark.parametrize("copies, expected", [
+    (1, (b"<drawing/>", [])), (2, (None, ["binary object package target is ambiguous"]))],
+    ids=["one-part", "two-parts"])
+def test_biff12_drawing_part_read_as_xml_is_one_target(copies, expected):
+    # GIVEN a sheet drawing whose package part is kept as bytes and as an XML tree, once or under a repeated name
+    members = _members(_record(550, _wide("drawing")), extra=tuple(
+        (5 + index, "xl/drawings/drawing1.xml", b"<drawing/>") for index in range(copies)))
+    relations = members[3][2].replace(
+        b"</Relationships>", b'<Relationship Id="drawing" Target="../drawings/drawing1.xml"/></Relationships>')
+    context = InspectionContext()
+    document = context.document(b"synthetic", "sample.xlsb", parent=None, location={"kind": "source"})
+    for index in range(copies):
+        location = {"kind": "package", "part": "xl/drawings/drawing1.xml", "member_ordinal": 5 + index}
+        artifact = context.payload(document, "xml", location, b"<drawing/>", "application/xml")
+        raw = context.component(document, "xml", location, data=b"<drawing/>", artifact=artifact)
+        context.component(document, "xml-tree", location, artifact=artifact, parent_component=raw)
+    # WHEN the sheet names its drawing
+    inspect_biff12(b"synthetic", "sample.xlsb", context, document,
+                   members=(*members[:3], (4, members[3][1], relations), *members[4:]))
+    # THEN one part is one target and only a repeated name is ambiguous
+    drawing = [item["artifact"] for item in context.findings if item["kind"] == "drawing"]
+    assert len(drawing) == 1, "the sheet must name exactly one drawing"
+    reasons = context.coverage[document, "links"]["reason"].split("; ")
+    assert (context.payloads.get(drawing[0]), [reason for reason in reasons if "ambiguous" in reason]) == expected, (
+        "two views of a part are no two parts")
 
 
 def test_biff12_recovers_dde_item_cache_arrays_with_values_errors_blanks_and_source_names():
@@ -758,6 +924,25 @@ def test_biff12_rich_string_phonetics_preserve_source_and_pronunciation_coordina
         "phonetic": "kan", "phonetic_runs": [{"phonetic_character": 0, "source_character": 0,
         "source_length": 1, "font_index": 2, "flags": 3}]})], (
         "phonetic text must not replace or erase the original source cell text")
+
+
+@pytest.mark.parametrize(("runs", "expected"), [
+    (struct.pack("<I6H2H", 2, 0, 0, 2, 3, 2, 1, 1, 0x35), [(0, 0, 2, 1, 0x35), (3, 2, 1, 1, 0x35)]),
+    (struct.pack("<I5H5H", 2, 0, 0, 2, 1, 4, 3, 2, 1, 5, 6), [(0, 0, 2, 1, 4), (3, 2, 1, 5, 6)]),
+    (struct.pack("<I2H", 0, 1, 0x35), []),
+    (struct.pack("<I", 0), []),
+], ids=["font once, as Excel writes", "font per run, as specified", "font without runs", "nothing"])
+def test_biff12_phonetic_runs_are_read_in_the_layouts_of_excel_and_of_the_specification(runs, expected):
+    # GIVEN a phonetic string whose record length tells the two run layouts apart
+    source = b"\x02" + _wide("豊田車") + _wide("トヨタクルマ") + runs
+    # WHEN the cell is inspected
+    context = _inspect(_members(_row(4) + _record(62, _cell(2, source))))
+    # THEN the cell keeps its text and every run its coordinates, font and flags
+    fields = ("phonetic_character", "source_character", "source_length", "font_index", "flags")
+    cells = [(item["details"]["value"], item["details"]["rich_text"]["phonetic"],
+              [tuple(run[field] for field in fields) for run in item["details"]["rich_text"]["phonetic_runs"]])
+             for item in context.findings if item["kind"] == "cell"]
+    assert cells == [("豊田車", "トヨタクルマ", expected)], "phonetic runs"
 
 
 @pytest.mark.parametrize("source", [

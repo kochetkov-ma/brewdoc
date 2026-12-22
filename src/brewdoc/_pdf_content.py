@@ -4,16 +4,25 @@ from __future__ import annotations
 
 import bisect
 import io
+import re
 import zlib
+from binascii import unhexlify
 
 from pdfminer.ccitt import CCITTG4Parser
-from pdfminer.psparser import PSBaseParser, PSEOF, PSException, PSKeyword, PSLiteral, literal_name
+from pdfminer.psparser import KWD, LIT, PSBaseParser, PSEOF, PSException, PSKeyword, PSLiteral, literal_name
 
 from brewdoc.common import BrewdocError
 
 
 _SPACE = b"\x00\t\n\x0c\r "
 _DELIMITERS = b"()<>[]{}/%"
+# Tokens with one native reading, grouped in _PLAIN_VALUES order. 99 digits stay below int() limits;
+# the possessive hex group keeps long strings from growing the regex stack.
+_PLAIN = re.compile(rb"""([\x00\t\n\x0c\r ]*)(?:
+    (?:([+-]?[0-9]{1,99}) | ([+-]?(?:[0-9]+\.[0-9]*|\.[0-9]+))
+       | ((?!true|false|null)[A-Za-z][A-Za-z0-9*]*|['"]) | /([\w.+-]*))(?=[\x00\t\n\x0c\r ()<>\[\]{}/%])
+    | (\[|\]|<<|>>) | \(([^()\\]*)\) | <((?:[0-9A-Fa-f]{2})*+)>)""", re.VERBOSE)
+_PLAIN_VALUES = (None, None, int, float, KWD, lambda raw: LIT(raw.decode("ascii")), KWD, bytes, unhexlify)
 _ALIASES = {"W": "Width", "H": "Height", "BPC": "BitsPerComponent",
             "CS": "ColorSpace", "F": "Filter", "DP": "DecodeParms", "IM": "ImageMask",
             "D": "Decode", "I": "Interpolate"}
@@ -95,7 +104,7 @@ class _Cursor:
             self.take()
 
 
-def _token(cursor):
+def _scan_token(cursor):
     """Bound a lexical token before native parsing can grow its token accumulator."""
     while cursor.pos < cursor.length:
         cursor.whitespace()
@@ -148,6 +157,25 @@ def _token(cursor):
     if isinstance(token, PSKeyword) and token.name == b"null":
         token = None
     return start, cursor.pos, token
+
+
+def _token(cursor):
+    """Match one plain token with the exact charges of `_scan_token`, which reads all others."""
+    if cursor.pos == cursor.length:
+        return None
+    index = bisect.bisect_right(cursor.starts, cursor.pos) - 1
+    base = cursor.starts[index]
+    match = _PLAIN.match(cursor.segments[index]["data"], cursor.pos - base)
+    if match is None:
+        return _scan_token(cursor)
+    start, end, kind = base + match.end(1), base + match.end(), match.lastindex
+    size, limits = end - start, cursor.context.limits
+    # Near a limit, scan by byte so the refusal keeps its partial charges and position.
+    if (size > limits["payload_bytes"] or not limits["nesting"] or not cursor.context.admit(
+            end - cursor.pos + size * (size // PSBaseParser.BUFSIZ + 1), size * 5 + 1, 2)):
+        return _scan_token(cursor)
+    cursor.pos = end
+    return start, end, _PLAIN_VALUES[kind](match[kind])
 
 
 def _object(cursor, token, depth=0):

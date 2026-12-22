@@ -68,15 +68,13 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "doc",
   "tables": 1,
-  "text_regions": 10,
+  "text_regions": 12,
   "unit_keys": [
    "chapter/000001",
-   "chapter/000002",
-   "chapter/000003",
-   "chapter/000004"
+   "chapter/000002"
   ],
   "unit_kind": "chapter",
-  "units": 4
+  "units": 2
  },
  "docx/tika-testWORD_various.docx": {
   "artifacts": [],
@@ -86,7 +84,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "doc",
   "tables": 1,
-  "text_regions": 28,
+  "text_regions": 30,
   "unit_keys": [
    "chapter/000001"
   ],
@@ -140,8 +138,8 @@
  },
  "epub/epubcheck-minimal.epub": {
   "accepted_output": {
-   "markdown_sha256": "6a73472d45e05534c5b0e7d0219ea1873fe4268242104a508c2cfd8c505cf785",
-   "markdown_utf8_bytes": 1949,
+   "markdown_sha256": "afb39eebeb1bac41a30c32cb1725281da4a8a86acbbf307fadf98f70cb715217",
+   "markdown_utf8_bytes": 1998,
    "normalization": "receipt.out=null; Markdown bytes unchanged",
    "receipt": {
     "artifacts": [],
@@ -162,9 +160,9 @@
     "markdown_schema": "brewdoc.markdown/2",
     "not_carried": [
      "CSS, layout, pagination and font rendering",
-     "scripts, forms and active media",
+     "scripts, form controls except task list checkboxes, and active media",
+     "text styling and layout inside code and formulas",
      "image pixels, images without alt text and graphical SVG content",
-     "unsupported SVG and MathML semantics",
      "navigation semantics beyond declared TOC hierarchy"
     ],
     "out": null,
@@ -200,8 +198,8 @@
  },
  "epub/standardebooks-herland.epub": {
   "accepted_output": {
-   "markdown_sha256": "3eba52207d5fb604dcd29c478e1cc3945ceee93485b154877398b0111655dc04",
-   "markdown_utf8_bytes": 317606,
+   "markdown_sha256": "f1c93121c05cafd8cb7d392824d8f35095a3b72fa65a34dee1586e3738a533cb",
+   "markdown_utf8_bytes": 316868,
    "normalization": "receipt.out=null; Markdown bytes unchanged",
    "receipt": {
     "artifacts": [],
@@ -222,9 +220,9 @@
     "markdown_schema": "brewdoc.markdown/2",
     "not_carried": [
      "CSS, layout, pagination and font rendering",
-     "scripts, forms and active media",
+     "scripts, form controls except task list checkboxes, and active media",
+     "text styling and layout inside code and formulas",
      "image pixels, images without alt text and graphical SVG content",
-     "unsupported SVG and MathML semantics",
      "navigation semantics beyond declared TOC hierarchy"
     ],
     "out": null,
@@ -296,7 +294,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "html",
   "tables": 2,
-  "text_regions": 41,
+  "text_regions": 25,
   "unit_keys": [
    "chapter/000001"
   ],
@@ -419,35 +417,42 @@
   "unit_kind": "none",
   "units": 0
  },
- "odp/tika-testMasterFooter.odp": {
+ "odp/docling-odf_presentation_01.odp": {
   "artifacts": [],
   "file_ok": true,
   "markdown_schema": "brewdoc.markdown/2",
   "rc": 0,
   "receipt_schema": "brewdoc.receipt/1",
   "route": "odp",
-  "tables": 0,
-  "text_regions": 0,
+  "tables": 1,
+  "text_regions": 26,
   "unit_keys": [
-   "slide/000001"
+   "slide/000001",
+   "slide/000002",
+   "slide/000003"
   ],
   "unit_kind": "slide",
-  "units": 1
+  "units": 3
+ },
+ "odp/tika-testMasterFooter.odp": {
+  "file_ok": false,
+  "rc": 1,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "odp",
+  "tables": 0,
+  "text_regions": 0,
+  "unit_kind": "slide",
+  "units": 0
  },
  "odp/tika-testODPMacro.odp": {
-  "artifacts": [],
-  "file_ok": true,
-  "markdown_schema": "brewdoc.markdown/2",
-  "rc": 0,
+  "file_ok": false,
+  "rc": 1,
   "receipt_schema": "brewdoc.receipt/1",
   "route": "odp",
   "tables": 0,
   "text_regions": 0,
-  "unit_keys": [
-   "slide/000001"
-  ],
   "unit_kind": "slide",
-  "units": 1
+  "units": 0
  },
  "ods/calamine-any_sheets.ods": {
   "artifacts": [],
@@ -540,7 +545,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "odt",
   "tables": 0,
-  "text_regions": 7,
+  "text_regions": 13,
   "unit_keys": [
    "chapter/000001"
   ],
@@ -585,7 +590,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 15,
-  "text_regions": 85,
+  "text_regions": 90,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -626,7 +631,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 3,
-  "text_regions": 161,
+  "text_regions": 156,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -667,7 +672,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 8,
-  "text_regions": 78,
+  "text_regions": 76,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -732,7 +737,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 2,
-  "text_regions": 76,
+  "text_regions": 99,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -761,7 +766,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "pdf",
   "tables": 1,
-  "text_regions": 26,
+  "text_regions": 25,
   "unit_keys": [
    "page/000001",
    "page/000002",
@@ -854,7 +859,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "presentation",
   "tables": 1,
-  "text_regions": 30,
+  "text_regions": 14,
   "unit_keys": [
    "slide/000001",
    "slide/000002",
@@ -903,7 +908,7 @@
   "rc": 0,
   "receipt_schema": "brewdoc.receipt/1",
   "route": "sheet",
-  "tables": 2,
+  "tables": 1,
   "text_regions": 0,
   "unit_keys": [
    "sheet/000001",

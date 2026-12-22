@@ -1,0 +1,163 @@
+# Scripts on web pages
+
+This page lists when BrewDoc runs the scripts of a web page, what its engine supports and what happens when a script fails.
+
+It is for people who need to know why a page came out incomplete. The short guide is [Websites](web.md).
+
+## The engine
+
+BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both are part of the installation, and nothing is downloaded at run time. There is no browser, no layout and no screen. **Most pages that build their whole content with scripts need more than this engine:** BrewDoc found 4 of 112 facts on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
+
+| Installation | Scripts |
+|---|---|
+| Python package on Windows x64, macOS with Apple Silicon, Linux x64 and ARM64 (glibc and Alpine) | Yes |
+| Standalone, npm and Homebrew | Yes |
+| Intel Mac, 32-bit or free-threaded Python | Not supported. Without the engine, pages convert without scripts |
+
+If the engine is missing, the default mode converts what the page holds without scripts, marks it as partial and adds `javascript_unavailable` to the errors. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
+
+## When scripts run
+
+In the default mode and with `--render-js auto`, one of these signs is enough:
+
+- The page has under 1,000 visible characters and asks to enable JavaScript.
+- It has under 200 visible characters and an empty `#root`, `#app`, `#__next` or `#__nuxt`.
+- The main section, or the page without one, has under 200 characters, and an inline script fills an empty or `Loading…` container.
+- The main section holds only a loading message, and a script file is linked.
+- The main section is empty, and a module or a deferred script is linked.
+- A short page writes its content with `document.write`.
+- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. BrewDoc then runs the scripts only to be sure: they can add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
+
+A captcha is refused before any script runs, and so is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
+
+BrewDoc can miss a page that looks complete but loads more later. `--render-js always` can help with such a page.
+
+## When the capture ends
+
+Scripts are done when no request is open, no script is waiting and no timer is due within 500 ms. BrewDoc waits for a later timer in two cases:
+
+- It can see that the timer fills an empty or `Loading…` container. The limit is 12 seconds of page time.
+- The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`. The limit is 3 seconds of page time, or 100 timers.
+
+When nothing is left over and nothing failed, the capture is `settled`, otherwise `partial`.
+
+**Page time** is a clock of its own. It counts 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When nothing else is left to do, it jumps to the next timer. So the load of your computer does not decide which timers run. `Date` starts at the real date in the time zone of your computer, so a page that prints today's date changes every day.
+
+In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`.
+
+## Why a capture is partial
+
+`partial` warns that something may be missing. It does not prove a loss. Once scripts have run, each of these is enough, even when all text is there:
+
+- The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
+- A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
+- A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
+- A script opens another address, or an endless list was stopped after five more parts.
+- Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
+
+`errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
+
+- `script_execution_failed`: A script stopped with an error
+- `javascript_callback_failed`: A timer or event function stopped with an error
+- `unhandled_promise_rejection`: A promise failed, and the page did not handle it
+- `script_resource_failed`: A script file did not load
+- `ancillary_transport_failed`: A request failed or its answer was refused
+- `cors_denied`: Another site does not allow the request
+- `request_options_unsupported`: A request with POST, cookies or another special option
+- `request_headers_unsupported`: A request with its own headers
+- `resource_encoding_unsupported`: A loaded file is not UTF-8
+- `csp_policy_unsupported`: The page has a content security policy
+- `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
+- `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
+- `promise_completion_unobservable`: A script changed how promises work, so their end is not visible
+- `page_redirect_not_followed`: A script opened another address. The page before it was converted
+- `scroll_loading_limited`: An endless list was stopped after five more parts
+- `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted
+- `capture_timeout`: The time for scripts was over
+- `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
+- `javascript_unavailable`: The engine is missing
+- `javascript_required`: Only the summary for search engines was found
+- `initial_html_…_fallback`: The original page was converted. The [names](#what-happens-when-something-fails) say why
+
+Any other `category` is the step that refused, such as `dns` or `resource`.
+
+## What scripts can use
+
+| Area | Supported |
+|---|---|
+| Scripts | Classic scripts, modules, static and dynamic imports, inline modules |
+| Page | Reading and changing elements, events, open shadow roots, `MutationObserver`, `DOMContentLoaded`, `load` |
+| Visibility | `IntersectionObserver` reports every shown element as visible, once |
+| Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
+| Network | `fetch` and `XMLHttpRequest` with GET. Other sites must allow it by CORS |
+| Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL`, `<base>` |
+| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
+| Language | `Intl` for English and UTC. Another language or time zone is an error. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
+| Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
+| Screen | A fixed width of 1,024 pixels, `matchMedia` for screen and width |
+| Cookies | Reads as empty, writes are ignored |
+
+**Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
+
+A page opened by `https` gets no scripts and no data from `http` addresses, as in a browser, and the capture is then `partial`. A redirect from `https` to `http` refuses the page.
+
+**Not supported:** clicks of a user, frames, workers, WebSockets, closed shadow roots, import maps, audio and video, logins, POST requests.
+
+There is one exception for POST. On `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search request without any user data.
+
+## What happens when something fails
+
+| Event | Result |
+|---|---|
+| One script has an error | The other scripts run on. `partial` |
+| A script file or data request fails | The page continues without it. `partial` |
+| A page limit is reached: script size, timers, promise jobs, storage, memory | Scripts stop and the original page is converted. `partial`, see the kinds below |
+| The time is over | The page as it is, or the original page if the engine does not answer. `partial` |
+| A script clears the content it should fill | The original page. `partial` |
+| The page needs more than 100 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
+| A script asks for a private address, or breaks a safety rule | Refused |
+| The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
+| The engine crashes or cannot be stopped | Refused |
+
+A short page that was readable before its scripts ran is not refused for these reasons. It stays as loaded, as `partial`.
+
+A limit, or an error that the page does not catch, gives `partial` or a refusal. An error that the page catches itself is not reported.
+
+`acquisition.snapshot.kind` in the [receipt](receipt.md#web-addresses) names what was converted:
+
+- `static_html`: The page as loaded, no scripts
+- `javascript_dom`: The page after its scripts
+- `document`: A PDF, Office or other document
+- `embedded_data`: The summary for search engines, at least 200 characters
+- `initial_html_timeout_fallback`: The original page, because the engine did not answer in time
+- `initial_html_heap_fallback`: The original page, because scripts used up their memory
+- `initial_html_timer_fallback`: The original page, because of too many timers
+- `initial_html_job_fallback`: The original page, because of too many promise jobs
+- `initial_html_storage_fallback`: The original page, because scripts stored too much
+- `initial_html_script_size_fallback`: The original page, because its scripts are too large
+- `initial_html_dom_fallback`: The original page, because scripts changed the page in a way that cannot be read safely
+- `initial_html_content_fallback`: The original page, because its scripts lost the content
+
+## Hidden text and style sheets
+
+- Text hidden by an element's own style, by `hidden` or by `aria-hidden` is left out.
+- Rules for `display` in the page's own `<style>` blocks count at a width of 1,024 pixels.
+- `--fetch-css` also loads up to four linked style sheets from the same site, 64 KiB together. If they cannot be used as a whole, the capture is `partial`.
+- Closed `<details>` and `<noscript>` are left out after scripts ran, because a browser does not show them.
+
+## Limits
+
+The numbers for requests, sizes, timers, memory and time are on the [limits page](limits.md#scripts).
+
+## Known problems
+
+- A redirect made by a script (`location.href = …`) is not followed.
+- A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
+- Most pages that build their content only in the browser, often with a framework, give little or no text. They are refused or `partial`.
+- A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
+- On some empty pages the scripts are never started, and the page is refused as one without readable text.
+- The order of `async` and `defer` scripts is close to a browser's, not equal.
+- On a very busy or slow computer a large page may hit the time limit and come out `partial`.
+- A script that waits for a long time in a loop instead of using a timer is stopped after 0.25 seconds of work. The result is `partial`.
+
+Up: [Websites](web.md) · Next: [Limits](limits.md) · [Receipt](receipt.md)

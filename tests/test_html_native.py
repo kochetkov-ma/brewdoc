@@ -194,7 +194,7 @@ def test_native_module_can_update_installed_dom():
     body = worker.rpartition('\nexport {')[0]
     modules = {'https://fixture.test/value.js': 'export const value="native DOM 42"'}
     with Context(modules.__getitem__) as context:
-        context.eval('(()=>{' + body + ';globalThis.document=parseHTML("<html><body></body></html>").document;globalThis.snapshot=()=>document.toString()})();', 'bootstrap')
+        context.eval('(()=>{' + body + ';globalThis.document=parseHTML("<html><body></body></html>").document;globalThis.snapshot=()=>document.toString()})();', 'bootstrap', budget=float('inf'))
         context.save(['snapshot'])
         # WHEN imported module content is inserted into the actual DOM.
         context.eval('import {value} from "./value.js";document.body.innerHTML="<p>"+value+"</p>"', 'https://fixture.test/main.js', module=True)

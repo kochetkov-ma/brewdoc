@@ -10,8 +10,9 @@ from brewdoc.service import ROUTES
 from inspection_contract import rendering_bytes, rendering_result, rendering_stdout
 from test_html import HTML_OMISSIONS, LINKS_OMISSION, disclosed_document, expected_receipt, supported_html
 from test_html_article import frozen_url, url_acquisition
-from test_html_url import (MALFORMED_DISPOSITION, OCTET, PARTIAL_NOTICE, SECRET_SHOWN, SECRET_URL, SETTLED, converted,
-                           document_acquisition, expected_url_success, ok, page_hop, pdf_bytes, refused, serve, sha256)
+from test_html_url import (MALFORMED_DISPOSITION, OCTET, PARTIAL_NOTICE, SECRET_SHOWN, SECRET_URL, SETTLED, because,
+                           converted, document_acquisition, expected_url_success, ok, page_hop, pdf_bytes, refused, serve,
+                           sha256)
 
 
 URL = "https://example.com/article"
@@ -157,22 +158,24 @@ def test_url_cli_explains_partial_capture_in_first_line_only(monkeypatch, capsys
 
 
 @pytest.mark.parametrize("option,value", [("--sheet", "Calc"), ("--artifact", "malformed")])
-def test_url_workbook_options_refuse_without_http_or_output(option, value, tmp_path, monkeypatch, capsys):
-    # GIVEN workbook-only options, a sentinel destination and blocked HTTP seam
+def test_url_with_local_file_options_is_a_usage_error_without_http_or_output(option, value, tmp_path, monkeypatch, capsys):
+    # GIVEN an option for local files, a sentinel destination and blocked HTTP seam
+    monkeypatch.setenv("PYTHON_COLORS", "0")
     destination = tmp_path / "existing.md"
     destination.write_bytes(b"unchanged")
     calls = []
     monkeypatch.setattr(htmlurl, "_request", lambda *args: calls.append(args))
     assert destination.read_bytes() == b"unchanged", "refusal must preserve existing output"
-    # WHEN requesting a workbook option with URL acquisition
-    code = cli.main(["--url", URL, option, value, "--out", str(destination)])
-    receipt = json.loads(capsys.readouterr().out)
-    # THEN acquisition refuses as HTML before HTTP and output writes
-    assert (code, calls, destination.read_bytes(), receipt["receipt_schema"],
-            receipt["route"], receipt["units"], receipt["reason"]) == (
-        1, [], b"unchanged", "brewdoc.receipt/2", "html", 0,
-        "--sheet and --artifact are workbook-only options",
-    ), "workbook URL requests must fail transactionally before network"
+    # WHEN it is combined with a web address
+    with pytest.raises(SystemExit) as refusal:
+        cli.main(["--url", URL, option, value, "--out", str(destination)])
+    captured = capsys.readouterr()
+    # THEN the command line alone is wrong, so no request, receipt or write follows
+    assert (refusal.value.code, calls, destination.read_bytes(), captured.out,
+            captured.err.partition("brewdoc: error: ")[2]) == (
+        2, [], b"unchanged", "", "--sheet and --artifact are for local files only\n"
+        "hint: Leave them out, or download the file and convert it from disk.\n",
+    ), "options for local files must fail before network"
 
 
 def test_url_hard_refusal_prints_receipt_without_markdown_or_fallback(monkeypatch, capsys):
@@ -224,8 +227,9 @@ def test_url_cli_malformed_disposition_prints_a_media_refusal_instead_of_crashin
     code = cli.main(["--url", SECRET_URL])
     # THEN exit 1 prints the exact media refusal receipt with the redacted URL
     assert (code, calls, capsys.readouterr().out) == (
-        1, [SECRET_URL], json.dumps(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN,
-                                            http_status=200, render_js="auto"),
+        1, [SECRET_URL], json.dumps(dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN,
+                                                 http_status=200, render_js="auto"),
+                                         **because("URL content disposition refused")),
                                     ensure_ascii=True, sort_keys=True) + "\n",
     ), "a malformed Content-Disposition must refuse at media, not crash the CLI"
 
@@ -277,7 +281,7 @@ def test_url_document_with_no_links_refuses_at_options_after_classification(tmp_
     response = {"entity_bytes": len(body), "entity_sha256": sha256(body),
                 "body_bytes": len(body), "body_sha256": sha256(body)}
     expected = dict(refused(ROUTES[".pdf"], url, url, "options", None, final_url=url, response=response,
-                            http_status=200, render_js="auto"), reason="--no-links is an HTML-only option")
+                            http_status=200, render_js="auto"), **because("--no-links is an HTML-only option"))
     assert calls == [], "acquisition starts without a request"
     # WHEN the CLI acquires the document URL
     code = cli.main(["--url", url, "--no-links"])
@@ -294,7 +298,7 @@ def test_url_html_refusal_with_no_links_keeps_the_links_omission(monkeypatch, ca
     monkeypatch.setattr(htmlurl, "_request", lambda url, *args: (calls.append(url), hop)[1])
     expected = dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN, http_status=200,
                             render_js="auto"),
-                    not_carried=[*HTML_OMISSIONS, LINKS_OMISSION])
+                    **because("URL content disposition refused"), not_carried=[*HTML_OMISSIONS, LINKS_OMISSION])
     assert calls == [], "acquisition starts without a request"
     # WHEN the CLI acquires the URL without link destinations
     code = cli.main(["--url", SECRET_URL, "--no-links"])

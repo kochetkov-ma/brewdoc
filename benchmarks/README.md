@@ -1,28 +1,31 @@
 # Document conversion corpus
 
-[corpus.json](corpus.json) indexes 55 existing files (5,742,306 bytes) in
+[corpus.json](corpus.json) indexes 56 existing files (5,777,132 bytes) in
 [tests/fixtures](../tests/fixtures). Run examples from a repository checkout.
 Fixtures and benchmark tools are not installed by the brewdoc wheel.
 
 Browse the [file catalog](CATALOG.md) for each document's title, topics, structural features and
-pages, sheets, chapters or slides. All 55 inputs are public Internet files; none were generated for
+pages, sheets, chapters or slides. All 56 inputs are public Internet files; none were generated for
 this corpus. The [annotation and provenance contract](annotations/README.md) explains source
 evidence, download verification and remaining unknowns.
 
 For a complete run, follow the [baseline methodology](METHODOLOGY.md): freeze
-the context, capture all 55 inputs twice, compare observations and review source
+the context, capture all 56 inputs twice, compare observations and review source
 content. Immutable raw results live in `.codex/reports/<UTC>_baseline-results/`.
 Selected completed full runs have reviewed portable bundles in
 `benchmarks/results/<run-id>/` in the repository. Browse the
 [results registry](results/README.md) for reviewed comparisons, historical bundles
 and actual outputs included in those bundles.
 
+The [competitor benchmark](competitors/METHODOLOGY.md) measures BrewDoc and twelve other tools on public
+test sets and live pages. It is separate from a corpus run.
+
 The `core` group contains 9 government/research PDFs, 2 Census workbooks,
 1 Apache HTML reference and the Herland EPUB novel.
 The `feature_probe` group contains 20 upstream Calamine parser examples, 10
-DOCX/PPTX container examples, 3 Tika EML/ODT/ODP examples, 6 MDN HTML learning
-examples, 1 EPUBCheck example and 2 original Markdown/text files. Keep the 13
-core and 42 feature-probe results separate. Every input already appears in the
+DOCX/PPTX container examples, 3 Tika EML/ODT/ODP examples, 1 Docling ODP example,
+6 MDN HTML learning examples, 1 EPUBCheck example and 2 original Markdown/text files.
+Keep the 13 core and 43 feature-probe results separate. Every input already appears in the
 test suite; this is a reusable comparison set, not a held-out quality set.
 
 HTML adds three table pages, two article examples, a technical reference and a form.
@@ -30,47 +33,13 @@ Each source annotation covers one recovered body, including navigation and foote
 content. See [HTML source scope](annotations/README.md#html-body-records) for
 tables, declared controls, literal code and static exclusions. Source coverage
 does not establish format acceptance. A targeted seven-HTML capture has its own
-selection and cannot count as a complete 55-input run. Historical runs retain
+selection and cannot count as a complete 56-input run. Historical runs retain
 their frozen manifests and recorded coverage.
 
 ## EPUB acceptance
 
-The two existing EPUB 3 sources add 17 declared spine units. Minimal EPUBCheck
-source review covers all members and reading text. Herland review covers all 16
-spine items and navigation, complete titlepage, imprint, colophon and uncopyright,
-and paragraph samples in chapters 1, 6 and 12, including chapter 6 verse.
-It does not establish exhaustive novel or visual layout fidelity. EPUB 2
-evidence is synthetic; no additional EPUB corpus is included.
-
-Each source receives two targeted captures for output acceptance. The scoped
-EPUB iteration compares the previous 47-input selection once before and once
-after shared changes. This compatibility comparison is separate from a complete
-two-pass 55-input benchmark. Historical result bundles retain their denominators.
-
-The accepted capture pair for each EPUB agrees byte for byte and retains the
-same complete receipt after only output-path normalization. All 17 units, declared
-metadata, source headings, reviewed text, Unicode, alt-text images and links
-survive the stated review scope. Herland has 1,428 text regions: 1,410 source
-paragraphs, 16 headings and 2 images. Four earlier captures exposed a lost
-`hgroup` heading and remain quality-failure evidence; there were eight capture
-attempts in total, of which four were accepted.
-
-Clean output changed both accepted outputs. Minimal EPUBCheck now has 1,949 bytes,
-SHA-256 `6a73472d45e05534c5b0e7d0219ea1873fe4268242104a508c2cfd8c505cf785`,
-1 unit, 2 text regions and 0 tables (was 1,930 bytes). Herland now has 317,606
-bytes, SHA-256 `3eba52207d5fb604dcd29c478e1cc3945ceee93485b154877398b0111655dc04`,
-16 units, 1,428 text regions and 0 tables (was 321,313 bytes and 1,429 regions).
-Parsed as CommonMark, the only text changes are four verse quotes as `> ` blocks,
-two logo images as `![alt](src)`, the dropped empty-alt title-page image and the
-new receipt omission. Removed escapes render the same text. Verse lines split at
-`<br/>` no longer keep a trailing space. All 1,410 source paragraphs and 16
-headings appear in spine order.
-
-Optional `accepted_output` objects in fixture receipts identify reviewed UTF-8
-Markdown by hash and byte length and retain the full receipt with only `out`
-normalized to null. The object is internal evidence, not a public receipt field
-or an authored Markdown golden. Detailed observed Markdown and review notes
-remain in local capture trees.
+What we reviewed in the two EPUB sources and which outputs we accepted is in the
+[annotation guide](annotations/README.md#epub-acceptance).
 
 ## Find an input
 

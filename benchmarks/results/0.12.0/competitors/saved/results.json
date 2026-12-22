@@ -1,0 +1,2971 @@
+{
+ "part": "saved",
+ "utc": "2026-12-22T18:31:10+00:00",
+ "platform": "macOS-15.8.3-arm64-arm-64bit",
+ "revision": "039778eafd723e637cf4ff0ca1292496ba05d17d",
+ "changed_files": [],
+ "python": {
+  "pinned": "3.12.16",
+  "environments": {
+   "anydoc": "3.12.16",
+   "brewdoc-0.11.0": "3.12.16",
+   "brewdoc-0.12.0": "3.12.16",
+   "crawl4ai": "3.12.16",
+   "docling": "3.12.16",
+   "lightpanda": "3.12.16",
+   "liteparse": "3.12.16",
+   "markitdown": "3.12.16",
+   "pymupdf4llm": "3.12.16",
+   "scorer": "3.13.13",
+   "trafilatura": "3.12.16",
+   "xberg": "3.12.16"
+  },
+  "runner": "3.12.16"
+ },
+ "node": "v24.24.0",
+ "limits": {
+  "seconds": 60,
+  "megabytes": {
+   "brewdoc-article@0.12.0": 2000,
+   "brewdoc-article@0.11.0": 2000,
+   "brewdoc-page@0.12.0": 2000,
+   "brewdoc-page@0.11.0": 2000,
+   "brewdoc-file@0.12.0": 2000,
+   "brewdoc-readable@0.12.0": 2000,
+   "brewdoc-readable@0.11.0": 2000,
+   "trafilatura-equal": 2000,
+   "trafilatura-default": 2000,
+   "defuddle-equal": 2000,
+   "defuddle-default": 2000,
+   "webclaw-equal": 2000,
+   "webclaw-default": 2000,
+   "crawl4ai-equal": 4000,
+   "crawl4ai-default": 4000
+  }
+ },
+ "sizes": {
+  "trafilatura": {
+   "python": "3.12.16",
+   "installed_bytes": 28165609,
+   "model_bytes": 0
+  },
+  "crawl4ai": {
+   "python": "3.12.16",
+   "installed_bytes": 1211139901,
+   "model_bytes": 0
+  },
+  "brewdoc@0.12.0": {
+   "python": "3.12.16",
+   "installed_bytes": 36310045,
+   "model_bytes": 0,
+   "wheel_sha256": "126de7e5d3d6ba21bf6bc229dbff43098f921bbf5203de92755ad9c418d42f27",
+   "packages": [
+    "brewdoc==0.12.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer-six==20260107",
+    "pycparser==3.12",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  "brewdoc@0.11.0": {
+   "python": "3.12.16",
+   "installed_bytes": 56754101,
+   "model_bytes": 0,
+   "packages": [
+    "brewdoc==0.11.0",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.1",
+    "pdfminer-six==20260107",
+    "pdfplumber==0.11.11",
+    "pillow==13.0.0",
+    "pycparser==3.12",
+    "pypdfium2==5.16.0",
+    "python-calamine==0.11.0",
+    "quickjs-ng==0.18.0.2",
+    "selectolax==1.0.2",
+    "truststore==0.10.5"
+   ]
+  },
+  "defuddle": {
+   "python": null,
+   "installed_bytes": 11979209,
+   "model_bytes": 0
+  },
+  "webclaw": {
+   "python": null,
+   "installed_bytes": 25943200,
+   "model_bytes": 0
+  }
+ },
+ "settings": {
+  "brewdoc-article@0.12.0": {
+   "tool": "brewdoc",
+   "kind": "equal",
+   "shown": "brewdoc PAGE.html --article --body-only --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--article",
+    "--body-only",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.12.0"
+  },
+  "brewdoc-article@0.11.0": {
+   "tool": "brewdoc",
+   "kind": "equal",
+   "shown": "brewdoc PAGE.html --article --body-only --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--article",
+    "--body-only",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.11.0"
+  },
+  "brewdoc-page@0.12.0": {
+   "tool": "brewdoc",
+   "kind": "whole page",
+   "shown": "brewdoc PAGE.html --body-only --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--body-only",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.12.0"
+  },
+  "brewdoc-page@0.11.0": {
+   "tool": "brewdoc",
+   "kind": "whole page",
+   "shown": "brewdoc PAGE.html --body-only --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--body-only",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.11.0"
+  },
+  "brewdoc-file@0.12.0": {
+   "tool": "brewdoc",
+   "kind": "default",
+   "candidate_only": true,
+   "shown": "brewdoc PAGE.html --out OUT.md",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "-m",
+    "brewdoc.cli",
+    "{input}",
+    "--out",
+    "{out}"
+   ],
+   "version": "0.12.0"
+  },
+  "brewdoc-readable@0.12.0": {
+   "tool": "brewdoc",
+   "kind": "readable only",
+   "shown": "render_html(PAGE, article=True)",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "{here}/convert_one.py",
+    "brewdoc-article",
+    "{input}",
+    "{out}"
+   ],
+   "version": "0.12.0"
+  },
+  "brewdoc-readable@0.11.0": {
+   "tool": "brewdoc",
+   "kind": "readable only",
+   "shown": "render_html(PAGE, article=True)",
+   "command": [
+    "{brewdoc}",
+    "-I",
+    "{here}/convert_one.py",
+    "brewdoc-article",
+    "{input}",
+    "{out}"
+   ],
+   "version": "0.11.0"
+  },
+  "trafilatura-equal": {
+   "tool": "trafilatura",
+   "kind": "equal",
+   "shown": "extract(HTML, output_format=\"markdown\", include_links=True, include_formatting=True, include_tables=True)",
+   "command": [
+    "{work}/venvs/trafilatura/bin/python",
+    "-I",
+    "{here}/convert_one.py",
+    "trafilatura-equal",
+    "{input}",
+    "{out}"
+   ],
+   "version": "2.4.0"
+  },
+  "trafilatura-default": {
+   "tool": "trafilatura",
+   "kind": "default",
+   "stdin": true,
+   "shown": "trafilatura --markdown < PAGE.html",
+   "command": [
+    "{work}/venvs/trafilatura/bin/trafilatura",
+    "--markdown"
+   ],
+   "version": "2.4.0"
+  },
+  "defuddle-equal": {
+   "tool": "defuddle",
+   "kind": "equal",
+   "shown": "Defuddle(document, undefined, {markdown: true, useAsync: false})",
+   "command": [
+    "{node}",
+    "{here}/convert_html.mjs",
+    "{work}/node/defuddle",
+    "{input}"
+   ],
+   "version": "0.19.13"
+  },
+  "defuddle-default": {
+   "tool": "defuddle",
+   "kind": "with the page address",
+   "shown": "Defuddle(document, URL, {markdown: true, useAsync: false})",
+   "command": [
+    "{node}",
+    "{here}/convert_html.mjs",
+    "{work}/node/defuddle",
+    "{input}",
+    "{url}"
+   ],
+   "version": "0.19.13"
+  },
+  "webclaw-equal": {
+   "tool": "webclaw",
+   "kind": "equal",
+   "shown": "webclaw --file PAGE.html --format markdown --only-main-content",
+   "command": [
+    "{work}/bin/webclaw",
+    "--file",
+    "{input}",
+    "--format",
+    "markdown",
+    "--only-main-content"
+   ],
+   "version": "0.7.11"
+  },
+  "webclaw-default": {
+   "tool": "webclaw",
+   "kind": "default",
+   "shown": "webclaw --file PAGE.html --format markdown",
+   "command": [
+    "{work}/bin/webclaw",
+    "--file",
+    "{input}",
+    "--format",
+    "markdown"
+   ],
+   "version": "0.7.11"
+  },
+  "crawl4ai-equal": {
+   "tool": "crawl4ai",
+   "kind": "equal",
+   "memory_mb": 4000,
+   "shown": "crwl file://PAGE.html -o markdown-fit",
+   "command": [
+    "{work}/venvs/crawl4ai/bin/crwl",
+    "file://{input}",
+    "-o",
+    "markdown-fit"
+   ],
+   "version": "0.9.6"
+  },
+  "crawl4ai-default": {
+   "tool": "crawl4ai",
+   "kind": "default",
+   "memory_mb": 4000,
+   "shown": "crwl file://PAGE.html -o markdown",
+   "command": [
+    "{work}/venvs/crawl4ai/bin/crwl",
+    "file://{input}",
+    "-o",
+    "markdown"
+   ],
+   "version": "0.9.6"
+  }
+ },
+ "problems": [],
+ "quiet": true,
+ "busy_blocks": [
+  0,
+  15
+ ],
+ "loads": [
+  1.306640625,
+  1.490234375
+ ],
+ "outcomes": {
+  "brewdoc-article@0.12.0": {
+   "all": {
+    "refused": 3,
+    "success": 369
+   },
+   "html": {
+    "refused": 3,
+    "success": 369
+   },
+   "test": {
+    "refused": 3,
+    "success": 369
+   }
+  },
+  "brewdoc-article@0.11.0": {
+   "all": {
+    "empty": 3,
+    "success": 369
+   },
+   "html": {
+    "empty": 3,
+    "success": 369
+   },
+   "test": {
+    "empty": 3,
+    "success": 369
+   }
+  },
+  "brewdoc-page@0.12.0": {
+   "all": {
+    "refused": 3,
+    "success": 369
+   },
+   "html": {
+    "refused": 3,
+    "success": 369
+   },
+   "test": {
+    "refused": 3,
+    "success": 369
+   }
+  },
+  "brewdoc-page@0.11.0": {
+   "all": {
+    "empty": 3,
+    "success": 369
+   },
+   "html": {
+    "empty": 3,
+    "success": 369
+   },
+   "test": {
+    "empty": 3,
+    "success": 369
+   }
+  },
+  "brewdoc-file@0.12.0": {
+   "all": {
+    "refused": 3,
+    "success": 369
+   },
+   "html": {
+    "refused": 3,
+    "success": 369
+   },
+   "test": {
+    "refused": 3,
+    "success": 369
+   }
+  },
+  "brewdoc-readable@0.12.0": {
+   "all": {
+    "success": 372
+   },
+   "html": {
+    "success": 372
+   },
+   "test": {
+    "success": 372
+   }
+  },
+  "brewdoc-readable@0.11.0": {
+   "all": {
+    "success": 372
+   },
+   "html": {
+    "success": 372
+   },
+   "test": {
+    "success": 372
+   }
+  },
+  "trafilatura-equal": {
+   "all": {
+    "success": 370,
+    "empty": 2
+   },
+   "html": {
+    "success": 370,
+    "empty": 2
+   },
+   "test": {
+    "success": 370,
+    "empty": 2
+   }
+  },
+  "trafilatura-default": {
+   "all": {
+    "success": 370,
+    "empty": 2
+   },
+   "html": {
+    "success": 370,
+    "empty": 2
+   },
+   "test": {
+    "success": 370,
+    "empty": 2
+   }
+  },
+  "defuddle-equal": {
+   "all": {
+    "success": 367,
+    "empty": 5
+   },
+   "html": {
+    "success": 367,
+    "empty": 5
+   },
+   "test": {
+    "success": 367,
+    "empty": 5
+   }
+  },
+  "defuddle-default": {
+   "all": {
+    "success": 367,
+    "empty": 5
+   },
+   "html": {
+    "success": 367,
+    "empty": 5
+   },
+   "test": {
+    "success": 367,
+    "empty": 5
+   }
+  },
+  "webclaw-equal": {
+   "all": {
+    "empty": 8,
+    "success": 364
+   },
+   "html": {
+    "empty": 8,
+    "success": 364
+   },
+   "test": {
+    "empty": 8,
+    "success": 364
+   }
+  },
+  "webclaw-default": {
+   "all": {
+    "success": 369,
+    "empty": 3
+   },
+   "html": {
+    "success": 369,
+    "empty": 3
+   },
+   "test": {
+    "success": 369,
+    "empty": 3
+   }
+  },
+  "crawl4ai-equal": {
+   "all": {
+    "empty": 10,
+    "success": 362
+   },
+   "html": {
+    "empty": 10,
+    "success": 362
+   },
+   "test": {
+    "empty": 10,
+    "success": 362
+   }
+  },
+  "crawl4ai-default": {
+   "all": {
+    "success": 370,
+    "empty": 2
+   },
+   "html": {
+    "success": 370,
+    "empty": 2
+   },
+   "test": {
+    "success": 370,
+    "empty": 2
+   }
+  }
+ },
+ "cost": {
+  "brewdoc-article@0.12.0": {
+   "all": {
+    "captures": 369,
+    "median_bytes": 12572,
+    "median_readable_bytes": 12572,
+    "max_bytes": 94951,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.172,
+    "median_wall_seconds": 0.235,
+    "median_peak_megabytes": 25.2,
+    "max_peak_megabytes": 50.9
+   },
+   "test": {
+    "captures": 369,
+    "median_bytes": 12572,
+    "median_readable_bytes": 12572,
+    "max_bytes": 94951,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.172,
+    "median_wall_seconds": 0.235,
+    "median_peak_megabytes": 25.2,
+    "max_peak_megabytes": 50.9
+   }
+  },
+  "brewdoc-article@0.11.0": {
+   "all": {
+    "captures": 369,
+    "median_bytes": 788559,
+    "median_readable_bytes": 12530,
+    "max_bytes": 3882576,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.307,
+    "median_wall_seconds": 0.392,
+    "median_peak_megabytes": 51.9,
+    "max_peak_megabytes": 159.5
+   },
+   "test": {
+    "captures": 369,
+    "median_bytes": 788559,
+    "median_readable_bytes": 12530,
+    "max_bytes": 3882576,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.307,
+    "median_wall_seconds": 0.392,
+    "median_peak_megabytes": 51.9,
+    "max_peak_megabytes": 159.5
+   }
+  },
+  "brewdoc-page@0.12.0": {
+   "all": {
+    "captures": 369,
+    "median_bytes": 13787,
+    "median_readable_bytes": 13787,
+    "max_bytes": 97409,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.175,
+    "median_wall_seconds": 0.249,
+    "median_peak_megabytes": 25.2,
+    "max_peak_megabytes": 50.8
+   },
+   "test": {
+    "captures": 369,
+    "median_bytes": 13787,
+    "median_readable_bytes": 13787,
+    "max_bytes": 97409,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.175,
+    "median_wall_seconds": 0.249,
+    "median_peak_megabytes": 25.2,
+    "max_peak_megabytes": 50.8
+   }
+  },
+  "brewdoc-page@0.11.0": {
+   "all": {
+    "captures": 369,
+    "median_bytes": 788789,
+    "median_readable_bytes": 13595,
+    "max_bytes": 3882576,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.294,
+    "median_wall_seconds": 0.384,
+    "median_peak_megabytes": 52.3,
+    "max_peak_megabytes": 146.1
+   },
+   "test": {
+    "captures": 369,
+    "median_bytes": 788789,
+    "median_readable_bytes": 13595,
+    "max_bytes": 3882576,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.294,
+    "median_wall_seconds": 0.384,
+    "median_peak_megabytes": 52.3,
+    "max_peak_megabytes": 146.1
+   }
+  },
+  "brewdoc-file@0.12.0": {
+   "all": {
+    "captures": 369,
+    "median_bytes": 17293,
+    "median_readable_bytes": 15704,
+    "max_bytes": 101351,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.183,
+    "median_wall_seconds": 0.27,
+    "median_peak_megabytes": 25.0,
+    "max_peak_megabytes": 50.2
+   },
+   "test": {
+    "captures": 369,
+    "median_bytes": 17293,
+    "median_readable_bytes": 15704,
+    "max_bytes": 101351,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.183,
+    "median_wall_seconds": 0.27,
+    "median_peak_megabytes": 25.0,
+    "max_peak_megabytes": 50.2
+   }
+  },
+  "brewdoc-readable@0.12.0": {
+   "all": {
+    "captures": 372,
+    "median_bytes": 14600.0,
+    "median_readable_bytes": 14600.0,
+    "max_bytes": 97148,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.081,
+    "median_wall_seconds": 0.155,
+    "median_peak_megabytes": 17.5,
+    "max_peak_megabytes": 21.1
+   },
+   "test": {
+    "captures": 372,
+    "median_bytes": 14600.0,
+    "median_readable_bytes": 14600.0,
+    "max_bytes": 97148,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.081,
+    "median_wall_seconds": 0.155,
+    "median_peak_megabytes": 17.5,
+    "max_peak_megabytes": 21.1
+   }
+  },
+  "brewdoc-readable@0.11.0": {
+   "all": {
+    "captures": 372,
+    "median_bytes": 14181.5,
+    "median_readable_bytes": 14181.5,
+    "max_bytes": 99526,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.146,
+    "median_wall_seconds": 0.2185,
+    "median_peak_megabytes": 28.9,
+    "max_peak_megabytes": 33.3
+   },
+   "test": {
+    "captures": 372,
+    "median_bytes": 14181.5,
+    "median_readable_bytes": 14181.5,
+    "max_bytes": 99526,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.146,
+    "median_wall_seconds": 0.2185,
+    "median_peak_megabytes": 28.9,
+    "max_peak_megabytes": 33.3
+   }
+  },
+  "trafilatura-equal": {
+   "all": {
+    "captures": 370,
+    "median_bytes": 8004.5,
+    "median_readable_bytes": 8004.5,
+    "max_bytes": 60941,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.172,
+    "median_wall_seconds": 0.2525,
+    "median_peak_megabytes": 30.1,
+    "max_peak_megabytes": 39.9
+   },
+   "test": {
+    "captures": 370,
+    "median_bytes": 8004.5,
+    "median_readable_bytes": 8004.5,
+    "max_bytes": 60941,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.172,
+    "median_wall_seconds": 0.2525,
+    "median_peak_megabytes": 30.1,
+    "max_peak_megabytes": 39.9
+   }
+  },
+  "trafilatura-default": {
+   "all": {
+    "captures": 370,
+    "median_bytes": 7160.5,
+    "median_readable_bytes": 7160.5,
+    "max_bytes": 49014,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.178,
+    "median_wall_seconds": 0.2585,
+    "median_peak_megabytes": 31.8,
+    "max_peak_megabytes": 37.7
+   },
+   "test": {
+    "captures": 370,
+    "median_bytes": 7160.5,
+    "median_readable_bytes": 7160.5,
+    "max_bytes": 49014,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.178,
+    "median_wall_seconds": 0.2585,
+    "median_peak_megabytes": 31.8,
+    "max_peak_megabytes": 37.7
+   }
+  },
+  "defuddle-equal": {
+   "all": {
+    "captures": 367,
+    "median_bytes": 9069,
+    "median_readable_bytes": 9069,
+    "max_bytes": 100158,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.64,
+    "median_wall_seconds": 0.475,
+    "median_peak_megabytes": 92.3,
+    "max_peak_megabytes": 277.7
+   },
+   "test": {
+    "captures": 367,
+    "median_bytes": 9069,
+    "median_readable_bytes": 9069,
+    "max_bytes": 100158,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.64,
+    "median_wall_seconds": 0.475,
+    "median_peak_megabytes": 92.3,
+    "max_peak_megabytes": 277.7
+   }
+  },
+  "defuddle-default": {
+   "all": {
+    "captures": 367,
+    "median_bytes": 9667,
+    "median_readable_bytes": 9667,
+    "max_bytes": 106675,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.544,
+    "median_wall_seconds": 0.427,
+    "median_peak_megabytes": 92.9,
+    "max_peak_megabytes": 154.3
+   },
+   "test": {
+    "captures": 367,
+    "median_bytes": 9667,
+    "median_readable_bytes": 9667,
+    "max_bytes": 106675,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.544,
+    "median_wall_seconds": 0.427,
+    "median_peak_megabytes": 92.9,
+    "max_peak_megabytes": 154.3
+   }
+  },
+  "webclaw-equal": {
+   "all": {
+    "captures": 364,
+    "median_bytes": 11887.5,
+    "median_readable_bytes": 11887.5,
+    "max_bytes": 95945,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.016,
+    "median_wall_seconds": 0.1385,
+    "median_peak_megabytes": 4.3,
+    "max_peak_megabytes": 6.5
+   },
+   "test": {
+    "captures": 364,
+    "median_bytes": 11887.5,
+    "median_readable_bytes": 11887.5,
+    "max_bytes": 95945,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 0.016,
+    "median_wall_seconds": 0.1385,
+    "median_peak_megabytes": 4.3,
+    "max_peak_megabytes": 6.5
+   }
+  },
+  "webclaw-default": {
+   "all": {
+    "captures": 369,
+    "median_bytes": 11987,
+    "median_readable_bytes": 11987,
+    "max_bytes": 96025,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.017,
+    "median_wall_seconds": 0.143,
+    "median_peak_megabytes": 4.4,
+    "max_peak_megabytes": 6.7
+   },
+   "test": {
+    "captures": 369,
+    "median_bytes": 11987,
+    "median_readable_bytes": 11987,
+    "max_bytes": 96025,
+    "median_instructions": 0,
+    "median_cpu_seconds": 0.017,
+    "median_wall_seconds": 0.143,
+    "median_peak_megabytes": 4.4,
+    "max_peak_megabytes": 6.7
+   }
+  },
+  "crawl4ai-equal": {
+   "all": {
+    "captures": 362,
+    "median_bytes": 11750.0,
+    "median_readable_bytes": 11750.0,
+    "max_bytes": 90775,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 2.7874999999999996,
+    "median_wall_seconds": 2.8019999999999996,
+    "median_peak_megabytes": 310.15,
+    "max_peak_megabytes": 326.3
+   },
+   "test": {
+    "captures": 362,
+    "median_bytes": 11750.0,
+    "median_readable_bytes": 11750.0,
+    "max_bytes": 90775,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 2.7874999999999996,
+    "median_wall_seconds": 2.8019999999999996,
+    "median_peak_megabytes": 310.15,
+    "max_peak_megabytes": 326.3
+   }
+  },
+  "crawl4ai-default": {
+   "all": {
+    "captures": 370,
+    "median_bytes": 22810.0,
+    "median_readable_bytes": 22810.0,
+    "max_bytes": 109121,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 2.994,
+    "median_wall_seconds": 2.9485,
+    "median_peak_megabytes": 312.25,
+    "max_peak_megabytes": 327.9
+   },
+   "test": {
+    "captures": 370,
+    "median_bytes": 22810.0,
+    "median_readable_bytes": 22810.0,
+    "max_bytes": 109121,
+    "median_instructions": 0.0,
+    "median_cpu_seconds": 2.994,
+    "median_wall_seconds": 2.9485,
+    "median_peak_megabytes": 312.25,
+    "max_peak_megabytes": 327.9
+   }
+  }
+ },
+ "saved": {
+  "inputs": 366,
+  "mean": {
+   "brewdoc-article@0.12.0": {
+    "f1": 0.8487,
+    "precision": 0.7865,
+    "recall": 0.9796,
+    "forbidden": 0.2498
+   },
+   "brewdoc-article@0.11.0": {
+    "f1": 0.8376,
+    "precision": 0.7801,
+    "recall": 0.9667,
+    "forbidden": 0.2769
+   },
+   "brewdoc-article@0.11.0, file as written": {
+    "f1": 0.0299,
+    "precision": 0.0154,
+    "recall": 0.9997,
+    "forbidden": 0.9816
+   },
+   "brewdoc-page@0.12.0": {
+    "f1": 0.8337,
+    "precision": 0.7538,
+    "recall": 0.9892,
+    "forbidden": 0.3593
+   },
+   "brewdoc-page@0.11.0": {
+    "f1": 0.8362,
+    "precision": 0.757,
+    "recall": 0.9892,
+    "forbidden": 0.3584
+   },
+   "brewdoc-page@0.11.0, file as written": {
+    "f1": 0.0298,
+    "precision": 0.0154,
+    "recall": 0.9997,
+    "forbidden": 0.9816
+   },
+   "brewdoc-file@0.12.0": {
+    "f1": 0.7412,
+    "precision": 0.6265,
+    "recall": 0.9902,
+    "forbidden": 0.3782
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "f1": 0.6829,
+    "precision": 0.5556,
+    "recall": 0.9907,
+    "forbidden": 0.4003
+   },
+   "brewdoc-readable@0.12.0": {
+    "f1": 0.7452,
+    "precision": 0.6378,
+    "recall": 0.9809,
+    "forbidden": 0.2735
+   },
+   "brewdoc-readable@0.11.0": {
+    "f1": 0.7354,
+    "precision": 0.6306,
+    "recall": 0.9684,
+    "forbidden": 0.3001
+   },
+   "trafilatura-equal": {
+    "f1": 0.8826,
+    "precision": 0.9008,
+    "recall": 0.9007,
+    "forbidden": 0.0694
+   },
+   "trafilatura-default": {
+    "f1": 0.8854,
+    "precision": 0.9061,
+    "recall": 0.9025,
+    "forbidden": 0.0653
+   },
+   "defuddle-equal": {
+    "f1": 0.8723,
+    "precision": 0.8735,
+    "recall": 0.9166,
+    "forbidden": 0.0949
+   },
+   "defuddle-default": {
+    "f1": 0.8717,
+    "precision": 0.873,
+    "recall": 0.9161,
+    "forbidden": 0.0949
+   },
+   "webclaw-equal": {
+    "f1": 0.806,
+    "precision": 0.7554,
+    "recall": 0.9407,
+    "forbidden": 0.1862
+   },
+   "webclaw-default": {
+    "f1": 0.8112,
+    "precision": 0.76,
+    "recall": 0.9537,
+    "forbidden": 0.2186
+   },
+   "crawl4ai-equal": {
+    "f1": 0.7748,
+    "precision": 0.6918,
+    "recall": 0.9526,
+    "forbidden": 0.3185
+   },
+   "crawl4ai-default": {
+    "f1": 0.639,
+    "precision": 0.5127,
+    "recall": 0.998,
+    "forbidden": 0.9668
+   }
+  },
+  "brewdoc_minus": {
+   "brewdoc-article@0.12.0": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.034,
+      -0.0527,
+      -0.0162
+     ],
+     "precision": [
+      -0.1142,
+      -0.1332,
+      -0.0969
+     ],
+     "recall": [
+      0.0789,
+      0.0576,
+      0.1003
+     ],
+     "forbidden": [
+      0.1803,
+      0.1494,
+      0.214
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.0367,
+      -0.0551,
+      -0.019
+     ],
+     "precision": [
+      -0.1196,
+      -0.1382,
+      -0.1027
+     ],
+     "recall": [
+      0.077,
+      0.0561,
+      0.098
+     ],
+     "forbidden": [
+      0.1844,
+      0.1532,
+      0.2188
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.0236,
+      -0.045,
+      -0.0021
+     ],
+     "precision": [
+      -0.087,
+      -0.1054,
+      -0.0687
+     ],
+     "recall": [
+      0.063,
+      0.041,
+      0.086
+     ],
+     "forbidden": [
+      0.1548,
+      0.1252,
+      0.1874
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.0231,
+      -0.0442,
+      -0.0015
+     ],
+     "precision": [
+      -0.0865,
+      -0.1049,
+      -0.0679
+     ],
+     "recall": [
+      0.0635,
+      0.0415,
+      0.0866
+     ],
+     "forbidden": [
+      0.1548,
+      0.1252,
+      0.1874
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      0.0426,
+      0.0245,
+      0.0618
+     ],
+     "precision": [
+      0.0311,
+      0.0149,
+      0.0484
+     ],
+     "recall": [
+      0.0389,
+      0.0191,
+      0.0601
+     ],
+     "forbidden": [
+      0.0635,
+      0.0383,
+      0.0902
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      0.0375,
+      0.0197,
+      0.0548
+     ],
+     "precision": [
+      0.0266,
+      0.0107,
+      0.043
+     ],
+     "recall": [
+      0.0258,
+      0.0065,
+      0.0455
+     ],
+     "forbidden": [
+      0.0312,
+      0.0055,
+      0.0576
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      0.0739,
+      0.0538,
+      0.0951
+     ],
+     "precision": [
+      0.0947,
+      0.0767,
+      0.1139
+     ],
+     "recall": [
+      0.027,
+      0.0048,
+      0.0501
+     ],
+     "forbidden": [
+      -0.0688,
+      -0.1002,
+      -0.0378
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      0.2097,
+      0.1892,
+      0.23
+     ],
+     "precision": [
+      0.2738,
+      0.2537,
+      0.2944
+     ],
+     "recall": [
+      -0.0184,
+      -0.0312,
+      -0.0076
+     ],
+     "forbidden": [
+      -0.717,
+      -0.7543,
+      -0.6787
+     ]
+    }
+   },
+   "brewdoc-article@0.11.0": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.0451,
+      -0.0666,
+      -0.0248
+     ],
+     "precision": [
+      -0.1206,
+      -0.1397,
+      -0.1032
+     ],
+     "recall": [
+      0.066,
+      0.0414,
+      0.0894
+     ],
+     "forbidden": [
+      0.2074,
+      0.1744,
+      0.2434
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.0478,
+      -0.0688,
+      -0.0273
+     ],
+     "precision": [
+      -0.126,
+      -0.1445,
+      -0.1088
+     ],
+     "recall": [
+      0.0642,
+      0.0396,
+      0.088
+     ],
+     "forbidden": [
+      0.2115,
+      0.1783,
+      0.2482
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.0348,
+      -0.0581,
+      -0.0105
+     ],
+     "precision": [
+      -0.0934,
+      -0.1127,
+      -0.0744
+     ],
+     "recall": [
+      0.0501,
+      0.0253,
+      0.0765
+     ],
+     "forbidden": [
+      0.1819,
+      0.1494,
+      0.2179
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.0342,
+      -0.0574,
+      -0.0098
+     ],
+     "precision": [
+      -0.0929,
+      -0.1122,
+      -0.0737
+     ],
+     "recall": [
+      0.0506,
+      0.0258,
+      0.077
+     ],
+     "forbidden": [
+      0.1819,
+      0.1494,
+      0.2179
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      0.0315,
+      0.0158,
+      0.048
+     ],
+     "precision": [
+      0.0247,
+      0.0089,
+      0.0413
+     ],
+     "recall": [
+      0.0261,
+      0.0101,
+      0.0431
+     ],
+     "forbidden": [
+      0.0906,
+      0.0626,
+      0.1191
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      0.0264,
+      0.0052,
+      0.0463
+     ],
+     "precision": [
+      0.0202,
+      0.0034,
+      0.0374
+     ],
+     "recall": [
+      0.013,
+      -0.0105,
+      0.0359
+     ],
+     "forbidden": [
+      0.0583,
+      0.0296,
+      0.0881
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      0.0628,
+      0.0398,
+      0.086
+     ],
+     "precision": [
+      0.0883,
+      0.0699,
+      0.1075
+     ],
+     "recall": [
+      0.0141,
+      -0.0109,
+      0.0405
+     ],
+     "forbidden": [
+      -0.0417,
+      -0.0781,
+      -0.0057
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      0.1985,
+      0.1746,
+      0.2222
+     ],
+     "precision": [
+      0.2674,
+      0.2468,
+      0.2891
+     ],
+     "recall": [
+      -0.0313,
+      -0.0487,
+      -0.0162
+     ],
+     "forbidden": [
+      -0.6899,
+      -0.7279,
+      -0.6505
+     ]
+    }
+   },
+   "brewdoc-article@0.11.0, file as written": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.8528,
+      -0.8705,
+      -0.8342
+     ],
+     "precision": [
+      -0.8854,
+      -0.9038,
+      -0.8665
+     ],
+     "recall": [
+      0.0991,
+      0.0806,
+      0.1181
+     ],
+     "forbidden": [
+      0.9121,
+      0.89,
+      0.9328
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.8555,
+      -0.873,
+      -0.8372
+     ],
+     "precision": [
+      -0.8907,
+      -0.9086,
+      -0.8719
+     ],
+     "recall": [
+      0.0972,
+      0.079,
+      0.1164
+     ],
+     "forbidden": [
+      0.9162,
+      0.8934,
+      0.9369
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.8425,
+      -0.863,
+      -0.8214
+     ],
+     "precision": [
+      -0.8581,
+      -0.8773,
+      -0.8381
+     ],
+     "recall": [
+      0.0831,
+      0.0614,
+      0.105
+     ],
+     "forbidden": [
+      0.8866,
+      0.8627,
+      0.9103
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.8419,
+      -0.8624,
+      -0.8208
+     ],
+     "precision": [
+      -0.8576,
+      -0.877,
+      -0.8375
+     ],
+     "recall": [
+      0.0836,
+      0.0619,
+      0.1056
+     ],
+     "forbidden": [
+      0.8866,
+      0.8627,
+      0.9103
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      -0.7762,
+      -0.7995,
+      -0.7506
+     ],
+     "precision": [
+      -0.74,
+      -0.765,
+      -0.7135
+     ],
+     "recall": [
+      0.0591,
+      0.0388,
+      0.0822
+     ],
+     "forbidden": [
+      0.7953,
+      0.7634,
+      0.8263
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      -0.7813,
+      -0.8029,
+      -0.7594
+     ],
+     "precision": [
+      -0.7446,
+      -0.7685,
+      -0.72
+     ],
+     "recall": [
+      0.046,
+      0.0299,
+      0.0642
+     ],
+     "forbidden": [
+      0.763,
+      0.7306,
+      0.7942
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      -0.7449,
+      -0.7678,
+      -0.7204
+     ],
+     "precision": [
+      -0.6764,
+      -0.7011,
+      -0.6504
+     ],
+     "recall": [
+      0.0471,
+      0.0284,
+      0.0685
+     ],
+     "forbidden": [
+      0.663,
+      0.6236,
+      0.7004
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      -0.6092,
+      -0.631,
+      -0.5873
+     ],
+     "precision": [
+      -0.4973,
+      -0.5211,
+      -0.4742
+     ],
+     "recall": [
+      0.0017,
+      0.001,
+      0.0027
+     ],
+     "forbidden": [
+      0.0148,
+      0.0061,
+      0.0246
+     ]
+    }
+   },
+   "brewdoc-page@0.12.0": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.049,
+      -0.0654,
+      -0.0324
+     ],
+     "precision": [
+      -0.147,
+      -0.1651,
+      -0.1307
+     ],
+     "recall": [
+      0.0885,
+      0.07,
+      0.1077
+     ],
+     "forbidden": [
+      0.2898,
+      0.2548,
+      0.3286
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.0517,
+      -0.0679,
+      -0.0354
+     ],
+     "precision": [
+      -0.1524,
+      -0.17,
+      -0.1364
+     ],
+     "recall": [
+      0.0867,
+      0.0686,
+      0.1057
+     ],
+     "forbidden": [
+      0.2939,
+      0.2589,
+      0.3324
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.0386,
+      -0.0592,
+      -0.017
+     ],
+     "precision": [
+      -0.1197,
+      -0.1382,
+      -0.1011
+     ],
+     "recall": [
+      0.0726,
+      0.0512,
+      0.0949
+     ],
+     "forbidden": [
+      0.2643,
+      0.2284,
+      0.3037
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.038,
+      -0.0587,
+      -0.0166
+     ],
+     "precision": [
+      -0.1193,
+      -0.1377,
+      -0.1006
+     ],
+     "recall": [
+      0.0731,
+      0.0518,
+      0.0954
+     ],
+     "forbidden": [
+      0.2643,
+      0.2284,
+      0.3037
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      0.0277,
+      0.0091,
+      0.0479
+     ],
+     "precision": [
+      -0.0017,
+      -0.0192,
+      0.0165
+     ],
+     "recall": [
+      0.0486,
+      0.0293,
+      0.0697
+     ],
+     "forbidden": [
+      0.173,
+      0.1418,
+      0.2051
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      0.0225,
+      0.0068,
+      0.0383
+     ],
+     "precision": [
+      -0.0062,
+      -0.0219,
+      0.0099
+     ],
+     "recall": [
+      0.0355,
+      0.0192,
+      0.0534
+     ],
+     "forbidden": [
+      0.1407,
+      0.1086,
+      0.1746
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      0.0589,
+      0.0412,
+      0.0781
+     ],
+     "precision": [
+      0.0619,
+      0.0456,
+      0.08
+     ],
+     "recall": [
+      0.0366,
+      0.0175,
+      0.0582
+     ],
+     "forbidden": [
+      0.0408,
+      0.0089,
+      0.0719
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      0.1947,
+      0.1765,
+      0.2127
+     ],
+     "precision": [
+      0.2411,
+      0.2221,
+      0.2603
+     ],
+     "recall": [
+      -0.0088,
+      -0.0171,
+      -0.0021
+     ],
+     "forbidden": [
+      -0.6075,
+      -0.6473,
+      -0.5679
+     ]
+    }
+   },
+   "brewdoc-page@0.11.0": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.0464,
+      -0.0627,
+      -0.0301
+     ],
+     "precision": [
+      -0.1437,
+      -0.1615,
+      -0.1278
+     ],
+     "recall": [
+      0.0886,
+      0.0701,
+      0.1077
+     ],
+     "forbidden": [
+      0.2889,
+      0.2539,
+      0.3276
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.0491,
+      -0.0651,
+      -0.0331
+     ],
+     "precision": [
+      -0.1491,
+      -0.1665,
+      -0.1334
+     ],
+     "recall": [
+      0.0867,
+      0.0686,
+      0.1058
+     ],
+     "forbidden": [
+      0.293,
+      0.258,
+      0.3317
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.0361,
+      -0.0568,
+      -0.0146
+     ],
+     "precision": [
+      -0.1165,
+      -0.1348,
+      -0.0977
+     ],
+     "recall": [
+      0.0726,
+      0.0512,
+      0.0949
+     ],
+     "forbidden": [
+      0.2634,
+      0.227,
+      0.3026
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.0355,
+      -0.0561,
+      -0.014
+     ],
+     "precision": [
+      -0.116,
+      -0.1344,
+      -0.0973
+     ],
+     "recall": [
+      0.0731,
+      0.0518,
+      0.0955
+     ],
+     "forbidden": [
+      0.2634,
+      0.227,
+      0.3026
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      0.0302,
+      0.0117,
+      0.0503
+     ],
+     "precision": [
+      0.0016,
+      -0.0157,
+      0.0198
+     ],
+     "recall": [
+      0.0486,
+      0.0293,
+      0.0697
+     ],
+     "forbidden": [
+      0.1721,
+      0.1409,
+      0.2045
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      0.025,
+      0.0094,
+      0.0406
+     ],
+     "precision": [
+      -0.0029,
+      -0.0186,
+      0.0131
+     ],
+     "recall": [
+      0.0355,
+      0.0193,
+      0.0535
+     ],
+     "forbidden": [
+      0.1398,
+      0.1079,
+      0.1733
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      0.0615,
+      0.0435,
+      0.0806
+     ],
+     "precision": [
+      0.0652,
+      0.0489,
+      0.0832
+     ],
+     "recall": [
+      0.0367,
+      0.0176,
+      0.0582
+     ],
+     "forbidden": [
+      0.0398,
+      0.0084,
+      0.0713
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      0.1972,
+      0.1791,
+      0.2152
+     ],
+     "precision": [
+      0.2443,
+      0.2253,
+      0.2634
+     ],
+     "recall": [
+      -0.0087,
+      -0.0171,
+      -0.0021
+     ],
+     "forbidden": [
+      -0.6084,
+      -0.648,
+      -0.569
+     ]
+    }
+   },
+   "brewdoc-page@0.11.0, file as written": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.8528,
+      -0.8706,
+      -0.8343
+     ],
+     "precision": [
+      -0.8854,
+      -0.9038,
+      -0.8665
+     ],
+     "recall": [
+      0.0991,
+      0.0806,
+      0.1181
+     ],
+     "forbidden": [
+      0.9121,
+      0.89,
+      0.9328
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.8556,
+      -0.8731,
+      -0.8373
+     ],
+     "precision": [
+      -0.8908,
+      -0.9087,
+      -0.8719
+     ],
+     "recall": [
+      0.0972,
+      0.079,
+      0.1164
+     ],
+     "forbidden": [
+      0.9162,
+      0.8934,
+      0.9369
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.8425,
+      -0.8631,
+      -0.8214
+     ],
+     "precision": [
+      -0.8581,
+      -0.8773,
+      -0.8381
+     ],
+     "recall": [
+      0.0831,
+      0.0614,
+      0.105
+     ],
+     "forbidden": [
+      0.8866,
+      0.8627,
+      0.9103
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.8419,
+      -0.8624,
+      -0.8209
+     ],
+     "precision": [
+      -0.8577,
+      -0.8771,
+      -0.8375
+     ],
+     "recall": [
+      0.0836,
+      0.0619,
+      0.1056
+     ],
+     "forbidden": [
+      0.8866,
+      0.8627,
+      0.9103
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      -0.7762,
+      -0.7995,
+      -0.7506
+     ],
+     "precision": [
+      -0.74,
+      -0.765,
+      -0.7135
+     ],
+     "recall": [
+      0.0591,
+      0.0388,
+      0.0822
+     ],
+     "forbidden": [
+      0.7953,
+      0.7634,
+      0.8263
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      -0.7814,
+      -0.803,
+      -0.7594
+     ],
+     "precision": [
+      -0.7446,
+      -0.7686,
+      -0.72
+     ],
+     "recall": [
+      0.046,
+      0.0299,
+      0.0642
+     ],
+     "forbidden": [
+      0.763,
+      0.7306,
+      0.7942
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      -0.745,
+      -0.7678,
+      -0.7204
+     ],
+     "precision": [
+      -0.6765,
+      -0.7011,
+      -0.6504
+     ],
+     "recall": [
+      0.0471,
+      0.0284,
+      0.0685
+     ],
+     "forbidden": [
+      0.663,
+      0.6236,
+      0.7004
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      -0.6092,
+      -0.6311,
+      -0.5874
+     ],
+     "precision": [
+      -0.4973,
+      -0.5211,
+      -0.4742
+     ],
+     "recall": [
+      0.0017,
+      0.001,
+      0.0027
+     ],
+     "forbidden": [
+      0.0148,
+      0.0061,
+      0.0246
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.1415,
+      -0.1597,
+      -0.124
+     ],
+     "precision": [
+      -0.2743,
+      -0.295,
+      -0.2552
+     ],
+     "recall": [
+      0.0895,
+      0.071,
+      0.1084
+     ],
+     "forbidden": [
+      0.3087,
+      0.2737,
+      0.347
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.1442,
+      -0.1625,
+      -0.1262
+     ],
+     "precision": [
+      -0.2797,
+      -0.2995,
+      -0.2605
+     ],
+     "recall": [
+      0.0876,
+      0.0694,
+      0.1067
+     ],
+     "forbidden": [
+      0.3128,
+      0.2776,
+      0.3504
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.1311,
+      -0.1529,
+      -0.1087
+     ],
+     "precision": [
+      -0.247,
+      -0.2674,
+      -0.2273
+     ],
+     "recall": [
+      0.0736,
+      0.052,
+      0.0957
+     ],
+     "forbidden": [
+      0.2832,
+      0.2477,
+      0.3215
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.1306,
+      -0.1523,
+      -0.1084
+     ],
+     "precision": [
+      -0.2466,
+      -0.2668,
+      -0.227
+     ],
+     "recall": [
+      0.074,
+      0.0525,
+      0.0962
+     ],
+     "forbidden": [
+      0.2832,
+      0.2477,
+      0.3215
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      -0.0649,
+      -0.0852,
+      -0.0435
+     ],
+     "precision": [
+      -0.1289,
+      -0.1489,
+      -0.1089
+     ],
+     "recall": [
+      0.0495,
+      0.0302,
+      0.0708
+     ],
+     "forbidden": [
+      0.1919,
+      0.1601,
+      0.2254
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      -0.07,
+      -0.0867,
+      -0.0529
+     ],
+     "precision": [
+      -0.1335,
+      -0.1506,
+      -0.1159
+     ],
+     "recall": [
+      0.0364,
+      0.0199,
+      0.0542
+     ],
+     "forbidden": [
+      0.1596,
+      0.1268,
+      0.1933
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      -0.0336,
+      -0.0524,
+      -0.0133
+     ],
+     "precision": [
+      -0.0653,
+      -0.0846,
+      -0.0452
+     ],
+     "recall": [
+      0.0376,
+      0.0181,
+      0.059
+     ],
+     "forbidden": [
+      0.0597,
+      0.0269,
+      0.0915
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      0.1021,
+      0.0865,
+      0.1173
+     ],
+     "precision": [
+      0.1138,
+      0.0974,
+      0.1296
+     ],
+     "recall": [
+      -0.0078,
+      -0.0155,
+      -0.0019
+     ],
+     "forbidden": [
+      -0.5886,
+      -0.6296,
+      -0.5476
+     ]
+    }
+   },
+   "brewdoc-file@0.12.0, file as written": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.1997,
+      -0.2193,
+      -0.1812
+     ],
+     "precision": [
+      -0.3451,
+      -0.3665,
+      -0.3247
+     ],
+     "recall": [
+      0.09,
+      0.0715,
+      0.1089
+     ],
+     "forbidden": [
+      0.3308,
+      0.2967,
+      0.3682
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.2024,
+      -0.2221,
+      -0.1841
+     ],
+     "precision": [
+      -0.3505,
+      -0.3716,
+      -0.3302
+     ],
+     "recall": [
+      0.0882,
+      0.07,
+      0.1072
+     ],
+     "forbidden": [
+      0.3349,
+      0.3005,
+      0.3718
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.1894,
+      -0.212,
+      -0.1664
+     ],
+     "precision": [
+      -0.3178,
+      -0.3393,
+      -0.2975
+     ],
+     "recall": [
+      0.0741,
+      0.0525,
+      0.0963
+     ],
+     "forbidden": [
+      0.3053,
+      0.2698,
+      0.3436
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.1888,
+      -0.2116,
+      -0.166
+     ],
+     "precision": [
+      -0.3174,
+      -0.3386,
+      -0.2971
+     ],
+     "recall": [
+      0.0746,
+      0.0532,
+      0.0968
+     ],
+     "forbidden": [
+      0.3053,
+      0.2698,
+      0.3436
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      -0.1231,
+      -0.1447,
+      -0.1007
+     ],
+     "precision": [
+      -0.1998,
+      -0.2207,
+      -0.178
+     ],
+     "recall": [
+      0.05,
+      0.0308,
+      0.0712
+     ],
+     "forbidden": [
+      0.214,
+      0.1815,
+      0.248
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      -0.1283,
+      -0.1462,
+      -0.11
+     ],
+     "precision": [
+      -0.2043,
+      -0.2224,
+      -0.1852
+     ],
+     "recall": [
+      0.037,
+      0.0206,
+      0.0546
+     ],
+     "forbidden": [
+      0.1817,
+      0.1485,
+      0.2158
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      -0.0918,
+      -0.1115,
+      -0.0708
+     ],
+     "precision": [
+      -0.1362,
+      -0.1563,
+      -0.1146
+     ],
+     "recall": [
+      0.0381,
+      0.0188,
+      0.0595
+     ],
+     "forbidden": [
+      0.0817,
+      0.0485,
+      0.1145
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      0.0439,
+      0.0284,
+      0.0589
+     ],
+     "precision": [
+      0.0429,
+      0.0262,
+      0.0589
+     ],
+     "recall": [
+      -0.0073,
+      -0.0147,
+      -0.0017
+     ],
+     "forbidden": [
+      -0.5665,
+      -0.6063,
+      -0.5255
+     ]
+    }
+   },
+   "brewdoc-readable@0.12.0": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.1374,
+      -0.1566,
+      -0.1191
+     ],
+     "precision": [
+      -0.2629,
+      -0.2834,
+      -0.2433
+     ],
+     "recall": [
+      0.0803,
+      0.059,
+      0.1012
+     ],
+     "forbidden": [
+      0.204,
+      0.1717,
+      0.2382
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.1401,
+      -0.1591,
+      -0.1218
+     ],
+     "precision": [
+      -0.2683,
+      -0.2882,
+      -0.2486
+     ],
+     "recall": [
+      0.0784,
+      0.0575,
+      0.0991
+     ],
+     "forbidden": [
+      0.2081,
+      0.176,
+      0.2425
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.1271,
+      -0.1493,
+      -0.105
+     ],
+     "precision": [
+      -0.2357,
+      -0.2562,
+      -0.2161
+     ],
+     "recall": [
+      0.0643,
+      0.0423,
+      0.0874
+     ],
+     "forbidden": [
+      0.1785,
+      0.1482,
+      0.2122
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.1265,
+      -0.1486,
+      -0.1045
+     ],
+     "precision": [
+      -0.2352,
+      -0.2556,
+      -0.2156
+     ],
+     "recall": [
+      0.0648,
+      0.0427,
+      0.0879
+     ],
+     "forbidden": [
+      0.1785,
+      0.1482,
+      0.2122
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      -0.0608,
+      -0.0801,
+      -0.0402
+     ],
+     "precision": [
+      -0.1176,
+      -0.1369,
+      -0.0979
+     ],
+     "recall": [
+      0.0403,
+      0.0208,
+      0.0613
+     ],
+     "forbidden": [
+      0.0872,
+      0.0597,
+      0.1145
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      -0.0659,
+      -0.0843,
+      -0.0483
+     ],
+     "precision": [
+      -0.1222,
+      -0.1397,
+      -0.1046
+     ],
+     "recall": [
+      0.0272,
+      0.0079,
+      0.0467
+     ],
+     "forbidden": [
+      0.0549,
+      0.0271,
+      0.0827
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      -0.0295,
+      -0.0496,
+      -0.0079
+     ],
+     "precision": [
+      -0.054,
+      -0.0739,
+      -0.0328
+     ],
+     "recall": [
+      0.0283,
+      0.0066,
+      0.0516
+     ],
+     "forbidden": [
+      -0.0451,
+      -0.076,
+      -0.0139
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      0.1062,
+      0.0891,
+      0.1233
+     ],
+     "precision": [
+      0.1251,
+      0.1075,
+      0.1425
+     ],
+     "recall": [
+      -0.0171,
+      -0.0291,
+      -0.0069
+     ],
+     "forbidden": [
+      -0.6933,
+      -0.7322,
+      -0.6541
+     ]
+    }
+   },
+   "brewdoc-readable@0.11.0": {
+    "trafilatura-equal": {
+     "f1": [
+      -0.1473,
+      -0.168,
+      -0.1271
+     ],
+     "precision": [
+      -0.2702,
+      -0.2904,
+      -0.2505
+     ],
+     "recall": [
+      0.0677,
+      0.0436,
+      0.0911
+     ],
+     "forbidden": [
+      0.2306,
+      0.1965,
+      0.2666
+     ]
+    },
+    "trafilatura-default": {
+     "f1": [
+      -0.15,
+      -0.1707,
+      -0.1296
+     ],
+     "precision": [
+      -0.2756,
+      -0.2956,
+      -0.2562
+     ],
+     "recall": [
+      0.0659,
+      0.0417,
+      0.089
+     ],
+     "forbidden": [
+      0.2347,
+      0.2004,
+      0.2703
+     ]
+    },
+    "defuddle-equal": {
+     "f1": [
+      -0.1369,
+      -0.1597,
+      -0.1128
+     ],
+     "precision": [
+      -0.2429,
+      -0.264,
+      -0.2225
+     ],
+     "recall": [
+      0.0518,
+      0.0273,
+      0.078
+     ],
+     "forbidden": [
+      0.2051,
+      0.1728,
+      0.2404
+     ]
+    },
+    "defuddle-default": {
+     "f1": [
+      -0.1364,
+      -0.1593,
+      -0.1123
+     ],
+     "precision": [
+      -0.2425,
+      -0.2634,
+      -0.2221
+     ],
+     "recall": [
+      0.0523,
+      0.0278,
+      0.0785
+     ],
+     "forbidden": [
+      0.2051,
+      0.1728,
+      0.2404
+     ]
+    },
+    "webclaw-equal": {
+     "f1": [
+      -0.0707,
+      -0.0875,
+      -0.0536
+     ],
+     "precision": [
+      -0.1248,
+      -0.1433,
+      -0.1062
+     ],
+     "recall": [
+      0.0277,
+      0.012,
+      0.0448
+     ],
+     "forbidden": [
+      0.1138,
+      0.0845,
+      0.1437
+     ]
+    },
+    "webclaw-default": {
+     "f1": [
+      -0.0758,
+      -0.096,
+      -0.0557
+     ],
+     "precision": [
+      -0.1294,
+      -0.1482,
+      -0.1107
+     ],
+     "recall": [
+      0.0146,
+      -0.0087,
+      0.0371
+     ],
+     "forbidden": [
+      0.0815,
+      0.0512,
+      0.1127
+     ]
+    },
+    "crawl4ai-equal": {
+     "f1": [
+      -0.0394,
+      -0.0617,
+      -0.0162
+     ],
+     "precision": [
+      -0.0613,
+      -0.082,
+      -0.0394
+     ],
+     "recall": [
+      0.0158,
+      -0.0089,
+      0.0422
+     ],
+     "forbidden": [
+      -0.0184,
+      -0.054,
+      0.0175
+     ]
+    },
+    "crawl4ai-default": {
+     "f1": [
+      0.0963,
+      0.0764,
+      0.1158
+     ],
+     "precision": [
+      0.1179,
+      0.0993,
+      0.1361
+     ],
+     "recall": [
+      -0.0296,
+      -0.046,
+      -0.0153
+     ],
+     "forbidden": [
+      -0.6667,
+      -0.7067,
+      -0.6257
+     ]
+    }
+   }
+  },
+  "by_type": {
+   "article": {
+    "pages": 177,
+    "f1": {
+     "brewdoc-article@0.12.0": 0.8862,
+     "brewdoc-article@0.11.0": 0.8672,
+     "brewdoc-article@0.11.0, file as written": 0.0429,
+     "brewdoc-page@0.12.0": 0.8728,
+     "brewdoc-page@0.11.0": 0.876,
+     "brewdoc-page@0.11.0, file as written": 0.0428,
+     "brewdoc-file@0.12.0": 0.8121,
+     "brewdoc-file@0.12.0, file as written": 0.7618,
+     "brewdoc-readable@0.12.0": 0.8187,
+     "brewdoc-readable@0.11.0": 0.8016,
+     "trafilatura-equal": 0.9489,
+     "trafilatura-default": 0.9497,
+     "defuddle-equal": 0.9483,
+     "defuddle-default": 0.9483,
+     "webclaw-equal": 0.8651,
+     "webclaw-default": 0.8946,
+     "crawl4ai-equal": 0.8399,
+     "crawl4ai-default": 0.759
+    }
+   },
+   "collection": {
+    "pages": 8,
+    "f1": {
+     "brewdoc-article@0.12.0": 0.8162,
+     "brewdoc-article@0.11.0": 0.8348,
+     "brewdoc-article@0.11.0, file as written": 0.0225,
+     "brewdoc-page@0.12.0": 0.7587,
+     "brewdoc-page@0.11.0": 0.768,
+     "brewdoc-page@0.11.0, file as written": 0.0225,
+     "brewdoc-file@0.12.0": 0.4619,
+     "brewdoc-file@0.12.0, file as written": 0.3991,
+     "brewdoc-readable@0.12.0": 0.4573,
+     "brewdoc-readable@0.11.0": 0.4619,
+     "trafilatura-equal": 0.6476,
+     "trafilatura-default": 0.6961,
+     "defuddle-equal": 0.708,
+     "defuddle-default": 0.708,
+     "webclaw-equal": 0.6241,
+     "webclaw-default": 0.6995,
+     "crawl4ai-equal": 0.6574,
+     "crawl4ai-default": 0.4507
+    }
+   },
+   "documentation": {
+    "pages": 40,
+    "f1": {
+     "brewdoc-article@0.12.0": 0.9423,
+     "brewdoc-article@0.11.0": 0.9252,
+     "brewdoc-article@0.11.0, file as written": 0.0282,
+     "brewdoc-page@0.12.0": 0.908,
+     "brewdoc-page@0.11.0": 0.908,
+     "brewdoc-page@0.11.0, file as written": 0.0282,
+     "brewdoc-file@0.12.0": 0.8076,
+     "brewdoc-file@0.12.0, file as written": 0.7466,
+     "brewdoc-readable@0.12.0": 0.8263,
+     "brewdoc-readable@0.11.0": 0.8128,
+     "trafilatura-equal": 0.9338,
+     "trafilatura-default": 0.9354,
+     "defuddle-equal": 0.9389,
+     "defuddle-default": 0.9355,
+     "webclaw-equal": 0.9285,
+     "webclaw-default": 0.896,
+     "crawl4ai-equal": 0.806,
+     "crawl4ai-default": 0.5829
+    }
+   },
+   "forum": {
+    "pages": 50,
+    "f1": {
+     "brewdoc-article@0.12.0": 0.7574,
+     "brewdoc-article@0.11.0": 0.7577,
+     "brewdoc-article@0.11.0, file as written": 0.014,
+     "brewdoc-page@0.12.0": 0.7268,
+     "brewdoc-page@0.11.0": 0.7262,
+     "brewdoc-page@0.11.0, file as written": 0.014,
+     "brewdoc-file@0.12.0": 0.6525,
+     "brewdoc-file@0.12.0, file as written": 0.6027,
+     "brewdoc-readable@0.12.0": 0.6646,
+     "brewdoc-readable@0.11.0": 0.6649,
+     "trafilatura-equal": 0.8115,
+     "trafilatura-default": 0.8127,
+     "defuddle-equal": 0.8181,
+     "defuddle-default": 0.8172,
+     "webclaw-equal": 0.7105,
+     "webclaw-default": 0.6259,
+     "crawl4ai-equal": 0.6311,
+     "crawl4ai-default": 0.5022
+    }
+   },
+   "listing": {
+    "pages": 36,
+    "f1": {
+     "brewdoc-article@0.12.0": 0.7806,
+     "brewdoc-article@0.11.0": 0.7845,
+     "brewdoc-article@0.11.0, file as written": 0.0126,
+     "brewdoc-page@0.12.0": 0.7724,
+     "brewdoc-page@0.11.0": 0.7782,
+     "brewdoc-page@0.11.0, file as written": 0.0126,
+     "brewdoc-file@0.12.0": 0.6078,
+     "brewdoc-file@0.12.0, file as written": 0.5304,
+     "brewdoc-readable@0.12.0": 0.6064,
+     "brewdoc-readable@0.11.0": 0.6099,
+     "trafilatura-equal": 0.7399,
+     "trafilatura-default": 0.7539,
+     "defuddle-equal": 0.6801,
+     "defuddle-default": 0.6794,
+     "webclaw-equal": 0.6488,
+     "webclaw-default": 0.6429,
+     "crawl4ai-equal": 0.6499,
+     "crawl4ai-default": 0.4771
+    }
+   },
+   "product": {
+    "pages": 1,
+    "f1": {
+     "brewdoc-article@0.12.0": 0.9281,
+     "brewdoc-article@0.11.0": 0.9281,
+     "brewdoc-article@0.11.0, file as written": 0.0074,
+     "brewdoc-page@0.12.0": 0.9281,
+     "brewdoc-page@0.11.0": 0.9281,
+     "brewdoc-page@0.11.0, file as written": 0.0074,
+     "brewdoc-file@0.12.0": 0.6893,
+     "brewdoc-file@0.12.0, file as written": 0.5379,
+     "brewdoc-readable@0.12.0": 0.6738,
+     "brewdoc-readable@0.11.0": 0.6754,
+     "trafilatura-equal": 1.0,
+     "trafilatura-default": 1.0,
+     "defuddle-equal": 0.9562,
+     "defuddle-default": 0.9562,
+     "webclaw-equal": 0.9281,
+     "webclaw-default": 0.9016,
+     "crawl4ai-equal": 0.953,
+     "crawl4ai-default": 0.5235
+    }
+   },
+   "service": {
+    "pages": 54,
+    "f1": {
+     "brewdoc-article@0.12.0": 0.7896,
+     "brewdoc-article@0.11.0": 0.7836,
+     "brewdoc-article@0.11.0, file as written": 0.0161,
+     "brewdoc-page@0.12.0": 0.7996,
+     "brewdoc-page@0.11.0": 0.8015,
+     "brewdoc-page@0.11.0, file as written": 0.0161,
+     "brewdoc-file@0.12.0": 0.6727,
+     "brewdoc-file@0.12.0, file as written": 0.5979,
+     "brewdoc-readable@0.12.0": 0.6554,
+     "brewdoc-readable@0.11.0": 0.6514,
+     "trafilatura-equal": 0.8215,
+     "trafilatura-default": 0.8183,
+     "defuddle-equal": 0.7752,
+     "defuddle-default": 0.7749,
+     "webclaw-equal": 0.7398,
+     "webclaw-default": 0.7737,
+     "crawl4ai-equal": 0.7684,
+     "crawl4ai-default": 0.552
+    }
+   }
+  },
+  "without_reference": [
+   "4066",
+   "4181",
+   "4285",
+   "4482",
+   "4542",
+   "4922"
+  ],
+  "suspicious_reference": [
+   "4313",
+   "5301",
+   "5357",
+   "5677"
+  ]
+ }
+}
