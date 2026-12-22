@@ -106,6 +106,7 @@ def test_scripts_become_readable_plain_text(text, position, before, expected):
     pytest.param(["a ~", STRUCK[0], "b", STRUCK[1]], "a \\~~~b~~", id="struck-after-a-tilde"),
     pytest.param(["~5 ", STRONG[0], " ~/bin", STRONG[1], STRONG[0], " ~6", STRONG[1]], "~5 **\\~/bin ~6**",
                  id="tilde-behind-a-marker"),
+    pytest.param([STRONG[0], "~~old~~", STRONG[1]], "**~~old~~**", id="finished-deletion-behind-a-marker"),
     pytest.param([STRUCK[0], "a", STRUCK[1], STRONG[0], "(b)", STRONG[1]], "~~a~~(b)",
                  id="github-looks-past-struck-to-open-strong"),
     pytest.param([STRONG[0], "a ~", STRONG[1], " b"], "a ~ b", id="github-looks-past-a-tilde-to-close-strong"),
@@ -317,9 +318,10 @@ def test_object_lines_name_only_what_is_known(fields, expected):
 
 
 def test_table_cells_keep_line_breaks_when_their_text_is_escaped():
-    # GIVEN cells with a break, blank lines, a typed tag, a pipe, a number and lines that start with a tilde
-    rows = [["N\ntwo", "\n a|b \n\n"], ["<br>", 1.5], ["~\n~", "~5\n~6"]]
-    expected = ["| N<br>two | a\\|b |", "| --- | --- |", "| &lt;br> | 1.5 |", "| ~<br>\\~ | ~5<br>~6 |"]
+    # GIVEN cells with a break, blank lines, a typed tag, a pipe, a number, leading tildes and a struck second line
+    rows = [["N\ntwo", "\n a|b \n\n"], ["<br>", 1.5], ["~\n~", "~5\n~6"], ["keep\n~~old~~"]]
+    expected = ["| N<br>two | a\\|b |", "| --- | --- |", "| &lt;br> | 1.5 |", "| ~<br>\\~ | ~5<br>~6 |",
+                "| keep<br>~~old~~ |  |"]
     # WHEN they are written within exactly the bytes they need
     table = common.markdown_table(rows, escape=common._escape_raw_text, preserve_unicode=True,
                                   max_markdown_bytes=len("\n".join(expected)))
