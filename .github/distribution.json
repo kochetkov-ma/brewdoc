@@ -70,12 +70,12 @@
     "HTML files may have up to 32 MiB instead of 8, and may end in `.htm`. Fractions, inline code and task lists print correctly.",
     "New on the command line: `--version`, `-o`, `--output` and `python -m brewdoc`.",
     "The Linux download runs on systems with glibc 2.28 or newer. Version 0.11.1 needed 2.35.",
+    "A saved web page takes about 30% less processor work than in 0.11.1, measured on 50 real pages.",
+    "A Python install needs about 36 instead of 57 MB on a Mac with Apple silicon. The standalone downloads are about half as large.",
     "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/CHANGELOG.md)."
   ],
   "release_fixes": [
-    "Word, PowerPoint and OpenDocument: in a test with 1,128 public files, 0.11.0 lost words of 206 files without a notice. Now the words are printed, or a notice names what is left out.",
-    "A saved web page takes about 30% less processor work than in 0.11.1, measured on 50 real pages.",
-    "A Python install needs about 36 instead of 57 MB on a Mac with Apple silicon. The standalone downloads are about half as large."
+    "Word, PowerPoint and OpenDocument: in a test with 1,128 public files, 0.11.0 lost words of 206 files without a notice. Now the words are printed, or a notice names what is left out."
   ],
   "release_examples": [],
   "release_pr": 98,
