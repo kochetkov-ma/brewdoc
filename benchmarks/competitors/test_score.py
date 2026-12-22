@@ -173,6 +173,19 @@ def visit_order(_folder: Path) -> list[str]:
     return ["".join(name for _attempt, name, _row in jobs) for _block, jobs in run.Runner.jobs(runner)]
 
 
+def finished(part: str, busy: bool | None):
+    """Return a case that asks whether a capture is done; None means that the runner was stopped during it."""
+
+    def case(folder: Path) -> bool:
+        target = folder / "captures/1/tool/a"
+        write(target / "result.json", {"returncode": 0})
+        if busy is not None:
+            write(target / "load.json", {"busy_limit": busy})
+        return run.Runner.finished(SimpleNamespace(part=part, out=folder), 1, "tool", {"id": "a"})
+
+    return case
+
+
 def inspected(claimed: bytes):
     """Return a case with a file whose marker claims this text as its readable part."""
     marker = f"\n<!-- brewdoc-inspection/1 readable-bytes=4 sha256={hashlib.sha256(claimed).hexdigest()} -->\n".encode()
@@ -284,6 +297,10 @@ CASES = {
         },
     ),
     "visit order": (visit_order, ["ABC", "BCA", "CAB", "CBA", "BAC", "ACB"]),
+    "capture is done": (finished("documents", False), True),
+    "capture after a stop of the runner": (finished("documents", None), False),
+    "time limit on a busy machine": (finished("documents", True), False),
+    "time limit on a live page": (finished("live", True), True),
     "lead on 20 pages": (gap(20), {"t": {"m": [0.1, 0.1, 0.1]}}),
     "lead on 19 pages": (gap(19), {}),
     "plain Markdown": (

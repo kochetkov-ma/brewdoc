@@ -201,6 +201,11 @@ class Page:
                 else "Work and memory are not shown, because the computer was busy with other programs before "
                 f"{self.result['busy_blocks'][0]} of {self.result['busy_blocks'][1]} groups of runs. "
             )
+            + (
+                "Rows marked as readable only are Python calls without the command line. "
+                if any(self.result["settings"][name]["kind"] == "readable only" for name in names)
+                else ""
+            )
             + "The last column adds downloads of models and OCR data after a plus sign.",
             [
                 "Tool",

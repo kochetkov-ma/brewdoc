@@ -36,7 +36,7 @@ that file run it again: it builds every environment anew, and `run.py` refuses e
 another version. `context-*.json` and `results.json` hold the versions that the environments really use.
 
 `setup.py` accepts only packages with the hashes in `locks/`, records the hash of every downloaded model and
-runs `test_score.py`, which checks the scorer with cases computed by hand.
+runs `test_score.py` and `sealed/test_compare.py`, which check the scorers with cases computed by hand.
 
 An interrupted command continues when it is started again. `--inputs`, `--settings`, `--split dev`
 and `--pages` are for trying the runner. Their results start with **DO NOT PUBLISH**.
@@ -80,7 +80,8 @@ the part in a new result folder.
 
 A time limit that was hit while the load was above the number of cores says little about the tool. The
 runner marks it, and the same command repeats it. A live page is never visited a third time, so the live
-run stops before a page while the load is above the number of cores. Start it again later.
+run stops before a page while the load is above the number of cores. Start it again later. Only a capture
+that was cut off because the runner was stopped is repeated in every part.
 
 ## Live pages
 
@@ -103,6 +104,48 @@ starts with another tool, and the second attempt runs in the opposite order.
 
 No tool was run on these pages before the release run. Replace a page that has disappeared or changed
 only before a run, never after it.
+
+## Sealed PDFs
+
+How close does each tool come to Poppler's text on PDFs that nobody at BrewDoc looked at? The set has 30 public
+files with 842 pages. [sealed/list.tsv](sealed/list.tsv) names address, licence, SHA-256 and pages of each file,
+[sealed/RULES.md](sealed/RULES.md) says how we chose them.
+
+| 2026-12-22, UTC | Step |
+|---|---|
+| 06:15 | Selection rules fixed, before any file was chosen |
+| 06:30 | 40 candidates written down in their order, before the first download |
+| 06:31 to 06:35 | Files downloaded and checked by counts of pages and words. Nobody opened one |
+| 06:41 | 30 files packed and their hashes recorded |
+
+**One rule came after the download**, also at 06:41: two files count only as read, because Poppler finds no
+readable text in them. The rule follows from word counts alone, and no tool under test had read a file by then.
+
+The files have no reference answers, so the comparison uses the text of Poppler's `pdftotext`:
+
+| Value | Meaning |
+|---|---|
+| Word order | Twice the longest common row of words, divided by the words of both texts |
+| Missing words, missing numbers | Share of what Poppler finds with and without `-layout` that the tool does not have |
+| Added words, added numbers | Share of the tool's output that Poppler finds in neither mode |
+
+A file that a tool does not convert gets the worst values. **These tables are no ranking.** Where Poppler mixes
+columns, a tool that reads correctly scores lower. On the 200 known pages of opendataloader-bench the correct
+answers themselves reach only 0.914 in word order. Eight of the 14 tools with published results there come closer
+to Poppler than the correct answers do. A tool that leaves out page numbers on purpose has missing numbers, and
+the page headings that BrewDoc writes count as added words.
+
+The set is measured once, on the release candidate, with the limits and commands of the `documents` part. The
+files themselves are not in the repository:
+
+```sh
+python3 benchmarks/competitors/sealed/measure.py "$work" "$out/sealed" <sealed.tar> --brewdoc 0.12.0 --baseline 0.11.0
+```
+
+The first start writes `opened.json` beside the archive. After that only the same command may continue an
+interrupted run: another version, another wheel or another result folder is refused. `--list` and `--settings` are
+for trying the script with other files, and those results start with **DO NOT PUBLISH**. `pdftotext` has to be
+installed.
 
 ## Results
 
@@ -129,6 +172,7 @@ only before a run, never after it.
 - Later notes on the PDF rules name five more pages: 110, 122, 132, 149 and 170. They stay in the second
   table, because BrewDoc 0.11.0 does badly on them: 13 pages with tables would remain, and it reaches 0.772.
 - We used `irs-w9` of AgentDocBench while writing the PDF rules.
+- We chose the sealed PDFs. They are compared with Poppler and not with correct answers.
 - One machine and one operating system. The dates of the tools stand beside every version.
 - The PDF scorer finds headings but not their level. A missed table also lowers the text order.
 - WCXB counts words. It does not see lost links, code marks or tables.

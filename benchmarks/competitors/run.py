@@ -224,11 +224,9 @@ class Runner:
 
     def finished(self, attempt: int, name: str, row: dict) -> bool:
         """Tell whether a capture is done; a time limit hit on a busy machine is repeated, but never on a live page."""
-        target = self.out / f"captures/{attempt}/{name}/{row['id']}"
-        if not (target / "result.json").exists():
-            return False
-        load_file = target / "load.json"
-        return self.part == "live" or not load_file.exists() or not json.loads(load_file.read_text())["busy_limit"]
+        # The load is written last. Without it the runner was stopped during the capture.
+        load_file = self.out / f"captures/{attempt}/{name}/{row['id']}/load.json"
+        return load_file.exists() and (self.part == "live" or not json.loads(load_file.read_text())["busy_limit"])
 
     def capture(self, attempt: int, name: str, row: dict) -> None:
         """Capture once and keep an unfinished capture or a time limit of a busy machine aside."""

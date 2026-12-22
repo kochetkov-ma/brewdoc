@@ -253,7 +253,8 @@ def main() -> None:
         if name.replace("@", "==") not in known[name]["packages"]:
             raise SystemExit(f"{folder.name} does not contain {name}: {known[name]['packages']}")
     scorer = [root / "venvs/scorer/bin/python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
-    print(work.run("/usr/bin/env", f"BENCH_WORK={root}", *scorer, HERE / "test_score.py"))
+    tests = (HERE / "test_score.py", HERE / "sealed/test_compare.py")
+    print(work.run("/usr/bin/env", f"BENCH_WORK={root}", *scorer, *tests))
     (root / "sizes.json").write_text(json.dumps(known, indent=1) + "\n")
     print(json.dumps(known, indent=1))
 
