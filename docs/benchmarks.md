@@ -1,8 +1,8 @@
 # Results
 
-This page compares BrewDoc 0.12.0 with twelve other tools that run on your own computer, and shows the rows where BrewDoc loses.
+BrewDoc 0.12.0 against twelve other local tools, also where BrewDoc loses.
 
-**Bold** marks the best value, and 1.000 is perfect. The Poppler table has no bold. Which tool fits which job is on the [comparison page](comparison.md).
+**Bold** marks the best value, and 1.000 is perfect.
 
 ## Which tool reads PDF pages best?
 
@@ -18,9 +18,16 @@ TODO:pdf-verdict
 | Xberg 1.5.5 | TODO:pdf-xb1 | TODO:pdf-xb2 | TODO:pdf-xb3 | TODO:pdf-xb4 |
 | Docling 2.159.1 | TODO:pdf-dl1 | TODO:pdf-dl2 | TODO:pdf-dl3 | TODO:pdf-dl4 |
 
-200 pages of [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), whose maker also makes a PDF tool. No OCR and no AI models. With its models Docling reaches TODO:pdf-models.
+200 pages of [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), whose maker also makes a PDF tool. No OCR, no AI models. With its models Docling reaches TODO:pdf-models.
 
 **We studied these pages while writing BrewDoc's PDF rules, so expect lower scores on new files.** Without the 51 pages we studied most: TODO:pdf-others.
+
+| 0.11.0 → 0.12.0 | Text order | Tables | Headings |
+|---|---:|---:|---:|
+| 30 pages of our first test | 0.891 → 0.933 | 0.443 → 0.682 | 0 → 0.770 |
+| Other 170 pages | 0.907 → 0.924 | 0.485 → 0.589 | 0 → 0.842 |
+
+Our table goal was 0.60. **The 170 pages miss it.**
 
 ## How close is the text of unknown PDF files to Poppler's?
 
@@ -34,7 +41,7 @@ TODO:pdf-verdict
 | Xberg 1.5.5 | TODO:sealed-xb1 | TODO:sealed-xb2 | TODO:sealed-xb3 | TODO:sealed-xb4 |
 | Docling 2.159.1 | TODO:sealed-dl1 | TODO:sealed-dl2 | TODO:sealed-dl3 | TODO:sealed-dl4 |
 
-30 public files that nobody at BrewDoc opened before the one measurement. 28 count in the averages. We left two out by a rule added after the download, because Poppler finds no readable text in them. Fewer missing and added words are better. **This is no ranking:** Poppler's text is not the correct answer, and a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
+30 public files that nobody at BrewDoc opened before the measurement. 28 count in the averages. Two do not, by a rule added after the download: Poppler finds no readable text in them. **This is no ranking:** Poppler's text is not the correct answer, and a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
 
 ## Which files can each tool read?
 
@@ -91,28 +98,29 @@ TODO:model-verdict
 | Answer from BrewDoc's Markdown, 120 questions | TODO:model-brew1 | TODO:model-brew2 | TODO:model-brew3 |
 | Answer from MarkItDown's Markdown, same questions | TODO:model-mid1 | TODO:model-mid2 | TODO:model-mid3 |
 
-Model: `claude-haiku-5-5`. The files are our own test files, which favors BrewDoc.
+Model: `claude-haiku-5-5`. The files are our own test files, which favors BrewDoc. [Method](../benchmarks/models/METHODOLOGY.md)
 
 ## Speed and memory
 
 TODO:speed-verdict
 
-| Work | BrewDoc 0.11.0 | BrewDoc 0.12.0 |
+| 0.11.1 → 0.12.0 | Processor instructions | Peak memory |
 |---|---:|---:|
-| Nine PDF files, processor instructions | TODO:speed-pdf1 | TODO:speed-pdf2 |
-| 50 saved web pages, processor instructions | TODO:speed-web1 | TODO:speed-web2 |
-| One small text file, processor instructions | TODO:speed-text1 | TODO:speed-text2 |
-| Highest memory, 56 test files | TODO:speed-mem1 | TODO:speed-mem2 |
+| Ten PDF files | TODO:speed-pdf1 | TODO:speed-pdf2 |
+| One ODS, one EPUB, one PPTX | TODO:speed-doc1 | TODO:speed-doc2 |
+| HTML table, 90,000 cells | TODO:speed-web1 | TODO:speed-web2 |
+| XLSB, 2 million cells | TODO:speed-xlsb1 | TODO:speed-xlsb2 |
+| XLSX, 2 million cells | TODO:speed-xlsx1 | TODO:speed-xlsx2 |
 
-BrewDoc is written in Python and builds the [source report](receipt.md#inspection-report) on every run. Compiled tools such as LiteParse and anydoc are much faster on PDF files: TODO:speed-others.
+The last three files are generated. LiteParse and anydoc are compiled and much faster on PDF files: TODO:speed-others.
 
 ## How we measure
 
-- Every tool gets the same files, computer and limits: 60 seconds and 2,000 MB. Docling with models and Crawl4AI with its browser get 4,000 MB.
+- All tools of a table get the same files, kind of computer and limits: 60 seconds and 2,000 MB. Docling with models and Crawl4AI with its browser get 4,000 MB.
 - The tables use equal settings, live pages each tool's default. A file that a tool does not convert gets the worst score.
 - The scorers of the test sets are unmodified. No number comes from a tool's own maker.
-- One Mac with Apple silicon. Versions and raw results: TODO:raw-results.
+- [Two kinds of Mac](../benchmarks/competitors/METHODOLOGY.md#two-computers). Versions and raw results: TODO:raw-results.
 
-Full method: [comparison with other tools](../benchmarks/competitors/METHODOLOGY.md), [BrewDoc's own speed](../benchmarks/METHODOLOGY.md). Earlier results: [benchmarks/results](../benchmarks/results/README.md). Mistakes: [issues](https://github.com/kochetkov-ma/brewdoc/issues).
+Methods: [other tools](../benchmarks/competitors/METHODOLOGY.md), [BrewDoc's speed](../benchmarks/METHODOLOGY.md). [Earlier results](../benchmarks/results/README.md)
 
 Up: [BrewDoc](../README.md) · Next: [Comparison](comparison.md)

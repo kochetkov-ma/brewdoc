@@ -65,7 +65,7 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 
 | Format | Endings | What you get |
 |---|---|---|
-| [PDF][pdf] | `.pdf` | Text in reading order, tables. Scans are refused |
+| [PDF][pdf] | `.pdf` | Headings, lists, tables, form values in reading order. Scans are refused |
 | [Word][word] | `.docx` | Headings, numbers, lists, tables, links, notes |
 | [Slides][slides] | `.pptx` `.odp` | Titles, lists, tables, speaker notes |
 | [Spreadsheets][sheets] | `.xlsx` `.xlsm` `.xlsb` `.xls` `.ods` | Every filled cell with its unit or date |

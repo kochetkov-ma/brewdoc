@@ -8,8 +8,22 @@ A value on this page is still allowed, the next larger one is not. MiB means 1,0
 
 - A document above a limit is refused, and the reason names the limit. BrewDoc never cuts a document in silence.
 - Exceptions are named in the output: a web page may end as [`partial`](web.md#did-i-get-everything), and the [inspection report](receipt.md#inspection-report) lists what it could not read.
-- PDF, Markdown and text files have no size limit of their own. Large ones need more memory and time.
+- PDF, Markdown and text files may have any size. Large ones need more memory and time. What a PDF unpacks is [limited](#pdf).
 - These limits do not cap the memory of the program. A file below them can still need several hundred MiB.
+
+## PDF
+
+| Limit | Value |
+|---|---:|
+| Unpacked data held at a time, without pictures | 64 MiB |
+| Form fields printed on one page | 3,000 |
+| Characters of form values on one page | 50,000 |
+| Table lines on one page | 10,000 |
+
+- One page above the first limit is enough to refuse the file: `PDF unpacked bytes limit exceeded on page 7: 67108864`. Split the document and convert the parts without that page.
+- Some data is packed as differences between rows (a predictor). It needs twice the room, so about 32 MiB of it is the limit, and about 5 MB in one row.
+- A page of more than 3,000 separate pieces of text is not sorted into columns.
+- Above the other limits the page keeps its text, and the receipt names what is missing. It also names form values that are damaged or stored as a stream.
 
 ## Office and OpenDocument files
 
@@ -118,5 +132,7 @@ Tables in `.odt` and `.odp`:
 | Embedded documents | 128 |
 | Levels of embedded documents | 16 |
 | Size of the report | 64 MiB |
+
+A picture or other part of a PDF that is too large is named as a gap. Links and the text of the other pages stay in the report.
 
 Up: [BrewDoc](../README.md) · Next: [Formats](formats/README.md) · [Websites](web.md)

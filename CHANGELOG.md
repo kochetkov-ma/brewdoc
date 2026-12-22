@@ -18,6 +18,9 @@ Every version number links to its full release notes and downloads.
 - Some wrong commands end with exit code 2 instead of 1. `--out` and `--artifact` refuse file names of other input formats, such as `a.docx`.
 - Workbooks above 2,000,000 filled cells are refused by name. A cut `.xlsb` sheet is refused too.
 - The Python functions `render_pdf()`, `render_doc()` and `render_presentation()` write raised and lowered digits as `10^6` and `H_2O`. Before, `10⁶` became `106`.
+- PDF text looks different: headings and lists are Markdown, lines of a paragraph are joined, tables have other rows and headers, and form values are part of the text.
+- `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code imports one of them, install it yourself.
+- A PDF with a page that unpacks to more than 64 MiB is refused.
 - When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
 
 **New**
@@ -27,6 +30,10 @@ Every version number links to its full release notes and downloads.
 - HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
 - HTML files may end in `.htm`.
 - EPUB: larger books, and books with a fixed page layout.
+- PDF: headings, nested lists and whole paragraphs. A heading comes from the bookmarks or from the print.
+- PDF: columns, side boxes and pages set sideways print in reading order. A repeated header or footer prints once.
+- PDF: the values of filled form fields print beside their labels, ticked boxes as `☒` and empty ones as `☐`.
+- PDF: more tables come out complete. Missing edges are completed, and labels of several lines stay with their row. [Known problems](docs/formats/pdf.md#known-problems)
 - PDF: raised and lowered text keeps its position, as in `10⁶` and `H₂O`. Fractions print as `1/2`. Arabic and Hebrew lines print in reading order.
 - PDF: files with other bytes before the start or a damaged page list convert. A letter that the font does not name prints as `[font-glyph:FONT:CODE]`.
 - Workbooks: raised and lowered text in a cell keeps its position. The report lists the comments of `.xlsb` files.
@@ -39,6 +46,8 @@ Every version number links to its full release notes and downloads.
 - PDF files convert with less work. TODO:changelog-speed
 - BrewDoc loads only the reader of the format it converts, so small files convert faster.
 - Files with a large source report need less memory: about 60 instead of 135 MiB for one of our test books, compared with 0.11.1.
+- The report of a PDF goes on when a picture is too large, and names it.
+- A Python install needs about 36 instead of 57 MB on a Mac with Apple silicon. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses.
 - Standalone downloads are about half as large. The Linux one runs on systems with glibc 2.28 or newer, such as RHEL 8.
 - npm works with Node.js 24.21 to 26. HTML and web pages work with Python 3.15.
 - New documentation: one short page per topic.

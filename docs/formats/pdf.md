@@ -1,6 +1,6 @@
 # PDF files
 
-BrewDoc reads the text layer of a PDF page by page and rebuilds columns, tables and captions from the position of the letters and lines.
+BrewDoc reads the text layer and the form fields of a PDF. It rebuilds headings, paragraphs, lists, columns and tables from the place, size and style of the letters.
 
 ## What you get
 
@@ -19,8 +19,12 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 ```
 
 - **Pages.** Every page starts with a line such as `## Page 3`. A page without text stays in the list and is named in the output.
-- **Columns.** Text in columns is read down each column, then to the right. TODO:pdf-order
-- **Tables.** Printed lines decide the cells first, aligned text second. Empty cells stay empty. A merged cell prints its text once. TODO:pdf-tables
+- **Order.** Columns are read one after the other, rows of labels and values from left to right. A page that is set sideways is turned.
+- **Page edges.** A repeated header or footer prints once, page numbers not at all.
+- **Headings.** They come from the bookmarks of the PDF and from larger, bold or numbered lines. The level follows the bookmark, then the number, then the size.
+- **Paragraphs and lists.** Lines of a paragraph are joined, and a word cut by a hyphen becomes whole. Bullets and numbers become Markdown lists.
+- **Tables.** Printed lines decide the cells first, aligned text second. Missing edges are completed. Empty cells stay empty, a merged cell prints its text once.
+- **Forms.** The value of a filled field prints beside its label or in its table cell, a ticked box as `☒`, an empty one as `☐`.
 - **Captions.** A caption such as `Table 2` stays with its table.
 - **Raised and lowered text.** `10⁶`, `10⁻⁶`, `H₂O`, and `x^(i)` where no such character exists. A fraction prints as `1/2`.
 - **Arabic and Hebrew.** Lines print in reading order, with numbers and Latin words from left to right.
@@ -28,25 +32,41 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 ## What is lost
 
 - Pictures, figures and text that is part of a picture.
-- Rotated text such as margin labels. Rotated column headers inside a table are kept. TODO:pdf-rotated
-- Values that somebody typed into a form. The receipt does not name them. TODO:pdf-forms
-- Heading levels and lists. Their text is kept. TODO:pdf-headings
-- The link between two parts of a table that runs over a page break. Each part becomes its own table.
+- Rotated text such as a stamp in the margin. The receipt counts it: `Page 1: 34 rotated characters are not in the text.` Rotated column headers inside a table are kept.
+- Signatures, comments, and form fields that are hidden or hold a password.
+- The link between two parts of a table, paragraph or list item that runs over a page or column break. Each part stands alone.
 
 ## Limits
 
-- **No OCR.** A PDF without any text is refused: `no text layer: 5 of 5 pages carry zero characters`. Run an OCR program first and convert its PDF.
+- **No OCR.** A PDF without text or filled fields is refused: `no text layer: 5 of 5 pages carry zero characters`. Run an OCR program first and convert its PDF.
 - A PDF with a password or without pages is refused.
 - A PDF with a damaged page list prints the pages that can be read. The receipt then says `The page tree is damaged: pages may be missing.`
-- Size and count limits are on the [limits page](../limits.md#every-file).
+- A PDF with a page that unpacks to more than 64 MiB is refused, see [Limits](../limits.md#pdf).
 
 ## Known problems
 
-- When BrewDoc cannot prove the cells of a table, it prints the text as a block that keeps the layout. The receipt names the page and the reason.
-- Some justified paragraphs come out as such a block too, with every word in place.
-- A table without lines can stay plain text.
+**Order**
+
+- Side-by-side blocks of only two lines are read across. An invoice without table lines can be read by column.
+- A caption beside a picture can stand inside a paragraph.
+- A label or unit that repeats at the page edge can print only on the first page.
+
+**Headings and paragraphs**
+
+- A bold label or the name of an author can become a heading. A title that looks like the text around it is found only with a bookmark.
+- A joined word can lose a real hyphen: `all-` and `male` print as `allmale`. A Korean word cut at a line end gets a space.
+
+**Tables and forms**
+
+- When BrewDoc cannot prove the cells of a table, it prints the text as a block that keeps the layout. The receipt names the page and the reason. Some justified paragraphs come out as such a block too.
+- A table without lines can stay plain text. A chart can print as a table with cut or doubled words.
+- Two number tables with the same columns, close together and without a title between them, become one. Text left of a number table can become its first column.
+- A label of two lines can become two rows when the next row is indented deeper.
+- In a dense form a value can stand beside a neighboring label. It prints as stored, so `1` where the page shows `1.00`, and twice if the page text also has it.
+
+**Characters**
+
 - A letter that the font does not name prints as `[font-glyph:FONT:CODE]`. When the font gives only a number up to 127, BrewDoc prints the usual character for it, which can differ from the page.
-- A digit that the PDF raises with the command `Ts` loses its position: `10⁶` prints as `106`, and the receipt does not warn. TODO:pdf-text-rise
 - Text that is covered or cut off on the page can still appear, because it is in the text layer.
 
 Up: [All formats](README.md) · Next: [Word](word.md) · [Receipt](../receipt.md)
