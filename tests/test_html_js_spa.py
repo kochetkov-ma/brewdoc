@@ -228,7 +228,10 @@ def test_script_behind_several_tags_is_requested_once_and_runs_every_time(monkey
     ("<script type=module src=/old.js#one></script><script type=module src=/a.js></script>", {"/old.js": "/a.js"},
      ["/old.js", "/a.js"], "/a.js#one /a.js"),
     ("<script type=module src=/old.js#one></script>", {"/old.js": "/a.js#own"}, ["/old.js", "/a.js#own"], "/a.js#own"),
-], ids=["two-fragments", "one-fragment", "redirect", "redirect-with-fragment"])
+    ("<script type=module src=/old.js></script><script type=module src=/a.js#two></script>"
+     "<script type=module src=/old.js#one></script>", {"/old.js": "/a.js#own"}, ["/old.js", "/a.js#own"],
+     "/a.js#own /a.js#two /a.js#own"),
+], ids=["two-fragments", "one-fragment", "redirect", "redirect-with-fragment", "fragment-of-a-redirect"])
 def test_every_tag_of_one_module_sees_its_own_fragment(monkeypatch, tags, pages, requests, seen):
     # GIVEN tags that share one module address and differ in the fragment
     site = "https://site.test"

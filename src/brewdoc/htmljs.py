@@ -157,8 +157,11 @@ def _receive(channel):
 
 
 def _cut(channel):
-    """End a blocked read or write of the parent; Windows delivers whole messages, so its reads cannot stall."""
-    if sys.platform != 'win32':
+    """End a blocked read or write of the parent; Windows delivers whole messages, so only its writes can stall."""
+    if sys.platform == 'win32':
+        if (write := channel._send_ov) is not None:  # `close` of the standard library ends a write the same way.
+            write.cancel()
+    else:
         with contextlib.suppress(OSError), socket.socket(fileno=os.dup(channel.fileno())) as end:
             end.shutdown(socket.SHUT_RDWR)
 
@@ -1006,7 +1009,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 native.recovery_deadline = time.monotonic() + 1
                 try:
                     reached_limit()
-                except NativeError as unread:
+                except (NativeError, URLTimeoutError) as unread:
                     raise BrewdocError('JS page limit check failed') from unread
             raise
         # Refuse an exceeded quota here: once told about timing, the parent may cancel this worker within one second.

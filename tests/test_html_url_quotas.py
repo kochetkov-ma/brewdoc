@@ -6,7 +6,7 @@ from itertools import permutations
 import pytest
 
 from brewdoc import htmljs, htmlurl
-from brewdoc._urlpolicy import QUOTA_LABELS, URLQuotaError
+from brewdoc._urlpolicy import QUOTA_LABELS, URLQuotaError, URLTimeoutError
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js import AVAILABLE
@@ -25,6 +25,9 @@ LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(70000))}catch(e){}
           "jobs": "let p=Promise.resolve();for(let i=0;i<2001;i++)p=p.then(()=>{});"}
 # A search body above its bound: the one hard violation that a module can commit too.
 HARD = "const x=new XMLHttpRequest();x.open('POST','/s');x.send('a'.repeat(16385));"
+HEAP = "try{new Uint8Array(80*1048576)}catch(e){}"
+TIME_OVER = {"loading_deadline": 0.0}
+MODULE_LATE = {"host_error": URLTimeoutError("JS loading deadline exceeded")}
 
 
 @pytest.fixture
@@ -213,7 +216,7 @@ def test_oversized_import_never_hides_a_hard_violation(monkeypatch, source, viol
         "the size of a later script must not hide what the page did before"
 
 
-def capture_directly(monkeypatch, code, *, memory=False, stall=False, unread=False):
+def capture_directly(monkeypatch, code, *, memory=False, unread=False, then=None):
     """Run one capture in this process, with one fault that starts when the page stops."""
     from brewdoc._urljs import native
     real, stopped = native.Context.call, []
@@ -228,17 +231,17 @@ def capture_directly(monkeypatch, code, *, memory=False, stall=False, unread=Fal
         return value
 
     def evaluate(self, *args, **options):
-        """Let the loading deadline pass exactly when the page reaches its limit."""
+        """Change the engine exactly when the page reaches its limit."""
         try:
             return run(self, *args, **options)
         except native.NativeError:
-            self.loading_deadline = time.monotonic() - 1
+            vars(self).update(then)
             raise
 
     run = native.Context.eval
     monkeypatch.setattr(native.Context, "call", call)
     monkeypatch.setattr(native, "process_memory", lambda: (htmljs.PROCESS_LIMIT + 1) * bool(memory and stopped))
-    if stall:
+    if then:
         monkeypatch.setattr(native.Context, "eval", evaluate)
     try:
         htmljs._guarded_call(lambda: htmljs._capture("<p>x</p><script>%s</script>" % code, PAGE, None, 5.0,
@@ -252,11 +255,11 @@ def capture_directly(monkeypatch, code, *, memory=False, stall=False, unread=Fal
     (LIMITS["storage"], {}, ("NativeError", "resource: page limit exceeded")),
     (LIMITS["storage"], {"memory": True}, ("BrewdocError", "JS resource process memory limit exceeded")),
     (LIMITS["storage"], {"unread": True}, ("BrewdocError", "JS page limit check failed")),
-    (HARD + "try{new Uint8Array(80*1048576)}catch(e){}", {"stall": True},
-     ("BrewdocError", "JS resource scheduler or write limit exceeded")),
-    ("try{new Uint8Array(80*1048576)}catch(e){}", {"stall": True},
-     ("NativeError", "resource: native heap limit exceeded")),
-], ids=["limit", "limit-above-process-memory", "limit-without-last-look", "violation-at-the-deadline", "heap-at-the-deadline"])
+    (HARD + HEAP, {"then": TIME_OVER}, ("BrewdocError", "JS resource scheduler or write limit exceeded")),
+    (HEAP, {"then": TIME_OVER}, ("NativeError", "resource: native heap limit exceeded")),
+    (HARD + HEAP, {"then": MODULE_LATE}, ("BrewdocError", "JS page limit check failed")),
+], ids=["limit", "limit-above-process-memory", "limit-without-last-look", "violation-at-the-deadline",
+        "heap-at-the-deadline", "violation-behind-a-late-module"])
 def test_page_limit_never_hides_what_is_worse(monkeypatch, code, fault, expected):
     # GIVEN a page that stops at a limit while something else is wrong or the loading time is over
     assert htmljs.PROCESS_LIMIT > 0, "the memory limit must be set"

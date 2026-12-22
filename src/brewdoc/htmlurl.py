@@ -859,12 +859,15 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             answer = _fetch(address, deadline=deadline, kind=kind, budget=budget,
                                             origin=request.get("origin"),
                                             requested_with=request.get("requested_with", False))
-                            aliases = (address, *answer["redirects"], answer["final_url"])
+                            aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
                             answer, aliases = exc, (address, getattr(exc, "resource_url", address))
                         if kind != "api":
                             for alias in aliases:
                                 answers[kind, alias.partition("#")[0]] = answer
+                            if isinstance(answer, dict):  # A redirect's own fragment belongs to the redirect alone.
+                                target = answer["final_url"].partition("#")[0]
+                                answers[kind, target] = answer | {"final_url": target}
                     if isinstance(answer, BrewdocError):
                         raise answer
                     # Every tag sees its own fragment, unless the redirect set one.

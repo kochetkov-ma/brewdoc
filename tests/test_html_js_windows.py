@@ -2,8 +2,10 @@
 
 import platform
 import sys
+import threading
 from contextlib import ExitStack
 from functools import partial
+from multiprocessing import Pipe
 
 import pytest
 
@@ -51,3 +53,32 @@ def test_job_stops_a_blocked_worker_before_pipe_cleanup(operation, expected):
         assert (status, {"close": status, "cancel": child.poll()}[operation]) == (
             _winapi.WAIT_OBJECT_0, expected,
         ), "The job must signal child exit before cleanup can unblock the pipe."
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows pipes")
+@pytest.mark.parametrize("end", ["worker-is-gone", "worker-survived-its-kill"])
+def test_answer_that_the_worker_never_reads_cannot_block_the_parent(end):
+    from brewdoc import htmljs
+
+    # GIVEN a parent that waits because nobody reads its long answer
+    ours, theirs = Pipe()
+    outcome = []
+
+    def answer():
+        """Keep the error, so that a blocked write fails the test instead of the run."""
+        try:
+            ours.send_bytes(bytes(4_000_000))
+        except OSError as error:
+            outcome.append(type(error).__name__)
+
+    writer = threading.Thread(target=answer, daemon=True)
+    writer.start()
+    assert (theirs.poll(10), outcome) == (True, []), "the write must have started and must still wait"
+    # WHEN the worker's end closes with its process, or the parent gives up on a worker that still runs
+    {"worker-is-gone": theirs.close, "worker-survived-its-kill": partial(htmljs._cut, ours)}[end]()
+    writer.join(10)
+    ended = list(outcome)
+    theirs.close()
+    ours.close()
+    # THEN the write ends at once
+    assert ended == ["BrokenPipeError"], "no unread answer may outlive the worker or its deadline"
