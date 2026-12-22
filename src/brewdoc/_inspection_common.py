@@ -109,6 +109,18 @@ class InspectionContext:
         self.check(counter, value, location)
         self.consumed[counter] = value
 
+    def admit(self, decoded: int, retained: int, records: int) -> bool:
+        """Charge three counters together, or none when one would pass its limit."""
+        used, limits = self.consumed, self.limits
+        decoded += used["decoded_bytes"]
+        retained += used["retained_bytes"]
+        records += used["records"]
+        if (decoded > limits["decoded_bytes"] or retained > limits["retained_bytes"]
+                or records > limits["records"]):
+            return False
+        used["decoded_bytes"], used["retained_bytes"], used["records"] = decoded, retained, records
+        return True
+
     def remaining(self, counter: str) -> int:
         """Return remaining cumulative capacity for bounded decoder reads."""
         maximum = self.limits[counter] - (self._reserve if counter == "report_bytes" else 0)
