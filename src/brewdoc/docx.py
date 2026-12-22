@@ -16,9 +16,9 @@ from brewdoc._formula import _run_character, linear_formula, office_formula
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (BrewdocError, Rendered, Route, TextRun, _alternate_branches, _assemble,
                             _check_zip_members, _flat_list, _link_tokens, _list_marker, _local_name,
-                            _note_blocks, _object_line, _opc_main_part, _optional_xml_part,
+                            _note_blocks, _object_line, _opc_main_part, _optional_xml_part, _plain_line,
                             _relationship_part, _resolve_ooxml_part, _run_label, _run_text,
-                            _source_lines, _xml_part, _ZipBudget, new_tally, reading, sanitise)
+                            _source_lines, _xml_part, _ZipBudget, new_tally, reading)
 
 DOC_BODY = "Body"                     # the chapter of a document that declares no headings
 TAGS = {namespace + name: name for namespace in (W, W_STRICT) for name in """
@@ -211,7 +211,7 @@ class _Document:
             yield joined
 
     def _plain(self, text: str | None) -> str:
-        return " ".join(sanitise(text or "", self.tally, preserve_unicode=self.preserve_unicode).split())
+        return _plain_line(text or "", self.tally, self.preserve_unicode)
 
     def _text(self, runs: list[TextRun]) -> str:
         return _run_text(runs, self.tally, preserve_unicode=self.preserve_unicode) if runs else ""
@@ -285,7 +285,8 @@ class _Document:
                     continue
                 form = (*form[:4], self.targets[node])
             if tag in LEAVES:
-                text = (linear_formula(office_formula(node)) if tag == "oMath" else
+                text = (linear_formula(office_formula(node), ascii_tally=None if self.preserve_unicode else self.tally)
+                        if tag == "oMath" else
                         symbol_text((node.text or "").translate(WHITESPACE), font) if tag == "t" else
                         BREAKS.get(tag) or _run_character(node))
                 runs.append(TextRun(text, *form))
@@ -481,5 +482,5 @@ ROUTE = Route("doc", "chapter", (".docx",), _render_doc,
 
 
 def render_doc(path) -> tuple[str, dict]:
-    """Return legacy ASCII Markdown and tally for a DOCX file."""
+    """Return ASCII Markdown and tally for a DOCX file, with `10⁶` as `10^6` and formula signs by name."""
     return _render_doc(Path(path), preserve_unicode=False)[:2]

@@ -69,5 +69,6 @@ ROUTE = Route("pdf", "page", (".pdf",), _render_pdf,
 
 
 def render_pdf(path) -> tuple[str, dict]:
-    """(Markdown, tally) for a PDF; refuses a document with no text layer, by name."""
+    """(Markdown, tally) for a PDF; refuses a document with no text layer, by name.
+    Text folds to ASCII: `m²` prints as `m2`, some signs as `[sum]` and the rest as `?`; `run()` keeps Unicode."""
     return _render_pdf(Path(path), preserve_unicode=False)[:2]

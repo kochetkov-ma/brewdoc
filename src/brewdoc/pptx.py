@@ -19,9 +19,9 @@ from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, L
 from brewdoc._symbols import symbol_text
 from brewdoc.common import (BrewdocError, Rendered, Route, TextRun, _alternate_branches, _ascii_integer,
                             _assemble, _check_zip_members, _escape_markdown_text, _flat_list,
-                            _link_target, _list_marker, _local_name, _object_line, _relationship_part,
+                            _link_target, _list_marker, _local_name, _object_line, _plain_line, _relationship_part,
                             _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
-                            _zip_member_size, _ZipBudget, new_tally, reading, sanitise)
+                            _zip_member_size, _ZipBudget, new_tally, reading)
 
 TRANSITIONAL_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 STRICT_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships"
@@ -47,6 +47,7 @@ OTHER_MARKER = str.maketrans("-*.)", "*-).")
 type Branches = dict[ET.Element, ET.Element | None]
 type Targets = dict[str | None, str | None]
 type Writer = Callable[[list[TextRun]], str]
+type Reader = Callable[..., _Text]                  # `_text` with the branches and the character set of its slide
 # A finished block, text that waits for its layout, or an optional picture measured after all required parts.
 type Pending = tuple | _Text | Callable[[], str]
 
@@ -203,7 +204,7 @@ def _text_run(run: ET.Element) -> TextRun:
                    target=None if link is None else _relationship_attribute(link, "id"))
 
 
-def _paragraph_runs(paragraph: ET.Element, branches: Branches) -> list[TextRun]:
+def _paragraph_runs(paragraph: ET.Element, branches: Branches, ascii_tally: dict | None) -> list[TextRun]:
     """Read text, breaks, fields and formulas of one paragraph in source order."""
     runs, pending = [], list(reversed(paragraph))
     while pending:
@@ -216,21 +217,23 @@ def _paragraph_runs(paragraph: ET.Element, branches: Branches) -> list[TextRun]:
         elif name in ("br", "tab"):
             runs.append(TextRun("\n" if name == "br" else " "))
         elif name == "oMath":
-            runs.append(TextRun(linear_formula(office_formula(node))))
+            runs.append(TextRun(linear_formula(office_formula(node), ascii_tally=ascii_tally)))
         elif name == "oMathPara":                 # each display formula is a paragraph of its own
             for formula in (item for item in node if _local_name(item.tag) == "oMath"):
-                runs += [TextRun("\n\n"), TextRun(linear_formula(office_formula(formula)))]
+                text = linear_formula(office_formula(formula), ascii_tally=ascii_tally)
+                runs += [TextRun("\n\n"), TextRun(text)]
             runs.append(TextRun("\n\n"))
         elif name not in ("pPr", "endParaRPr") and (chosen := branches.get(node, node)) is not None:
             pending.extend(reversed(chosen))
     return runs
 
 
-def _text(shape: ET.Element, branches: Branches, key: Placeholder | None = None, part: str = "") -> _Text:
+def _text(shape: ET.Element, *, branches: Branches, ascii_tally: dict | None, key: Placeholder | None = None,
+          part: str = "") -> _Text:
     """Read the paragraphs of a shape or cell; PowerPoint neither shows nor counts one without characters."""
     body, paragraphs = child(shape, "txBody"), []
     for paragraph in () if body is None else body:
-        runs = _paragraph_runs(paragraph, branches) if _local_name(paragraph.tag) == "p" else ()
+        runs = _paragraph_runs(paragraph, branches, ascii_tally) if _local_name(paragraph.tag) == "p" else ()
         if any(run.text for run in runs):
             properties = child(paragraph, "pPr")
             level = _ascii_integer(None if properties is None else properties.get("lvl"), 0)
@@ -270,18 +273,18 @@ def _add_text(blocks: list[tuple], text: _Text, inherited: list[Levels], write: 
         blocks += new
 
 
-def _title(tree: ET.Element, branches: Branches) -> tuple[ET.Element | None, list[TextRun]]:
+def _title(shapes: Iterable[tuple[ET.Element, bool]], read: Reader) -> tuple[ET.Element | None, list[TextRun]]:
     """Select the first visible title placeholder; a heading is bold by style, so its runs are not."""
-    for shape, _offered in _shape_nodes(tree, branches):
+    for shape, _offered in shapes:
         if _local_name(shape.tag) == "sp" and (placeholder(shape) or ("",))[0] in TITLES:
             runs = [replace(run, bold=False, italic=False)
-                    for _level, _bullet, line in _text(shape, branches).paragraphs for run in (*line, TextRun("\n"))]
+                    for _level, _bullet, line in read(shape).paragraphs for run in (*line, TextRun("\n"))]
             if _run_label(runs):
                 return shape, runs
     return None, []
 
 
-def _table_rows(table: ET.Element, branches: Branches, found: Counter[str], write: Writer) -> list[list[str]]:
+def _table_rows(table: ET.Element, read: Reader, found: Counter[str], write: Writer) -> list[list[str]]:
     """Keep DrawingML row and cell order while blanking merge continuations."""
     rows = []
     for row in table:
@@ -291,7 +294,7 @@ def _table_rows(table: ET.Element, branches: Branches, found: Counter[str], writ
         for cell in row:
             if _local_name(cell.tag) != "tc":
                 continue
-            text = _text(cell, branches)
+            text = read(cell)
             if {cell.get("hMerge", "").lower(), cell.get("vMerge", "").lower()} & TRUE_VALUES:
                 found["merged-away cells with text"] += bool(_label(text))
                 cells.append("")
@@ -352,7 +355,7 @@ def _picture_line(package: zipfile.ZipFile, slide_part: str, relationships: tupl
 
 
 def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[ET.Element, ...],
-                budget: _ZipBudget) -> Iterator[_Text]:
+                budget: _ZipBudget, ascii_tally: dict | None) -> Iterator[_Text]:
     """Read one optional notes part and retain only body-placeholder text."""
     notes = [item for item in relationships if item.attrib.get("Type") in NOTES_TYPES]
     if not notes:
@@ -370,17 +373,17 @@ def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[
     branches = _alternate_branches(root)
     for shape, _offered in _shape_nodes(_shape_tree(root, "notes", notes_part), branches):
         if _local_name(shape.tag) == "sp" and (placeholder(shape) or ("",))[0] == "body":
-            yield _text(shape, branches, part=notes_part)
+            yield _text(shape, branches=branches, ascii_tally=ascii_tally, part=notes_part)
 
 
-def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], branches: Branches, picture: Callable[..., str],
+def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, picture: Callable[..., str],
                   tally: dict, found: Counter[str], clean: Callable[[str], str], write: Writer) -> Iterator[Pending]:
     """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
     for shape, offered in shapes:
         name, key = _local_name(shape.tag), placeholder(shape)
         if name == "sp":
             kind = key[0] if key else ""
-            text = _text(shape, branches, None if kind in TITLES else key)
+            text = read(shape, key=None if kind in TITLES else key)
             label = _label(text)
             if kind in FURNITURE:
                 tally["dropped"][FURNITURE[kind]] += bool(label)
@@ -398,7 +401,7 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], branches: Branches,
             if "tbl" in content:
                 tally["tables"] += 1
                 found[UNPRINTED] += _described(shape)
-                yield "table", _table_rows(content["tbl"], branches, found, write), ""
+                yield "table", _table_rows(content["tbl"], read, found, write), ""
                 continue
             uri = content.get("graphicData", {}).get("uri", "")
             line = _object_line(FRAME_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
@@ -436,9 +439,10 @@ def _finished_blocks(pending: list[Pending], layout: str | None, layouts: Layout
 def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> Rendered:
     """Render every declared slide after validating each required OPC boundary."""
     tally = new_tally()
+    ascii_tally = None if preserve_unicode else tally
 
     def clean(text: str) -> str:
-        return sanitise(text, tally, preserve_unicode=preserve_unicode)
+        return _plain_line(text, tally, preserve_unicode)
 
     def write(targets: Targets, runs: list[TextRun]) -> str:
         return _run_text(_linked(runs, targets), tally, preserve_unicode=preserve_unicode)
@@ -476,19 +480,20 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
                 package, _relationship_part(slide_part), budget)
             tree, branches = _shape_tree(slide, "slide", slide_part), _alternate_branches(slide)
             targets = _link_targets(slide_relationships)
-            title_shape, title = _title(tree, branches)
+            read = partial(_text, branches=branches, ascii_tally=ascii_tally)
+            title_shape, title = _title(_shape_nodes(tree, branches), read)
             hidden = " (hidden)" if slide.get("show") in FALSE_VALUES else ""
             label, heading = "Untitled", []
             if title_shape is not None:
                 title = _linked(title, targets)
-                label = sanitise(_run_label(title), new_tally(), preserve_unicode=preserve_unicode)
+                label = _plain_line(_run_label(title), new_tally(), preserve_unicode)
                 found[UNPRINTED] += _described(title_shape, _run_label(title))
                 heading = [("title", _run_text(title, tally, preserve_unicode=preserve_unicode) + hidden,
                             any((run.strike or run.target) and run.text.strip() for run in title))]
             shapes = (item for item in _shape_nodes(tree, branches) if item[0] is not title_shape)
             picture = partial(_picture_line, package, slide_part, slide_relationships, budget, clean)
-            blocks = [*_slide_blocks(shapes, branches, picture, tally, found, clean, partial(write, targets)),
-                      *_notes_text(package, slide_part, slide_relationships, budget)]
+            blocks = [*_slide_blocks(shapes, read, picture, tally, found, clean, partial(write, targets)),
+                      *_notes_text(package, slide_part, slide_relationships, budget, ascii_tally)]
             slides.append((ordinal, label + hidden, heading, blocks, targets,
                            related_part(slide_relationships, slide_part, "slideLayout")))
         layouts = Layouts(package, budget)
@@ -509,5 +514,5 @@ ROUTE = Route("presentation", "slide", (".pptx",), _render_presentation,
 
 
 def render_presentation(path) -> tuple[str, dict]:
-    """Render declared slides with legacy ASCII folding and stable slide keys."""
+    """Return ASCII Markdown and tally for a PPTX file, with `10⁶` as `10^6` and formula signs by name."""
     return _render_presentation(Path(path), preserve_unicode=False)[:2]

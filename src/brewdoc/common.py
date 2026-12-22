@@ -619,6 +619,27 @@ def _script_text(text: str, position: str, before: str = "") -> str:
     return text.replace(script, ("^" if raised else "_") + (script if bare else "(%s)" % script))
 
 
+# Raised or lowered characters that a document holds as such, or that `_script_text` wrote.
+_TYPED_SCRIPT = re.compile("([⁰-ⁿ²³¹ʰ-ʸˠ-ˤᴬ-ᵡᶛ-ᶿⱽ]+)|[₀-ₜᵢ-ᵪⱼ]+")
+_TYPED_FRACTION = re.compile("[¼-¾⅐-⅞↉]")
+
+
+def _ascii_notation(text: str, before: str = "") -> str:
+    """Write what folding to ASCII would turn into another value: `10^6`, `H_2O`, `10^(-6)`, `2 1/2`, `2*3`.
+    `before` is the character in front; a script without one keeps its place on the line."""
+    def written(match: re.Match[str]) -> str:
+        plain = unicodedata.normalize("NFKD", match.group()).replace("−", "-")
+        base = text[match.start() - 1] if match.start() else before
+        if _SCRIPT_INTEGER.fullmatch(plain) is None:
+            return _script_text(plain, "super" if match[1] else "sub", base)
+        return ("^" if match[1] else "_") + (plain if len(plain) == 1 else "(%s)" % plain) if base.strip() else plain
+
+    if text.isascii():
+        return text
+    text = re.sub("(?<=[0-9])(?=%s)" % _TYPED_FRACTION.pattern, " ", before + text)[len(before):]
+    return _TYPED_SCRIPT.sub(written, text).replace("·", "*").replace("⋅", "*")
+
+
 def _join_escaped(parts: list[str]) -> str:
     """Join escaped pieces; a source `&` ending one piece cannot complete an entity with the next."""
     text = "".join(parts)
@@ -969,16 +990,13 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
     """Clean, count and escape one paragraph of runs as inline Markdown; breaks stay, repeated spaces collapse.
     Pass the result to `_source_lines`, or join paragraphs with line feeds for a table cell."""
     parts, resolved = [], list(_resolved_runs(runs))
-
-    def clean(text: str) -> str:
-        # In ASCII a product must not read as a minus.
-        text = text if preserve_unicode else text.replace("·", "*").replace("⋅", "*")
-        return _clean_characters(text, tally, preserve_unicode)
-
+    if not preserve_unicode:
+        ends = ["", *(run.text[-1] for run in resolved)]
+        resolved = [replace(run, text=_ascii_notation(run.text, before)) for run, before in zip(resolved, ends)]
     if len(resolved) == 1 and resolved[0] == TextRun(resolved[0].text):
         # Most paragraphs are one plain run, which needs no tokens.
         text = "\n".join(_escape_markdown_text(line, preserve_unicode=preserve_unicode).lstrip(" ")
-                         for line in clean(resolved[0].text).split("\n"))
+                         for line in _clean_characters(resolved[0].text, tally, preserve_unicode).split("\n"))
         return (re.sub(" {2,}", " ", text) if "  " in text else text).strip()
     for target, group in groupby(resolved, attrgetter("target")):
         link, start = _link_tokens(target), len(parts)
@@ -986,7 +1004,8 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
         for run in group:
             markers = [marker for marker, on in (("~~", run.strike), ("**", run.bold), ("*", run.italic)) if on]
             parts += [(marker, True) for marker in markers]
-            for index, line in enumerate((run.text if run.literal else clean(run.text)).split("\n")):
+            text = run.text if run.literal else _clean_characters(run.text, tally, preserve_unicode)
+            for index, line in enumerate(text.split("\n")):
                 parts += ["\n"] if index else []
                 parts.append(line if run.literal else _escape_markdown_text(
                     line, before=_last_character(parts), preserve_unicode=preserve_unicode))
@@ -1002,6 +1021,12 @@ def _run_label(runs: Iterable[TextRun]) -> str:
     """Plain one-line label of the same runs, scripts written; it counts nothing."""
     text = "".join(run.text for run in _resolved_runs(runs))
     return " ".join(_clean_characters(text, new_tally(), True).split())
+
+
+def _plain_line(text: str, tally: dict, preserve_unicode: bool) -> str:
+    """Sanitise a label or description of an Office file on one line; ASCII keeps values as `_run_text` does."""
+    text = text if preserve_unicode else _ascii_notation(text)
+    return " ".join(sanitise(text, tally, preserve_unicode=preserve_unicode).split())
 
 
 def _object_line(kind: str, **fields: str | None) -> str:

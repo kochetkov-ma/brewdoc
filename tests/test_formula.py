@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from brewdoc._formula import formula_tex, linear_formula, office_formula
+from brewdoc.common import new_tally, sanitise
 
 TRANSITIONAL = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 STRICT = "http://purl.oclc.org/ooxml/officeDocument/math"
@@ -232,6 +233,42 @@ def test_office_formula_matches_the_mathml_notation(source, expected):
     actual = linear_formula(office_formula(element))
     # THEN brackets, defaults and hidden parts follow the declared properties
     assert actual == expected, "linear Office formulas must keep declared brackets and defaults"
+
+
+@pytest.mark.parametrize(("source", "expected"), [
+    pytest.param("«x²·3»", "x^2*3", id="product-is-no-minus"),
+    pytest.param("«2×»<sSup><e>«10»</e><sup>«−3»</sup></sSup>", "2 times 10^(-3)", id="times-is-no-letter"),
+    pytest.param("«10⁻⁶»", "10^(-6)", id="typed-exponent"),
+    pytest.param("«2½ + ½²=a/½»", "2 1/2 + (1/2)^2=a/(1/2)", id="typed-fractions"),
+    pytest.param("<sSup><e>«x»</e><sup>«½»</sup></sSup>", "x^(1/2)", id="typed-fraction-as-exponent"),
+    pytest.param("<nary><naryPr><chr val='∑'/></naryPr><sub>«i=1»</sub><sup>«n»</sup><e>«α»<sSub><e>«x»</e><sub>«i»</sub></sSub></e></nary>",
+                 "sum_(i=1)^n alpha x_i", id="sum-and-greek"),
+    pytest.param("<rad><deg/><e>«2πΔ»</e></rad>", "sqrt(2 pi Delta)", id="root-and-names-side-by-side"),
+    pytest.param("«m»<acc><accPr><chr val='&#x308;'/></accPr><e>«x»</e></acc>«+cẋ=Λŷ»", "m ddot(x)+c dot(x)=Lambda hat(y)",
+                 id="accents-behind-a-letter"),
+    pytest.param("«∀x∈A∪∅»", "forall x in A union emptyset", id="words-between-operands"),
+    pytest.param("«a≮b⊕c»", "a[not less-than]b[circled plus]c", id="other-signs-by-their-unicode-name"),
+])
+def test_ascii_formula_keeps_its_value(source, expected):
+    # GIVEN an Office formula with signs that ASCII text does not have
+    tally = new_tally()
+    # WHEN it is written for the ASCII functions and folded like all their text
+    actual = sanitise(linear_formula(office_formula(_office(source)), ascii_tally=tally), tally)
+    # THEN every sign has a form that reads the same and none is lost
+    assert (actual, tally["dropped"]["non_ascii_replaced"]) == (expected, 0), "ASCII must not turn a formula into another one"
+
+
+@pytest.mark.parametrize(("source", "expected", "lost"), [
+    pytest.param("«coût≤ℵ»", "cout<=?", 2, id="accent-in-a-word-and-unnamed-letter"),
+    pytest.param("«한=й»", "?=?", 2, id="letters-of-other-scripts"),
+])
+def test_ascii_formula_counts_what_it_cannot_write(source, expected, lost):
+    # GIVEN letters that have no form of their own in ASCII
+    tally = new_tally()
+    # WHEN the formula is written for the ASCII functions and folded like all their text
+    actual = sanitise(linear_formula(office_formula(_office(source)), ascii_tally=tally), tally)
+    # THEN words stay readable, and every loss counts once
+    assert (actual, tally["dropped"]["non_ascii_replaced"]) == (expected, lost), "a loss must never go uncounted"
 
 
 def test_strict_formula_reads_like_a_transitional_one():

@@ -5,7 +5,7 @@ import zipfile
 import pytest
 
 from brewdoc import common
-from brewdoc.pptx import _render_presentation
+from brewdoc.pptx import _render_presentation, render_presentation
 from test_presentations import (A, P, base_parts, body, group, notes, paragraph, picture, pptx, relationship,
                                 relationships, shape, slide, table)
 
@@ -376,6 +376,24 @@ def test_date_footer_and_slide_number_are_counted_instead_of_repeated(tmp_path):
     dropped = {key: count for key, count in rendered[1]["dropped"].items() if count}
     assert (text_of(rendered), dropped) == ("Text\n", {"running_heads": 2, "page_numbers": 1}), (
         "text that repeats on every slide must be dropped visibly")
+
+
+def test_ascii_output_keeps_the_value_of_formulas(tmp_path):
+    # GIVEN a formula with signs that ASCII lacks in the title, on its own line, in a cell and in the notes of a slide
+    formula = MATH.replace("a+b", "2½·√2≮π")
+    grid = table([[("cell", {})]]).replace(paragraph("cell"), par(formula))
+    path = deck(tmp_path, content(par(formula, " 10⁶"), kind='type="title"'),
+                shape("Body", par("m", run("2", 'baseline="30000"'), "<m:oMathPara xmlns:m='urn:m'>%s</m:oMathPara>" % formula)),
+                grid,
+                relations=[relationship("rNotes", "notesSlide", "../notesSlides/notes.xml")],
+                parts={"deck/notesSlides/notes.xml": notes(content(par(formula), kind='type="body"'))})
+    # WHEN the legacy wrapper renders it
+    markdown, tally = render_presentation(path)
+    # THEN each place names the signs, and nothing counts as lost
+    text = "(2 1/2\\*sqrt 2\\[not less-than\\]pi)/2"
+    assert (body(markdown).split("\n", 1)[1], tally["dropped"]["non_ascii_replaced"]) == (
+        '## Slide 1: "%s 10^6"\n\nm^2\n\n%s\n\n| %s |\n| --- |\n\nSpeaker notes:\n\n%s\n' % (text, text, text, text), 0), (
+        "another value must never replace a formula")
 
 
 @pytest.mark.parametrize(("inside", "relations", "expected", "found"), [

@@ -245,7 +245,13 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
     pytest.param([TextRun("all bold", bold=True)], {}, "**all bold**", "all bold", id="one-bold-run"),
     pytest.param([TextRun("one\n  \ufb01ve \u20ac")], {}, "one\nfive \u20ac", "one five \u20ac", id="one-plain-run"),
     pytest.param([TextRun("caf\u00e9 so\u00adft x"), TextRun("2", position="super"), TextRun("\u00b73\u22c5y")],
-                 {"preserve_unicode": False}, "cafe soft x2\\*3\\*y", "caf\u00e9 soft x²\u00b73\u22c5y", id="ascii"),
+                 {"preserve_unicode": False}, "cafe soft x^2\\*3\\*y", "caf\u00e9 soft x²\u00b73\u22c5y", id="ascii"),
+    pytest.param([TextRun("10"), TextRun("-6", position="super"), TextRun(" H"), TextRun("2", position="sub"), TextRun("O"),
+                  TextRun("4", position="super", bold=True), TextRun(" 10⁶ m² Ca²⁺ Na⁺ x₁² xᵢ 1ᵉʳ 2½")], {"preserve_unicode": False},
+                 "10^(-6) H_2O^4 10^6 m^2 Ca^(2+) Na+ x_1^2 x_i 1er 2 1/2", "10⁻⁶ H₂O⁴ 10⁶ m² Ca²⁺ Na⁺ x₁² xᵢ 1ᵉʳ 2½",
+                 id="scripts-in-ascii"),
+    pytest.param([TextRun("1", position="super"), TextRun(" Note ² ")], {"preserve_unicode": False}, "1 Note 2", "¹ Note ²",
+                 id="scripts-without-a-base-in-ascii"),
 ])
 def test_office_runs_become_inline_markdown_and_a_plain_label(runs, options, text, label):
     # GIVEN the runs of one paragraph
