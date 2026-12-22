@@ -22,7 +22,7 @@ BrewDoc 0.12.0 against twelve other local tools, also where BrewDoc loses.
 
 **With the default output of every tool BrewDoc is last in text order (0.575) and tables (0.210), and has 0.257 in headings.** The page text is the same, but the file also holds a table of facts about the source, a contents list and a page heading. Beside one page that is half the file, and it counts as wrong text. If you want only the text, use `--body-only`, as in the table above.
 
-**We studied these pages while writing BrewDoc's PDF rules, so expect lower scores on new files.** Without the 51 pages we studied most BrewDoc has 0.925, 0.749 and 0.853, but the other pages are easier for it. anydoc is still ahead in tables with 0.824.
+**We studied these pages while writing BrewDoc's PDF rules, so expect lower scores on new files.** Without the 51 pages we studied most BrewDoc has 0.925, 0.749 and 0.853, but the other pages are easier for it. anydoc and LiteParse are still ahead in tables with 0.824 and 0.817.
 
 BrewDoc 0.11.0 had 0.904 and 0.470, and found no headings. Our goal for tables was 0.60. **The 170 pages outside our first test miss it** with 0.589.
 
@@ -38,7 +38,7 @@ BrewDoc 0.11.0 had 0.904 and 0.470, and found no headings. Our goal for tables w
 | Xberg 1.5.5 | 0.903 | 0.018 | 0.009 | 30 of 30 |
 | Docling 2.159.1 | 0.860 | 0.011 | 0.011 | 30 of 30 |
 
-30 public files that nobody at BrewDoc opened before the measurement. **BrewDoc failed on one of them with an internal error.** This test found the fault. We fixed it before the release and did not measure again, so the numbers include the failure.
+30 public files that nobody at BrewDoc opened before the measurement. **BrewDoc failed on one of them with an internal error.** This test found the fault. We fixed it before the release and did not measure again, so the numbers include the failure. BrewDoc 0.11.0 read all 30, with 0.866, 0.052 and 0.071.
 
 BrewDoc is also last for added numbers, those that Poppler does not find: 0.121, with the failed file counted as 1. Docling with its AI models hit the memory limit on 19 of the 30 files.
 
