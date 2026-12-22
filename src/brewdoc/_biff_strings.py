@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import codecs
+import struct
+from collections.abc import Iterable, Sequence
 
 
 class _Segments:
@@ -41,19 +43,22 @@ class _Segments:
         self.remaining -= length
         return self.segments[self.index][start:self.offset]
 
-    def skip(self, length: int) -> None:
-        """Skip formatting and phonetic bytes without treating them as character continuations."""
+    def skip(self, length: int) -> bytes:
+        """Pass over formatting and phonetic bytes without treating them as character continuations."""
         if length < 0 or length > self.remaining:
             raise ValueError("truncated BIFF string formatting or extension")
         self.context.check("payload_bytes", length, self.location)
+        passed = []
         while length:
             self._ready()
             size = min(length, len(self.segments[self.index]) - self.offset)
+            passed.append(self.segments[self.index][self.offset:self.offset + size])
             self.offset += size
             self.remaining -= size
             length -= size
+        return b"".join(passed)
 
-    def string(self, *, rich: bool) -> str:
+    def string(self, *, rich: bool, fonts: dict[int, str] | None = None) -> str | tuple:
         """Decode UTF-16 code units across compressed and uncompressed segments."""
         self.context.charge("records", 1, self.location)
         self._ready()
@@ -89,8 +94,9 @@ class _Segments:
             encoded.extend(block if wide else block.decode("latin1").encode("utf-16le"))
             left -= units
         text = encoded.decode("utf-16le")
-        self.skip(runs * 4 + extension)
-        return text
+        formats = self.skip(runs * 4 + extension)
+        return text if not (fonts and runs) else split_runs(
+            encoded, struct.iter_unpack("<HH", formats[:runs * 4]), fonts)
 
     def finish(self) -> None:
         """Refuse unvisited source bytes instead of silently accepting an incomplete table."""
@@ -98,8 +104,20 @@ class _Segments:
             raise ValueError("unvisited BIFF string bytes: %d" % self.remaining)
 
 
-def parse_sst(segments: Sequence[bytes], context, location: dict) -> tuple[str, ...]:
-    """Decode the declared SST strings from its payload and following CONTINUE payloads."""
+def split_runs(data: bytes, runs: Iterable[tuple[int, int]], fonts: dict[int, str], encoding: str = "utf-16le",
+               width: int = 2) -> tuple[tuple[str, str | None], ...]:
+    """Split encoded text at its (character, font index) runs. Text before the first run has the font of the cell."""
+    starts, positions = [0], [None]
+    for character, font in runs:
+        starts.append(max(starts[-1], min(character * width, len(data))))
+        positions.append(fonts.get(font, ""))
+    decoder = codecs.getincrementaldecoder(encoding)()       # a run may start inside a character
+    return tuple((decoder.decode(data[start:end], end == len(data)), position)
+                 for start, end, position in zip(starts, [*starts[1:], len(data)], positions))
+
+
+def parse_sst(segments: Sequence[bytes], context, location: dict, fonts: dict[int, str] | None = None) -> tuple:
+    """Decode the SST strings of a payload and its CONTINUE payloads. With raised `fonts`, rich ones are runs."""
     reader = _Segments(segments, context, location)
     header = reader.fixed(8)
     total = int.from_bytes(header[:4], "little", signed=True)
@@ -107,7 +125,7 @@ def parse_sst(segments: Sequence[bytes], context, location: dict) -> tuple[str, 
     if total < 0 or unique < 0 or unique > total:
         raise ValueError("invalid BIFF shared string counts")
     context.check("records", context.consumed["records"] + unique, location)
-    strings = tuple(reader.string(rich=True) for _ in range(unique))
+    strings = tuple(reader.string(rich=True, fonts=fonts) for _ in range(unique))
     reader.finish()
     return strings
 

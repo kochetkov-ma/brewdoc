@@ -177,8 +177,8 @@ class InspectionContext:
         """Take a repeated blank as one block, which only the grid scan does."""
         return False
 
-    def number_formats(self, load: Callable[[], tuple]) -> None:
-        """Load the number formats of a workbook, which only the grid scan needs."""
+    def cell_formats(self, load: Callable[[], tuple]) -> None:
+        """Load the number formats and raised fonts of a workbook, which only the grid scan needs."""
 
     def cover(self, document: str, capability: str, status: str, reason: str,
               locations: Iterable[dict] = ()) -> None:

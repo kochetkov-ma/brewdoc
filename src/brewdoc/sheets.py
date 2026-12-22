@@ -31,8 +31,8 @@ MAX_DENSE_CELLS = 100_000
 MAX_GAP = 3                                        # longer runs of empty rows or columns leave the table
 MAX_NOTE_RANGES = 20                               # the inspection report lists every range
 SHEET_STATES = {"Hidden": "Hidden sheet.", "VeryHidden": "Very hidden sheet."}
-UNMARKED_FACTS = ("formula errors, missing cached results, units, merged ranges and explicit blanks may be unmarked "
-                  "and appear empty or as 0")
+UNMARKED_FACTS = ("formula errors, missing cached results, units, raised or lowered text, merged ranges and "
+                  "explicit blanks may be unmarked and appear empty or as 0")
 COMPLETE = "All stored values are shown, but " + UNMARKED_FACTS + ": %s."
 INCOMPLETE = "Values may be missing%s: %s. Also, " + UNMARKED_FACTS + "."
 UNREAD = "native reader could not fully read this sheet"

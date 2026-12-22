@@ -22,8 +22,10 @@ from python_calamine import CalamineWorkbook
 from brewdoc._inspection_common import InspectionContext, InspectionLimit, json_bytes
 from brewdoc._merge_index import MergeIndex
 from brewdoc._number_format import BUILTIN, PLAIN, format_number, odf_duration, odf_number, parse_format
-from brewdoc.common import (BrewdocError, _ZipBudget, _local_name as _tag_name, _opc_main_part, _relationship_part,
-                            _relationships, _resolve_ooxml_part, _xml_part, _xml_preflight, _zip_member_bytes)
+from brewdoc._odf_styles import OdfStyles
+from brewdoc.common import (BrewdocError, TextRun, _ZipBudget, _local_name as _tag_name, _opc_main_part,
+                            _relationship_part, _relationships, _resolve_ooxml_part, _resolved_runs, _xml_part,
+                            _xml_preflight, _zip_member_bytes)
 
 _local_name = lru_cache(maxsize=1024)(_tag_name)    # a sheet repeats a few tags for millions of elements
 WORKBOOK_CAPABILITIES = ("cells", "formulas", "names", "hidden_structures", "text")
@@ -31,11 +33,13 @@ TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 OFFICE_NS = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 CALCEXT_NS = "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0"
 STYLE_NS = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+TEXT_NS = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 DRAWING_TAG = "{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
 ODS_MEDIA = "application/vnd.oasis.opendocument.spreadsheet"
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
 XML_SST_RELATIONS = ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings",
                      "http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings")
+ODF_FAMILIES = {"span": "text", "a": "text", "p": "paragraph", "h": "paragraph"}
 SHEET_ROOTS = ("worksheet", "macrosheet", "dialogsheet")
 CELL_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)\Z")
 MAX_ROW, MAX_COLUMN = 1048576, 16384
@@ -332,13 +336,31 @@ def _xlsx_text(item: ET.Element) -> str:
                    for node in _descendants(part, "t"))
 
 
-def _xlsx_value(cell: ET.Element, strings: list[str]) -> tuple[object, str, str | None, str | None]:
+def _xlsx_position(font: ET.Element) -> str:
+    """Return "super", "sub" or "" for the font of a run or of a cell style."""
+    mark = _child(font, "vertAlign")
+    return "" if mark is None else {"superscript": "super", "subscript": "sub"}.get(mark.attrib.get("val"), "")
+
+
+def _xlsx_runs(item: ET.Element, context: InspectionContext) -> str | tuple:
+    """Return the text of a string item, or its (text, position) runs if the grid must write a raised one."""
+    if context.grid_only and len(item) > 1:
+        runs = [part for part in item if _local_name(part.tag) == "r"]
+        fonts = [_child(run, "rPr") for run in runs]
+        positions = [None if font is None else _xlsx_position(font) for font in fonts]      # None is the cell's font
+        if any(positions) or context.raised and None in positions:
+            return tuple(zip(map(_xlsx_text, runs), positions))
+    return _xlsx_text(item)
+
+
+def _xlsx_value(cell: ET.Element, strings: Sequence,
+                context: InspectionContext) -> tuple[object, str, str | None, str | None]:
     kind = cell.attrib.get("t", "n")
     cached = _child(cell, "v")
     raw = "".join(cached.itertext()) if cached is not None else None
     if kind == "inlineStr":
         inline = _child(cell, "is")
-        return _xlsx_text(cell if inline is None else inline), "string", None, raw
+        return _xlsx_runs(cell if inline is None else inline, context), "string", None, raw
     if kind == "str" and raw is not None:
         return raw, "string", None, raw
     if raw is None or raw == "":
@@ -446,7 +468,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                 if address in seen:
                     context.problem(document, ("cells", "formulas"), "duplicate cell address", location)
                 seen.add(address)
-                value, value_type, error, raw = _xlsx_value(cell, strings)
+                value, value_type, error, raw = _xlsx_value(cell, strings, context)
                 formula_node = _child(cell, "f")
                 formula = None
                 details = {"source_attributes": dict(cell.attrib), "raw_value": raw}
@@ -522,22 +544,25 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                         sheet_type=sheet_type, state=state)
 
 
-def _xlsx_formats(roots: list, relations: list, workbook_part: str, workbook: ET.Element) -> tuple[dict, list, bool]:
-    """Read the format codes, the format id of each cell style and the 1904 date flag."""
-    codes, styles = {}, []
+def _xlsx_formats(roots: list, relations: list, workbook_part: str, workbook: ET.Element) -> tuple:
+    """Read the format codes, the raised fonts, the format and font of each cell style and the 1904 date flag."""
+    codes, fonts, styles = {}, {}, []
     targets = {_resolve_ooxml_part(workbook_part, relation.get("Target", "")) for relation in relations
                if relation.get("Type", "").endswith("/styles") and relation.get("TargetMode") != "External"}
     for _ordinal, part, root in roots:
         if part in targets:
             codes = {int(node.attrib["numFmtId"]): node.attrib.get("formatCode", "")
                      for node in next(_descendants(root, "numFmts"), ())}
-            styles = [int(node.attrib.get("numFmtId", 0)) for node in next(_descendants(root, "cellXfs"), ())]
+            fonts = {index: position for index, font in enumerate(next(_descendants(root, "fonts"), ()))
+                     if (position := _xlsx_position(font))}
+            styles = [(int(node.attrib.get("numFmtId", 0)), int(node.attrib.get("fontId", 0)))
+                      for node in next(_descendants(root, "cellXfs"), ())]
     flag = next((node.attrib.get("date1904") for node in _descendants(workbook, "workbookPr")), None)
-    return codes, styles, flag in ("1", "true")
+    return codes, fonts, styles, flag in ("1", "true")
 
 
 def _xlsx_strings(roots: list, members: tuple, workbook_part: str, relations: list,
-                  context: InspectionContext, document: str) -> list[str]:
+                  context: InspectionContext, document: str) -> list:
     """Resolve shared-string indices only through their owning workbook's unique relationship."""
     declarations = [node for _ordinal, part, root in roots if part == "[Content_Types].xml" for node in root]
     overrides = {node.attrib.get("PartName", "").lstrip("/") for node in declarations
@@ -577,7 +602,7 @@ def _xlsx_strings(roots: list, members: tuple, workbook_part: str, relations: li
         context.problem(document, ("cells",), "unsupported shared-string target root",
                         {"kind": "package", "part": target, "member_ordinal": ordinal})
         return []
-    return [_xlsx_text(item) for item in root if _local_name(item.tag) == "si"]
+    return [_xlsx_runs(item, context) for item in root if _local_name(item.tag) == "si"]
 
 
 def _inspect_xlsx(members: tuple, data: bytes, context: InspectionContext, document: str) -> None:
@@ -595,8 +620,8 @@ def _inspect_xlsx(members: tuple, data: bytes, context: InspectionContext, docum
     visited = set()
     for workbook_ordinal, workbook_part, workbook in workbooks:
         relations = _relations(roots, workbook_part)
+        context.cell_formats(lambda: _xlsx_formats(roots, relations, workbook_part, workbook))
         strings = _xlsx_strings(roots, members, workbook_part, relations, context, document)
-        context.number_formats(lambda: _xlsx_formats(roots, relations, workbook_part, workbook))
         for ordinal, sheet in enumerate(_descendants(workbook, "sheet"), 1):
             attributes = _attrs(sheet)
             name = attributes.get("name", "[unnamed sheet]")
@@ -668,35 +693,46 @@ def _odf_aside(node: ET.Element) -> bool:
 
 def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> str:
     """Preserve ODF paragraph boundaries and explicit repeated spaces, but leave out what is not the text itself."""
+    return "".join(text for text, _position in _odf_runs(node, context, location)).rstrip("\n")
+
+
+def _odf_runs(node: ET.Element, context: InspectionContext, location: dict) -> list[tuple[str, str]]:
+    """Return the text of a node in pieces, each with the position "super", "sub" or "" that its styles give it."""
     pieces = []
-    stack = [(node, False)]
+    raised = context.raised if context.grid_only else None
+    stack = [(node, False, "")]
     while stack:
-        child, closing = stack.pop()
+        child, closing, outer = stack.pop()
         name = _local_name(child.tag)
         if not closing and _odf_aside(child):
-            pieces.append(child.tail or "")
+            pieces.append((child.tail or "", outer))
             continue
         if closing:
             if name in ("p", "h"):
-                pieces.append("\n")
+                pieces.append(("\n", ""))
             if child.tail:
-                pieces.append(child.tail)
+                pieces.append((child.tail, outer))
             continue
+        position = outer
+        if raised:
+            style = _odf_attr(child, "style-name", TABLE_NS if child is node else TEXT_NS)
+            family = ODF_FAMILIES.get(name, "table-cell")
+            position = raised.formatted(TextRun("", position=outer), None, family, style)[0].position
         if name == "s":
-            count = int(_odf_attr(child, "c", "urn:oasis:names:tc:opendocument:xmlns:text:1.0", "1"))
+            count = int(_odf_attr(child, "c", TEXT_NS, "1"))
             if count < 1:
                 raise ValueError("invalid ODS repeated space count")
             context.charge("decoded_bytes", count, location)
-            pieces.append(" " * count)
+            pieces.append((" " * count, position))
         elif name == "tab":
-            pieces.append("\t")
+            pieces.append(("\t", position))
         elif name == "line-break":
-            pieces.append("\n")
+            pieces.append(("\n", position))
         if child.text:
-            pieces.append(child.text)
-        stack.append((child, True))
-        stack.extend((item, False) for item in reversed(child))
-    return "".join(pieces).rstrip("\n")
+            pieces.append((child.text, position))
+        stack.append((child, True, outer))
+        stack.extend((item, False, position) for item in reversed(child))
+    return pieces
 
 
 def _odf_note(cell: ET.Element, context: InspectionContext, location: dict) -> str | None:
@@ -710,7 +746,8 @@ def _odf_value(cell: ET.Element, context: InspectionContext,
     """Read stored ODF cache types without interpreting formula source."""
     kind = _odf_attr(cell, "value-type", OFFICE_NS)
     formula = _odf_attr(cell, "formula")
-    text = _odf_text(cell, context, location)
+    runs = _odf_runs(cell, context, location)
+    text = "".join(piece for piece, _position in runs).rstrip("\n")
     raw = _odf_attr(cell, "value", OFFICE_NS)
     string_value = _odf_attr(cell, "string-value", OFFICE_NS)
     if _odf_attr(cell, "value-type", CALCEXT_NS) == "error":
@@ -732,6 +769,8 @@ def _odf_value(cell: ET.Element, context: InspectionContext,
         value = _odf_attr(cell, kind + "-value", OFFICE_NS)
         return value, kind, None, value
     if kind == "string" or string_value is not None:
+        if string_value == text and any(position for _piece, position in runs):
+            return tuple(runs), "string", None, string_value
         return string_value, "string", None, string_value
     if kind is not None and kind != "void":
         raise ValueError("unsupported ODS cell type: %s" % kind)
@@ -853,8 +892,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
 def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, prefix: str = "",
                  names: tuple[str, ...] | None = None) -> None:
     """Inspect native ODS members in one exact original directory scope; `names` limits the cell rows read."""
-    roots = []
-    styles = {}
+    roots, nodes = [], []
     selected = {prefix + "content.xml", prefix + "styles.xml"}
     content = [(ordinal, part, payload) for ordinal, part, payload in members if part == prefix + "content.xml"]
     if len(content) != 1:
@@ -865,10 +903,14 @@ def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, p
             root = _xml(payload, part, context, document, ordinal)
             if root is not None:
                 roots.append((ordinal, part, root))
-                for node in _descendants(root, "style"):
-                    properties = _child(node, "table-properties")
-                    if properties is not None:
-                        styles[_odf_attr(node, "name", STYLE_NS)] = _attrs(properties)
+                nodes.extend(_descendants(root, "style"))
+    styles = {_odf_attr(node, "name", STYLE_NS): _attrs(properties) for node in nodes
+              if (properties := _child(node, "table-properties")) is not None}
+    if context.grid_only and any(_odf_attr(properties, "text-position", STYLE_NS, "0")[:1] not in "0"
+                                 for node in nodes for properties in node):
+        parts = {part: root for _ordinal, part, root in roots}
+        if prefix + "content.xml" in parts:
+            context.raised = OdfStyles(parts[prefix + "content.xml"], parts.get(prefix + "styles.xml"))
     found = False
     for ordinal, part, root in roots:
         for spreadsheet in _descendants(root, "spreadsheet"):
@@ -1175,6 +1217,14 @@ def _unescape(text: str) -> str:
     return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
+def _cell_text(runs: Sequence[tuple[str, str]]) -> str:
+    """Write raised and lowered runs by the rule of all formats. Text raised as a whole has no base and stays."""
+    if any(position for _text, position in runs) and any(not position and text.strip() for text, position in runs):
+        runs = [(run.text, run.position) for run in _resolved_runs(
+            TextRun(text, position=position) for text, position in runs)]
+    return "".join(text for text, _position in runs)
+
+
 class _GridScan(InspectionContext):
     """Collect values, formats and structure of the selected sheets without report records."""
 
@@ -1186,6 +1236,7 @@ class _GridScan(InspectionContext):
         self.sheets: dict[int, GridSheet] = {}
         self.cells = 0
         self.styles, self.date1904 = (), False
+        self.fonts, self.raised = {}, {}           # raised and lowered fonts and cell styles by index, or `OdfStyles`
         self.failure = self.unformatted = None
 
     def component(self, *args, **kwargs) -> str:
@@ -1206,11 +1257,12 @@ class _GridScan(InspectionContext):
             self.failure = self.failure or ": ".join(filter(None, (location.get("part"), reason)))
         super().problem(document, capabilities, reason, location)
 
-    def number_formats(self, load) -> None:
+    def cell_formats(self, load) -> None:
         """Load the format of every cell style. Damaged formats leave plain numbers and a visible notice."""
         try:
-            codes, styles, self.date1904 = load()
-            self.styles = tuple(parse_format(codes.get(item, BUILTIN.get(item, ""))) for item in styles)
+            codes, self.fonts, styles, self.date1904 = load()
+            self.styles = tuple(parse_format(codes.get(item, BUILTIN.get(item, ""))) for item, _font in styles)
+            self.raised = {index: self.fonts[font] for index, (_item, font) in enumerate(styles) if font in self.fonts}
         except (ValueError, LookupError, struct.error, BrewdocError) as exc:
             self.unformatted = "native number formats are unreadable: %s" % exc
 
@@ -1247,6 +1299,10 @@ class _GridScan(InspectionContext):
             value = self._number(value, style, fields, location)
         elif kind == "time":
             value = odf_duration(value)
+        elif type(value) is tuple:                 # runs; those without a font of their own have that of the cell
+            value = _cell_text([(_unescape(text) if self.escaped and "_x" in text else text,
+                                 self.raised.get(int(style or 0), "") if position is None else position)
+                                for text, position in value])
         elif self.escaped and kind == "string" and "_x" in value:
             value = _unescape(value)
         self.cells += 1

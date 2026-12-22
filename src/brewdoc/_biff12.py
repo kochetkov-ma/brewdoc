@@ -6,6 +6,7 @@ import math
 import struct
 import xml.etree.ElementTree as ET
 
+from brewdoc._biff_strings import split_runs
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._merge_index import MergeIndex
 from brewdoc._excel_formula import _column, decode_formula
@@ -337,6 +338,14 @@ def _rich_string(data, offset, context, location):
         raise ValueError("trailing bytes in native rich string")
     return text, {"flags": flags, "coordinate_unit": "utf16-code-units", "runs": runs,
                   "phonetic": phonetic, "phonetic_runs": phonetic_runs}
+
+
+def _shown_text(text, rich, context):
+    """Return the runs of a rich string for the readable grid if the workbook has a raised font."""
+    if not (context.grid_only and context.fonts and rich["runs"]):
+        return text
+    return split_runs(text.encode("utf-16le"), ((run["character"], run["font_index"]) for run in rich["runs"]),
+                      context.fonts)
 
 
 def _quote(text):
@@ -1282,18 +1291,24 @@ def _data_table(data):
                     "operation": "TABLE(" + ",".join(operands) + ")"}
 
 
-def _number_formats(parts, workbook_records):
-    """Read the format codes, the format id of each cell style and the 1904 date flag."""
-    codes, styles, active = {}, [], False
+def _cell_formats(parts, workbook_records):
+    """Read the format codes, the raised fonts, the format and font of each cell style and the 1904 date flag."""
+    codes, fonts, styles, active, count = {}, {}, [], False, 0
     for _part, _ordinal, records in parts:
         for kind, data, _location, _component in records if records and records[0][0] == 278 else ():
             if kind == 44:
                 codes[struct.unpack_from("<H", data)[0]] = _wide(data, 2)[0]
+            elif kind == 43:
+                position = struct.unpack_from("<H", data, 6)[0]
+                if position in (1, 2):
+                    fonts[count] = "super" if position == 1 else "sub"
+                count += 1
             elif kind in (617, 618):
                 active = kind == 617
             elif kind == 47 and active:
-                styles.append(struct.unpack_from("<H", data, 2)[0])
-    return codes, styles, any(kind == 153 and data[0] & 1 for kind, data, _location, _component in workbook_records)
+                styles.append(struct.unpack_from("<HH", data, 2))
+    date1904 = any(kind == 153 and data[0] & 1 for kind, data, _location, _component in workbook_records)
+    return codes, fonts, styles, date1904
 
 
 def _sheet(records, sheet, strings, names, external, relationships, context, document,
@@ -1360,6 +1375,7 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                 rich = None
                 if kind == 62:
                     value, rich = _rich_string(data, 8, context, location)
+                    value = _shown_text(value, rich, context)
                     value_type, end = "string", len(data)
                 else:
                     value, value_type, end = _cell_value(kind, data, strings)
@@ -1546,7 +1562,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
         return
     workbook_part, _ordinal, workbook_records = matching[0]
     active_strings = _active_strings(parts, native_types, relationships, workbook_part, context, document)
-    context.number_formats(lambda: _number_formats(parts, workbook_records))
+    context.cell_formats(lambda: _cell_formats(parts, workbook_records))
     sheets = []
     names = []
     name_records = []
@@ -1577,7 +1593,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
                                     scope="workbook" if (part, ordinal) == active_strings else "unreferenced",
                                     workbook_part=workbook_part if (part, ordinal) == active_strings else None)
                     if (part, ordinal) == active_strings:
-                        strings.append(value)
+                        strings.append(_shown_text(value, rich, context))
                 except (ValueError, IndexError, UnicodeError, struct.error) as exc:
                     if (part, ordinal) == active_strings:
                         strings.append(None)

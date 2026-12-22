@@ -197,10 +197,10 @@ def test_a_million_styled_blank_rows_are_one_range_beside_the_value(tmp_path):
         "\nExplicit blanks: A2:AMJ1048001.\n")), "a repeated blank block must be neither expanded nor lost"
 
 
-UNMARKED = ("All stored values are shown, but formula errors, missing cached results, units, merged ranges and explicit "
-            "blanks may be unmarked and appear empty or as 0: %s.")
-MISSING = ("Values may be missing%s: %s. Also, formula errors, missing cached results, units, merged ranges and explicit "
-           "blanks may be unmarked and appear empty or as 0.")
+UNMARKED = ("All stored values are shown, but formula errors, missing cached results, units, raised or lowered text, "
+            "merged ranges and explicit blanks may be unmarked and appear empty or as 0: %s.")
+MISSING = ("Values may be missing%s: %s. Also, formula errors, missing cached results, units, raised or lowered text, "
+           "merged ranges and explicit blanks may be unmarked and appear empty or as 0.")
 
 
 def edited(path, source, edits=(), members=(), without=()):
@@ -951,7 +951,9 @@ def test_blank_that_repeats_the_address_of_a_value_does_not_hide_it(tmp_path):
 @pytest.mark.parametrize("stored, shown", [
     ("_x0041_", "A"), ("_x005F_x0041_", "_x0041_"), ("_xD83D__xDE00_", "\U0001f600"), ("_xD83D_", "\ufffd"),
     ("a_x000D_\nb", "a<br>b"), ("_x41_", "_x41_"),
-], ids=["letter", "escaped-escape", "surrogate-pair", "half-pair", "carriage-return", "too-short"])
+    ('x</t></is></c><c r="B1" t="inlineStr"><is><r><t>_x005F_x0041_</t></r><r><rPr><vertAlign val="superscript"/></rPr>'
+     '<t>_x0032_</t></r></is></c><c r="C1" t="inlineStr"><is><t>c', "x | _x0041_² | c"),
+], ids=["letter", "escaped-escape", "surrogate-pair", "half-pair", "carriage-return", "too-short", "in-raised-text"])
 def test_xlsx_character_escapes_are_decoded_in_readable_text(tmp_path, stored, shown):
     # GIVEN a string with the _xHHHH_ escapes that spreadsheets store for special characters
     path = fidelity_book(tmp_path / "escapes.xlsx", rows=(

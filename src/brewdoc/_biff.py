@@ -14,7 +14,7 @@ from xml.etree import ElementTree
 from brewdoc._inspection_common import InspectionLimit
 from brewdoc._merge_index import MergeIndex
 from brewdoc.common import BrewdocError, _xml_preflight
-from brewdoc._biff_strings import parse_sst, parse_xl_unicode_segments
+from brewdoc._biff_strings import parse_sst, parse_xl_unicode_segments, split_runs
 from brewdoc._biff_legacy import (legacy_formula, legacy_defined_name, legacy_extern_sheet,
                                 legacy_external_name, legacy_codepage, legacy_cached_values,
                                 parse_legacy_cell, legacy_row, biff_array_definition,
@@ -682,7 +682,7 @@ def _legacy_name(payload, state, location, component, context, document):
 def _globals(records, name, context, document):
     """Read workbook-wide identities before resolving source cell records."""
     state = {"version": 8, "codepage": "cp1252", "sheets": [], "names": [],
-             "name_records": [], "supbooks": [], "external_sheets": [], "strings": [],
+             "name_records": [], "supbooks": [], "external_sheets": [], "strings": [], "fonts": {}, "font": -1,
              "external_names": {}, "continued_offsets": set(), "legacy_links": [], "legacy_name_metadata": {},
              "wrapper_offsets": {item["location"]["record_offset"]: item["location"]["wrapper_offset"]
                                  for item in context.components if item["document"] == document
@@ -722,9 +722,14 @@ def _globals(records, name, context, document):
                 state["sheets"].append({"offset": sheet_offset, "name": sheet_name,
                                          "ordinal": len(state["sheets"]) + 1,
                                          "hidden": hidden & 3, "type": sheet_type})
+            elif kind == 0x0031 and context.grid_only and state["version"] >= 5:
+                state["font"] += 2 if state["font"] == 3 else 1                        # no font has the index 4
+                position = struct.unpack_from("<H", payload, 8)[0]
+                if position in (1, 2):
+                    state["fonts"][state["font"]] = "super" if position == 1 else "sub"
             elif kind == 0x00FC:
                 parts = _continuations(records, index, state)
-                state["strings"] = parse_sst(tuple(item[2] for item in parts), context, location)
+                state["strings"] = parse_sst(tuple(item[2] for item in parts), context, location, state["fonts"])
             elif kind == 0x0018:
                 if state["version"] < 8:
                     entry = legacy_defined_name(payload, state["version"], state["codepage"])
@@ -869,20 +874,23 @@ def _hyperlink(payload):
     return _office_hyperlink(payload[8:])[0]
 
 
-def _number_formats(records, state):
-    """Read the format codes, the format id of each cell style and the 1904 date flag."""
+def _cell_formats(records, state):
+    """Read the format codes, the raised fonts, the format and font of each cell style and the 1904 date flag."""
     codes, styles, date1904 = {}, [], False
     for _offset, kind, payload, _component in records:
         if kind == 0x0022:
             date1904 = _Cursor(payload).number("H") == 1
         elif kind == 0x00E0:
-            styles.append(struct.unpack_from("<H", payload, 2)[0])
+            font, item = struct.unpack_from("<HH", payload)
+            styles.append((item, font))
+        elif kind == 0x000A:                       # the sheets behind the globals have no formats of their own
+            break
         elif kind == 0x041E:
             cursor = _Cursor(payload)
             identifier = cursor.number("H")
             codes[identifier] = (_unicode(cursor) if state["version"] == 8 else
                                  _legacy_string(cursor, state["codepage"], short=True))
-    return codes, styles, date1904
+    return codes, state["fonts"], styles, date1904
 
 
 def _cell_record(kind, payload, state):
@@ -895,7 +903,7 @@ def _cell_record(kind, payload, state):
 def _cell_value(kind, payload, state):
     """Recover addressed native values before the binding loses errors and blanks."""
     if state["version"] == 2 or state["version"] < 8 and kind != 0x027E:
-        return parse_legacy_cell(kind, payload, state["version"], state["codepage"])
+        return parse_legacy_cell(kind, payload, state["version"], state["codepage"], state["fonts"])
     cursor = _Cursor(payload)
     row, column = cursor.number("H"), cursor.number("H")
     cursor.take(2)
@@ -919,7 +927,11 @@ def _cell_value(kind, payload, state):
             raise ValueError("unresolved BIFF shared string %d" % index)
         basic.update(value=state["strings"][index], value_type="string")
     elif kind in (0x0204, 0x00D6):                 # rich text only adds font runs behind the same text
-        basic.update(value=_unicode(cursor), value_type="string")
+        value = _unicode(cursor)
+        if kind == 0x00D6 and state["fonts"]:
+            runs = struct.iter_unpack("<HH", cursor.take(4 * cursor.number("H")))
+            value = split_runs(value.encode("utf-16le"), runs, state["fonts"])
+        basic.update(value=value, value_type="string")
     elif kind == 0x0006:
         value, value_type, cache, error = _cache(cursor.take(8))
         cursor.take(6)
@@ -1313,7 +1325,7 @@ def inspect_biff_stream(data: bytes, name: str, context, document: str, *, strea
             return
         state = _globals(records, name, context, document)
         state["streams"], state["storage"] = streams, storage and storage + "/"
-        context.number_formats(lambda: _number_formats(records, state))
+        context.cell_formats(lambda: _cell_formats(records, state))
         state["continued_offsets"].update(_drawing(records, 0x00EB, name, context, document))
         if not records or records[0][1] not in BOF_RECORDS:
             context.problem(document, CAPABILITIES, "BIFF stream has no opening BOF", root)
