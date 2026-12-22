@@ -582,7 +582,29 @@ def _below(xs, end, ink, height):
     return end, count
 
 
-def _segment_grids(page, positions, notices):
+def _number_record(line, xs):
+    """Three or more fields, each in a column of its own and all but the label a number that is no year."""
+    runs = _fields(line)
+    places = [bisect_right(xs, run[0]["x0"] + SNAP) for run in runs]
+    texts = [_plain(run) for place, run in zip(places, runs) if place > 1]
+    return (2 < len(places) == len(set(places)) and places == [bisect_right(xs, run[-1]["x1"] - SNAP) for run in runs]
+            and all(NUMBER.fullmatch(text) and not YEAR.fullmatch(text) or re.fullmatch(r"\W+", text) for text in texts))
+
+
+def _above(xs, start, floor, ink, height, first):
+    """Records of numbers may stand above the first rule, down from `floor`, if the `first` line below it is one too."""
+    lines = []
+    if not _number_record(first, xs):
+        return start, lines         # a header opens the grid, so text above it is another table
+    for line in reversed(_lines(c for x, y, c in ink if floor < y < start and xs[0] - SNAP <= x < xs[-1] + SNAP)):
+        if start - max(c["bottom"] for c in line) > 2.5 * height or not _number_record(line, xs):
+            break
+        start = min(c["top"] for c in line) - 1
+        lines.append(line)
+    return start, lines
+
+
+def _segment_grids(page, positions, notices, cells=()):
     """Rules drawn as one touching segment per column state their columns at the shared joints."""
     rows = []
     boxes = {(r["x0"], r["x1"], y) for r in page.rects if r["height"] > SNAP for y in (r["top"], r["bottom"])}
@@ -621,6 +643,7 @@ def _segment_grids(page, positions, notices):
         else:
             grid[0].append(top)
             grid[1].extend(x for x in chain if all(abs(x - k) > SNAP / 2 for k in grid[1]))
+    ends = []
     for ys, xs in grids:
         xs = sorted(xs)
         if len(ys) < 2:
@@ -640,13 +663,19 @@ def _segment_grids(page, positions, notices):
         levels = sorted(_baseline(line[0]) for line in beside)
         named = sum(bisect_left(levels, _baseline(row[0][0]) - 1) < bisect_right(levels, _baseline(row[0][0]) + 1) for row in bare)
         if named * 2 > len(bare):
-            ends = [line[-1]["x1"] for line in beside]
+            stops = [line[-1]["x1"] for line in beside]
             # Lines of equal length or of several fields are another text column, not labels.
-            if max(ends) > xs[0] + SNAP or sum(end > max(ends) - SNAP for end in ends) * 2 > len(ends) or sum(
+            if max(stops) > xs[0] + SNAP or sum(stop > max(stops) - SNAP for stop in stops) * 2 > len(stops) or sum(
                     len(_fields(line)) == 1 for line in beside) * 5 < 4 * len(beside):
                 continue
             xs = [min(line[0]["x0"] for line in beside) - 1, *xs]
         if sum(len(row) >= 2 for row in filled) >= 2 and whole >= 0.8 * len(fields) and not _cuts_number(xs, lines):
+            floor = max([y for a, b, y in ends if a < xs[-1] and b > xs[0]]
+                        + [c[3] for c in cells if c[0] < xs[-1] and c[2] > xs[0] and c[1] < ys[0] - SNAP], default=page.bbox[1])
+            start, records = _above(xs, ys[0], floor, ink, height, lines[0])
+            if records and not _cuts_number(xs, records):
+                ys = [start, *ys]
+            ends.append((xs[0], xs[-1], ys[-1]))
             yield [(a, y, b, stop) for y, stop in pairwise(ys) for a, b in pairwise(xs)]
 
 
@@ -729,7 +758,7 @@ def components(page, found: list[str] | None = None) -> list[Component]:
             if not other.eligible.isdisjoint(eligible):
                 component.ambiguous = other.ambiguous = True
         tables.append(component)
-    for group in _segment_grids(page, positions, notices):
+    for group in _segment_grids(page, positions, notices, local):
         before = set(group)
         outer = _intervals(group, 0)
         _complete(group, page.edges, positions, [c for c in local if c[0] < outer[0] - SNAP or c[2] > outer[-1] + SNAP], [])
@@ -941,9 +970,17 @@ def _records(cells, table, one_per_band=False):
     # Records stand further apart than the lines of one label when labels wrap without indent.
     apart = median([_baseline(lines[b][0]) - _baseline(lines[a][0]) for a, b in pairwise(anchors) if b == a + 1] or [0])
     chains = []
-    for i in stubs:
-        joined = (chains and (i not in records or not any(k in records for k in chains[-1]))
-                  and _continues(rows[chains[-1][-1]][0], rows[i][0], limit, lower, pitch=pitch, hang=not (
+
+    def across(i):
+        """The line reads on as text in the next column, so its label did not wrap."""
+        near = min((c for col, chars in rows[i].items() if col for c in chars), key=lambda c: c["x0"], default=None)
+        return near and near["text"].isalpha() and near["x0"] - max(c["x1"] for c in rows[i][0]) <= 0.6 * near["size"]
+
+    for i, after in zip(stubs, [*stubs[1:], None]):
+        # A line with values and another at its indent or deeper are rows of the title above; a label returns after its last line.
+        child = i in records and after in records and rows[after][0][0]["x0"] >= rows[i][0][0]["x0"] - 0.3 * height
+        joined = (chains and (i not in records or not any(k in records for k in chains[-1])) and not across(chains[-1][-1])
+                  and _continues(rows[chains[-1][-1]][0], rows[i][0], limit, lower, pitch=pitch, child=child, hang=not (
                       i not in records and _baseline(lines[i][0]) - _baseline(lines[chains[-1][-1]][0]) <= 0.8 * apart)))
         if joined:
             chains[-1].append(i)
@@ -1002,8 +1039,8 @@ def _paired(table):
     return table.paired
 
 
-def _continues(first, second, limit, lower, hang=True, pitch=0):
-    """A label line continues the one above only with wrap evidence; indentation alone marks a child row."""
+def _continues(first, second, limit, lower, hang=True, pitch=0, child=False):
+    """A label line continues the one above only with wrap evidence; indentation alone or `child` marks a child row."""
     first, second = _attach_order(first), _attach_order(second)
     size = max(c["size"] for c in first)
     if max(c["size"] for c in second) <= SUBSCRIPT * size and any(
@@ -1020,7 +1057,7 @@ def _continues(first, second, limit, lower, hang=True, pitch=0):
         return False
     if text.count("(") > text.count(")") or text[-1] in ",-/\u2010\u2013" or (following[0].islower() and not lower):
         return True
-    if second[0]["x0"] - first[0]["x0"] < (0.5 * size if hang else -1):
+    if child or second[0]["x0"] - first[0]["x0"] < (0.5 * size if hang else -1):
         return False
     word = extract_words(second, **WORD_GAP)[0]
     return first[-1]["x1"] + size * 1.5 + word["x1"] - word["x0"] > limit

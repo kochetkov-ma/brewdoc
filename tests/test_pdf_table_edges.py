@@ -172,3 +172,36 @@ def test_drawing_stays_text_with_whole_words(tmp_path, drawing):
     lines = source_lines(path)
     # WHEN the page is rendered THEN its text stays text with whole words
     assert (code, tables, [" ".join(row.split()) for row in rendered if row != "```"]) == (0, 0, lines), "a drawing is no table"
+
+
+WIDE = (60, 160, 220, 280, 340, 400)
+METALS = [("Iron", "5.1", "5.2", "5.3", "5.4"), ("Zinc", "6.1", "6.2", "6.3", "6.4"), ("Gold", "7.1", "7.2", "7.3", "7.4")]
+AREAS = [("North", "1.1", "1.2", "1.3", "1.4"), ("South", "2.1", "2.2", "2.3", "2.4")]
+YEARS, WORDS = ("Area", "2021", "2022", "2023", "2024"), ("Area", "Spring", "Summer", "Autumn", "Winter")
+
+
+@pytest.mark.parametrize(("above", "gap", "header"), [
+    pytest.param(METALS, 18, YEARS, id="years"),
+    pytest.param(METALS, 18, WORDS, id="words"),
+    pytest.param([*METALS, ("Table 2. Sales",)], 8, YEARS, id="title-between"),
+    pytest.param([("Metal", *YEARS[1:]), *METALS], 18, YEARS, id="header-in-both"),
+])
+def test_table_above_a_grid_with_its_own_header_stays_apart(tmp_path, above, gap, header):
+    # GIVEN records without rules above a grid of the same columns whose first ruled row is a header
+    top = 672 + gap + 14 * len(above)
+    path, (code, tables, rendered) = page_rows(tmp_path, segments(WIDE, (680, 660, 620)) + body(above, top=top, xs=WIDE, step=14)
+                                               + body([header, *AREAS], top=665, xs=WIDE, step=16))
+    assert source_lines(path) == [" ".join(row) for row in (*above, header, *AREAS)], "the page prints one record per line"
+    # WHEN the page is rendered THEN the grid alone is the table under its own header
+    grid_rows = ["| %s |" % " | ".join(row) for row in (header, *AREAS)]
+    assert (code, tables, [row for row in rendered if row.startswith("|")]) == (
+        0, 1, [grid_rows[0], "|" + " --- |" * 5, *grid_rows[1:]]), "another table may not enter the grid"
+
+
+def test_records_above_the_first_rule_belong_to_the_grid_below(tmp_path):
+    # GIVEN a title and two records above the first of the rules that state the columns
+    rows = [*PRICES, ("Peas", "0.70", "0.75"), ("Corn", "0.90", "0.95")]
+    path, result = page_rows(tmp_path, segments(XS, (680, 660, 640, 620)) + line(725, (60, "Dry goods")) + body(rows, top=705))
+    assert source_lines(path) == ["Dry goods", *(" ".join(row) for row in rows)], "the page prints one record per line"
+    # WHEN the page is rendered THEN the records above continue the grid and their title stays text
+    assert result == (0, 1, ["Dry goods", "|  |  |  |", "| --- | --- | --- |", *("| %s |" % " | ".join(row) for row in rows)]), "no record may be torn"

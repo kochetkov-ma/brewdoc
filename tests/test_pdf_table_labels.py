@@ -361,6 +361,12 @@ HEAD = (0, 66, ("Item", "2024", "2025"))
                  ["Loans |  | ", "Banks | 17 | 18", "Others | 25 | 26", "Coin | 31 | 32"], id="indented-child-rows"),
     pytest.param([HEAD, (20, 66, ("Total assets of all the banks:",)), (14, 76, ("Government", "17", "18")), (14, 76, ("Private", "25", "26"))],
                  ["Total assets of all the banks: |  | ", "Government | 17 | 18", "Private | 25 | 26"], id="title-with-a-colon"),
+    pytest.param([HEAD, (20, 66, ("Emissions (million metric tons)",)), (14, 76, ("Total", "17", "18")), (14, 86, ("Gas", "25", "26")), (14, 86, ("Coal", "31", "32"))],
+                 ["Emissions (million metric tons) |  | ", "Total | 17 | 18", "Gas | 25 | 26", "Coal | 31 | 32"], id="full-title-over-a-total-and-its-parts"),
+    pytest.param([HEAD, (20, 77, ("Banks", "17", "18")), (14, 77, ("Electric power from plants larger", "than one", "megawatt")),
+                  (14, 87, ("Fuels",)), (14, 97, ("Coal", "25", "26")), (14, 97, ("Gas", "31", "32"))],
+                 ["Banks | 17 | 18", "Electric power from plants larger | than one | megawatt", "Fuels |  | ", "Coal | 25 | 26", "Gas | 31 | 32"],
+                 id="title-that-runs-across-the-columns"),
 ])
 def test_label_line_joins_the_label_above_only_when_it_had_no_room(tmp_path, records, expected):
     # GIVEN one ruled band whose label column holds wrapped labels, titles or child rows
