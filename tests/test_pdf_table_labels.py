@@ -10,6 +10,7 @@ import pytest
 
 from inspection_contract import rendering_result
 from test_pdf_cells import grid, line
+from test_pdf_regressions import rule, source_lines, text_op
 
 from brewdoc import _pdf_layout, _pdf_tables, common, selfcheck, service
 
@@ -156,21 +157,21 @@ def test_independent_stub_outside_record_group_stays_separate(tmp_path, label_y,
     assert (code, receipt["tables"], markdown.count("Family")) == (0, 1, 1), "conversion must retain one table and emit the label once"
 
 
-def test_wrapped_cell_continuation_remains_on_its_original_record(tmp_path):
-    # GIVEN a first-field continuation directly beneath a populated record
+def test_short_label_below_a_record_without_wrap_evidence_keeps_its_own_row(tmp_path):
+    # GIVEN a second label that had room beside the first one
     path = tmp_path / "wrapped.pdf"
     commands = stub_commands(653) + selfcheck._text_op(85, 665, "Long")
     path.write_bytes(selfcheck.synthetic_pdf([commands]))
     with pdfplumber.open(path) as document:
         source = document.pages[0].extract_text().splitlines()
-    assert source[:3] == ["Model Size A B C", "Long 7B 11 12 13", "Family"], "the source must place the continuation immediately below its first record"
+    assert source[:3] == ["Model Size A B C", "Long 7B 11 12 13", "Family"], "the source must place the second label immediately below the first record"
     # WHEN the wrapped table is converted
     code, receipt, markdown = rendering_result(service.run(path))
-    # THEN wrapping preserves the original record rather than becoming a row-span stub
+    # THEN no label is guessed to be the rest of the one above
     assert (code, receipt, selfcheck.chapter_lines(markdown, "Page 1")) == (
         0, expected_receipt("wrapped.pdf"), ["| Model | Size | A | B | C |", "| --- | --- | --- | --- | --- |",
-        "| Long Family | 7B | 11 | 12 | 13 |", "|  | 13B | 21 | 22 | 23 |",
-        "|  | 33B | 31 | 32 | 33 |", "|  | 65B | 41 | 42 | 43 |"]), "a genuine wrapped cell must retain its complete first-record text"
+        "| Long | 7B | 11 | 12 | 13 |", "| Family |  |  |  |  |", "|  | 13B | 21 | 22 | 23 |",
+        "|  | 33B | 31 | 32 | 33 |", "|  | 65B | 41 | 42 | 43 |"]), "position alone proves no wrap"
 
 
 @pytest.mark.parametrize("base,x,y,size,folded,expected", [
@@ -336,3 +337,52 @@ def test_dpo_contiguous_ref_labels_survive_the_fraction_grid():
         4, ["ref", "ref"], ["log", "log"], (2, 0), [2, 1, 2, 2], 0, 10, dict.fromkeys(common.DROP_KEYS, 0), ["4"]), "reviewed ref/log labels must survive with four math blocks, all seven fraction bars and the original page folio"
     assert [kind for kind, _ in blocks] == [
         "text", "math", "text", "math", "text", "math", "text", "math", "text", "text"], "all four equations must keep their original neighboring prose order"
+
+
+def ruled(records, y=700):
+    """Two rules, three dividers and records given as (step down, x of the label, fields)."""
+    commands, at = "", y - 14
+    for step, x, fields in records:
+        at -= step
+        commands += "".join(text_op(left, at, value) for left, value in zip((x, 226, 306), fields) if value)
+    bottom = at - 8
+    return "".join(rule(60, edge, 320) for edge in (y, y - 20, bottom)) + "".join(
+        rule(x, bottom, 0.5, y - bottom) for x in (60, 220, 300, 380)) + commands
+
+
+HEAD = (0, 66, ("Item", "2024", "2025"))
+
+
+@pytest.mark.parametrize(("records", "expected"), [
+    pytest.param([HEAD, (20, 66, ("Notes, net", "17", "18")), (14, 66, ("Remittances due to the US",)), (12, 76, ("Treasury", "25", "26")),
+                  (14, 66, ("Other liabilities", "31", "32"))],
+                 ["Notes, net | 17 | 18", "Remittances due to the US Treasury | 25 | 26", "Other liabilities | 31 | 32"], id="wrapped-label"),
+    pytest.param([HEAD, (20, 66, ("Loans",)), (14, 76, ("Banks", "17", "18")), (14, 76, ("Others", "25", "26")), (14, 66, ("Coin", "31", "32"))],
+                 ["Loans |  | ", "Banks | 17 | 18", "Others | 25 | 26", "Coin | 31 | 32"], id="indented-child-rows"),
+    pytest.param([HEAD, (20, 66, ("Total assets of all the banks:",)), (14, 76, ("Government", "17", "18")), (14, 76, ("Private", "25", "26"))],
+                 ["Total assets of all the banks: |  | ", "Government | 17 | 18", "Private | 25 | 26"], id="title-with-a-colon"),
+])
+def test_label_line_joins_the_label_above_only_when_it_had_no_room(tmp_path, records, expected):
+    # GIVEN one ruled band whose label column holds wrapped labels, titles or child rows
+    path = tmp_path / "labels.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([ruled(records)]))
+    assert source_lines(path) == [" ".join(filter(None, fields)) for _, _, fields in records], "the page prints one text per line"
+    # WHEN the page is rendered
+    code, _, markdown = service.run(path)
+    # THEN every value keeps the label of its own record
+    assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (
+        0, ["| Item | 2024 | 2025 |", "| --- | --- | --- |", *("| %s |" % row for row in expected)]), "indentation alone proves no wrap"
+
+
+def test_wrapped_text_in_a_closed_row_stays_one_record(tmp_path):
+    # GIVEN a closed row whose text cells wrap on the same baselines
+    path = tmp_path / "wrapped.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([ruled([(0, 66, ("Tier", "Policy", "Scope")), (20, 66, ("Tier 1: Partial", "Risk is met", "Staff know")),
+                                                     (12, 66, ("", "case by case", "few risks")), (12, 66, ("", "and late", "at all"))])]))
+    assert len(source_lines(path)) == 4, "the record takes three printed lines"
+    # WHEN the page is rendered
+    code, _, markdown = service.run(path)
+    # THEN the lines are one record
+    assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, [
+        "| Tier | Policy | Scope |", "| --- | --- | --- |",
+        "| Tier 1: Partial | Risk is met case by case and late | Staff know few risks at all |"]), "wrapped text opens no record"

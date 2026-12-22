@@ -64,7 +64,7 @@ HTML_FIXTURES = fixture_files((".html",))
 EPUB_FIXTURES = fixture_files((".epub",))
 PDF_FIXTURES = [rel for rel in fixture_files((".pdf",)) if rel != SCAN]
 PDF_READABLE_SHA256 = {
-    "pdf/arxiv-2302.13971v1.pdf": "78d42b89bcfee504e6e9713570610d216c672b5950b894edf28013a9574d0f42",
+    "pdf/arxiv-2302.13971v1.pdf": "e6c9e0cbcc351f60e20c596f0a3bba4052377c2be3b13aade63fe4ca58cefedd",
     "pdf/arxiv-2305.18290v3.pdf": "673b070cf378a17b5aa57bcf791b8ebb1342f21c0594ca94677ed34ae27962de",
     "pdf/arxiv-2402.00838v4.pdf": "34a840cb2a36b3e63ddd7915c1e7dacc4b9a464ddbf6199cd51c0bef9fcc8c00",
     "pdf/eia-steo-table1.pdf": "c07b05b448b8d515bbbc521554d602b6344ab5b8d192579cd02a14f12f8dd638",

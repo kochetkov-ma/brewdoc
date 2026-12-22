@@ -12,7 +12,7 @@ from statistics import median, multimode
 from pdfplumber.table import DEFAULT_SNAP_TOLERANCE
 from pdfplumber.utils import extract_words
 
-from brewdoc._pdf_lines import BULLETS, WORD_GAP, _baseline, _line_text, _lines, _spaced
+from brewdoc._pdf_lines import BULLETS, SUBSCRIPT, WORD_GAP, _baseline, _line_text, _lines, _spaced
 
 Box = tuple[float, float, float, float]
 SNAP = DEFAULT_SNAP_TOLERANCE
@@ -52,6 +52,7 @@ class Component:
     glyphs: dict[Box, list]
     ambiguous: bool = False
     resolved: Resolved | None = None
+    stub: bool = False    # a row label stands below the first band
 
     @property
     def bbox(self) -> Box:
@@ -802,9 +803,8 @@ def _records(cells, table, one_per_band=False):
     fields = defaultdict(list)
     for cell in cells:
         chars = table.glyphs.get(cell, ())
-        column = table.xs.index(cell[0])
-        fields[column].extend(c for c in chars if c["text"].strip())
-    if one_per_band:
+        fields[table.xs.index(cell[0])].extend(c for c in chars if c["text"].strip())
+    if one_per_band or (table.stub and 0 not in fields and cells[0][1] == table.ys[0]):
         return [fields]
     starts = {c["_source_index"]: col for col, chars in fields.items() for c in chars}
     lines = _lines(c for chars in fields.values() for c in chars)
@@ -817,6 +817,8 @@ def _records(cells, table, one_per_band=False):
     anchors = [i for i, row in enumerate(rows) if len(row) >= 2]
     if len(anchors) < 2:
         return [fields]
+    numeric = sum(any(NUMBER.fullmatch(_plain(chars)) or col and AMOUNT.fullmatch(_plain(chars))
+                      for col, chars in rows[i].items()) for i in anchors) * 2 - len(anchors)
     # Tightly wrapped centred headings lack the repeated field edges of a data band.
     height = median(c["size"] for line in lines for c in line)
 
@@ -835,10 +837,47 @@ def _records(cells, table, one_per_band=False):
 
     if not any(independent(a, b) for a, b in pairwise(anchors)):
         return [fields]
+    # Wrapped text aligns at its left edge too: only numbers or a filled stub prove separate records.
+    limit = table.xs[min((col for col in starts.values() if col), default=1)]
+    if numeric < 0:
+        marked = sum(bool(re.match(r"\(?\d{1,3}[.)]", _plain(rows[i][0]))) for i in anchors if 0 in rows[i]) * 2 > len(anchors)
+        if len(anchors) < len(rows) and not marked or not all(0 in rows[i] for i in anchors) or any(
+                _continues(rows[a][0], rows[b][0], limit, False, hang=False) for a, b in pairwise(anchors)):
+            return [fields]
     data = [rows[i] for i in anchors]
     records = dict(zip(anchors, data))
+    # Each chain of wrapped label lines holds at most one line with values.
+    stubs = [i for i, row in enumerate(rows) if 0 in row]
+    lower = sum(_plain(rows[i][0])[:1].islower() for i in anchors if 0 in rows[i]) * 2 > len(anchors)
+    pitch = min(b[0]["bottom"] - a[0]["bottom"] for a, b in pairwise(lines)) + 1
+    # Records stand further apart than the lines of one label when labels wrap without indent.
+    apart = median([_baseline(lines[b][0]) - _baseline(lines[a][0]) for a, b in pairwise(anchors) if b == a + 1] or [0])
+    chains = []
+    for i in stubs:
+        joined = (chains and (i not in records or not any(k in records for k in chains[-1]))
+                  and _continues(rows[chains[-1][-1]][0], rows[i][0], limit, lower, pitch=pitch, hang=not (
+                      i not in records and _baseline(lines[i][0]) - _baseline(lines[chains[-1][-1]][0]) <= 0.8 * apart)))
+        if joined:
+            chains[-1].append(i)
+        else:
+            chains.append([i])
+    labelled = any(0 in record for record in data)
+    placed = set()
+    for chain in chains if labelled else ():
+        anchor = next((k for k in chain if k in records), None)
+        if anchor is None:
+            # Values set midway between the lines of one wrapped label have no stub of their own.
+            anchor = next((k for k in anchors if 0 not in rows[k] and chain[0] <= k <= chain[-1] + 1
+                           and _baseline(lines[k][0]) - _baseline(lines[chain[-1]][0]) <= height * 0.5), None)
+        if anchor is None:
+            records[chain[0]] = rows[chain[0]]
+            anchor = chain[0]
+        for k in chain:
+            if k != anchor:
+                records[anchor][0].extend(rows[k][0])
+            placed.add(k)
     for i, row in enumerate(rows):
-        if i in records:
+        if i in records or i in placed:
             continue
         col, chars = next(iter(row.items()))
         prev = bisect_right(anchors, i) - 1
@@ -857,6 +896,39 @@ def _records(cells, table, one_per_band=False):
     return [records[i] for i in sorted(records)]
 
 
+def _continues(first, second, limit, lower, hang=True, pitch=0):
+    """A label line continues the one above only with wrap evidence; indentation alone marks a child row."""
+    first, second = _attach_order(first), _attach_order(second)
+    size = max(c["size"] for c in first)
+    if max(c["size"] for c in second) <= SUBSCRIPT * size and any(
+            abs(second[0]["x0"] - c["x1"]) <= 0.2 * size and second[0]["top"] < c["bottom"] for c in first):
+        return True         # the lowered letters of `V_IL`
+    if first[-1]["text"].isdigit() and _baseline(first[0]) - _baseline(first[-1]) >= 0.2 * size:
+        return False        # a note mark ends its label
+    if second[0]["x0"] < first[0]["x0"] - size or _baseline(second[0]) - _baseline(first[0]) > max(2 * size, pitch):
+        return False
+    text, following = _plain([c for c in first if c["size"] >= SUBSCRIPT * size]), _plain(second)
+    if following[0] == "(" and following.rstrip(" .").endswith(")"):
+        return True
+    if text.endswith(":") or _style(first) != _style(second):
+        return False
+    if text.count("(") > text.count(")") or text[-1] in ",-/\u2010\u2013" or (following[0].islower() and not lower):
+        return True
+    if second[0]["x0"] - first[0]["x0"] < (0.5 * size if hang else -1):
+        return False
+    word = extract_words(second, **WORD_GAP)[0]
+    return first[-1]["x1"] + size * 1.5 + word["x1"] - word["x0"] > limit
+
+
+def _style(chars):
+    """Font, size and colour of most of a label, so that a bold number before it does not count."""
+    return multimode((c["fontname"], round(c["size"], 1), str(c.get("non_stroking_color"))) for c in chars)[0]
+
+
+def _attach_order(chars):
+    return sorted((c for c in chars if c["upright"] and c["text"].strip()), key=lambda c: c["x0"])
+
+
 def _cell_text(chars, spaces):
     """Join the lines of one cell; font changes shift tops within one baseline, so gaps follow its body size."""
     rotated = [c["matrix"][1] > 0 for c in chars if not c["upright"]]
@@ -873,6 +945,9 @@ def resolve(table: Component, *, one_per_band=False) -> Resolved:
     spaces = {c["_source_index"]: c for group in table.glyphs.values() for c in group if c["text"].isspace()}
     for cell in table.cells:
         bands[cell[1]].append(cell)
+    # A leading band without a row label is header text, one record however many lines it wraps.
+    table.stub = any(c["text"].strip() for cell, chars in table.glyphs.items() if cell[0] == table.xs[0]
+                     and cell[1] > table.ys[0] for c in chars)
     matrix, owned = [], []
     for top in sorted(bands):
         for record in _records(bands[top], table, one_per_band):

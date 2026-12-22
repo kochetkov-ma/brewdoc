@@ -25,7 +25,7 @@ from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
 from brewdoc._pdf_lines import (MARGIN_BAND, SUBSCRIPT, WIDE_GAP, WORD_GAP, _baseline_lines, _clean, _gaps, _line_chars, _lines, _runs, _split_runs,
                                 _tabular_run, _text_lines, is_tabular, space_unit)
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
-from brewdoc._pdf_tables import AMOUNT, YEAR, Component, Resolved, _bold, _cuts_number, components, paired_component, resolve
+from brewdoc._pdf_tables import AMOUNT, YEAR, Component, Resolved, _bold, _continues, _cuts_number, components, paired_component, resolve
 from brewdoc.common import CID_RE, head_key
 
 # Layout thresholds, measured on real documents.
@@ -1254,22 +1254,28 @@ def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
             continue
         group = [other for other in rows if above <= other["top"] and other["bottom"] <= below]
         records = [other for other in group if sum(bool(cell) for cell in other["cells"][1:]) >= 2]
-        if (len(records) >= 2 and all(not other["cells"][0] for other in records)
-                and sum(bool(other["cells"][0]) for other in group) == 1
+        right = max(c["x1"] for c in row["chars"][0])
+        if (len(records) >= 2 and all(not other["cells"][0] or other["left"][0] > right for other in records)
+                and sum(not any(other["cells"][1:]) for other in group) == 1
                 and records[0]["top"] < row["top"] < records[-1]["bottom"]):
-            records[0]["cells"][0] = row["cells"][0]
-            records[0]["chars"][0] = row["chars"][0]
+            records[0]["cells"][0] = (row["cells"][0] + " " + records[0]["cells"][0]).strip()
+            records[0]["chars"][0] = row["chars"][0] + records[0]["chars"].get(0, [])
             records[0]["left"][0] = row["left"][0]
             spanning.add(id(row))
     rows = [row for row in rows if id(row) not in spanning]
     out, owned = [], []
+    # Labels may run up to the first column that holds anything.
+    limit = xs[next((column for column in range(1, len(xs) - 1) if any(row["cells"][column] for row in rows)), 1)]
     for index, row in enumerate(rows):
         filled = [column for column, cell in enumerate(row["cells"]) if cell]
         previous = rows[index - 1] if index else None
         following = rows[index + 1] if index + 1 < len(rows) else None
         if len(filled) == 1 and not row["standalone"]:
             column = filled[0]
-            if (out and previous and row["top"] - previous["bottom"] <= height
+            if (out and previous and (column or _continues(
+                    previous["chars"].get(0) or row["chars"][0], row["chars"][0], limit, False, hang=False)
+                    or following is not None and not following["cells"][0])
+                    and row["top"] - previous["bottom"] <= height
                     and out[-1][column] and sum(bool(cell) for cell in out[-1]) >= 2
                     and abs(row["left"][column] - previous["left"].get(column, row["left"][column])) <= height * 3
                     and not any(edge["orientation"] == "h" and previous["bottom"] <= edge["top"] <= row["top"]
@@ -1279,7 +1285,8 @@ def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
                 owned[-1].setdefault(column, []).extend(row["chars"][column])
                 continue
             if (not column and following and following["top"] - row["bottom"] <= height
-                    and following["cells"][column] and sum(bool(cell) for cell in following["cells"]) >= 2):
+                    and following["cells"][column] and sum(bool(cell) for cell in following["cells"]) >= 2
+                    and _continues(row["chars"][0], following["chars"][0], limit, False, hang=False)):
                 following["cells"][column] = row["cells"][column] + " " + following["cells"][column]
                 following["chars"].setdefault(column, []).extend(row["chars"][column])
                 continue
