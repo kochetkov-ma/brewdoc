@@ -31,13 +31,15 @@ def rendered(blocks, *, escaped=True, found=()):
     pytest.param("_i", "*", "\\_i", id="after-a-marker"),
     pytest.param("_i", "", "\\_i", id="at-the-start"),
     pytest.param("_i", "_", "\\_i", id="escaped-character-before"),
+    pytest.param("~", "5", "\\~", id="tilde-can-close"),
+    pytest.param("~5", "\n", "~5", id="tilde-after-a-break"),
 ])
 def test_escaping_depends_on_the_character_already_written(text, before, expected):
     # GIVEN text that follows an already written character
     # WHEN it is escaped within exactly the bytes it needs
     escaped = common._escape_markdown_text(text, before=before, max_markdown_bytes=len(expected))
-    # THEN the character decides about `_` and is not written again
-    assert escaped == expected, "only an underscore that can act as emphasis needs a backslash"
+    # THEN the character decides about `_` and `~` and is not written again
+    assert escaped == expected, "only a character that can act as Markdown needs a backslash"
 
 
 @pytest.mark.parametrize(("parts", "expected"), [
@@ -65,9 +67,12 @@ def test_last_character_looks_past_empty_text(parts, expected):
     pytest.param("nk", "super", "2", "^(nk)", id="letters-above"),
     pytest.param("max", "sub", "x", "_max", id="letters-below"),
     pytest.param("n+1", "sub", "b", "_(n+1)", id="group-below"),
+    pytest.param("(n+1)", "sub", "b", "_(n+1)", id="group-with-its-own-brackets"),
+    pytest.param("(a)(b)", "super", "x", "^((a)(b))", id="two-bracketed-groups"),
     pytest.param("th", "super", "5", "th", id="ordinal"),
     pytest.param("TM", "super", "x", "TM", id="trademark-in-capitals"),
     pytest.param("rs.", "super", "M", "rs.", id="abbreviation"),
+    pytest.param("[1]", "super", "x", "[1]", id="note-mark"),
     pytest.param("®", "super", "d", "®", id="no-letter-or-digit"),
     pytest.param("n", "super", "", "n", id="no-base"),
     pytest.param("n", "super", " ", "n", id="space-is-no-base"),
@@ -97,6 +102,20 @@ def test_scripts_become_readable_plain_text(text, position, before, expected):
                   ("*", False), STRUCK[1]], "~~a***b**(5)__(6)__*~~", id="strong-looks-past-struck-to-its-parent"),
     pytest.param([STRUCK[0], "a ", STRONG[0], " ", STRONG[1], STRUCK[1], "b"], "~~a~~ b",
                  id="struck-before-a-blank-marker"),
+    pytest.param([STRUCK[0], "from ~5 GB ", ("`", "~/x"), STRUCK[1]], "~~from \\~5 GB `~/x`~~", id="struck-about"),
+    pytest.param(["a ~", STRUCK[0], "b", STRUCK[1]], "a \\~~~b~~", id="struck-after-a-tilde"),
+    pytest.param(["~5 ", STRONG[0], " ~/bin", STRONG[1], STRONG[0], " ~6", STRONG[1]], "~5 **\\~/bin ~6**",
+                 id="tilde-behind-a-marker"),
+    pytest.param([STRUCK[0], "a", STRUCK[1], STRONG[0], "(b)", STRONG[1]], "~~a~~(b)",
+                 id="github-looks-past-struck-to-open-strong"),
+    pytest.param([STRONG[0], "a ~", STRONG[1], " b"], "a ~ b", id="github-looks-past-a-tilde-to-close-strong"),
+    pytest.param([STRONG[0], "Price:", STRONG[1], "\u20ac5"], "Price:\u20ac5", id="github-reads-a-symbol-as-a-letter"),
+    pytest.param([STRUCK[0], "(5)", STRUCK[1], "\u20ac6"], "~~(5)~~ \u20ac6", id="struck-before-a-symbol"),
+    pytest.param([("[", True), STRUCK[0], "a", "\n", "\n", "b", STRUCK[1], ("](/x)", False)],
+                 "[~~a~~](/x)\n\n[~~b~~](/x)", id="link-across-paragraphs"),
+    pytest.param(["a", STRONG[0], " ", "\n", "x", STRONG[1]], "a \n**x**", id="break-after-an-opening-space"),
+    pytest.param([STRONG[0], "x", "\n", STRONG[1], " y"], "**x**\ny", id="break-before-a-closing-space"),
+    pytest.param(["a", STRONG[0], "\n", "\n", "x", STRONG[1]], "a\n\n**x**", id="two-breaks"),
     pytest.param([("[", True), ("`", "bar()"), ("](/x)", False)], "[`bar()`](/x)", id="code-in-a-link"),
     pytest.param([("`", "x"), ("`", "y<z")], "`xy<z`", id="code-neighbours"),
     pytest.param([("`", "x"), STRONG[0], ("`", "y"), STRONG[1], "z"], "`xy`z", id="code-around-a-lost-marker"),
@@ -105,12 +124,22 @@ def test_scripts_become_readable_plain_text(text, position, before, expected):
     pytest.param(["a", ("`", " \n "), "b"], "a b", id="blank-code"),
     pytest.param(["is ", ("$", "\\frac{1}{2}"), "."], "is $`\\frac{1}{2}`$.", id="formula"),
 ])
-def test_inline_tokens_keep_struck_text_code_and_formulas(parts, expected):
+def test_inline_tokens_keep_struck_text_code_formulas_and_breaks(parts, expected):
     # GIVEN escaped text mixed with struck, code and formula tokens
     # WHEN they are resolved together with emphasis
     text = common._emphasis(parts)
-    # THEN deletion marks always act, code and formulas stay verbatim and neighbours merge
+    # THEN deletion marks always act, code and formulas stay verbatim, neighbours merge and no break is lost
     assert text == expected, "a reader must never see deleted text as current or a broken code span"
+
+
+def test_neighbouring_code_is_joined_once(monkeypatch):
+    # GIVEN a count of all characters that are quoted as code
+    sizes, quote = [], common._code_span
+    monkeypatch.setattr(common, "_code_span", lambda code: sizes.append(len(code)) or quote(code))
+    # WHEN a thousand code elements follow each other
+    text = common._emphasis([("`", "x")] * 1000)
+    # THEN each is quoted once alone and once in the joined span
+    assert (text, sum(sizes)) == ("`%s`" % ("x" * 1000), 2000), "joining must not copy the text again for every element"
 
 
 @pytest.mark.parametrize(("source", "expected"), [
@@ -138,6 +167,43 @@ def test_cleaning_characters_counts_like_sanitising_but_keeps_spaces():
     assert actual == ("  a  soft ", " a soft", sanitised), "a run must keep the spaces that separate it from the next"
 
 
+@pytest.mark.parametrize(("source", "preserve_unicode", "expected", "controls"), [
+    pytest.param("line one\u2028line two\x85\u2029end", True, "line one\nline two\n\nend", 0, id="separators"),
+    pytest.param("line one\u2028two", False, "line one\ntwo", 0, id="separator-in-ascii"),
+    pytest.param("\u062e\u0627\u0646\u0647\u200c\u0647\u0627", True, "\u062e\u0627\u0646\u0647\u200c\u0647\u0627", 0,
+                 id="persian-word"),
+    pytest.param("\u0915\u094d\u200d\u0937", True, "\u0915\u094d\u200d\u0937", 0, id="joiner-after-a-vowel-sign"),
+    pytest.param("\U0001f468\u200d\U0001f469\u200d\U0001f467 \u2764\ufe0f\u200d\U0001f525", True,
+                 "\U0001f468\u200d\U0001f469\u200d\U0001f467 \u2764\ufe0f\u200d\U0001f525", 0, id="emoji"),
+    pytest.param("\u200ca\u200c\u200cb\u200d 1\u200d2", True, "a\u200cb 12", 4, id="joiners-outside-words"),
+    pytest.param("a\u200cb", False, "ab", 1, id="joiner-in-ascii"),
+    pytest.param("N\u00b7m 10\u207b\u2076 v\u208b \u22125 \u2612 \u2611 \u2610", False,
+                 "N-m 10-6 v- -5 [x] [x] [ ]", 0, id="signs-and-boxes-in-ascii"),
+])
+def test_cleaning_keeps_breaks_joined_words_and_signs(source, preserve_unicode, expected, controls):
+    # GIVEN text with line separators, joiners, formula signs or form boxes
+    tally = common.new_tally()
+    # WHEN it is cleaned as Unicode or for the ASCII functions
+    cleaned = common.sanitise(source, tally, preserve_unicode=preserve_unicode)
+    # THEN nothing that carries meaning is dropped, and only real losses are counted
+    assert (cleaned, tally["dropped"]) == (expected, {**common.new_tally()["dropped"], "control_chars": controls}), (
+        "a break, a joined word or a sign must not change the text a reader sees")
+
+
+@pytest.mark.parametrize(("text", "depth", "expected"), [
+    pytest.param("I. \n\n Down #", 2, ["## I. Down \\#"], id="heading-with-breaks"),
+    pytest.param("C #", 6, ["###### C \\#"], id="deep-heading"),
+    pytest.param("one \n# two", None, ["one", "\\# two"], id="paragraph"),
+    pytest.param("[^1]: see annex", None, ["[^1]\\: see annex"], id="note-reference-is-no-note"),
+])
+def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
+    # GIVEN escaped text with breaks
+    # WHEN it becomes the lines of a heading or a paragraph
+    lines = common._source_lines(text, depth)
+    # THEN a heading stays whole on one line and no line opens another block
+    assert lines == expected, "text after a break in a heading must not fall out of the heading"
+
+
 @pytest.mark.parametrize(("runs", "options", "text", "label"), [
     pytest.param([TextRun("bo", bold=True), TextRun("ld ", bold=True), TextRun("x")], {}, "**bold** x", "bold x",
                  id="split-bold"),
@@ -149,6 +215,8 @@ def test_cleaning_characters_counts_like_sanitising_but_keeps_spaces():
     pytest.param([TextRun("2"), TextRun("n", italic=True, position="super"), TextRun("+1", position="super"),
                   TextRun(" x"), TextRun("max", position="sub")], {}, "2^(n+1) x_max", "2^(n+1) x_max",
                  id="split-script"),
+    pytest.param([TextRun("2"), TextRun("n", bold=True, position="super"), TextRun("+1", position="super")], {},
+                 "2^(n+1)", "2^(n+1)", id="partly-bold-script"),
     pytest.param([TextRun("See "), TextRun("the ", target=SITE), TextRun("policy", bold=True, target=SITE)], {},
                  "See [the **policy**](https://example.org/policy)", "See the policy", id="one-link"),
     pytest.param([TextRun("run", target="javascript:alert(1)"), TextRun(" "), TextRun(" ", target=SITE)], {},
@@ -158,8 +226,8 @@ def test_cleaning_characters_counts_like_sanitising_but_keeps_spaces():
     pytest.param([TextRun("snake"), TextRun("_case <b>")], {}, "snake_case &lt;b>", "snake_case <b>",
                  id="split-word"),
     pytest.param([TextRun(" one  two\n"), TextRun("three ")], {}, "one two\nthree", "one two three", id="break"),
-    pytest.param([TextRun("caf\u00e9 so\u00adft x"), TextRun("2", position="super")], {"preserve_unicode": False},
-                 "cafe soft x2", "caf\u00e9 soft x²", id="ascii"),
+    pytest.param([TextRun("caf\u00e9 so\u00adft x"), TextRun("2", position="super"), TextRun("\u00b73\u22c5y")],
+                 {"preserve_unicode": False}, "cafe soft x2\\*3\\*y", "caf\u00e9 soft x²\u00b73\u22c5y", id="ascii"),
 ])
 def test_office_runs_become_inline_markdown_and_a_plain_label(runs, options, text, label):
     # GIVEN the runs of one paragraph
@@ -199,13 +267,16 @@ def test_list_labels_become_markers_without_losing_text(label, expected):
                  id="changed-type"),
     pytest.param([(2, "- ", "deep"), (0, "- ", "top"), (2, "- ", "low"), (1, "- ", "mid")],
                  "- deep\n\n* top\n  - low\n  * mid\n", id="uneven-levels"),
+    pytest.param([(0, "2. ", "Two"), (1, "1. ", "Sub"), (0, "3. ", "Three"), (0, "1. ", "One"), (0, "2. ", "Again"),
+                  (0, "4. ", "Four")], "2. Two\n   1. Sub\n3. Three\n\n1) One\n2) Again\n\n4. Four\n",
+                 id="restarted-and-skipped-numbers"),
 ])
 def test_flat_items_nest_like_an_html_list(items, expected):
     # GIVEN the items of one unbroken list with their levels
     # WHEN they are nested and rendered
     body = rendered(common._flat_list([(level, marker, [("text", [text])]) for level, marker, text in items]))[0]
-    # THEN each level sits below its parent marker and another list type starts a new list
-    assert body == expected, "Office lists need the spacing HTML lists have"
+    # THEN each level sits below its parent marker, and another type or number starts a new list
+    assert body == expected, "Office lists need the spacing HTML lists have and must show their own numbers"
 
 
 def test_a_list_item_keeps_its_further_blocks():
@@ -271,11 +342,11 @@ def test_fences_name_only_a_plain_language(code, language, expected):
 
 @pytest.mark.parametrize(("blocks", "escaped", "body", "outline"), [
     pytest.param([("text", ["## Terms"]), ("list", ["- a", "- # Card"], "> "), ("text", ["##### Deep"])], True,
-                 "#### Terms\n\n> - a\n> - ### Card\n\n**Heading 5: Deep**\n",
+                 "#### Terms\n\n> - a\n> - ### Card\n\n###### Deep\n",
                  ((1, 0, None), (3, 2, None), (6, 1, None), (8, 5, None)), id="escaped-headings"),
-    pytest.param([("text", ["# typed\n<b> &lt;", "```"]), ("heading", ["# Real"]), ("list", ["- &lt;b>"]),
+    pytest.param([("text", ["# typed\n```", "<b> &lt;"]), ("heading", ["# Real"]), ("list", ["- &lt;b>"]),
                   ("block", ["```sh", "# comment", "```"])], False,
-                 "# typed\n&lt;b> &amp;lt;\n\\```\n\n### Real\n\n- &lt;b>\n\n```sh\n# comment\n```\n",
+                 "# typed\n\\```\n&lt;b> &amp;lt;\n\n### Real\n\n- &lt;b>\n\n```sh\n# comment\n```\n",
                  ((1, 0, None), (7, 1, None)), id="raw-text-with-generated-heading"),
     pytest.param([("title", "1. See\n[x](/y)", True), ("text", ["Body"])], True, "1\\. See [x](/y)\n\nBody\n",
                  ((1, 0, "1. See [x](/y)"), (3, -1, None)), id="repeated-title"),
@@ -303,6 +374,40 @@ def test_omissions_found_in_a_document_reach_its_file_and_receipt(tmp_path, monk
     # THEN the receipt and Known omissions both name it after the general omissions
     assert (code, receipt["not_carried"], "- attachments\n- unreadable part 2\n" in markdown) == (
         0, ["attachments", "unreadable part 2"], True), "a caller must see what this document lost"
+
+
+@pytest.mark.parametrize(("name", "signature", "text", "reason"), [
+    pytest.param("a.docx", "d0cf11e0a1b11ae1", "EncryptedPackage\0", "document is password-protected: %s", id="word"),
+    pytest.param("a.pptx", "d0cf11e0a1b11ae1", "EncryptedPackage\0", "presentation is password-protected: %s",
+                 id="powerpoint"),
+    pytest.param("a.docx", "d0cf11e0a1b11ae1", "WordDocument\0 on the EncryptedPackage stream",
+                 "document unreadable: %s: File is not a zip file", id="old-format-about-encryption"),
+    pytest.param("a.docx", "fffe", "EncryptedPackage\0", "document unreadable: %s: File is not a zip file",
+                 id="no-ole-file"),
+])
+def test_a_protected_office_file_is_refused_as_such(tmp_path, name, signature, text, reason):
+    # GIVEN a file that is no ZIP package and holds one stream name or text
+    path = tmp_path / name
+    path.write_bytes(bytes.fromhex(signature) + bytes(504) + text.encode("utf-16-le"))
+    # WHEN the public API reads it
+    code, receipt, markdown = brewdoc.run(path)
+    # THEN only the stream of an encrypted package is called a password
+    assert (code, receipt["reason"], markdown) == (1, reason % path, ""), (
+        "a reader must learn that a password, not damage, stops the conversion")
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    pytest.param("di\u0161erent \u0161ort o\u0161", 3, id="inside-start-end"),
+    pytest.param("a\u0161b\u0161c \u0161 1\u01612 \u0161\u0161a", 3, id="repeated-and-alone"),
+    pytest.param("a" * 200_000 + " di\u0161er", 1, id="long-word"),
+])
+def test_broken_ligature_words_are_counted_once_in_linear_time(text, expected):
+    # GIVEN words in which a broken font wrote one letter for `ff`
+    tally = common.new_tally()
+    # WHEN the text is cleaned
+    common.sanitise(text, tally, preserve_unicode=True)
+    # THEN each run of letters around the letter counts once
+    assert tally["broken_ligature_words"] == expected, "the counter must not change or stall on a very long word"
 
 
 def alternative(choice=None, fallback=None):
@@ -352,13 +457,14 @@ def test_alternatives_nest_deeper_than_python_recursion():
 
 
 @pytest.mark.parametrize(("part", "limits", "expected"), [
-    pytest.param("good.xml", {}, ("root", 16, 1, 3), id="readable"),
+    pytest.param("good.xml", {}, ("root", 48, 3, 9), id="readable"),
     pytest.param("missing.xml", {}, (None, 0, 0, 0), id="missing"),
-    pytest.param("broken.xml", {}, (None, 0, 0, 0), id="malformed"),
+    pytest.param("broken.xml", {}, (None, 69, 6, 9), id="malformed"),
     pytest.param("damaged.xml", {}, (None, 0, 0, 0), id="bad-checksum"),
-    pytest.param("good.xml", {"document_characters": 2}, (None, 0, 0, 0), id="over-a-limit"),
+    pytest.param("good.xml", {"document_characters": 2}, (None, 48, 3, 0), id="over-a-limit"),
+    pytest.param("broken.xml", {"consumed_bytes": 50}, (None, 46, 4, 6), id="stopped-at-the-limit"),
 ])
-def test_an_unreadable_optional_part_is_skipped_and_costs_nothing(part, limits, expected):
+def test_an_unreadable_optional_part_is_skipped_and_still_counts(part, limits, expected):
     # GIVEN a package with a readable part, a malformed part and one with a wrong checksum
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as package:
@@ -367,9 +473,9 @@ def test_an_unreadable_optional_part_is_skipped_and_costs_nothing(part, limits, 
         package.writestr("damaged.xml", "<root>before</root>")
     data = archive.getvalue().replace(b"before", b"after!")
     budget = common._ZipBudget(limits={**common.ZIP_XML_LIMITS, **limits})
-    # WHEN an optional part is read
+    # WHEN an optional part is read three times
     with zipfile.ZipFile(io.BytesIO(data)) as package:
-        root = common._optional_xml_part(package, part, budget)
-    # THEN only a readable part is returned and charged
+        root = [common._optional_xml_part(package, part, budget) for _read in range(3)][-1]
+    # THEN only a readable part is returned, and every byte read counts until the limit stops the next read
     actual = (getattr(root, "tag", None), budget.consumed_bytes, budget.total_elements, budget.total_characters)
-    assert actual == expected, "a damaged extra part must neither stop a conversion nor use up its limits"
+    assert actual == expected, "a damaged extra part must not stop a conversion, and many must not run without a limit"

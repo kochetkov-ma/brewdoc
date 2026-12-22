@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
-from itertools import chain, groupby
+from itertools import accumulate, chain, groupby
 from operator import attrgetter
 from pathlib import Path
 from urllib.parse import quote
@@ -43,6 +43,7 @@ FOLD = {
     "×": "x", "÷": "/", "°": " deg", "®": "(R)", "©": "(C)",
     "™": "(TM)", "€": "EUR", "£": "GBP", "²": "2", "³": "3",
     "½": "1/2", "¼": "1/4", "¾": "3/4", "→": "->", "←": "<-",
+    "−": "-", "⁻": "-", "₋": "-", "☒": "[x]", "☑": "[x]", "☐": "[ ]",
     # Shade blocks are the only content of a spreadsheet gantt bar; `?` would erase it.
     "░": "#", "▒": "#", "▓": "#", "█": "#",
     " ": " ", " ": " ", " ": " ", " ": " ", "﻿": "",
@@ -51,13 +52,15 @@ LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl",
              "ﬅ": "st", "ﬆ": "st"}
 # A broken ToUnicode CMap seen in the wild maps `ff` to U+0161 inside an otherwise ASCII word.
 BROKEN_LIGATURE = "š"
-BROKEN_WORD_RE = re.compile(r"[A-Za-z]+%s[A-Za-z]*|[A-Za-z]*%s[A-Za-z]+"
+# Trying a long word only from its first letter keeps this linear.
+BROKEN_WORD_RE = re.compile(r"(?<![A-Za-z])[A-Za-z]+%s[A-Za-z]*|%s[A-Za-z]+"
                             % (BROKEN_LIGATURE, BROKEN_LIGATURE))
 
 DROP_KEYS = ("control_chars", "soft_hyphens", "nbsp", "pua_glyphs", "cid_survivors",
              "ligatures", "running_heads", "page_numbers", "non_ascii_replaced")
 
 DIGITS_RE = re.compile(r"\d+")
+_JOINER = re.compile("[\u200c\u200d]")
 
 
 class BrewdocError(Exception):
@@ -95,6 +98,12 @@ def reading(path: Path, noun: str) -> Iterator[None]:
     except BrewdocError:
         raise
     except Exception as exc:                      # each reader raises its own error types
+        if isinstance(exc, zipfile.BadZipFile):
+            # Office keeps a protected package in an OLE file, as a stream of this zero-terminated name.
+            data = path.read_bytes()
+            if (data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+                    and "EncryptedPackage\0".encode("utf-16-le") in data):
+                raise BrewdocError("%s is password-protected: %s" % (noun, path)) from exc
         raise BrewdocError("%s unreadable: %s: %s" % (noun, path, exc)) from exc
 
 
@@ -160,21 +169,28 @@ def _zip_member_size(package: zipfile.ZipFile, part: str | zipfile.ZipInfo,
 def _xml_preflight(data: bytes, part: str, budget: _ZipBudget) -> None:
     """Bound expanded XML content before allocating its ElementTree."""
     parser = expat.ParserCreate(namespace_separator="}")
-    depth, elements, characters = 0, 0, 0
+    depth, elements, characters, limits = 0, 0, 0, budget.limits
+    # Local counters: this runs for every element and text of every part.
+    deepest = limits["depth"]
+    most_elements = min(limits["document_elements"], limits["total_elements"] - budget.total_elements)
+    most_characters = min(limits["document_characters"], limits["total_characters"] - budget.total_characters)
 
     def text(value):
         nonlocal characters
-        characters += len(value)
-        budget.check("document_characters", characters, part)
-        budget.charge("total_characters", len(value), part)
+        size = characters + len(value)
+        if size > most_characters:
+            budget.check("document_characters", size, part)
+            budget.check("total_characters", budget.total_characters + size, part)
+        characters = size
 
     def start(_tag, attributes):
         nonlocal depth, elements
         depth += 1
+        if depth > deepest or elements >= most_elements:
+            budget.check("depth", depth, part)
+            budget.check("document_elements", elements + 1, part)
+            budget.check("total_elements", budget.total_elements + elements + 1, part)
         elements += 1
-        budget.check("depth", depth, part)
-        budget.check("document_elements", elements, part)
-        budget.charge("total_elements", 1, part)
         for value in attributes.values():
             text(value)
 
@@ -190,6 +206,9 @@ def _xml_preflight(data: bytes, part: str, budget: _ZipBudget) -> None:
         error = ET.ParseError(exc)
         error.code, error.position = exc.code, (exc.lineno, exc.offset)
         raise error from exc
+    finally:
+        budget.charge("total_elements", elements, part)
+        budget.charge("total_characters", characters, part)
 
 
 def _xml_part(package: zipfile.ZipFile, part: str,
@@ -208,12 +227,10 @@ def _xml_part(package: zipfile.ZipFile, part: str,
 
 def _optional_xml_part(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> ET.Element | None:
     """Read a part that a document converts without; a missing, damaged or oversized one gives None.
-    A failed read costs nothing, so it cannot make a later required part refuse."""
-    spent = budget.consumed_bytes, budget.total_elements, budget.total_characters
+    A failed read stays charged, so many of them stop at the limits: read required parts first."""
     try:
         return _xml_part(package, part, budget)
     except Exception:                             # ZIP, inflate and XML readers raise their own types
-        budget.consumed_bytes, budget.total_elements, budget.total_characters = spent
         return None
 
 
@@ -330,15 +347,21 @@ def sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _joins(character: str) -> bool:
+    """Whether a zero-width joiner beside this character belongs to a word or an emoji."""
+    return bool(character) and unicodedata.category(character)[0] in "LMS"
+
+
 def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
-    """Count named cleanup losses and keep every space; fold to ASCII unless Unicode is preserved."""
+    """Count named cleanup losses and keep every space; fold to ASCII unless Unicode is preserved.
+    Unicode line separators become line feeds, and joiners inside words and emoji stay."""
     drop = tally["dropped"]
     tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text))
     drop["cid_survivors"] += len(CID_RE.findall(text))
     text = CID_RE.sub("", text)
-    if not text:
+    if text.isascii() and text.isprintable():
         return text
-    out = []
+    out, after = [], 0
     for ch in text:
         if ch in LIGATURES:
             drop["ligatures"] += 1
@@ -357,12 +380,20 @@ def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
         if ch in "\n\t" or " " <= ch <= "~":
             out.append(ch)
             continue
+        if ch in "\x85\u2028\u2029":
+            out.append("\n")
+            continue
+        if preserve_unicode and ch in "\u200c\u200d":
+            after = _JOINER.search(text, after).end()            # finds this very character
+            if out and _joins(out[-1][-1]) and _joins(text[after:after + 1]):
+                out.append(ch)
+                continue
         category = unicodedata.category(ch)
         if category == "Co":                       # Symbol/Wingdings bullets live in the PUA
             drop["pua_glyphs"] += 1
             out.append("-")
             continue
-        if category in ("Cc", "Cf", "Zl", "Zp"):
+        if category in ("Cc", "Cf"):
             drop["control_chars"] += 1
             continue
         if preserve_unicode:
@@ -418,9 +449,13 @@ def markdown_table(rows, *, escape: Callable[[str], str] | None = None, preserve
         cells = []
         row_size = 3 * width + 1
         for value in row:
-            parts = value.split("\n") if escape and isinstance(value, str) else [value]
-            lines = [line for part in parts if (line := cell_text(part, preserve_unicode=preserve_unicode))]
-            text = "<br>".join((escape(line) if escape else line).replace("|", "\\|") for line in lines)
+            if escape and isinstance(value, str) and "\n" in value:
+                text = "<br>".join(escape(line) for part in value.split("\n")
+                                   if (line := cell_text(part, preserve_unicode=preserve_unicode)))
+            else:
+                text = cell_text(value, preserve_unicode=preserve_unicode)
+                text = escape(text) if escape else text
+            text = text.replace("|", "\\|")
             row_size += _markdown_bytes(text) if max_markdown_bytes is not None else 0
             _check_markdown_size(size + row_size + bool(out), max_markdown_bytes)
             cells.append(text)
@@ -456,21 +491,23 @@ def _drop_furniture(lines: list[str], heads: set[str], numbers: set[str],
 
 
 # Only syntax a source string could activate; `markdown_table` alone escapes a pipe.
-# `_` stays literal between two letters or digits, where CommonMark cannot open emphasis.
+# `_` stays literal between two letters or digits, where CommonMark cannot open emphasis, and `~` where it cannot
+# close: in `~5` and in the address `/~name/`, which a backslash would break.
 _ENTITY = r"&(?=#?[0-9A-Za-z_]+;)"
-_INLINE = r'[\\`*\[\]<"\x00-\x1f\x7f%s]|' + _ENTITY + r"|(?<![^\W_])_|_(?![^\W_])"
-_ASCII_INLINE = re.compile(_INLINE % "", re.ASCII)
-_UNICODE_INLINE = re.compile(_INLINE % r"\x80-\x9f")
+_INLINE = (r'[\\`*\[\]<"\x00-\x1f\x7f%s]|' + _ENTITY + r"|(?<![^\W_])_|_(?![^\W_])"
+           r"|~(?=~)|(?<=[^ %s/])~|(?<=/)~(?![^\W_])")
+_ASCII_INLINE = re.compile(_INLINE % ("", ""), re.ASCII)
+_UNICODE_INLINE = re.compile(_INLINE % (r"\x80-\x9f", r"\xa0"))
 _ENTITY_RE = re.compile(_ENTITY)
 _ENTITY_TAIL = re.compile(r"#?[0-9A-Za-z_]*")
 _LITERAL_ESCAPES = {**{chr(code): "&#%d;" % code for code in (*range(32), *range(127, 160))},
-                    **{character: "\\" + character for character in "\\`*[]_"},
+                    **{character: "\\" + character for character in "\\`*[]_~"},
                     "<": "&lt;", "&": "&amp;", '"': "&quot;"}
 _QUOTED_ESCAPES = _LITERAL_ESCAPES | dict.fromkeys("\r\n\t", " ")
 _PLAIN_ESCAPES = _QUOTED_ESCAPES | {'"': '"'}
-_BLOCK_OPENER = re.compile(r"[#>+|-]|=+[ \t]*\Z|~~~|:-+:?(?:[ \t]*\|[ \t]*:?-+:?)*[ \t]*\|?[ \t]*\Z")
+_BLOCK_OPENER = re.compile(r"[#>+|-]|=+[ \t]*\Z|:-+:?(?:[ \t]*\|[ \t]*:?-+:?)*[ \t]*\|?[ \t]*\Z")
 _RAW_FENCE = re.compile(r"\A( {0,3})(?=```|~~~)")
-_ORDERED_MARKER = re.compile(r"\A([0-9]+)(?=[.)](?:[ \t]|\Z))")
+_LABEL_OPENER = re.compile(r"\A(?:[0-9]+(?=[.)](?:[ \t]|\Z))|\[\^[0-9]+\](?=:))")
 
 
 def _markdown_encoding(route: str) -> str:
@@ -516,7 +553,7 @@ def _escape_markdown_text(text: str, *, before: str = "", preserve_unicode: bool
     """Escape inline syntax after `before`, the last character already written; quoted and literal also escape `"`.
     Literal fields keep CR, LF and TAB as character references; other modes turn them into spaces."""
     text = str(text)
-    source, start = before + text, len(before)
+    source, start = before.replace("\n", " ") + text, len(before)
     table = _LITERAL_ESCAPES if literal else _QUOTED_ESCAPES if quoted else _PLAIN_ESCAPES
     pattern = _UNICODE_INLINE if preserve_unicode else _ASCII_INLINE
     if max_markdown_bytes is not None:
@@ -533,23 +570,17 @@ def _escape_markdown_text(text: str, *, before: str = "", preserve_unicode: bool
 def _escape_line_start(line: str) -> str:
     """Drop leading blanks so an inline-escaped source line cannot open a Markdown block."""
     line = line.lstrip(" \t")
-    return "\\" + line if _BLOCK_OPENER.match(line) else _ORDERED_MARKER.sub(r"\1\\", line)
-
-
-def _escape_heading_end(text: str) -> str:
-    """Keep a trailing source `#` run from closing a generated ATX heading."""
-    return re.sub(r"(\A|[ \t])(#+[ \t]*)\Z", r"\1\\\2", text)
+    return "\\" + line if _BLOCK_OPENER.match(line) else _LABEL_OPENER.sub(r"\g<0>\\", line)
 
 
 def _source_lines(text: str, depth: int | None = None) -> list[str]:
-    """Split escaped text into lines that open no block; a heading starts with `depth` (1 to 9) `#` characters.
+    """Split escaped text into lines that open no block. A heading is one line after `depth` (1 to 9) `#` characters;
     `_render_units` turns that depth into the output level."""
-    first, *rest = re.sub(r"[ \t]+\n", "\n", text).split("\n")
-    if depth is None:
-        first = _escape_line_start(first)
-    else:                                         # depth 5 and 6 still print as bold text, without a closing run
-        first = "#" * depth + " " + (_escape_heading_end(first) if depth < 5 else first)
-    return [first, *map(_escape_line_start, rest)]
+    if depth is not None:
+        text = " ".join(line for part in text.split("\n") if (line := part.strip(" \t")))
+        # A trailing `#` run of the source must not close the heading.
+        return ["#" * depth + " " + re.sub(r"(\A|[ \t])(#+[ \t]*)\Z", r"\1\\\2", text)]
+    return list(map(_escape_line_start, re.sub(r"[ \t]+\n", "\n", text).split("\n")))
 
 
 _SUPERSCRIPT = str.maketrans("0123456789+-−", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
@@ -566,14 +597,16 @@ def _superscript(text: str) -> str:
 
 def _script_text(text: str, position: str, before: str = "") -> str:
     """Write a `super` or `sub` script as plain text: `⁶`, `^x`, `_max`, `^(n+1)`. Without a base `before` it, or as
-    `th` or `rs.`, it stays. Resolve nested scripts from the inside; text that holds a link is not a script."""
+    `th`, `rs.` or `[1]`, it stays. Resolve nested scripts from the inside; text that holds a link is not a script."""
     script, raised = text.strip(), position == "super"
     if _SCRIPT_INTEGER.fullmatch(script):
         return text.translate(_SUPERSCRIPT if raised else _SUBSCRIPT)
     if (not before.strip() or not any(map(str.isalnum, script))
-            or raised and (script.casefold() in _WORD_ENDINGS or re.fullmatch(r"[^\W\d_]+\.", script))):
+            or raised and (script.casefold() in _WORD_ENDINGS or re.fullmatch(r"[^\W\d_]+\.|(?:\[[^][]+\])+", script))):
         return text
-    bare = len(script) == 1 or not raised and script.isalpha()
+    depths = list(accumulate((character == "(") - (character == ")") for character in script))
+    enclosed = depths[-1] == 0 and min(depths[:-1], default=0) > 0         # one pair around it all, not `(a)(b)`
+    bare = enclosed or len(script) == 1 or not raised and script.isalpha()
     return text.replace(script, ("^" if raised else "_") + (script if bare else "(%s)" % script))
 
 
@@ -625,6 +658,9 @@ def _link_tokens(source: str | None) -> tuple[tuple[str, bool], tuple[str, bool]
 
 _EMPHASIS_FORMS = {"*": ("*", "_"), "**": ("**", "__"), "~~": ("~~",)}
 _EDGE_SPACES = " \t\n"
+_BARE_TILDE = re.compile(r"(?<![^\s/])~(?!~)")
+_CLOSING_TILDE = re.compile(r"\A~(?![^\W_])")
+_BLANK_LINE = re.compile(r"(?<![ \t])[ \t]*\n[ \t]*\n\s*")
 # `~~` cannot act beside any Unicode space, and it must not be lost.
 _STRUCK_EDGES = _EDGE_SPACES + "".join(map(chr, (0xa0, 0x1680, *range(0x2000, 0x200b), 0x202f, 0x205f, 0x3000)))
 
@@ -634,14 +670,16 @@ def _space(character: str) -> bool:
     return not character or character in "\t\n\f\r" or unicodedata.category(character) == "Zs"
 
 
-def _punctuation(character: str) -> bool:
-    return bool(character) and unicodedata.category(character)[0] in "PS"
+def _punctuation(character: str, symbols: bool = True) -> bool:
+    """CommonMark punctuation; GitHub leaves out `symbols` beyond ASCII, such as the euro sign or an arrow."""
+    return bool(character) and unicodedata.category(character)[0] in ("PS" if symbols or character < "\x80" else "P")
 
 
-def _flanking(before: str, after: str) -> tuple[bool, bool]:
+def _flanking(before: str, after: str, symbols: bool = True) -> tuple[bool, bool]:
     """CommonMark left- and right-flanking of a delimiter run between two characters."""
-    return (not _space(after) and (not _punctuation(after) or _space(before) or _punctuation(before)),
-            not _space(before) and (not _punctuation(before) or _space(after) or _punctuation(after)))
+    mark_before, mark_after = _punctuation(before, symbols), _punctuation(after, symbols)
+    return (not _space(after) and (not mark_after or _space(before) or mark_before),
+            not _space(before) and (not mark_before or _space(after) or mark_after))
 
 
 def _last_character(parts: list[str | tuple]) -> str:
@@ -664,11 +702,19 @@ def _code_span(code: str) -> str:
 def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
     """Join escaped text, `(marker, opening)` tokens (`*`, `**`, `~~`, others literal link text) and opaque
     ("`", code) or ("$", tex) into valid GFM; edge spaces move outside, same runs merge, `~~` is never lost."""
+    if all(isinstance(part, str) for part in parts):
+        joined = []                               # plain text only drops the second of two spaces between parts
+        for part in parts:
+            part = part.lstrip(" ") if joined and joined[-1][-1] in _EDGE_SPACES else part
+            joined += [part] if part else []
+        return _join_escaped(joined)
     tokens, markers, parents, stack, active, carry = [], [], [], [], {}, ""
     struck = ("~~", True) in parts
     edges = _STRUCK_EDGES if struck else _EDGE_SPACES
     kept, openers, spans, last = [], [], {}, -1
     for part in parts:
+        if struck and isinstance(part, str):
+            part = _BARE_TILDE.sub(r"\~", part)       # GitHub would pair it with a deletion mark
         if isinstance(part, tuple) and part[0] == "$":
             part = "$`%s`$" % part[1]
         elif isinstance(part, tuple) and part[0] == "`":
@@ -698,16 +744,18 @@ def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
             if not part:
                 continue
             if carry:
-                if part[0] not in edges:
+                if part[0] not in edges or "\n" in carry:
                     tokens.append(carry)
+                    part = part.lstrip(" ")
                 carry = ""
             elif tokens and isinstance(tokens[-1], tuple) and tokens[-1][1]:
                 text, chain = part.lstrip(edges), len(tokens)
                 while chain and isinstance(tokens[chain - 1], tuple) and tokens[chain - 1][1]:
                     chain -= 1
-                if text != part and not spaced(chain):
-                    tokens.insert(chain, part[:len(part) - len(text)])
-                part = text
+                edge = part[:len(part) - len(text)]
+                if edge and ("\n" in edge or not spaced(chain)):
+                    tokens.insert(chain, edge)
+                part = _CLOSING_TILDE.sub(r"\~", text)     # the space that kept it from closing moved away
             elif spaced(len(tokens)):
                 part = part.lstrip(" ")
             if part:
@@ -743,7 +791,12 @@ def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
                 tokens.pop()
             tokens.append(part)
     tokens.extend([carry] if carry else [])
-    links = [index for index, token in enumerate(tokens) if token == ("[", True)]
+    links, regions = [], []
+    for index, token in enumerate(tokens):
+        if token == ("[", True):
+            links.append(index)
+        elif isinstance(token, tuple) and isinstance(token[0], str) and token[0].startswith("]("):
+            regions.append((links.pop(), index, "["))
     tokens = [token[0] if isinstance(token, tuple) and isinstance(token[0], str) else token for token in tokens]
     where = {token: index for index, token in enumerate(tokens) if isinstance(token, tuple)}
     # A run without text keeps no markers, nor does emphasis across a blank line.
@@ -756,19 +809,24 @@ def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
         """Current marker text of a run's opener or closer; a plain run writes nothing."""
         return _EMPHASIS_FORMS[markers[token[0]]][choice[token[0]]] if choice[token[0]] < 2 else ""
 
-    def beside(index: int, character: str) -> list[str | None]:
-        """Characters around the delimiter run at `index`; nested same-side delimiters join it.
+    def beside(index: int, character: str, past: str = "") -> list[str | None]:
+        """Characters around the delimiter run at `index`, looking `past` tildes; nested same-side delimiters join it.
         An opener right after a sibling closer of its character is glued: None."""
         side, found = tokens[index][1], []
+
+        def joined(token: str | tuple[int, bool]) -> bool:
+            if isinstance(token, str):
+                return bool(past) and not token.strip(past)
+            text = delimiter(token)
+            return not text or text == past * 2 or text[0] == character and token[1] == side
+
         for step in (-1, 1):
             position = index + step
-            while 0 <= position < len(tokens) and isinstance(tokens[position], tuple) and (
-                    not delimiter(tokens[position])
-                    or delimiter(tokens[position])[0] == character and tokens[position][1] == side):
+            while 0 <= position < len(tokens) and joined(tokens[position]):
                 position += step
             token = tokens[position] if 0 <= position < len(tokens) else ""
-            found.append(token[::step][:1] if isinstance(token, str) else
-                         None if side and delimiter(token)[0] == character else delimiter(token)[0])
+            found.append(token[::step].lstrip(past)[:1] if isinstance(token, str) else
+                         None if side and not past and delimiter(token)[0] == character else delimiter(token)[0])
         return found
 
     def glued(index: int) -> tuple[int, int, int]:
@@ -786,17 +844,17 @@ def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
     for run, parent in enumerate(parents):
         children.setdefault(parent, []).append(run)
 
-    def valid(run: int) -> bool:
+    def valid(run: int, past: str, symbols: bool) -> bool:
         """Check the run's current markers for flanking, sibling glue and closing its parent."""
         character = _EMPHASIS_FORMS[markers[run]][choice[run]][0]
-        before, after = beside(where[run, True], character)
+        before, after = beside(where[run, True], character, past)
         if before is None:
             return False
-        left, right = _flanking(before, after)
-        if not left or character == "_" and right and not _punctuation(before):
+        left, right = _flanking(before, after, symbols)
+        if not left or character == "_" and right and not _punctuation(before, symbols):
             return False
         parent = parents[run]
-        if (right and (character == "*" or not left or _punctuation(after)) and parent is not None
+        if (right and (character == "*" or not left or _punctuation(after, symbols)) and parent is not None
                 and delimiter((parent, True))[:1] == character):
             # An opener that can close must not close its parent: CommonMark's rule of 3 decides.
             first, last, size = glued(where[run, True])
@@ -804,15 +862,20 @@ def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
                 other = glued(where[parent, True])[2]
                 if (size + other) % 3 or size % 3 == other % 3 == 0:
                     return False
-        before, after = beside(where[run, False], character)
-        left, right = _flanking(before, after)
-        return right and not (character == "_" and left and not _punctuation(after))
+        before, after = beside(where[run, False], character, past)
+        left, right = _flanking(before, after, symbols)
+        return right and not (character == "_" and left and not _punctuation(after, symbols))
 
+    # GitHub looks past `~` around `*` and `_`, and reads symbols such as the euro sign as letters: satisfy all readers.
+    texts = [token.strip("~") for token in tokens if isinstance(token, str)]
+    pasts = ("", "~") if struck or any("~" in token for token in tokens if isinstance(token, str)) else ("",)
+    readings = (True, False) if any(_punctuation(character) and not _punctuation(character, False)
+                                    for text in texts for character in text[:1] + text[-1:]) else (True,)
     # A run's validity reads only the delimiters between its own two text neighbours.
     clusters, cluster = {}, None
     for token in tokens:
         if isinstance(token, str):
-            cluster = None
+            cluster = cluster if not token.strip("~") else None
             continue
         cluster = [] if cluster is None else cluster
         clusters[token] = cluster
@@ -820,34 +883,41 @@ def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
     pending = list(range(len(markers)))[::-1]
     while pending:
         run = pending.pop()
-        if choice[run] < 2 and markers[run] != "~~" and not valid(run):
+        if choice[run] < 2 and markers[run] != "~~" and not all(
+                valid(run, past, symbols) for past in pasts for symbols in readings):
             choice[run] += 1
             pending += clusters[run, True] + clusters[run, False] + children.get(run, [])
     written = [token if isinstance(token, str) else delimiter(token) for token in tokens]
-    for index in links:
+    for index, _closer, _marker in regions:
         # A text `!` right before a link opener would turn the link into an image.
         while index and not written[index - 1]:
             index -= 1
         if index and written[index - 1].endswith("!"):
             written[index - 1] = written[index - 1][:-1] + "\\!"
-    last = None
-    for index, text in enumerate(written if spans else ()):
-        if text in spans and last is not None and written[last] in spans:
-            code = spans[written[last]] + spans[text]
-            written[last], written[index] = "", _code_span(code)
-            spans[written[index]] = code
-        last = index if text else last
-    for run in (run for run, marker in enumerate(markers) if marker == "~~" and not choice[run]):
-        opener, closer = where[run, True], where[run, False]
-        before, after = beside(opener, "~")
-        # One space outside lets a marker act that could not open or close where it stands.
-        if before is None or not _flanking(before, after)[0]:
-            written[opener] = " ~~"
-        if not _flanking(*beside(closer, "~"))[1]:
-            written[closer] = "~~ "
+    filled = [index for index, text in enumerate(written) if text] if spans else []
+    for code, group in groupby(filled, lambda index: written[index] in spans):
+        first, *others = group
+        if code and others:                       # neighbours form one span, joined once
+            written[first] = _code_span("".join(spans[written[index]] for index in (first, *others)))
+            for index in others:
+                written[index] = ""
+    regions += [(where[run, True], where[run, False], "~~")
+                for run, marker in enumerate(markers) if marker == "~~" and not choice[run]]
+    for opener, closer, marker in sorted(regions, reverse=True):
+        if marker == "~~":
+            before, after = beside(opener, "~")
+            # One space outside lets a marker act that could not open or close where it stands.
+            if before is None or not all(_flanking(before, after, symbols)[0] for symbols in readings):
+                written[opener] = " ~~"
+            before, after = beside(closer, "~")
+            if not all(_flanking(before, after, symbols)[1] for symbols in readings):
+                written[closer] = "~~ "
         # A blank line ends every inline run, so each paragraph gets its own pair.
-        content = re.sub(r"(?<![ \t])[ \t]*\n[ \t]*\n\s*", r"~~\g<0>~~", _join_escaped(written[opener + 1:closer]))
-        written[opener + 1:closer] = [content, *[""] * (closer - opener - 2)]
+        ending = written[closer].strip()
+        content, breaks = _BLANK_LINE.subn(lambda match: ending + match.group() + marker,
+                                           _join_escaped(written[opener + 1:closer]))
+        if breaks:
+            written[opener + 1:closer] = [content, *[""] * (closer - opener - 2)]
     return _join_escaped(written)
 
 
@@ -870,9 +940,11 @@ def _resolved_runs(runs: Iterable[TextRun]) -> Iterator[TextRun]:
     base = ""
     for _format, group in groupby(filter(attrgetter("text"), runs), lambda run: (
             run.strike, run.target, run.literal, run.position or (run.bold, run.italic))):
-        group = list(group)
-        run = replace(group[0], text="".join(item.text for item in group),
-                      bold=all(item.bold for item in group), italic=all(item.italic for item in group))
+        run, *others = group
+        if others:
+            run = replace(run, text=run.text + "".join(item.text for item in others),
+                          bold=run.bold and all(item.bold for item in others),
+                          italic=run.italic and all(item.italic for item in others))
         if run.position and not (run.target or run.literal):
             run = replace(run, text=_script_text(run.text, run.position, base))
         base = run.text[-1]
@@ -883,13 +955,14 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
     """Clean, count and escape one paragraph of runs as inline Markdown; breaks stay, repeated spaces collapse.
     Pass the result to `_source_lines`, or join paragraphs with line feeds for a table cell."""
     parts = []
+    dots = {} if preserve_unicode else {ord("·"): "*", ord("⋅"): "*"}      # a product must not read as a minus
     for target, group in groupby(_resolved_runs(runs), attrgetter("target")):
         link, start = _link_tokens(target), len(parts)
         parts += link[:1] if link else ()
         for run in group:
             markers = [marker for marker, on in (("~~", run.strike), ("**", run.bold), ("*", run.italic)) if on]
             parts += [(marker, True) for marker in markers]
-            text = run.text if run.literal else _clean_characters(run.text, tally, preserve_unicode)
+            text = run.text if run.literal else _clean_characters(run.text.translate(dots), tally, preserve_unicode)
             for index, line in enumerate(text.split("\n")):
                 parts += ["\n"] if index else []
                 parts.append(line if run.literal else _escape_markdown_text(
@@ -936,7 +1009,7 @@ def _unit_heading(kind: str, ordinal: int, label: str, *, preserve_unicode: bool
 
 def _escape_raw_text(text: str) -> str:
     """Keep the tags and entity-shaped runs of a raw route literal."""
-    return _ENTITY_RE.sub("&amp;", text).replace("<", "&lt;")
+    return (_ENTITY_RE.sub("&amp;", text) if "&" in text else text).replace("<", "&lt;")
 
 
 def _literal_fence(code: list[str], language: str = "", *, max_markdown_bytes: int | None = None) -> list[str]:
@@ -1033,14 +1106,15 @@ def _list_marker(label: str) -> tuple[str, str]:
 
 def _flat_list(items: Iterable[tuple[int, str, list[tuple]]]) -> list[tuple]:
     """Nest one unbroken run of `(level, marker, blocks)` items, spaced like an HTML list.
-    A change between `- ` and a number on one level starts a new list."""
+    A change between `- ` and a number, or a number that does not follow, starts a new list."""
     blocks, open_items = [], []
     for level, marker, own in (*items, (-1, "", ())):       # the last entry closes every list
         start = None
         while open_items and open_items[-1][0] >= level:
             last, last_marker, list_start, first, outer = open_items.pop()
             _close_list_item(blocks, last_marker, first, outer)
-            if last == level and (last_marker == "- ") == (marker == "- "):
+            if last == level and marker == (last_marker if last_marker == "- " else
+                                            _ordered_marker(int(last_marker[:-2]) + 1)):
                 start = list_start
             else:
                 _merge_list(blocks, list_start, open_items[-1][3] if open_items else 0)
@@ -1135,7 +1209,8 @@ def _render_units(kind: str, units: list[tuple[int, str, list[tuple]]],
                                           max_markdown_bytes=_remaining_markdown_bytes(
                                               max_markdown_bytes, size + 2))
             elif not generated and block_kind not in ("anchor", "table"):
-                rendered = [_RAW_FENCE.sub(r"\1\\", _escape_raw_text(line)) for line in rendered]
+                rendered = [_RAW_FENCE.sub(r"\1\\", _escape_raw_text(line)) for entry in rendered
+                            for line in entry.split("\n")]
             if (previous == "anchor" and block_kind in ("list", "lead")
                     and not _INTERRUPTING_ITEM.match(rendered[0])):
                 blank = len(out)
@@ -1148,8 +1223,7 @@ def _render_units(kind: str, units: list[tuple[int, str, list[tuple]]],
                 if generated and (match := _HEADING_LINE.match(line)):
                     depth, text = len(match[2]), line[match.end():]
                     outline.append((len(out), depth, None))
-                    line = match[1] + ("#" * (depth + 2) + " " + text if depth < 5 else
-                                       "**Heading %d: %s**" % (depth, text))
+                    line = match[1] + "#" * min(depth + 2, 6) + " " + text
                 out.append(prefix + line if line else prefix.rstrip())
                 size += _markdown_bytes(out[-1]) + 1 if bounded else 0
                 _check_markdown_size(size, max_markdown_bytes)
@@ -1170,9 +1244,9 @@ class Rendered(tuple):
     outline: tuple[tuple[int, int, str | None], ...]
     found: tuple[str, ...]
 
-    def __new__(cls, items: Iterable, outline: tuple = (), found: Iterable[str] = ()) -> Rendered:
+    def __new__(cls, items: Iterable, outline: tuple = (), found: tuple[str, ...] = ()) -> Rendered:
         rendered = super().__new__(cls, items)
-        rendered.outline, rendered.found = outline, tuple(found)
+        rendered.outline, rendered.found = outline, found
         return rendered
 
 
@@ -1254,15 +1328,13 @@ def _assemble(path: Path, route: str, unit_kind: str, source_units: int,
               capabilities: tuple = NOT_APPLICABLE,
               artifacts: tuple[ArtifactRef, ...] = (), preserve_unicode: bool = False,
               publication_rows: tuple = (), publication_navigation: tuple = (),
-              max_markdown_bytes: int | None = None, escaped: bool | None = None,
+              max_markdown_bytes: int | None = None, escaped: bool = False,
               found: Iterable[str] = ()) -> Rendered:
     """Build schema 2 once content and loss counters are final; `escaped` text is Markdown already.
     `found` names omissions seen in this document; they join Known omissions and the receipt."""
     if unit_kind not in UNIT_COUNTERS:
         raise BrewdocError("unknown unit kind %r; expected one of: %s"
                            % (unit_kind, ", ".join(UNIT_COUNTERS)))
-    if escaped is None:                           # until eml.py passes escaped=True itself
-        escaped = route == "eml"
     found = tuple(found)
     body, unit_keys, outline = _render_units(unit_kind, units, heads, numbers, tally,
                                              preserve_unicode=preserve_unicode, escaped=escaped,
