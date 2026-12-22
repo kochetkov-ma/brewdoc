@@ -16,7 +16,7 @@ BrewDoc reads 15 file endings, with `.htm` as a second name of `.html`. Each pag
 ## The same in every format
 
 - **Order.** The Markdown follows the order of the document.
-- **Text stays text.** A typed `#`, `*` or `<` is escaped, so it never becomes a heading, emphasis or HTML. PDF and workbook text gets only the escapes that keep the file intact.
+- **Text stays text.** A typed `#`, `*` or `<` is escaped, so it never becomes a heading, emphasis or HTML. In PDF and workbook text `#` and `*` stay as typed, so a line that starts with `#` can look like a heading.
 - **Notation.** Powers and indexes print as `10⁶`, `H₂O` or `2^(n+1)`, a formula as `(a+b)/2`, a line break in a table cell as `<br>`. In a PDF a formula of several lines keeps its printed layout.
 - **Losses are named.** The [receipt](../receipt.md) lists under `not_carried` what the Markdown leaves out.
 - **No guessing.** A damaged, protected or unreadable file is refused with a reason and a hint.

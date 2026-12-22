@@ -4,7 +4,7 @@ BrewDoc turns an `.eml` message into its main headers, its text and a list of at
 
 ## What you get
 
-The output for [tika-testRFC822_multipart_attachments.eml](../../tests/fixtures/eml/tika-testRFC822_multipart_attachments.eml), written with `--body-only`:
+The start of the output for [tika-testRFC822_multipart_attachments.eml](../../tests/fixtures/eml/tika-testRFC822_multipart_attachments.eml), written with `--body-only`:
 
 ````markdown
 From: Bugs Bunny &lt;Bugs.Bunny@acme.com>

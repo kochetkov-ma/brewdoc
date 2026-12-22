@@ -6,12 +6,12 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import unquote
 
-import pdfplumber
 import pytest
 
 import brewdoc
 from brewdoc import _inspection_common, _inspection_workbook, _urlcss, _urlpolicy, common, eml, epub, htmljs, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
+from brewdoc._vendor import pdfplumber
 from brewdoc.cli import build_parser
 from brewdoc.inspection import readable_projection
 from test_docx_structure import cell, cite, level, listed, note, par, row, run, style, styled, table, word
@@ -25,7 +25,7 @@ SIZES = {"README.md": 7_000, "INSTALL.md": 8_000, "CHANGELOG.md": 10_000, "FORMA
          "docs/cli.md": 9_000, "docs/receipt.md": 8_000, "docs/python-api.md": 5_000, "docs/web.md": 7_000,
          "docs/web-javascript.md": 14_000, "docs/limits.md": 6_000, "docs/benchmarks.md": 7_000,
          "docs/comparison.md": 6_000, "docs/formats/README.md": 3_000, "docs/formats/html.md": 12_000,
-         "docs/formats/pdf.md": 5_100,
+         "docs/formats/pdf.md": 5_600,
          **{"docs/formats/%s.md" % name: 4_000 for name in (
              "word", "slides", "spreadsheets", "opendocument", "epub", "mail-and-text")}}
 LINKED = [*SIZES, "RELEASING.md", "benchmarks/README.md", "benchmarks/METHODOLOGY.md", "benchmarks/websites/README.md"]

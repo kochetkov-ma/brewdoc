@@ -6,7 +6,6 @@
 brewdoc --url https://example.com/ --out page.md
 brewdoc --url https://example.com/post --article --out post.md        # main article only
 brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md         # an online PDF
-brewdoc --url https://books.toscrape.com/ --fetch-css --out books.md  # leave out text hidden by style sheets
 ```
 
 This is the only time BrewDoc uses the network. How the content prints is on the [HTML page](formats/html.md) or on the page of the document's [format](formats/README.md).
@@ -59,7 +58,7 @@ BrewDoc follows up to 10 redirects, by the server or by a page that only forward
 | `URL deadline exceeded` | Too slow | Raise `--timeout` |
 | `URL TLS certificate refused` | Expired or unknown certificate | Check the address |
 | `URL HTTP status refused: 404` | The server has no such page | Check the address |
-| `URL login page refused` | The page needs a login | Save the page in your browser and convert the file |
+| `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save the page in your browser and convert the file |
 | `URL captcha or bot challenge refused` | The site blocks programs | Same |
 | `URL document does not match its media type` | The server names the wrong format | Download the file, give it the right ending and convert it |
 | `URL page has no readable text without its scripts` | The scripts did not run | Add `--render-js always` |
@@ -68,7 +67,7 @@ BrewDoc follows up to 10 redirects, by the server or by a page that only forward
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 | `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Save the page in your browser and convert the file |
 
-BrewDoc never solves a captcha and never logs in. It knows captcha pages only by fixed marks, so an unknown kind can come through as a page.
+BrewDoc never solves a captcha and never logs in. It knows captcha pages only by fixed marks, so an unknown kind can come through as a page. So do login pages with another title.
 
 ## What it sends and to whom
 

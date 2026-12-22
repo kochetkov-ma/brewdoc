@@ -27,7 +27,7 @@ TODO:pdf-verdict
 | 30 pages of our first test | 0.891 → 0.933 | 0.443 → 0.682 | 0 → 0.770 |
 | Other 170 pages | 0.907 → 0.924 | 0.485 → 0.589 | 0 → 0.842 |
 
-Our table goal was 0.60. **The 170 pages miss it.**
+Tables are on 15 and 27 pages, headings on 18 and 89. Our table goal was 0.60. **The 170 pages miss it.**
 
 ## How close is the text of unknown PDF files to Poppler's?
 
@@ -41,7 +41,7 @@ Our table goal was 0.60. **The 170 pages miss it.**
 | Xberg 1.5.5 | TODO:sealed-xb1 | TODO:sealed-xb2 | TODO:sealed-xb3 | TODO:sealed-xb4 |
 | Docling 2.159.1 | TODO:sealed-dl1 | TODO:sealed-dl2 | TODO:sealed-dl3 | TODO:sealed-dl4 |
 
-30 public files that nobody at BrewDoc opened before the measurement. 28 count in the averages. Two do not, by a rule added after the download: Poppler finds no readable text in them. **This is no ranking:** Poppler's text is not the correct answer, and a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
+30 public files that nobody at BrewDoc opened before the measurement. Two do not count in the averages, by a rule added after the download: Poppler finds no readable text in them. **This is no ranking:** Poppler's text is not the correct answer, and a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
 
 ## Which files can each tool read?
 
@@ -70,7 +70,7 @@ TODO:web-verdict
 | webclaw 0.7.11 | TODO:web-wc1 | TODO:web-wc2 | TODO:web-wc3 |
 | Crawl4AI 0.9.6 | TODO:web-c41 | TODO:web-c42 | TODO:web-c43 |
 
-372 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. The other 139 are also in its development part. The author also wrote rs-trafilatura.
+372 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. 139 are also in its development part. The author also wrote rs-trafilatura.
 
 ## Which tool finds the facts on live web pages?
 
@@ -98,7 +98,7 @@ TODO:model-verdict
 | Answer from BrewDoc's Markdown, 120 questions | TODO:model-brew1 | TODO:model-brew2 | TODO:model-brew3 |
 | Answer from MarkItDown's Markdown, same questions | TODO:model-mid1 | TODO:model-mid2 | TODO:model-mid3 |
 
-Model: `claude-haiku-5-5`. The files are our own test files, which favors BrewDoc. [Method](../benchmarks/models/METHODOLOGY.md)
+Model: `claude-haiku-5-5`. Our own test files favor BrewDoc. [Method](../benchmarks/models/METHODOLOGY.md)
 
 ## Speed and memory
 
@@ -112,14 +112,14 @@ TODO:speed-verdict
 | XLSB, 2 million cells | TODO:speed-xlsb1 | TODO:speed-xlsb2 |
 | XLSX, 2 million cells | TODO:speed-xlsx1 | TODO:speed-xlsx2 |
 
-The last three files are generated. LiteParse and anydoc are compiled and much faster on PDF files: TODO:speed-others.
+The last three are generated. LiteParse and anydoc are compiled and much faster on PDF files: TODO:speed-others.
 
 ## How we measure
 
 - All tools of a table get the same files, kind of computer and limits: 60 seconds and 2,000 MB. Docling with models and Crawl4AI with its browser get 4,000 MB.
 - The tables use equal settings, live pages each tool's default. A file that a tool does not convert gets the worst score.
 - The scorers of the test sets are unmodified. No number comes from a tool's own maker.
-- [Two kinds of Mac](../benchmarks/competitors/METHODOLOGY.md#two-computers). Versions and raw results: TODO:raw-results.
+- [Two kinds of Mac](../benchmarks/competitors/METHODOLOGY.md#two-computers). Raw results: TODO:raw-results.
 
 Methods: [other tools](../benchmarks/competitors/METHODOLOGY.md), [BrewDoc's speed](../benchmarks/METHODOLOGY.md). [Earlier results](../benchmarks/results/README.md)
 

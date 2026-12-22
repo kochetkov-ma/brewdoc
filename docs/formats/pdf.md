@@ -20,8 +20,8 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 
 - **Pages.** Every page starts with a line such as `## Page 3`. A page without text stays in the list and is named in the output.
 - **Order.** Columns are read one after the other, rows of labels and values from left to right. A page that is set sideways is turned.
-- **Page edges.** A repeated header or footer prints once, page numbers not at all.
-- **Headings.** They come from the bookmarks of the PDF and from larger, bold or numbered lines. The level follows the bookmark, then the number, then the size.
+- **Page edges.** A header or footer that repeats on three or more pages prints once. Page numbers are left out when BrewDoc recognizes them. Roman ones stay.
+- **Headings.** They come from the bookmarks of the PDF and from larger or bold lines and numbered lines in capitals. The level follows the bookmark, then the number, then the size.
 - **Paragraphs and lists.** Lines of a paragraph are joined, and a word cut by a hyphen becomes whole. Bullets and numbers become Markdown lists.
 - **Tables.** Printed lines decide the cells first, aligned text second. Missing edges are completed. Empty cells stay empty, a merged cell prints its text once.
 - **Forms.** The value of a filled field prints beside its label or in its table cell, a ticked box as `☒`, an empty one as `☐`.
@@ -49,7 +49,9 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 
 - Side-by-side blocks of only two lines are read across. An invoice without table lines can be read by column.
 - A caption beside a picture can stand inside a paragraph.
-- A label or unit that repeats at the page edge can print only on the first page.
+- A label or unit that repeats at the page edge can print only on the first page: `Account: No. 7`, then only `No. 8`.
+- A number behind a label at the page edge is dropped when it counts up with the pages, as in `Total 1`, `Total 2`, `Total 3`.
+- A footer prints on every page when its number stands right behind a word, as in `Annual report 1`, or stands apart from the text and is higher than the page's place in the file.
 
 **Headings and paragraphs**
 
@@ -58,7 +60,7 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 
 **Tables and forms**
 
-- When BrewDoc cannot prove the cells of a table, it prints the text as a block that keeps the layout. The receipt names the page and the reason. Some justified paragraphs come out as such a block too.
+- When BrewDoc cannot prove the cells of a table, it prints the text as a block that keeps the layout. The receipt names the page only when table lines contradict each other. Some justified paragraphs come out as such a block too.
 - A table without lines can stay plain text. A chart can print as a table with cut or doubled words.
 - Two number tables with the same columns, close together and without a title between them, become one. Text left of a number table can become its first column.
 - A label of two lines can become two rows when the next row is indented deeper.
@@ -66,6 +68,7 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 
 **Characters**
 
+- Signs such as `#` stay as typed, so a line that starts with one can look like a heading.
 - A letter that the font does not name prints as `[font-glyph:FONT:CODE]`. When the font gives only a number up to 127, BrewDoc prints the usual character for it, which can differ from the page.
 - Text that is covered or cut off on the page can still appear, because it is in the text layer.
 
