@@ -38,7 +38,7 @@ def test_javascript_instructions_in_a_complete_article_are_not_a_shell(monkeypat
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
     # THEN the heading and both instructional paragraphs survive
     assert (code, receipt["acquisition"]["capture_status"], calls, markdown) == (
-        0, status, [URL], "### Browser settings\n\nHow to enable JavaScript in your browser\n\n"
+        0, status, [URL], "# Browser settings\n\nHow to enable JavaScript in your browser\n\n"
         "Open Settings and select Site permissions.\n",
     ), "instructional prose must not trigger JavaScript or suppress the article"
 
@@ -68,9 +68,9 @@ def test_instructions_do_not_override_separate_notices(monkeypatch, notice, stag
     (CATALOG + PRELOAD_MOUNT, "type=module", "static", [URL], "Pear 8 EUR\n"),
     ('<div id="catalog"></div>', "", "settled", [URL, BOOT], "Station 9\n"),
     (ARTICLE.format("Loading <!-- -->Salem<!-- -->…"), "type=module", "settled", [URL, BOOT],
-     "Station 9\n\n### Salem\n"),
+     "Station 9\n\n# Salem\n"),
     (ARTICLE.format("Guide to loading Salem."), "type=module", "static", [URL],
-     "Guide to loading Salem.\n\n### Salem\n"),
+     "Guide to loading Salem.\n\n# Salem\n"),
     (CATALOG + '<aside id="app"></aside>', "defer", "static", [URL], "Pear 8 EUR\n"),
     (CATALOG + '<aside id="root"></aside>', "type=application/json", "static", [URL], "Pear 8 EUR\n"),
     (CATALOG + "<app-root></app-root>", "type=module", "static", [URL], "Pear 8 EUR\n"),
@@ -162,9 +162,9 @@ def test_auto_startup_hint_does_not_suppress_a_challenge_host(monkeypatch):
     ("<nav>" + "Home " * 210 + '</nav><main><p id="rows"></p></main>', "settled", "Station 9\n"),
     ('<main><p id="rows">Loading…</p></main>', "settled", "Station 9\n"),
     ('<article><p id="rows">Loading <!-- -->Salem<!-- -->…</p><h1>Salem</h1></article>',
-     "settled", "Station 9\n\n### Salem\n"),
+     "settled", "Station 9\n\n# Salem\n"),
     ('<article><p id="rows">Guide to loading Salem.</p><h1>Salem</h1></article>',
-     "static", "Guide to loading Salem.\n\n### Salem\n"),
+     "static", "Guide to loading Salem.\n\n# Salem\n"),
 ], ids=["long-nav", "loading", "named-loading", "prose"])
 def test_auto_replaces_only_empty_or_loading_targets(monkeypatch, body, status, text):
     # GIVEN a literal write into a primary section

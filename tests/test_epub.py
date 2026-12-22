@@ -112,7 +112,7 @@ SHARED_BODIES = [
                  '| m² |\n| --- |\n| 10⁶ |\n', id="table-cells"),
     pytest.param('<h2>10<sup>6</sup></h2><ul><li>2<sup>8</sup></li></ul>'
                  '<p>a <code>v<sup>2</sup> 2<sup>10</sup> x<sub>1</sub></code> b<sup>3</sup></p>',
-                 '#### 10⁶\n\n- 2⁸\n\na `v^2 2^10 x_1` b³\n', id="heading-item-and-around-literal-code"),
+                 '# 10⁶\n\n- 2⁸\n\na `v^2 2^10 x_1` b³\n', id="heading-item-and-around-literal-code"),
     pytest.param('<p>a<a href="https://x.test/"><sup>12</sup></a> b<sup><a href="https://x.test/">13</a></sup></p>',
                  'a[¹²](https://x.test/) b[13](https://x.test/)\n', id="note-references"),
     pytest.param('<p>H<sub>2</sub>O 2<sup>nd</sup> x<sup>1,2</sup> y<sup>1.5</sup> z<sup>٣</sup>'
@@ -144,7 +144,7 @@ SHARED_BODIES = [
                  id="deleted-text"),
     pytest.param('<center>One</center><center>Two</center><dialog>Cookies</dialog><search>Three</search><hr/>'
                  '<h2>I.<br/>Down <a href="#x">¶</a></h2>',
-                 'One\n\nTwo\n\nThree\n\n***\n\n#### I. Down\n', id="blocks-rule-and-heading"),
+                 'One\n\nTwo\n\nThree\n\n***\n\n# I. Down\n', id="blocks-rule-and-heading"),
     pytest.param('<ul><li>One</li><ul><li>Nested</li></ul><li><input type="checkbox" checked="checked"/> done</li>'
                  '<li><input type="checkbox"/> open</li><li><a href=" https://x.test/ " aria-label="Home"></a></li>'
                  '<li><a href="https://x.test/"></a></li></ul>',
@@ -174,7 +174,7 @@ SHARED_BODIES = [
                  id="language-named-by-highlighters"),
     pytest.param('<h2>Notes <a href="https://x.test/#n">#</a></h2><p>a<a href="#">¶</a> '
                  'b<a href="https://x.test/#n">§</a></p>',
-                 '#### Notes\n\na b[§](https://x.test/#n)\n', id="permalink-signs-go-and-note-marks-stay"),
+                 '# Notes\n\na b[§](https://x.test/#n)\n', id="permalink-signs-go-and-note-marks-stay"),
     pytest.param('<p style="display:none">a</p><p>x<span style="color:red;visibility: hidden">b</span>'
                  '<b style="display:none;display:inline">y</b></p>', 'x**y**\n', id="text-hidden-by-style"),
     pytest.param('<p>in <st1:city xmlns:st1="urn:x">London</st1:city> now</p>', 'in London now\n',
@@ -184,7 +184,7 @@ SHARED_BODIES = [
                  '**Read more** [Read more](https://x.test/)\n\n%s\n' % ("x" * 201),
                  id="link-named-by-another-element"),
     pytest.param('<h2>On ' + MATHML % (' display="block"', "<msup><mi>x</mi><mn>2</mn></msup>") + ' now</h2>',
-                 '#### On x^2 now\n', id="display-formula-in-a-heading"),
+                 '# On x^2 now\n', id="display-formula-in-a-heading"),
     pytest.param('<img alt="S" srcset="a.png 1x, b.png 2x"/><img alt="Chart"/>',
                  '![S](a.png)\n\nChart\n', id="image-sources"),
 ]

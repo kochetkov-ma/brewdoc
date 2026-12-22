@@ -154,5 +154,5 @@ def test_the_short_suffix_reads_like_html(tmp_path, name):
     # THEN route, body and inspection coverage are the same
     assert [(code, receipt["route"], markdown.partition("<!--")[0], receipt["inspection"]["coverage"])
             for code, receipt, markdown in results] == [
-        (0, "html", "x^n\n\n", results[0][1]["inspection"]["coverage"])] * 2, (
+        (0, "html", "x^n\n", results[0][1]["inspection"]["coverage"])] * 2, (
         "a page saved by an old program must read like any other page")

@@ -18,12 +18,12 @@ OPEN = "const open=(name,html,mode='open')=>document.querySelector(name).attachS
      "Porto 25\n\nafter\n"),
     ("<x-card><b slot=title>Fares</b><p>Porto 25</p><i slot=none>unused</i></x-card>",
      "open('x-card','<h2><slot name=title>Untitled</slot></h2><slot></slot><p><slot name=foot>End</slot></p>')",
-     "#### **Fares**\n\nPorto 25\n\nEnd\n"),
+     "# **Fares**\n\nPorto 25\n\nEnd\n"),
     ("<x-outer><p>Porto 25</p></x-outer>",
      "open('x-outer','<h2>Fares</h2><x-inner><slot></slot></x-inner>');"
      "document.querySelector('x-outer').shadowRoot.querySelector('x-inner').attachShadow({mode:'open'})"
      ".innerHTML='<p>from</p><slot></slot><p>EUR</p>'",
-     "#### Fares\n\nfrom\n\nPorto 25\n\nEUR\n"),
+     "# Fares\n\nfrom\n\nPorto 25\n\nEUR\n"),
     ("<x-app>old</x-app>",
      "const def=(name,html)=>customElements.define(name,class extends HTMLElement{connectedCallback(){"
      "this.attachShadow({mode:'open'}).innerHTML=html}});def('x-row','<p>Porto 25</p>');def('x-list','<x-row></x-row>');"

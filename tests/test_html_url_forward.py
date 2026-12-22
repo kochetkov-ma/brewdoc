@@ -291,7 +291,7 @@ def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
 
 
 @pytest.mark.parametrize("body,expected", [
-    ("<h1>Fares</h1>", "### Fares\n"), ("<img src='/a.png' alt='Sold out'>", "![Sold out](%s/a.png)\n" % SITE),
+    ("<h1>Fares</h1>", "# Fares\n"), ("<img src='/a.png' alt='Sold out'>", "![Sold out](%s/a.png)\n" % SITE),
     ("<table><tr><td>25</td></tr></table>", "| 25 |\n| --- |\n"), ("<pre>9</pre>", "```\n9\n```\n"),
     ("<p>你好</p>", "你好\n"),
 ], ids=["heading", "image-description", "table", "code", "chinese"])

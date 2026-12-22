@@ -1221,7 +1221,9 @@ def _render_units(kind: str, units: list[tuple[int, str, list[tuple]]],
                    "## " + _unit_heading(kind, ordinal, label, preserve_unicode=preserve_unicode,
                                          max_markdown_bytes=_remaining_markdown_bytes(
                                              max_markdown_bytes, size + len(anchor) + 6)), ""]
-        outline.append((len(out) + 1, 0, None))
+        # A sheet name comes from the document; other labels of BrewDoc have no title here.
+        outline.append((len(out) + 1, 0, _escape_markdown_text(label, preserve_unicode=preserve_unicode)
+                        if kind == "sheet" else None))
         # ("title", markdown, repeat): the label comes from the body; repeat it when a quoted label hides markup.
         if blocks and blocks[0][0] == "title":
             (_kind, title, repeat), *blocks = blocks
@@ -1478,14 +1480,28 @@ def _assemble(path: Path, route: str, unit_kind: str, source_units: int,
 
 
 def _body_only(markdown: str, unit_keys: tuple[str, ...], outline: tuple) -> str:
-    """Schema 2 body without envelope or unit anchors; a single unit also loses its heading.
-    `outline` finds unit lines by number, so source text that looks like one stays."""
+    """Schema 2 body without envelope, unit anchors and labels that BrewDoc made up; its headings start at `#`.
+    `outline` finds generated lines and headings by number, so source text that looks like one stays."""
     if not unit_keys:
         return ""
     lines = markdown.split("\n")
     lines = lines[lines.index('<a id="%s"></a>' % _unit_anchor(unit_keys[0])):]
-    dropped = {number - 1 for number, depth, _title in outline if depth == 0}
-    if len(unit_keys) == 1:
-        dropped |= {1, 2}
+    titled, several = any(title for _number, _depth, title in outline), len(unit_keys) > 1
+    top = min((depth for _number, depth, _title in outline if depth > 0), default=1)
+    shift = 1 if titled else several + 1 - top
+    dropped = set()
+    for number, depth, title in outline:
+        if depth > 0:                             # only list and quote marks precede the first `#` of a heading
+            lines[number] = re.sub("#+", "#" * min(depth + shift, 6), lines[number], count=1)
+        elif depth < 0:                           # the default output repeats this title below the unit line
+            dropped |= {number, number + 1}
+        else:
+            dropped.add(number - 1)
+            if title:
+                lines[number] = _source_lines(title, 1)[0]
+            elif several and not (titled and unit_keys[0].startswith("chapter/")):
+                lines[number] = lines[number][1:]
+            else:
+                dropped |= {number, number + 1}
     body = "\n".join(line for number, line in enumerate(lines) if number not in dropped).strip("\n")
     return body + "\n" if body else ""

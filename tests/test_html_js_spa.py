@@ -20,9 +20,9 @@ pytestmark = native_supported
     ('<p id="stock"></p><script>document.getElementById("stock").textContent="" + 8</script>', "settled", "8"),
     ('<p id="stock"></p><script>document.getElementById("stock").textContent=""</script>', "refused", ""),
     ('<h1>Catalog</h1><p id="rows"></p><script>document.getElementById("rows").textContent=null;'
-     'document.querySelector("h1").textContent="Wrong";</script>', "static", "### Catalog"),
+     'document.querySelector("h1").textContent="Wrong";</script>', "static", "# Catalog"),
     ('<h1>Catalog</h1><p id="rows"></p><script>document.getElementById("rows").textContent=""\n'
-     'document.querySelector("h1").textContent="Wrong";</script>', "static", "### Catalog"),
+     'document.querySelector("h1").textContent="Wrong";</script>', "static", "# Catalog"),
     ('<span class="stock"></span><script type="module">document.querySelector(".stock").innerText="Ready"</script>',
      "settled", "Ready"),
     ('<p id="stock">Keep</p><script>document.getElementById("stock").textContent="Change"</script>',

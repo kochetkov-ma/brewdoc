@@ -103,7 +103,7 @@ def test_delayed_writes_wait_only_for_empty_targets_within_the_soft_window(monke
     # THEN a filled target or out-of-budget timer remains untouched
     acquisition = receipt['acquisition']
     assert (code, acquisition['capture_status'], acquisition['counts']['timer_callbacks'], markdown.strip()) == (
-        0, status, callbacks, ('### Catalog\n\n' + result).strip(),
+        0, status, callbacks, ('# Catalog\n\n' + result).strip(),
     ), 'only a plausible missing content timer should extend settling'
 
 
@@ -123,7 +123,7 @@ def test_later_empty_target_keeps_a_multi_write_timer_active(monkeypatch, initia
     # THEN a populated first destination cannot mask the empty second one
     acquisition = receipt['acquisition']
     assert (code, acquisition['capture_status'], acquisition['counts']['timer_callbacks'], markdown) == (
-        0, 'settled', 1, '### Catalog\n\nAux\n\nLate\n',
+        0, 'settled', 1, '# Catalog\n\nAux\n\nLate\n',
     ), 'all eligible destinations must participate in the wait decision'
 
 

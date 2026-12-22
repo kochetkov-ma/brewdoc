@@ -12,10 +12,10 @@ from test_html_url import HTML_TYPE, ok, serve
 PAGE = "https://site.test/"
 JS = (("Content-Type", "text/javascript"),)
 CONTACT = '<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class="list"></div></main>'
-CONTACT_TEXT = "### Contact\n\nRua Augusta 12, Lisbon."
+CONTACT_TEXT = "# Contact\n\nRua Augusta 12, Lisbon."
 ANSWER = ('<main><h1>Returns</h1><details><summary>How long?</summary><p>30 days.</p></details>'
           '<div class="clear"></div></main>')
-ANSWER_TEXT = "### Returns\n\nHow long?\n\n30 days."
+ANSWER_TEXT = "# Returns\n\nHow long?\n\n30 days."
 FILL = "document.querySelector('div').innerHTML='<p>Kettle 25 EUR</p>';"
 UNSURE = "content_not_confirmed"
 LONG = "Lisbon to Porto costs 25 EUR. " * 12
@@ -53,7 +53,7 @@ def read(monkeypatch, body, script=b"", mode="implicit", **options):
      ("partial", "static_html", [UNSURE], "Loading dock opens at 9.")),
     ("<main><h1>Offers</h1><p>Loading prices...</p><div class=list></div></main>",
      "document.querySelector('main').innerHTML='<h1>Offers</h1><p>Kettle 25 EUR</p><p>Pan 9 EUR</p>'",
-     ("settled", "javascript_dom", [], "### Offers\n\nKettle 25 EUR\n\nPan 9 EUR")),
+     ("settled", "javascript_dom", [], "# Offers\n\nKettle 25 EUR\n\nPan 9 EUR")),
     (CONTACT, "throw new Error('stop')", ("partial", "static_html", ["script_execution_failed", UNSURE], CONTACT_TEXT)),
     (CONTACT, FILL + "throw new Error('stop')", ("partial", "javascript_dom", ["script_execution_failed"],
                                                  CONTACT_TEXT + "\n\nKettle 25 EUR")),

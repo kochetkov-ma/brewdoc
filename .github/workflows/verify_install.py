@@ -1258,7 +1258,7 @@ def probe_article(console: str) -> dict:
     cli.append(check_cli(subprocess.run([console, str(source), "--article", "--out", str(out)],
                                         capture_output=True, timeout=120), expected, out))
     body_only = brewdoc.run(source, article=True, body_only=True)
-    if body_only != (code, receipt, body):
+    if body_only != (code, receipt, body.removeprefix("##")):  # body-only counts levels from `#`
         raise ValueError("Installed article body-only output changed")
     cli.append(check_cli(subprocess.run([console, str(source), "--article", "--body-only"],
                                         capture_output=True, timeout=120), body_only))
