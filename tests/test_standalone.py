@@ -5,6 +5,7 @@ import importlib.util
 import ast
 import base64
 import contextlib
+from io import BytesIO
 import hashlib
 import json
 import os
@@ -18,6 +19,8 @@ import queue
 import struct
 import zipfile
 from types import SimpleNamespace
+from unittest.mock import Mock
+from urllib.error import HTTPError
 
 import pytest
 
@@ -554,6 +557,30 @@ def test_native_verify_logs_tls_probe_stage_before_preserving_refusal(tmp_path, 
         ['--url', 'https://expired.rootca1.demo.amazontrust.com/', '--timeout', '30'],
     ], ['Frozen TLS probe could not reach TLS: refusal_stage=dns; trying backup',
         'Frozen TLS probe failed: exit=1 refusal_stage=connect'])
+
+
+FETCHED = subprocess.CompletedProcess(['brewdoc'], 0, b'{"file_ok": true, "acquisition": {"capture_status": "static"}}', b'')
+
+
+@pytest.mark.parametrize('brewdoc,website,outcome,messages', [
+    (FETCHED, None, contextlib.nullcontext(), []),
+    (ValueError('Command failed: brewdoc'), OSError('no route'), contextlib.nullcontext(),
+     ['https://example.org/ is down, HTTPS is not verified here: no route']),
+    (ValueError('Command failed: brewdoc'), HTTPError('', 503, 'busy', None, None), contextlib.nullcontext(),
+     ['https://example.org/ is down, HTTPS is not verified here: HTTP Error 503: busy']),
+    (ValueError('Command failed: brewdoc'), HTTPError('', 403, 'no', None, None),
+     pytest.raises(ValueError, match='^Command failed: brewdoc$'), []),
+    (ValueError('Command failed: brewdoc'), BytesIO(), pytest.raises(ValueError, match='^Command failed: brewdoc$'), []),
+], ids=['works', 'no-connection', 'server-error', 'website-refuses-python', 'only-brewdoc-fails'])
+def test_website_outage_never_fails_an_extra_system_but_a_defect_does(tmp_path, monkeypatch, caplog, brewdoc, website, outcome, messages):
+    # GIVEN what the archive and a plain request get from the public page
+    monkeypatch.setattr(BUILDER, 'command', Mock(side_effect=[brewdoc]))
+    monkeypatch.setattr(BUILDER.urllib.request, 'urlopen', Mock(side_effect=[website]))
+    # WHEN one more system checks HTTPS
+    with outcome:
+        assert BUILDER.extra_system_probe(tmp_path / 'brewdoc', tmp_path, {}) is None, 'an outage must not stop a release'
+    # THEN a skipped proof is visible and a page that others can read makes it a defect
+    assert caplog.messages == messages, 'the log must say what was not verified'
 
 
 @pytest.mark.parametrize('first_code,first_stage,expected_calls', [

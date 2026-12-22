@@ -94,7 +94,12 @@ unavailable until its public formula and consumer acceptance pass.
 
 The Linux archive promises `minimum_glibc` in `distribution.json`. The build takes wheels for that glibc,
 copies no library of the build machine and refuses a file that needs a newer glibc. CI verifies the same
-archive on five more Linux systems with `test_linux_systems.sh`.
+archive on five more Linux systems with `test_linux_systems.sh`, including a page that writes its text
+after a timer and needs no website. If `example.org` is down, the step only warns that HTTPS is not
+verified there. If an image cannot be downloaded, its registry is down: rerun the failed job later, since
+`ci.yml` publishes nothing. If that takes too long, change the address in the script. AlmaLinux, Debian and
+Ubuntu have the same digest under `public.ecr.aws/docker/library/`, and Red Hat has it as `redhat/ubi9` on
+Docker Hub. Amazon Linux in `public.ecr.aws/amazonlinux/amazonlinux` needs a new digest.
 
 PyPI uses OIDC with trusted publisher owner kochetkov-ma, repository brewdoc,
 workflow release.yml and environment pypi. npm requires authorized creation/write

@@ -20,5 +20,5 @@ for system in "${systems[@]}"; do
       mkdir /tmp/output && cp /archive/manifest.json /archive/*.tar.gz /tmp/output
       ldd --version | head -n 1
       /python/bin/python3.12 /checkout/.github/workflows/build_standalone.py verify --checkout /checkout \
-        --bundle /bundle --output /tmp/output --target linux-x64 '"${3:-}"
+        --bundle /bundle --output /tmp/output --target linux-x64 --extra-system '"${3:-}"
 done
