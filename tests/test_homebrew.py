@@ -565,15 +565,15 @@ def test_installed_probe_uses_the_passed_executable_for_sealed_stdout_and_file_o
     ), "installed probes must reuse the installed path and exact sealed output without extracting another archive"
 
 
-@pytest.mark.parametrize("version,inspection,docx_structure", [
+@pytest.mark.parametrize("version,inspection,current", [
     ("0.4.1", False, False), ("0.7.1", False, False), ("0.8.0", True, False), ("0.11.1", True, False), ("0.12.0", True, True)])
-def test_refusal_form_is_selected_by_the_installed_release_version(homebrew, version, inspection, docx_structure):
+def test_refusal_form_is_selected_by_the_installed_release_version(homebrew, version, inspection, current):
     # GIVEN an installed release version from admitted native facts
     # WHEN the consumer selects the refusal probe form
     actual = homebrew.refusal_form(version)
     # THEN every published release keeps the receipt that it shipped with
-    assert actual == {"inspection": inspection, "docx_structure": docx_structure}, (
-        "the bootstrap keeps its own refusal form and only 0.12.0 names the longer DOCX omissions")
+    assert actual == {"inspection": inspection, "current": current}, (
+        "the bootstrap keeps its own refusal form and only 0.12.0 has hints and artifact totals")
 
 
 def test_failed_install_stops_upgrade_retains_command_evidence_and_cleans_temporary_work(

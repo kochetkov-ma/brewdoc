@@ -534,13 +534,16 @@ def _validate_inspection_packet(packet: dict, *, version: str, source_sha: str,
                     kind, len(payload), hashlib.sha256(payload).hexdigest())):
             raise ValueError("Inspection artifact list or payload membership differs")
         readable = case["readable"]
+        listed = readable["receipt"].get("artifacts", [])
+        rendered = [item for item in listed if not item["key"].startswith("inspection/")]
         if (set(readable) != {"code", "receipt", "markdown_size", "markdown_sha256"}
                 or type(readable["code"]) is not int or readable["code"] not in (0, 1)
                 or type(readable["markdown_size"]) is not int or readable["markdown_size"] < 0
                 or not re.fullmatch("[0-9a-f]{64}", readable["markdown_sha256"])
                 or readable["receipt"].get("source") != case["path"] or readable["receipt"].get("out") is not None
                 or readable["receipt"].get("file_ok") is not (readable["code"] == 0)
-                or [item for item in readable["receipt"].get("artifacts", []) if item["key"].startswith("inspection/")] != references):
+                or listed != [*rendered, reference]
+                or readable["receipt"].get("artifacts_total") != len(rendered) + len(references)):
             raise ValueError("Inspection readable receipt or Markdown identity differs")
         if case["id"] == ".pdf" and readable["code"] != 1:
             raise ValueError("Inspection PDF must retain its readable refusal")
@@ -696,11 +699,13 @@ def load_inspection_packet(bundle: Path, manifest: dict) -> dict | None:
 
 
 def inspection_receipt(case: dict) -> dict:
-    """Change only the three explicitly requested relative output destinations."""
+    """Set the three requested relative destinations; only a requested payload joins the receipt's list."""
     receipt = copy.deepcopy(case["readable"]["receipt"])
     receipt["out"] = "markdown.md" if case["readable"]["code"] == 0 else None
     destinations = {"inspection/report": "report.json", case["payload"]["key"]: "payload.bin"}
-    receipt["artifacts"] = [{**item, "out": destinations.get(item["key"], item["out"])} for item in receipt["artifacts"]]
+    payload = next(item for item in case["artifacts"] if item["key"] == case["payload"]["key"])
+    receipt["artifacts"] = [{**item, "out": destinations.get(item["key"], item["out"])}
+                            for item in (*receipt["artifacts"], payload)]
     return receipt
 
 
@@ -948,15 +953,15 @@ def checked_projection(source: Path, actual: tuple[int, dict, str]) -> tuple[int
 
     report, payloads = _inspect_document(source)
     references = [item.to_dict() for item in inspection_artifacts(report, payloads)]
-    observed = [item for item in receipt.get("artifacts", ()) if item["key"].startswith("inspection/")]
+    legacy = [item for item in receipt["artifacts"] if not item["key"].startswith("inspection/")]
     readable = markdown if receipt["route"] == "text" else readable_projection(markdown)
     supplement = "" if receipt["route"] == "text" else inspection_markdown(report)
-    if (receipt["inspection"] != inspection_summary(report) or observed != references
+    if (receipt["inspection"] != inspection_summary(report) or receipt["artifacts"] != [*legacy, references[0]]
+            or receipt["artifacts_total"] != len(legacy) + len(references)
             or markdown != _append_inspection(readable, supplement)):
         raise ValueError("Installed inspection differs from source-bound evidence")
-    legacy = [item for item in receipt["artifacts"] if not item["key"].startswith("inspection/")]
     rendering = {key: legacy if key == "artifacts" else value for key, value in receipt.items()
-                 if key != "inspection"}
+                 if key not in ("inspection", "artifacts_total")}
     return code, rendering, readable
 
 

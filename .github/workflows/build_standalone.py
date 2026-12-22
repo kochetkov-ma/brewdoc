@@ -105,8 +105,8 @@ def invalid_tls_probe(binary: Path, work: Path, environment: dict) -> dict:
     return tls_receipt(result)
 
 
-def zip_xml_refusal_case(work: Path, *, docx_structure: bool = True) -> tuple[Path, Path, dict]:
-    """Create a valid DOCX one member beyond the approved archive-entry bound."""
+def zip_xml_refusal_case(work: Path, *, current: bool = True) -> tuple[Path, Path, dict]:
+    """Create a valid DOCX one member beyond the archive-entry bound; `current` is the receipt form since 0.12.0."""
     source, output = work / 'zip-member-limit.docx', work / 'zip-member-output.md'
     members = (
         ('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -124,7 +124,7 @@ def zip_xml_refusal_case(work: Path, *, docx_structure: bool = True) -> tuple[Pa
     not_carried = (['images, charts, diagrams and embedded objects - only names and alternative text',
                     'deleted and moved-away text, comments, page headers and footers',
                     'text styling other than bold, italic, strikethrough, superscript and subscript']
-                   if docx_structure else  # Releases before 0.12.0
+                   if current else
                    ['images, charts and the text drawn inside them',
                     'tracked changes, comments, footnotes, headers and footers'])
     receipt = {
@@ -137,13 +137,15 @@ def zip_xml_refusal_case(work: Path, *, docx_structure: bool = True) -> tuple[Pa
                     'non_ascii_replaced': 0},
         'not_carried': [*not_carried, "a table's own formatting - only its cells, row by row"],
     }
+    if current:
+        receipt['hint'] = 'The document is too large or too complex. Split it.'
     return source, output, receipt
 
 
 def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict, *,
-                          inspection: bool = True, docx_structure: bool = True) -> dict:
+                          inspection: bool = True, current: bool = True) -> dict:
     """Require the real CLI to refuse excess ZIP members without changing output."""
-    source, output, expected = zip_xml_refusal_case(work, docx_structure=docx_structure)
+    source, output, expected = zip_xml_refusal_case(work, current=current)
     if not inspection:
         # Releases before 0.8.0 have no inspection artifact: exact plain refusal receipt only
         result = subprocess.run([*arguments, str(source), '--out', str(output)], cwd=work,
@@ -178,7 +180,10 @@ def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict, *
         reference = {'key': 'inspection/report', 'kind': 'inspection-report', 'availability': 'available',
                      'count': 1, 'location': 'source', 'media_type': 'application/json', 'byte_size': len(raw),
                      'sha256': hashlib.sha256(raw).hexdigest(), 'out': str(report_path)}
-        expected = {**expected, 'inspection': summary, 'artifacts': [reference, *report['artifacts']]}
+        references = [reference, *report['artifacts']]
+        expected = {**expected, 'inspection': summary, 'artifacts': references}
+        if current:  # the receipt lists the written report and counts the rest
+            expected.update(artifacts=[reference], artifacts_total=len(references))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValueError('ZIP/XML member refusal changed its receipt or existing output') from exc
     stdout = (json.dumps(expected, ensure_ascii=True, sort_keys=True) + os.linesep).encode('ascii')
@@ -1168,7 +1173,7 @@ def check_output(result: subprocess.CompletedProcess, row: dict, output: Path | 
 
 def check_reviewed_row(row: dict, accepted: dict) -> None:
     """Match a sealed EPUB row to its review; the build already compared the text without its inspection part."""
-    receipt = {key: value for key, value in row['receipt'].items() if key != 'inspection'}
+    receipt = {key: value for key, value in row['receipt'].items() if key not in ('inspection', 'artifacts_total')}
     receipt['artifacts'] = [item for item in receipt['artifacts'] if not item['key'].startswith('inspection/')]
     if (row['source_sha256'], receipt) != (accepted['source_sha256'], accepted['receipt']):
         raise ValueError('Standalone EPUB oracle differs from independently reviewed output')

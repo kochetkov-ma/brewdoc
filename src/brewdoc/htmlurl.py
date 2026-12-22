@@ -39,7 +39,7 @@ from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE
                                 _remaining, _request_key, _request_target, _search_body, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, media_name
 from brewdoc import htmltext
-from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, ROUTES, WORKBOOK_ONLY, _html_receipt_route,
+from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, LOCAL_ONLY, ROUTES, _html_receipt_route,
                              _line, run)
 
 _AGGREGATE_LIMIT = 32 * 1048576
@@ -446,8 +446,13 @@ def _unproved(body: bytes, suffix: str, message: str, *values: str) -> BrewdocEr
 def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str, *, labelled: bool) -> str:
     """Choose a route from the bytes, letting the file name settle only formats that share a signature."""
     message = email.message.Message()
-    message["content-disposition"] = _header(headers, "content-disposition") or ""
+    disposition = _header(headers, "content-disposition") or ""
+    message["content-disposition"] = disposition
     try:
+        # Python 3.12 cannot read a name sent both whole and in numbered parts; later versions guess.
+        parts = re.findall(r";\s*(\w+)\*(\d*)", disposition.lower())
+        if {name for name, part in parts if part} & {name for name, part in parts if not part}:
+            raise ValueError("ambiguous parameter")
         name = message.get_filename() or unquote(urlsplit(url).path.rpartition("/")[2])
     except (TypeError, ValueError) as exc:
         raise _error("URL content disposition refused", "media") from exc
@@ -746,7 +751,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         if type(fetch_css) is not bool:
             raise BrewdocError("fetch_css must be True or False")
         if sheets is not None or artifact_outputs:
-            raise BrewdocError(WORKBOOK_ONLY)
+            raise BrewdocError(LOCAL_ONLY)
         stage = "url"
         requested = _validate_url(url)
         if not render_js:
@@ -927,7 +932,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                     "final_url": acquisition["final_url"]})
         if code != 0:
             stage = "output" if receipt["reason"].startswith("output ") else "conversion"
-            receipt["reason"] = str(conversion_refusal(receipt["reason"]))  # its hint waits for a receipt field
+            refusal = conversion_refusal(receipt["reason"])
+            receipt.update(reason=str(refusal), hint=refusal.hint)
             acquisition["capture_status"] = "refused"
             acquisition["refusal_stage"] = stage
         elif acquisition["capture_status"] == "partial":
@@ -949,8 +955,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         refusal = acquisition_refusal(exc, stage, scripts=scripts)
         suffix = getattr(exc, "document_suffix", suffix)
         route = _html_receipt_route(article, links) if suffix == ".html" else ROUTES[suffix]
-        # `refusal.hint` stops here until the receipt has a hint field.
-        code, receipt, markdown = EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix), ""
+        code, receipt, markdown = EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""
     receipt.update({"source": _display_url(requested), "receipt_schema": "brewdoc.receipt/2",
                     "acquisition": acquisition})
     return code, receipt, markdown

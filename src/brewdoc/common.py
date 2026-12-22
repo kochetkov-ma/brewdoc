@@ -64,7 +64,11 @@ _JOINER = re.compile("[\u200c\u200d]")
 
 
 class BrewdocError(Exception):
-    """A refusal naming what was not found or not parsed, and where."""
+    """A refusal: `reason` names what was not found or not parsed and where, `hint` the next step."""
+
+    def __init__(self, reason: str, hint: str | None = None):
+        super().__init__(reason)
+        self.hint = hint
 
 
 @dataclass(slots=True)

@@ -447,20 +447,22 @@ def test_native_zip_member_probe_requires_the_real_cli_refusal_and_preserves_out
     report = json.loads(report_path.read_bytes())
     assert (rendering, output.read_bytes(), actual['inspection']['source_sha256'],
             actual['artifacts']) == (
-        expected, b'preserve existing output\n', hashlib.sha256(source.read_bytes()).hexdigest(),
+        {**expected, 'artifacts_total': 1 + len(report['artifacts'])}, b'preserve existing output\n',
+        hashlib.sha256(source.read_bytes()).hexdigest(),
         [{'key': 'inspection/report', 'kind': 'inspection-report', 'availability': 'available',
           'count': 1, 'location': 'source', 'media_type': 'application/json',
           'byte_size': report_path.stat().st_size, 'sha256': hashlib.sha256(report_path.read_bytes()).hexdigest(),
-          'out': str(report_path)}, *report['artifacts']],
+          'out': str(report_path)}],
     ), 'CLI refusal preserves the complete rendering receipt, exact inspection bytes and destination'
 
 
 def test_native_zip_member_probe_pre_inspection_form_sends_no_artifact_request(tmp_path, monkeypatch):
     # GIVEN a pre-0.8.0 consumer that answers the plain refusal receipt with its own DOCX omission text
-    source, output, expected = BUILDER.zip_xml_refusal_case(tmp_path, docx_structure=False)
-    assert expected['not_carried'][:2] == ['images, charts and the text drawn inside them',
-                                           'tracked changes, comments, footnotes, headers and footers'], (
-        'every release up to 0.11 shipped exactly this text')
+    source, output, expected = BUILDER.zip_xml_refusal_case(tmp_path, current=False)
+    assert (expected['not_carried'][:2], 'hint' in expected) == (
+        ['images, charts and the text drawn inside them',
+         'tracked changes, comments, footnotes, headers and footers'], False), (
+        'every release up to 0.11 shipped exactly this text and no hint')
     stdout = (json.dumps(expected, ensure_ascii=True, sort_keys=True) + os.linesep).encode('ascii')
     commands = []
 
@@ -471,7 +473,7 @@ def test_native_zip_member_probe_pre_inspection_form_sends_no_artifact_request(t
 
     monkeypatch.setattr(BUILDER.subprocess, 'run', run)
     # WHEN the bootstrap form of the probe runs
-    actual = BUILDER.zip_xml_refusal_probe(['brewdoc'], tmp_path, {}, inspection=False, docx_structure=False)
+    actual = BUILDER.zip_xml_refusal_probe(['brewdoc'], tmp_path, {}, inspection=False, current=False)
     # THEN the command carries no inspection artifact and the exact plain receipt is admitted
     assert (actual, commands, output.read_bytes()) == (
         expected, [['brewdoc', str(source), '--out', str(output)]], b'preserve existing output\n',
