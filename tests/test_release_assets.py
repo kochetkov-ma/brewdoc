@@ -121,9 +121,12 @@ def test_ci_path_gate_skips_only_proven_nonpackage_documentation(paths, expected
     ([".github/workflows/release.yml"], False),
     ([".github/workflows/release_assets.py"], False),
     (["tests/test_release_assets.py", "docs/architecture.md"], False),
+    (["docs/cli.md", "tests/test_docs.py"], False),
+    (["CHANGELOG.md", "docs/cli.md"], True),
     ([".github/workflows/ci.yml"], True),
     ([".github/workflows/release_assets.py", ".github/workflows/build_npm.py"], True),
-], ids=["release-workflow", "release-controller", "controller-tests-and-docs", "package-ci", "mixed-package-input"])
+], ids=["release-workflow", "release-controller", "controller-tests-and-docs", "docs-and-their-tests",
+        "last-entry-before-the-tag", "package-ci", "mixed-package-input"])
 def test_ci_path_gate_skips_exact_release_controls_and_keeps_package_changes(paths, expected):
     # GIVEN controller-only changes or a nearby package-producing input
     snapshot = list(paths)

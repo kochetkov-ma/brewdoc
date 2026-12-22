@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
+from datetime import date
 import hashlib
 import json
 from pathlib import Path
@@ -299,18 +300,16 @@ end
 
 def check_document(name: str, text: str, version: str, policy: dict, *, maintained: bool = False) -> None:
     """Refuse a page with versions, addresses or files of another release and name each of them."""
-    # Only PyPI and source guides advance for the 0.10.1 patch.
-    bundle = "0.10.0" if maintained and version == "0.10.1" else version
-    assets = {f"brewdoc-{bundle}-{target}.{facts['archive']}" for target, facts in policy["targets"].items()}
-    assets.update({f"brewdoc-{bundle}-py3-none-any.whl", f"brewdoc-{bundle}.tar.gz",
+    assets = {f"brewdoc-{version}-{target}.{facts['archive']}" for target, facts in policy["targets"].items()}
+    assets.update({f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz",
                    "SHA256SUMS", "binaries.json", "npm-manifest.json", "release-manifest.json"})
-    assets.update(f"{name}-{bundle}.tgz" for name in (*policy["npm"]["packages"].values(), policy["npm"]["name"]))
+    assets.update(f"{name}-{version}.tgz" for name in (*policy["npm"]["packages"].values(), policy["npm"]["name"]))
     number = r"(\d+\.\d+\.\d+)"
     # Saved benchmark results stay at the version that they measured.
     page = "/blob/v" + number + r"/(?!benchmarks/(?:results|annotations)/)[\w./-]*"
     allowed = ((re.escape(REPOSITORY) + page, {version}), (r"brewdoc(?:\[render-js\])?==" + number, {version}),
-               ("brewdoc@" + number, {bundle}), (r"\bbrewdoc-" + number + r"[\w.-]*", {bundle}),
-               ("/releases/download/v" + number, {bundle}), (r"/releases/download/v[\d.]+/([\w.-]*\w)", assets))
+               ("brewdoc@" + number, {version}), (r"\bbrewdoc-" + number + r"[\w.-]*", {version}),
+               ("/releases/download/v" + number, {version}), (r"/releases/download/v[\d.]+/([\w.-]*\w)", assets))
     wrong = [found[0] for pattern, values in allowed for found in re.finditer(pattern, text) if found[1] not in values]
     if wrong:
         raise ValueError(f"{name} differs from release {version}: {', '.join(dict.fromkeys(wrong))}")
@@ -320,11 +319,26 @@ def check_document(name: str, text: str, version: str, policy: dict, *, maintain
         raise ValueError("Release notes navigation differs from its anchors")
 
 
+def check_finished(checkout: Path, version: str) -> None:
+    """Refuse a release while a page has open values or CHANGELOG.md has no final entry for it."""
+    changes = checkout / "CHANGELOG.md"
+    for page in [checkout / "README.md", changes, *sorted((checkout / "docs").rglob("*.md"))]:
+        if marks := re.findall(r"TODO:[\w-]*" + (r"|\(draft.*" if page == changes else ""), page.read_text(encoding="utf-8")):
+            raise ValueError(f"{page.relative_to(checkout).as_posix()} is not finished: {', '.join(marks)}")
+    heading = f"## [{version}]({REPOSITORY}/releases/tag/v{version})"
+    found = re.search(rf"^{re.escape(heading)} \((\d{{4}}-\d\d-\d\d)\)$", changes.read_text(encoding="utf-8"), re.MULTILINE)
+    try:
+        date.fromisoformat(found[1] if found else "")
+    except ValueError:
+        raise ValueError(f"CHANGELOG.md has no heading '{heading} (YYYY-MM-DD)' with a real date") from None
+
+
 def main(argv=None) -> int:
     """Render staged/public notes or check maintained docs; refuse before output writes."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("render", "check", "homebrew"))
     parser.add_argument("--checkout", type=Path, default=Path.cwd())
+    parser.add_argument("--release", action="store_true", help="also refuse unfinished pages, as render does")
     parser.add_argument("--phase", choices=("staged", "public"), default="staged")
     parser.add_argument("--native-manifest", type=Path)
     parser.add_argument("--npm-manifest", type=Path)
@@ -334,6 +348,8 @@ def main(argv=None) -> int:
     try:
         version = project_version(args.checkout)
         policy = read_json(args.checkout / ".github/distribution.json")
+        if args.release or args.mode == "render":
+            check_finished(args.checkout, version)
         if args.mode == "check":
             pages = [args.checkout / name for name in ("README.md", "INSTALL.md", "llms.txt")]
             for page in pages + sorted((args.checkout / "docs").rglob("*.md")):

@@ -16,9 +16,15 @@ guide = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(guide)
 
 
+HEADING = "## [1.2.3](https://github.com/kochetkov-ma/brewdoc/releases/tag/v1.2.3)"
+NO_HEADING = f"CHANGELOG.md has no heading '{HEADING} (YYYY-MM-DD)' with a real date"
+
+
 @pytest.fixture
 def release(tmp_path):
     """Create complete small accepted artifact inputs without network or engines."""
+    (tmp_path / "README.md").write_text("BrewDoc\n", encoding="utf-8")
+    (tmp_path / "CHANGELOG.md").write_text("# Changes\n\n" + HEADING + " (2026-01-02)\n", encoding="utf-8")
     (tmp_path / ".github").mkdir()
     (tmp_path / "src/brewdoc").mkdir(parents=True)
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n', encoding="utf-8")
@@ -192,30 +198,6 @@ def test_guide_version_drift_refuses(release, text, wrong):
     assert str(refusal.value) == f"INSTALL.md differs from release 1.2.3: {wrong}", "a failed CI run must show what to edit"
 
 
-@pytest.mark.parametrize("stale", [
-    "brewdoc[render-js]==0.10.0", "brewdoc@0.10.1", "/releases/download/v0.10.1",
-    "brewdoc-0.10.1-linux-x64.tar.gz", f"{guide.REPOSITORY}/blob/v0.10.0/INSTALL.md",
-])
-def test_pypi_patch_keeps_downloads_and_npm_on_previous_release(release, capsys, stale):
-    # GIVEN a Python-only patch with older native and npm packages
-    checkout = release[0]
-    (checkout / "pyproject.toml").write_text('[project]\nversion = "0.10.1"\n', encoding="utf-8")
-    (checkout / "src/brewdoc/__init__.py").write_text('__version__ = "0.10.1"\n', encoding="utf-8")
-    (checkout / "README.md").write_text(f"brewdoc==0.10.1 {guide.REPOSITORY}/blob/v0.10.1/INSTALL.md")
-    (checkout / "llms.txt").write_text("brewdoc@0.10.0")
-    install = checkout / "INSTALL.md"
-    install.write_text("/releases/download/v0.10.0/brewdoc-0.10.0-linux-x64.tar.gz")
-    argv = ["check", "--checkout", str(checkout)]
-    assert guide.main(argv) == 0, "each channel must accept its actual release"
-    # WHEN a maintained guide names the wrong version for a channel
-    install.write_text(stale)
-    with pytest.raises(SystemExit) as refusal:
-        guide.main(argv)
-    # THEN a release on one channel cannot change another channel's instructions
-    assert (refusal.value.code, capsys.readouterr().err) == (
-        1, f"Release guide refused: INSTALL.md differs from release 0.10.1: {stale}\n"), "reject channel drift"
-
-
 def test_complete_release_checksum_inventory_admits_native_and_npm_assets(release):
     # GIVEN release staging with one checksum list for every published asset
     checkout, native, npm, _availability = release
@@ -298,6 +280,39 @@ def test_cli_names_the_guide_with_another_version(release, capsys, stale):
     # THEN the message leads to the page and the value
     assert (refusal.value.code, capsys.readouterr().err) == (
         1, f"Release guide refused: {stale} differs from release 1.2.3: brewdoc==1.2.2\n"), "every guide shares the package version"
+
+
+@pytest.mark.parametrize("command", ["check", "render"])
+@pytest.mark.parametrize("page,text,reason", [
+    ("README.md", "| TODO:speed | TODO:size |", "README.md is not finished: TODO:speed, TODO:size"),
+    ("docs/formats/pdf.md", "TODO: measure", "docs/formats/pdf.md is not finished: TODO:"),
+    ("CHANGELOG.md", "## 1.2.3 (draft, not released)", "CHANGELOG.md is not finished: (draft, not released)"),
+    ("CHANGELOG.md", "# Changes\n\n## [1.2.2](address) (2026-01-01)\n", NO_HEADING),
+    ("CHANGELOG.md", "## [1.2.3](https://github.com/kochetkov-ma/brewdoc/releases/tag/vX.Y.Z) (2026-01-02)", NO_HEADING),
+    ("CHANGELOG.md", HEADING + " (YYYY-MM-DD)", NO_HEADING),
+    ("CHANGELOG.md", HEADING + " (2026-02-30)", NO_HEADING),
+    ("CHANGELOG.md", HEADING, NO_HEADING),
+], ids=["readme", "nested-page", "draft-entry", "missing-entry", "other-address", "no-date", "impossible-date", "bare-heading"])
+def test_release_refuses_unfinished_pages(release, capsys, command, page, text, reason):
+    # GIVEN a complete release whose documentation has one open place
+    checkout = release[0]
+    admit(release)
+    (checkout / "docs/formats").mkdir(parents=True)
+    for name in ("INSTALL.md", "llms.txt"):
+        (checkout / name).write_text("brewdoc==1.2.3\n", encoding="utf-8")
+    argv = {"check": ["check", "--release"], "render": [
+        "render", "--native-manifest", str(checkout / "binaries.json"),
+        "--npm-manifest", str(checkout / "npm-manifest.json"), "--output", str(checkout / "notes.md")]}[command]
+    argv += ["--checkout", str(checkout)]
+    assert guide.main(argv) == 0, "finished pages must not stop a release"
+    (checkout / page).write_text(text, encoding="utf-8")
+    assert guide.main(["check", "--checkout", str(checkout)]) == 0, "open places must not stop CI during development"
+    # WHEN the pages are checked for a release
+    with pytest.raises(SystemExit) as refusal:
+        guide.main(argv)
+    # THEN the message leads to the page and the open place
+    assert (refusal.value.code, capsys.readouterr().err) == (
+        1, f"Release guide refused: {reason}\n"), "a release must not publish open places"
 
 
 def test_cli_refusal_preserves_an_existing_reviewed_body(release, capsys):

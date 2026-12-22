@@ -35,6 +35,9 @@ jobs:
         run: uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py ci-scope --checkout "${{ github.workspace }}" --base "$BREWDOC_BASE" --head "$BREWDOC_HEAD" --github-output "$GITHUB_OUTPUT"
       - name: Check the versions in the guides
         run: uv run --no-project --python 3.12.16 python .github/workflows/release_guide.py check
+      - name: Test the documentation of a change without package checks
+        if: steps.scope.outputs.smoke == 'false'
+        run: uv run --locked --group dev pytest -q tests/test_docs.py
 
   standalone:
     name: standalone (${{ matrix.target }}, Python 3.12.16)

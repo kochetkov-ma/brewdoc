@@ -4,7 +4,7 @@ What changed for users in each version of BrewDoc, newest first.
 
 Every version number links to its full release notes and downloads.
 
-## 0.12.0 (draft, not released)
+## [0.12.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.0) (2026-12-22)
 
 **Look at these first, they can change your results**
 
@@ -21,6 +21,7 @@ Every version number links to its full release notes and downloads.
 - PDF text looks different: headings and lists are Markdown, lines of a paragraph are joined, tables have other rows and headers, and form values are part of the text.
 - `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code imports one of them, install it yourself.
 - A PDF with a page that unpacks to more than 64 MiB is refused.
+- Some PDF files take longer than in 0.11.1: their inspection report used to stop at an error and now reads further.
 - When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
 
 **New**
@@ -28,10 +29,10 @@ Every version number links to its full release notes and downloads.
 - Word: heading levels, automatic numbers, lists, links, notes, emphasis, formulas, text boxes as paragraphs of their own and descriptions of pictures.
 - PowerPoint and OpenDocument: lists, tables with merged cells, links, notes, formulas and descriptions of pictures.
 - HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
-- HTML files may end in `.htm`.
+- HTML files may have up to 32 MiB, before 8. They may end in `.htm`.
 - EPUB: larger books, and books with a fixed page layout.
 - PDF: headings, nested lists and whole paragraphs. A heading comes from the bookmarks or from the print.
-- PDF: columns, side boxes and pages set sideways print in reading order. A repeated header or footer prints once.
+- PDF: columns, side boxes and pages set sideways print in reading order. A header or footer that repeats on three or more pages prints once. Page numbers are left out when BrewDoc recognizes them, Roman ones stay.
 - PDF: the values of filled form fields print beside their labels, ticked boxes as `☒` and empty ones as `☐`.
 - PDF: more tables come out complete. Missing edges are completed, and labels of several lines stay with their row. [Known problems](docs/formats/pdf.md#known-problems)
 - PDF: raised and lowered text keeps its position, as in `10⁶` and `H₂O`. Fractions print as `1/2`. Arabic and Hebrew lines print in reading order.

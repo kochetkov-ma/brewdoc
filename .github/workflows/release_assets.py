@@ -32,7 +32,7 @@ CI_ARTIFACTS = ("ci-dist", "ci-native-assets", "ci-npm-release",
                 *("ci-npm-consumer-" + target for target in NPM_TARGETS))
 TOOLS = {"python": "3.12.16", "uv": "0.14.0", "node": "24.24.0", "npm": "12.2.3"}
 LIGHTWEIGHT_FILES = {
-    "RELEASING.md",
+    "RELEASING.md", "tests/test_docs.py",
     ".github/workflows/release.yml", ".github/workflows/release_assets.py", "tests/test_release_assets.py",
 }
 
