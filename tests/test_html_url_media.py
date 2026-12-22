@@ -1,0 +1,305 @@
+"""Ordinary server labels convert when the bytes prove the format; contradictions still refuse."""
+
+import gzip
+import io
+import zipfile
+import zlib
+from pathlib import Path
+
+import pytest
+
+from brewdoc import htmlurl
+from inspection_contract import readable_markdown
+from test_contract import zones_book
+from test_html_url import (DOCX_TYPE, HTML_TYPE, MALFORMED_DISPOSITION, OCTET, Connection, Response, converted, docx_bytes, moved,
+                           ok, pdf_bytes, record_snapshots, serve)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+HOST = "https://example.com"
+TEXT = "Lisbon to Porto costs 25 EUR."
+HTML = ("<!doctype html><html><head><title>Fares</title></head><body><p>%s</p></body></html>" % TEXT).encode()
+XHTML = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="a"/><title/>'
+         '<script src="/a.js"/></head><body><p>Lisbon to <a id="x"/>Porto costs <![CDATA[25 EUR]]>.</p>'
+         '</body></html>').encode()
+
+
+def typed(value):
+    """Return one Content-Type header."""
+    return ("Content-Type", value)
+
+
+def encoded(value, *more):
+    """Return HTML headers with one Content-Encoding and any extra headers."""
+    return (HTML_TYPE, ("Content-Encoding", value), *more)
+
+
+def answer(monkeypatch, replies, statuses=None):
+    """Serve raw headers and entities below the transport, so real response reading runs."""
+    calls = []
+
+    def connect(url, address, deadline, connect_deadline=None):
+        """Open one recorded connection that answers its status, 200 by default."""
+        calls.append(url)
+        headers, entity = replies[url]
+        response = Response(entity, headers)
+        response.status = (statuses or {}).get(url, 200)
+        return Connection(response)
+
+    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *args: ("93.184.216.34",))
+    monkeypatch.setattr(htmlurl, "_connect", connect)
+    return calls
+
+
+def fixture(name):
+    """Return a builder of one licensed fixture's bytes."""
+    return lambda path: (FIXTURES / name).read_bytes()
+
+
+def macro_book(path):
+    """Return a workbook with text and a macro project, the part that tells .xlsm from .xlsx."""
+    stream = io.BytesIO(fixture("xlsx/calamine-date.xlsx")(path))
+    with zipfile.ZipFile(stream, "a") as package:
+        package.writestr("xl/vbaProject.bin", b"")
+    return stream.getvalue()
+
+
+def reordered(name):
+    """Return a builder of one fixture package with its members in reverse, so its signature comes last."""
+    def build(path):
+        """Write the same members back to front."""
+        stream = io.BytesIO()
+        with zipfile.ZipFile(FIXTURES / name) as source, zipfile.ZipFile(stream, "w") as package:
+            for member in reversed(source.namelist()):
+                package.writestr(member, source.read(member))
+        return stream.getvalue()
+    return build
+
+
+def archive(path):
+    """Return a ZIP archive that holds no supported document."""
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as package:
+        package.writestr("notes/readme.txt", "synthetic")
+    return stream.getvalue()
+
+
+def zipped(*names):
+    """Return a builder of an uncompressed ZIP that holds one PDF under each name."""
+    def build(path):
+        """Store the PDFs, so their signature stands near the start of the archive."""
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as package:
+            for name in names:
+                package.writestr(name, pdf_bytes(path))
+        return stream.getvalue()
+    return build
+
+
+def compound(name):
+    """Return a compound file whose only root stream has `name`, as Word and Outlook write them."""
+    def entry(title, kind, child, start, size):
+        """Pack one 128-byte directory entry."""
+        raw = title.encode("utf-16le") + b"\0\0"
+        links = b"\xff" * 8 + child.to_bytes(4, "little")
+        return (raw.ljust(64, b"\0") + len(raw).to_bytes(2, "little") + bytes((kind, 1)) + links
+                + bytes(36) + start.to_bytes(4, "little") + size.to_bytes(8, "little"))
+
+    end = 0xFFFFFFFE
+    header = (bytes.fromhex("d0cf11e0a1b11ae1") + bytes(16) + b"\x3e\0\x03\0\xfe\xff\x09\0\x06\0" + bytes(6)
+              + b"".join(value.to_bytes(4, "little") for value in (0, 1, 1, 0, 4096, end, 0, end, 0, 0))
+              + b"\xff" * 432)
+    fat = b"".join(value.to_bytes(4, "little") for value in (0xFFFFFFFD, end, 3, 4, 5, 6, 7, 8, 9, end))
+    directory = (entry("Root Entry", 5, 1, end, 0) + entry(name, 2, 0xFFFFFFFF, 2, 4096)).ljust(512, b"\0")
+    return header + fat.ljust(512, b"\xff") + directory + bytes(4096)
+
+
+@pytest.mark.parametrize("headers,entity", [
+    ((typed("application/xhtml+xml; charset=utf-8"),), XHTML),
+    ((), HTML),
+    ((typed(""),), b"\xef\xbb\xbf\n<!-- page --><p>" + TEXT.encode()),
+    ((HTML_TYPE, HTML_TYPE), HTML),
+    ((HTML_TYPE, *[("Content-Length", str(len(HTML)))] * 2), HTML),
+    (encoded("x-gzip"), gzip.compress(HTML)),
+    (encoded("gzip"), gzip.compress(HTML[:60]) + gzip.compress(HTML[60:])),
+    (encoded("gzip"), gzip.compress(HTML) + bytes(8)),
+    (encoded("deflate"), zlib.compress(HTML)),
+    (encoded("deflate"), zlib.compress(HTML, wbits=-zlib.MAX_WBITS)),
+    (encoded("none"), HTML),
+    (encoded("utf-8"), HTML),
+], ids=["xhtml", "missing-type", "empty-type-bom-comment", "same-type-twice", "same-length-twice", "x-gzip",
+        "gzip-members", "gzip-zero-padding", "zlib-deflate", "bare-deflate", "encoding-none", "encoding-utf-8"])
+def test_page_with_an_ordinary_wrong_label_converts_with_all_its_text(monkeypatch, headers, entity):
+    # GIVEN a page whose label or framing differs from the standard but whose bytes are plain HTML
+    calls = answer(monkeypatch, {HOST + "/fares": (headers, entity)})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the default mode acquires the page
+    code, receipt, markdown = htmlurl._run_url(HOST + "/fares", render_js="implicit")
+    # THEN one request yields the complete text
+    assert (code, receipt["route"], receipt["acquisition"]["capture_status"],
+            readable_markdown(markdown).splitlines()[-1], calls) == (
+        0, "html", "static", TEXT, [HOST + "/fares"],
+    ), "a wrong label must not refuse a readable page or drop its text"
+
+
+@pytest.mark.parametrize("target,headers,build,suffix", [
+    ("/a.pdf", (typed("application/x-pdf"),), pdf_bytes, ".pdf"),
+    ("/a.pdf", (typed("binary/octet-stream"),), pdf_bytes, ".pdf"),
+    ("/a.pdf", (typed("application/force-download"),), pdf_bytes, ".pdf"),
+    ("/a.pdf", (typed("application/x-download"),), pdf_bytes, ".pdf"),
+    ("/download?id=7", (OCTET,), pdf_bytes, ".pdf"),
+    ("/download?id=7", (), pdf_bytes, ".pdf"),
+    ("/zones.xlsx", (OCTET,), pdf_bytes, ".pdf"),
+    ("/a.docx", (typed("application/zip"),), docx_bytes, ".docx"),
+    ("/a", (typed("application/x-zip-compressed"),), fixture("docx/tika-testWORD.docx"), ".docx"),
+    ("/a", (typed("application/msword"),), fixture("docx/tika-testWORD.docx"), ".docx"),
+    ("/a", (typed("application/vnd.ms-excel"),), fixture("xlsx/calamine-date.xlsx"), ".xlsx"),
+    ("/a", (OCTET,), macro_book, ".xlsm"),
+    ("/a", (OCTET,), fixture("odt/tika-testODTStyles2.odt"), ".odt"),
+    ("/a", (OCTET,), fixture("epub/epubcheck-minimal.epub"), ".epub"),
+    ("/a", (OCTET,), reordered("epub/epubcheck-minimal.epub"), ".epub"),
+    ("/a", (typed("application/epub+zip"),), reordered("epub/epubcheck-minimal.epub"), ".epub"),
+    ("/a", (typed("application/vnd.oasis.opendocument.text"),), reordered("odt/tika-testODTStyles2.odt"), ".odt"),
+    ("/a", (typed("application/vnd.ms-excel"),), fixture("xls/calamine-date.xls"), ".xls"),
+    ("/a", (OCTET,), fixture("xls/calamine-date.xls"), ".xls"),
+    ("/a.md", (typed("text/x-markdown"),), lambda path: b"# Fares\n", ".md"),
+], ids=["x-pdf", "binary", "force-download", "x-download", "pdf-without-suffix",
+        "pdf-without-type", "pdf-under-another-name", "docx-as-zip", "docx-as-zip-without-suffix", "docx-as-doc",
+        "xlsx-as-xls", "xlsm-without-suffix", "odt-without-suffix", "epub-without-suffix", "epub-mimetype-last",
+        "epub-mimetype-last-right-label", "odt-mimetype-last-right-label", "xls-by-stream", "xls-as-binary",
+        "x-markdown"])
+def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(
+        monkeypatch, tmp_path, target, headers, build, suffix):
+    # GIVEN a document sent under a generic, old or missing label and its local conversion
+    url = HOST + target
+    body = build(tmp_path / ("source" + suffix))
+    name, (code, receipt, markdown) = converted(tmp_path, url, suffix, body)
+    serve(htmlurl, monkeypatch, {url: ok(headers, body)})
+    snapshots = record_snapshots(htmlurl, monkeypatch)
+    assert code == 0, "the same bytes must convert as a local file"
+    # WHEN URL acquisition receives the document
+    result = htmlurl._run_url(url)
+    # THEN the unchanged bytes take the proved route
+    assert (result[0], result[1]["route"], snapshots, readable_markdown(result[2])) == (
+        0, receipt["route"], [(name, body)], markdown), "bytes that prove a format must outrank a wrong label"
+
+
+@pytest.mark.parametrize("target,headers,build,stage,reason,route", [
+    ("/a", (typed("application/pdf"),), docx_bytes, "media", "URL .pdf content does not match its media type", "pdf"),
+    ("/a", (typed("application/pdf"),), lambda path: b"junk" + pdf_bytes(path), "media",
+     "URL .pdf content does not match its media type", "pdf"),
+    ("/a", (OCTET,), lambda path: zones_book(path).read_bytes(), "media", "URL document format not recognized", "html"),
+    ("/a", (HTML_TYPE, typed("text/plain")), lambda path: HTML, "media", "URL duplicate content-type header refused",
+     "html"),
+    ("/a", (HTML_TYPE, ("Content-Length", "5"), ("Content-Length", "6")), lambda path: HTML, "bytes",
+     "URL duplicate content-length header refused", "html"),
+    ("/a", encoded("gzip", ("Content-Encoding", "gzip")), lambda path: gzip.compress(HTML), "bytes",
+     "URL duplicate content-encoding header refused", "html"),
+    ("/a", (HTML_TYPE, *[("Transfer-Encoding", "chunked")] * 2), lambda path: HTML, "bytes",
+     "URL duplicate transfer-encoding header refused", "html"),
+    ("/a", encoded("br"), lambda path: HTML, "encoding", "URL content encoding refused", "html"),
+    ("/a", encoded("gzip"), lambda path: gzip.compress(HTML) + b"junk", "encoding",
+     "URL content encoding damaged", "html"),
+    ("/a", encoded("gzip"), lambda path: gzip.compress(HTML)[:-4], "encoding", "URL content encoding damaged", "html"),
+    ("/a", encoded("deflate"), lambda path: zlib.compress(HTML) + bytes(8), "encoding",
+     "URL content encoding damaged", "html"),
+    ("/a", (typed("application/msword"),), lambda path: compound("WordDocument"), "media",
+     "URL document format refused: old Office file", "html"),
+    ("/a", (typed("application/vnd.ms-excel"),), lambda path: compound("__properties_version1.0"), "media",
+     "URL document format refused: old Office file", "html"),
+    ("/a", (OCTET,), lambda path: compound("PowerPoint Document"), "media",
+     "URL document format refused: old Office file", "html"),
+    ("/a.xls", (OCTET,), lambda path: compound("WordDocument"), "media",
+     "URL document format refused: old Office file", "sheet"),
+    ("/a", (OCTET,), lambda path: compound("Contents"), "media", "URL document format not recognized", "html"),
+    ("/a", (OCTET,), lambda path: fixture("xls/calamine-date.xls")(path)[:-700], "media",
+     "URL document format not recognized", "html"),
+    ("/a", (typed(DOCX_TYPE),), lambda path: compound("EncryptedPackage"), "media",
+     "URL document is password-protected", "doc"),
+    ("/a.xlsx", (OCTET,), lambda path: compound("EncryptedPackage"), "media",
+     "URL document is password-protected", "sheet"),
+    ("/a.xls", (typed("application/vnd.ms-excel"),), lambda path: compound("EncryptedPackage"), "media",
+     "URL document is password-protected", "sheet"),
+    ("/a", (OCTET,), zipped("a.pdf"), "media", "URL document format not recognized", "html"),
+    ("/a", (OCTET,), zipped("a.pdf", "b.pdf"), "media", "URL document format not recognized", "html"),
+    ("/a.pdf", (typed("application/pdf"),), zipped("a.pdf"), "media", "URL .pdf content does not match its media type",
+     "pdf"),
+    ("/a.zip", (typed("application/zip"),), zipped("a.pdf"), "media", "URL document format not recognized", "html"),
+    ("/a.zip", (typed("application/zip"),), archive, "media", "URL document format not recognized", "html"),
+    ("/a.xlsx", (OCTET,), lambda path: b"PK\x03\x04", "media", "URL document format not recognized", "sheet"),
+    ("/a", (OCTET,), lambda path: HTML, "media", "URL document format not recognized", "html"),
+    ("/a", (), lambda path: b"plain words", "media", "URL document format not recognized", "html"),
+    ("/a", (OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), pdf_bytes, "media",
+     "URL content disposition refused", "html"),
+], ids=["pdf-claims-docx", "pdf-behind-junk", "xlsx-without-type-list", "conflicting-types",
+        "conflicting-lengths", "gzip-twice", "chunked-twice", "brotli", "gzip-trailing-junk", "gzip-truncated",
+        "deflate-padding", "doc", "msg-as-xls", "ppt", "doc-named-xls", "unknown-ole", "truncated-xls",
+        "protected-docx", "protected-xlsx", "protected-named-xls", "zip-of-one-pdf", "zip-of-two-pdfs",
+        "zip-says-pdf", "zip-of-one-pdf-says-zip", "plain-zip", "broken-xlsx", "html-as-binary", "text-without-type",
+        "malformed-disposition"])
+def test_contradictory_or_unproved_content_still_refuses_before_conversion(
+        monkeypatch, tmp_path, target, headers, build, stage, reason, route):
+    # GIVEN a response whose headers conflict or whose bytes prove no supported format
+    url = HOST + target
+    calls = answer(monkeypatch, {url: (headers, build(tmp_path / "source"))})
+    monkeypatch.setattr(htmlurl, "run", lambda *args, **options: calls.append("conversion"))
+    assert calls == [], "acquisition starts without a request"
+    # WHEN URL acquisition receives it
+    code, receipt, markdown = htmlurl._run_url(url, render_js="implicit")
+    # THEN it refuses at its stage after one request and never reaches a reader
+    assert (code, markdown, receipt["acquisition"]["refusal_stage"], receipt["reason"], receipt["route"], calls) == (
+        1, "", stage, reason, route, [url]), "only bytes that prove a supported format may convert"
+
+
+def test_pdf_behind_blank_bytes_converts_like_the_same_file_without_them(monkeypatch, tmp_path):
+    # GIVEN a real PDF that a server script sends after stray line breaks
+    url = HOST + "/a.pdf"
+    body = fixture("pdf/eia-steo-table1.pdf")(tmp_path)
+    name, (code, receipt, markdown) = converted(tmp_path, url, ".pdf", body)
+    serve(htmlurl, monkeypatch, {url: ok((typed("application/pdf"),), b"\r\n\n" + body)})
+    snapshots = record_snapshots(htmlurl, monkeypatch)
+    assert (code, receipt["units"]) == (0, 1), "the plain file must convert"
+    # WHEN URL acquisition receives it
+    result = htmlurl._run_url(url)
+    # THEN the snapshot starts at the header, so every offset in the file is right again
+    assert (result[0], snapshots, readable_markdown(result[2])) == (0, [(name, body)], markdown), \
+        "stray blanks must neither refuse a PDF nor empty its pages"
+
+
+def test_many_gzip_members_decode_in_order():
+    # GIVEN a gzip body of many small members, as block compressors write them
+    body = bytes(range(256)) * 32
+    entity = b"".join(gzip.compress(body[start:start + 2]) for start in range(0, len(body), 2))
+    assert len(entity) > 65536, "members must cross a read window"
+    # WHEN the bounded reader decodes it
+    decoded = htmlurl._read_response(Response(entity, encoded("gzip")), float("inf"))
+    # THEN every member joins at its place
+    assert decoded == (entity, body), "member boundaries must neither lose nor repeat bytes"
+
+
+@pytest.mark.parametrize("coding", ["gzip", "x-gzip", "deflate"])
+def test_redirect_with_an_empty_body_under_a_coding_label_is_followed(monkeypatch, coding):
+    # GIVEN a redirect without a body whose server still names a compression
+    calls = answer(monkeypatch, {HOST + "/0": (encoded(coding, ("Location", "/1")), b""), HOST + "/1": ((HTML_TYPE,), HTML)},
+                   {HOST + "/0": 302})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN URL acquisition follows it
+    code, receipt, markdown = htmlurl._run_url(HOST + "/0")
+    # THEN nothing is decoded and the target converts
+    assert (code, receipt["reason"], calls) == (
+        0, "html rendered: 1 chapters, 0 tables, 1 text regions, 0 column splits", [HOST + "/0", HOST + "/1"]), \
+        "an empty body cannot be damaged"
+
+
+def test_page_behind_ten_redirects_converts(monkeypatch):
+    # GIVEN ten redirects before the page
+    chain = {"%s/%d" % (HOST, index): moved("/%d" % (index + 1)) for index in range(10)}
+    calls = serve(htmlurl, monkeypatch, chain | {HOST + "/10": ok((HTML_TYPE,), HTML)})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN URL acquisition follows them
+    code, receipt, markdown = htmlurl._run_url(HOST + "/0")
+    acquisition = receipt["acquisition"]
+    # THEN the page after the tenth hop converts and the receipt counts every hop
+    assert (code, acquisition["redirect_count"], acquisition["counts"]["requests"],
+            readable_markdown(markdown).splitlines()[-1], calls) == (
+        0, 10, 11, TEXT, ["%s/%d" % (HOST, index) for index in range(11)],
+    ), "ten redirects are inside the shared limit"

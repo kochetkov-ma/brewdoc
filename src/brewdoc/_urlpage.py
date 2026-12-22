@@ -14,8 +14,8 @@ from urllib.parse import urljoin, urlsplit
 from brewdoc import htmltext
 from brewdoc._urlcss import apply_display
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
-                                _error, _request_key, _script_kind, _stored_writes, _validate_url)
-from brewdoc.common import BrewdocError
+                                _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
+from brewdoc.common import BrewdocError, new_tally
 
 _RECEIPT_ERROR_LIMIT = 16
 # Weak challenge markers and shell evidence count only below this visible text length.
@@ -40,6 +40,16 @@ _TEXT_FIELDS = ("headline", "name", "description", "articleBody", "text", "revie
 # Innermost text blocks only, so nested blocks never repeat their text.
 _NOSCRIPT_BLOCKS = ":is({0}):not(:has({0}))".format("h1, h2, h3, h4, p, li, dt, dd, blockquote")
 _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks holding these drop.
+# A page that forwards within 5 seconds and shows less text than this holds nothing but the forwarding.
+_FORWARD_TEXT_LIMIT = 300
+_FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
+                      re.ASCII | re.IGNORECASE | re.DOTALL)
+_VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+_ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
+# Comments, scripts and styles are matched to skip them; only CDATA and empty elements change.
+_XHTML = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES + r">.*?(?:</\1\s*>|\Z)"
+                    r"|<!\[CDATA\[(?P<data>.*?)(?:\]\]>|\Z)"
+                    r"|<(?P<tag>[A-Za-z][\w:.-]*)(?P<attributes>" + _ATTRIBUTES + ")/>", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -78,6 +88,8 @@ def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: st
             return target
         except (ValueError, URLSyntaxError):
             pass
+        except URLPolicyError as exc:
+            raise _error("URL page base refused", "snapshot", URLPolicyError) from exc
     return route_url or final_url
 
 
@@ -86,6 +98,44 @@ def _sheet_url(base: str, href: str) -> tuple[str, str] | None:
         return _request_key(_validate_url(urljoin(base, href)))
     except (ValueError, URLPolicyError):
         return None
+
+
+def _html_syntax(source: str) -> str:
+    """Rewrite XHTML empty elements and CDATA; an HTML parser would swallow the text after or inside them."""
+    def rewrite(match: re.Match) -> str:
+        """Close one empty element, or escape one CDATA section."""
+        if match["data"] is not None:
+            return escape(match["data"], quote=False)
+        if match["tag"] is None or match["tag"].lower() in _VOID_ELEMENTS:
+            return match[0]
+        return "<%s%s></%s>" % (match["tag"], match["attributes"], match["tag"])
+
+    return _XHTML.sub(rewrite, source)
+
+
+def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
+    """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
+    if not re.search("refresh", html, re.I):
+        return None
+    parser = htmltext.LexborHTMLParser(html)
+    forwards = (_FORWARD.match(node.attributes.get("content") or "") for node in parser.css("meta[http-equiv]")
+                if (node.attributes["http-equiv"] or "").strip().lower() == "refresh"
+                and not any(parent.tag == "noscript" for parent in htmltext._ancestors(node)))
+    target = _browser_target(next((next(filter(None, match.groups()), "") for match in forwards if match), ""))
+    if not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url):
+        return None
+    parser.strip_tags(["script", "style", "template", "noscript"])
+    for node in reversed(parser.css("body [hidden], body [aria-hidden], body [style]")):
+        if htmltext._hidden(node):
+            node.decompose()
+    if parser.body is not None and len(" ".join(parser.body.text(separator=" ").split())) >= _FORWARD_TEXT_LIMIT:
+        return None
+    if _page_check(html, url, headers).kind not in (None, "shell"):
+        return None
+    try:
+        return urljoin(base, target)
+    except ValueError:
+        return target  # The caller refuses it with every other unusable target.
 
 
 def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False) -> bool:
@@ -160,6 +210,25 @@ def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_
     if not snapshot or len(snapshot) > _BODY_LIMIT:
         raise URLResourceError("URL snapshot byte limit exceeded")
     return snapshot, base
+
+
+def _lacks_text(snapshot: bytes) -> bool:
+    """Report whether conversion finds nothing to read; one visible word outside page chrome settles it early."""
+    parser = htmltext.LexborHTMLParser(snapshot)
+    if parser.body is None:
+        return True
+    if not any(map(htmltext._hidden, htmltext._ancestors(parser.body))) and _has_page_text(parser.body):
+        return False
+    blocks = htmltext._html_content(snapshot.decode("utf-8"), new_tally())[1]
+    return not any(char.isalnum() for _kind, lines, _prefix in blocks for char in str(lines or ""))
+
+
+def _no_text_refusal(html: str, *, rendered: bool) -> BrewdocError:
+    """Refuse a page without text, naming its scripts when they exist and did not run."""
+    scripts = () if rendered else htmltext.LexborHTMLParser(html).css("script")
+    waiting = any(_script_kind(node.attributes.get("type"), "nomodule" in node.attributes) for node in scripts)
+    return _error("URL page has no readable text without its scripts" if waiting
+                  else "URL page has no readable text", "no_readable_text")
 
 
 def _acquisition(render_js: bool) -> dict:
@@ -584,7 +653,7 @@ def _page_refusal(check: str, status: int, *, rendered: bool = False) -> Brewdoc
     if check == "shell":
         return _error("URL page content was not produced by the bounded JavaScript engine" if rendered
                       else "URL page needs JavaScript; retry with --render-js auto", "javascript_required")
-    error = _error("URL login page refused" if check == "login"
-                   else "URL captcha or bot challenge refused: %s (HTTP %d)" % (check, status), "challenge")
+    error = (_error("URL login page refused", "challenge") if check == "login" else
+             _error("URL captcha or bot challenge refused: %s (HTTP %d)", "challenge", BrewdocError, check, status))
     error.challenge = check
     return error

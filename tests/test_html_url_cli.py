@@ -224,8 +224,9 @@ def test_url_cli_malformed_disposition_prints_a_media_refusal_instead_of_crashin
     code = cli.main(["--url", SECRET_URL])
     # THEN exit 1 prints the exact media refusal receipt with the redacted URL
     assert (code, calls, capsys.readouterr().out) == (
-        1, [SECRET_URL], json.dumps(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN,
-                                            http_status=200, render_js="auto"),
+        1, [SECRET_URL], json.dumps(dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN,
+                                                 http_status=200, render_js="auto"),
+                                         reason="URL content disposition refused"),
                                     ensure_ascii=True, sort_keys=True) + "\n",
     ), "a malformed Content-Disposition must refuse at media, not crash the CLI"
 
@@ -294,7 +295,7 @@ def test_url_html_refusal_with_no_links_keeps_the_links_omission(monkeypatch, ca
     monkeypatch.setattr(htmlurl, "_request", lambda url, *args: (calls.append(url), hop)[1])
     expected = dict(refused(ROUTES[".html"], SECRET_SHOWN, SECRET_URL, "media", SECRET_SHOWN, http_status=200,
                             render_js="auto"),
-                    not_carried=[*HTML_OMISSIONS, LINKS_OMISSION])
+                    reason="URL content disposition refused", not_carried=[*HTML_OMISSIONS, LINKS_OMISSION])
     assert calls == [], "acquisition starts without a request"
     # WHEN the CLI acquires the URL without link destinations
     code = cli.main(["--url", SECRET_URL, "--no-links"])

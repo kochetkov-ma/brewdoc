@@ -18,7 +18,7 @@ pytestmark = native_supported
     ('<p id="stock"></p><script>document.getElementById("stock").textContent="8 units"</script>',
      "settled", "8 units"),
     ('<p id="stock"></p><script>document.getElementById("stock").textContent="" + 8</script>', "settled", "8"),
-    ('<p id="stock"></p><script>document.getElementById("stock").textContent=""</script>', "static", ""),
+    ('<p id="stock"></p><script>document.getElementById("stock").textContent=""</script>', "refused", ""),
     ('<h1>Catalog</h1><p id="rows"></p><script>document.getElementById("rows").textContent=null;'
      'document.querySelector("h1").textContent="Wrong";</script>', "static", "### Catalog"),
     ('<h1>Catalog</h1><p id="rows"></p><script>document.getElementById("rows").textContent=""\n'
@@ -28,17 +28,17 @@ pytestmark = native_supported
     ('<p id="stock">Keep</p><script>document.getElementById("stock").textContent="Change"</script>',
      "static", "Keep"),
     ('<p id="stock"></p><script type="text/template">document.getElementById("stock").innerText="Change"</script>',
-     "static", ""),
+     "refused", ""),
     ('<p id="stock"></p><script>// document.getElementById("stock").textContent="Change"</script>',
-     "static", ""),
+     "refused", ""),
     ('<p id="stock"></p><script>document.getElementById("stock").textContent==="Change"</script>',
-     "static", ""),
+     "refused", ""),
     ('<main id="shop"> <!--placeholder--> </main><script type=module>'
      'document.getElementById("shop").textContent+="Modern";</script>', "settled", "Modern"),
     ('<main id="shop"><img src="/image"></main><script type=module>'
-     'document.getElementById("shop").textContent+="Modern";</script>', "static", ""),
+     'document.getElementById("shop").textContent+="Modern";</script>', "refused", ""),
     ('<main id="shop"></main><script nomodule>document.getElementById("shop").textContent+="Legacy";</script>',
-     "static", ""),
+     "refused", ""),
 ], ids=["module", "text", "coerce", "clear", "clear-null", "clear-newline", "module-inner-text",
         "filled", "inert", "comment", "comparison", "comment-placeholder", "element-placeholder", "legacy-only"])
 def test_auto_recognizes_empty_inline_script_targets(monkeypatch, snippet, status, text):
@@ -48,10 +48,10 @@ def test_auto_recognizes_empty_inline_script_targets(monkeypatch, snippet, statu
     assert body.count(b"<script") == 1, "the only script supplies the candidate write"
     # WHEN auto selects static or scripted rendering
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
-    # THEN only direct writes to unfilled visible containers run
+    # THEN only direct writes to unfilled visible containers run, and a page left empty refuses
     acquisition = receipt["acquisition"]
     assert (code, acquisition["capture_status"], acquisition["counts"]["requests"], markdown.strip()) == (
-        0, status, 1, text,
+        int(status == "refused"), status, 1, text,
     ), "inline detection must preserve both the selected mode and visible content"
 
 
@@ -128,14 +128,14 @@ def test_short_application_renders_content_after_browser_checks(monkeypatch, scr
     ), "browser checks must expose visible content within the existing request and timer budgets"
 
 
-@pytest.mark.parametrize("attrs,initial,calls,expected", [
-    ("defer", "", [URL, "https://fixture.test/catalog.js"], "Catalog"),
-    ('type="module"', "", [URL, "https://fixture.test/catalog.js"], "Catalog"),
-    ("defer", "Static", [URL], "Static"),
-    ("async", "", [URL], ""),
-    ('defer type="text/template"', "", [URL], ""),
+@pytest.mark.parametrize("attrs,initial,calls,code,expected", [
+    ("defer", "", [URL, "https://fixture.test/catalog.js"], 0, "Catalog"),
+    ('type="module"', "", [URL, "https://fixture.test/catalog.js"], 0, "Catalog"),
+    ("defer", "Static", [URL], 0, "Static"),
+    ("async", "", [URL], 1, ""),
+    ('defer type="text/template"', "", [URL], 1, ""),
 ])
-def test_auto_admits_deferred_bootstrap_only_for_an_empty_main(monkeypatch, attrs, initial, calls, expected):
+def test_auto_admits_deferred_bootstrap_only_for_an_empty_main(monkeypatch, attrs, initial, calls, code, expected):
     # GIVEN a single main landmark and an external application script
     source = f'<html><body><main>{initial}</main><script {attrs} src="/catalog.js"></script></body></html>'
     observed = serve(htmlurl, monkeypatch, {
@@ -145,9 +145,9 @@ def test_auto_admits_deferred_bootstrap_only_for_an_empty_main(monkeypatch, attr
     })
     assert observed == [], "script discovery must not precede the initial request"
     # WHEN rendering with automatic JavaScript
-    code, _, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
-    # THEN only missing initial content warrants requesting the deferred script
-    assert (code, observed, markdown.strip()) == (0, calls, expected), "bootstrap selection must remain conservative"
+    result, _, markdown = rendering_result(htmlurl._run_url(URL, render_js="auto", body_only=True))
+    # THEN only missing initial content warrants requesting the deferred script, and a page left empty refuses
+    assert (result, observed, markdown.strip()) == (code, calls, expected), "bootstrap selection must remain conservative"
 
 
 def test_global_mutation_observer_delivers_native_attribute_records(monkeypatch):

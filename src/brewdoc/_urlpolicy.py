@@ -14,6 +14,11 @@ from brewdoc.common import BrewdocError
 _BODY_LIMIT = 8 * 1048576
 _SEARCH_KEY_SHA256 = "3f95312b20bf7c1216841a364f20f791c979bf845e00ccb7ba516d45d616ad47"
 _SEARCH_CONTENT_TYPE = "application/x-www-form-urlencoded"
+# The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
+QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "timers": "initial_html_timer_fallback",
+                "jobs": "initial_html_job_fallback", "script_size": "initial_html_script_size_fallback"}
+# Headers whose identical copies mean one value; repeated framing or encoding headers stay ambiguous.
+_REPEATABLE = frozenset({"content-type", "content-length", "content-disposition", "location"})
 # WHATWG MIME Sniffing JavaScript MIME type essences.
 _SCRIPT_TYPES = frozenset({"application/ecmascript", "application/javascript", "application/x-ecmascript",
                            "application/x-javascript", "text/ecmascript", "text/javascript", "text/javascript1.0",
@@ -54,14 +59,24 @@ class URLResourceError(BrewdocError):
     """Refuse exhausted acquisition budgets without returning partial data."""
 
 
+class URLQuotaError(URLResourceError):
+    """Stop scripts at one page quota; the acquired HTML stays usable, unlike after any other refusal."""
+
+    def __init__(self, message: str, quota: str):
+        """Accept only a quota that has its own partial label."""
+        super().__init__(message)
+        self.label = QUOTA_LABELS[quota]
+
+
 class URLTimeoutError(BrewdocError):
     """Stop acquisition on a trusted loading deadline without accepting half bodies."""
 
 
-def _error(message: str, stage: str, kind: type[BrewdocError] = BrewdocError) -> BrewdocError:
-    """Attach a trusted refusal stage without forwarding page-controlled diagnostics."""
-    error = kind(message)
+def _error(message: str, stage: str, kind: type[BrewdocError] = BrewdocError, *values: object) -> BrewdocError:
+    """Attach a trusted refusal stage and its listed cause; `values` never come from the page."""
+    error = kind(message % values if values else message)
     error.acquisition_stage = stage
+    error.cause = message
     return error
 
 
@@ -82,14 +97,17 @@ def _validate_url(url: str) -> str:
         raise URLSyntaxError("URL syntax refused")
     try:
         parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.netloc or "@" in parts.netloc:
-            raise URLPolicyError("URL scheme, host or credentials refused")
+        if parts.scheme not in ("http", "https"):
+            raise URLPolicyError("URL scheme refused")
+        if "@" in parts.netloc:
+            raise URLPolicyError("URL credentials refused")
         host = parts.hostname
         port = parts.port
         expected = 443 if parts.scheme == "https" else 80
-        if (not host or "%" in host or host.endswith("..") or parts.netloc.endswith(":")
-                or (port is not None and port != expected)):
-            raise URLPolicyError("URL host or port refused")
+        if not host or "%" in host or host.endswith(".."):
+            raise URLPolicyError("URL host refused")
+        if parts.netloc.endswith(":") or port not in (None, expected):
+            raise URLPolicyError("URL port refused")
         if ":" in host:
             host = "[%s]" % ipaddress.IPv6Address(host).compressed
         else:
@@ -101,19 +119,28 @@ def _validate_url(url: str) -> str:
                 host = str(ipaddress.IPv4Address(host))
         explicit_port = parts.netloc.rsplit(":", 1)[-1]
         if port is not None and explicit_port != str(expected):
-            raise URLPolicyError("URL ambiguous port refused")
+            raise URLPolicyError("URL port refused")
         return urlunsplit((parts.scheme, host, parts.path or "/", parts.query, parts.fragment))
     except (ValueError, UnicodeError) as exc:
-        raise URLSyntaxError("URL host or syntax refused") from exc
+        raise URLSyntaxError("URL host refused") from exc
+
+
+def _browser_target(value: str) -> str:
+    """Percent-encode whitespace in a redirect target like a browser before validation."""
+    value = value.translate(dict.fromkeys(map(ord, "\t\n\r"))).strip("".join(map(chr, range(33))))
+    return "".join(quote(char, safe="") if ord(char) <= 32 or ord(char) == 127 or char.isspace() else char
+                   for char in value)
 
 
 def _header(headers: tuple[tuple[str, str], ...], name: str) -> str | None:
     """Reject ambiguous policy headers instead of selecting an arbitrary value."""
     values = [value.strip() for key, value in headers if key.lower() == name]
+    if name in _REPEATABLE:
+        values = list(dict.fromkeys(values))
     if len(values) > 1:
         stage = ("media" if name in ("content-type", "content-disposition")
                  else "redirect" if name == "location" else "bytes")
-        raise _error("URL duplicate %s header refused" % name, stage, URLPolicyError)
+        raise _error("URL duplicate %s header refused", stage, URLPolicyError, name)
     return values[0] if values else None
 
 

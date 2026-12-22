@@ -1,0 +1,167 @@
+"""Closed list of URL refusal reasons, each with the next step for the reader."""
+
+from __future__ import annotations
+
+import re
+
+from brewdoc.common import BrewdocError
+
+_SAVE = "Open the page in a browser, save it as .html and convert that file."
+_DOWNLOAD = "Download the file and convert it from disk."
+_DAMAGED = "The server's answer was incomplete or damaged. Try again later."
+_LATER = "Try again later, or download the page and convert it from disk."
+_FAULT = "The server has a fault. Try again later."
+_UNLOCK = "Open the file in its program, save a copy without a password and convert that copy."
+_LARGE = "Web pages may have 8 MiB and documents 32 MiB. " + _DOWNLOAD
+_NO_SCRIPTS = "Use --render-js never to read the page without its scripts."
+_OPTION = "Change the option named in the reason."
+_SEARCH = "URL page needs a search request; retry with --render-js auto"
+_STATUS = "URL HTTP status refused: %d"
+# Every reason a receipt may show for a failed acquisition; `%` values come from BrewDoc, never from the page.
+REASONS = {
+    "--article is an HTML-only option": "The address is a document. Leave out --article.",
+    "--no-links is an HTML-only option": "The address is a document. Leave out --no-links.",
+    "--sheet and --artifact are workbook-only options": "Leave them out, or download the workbook and convert it.",
+    'render_js must be None, False, True, "auto" or "always"': _OPTION,
+    "fetch_css must be True or False": _OPTION,
+    "URL timeout must be a finite positive number": "Give --timeout a number of seconds, such as 30.",
+    "URL timeout exceeds supported clock range (maximum %s seconds)": "Give --timeout a smaller number of seconds.",
+    "URL syntax refused": "Put the address in quotes, write a space as %20 and keep it under 8,192 bytes.",
+    "URL scheme refused": "Start the address with https://, for example https://example.com/.",
+    "URL credentials refused": "Remove the user name and password. BrewDoc reads public pages only.",
+    "URL host refused": "Check the host name in the address.",
+    "URL port refused": "Only the standard ports are read: 443 for https and 80 for http.",
+    "URL DNS resolution failed": "No such host. Check the spelling and your connection.",
+    "URL DNS deadline exceeded": "The host name was not found in time. Check your connection or raise --timeout.",
+    "URL DNS worker failed": "The host name could not be looked up. Try again later.",
+    "URL DNS response invalid": "The host name could not be looked up. Try again later.",
+    "URL DNS address limit exceeded": "The host name has too many addresses.",
+    "URL private or special-use destination refused": "Private addresses are refused. Save the page as .html and "
+                                                     "convert the file.",
+    "URL connect failed": "The server does not accept a connection. Check the address or try again later.",
+    "URL connection peer refused": "The connection reached another address than the host name has. Check your network.",
+    "URL transport failed": "The connection broke off. Try again later.",
+    "URL TLS certificate refused": "The certificate is expired, not trusted or made for another name. Check the address.",
+    "URL TLS failed": "No secure connection was possible. Try again later.",
+    "URL deadline exceeded": "The page did not load in time. Raise --timeout or try again later.",
+    "URL deadline exceeded while connecting": "The server does not answer. Check the address or raise --timeout.",
+    "URL response framing refused": _DAMAGED,
+    "URL response length invalid": _DAMAGED,
+    "URL response length mismatch": _DAMAGED,
+    "URL response byte limit exceeded: %d": _LARGE,
+    "URL aggregate byte limit exceeded: %d": _LARGE,
+    "URL text snapshot byte limit exceeded: %d": _LARGE,
+    "URL snapshot byte limit exceeded": _LARGE,
+    "URL request count limit exceeded: %d": _NO_SCRIPTS,
+    "URL content encoding refused": "The server uses a compression that BrewDoc did not ask for. " + _DOWNLOAD,
+    "URL content encoding damaged": _DAMAGED,
+    "URL charset declared more than once": _SAVE,
+    "URL %s encoding refused": "The text does not match its declared character set. " + _SAVE,
+    "URL content type refused: %s": "BrewDoc reads web pages, Markdown, plain text and the supported documents.",
+    "URL %s content type refused": _NO_SCRIPTS,
+    "URL %s content does not match its media type": "The server names another format than it sends. " + _DOWNLOAD,
+    "URL document format not recognized": "The content is no web page or supported document. Check the address.",
+    "URL document format refused: old Office file": "BrewDoc does not read .doc, .ppt or .msg. Save the file as .docx "
+                                                    "or .pptx.",
+    "URL document is password-protected": _UNLOCK,
+    "URL content disposition refused": "The server sends a damaged file name. " + _DOWNLOAD,
+    "URL duplicate %s header refused": "The server contradicts itself. " + _DOWNLOAD,
+    "URL page base refused": "The page builds its links on an address that BrewDoc cannot read. " + _SAVE,
+    "URL redirect target refused": "The page forwards to an address that BrewDoc cannot read. Open it in a browser.",
+    "URL redirect limit exceeded after %d hops (last status %d)": "Open the address in a browser and use the one it "
+                                                                  "ends at.",
+    "URL redirect repeated": "The address forwards in a circle. " + _SAVE,
+    "URL HTTPS downgrade refused": "The secure page forwards to an insecure one. Check the http:// address yourself.",
+    _STATUS: "The server refuses this request. Check the address.",
+    "URL login page refused": "The page needs a login. " + _SAVE,
+    "URL captcha or bot challenge refused: %s (HTTP %d)": "The site blocks automated readers. " + _SAVE,
+    "URL page needs JavaScript; retry with --render-js auto": "Leave out --no-render-js and --render-js never.",
+    "URL page content was not produced by the bounded JavaScript engine": _SAVE,
+    _SEARCH: "--render-js auto allows this one search by POST.",
+    **dict.fromkeys((
+        "URL child request policy refused", "URL controlled XHR marker refused", "URL request Origin refused",
+        "URL request kind refused", "URL search array entry limit exceeded", "URL search body byte limit exceeded",
+        "URL search body depth limit exceeded", "URL search redirect refused", "URL search request policy refused",
+        "URL stylesheet origin refused", "URL stylesheet request repeated"), _NO_SCRIPTS),
+    "URL HTML parser unavailable": "Web pages need CPython 3.12 to 3.14 and selectolax. Reinstall BrewDoc.",
+    "URL page needs JavaScript and the engine is unavailable": _SAVE,
+    "JavaScript engine unavailable": _NO_SCRIPTS,
+    "JavaScript engine check failed": _NO_SCRIPTS,
+    "JavaScript engine crashed": _NO_SCRIPTS,
+    "JavaScript engine did not stop": _NO_SCRIPTS,
+    "JavaScript limit or safety rule stopped the page": _NO_SCRIPTS,
+    "JavaScript capture failed": _NO_SCRIPTS,
+    "URL page has no readable text": "The page is empty, or holds only menus, forms or images without a description.",
+    "URL page has no readable text without its scripts": "Retry with --render-js always.",
+}
+_STATUSES = {
+    401: "The page needs a login. " + _SAVE, 403: "The site refuses automated readers. " + _SAVE,
+    404: "The server has no such page. Check the address.", 410: "The page was removed. Check the address.",
+    429: "Too many requests. Wait before you try again."}
+# Engine messages, with "" for the rest of their stage -> the listed reason that a receipt shows.
+_ENGINE = {
+    "prerequisites": {
+        "JS runtime unavailable; install brewdoc[render-js]": "JavaScript engine unavailable",
+        "JS installed native prerequisites unsupported": "JavaScript engine unavailable",
+        "JS prerequisite loading deadline exceeded": "URL deadline exceeded",
+        "": "JavaScript engine check failed"},
+    "javascript": {
+        "JS child crash refused": "JavaScript engine crashed",
+        "JS child cancellation unproved": "JavaScript engine did not stop",
+        "JS resource execution refused": "JavaScript limit or safety rule stopped the page",
+        "": "JavaScript capture failed"}}
+_CONVERSION = "URL snapshot conversion or output refused"
+# Reader and output refusals worth naming; the rest may quote the document, a path or a system message.
+_CONVERSIONS = tuple((re.compile(pattern, re.S), hint) for pattern, hint in (
+    (r"(no text layer: \d+ of \d+ pages carry zero characters)\b.*",
+     "The pages are images. Run an OCR program on the file first, then convert its PDF."),
+    (r"spreadsheet unreadable: .*: (Workbook is password protected)", _UNLOCK),
+    (r"(ODF document is password-protected)\b.*", _UNLOCK),
+    (r"(output target is not a regular file)\b.*", "--out names a folder or a device. Give a file name, such as page.md."),
+    (r"(output parent is not a directory)\b.*", "A part of the --out path is a file. Choose another folder."),
+    (r"(output write failed)\b.*", "The file cannot be written. Check the folder's permissions and free space."),
+    (r"((?:HTML|EPUB) [a-z_ ]+ limit exceeded: \d+)", "The page is too large to convert completely."),
+))
+_MEDIA_NAMES = frozenset("""
+application/atom+xml application/gzip application/java-archive application/javascript application/json
+application/ld+json application/postscript application/rss+xml application/rtf application/vnd.rar
+application/x-7z-compressed application/x-gzip application/x-javascript application/x-rar-compressed
+application/x-tar application/xml audio/mp4 audio/mpeg audio/ogg audio/wav font/woff font/woff2 image/avif
+image/bmp image/gif image/jpeg image/png image/svg+xml image/tiff image/webp image/x-icon text/calendar
+text/css text/csv text/javascript text/rtf text/xml video/mp4 video/mpeg video/quicktime video/webm
+""".split())
+
+
+def media_name(media: str) -> str:
+    """Return a well-known media type as is; the server's own spelling never reaches a receipt."""
+    return media if media in _MEDIA_NAMES else "unlisted type"
+
+
+def _explained(reason: str, hint: str) -> BrewdocError:
+    """Attach the next step, the form that `BrewdocError(reason, hint)` will take."""
+    error = BrewdocError(reason)
+    error.hint = hint
+    return error
+
+
+def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) -> BrewdocError:
+    """Name a listed cause and its next step; any other text, such as a system message, shows only its stage.
+    `scripts` tells that the page's own scripts caused the refusal."""
+    cause = getattr(error, "cause", str(error)) if isinstance(error, BrewdocError) else ""
+    reason = str(error)
+    if cause and cause not in REASONS and stage in _ENGINE:
+        reason = cause = _ENGINE[stage].get(cause, _ENGINE[stage][""])
+    if cause not in REASONS:
+        return _explained("URL acquisition refused during %s" % stage, _LATER)
+    hint = REASONS[cause]
+    if cause == _STATUS:
+        hint = _STATUSES.get(error.http_status, _FAULT if error.http_status >= 500 else hint)
+    elif scripts and cause != _SEARCH:
+        hint = "A script of the page caused this. " + _NO_SCRIPTS
+    return _explained(reason, hint)
+
+
+def conversion_refusal(reason: str) -> BrewdocError:
+    """Keep a listed part of a reader or output refusal, without the temporary path beside it."""
+    found = next(((match[1], hint) for pattern, hint in _CONVERSIONS if (match := pattern.fullmatch(reason))), None)
+    return _explained(*(found or (_CONVERSION, _DOWNLOAD + " Its message names the cause.")))
