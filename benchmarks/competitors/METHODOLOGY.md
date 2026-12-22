@@ -92,6 +92,9 @@ that was cut off because the runner was stopped is repeated in every part.
 | `sealed` | One Mac with an M4 Max, 16 cores and 48 GB of memory |
 | Speed of BrewDoc against 0.11.1 | The same Mac, in instructions and peak memory |
 
+- **Every part of the 0.12.0 run measured commit `039778e`**, and the wheel hash in the result files is that of this
+  commit. The released build differs only by the fix of [one crash](#sealed-pdfs) and by documentation. We converted
+  all inputs of `documents` and `saved` again with it, and every BrewDoc output is identical.
 - **All tools of one table ran on the same kind of computer.** `documents` was split by tool into two jobs, never by
   file: Docling's default setting ran in one, everything else in the other. Both were joined before scoring, after a
   check that computer, system, scripts, inputs and versions were equal. `saved` and `live` ran in one job each.

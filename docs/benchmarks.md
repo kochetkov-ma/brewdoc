@@ -63,7 +63,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 ## Which tool finds the main text of a saved web page?
 
-**Trafilatura is best with an F1 of 0.883, BrewDoc has 0.849.** Trafilatura leaves out clearly more menus and other unwanted text. BrewDoc keeps the most of the main text, with a recall of 0.980.
+**Trafilatura is best with an F1 of 0.883, BrewDoc has 0.849.** Trafilatura leaves out clearly more menus and other unwanted text. BrewDoc keeps the most of the main text, recall 0.980.
 
 | Tool | F1 | Precision | Recall |
 |---|---:|---:|---:|
@@ -92,16 +92,18 @@ TODO:live-verdict
 
 ## Can a small language model work with it?
 
-TODO:model-verdict
+**It answers more questions from BrewDoc's Markdown than from MarkItDown's.**
 
-| Task | Correct | Wrong | Not found |
-|---|---:|---:|---:|
-| Choose the right command, 40 tasks | TODO:model | TODO:model | TODO:model |
-| Continue after a refusal, 24 cases | TODO:model | TODO:model | TODO:model |
-| Answer from BrewDoc's Markdown, 120 questions | TODO:model | TODO:model | TODO:model |
-| Answer from MarkItDown's Markdown, same questions | TODO:model | TODO:model | TODO:model |
+| Task, three times each | Correct | 95% range |
+|---|---:|---:|
+| Choose the right command, 40 tasks | 100% | 91 to 100% |
+| Continue after a refusal, 24 cases | 90.3% | 72 to 97% |
+| Answer from BrewDoc's Markdown, 24 documents | 95.8% | 80 to 99% |
+| Answer from MarkItDown's Markdown, same 120 questions | 78.6% | 59 to 90% |
 
-Model: `claude-haiku-5-5`. Our own test files favor BrewDoc. [Method](../benchmarks/models/METHODOLOGY.md)
+Without the 17 questions that the model can answer without a document, BrewDoc is 18.2 points ahead (95% range 7 to 33). A part of this is missing output: BrewDoc wrote nothing for 1 document, MarkItDown for 4. On the 20 that both can read it is 100% against 93.1%.
+
+**One model only (`claude-haiku-5-5`), one other tool, and our own test files, which favor BrewDoc.** [Method](../benchmarks/models/METHODOLOGY.md)
 
 ## Speed and memory
 
@@ -118,7 +120,7 @@ Most files need less work and memory than in 0.11.1. Two long PDF files need 22%
 | XLSB, 2 million cells | -16% | -69% |
 | XLSX, 2 million cells | -26% | -11% |
 
-The last three are generated. LiteParse and anydoc are compiled and much faster on PDF files: 0.04 and 0.07 processor seconds for a page on GitHub's computers, BrewDoc 0.26.
+The last three are generated. LiteParse and anydoc are compiled and much faster on PDF files: 0.04 and 0.07 processor seconds for a page, BrewDoc 0.26.
 
 ## How we measure
 

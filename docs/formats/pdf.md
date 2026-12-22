@@ -62,7 +62,7 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 **Tables and forms**
 
 - When BrewDoc cannot prove the cells of a table, it prints the text as a block that keeps the layout. The receipt names the page only when table lines contradict each other. Some justified paragraphs come out as such a block too.
-- A table without lines can stay plain text. A chart can print as a table with cut or doubled words.
+- A table without lines can stay plain text. A chart and the notes below it can print as a table with cut or doubled words.
 - In a table without lines an empty cell can disappear, and later values move left: below `Country 2019 2020 2021`, the 12.4 of `Austria 10.1 12.4` can belong to 2021.
 - Two number tables with the same columns, close together and without a title between them, become one. Text left of a number table can become its first column.
 - A label of two lines can become two rows when the next row is indented deeper.

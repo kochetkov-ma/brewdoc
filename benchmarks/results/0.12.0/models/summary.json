@@ -1,0 +1,223 @@
+{
+ "schema_version": 1,
+ "model": "claude-haiku-5-5",
+ "calls": {
+  "answered": 393,
+  "no_output": 15
+ },
+ "models_reported": [
+  "claude-haiku-5-5"
+ ],
+ "cost_usd": 0.4182,
+ "families": {
+  "A/0.12.0": {
+   "items": 40,
+   "percent": 100.0,
+   "interval_95": [
+    91.2,
+    100.0
+   ],
+   "answers": 120,
+   "correct": 120,
+   "wrong": 0,
+   "not_found": 0,
+   "invalid": 0,
+   "no_output": 0,
+   "too_long": 0,
+   "input_tokens": 236745,
+   "input_tokens_per_correct": 1972.9
+  },
+  "B/0.12.0": {
+   "items": 24,
+   "percent": 90.3,
+   "interval_95": [
+    72.4,
+    97.0
+   ],
+   "answers": 72,
+   "correct": 65,
+   "wrong": 4,
+   "not_found": 0,
+   "invalid": 3,
+   "no_output": 0,
+   "too_long": 0,
+   "input_tokens": 98817,
+   "input_tokens_per_correct": 1520.3
+  },
+  "D/brewdoc-file@0.12.0": {
+   "items": 24,
+   "percent": 95.8,
+   "interval_95": [
+    79.8,
+    99.3
+   ],
+   "answers": 360,
+   "correct": 345,
+   "wrong": 0,
+   "not_found": 0,
+   "invalid": 15,
+   "no_output": 15,
+   "too_long": 0,
+   "input_tokens": 733836,
+   "input_tokens_per_correct": 2127.1
+  },
+  "D/markitdown": {
+   "items": 24,
+   "percent": 78.6,
+   "interval_95": [
+    58.9,
+    90.4
+   ],
+   "answers": 360,
+   "correct": 283,
+   "wrong": 13,
+   "not_found": 4,
+   "invalid": 60,
+   "no_output": 60,
+   "too_long": 0,
+   "input_tokens": 739014,
+   "input_tokens_per_correct": 2611.4
+  },
+  "D/none": {
+   "items": 24,
+   "percent": 11.7,
+   "interval_95": [
+    3.9,
+    30.0
+   ],
+   "answers": 360,
+   "correct": 42,
+   "wrong": 318,
+   "not_found": 0,
+   "invalid": 0,
+   "no_output": 0,
+   "too_long": 0,
+   "input_tokens": 62576,
+   "input_tokens_per_correct": 1489.9
+  }
+ },
+ "known_without_document": [
+  "html-apache-httpd-allowmethods 1",
+  "html-apache-httpd-allowmethods 3",
+  "html-apache-httpd-allowmethods 4",
+  "html-mdn-items-sold-headers 4",
+  "html-mdn-timetable-caption 2",
+  "pdf-arxiv-2402.00838v4 1",
+  "pdf-arxiv-2402.00838v4 2",
+  "pdf-arxiv-2402.00838v4 3",
+  "pdf-eia-steo-table1 3",
+  "pdf-eia-steo-table1 4",
+  "txt-nasa-giss-global-temperature-index 4",
+  "xls-census-st-est00int-01 2",
+  "xls-census-st-est00int-01 4",
+  "xlsb-calamine-issues 1",
+  "xlsx-calamine-inventory-table 4",
+  "xlsx-census-nst-est2024-pop 3",
+  "xlsx-census-nst-est2024-pop 4"
+ ],
+ "without_known": {
+  "brewdoc-file@0.12.0": {
+   "items": 24,
+   "percent": 95.8,
+   "interval_95": [
+    79.8,
+    99.3
+   ],
+   "answers": 309,
+   "correct": 294,
+   "wrong": 0,
+   "not_found": 0,
+   "invalid": 15,
+   "no_output": 15,
+   "too_long": 0,
+   "input_tokens": 733836,
+   "input_tokens_per_correct": 2496.0
+  },
+  "markitdown": {
+   "items": 24,
+   "percent": 77.6,
+   "interval_95": [
+    57.8,
+    89.7
+   ],
+   "answers": 309,
+   "correct": 235,
+   "wrong": 13,
+   "not_found": 4,
+   "invalid": 57,
+   "no_output": 57,
+   "too_long": 0,
+   "input_tokens": 739014,
+   "input_tokens_per_correct": 3144.7
+  }
+ },
+ "documents_with_output_from_every_arm": [
+  "docx-tika-testword",
+  "docx-tika-testword-various",
+  "eml-tika-rfc822-dkim",
+  "epub-standardebooks-herland",
+  "html-apache-httpd-allowmethods",
+  "html-mdn-items-sold-headers",
+  "html-mdn-timetable-caption",
+  "md-calamine-readme",
+  "pdf-arxiv-2402.00838v4",
+  "pdf-eia-steo-table1",
+  "pdf-fbi-nics-background-checks-2015-11",
+  "pdf-federal-register-2020-17221",
+  "pdf-us-senate-expenditures",
+  "pptx-poi-testppt",
+  "pptx-tika-testppt-various2",
+  "txt-nasa-giss-global-temperature-index",
+  "xls-census-st-est00int-01",
+  "xlsm-calamine-issue221",
+  "xlsx-calamine-inventory-table",
+  "xlsx-census-nst-est2024-pop"
+ ],
+ "shared_documents": {
+  "brewdoc-file@0.12.0": {
+   "items": 20,
+   "percent": 100.0,
+   "interval_95": [
+    83.9,
+    100.0
+   ],
+   "answers": 252,
+   "correct": 252,
+   "wrong": 0,
+   "not_found": 0,
+   "invalid": 0,
+   "no_output": 0,
+   "too_long": 0,
+   "input_tokens": 713678,
+   "input_tokens_per_correct": 2832.1
+  },
+  "markitdown": {
+   "items": 20,
+   "percent": 93.1,
+   "interval_95": [
+    73.9,
+    98.5
+   ],
+   "answers": 252,
+   "correct": 235,
+   "wrong": 13,
+   "not_found": 4,
+   "invalid": 0,
+   "no_output": 0,
+   "too_long": 0,
+   "input_tokens": 739014,
+   "input_tokens_per_correct": 3144.7
+  }
+ },
+ "against_baseline": {
+  "markitdown": {
+   "documents": 24,
+   "points": -18.2,
+   "interval_95": [
+    -32.8,
+    -6.6
+   ],
+   "publish": true
+  }
+ }
+}
