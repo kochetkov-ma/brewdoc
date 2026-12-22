@@ -534,6 +534,47 @@ def test_ods_comment_is_reported_beside_the_cell_and_never_as_its_value(tmp_path
         shown, [value], ["Ask Bob about Q3"]), "a comment must not be presented as a cell value or lost"
 
 
+def test_ods_comment_of_repeated_cells_is_recorded_once_and_not_with_the_formula(tmp_path):
+    # GIVEN one commented formula cell that the source repeats over two rows and two columns
+    path = tmp_path / "repeated.ods"
+    path.write_bytes(_ods(
+        '<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="2" '
+        'table:formula="of:=1+1" office:value-type="float" office:value="2"><office:annotation><text:p>Ask Bob</text:p>'
+        '</office:annotation><text:p>2</text:p></table:table-cell></table:table-row>'))
+    # WHEN the workbook is inspected
+    findings = brewdoc.inspect_document(path)["findings"]
+    # THEN the first cell carries the comment and no other record repeats it
+    assert [(item["kind"], item["location"]["cell"], item["details"].get("note")) for item in findings
+            if item["kind"] in ("cell", "formula")] == [
+        ("cell", "A1", "Ask Bob"), ("formula", "A1", None), ("cell", "B1", None), ("formula", "B1", None),
+        ("cell", "A2", None), ("formula", "A2", None), ("cell", "B2", None), ("formula", "B2", None)], (
+        "a repeated comment multiplies the report without adding evidence")
+
+
+def test_hyperlinks_find_every_relationship_with_their_identifier(tmp_path):
+    # GIVEN links to a unique, a repeated and a missing relationship
+    path = fidelity_book(tmp_path / "links.xlsx", rows='<row r="1"><c r="A1"><v>1</v></c></row>')
+    with zipfile.ZipFile(path) as archive:
+        members = [(info.filename, archive.read(info)) for info in archive.infolist()]
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    links = '<hyperlinks xmlns:r="%s">%s</hyperlinks>' % (office, "".join(
+        '<hyperlink ref="A1" r:id="%s"/>' % key for key in ("one", "two", "none")))
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in members:
+            archive.writestr(name, data.replace(b"</worksheet>", links.encode() + b"</worksheet>"))
+        archive.writestr("xl/worksheets/_rels/sheet1.xml.rels", (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">%s</Relationships>' % "".join(
+                '<Relationship Id="%s" Type="%s/hyperlink" Target="https://a.invalid/%d" TargetMode="External"/>' % (key, office, index)
+                for index, key in enumerate(("one", "two", "two")))))
+    # WHEN the workbook is inspected
+    report = brewdoc.inspect_document(path)
+    # THEN each match is a link and the missing one is named
+    assert ([item["target"] for item in report["findings"] if item["kind"] == "cell-hyperlink"],
+            [row["reason"] for row in report["coverage"] if row["capability"] == "links"]) == (
+        ["https://a.invalid/0", "https://a.invalid/1", "https://a.invalid/2"],
+        ["relationship reference is missing or ambiguous; cell hyperlink relationship missing"]), "an index must keep repeated identifiers"
+
+
 def test_typed_values_never_push_the_native_inventory_out_of_the_report(tmp_path):
     # GIVEN a report limit that admits every native record but not a second copy of its long texts
     path = fidelity_book(tmp_path / "texts.xlsx", rows="".join(

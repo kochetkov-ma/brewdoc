@@ -30,8 +30,13 @@ ODS_MEDIA = "application/vnd.oasis.opendocument.spreadsheet"
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
 XML_SST_RELATIONS = ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings",
                      "http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings")
+OUTSIDE_ROW = "worksheet cell outside a row"
 CELL_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)\Z")
 MAX_ROW, MAX_COLUMN = 1048576, 16384
+# The record that opens the workbook part of BIFF2, 3 and 4, or of BIFF5 and 8.
+GLOBALS_BOF = re.compile(rb"\x09(?:[\x00\x02\x04][\x04\x06]\x00|\x08[\x08\x10]\x00\x00[\x05\x06]\x05\x00)")
+# The encryption record as XOR in BIFF5, XOR in BIFF8, and RC4. UTF-16 text with a slash starts with the same bytes.
+FILEPASS = re.compile(rb"\x2F\x00(?:\x04\x00|\x06\x00\x00\x00|..\x01\x00[\x01-\x04]\x00)", re.DOTALL)
 # python-calamine allocates the whole spanned rectangle, about 40 bytes per cell.
 MAX_GRID_CELLS = 2_000_000
 # The report charges the same rectangle to the record limit it shares with every embedded document.
@@ -293,10 +298,11 @@ def _merge(merges: MergeIndex, row: int, column: int) -> tuple[str | None, str |
 
 def _cell_record(context: InspectionContext, document: str, location: dict, *, value,
                  value_type: str, formula: str | None = None, cache: str = "not_formula",
-                 error: str | None = None, merge_origin=None, merge_range=None, **details) -> None:
+                 error: str | None = None, merge_origin=None, merge_range=None, note: str | None = None,
+                 **details) -> None:
     context.finding(document, "cells", "cell", location, value=value, value_type=value_type,
                     formula=formula, cached_value_state=cache, error=error,
-                    merge_origin=merge_origin, merge_range=merge_range, **details)
+                    merge_origin=merge_origin, merge_range=merge_range, **details, **({"note": note} if note else {}))
     if formula is not None:
         context.finding(document, "formulas", "formula", location, text=formula,
                         cached_value_state=cache, **details)
@@ -344,22 +350,49 @@ def _xlsx_value(cell: ET.Element, strings: list[str]) -> tuple[object, str, str 
     return _json_value(number), "number", None, raw
 
 
-def _xlsx_cells(root: ET.Element, row: int = 0) -> Iterator[tuple[str, ET.Element]]:
-    """Yield cells with addresses, an omitted one following the last readable one; `row` is the row before `root`."""
-    column = 0
-    for element in root.iter():
-        name = _local_name(element.tag)
+def _xlsx_rows(root: ET.Element) -> Iterator[tuple[int | None, ET.Element]]:
+    """Yield rows with their numbers, an omitted one following the row before, and None with a cell outside a row."""
+    number, stack = 0, [root]
+    while stack:
+        node = stack.pop()
+        name = _local_name(node.tag)
         if name == "row":
-            row, column = int(element.attrib.get("r", row + 1)), 0
+            number = int(node.attrib.get("r", number + 1))
+            yield number, node
         elif name == "c":
-            address = element.attrib.get("r") or _address(row, column + 1)
-            with contextlib.suppress(ValueError):      # the caller reports an unreadable address
-                column = _coordinate(address)[1]
-            yield address, element
+            yield None, node
+        else:
+            stack.extend(reversed(node))
 
 
-def _xlsx_formulas(root: ET.Element) -> Iterator[tuple[str, ET.Element]]:
-    """Yield worksheet formulas with the addresses of their cells."""
+def _row_cells(row: ET.Element, number: int) -> Iterator[tuple[str, ET.Element]]:
+    """Yield the cells of one row with addresses, an omitted one following the last readable one."""
+    stated, column = [], 0
+    for cell in _descendants(row, "c"):
+        address = cell.attrib.get("r")
+        if address:
+            stated.append(address)
+        else:
+            while stated:                              # most files omit none, so nothing is decoded for them
+                with contextlib.suppress(ValueError):  # the caller reports an unreadable address
+                    column = _coordinate(stated.pop())[1]
+                    stated.clear()
+            column += 1
+            address = _address(number, column)
+        yield address, cell
+
+
+def _xlsx_cells(root: ET.Element) -> Iterator[tuple[str | None, ET.Element]]:
+    """Yield every cell with its address, or None for one outside a row that states no address."""
+    for number, node in _xlsx_rows(root):
+        if number is None:
+            yield node.attrib.get("r") or None, node
+        else:
+            yield from _row_cells(node, number)
+
+
+def _xlsx_formulas(root: ET.Element) -> Iterator[tuple[str | None, ET.Element]]:
+    """Yield worksheet formulas with the addresses of their cells, as _xlsx_cells gives them."""
     return ((address, formula) for address, cell in _xlsx_cells(root) if (formula := _child(cell, "f")) is not None)
 
 
@@ -375,22 +408,22 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
     context.check("records", context.consumed["records"] + count, base)
     shared = {}
     for origin, formula in _xlsx_formulas(root):
-        if formula.attrib.get("t") == "shared" and formula.text:
+        if origin and formula.attrib.get("t") == "shared" and formula.text:
             key = formula.attrib.get("si")
             if key in shared:
                 context.problem(document, ("formulas",), "duplicate shared formula definition", base)
             shared[key] = (origin, "".join(formula.itertext()), dict(formula.attrib))
     occupied = []
     seen = set()
-    last_row = visited = 0
-    for row in _descendants(root, "row"):
-        source_row, cells = int(row.attrib.get("r", last_row + 1)), _xlsx_cells(row, last_row)
-        last_row = source_row
+    for source_row, row in _xlsx_rows(root):
+        if source_row is None:
+            context.problem(document, ("cells", "formulas"), OUTSIDE_ROW,
+                            _location(base, sheet, ordinal, row.attrib.get("r") or None))
+            continue
         row_location = _location(base, sheet, ordinal) | {"row": source_row}
         if row.attrib.get("hidden") in ("true", "1"):
             context.finding(document, "hidden_structures", "hidden-row", row_location, **row.attrib)
-        for address, cell in cells:
-            visited += 1
+        for address, cell in _row_cells(row, source_row):
             address = address.replace("$", "").upper()
             location = _location(base, sheet, ordinal, address)
             try:
@@ -436,8 +469,6 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                     context.finding(document, "macros", "xlm-formula", location, text=formula)
             except (ValueError, IndexError) as exc:
                 context.problem(document, ("cells", "formulas"), str(exc), location)
-    if visited != count:
-        context.problem(document, ("cells", "formulas"), "worksheet cell outside a row", _location(base, sheet, ordinal))
     for span in ranges:
         first = span.split(":", 1)[0]
         location = _location(base, sheet, ordinal, first)
@@ -449,10 +480,13 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
         if node.attrib.get("hidden") in ("true", "1"):
             context.finding(document, "hidden_structures", "hidden-column", _location(base, sheet, ordinal),
                             **node.attrib)
+    targets = defaultdict(list)
+    for relation in relations:
+        targets[relation.get("Id")].append(relation)
     for node in _descendants(root, "hyperlink"):
         attributes = _attrs(node)
         location = _location(base, sheet, ordinal) | {"range": attributes.get("ref")}
-        links = [relation for relation in relations if relation.get("Id") == attributes.get("id")]
+        links = targets.get(attributes.get("id"), ())
         for relation in links:
             context.finding(document, "links", "cell-hyperlink", location,
                             target=relation.get("Target"), source_attributes=attributes,
@@ -754,7 +788,8 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                     _cell_record(context, document, location, value=value, value_type=kind,
                                  formula=formula, cache=cache, error=error, merge_origin=origin,
                                  merge_range=merge_range, raw_value=raw, source_attributes=cell.attrib,
-                                 source_repetition=repetition, **({"note": note} if note else {}))
+                                 source_repetition=repetition,      # repeated cells share one comment
+                                 note=note if (source_row, source_column) == (row_number, first_column) else None)
                 last_row, last_column = source_row, max(last_column, first_column + count - 1)
         row_number += repeat_rows
     column = 1
@@ -820,24 +855,28 @@ def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, p
 
 
 def _xls_streams(data: bytes, context: InspectionContext, document: str) -> tuple[tuple, list[dict]]:
-    """Return all compound streams and, of these, the readable BIFF workbook streams."""
+    """Return all compound streams and, of these, the BIFF workbook streams; unreadable ones have no data."""
     from brewdoc._compound import read_compound
 
     streams = read_compound(data, context, document)
     return streams, [entry for entry in streams if entry["kind"] == "stream"
-                     and entry["name"].casefold() in ("workbook", "book") and entry["data"] is not None]
+                     and entry["name"].casefold() in ("workbook", "book")]
 
 
 def _encrypted_xls(path: Path) -> bool:
     """Tell whether an XLS workbook stream is encrypted; an unreadable file is left to calamine."""
-    from brewdoc._biff import is_encrypted
+    from brewdoc._biff import find_filepass
 
     try:
         data = path.read_bytes()
     except OSError:
         return False
     _streams, workbooks = _xls_streams(data, _GridScan(), "document/000001")
-    return any(is_encrypted(entry["data"]) for entry in workbooks)
+    if workbooks and all(entry["data"] is not None for entry in workbooks):
+        return any(find_filepass(entry["data"]) is not None for entry in workbooks)
+    # python-calamine also opens containers that the strict reader refuses, so walk the raw records behind the header.
+    found = (find_filepass(data, start.start()) for start in GLOBALS_BOF.finditer(data, 512))
+    return any(offset is not None and FILEPASS.match(data, offset) for offset in found)
 
 
 def _inspect_xls(data: bytes, context: InspectionContext, document: str):
@@ -845,6 +884,7 @@ def _inspect_xls(data: bytes, context: InspectionContext, document: str):
     from brewdoc._biff import inspect_biff_stream
 
     streams, workbooks = _xls_streams(data, context, document)
+    workbooks = [entry for entry in workbooks if entry["data"] is not None]
     if not workbooks:
         context.problem(document, WORKBOOK_CAPABILITIES, "CFB workbook stream missing", {"kind": "source"})
     for entry in workbooks:
@@ -1049,7 +1089,8 @@ class _GridScan(InspectionContext):
         super().__init__(limits={"source_bytes": 2**63, "records": 2 * MAX_GRID_CELLS})
         self.markers = defaultdict(dict)
         self.stored = defaultdict(dict)
-        self.finished, self.lost = set(), set()
+        self.declared, self.finished, self.lost = set(), set(), set()
+        self.unplaced = set()                      # sheets with a cell whose address nothing states
         self.failure = None
 
     def component(self, *args, **kwargs) -> str:
@@ -1063,13 +1104,18 @@ class _GridScan(InspectionContext):
     def problem(self, document, capabilities, reason, location) -> None:
         """Remember sheets with a native record that could hold an unreadable cell."""
         if "cells" in capabilities:
-            self.lost.add(location.get("sheet_ordinal"))
+            ordinal = location.get("sheet_ordinal")
+            self.lost.add(ordinal)
+            if reason == OUTSIDE_ROW and "cell" not in location:
+                self.unplaced.add(ordinal)
         super().problem(document, capabilities, reason, location)
 
     def finding(self, document, capability, kind, location, **fields) -> str:
         """Keep plain cells as coordinates; merges and foldable ODS repeats stay complete records."""
         if "occupied_range" in fields:           # every ZIP reader emits this after its last cell
             self.finished.add(fields.get("sheet_ordinal", location.get("sheet_ordinal")))
+        if kind == "sheet":
+            self.declared.add(location.get("sheet_ordinal"))
         if kind not in ("cell", "blank-range", "sheet", "sheet-declaration"):
             return ""
         marker = _cell_marker(fields)

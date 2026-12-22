@@ -14,6 +14,7 @@ from brewdoc import common
 from brewdoc._inspection_common import INSPECTION_LIMITS
 from brewdoc.inspection import readable_projection
 from brewdoc.sheets import _render_book
+from test_biff import compound_book, record, stream
 from test_biff12 import _cell, _record, _row, _wide
 from test_inspect_workbook import _ods
 from test_spreadsheets import formula_book
@@ -313,19 +314,39 @@ def early_book(path):
     return path
 
 
+def outside_book(path):
+    """Write an XLSX error, a missing result and a number after the only row element."""
+    return fidelity_book(path, label="Inputs", rows=(
+        '<row r="1"><c r="A1"><v>1</v></c></row><c r="A2" t="e"><v>#DIV/0!</v></c>'
+        '<c r="A3"><f>1+2</f></c><c r="A4"><v>5</v></c>'))
+
+
+def trailing_book(path):
+    """Write numbers, an error and a blank as BIFF8 with 100 bytes behind the container, which calamine ignores."""
+    at = lambda row, column: struct.pack("<HHH", row, column, 0)
+    path.write_bytes(compound_book(stream(
+        record(0x0203, at(0, 0) + struct.pack("<d", 5)) + record(0x0205, at(0, 1) + b"\x07\1")
+        + record(0x0201, at(1, 0)) + record(0x0203, at(1, 1) + struct.pack("<d", 6)))) + bytes(100))
+    return path
+
+
 @pytest.mark.corpus
 @pytest.mark.parametrize("build, name, expected", [
     (recased_book, "case.xlsb", ("Sheet1", "A1:B5", "AB",
                                  DATE_ROWS % ((".0",) * 3) + "| 4 |  |  |\n| 5 | A5: 7.0 |  |\n")),
     (early_book, "early.ods", ("Inputs", "A1:A3", "A", "| 1 | A1: 7.0 |\n| 2 |  |\n| 3 | A3: 0.0 |\n")),
-], ids=["part-in-another-letter-case", "invalid-repeat-count"])
-def test_sheet_that_native_reading_leaves_early_keeps_values_with_a_notice(tmp_path, build, name, expected):
-    # GIVEN a sheet that calamine loads although the native reader stops early or cannot find its part
+    (outside_book, "outside.xlsx", ("Inputs", "A1:A4", "A",
+                                    "| 1 | A1: 1.0 |\n| 2 |  |\n| 3 |  |\n| 4 | A4: 5.0 |\n")),
+    (trailing_book, "trailing.xls", ("Bob's input", "A1:B2", "AB", "| 1 | A1: 5.0 |  |\n| 2 |  | B2: 6.0 |\n")),
+], ids=["part-in-another-letter-case", "invalid-repeat-count", "cells-outside-a-row", "bytes-behind-the-container"])
+def test_sheet_that_the_native_reader_cannot_fully_read_keeps_values_with_a_notice(tmp_path, build, name, expected):
+    # GIVEN a sheet that calamine loads although the native reader misses its part, some rows or some cells
     path = build(tmp_path / name)
     # WHEN it is converted
     code, _receipt, markdown = brewdoc.run(path)
     # THEN the sheet is complete, and its notice names no limit because none was reached
-    assert (code, body(markdown)) == (0, sheet_body(*expected, note=UNMARKED % "reader did not finish this sheet")), (
+    assert (code, body(markdown)) == (0, sheet_body(
+        *expected, note=UNMARKED % "reader could not fully read this sheet")), (
         "an error or a blank must not disappear without the notice")
 
 
@@ -346,6 +367,10 @@ def test_unselected_sheets_do_not_spend_the_budget_of_a_selected_sheet(tmp_path,
     pytest.param('<row r="1"><c r="A1"><v>1</v></c><c r="B1" t="s"><v>99</v></c></row>'
                  '<row r="1048576"><c r="XFD1048576"><v>2</v></c></row>', {},
                  "unreadable cells in a range above 2000000 cells", id="unreadable-cell-in-huge-range"),
+    pytest.param('<row r="2"><c r="A2"><v>1</v></c></row><c><v>7</v></c>', {},
+                 "worksheet cell outside a row", id="cell-after-the-last-row"),
+    pytest.param('<c r=""><v>7</v></c><row r="2"><c r="A2"><v>1</v></c></row>', {},
+                 "worksheet cell outside a row", id="cell-before-the-first-row"),
     pytest.param('<row r="1">%s</row>' % ("<c><v>1</v></c>" * 20), {"document_elements": 30},
                  "OOXML document_elements limit exceeded: xl/worksheets/sheet1.xml: 30", id="sheet-part-above-limit"),
 ])
@@ -359,6 +384,92 @@ def test_sheet_that_could_lose_cells_is_refused_by_name(tmp_path, monkeypatch, r
     assert (code, receipt["reason"], markdown) == (
         1, "sheet 'Big' cannot be rendered completely: " + reason, ""), (
         "a possibly incomplete sheet must be refused with its name and limit")
+
+
+class UnloadedWorkbook:
+    """A workbook that lists its sheets and fails a test that loads one."""
+
+    def __init__(self, path):
+        self.book = CalamineWorkbook.from_path(path)
+
+    from_path = classmethod(lambda cls, path: cls(path))
+    __enter__ = lambda self: self
+    __exit__ = lambda self, *exc: self.book.close()
+    __getattr__ = lambda self, name: getattr(self.book, name)
+
+    def get_sheet_by_name(self, name):
+        """Refuse the allocation that the caller must avoid."""
+        raise AssertionError("sheet loaded: " + name)
+
+
+@pytest.mark.corpus
+def test_xlsb_sheet_with_unknown_records_is_measured_before_calamine_loads_it(tmp_path, monkeypatch):
+    # GIVEN a distant value in a short cell record that only calamine knows, in a range above the load limit
+    path = module_book(tmp_path / "short.xlsb", _row(200) + _record(16, bytes(4) + struct.pack("<d", 7)), module=False)
+    with CalamineWorkbook.from_path(str(path)) as book:
+        assert book.get_sheet_by_name("Sheet1").end == (200, 1), "calamine must read the short record"
+    monkeypatch.setattr("brewdoc.sheets.MAX_GRID_CELLS", 100)
+    monkeypatch.setattr("brewdoc.sheets.CalamineWorkbook", UnloadedWorkbook)
+    # WHEN it is converted
+    code, receipt, _markdown = brewdoc.run(path)
+    # THEN the sheet is refused before its rectangle is allocated
+    assert (code, receipt["reason"]) == (
+        1, "sheet 'Sheet1' cannot be rendered completely: unreadable cells in a range above 100 cells"), (
+        "an unknown record can hide a cell that enlarges the allocation")
+
+
+@pytest.mark.corpus
+def test_xlsb_row_number_beyond_the_sheet_is_refused_instead_of_printed_empty(tmp_path):
+    # GIVEN a sheet whose only row has a number at which calamine stops without an error
+    path = tmp_path / "row.xlsb"
+    with zipfile.ZipFile(FIXTURES / "xlsb/calamine-date.xlsb") as source, zipfile.ZipFile(path, "w") as target:
+        for info in source.infolist():
+            data = source.read(info)
+            if info.filename == "xl/worksheets/sheet1.bin":
+                rows = _record(145) + _row(2_000_000) + _record(5, _cell(0, struct.pack("<d", 9)))
+                data = data[:data.index(_record(145))] + rows + data[data.index(_record(146)):]
+            target.writestr(info.filename, data)
+    # WHEN it is converted
+    code, receipt, markdown = brewdoc.run(path)
+    # THEN the stored value is not lost silently
+    assert (code, receipt["reason"], markdown) == (
+        1, "sheet 'Sheet1' cannot be rendered completely: python-calamine stopped before its last stored cell", ""), (
+        "a sheet with a stored value must never be printed empty")
+
+
+FAR_ODS = ('<table:table-row><table:table-cell office:value-type="float" office:value="5"/></table:table-row>'
+           '<table:table-row table:number-rows-repeated="59998"><table:table-cell/></table:table-row><table:table-row>'
+           '<table:table-cell table:number-columns-repeated="99"/><table:table-cell table:style-name="s"/></table:table-row>')
+FAR_XLS = record(0x0203, struct.pack("<HHHd", 0, 0, 0, 5)) + record(0x0201, struct.pack("<HHH", 59_999, 99, 0))
+
+
+@pytest.mark.parametrize("name, source, label", [
+    ("far.xls", compound_book(stream(FAR_XLS)), "Bob's input"), ("far.ods", _ods(FAR_ODS), "Inputs"),
+], ids=["xls", "ods"])
+def test_distant_blank_does_not_count_towards_the_load_limit(tmp_path, name, source, label):
+    # GIVEN one value and a formatted blank so far away that their rectangle exceeds the load limit
+    path = tmp_path / name
+    path.write_bytes(source)
+    # WHEN the renderer scans the source itself
+    markdown, _tally = brewdoc.render_book(path)
+    # THEN the sheet is shown, because calamine allocates nothing for the blank
+    assert body(markdown) == sheet_body(
+        label, "A1:CV60000\n\nEmpty row and column gaps are omitted; source addresses are preserved.", ("A", "CV"),
+        "| 1 | A1: 5.0 |  |\n| 60000 |  | CV60000: [blank] |\n"), "leftover formatting must not refuse a small sheet"
+
+
+def test_cells_of_unselected_ods_sheets_do_not_count_towards_the_limit(tmp_path, monkeypatch):
+    # GIVEN a sheet with 20 cells before the selected one, and a limit of 10 records
+    value = '<table:table-cell office:value-type="float" office:value="7"%s/>'
+    path = tmp_path / "two.ods"
+    path.write_bytes(_ods('<table:table-row>' + value % ' table:number-columns-repeated="20"' + '</table:table-row>'
+                          '</table:table><table:table table:name="Second"><table:table-row>' + value % "" + '</table:table-row>'))
+    monkeypatch.setattr("brewdoc._inspection_workbook.MAX_GRID_CELLS", 5)
+    # WHEN only the second sheet is rendered
+    markdown, _tally = brewdoc.render_book(path, sheets=("Second",))
+    # THEN no limit notice of the first sheet stands above its value
+    assert body(markdown) == sheet_body("Second", "A1:A1", "A", "| 1 | A1: 7.0 |\n").replace(
+        "000001", "000002").replace("Sheet 1", "Sheet 2"), "an unselected sheet must not spend the limit"
 
 
 def test_ods_sheet_that_native_reading_leaves_early_is_refused_above_the_load_limit(tmp_path, monkeypatch):

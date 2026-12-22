@@ -1212,15 +1212,14 @@ def _sheet(records, sheet, name, state, context, document):
     _emit_cells(cells, merges, shared, tables, sheet, name, state, context, document)
 
 
-def is_encrypted(data: bytes) -> bool:
-    """Tell whether FILEPASS stands in the workbook globals, before any record is decoded."""
-    offset = 0
+def find_filepass(data: bytes, offset: int = 0) -> int | None:
+    """Return the offset of FILEPASS in the workbook globals, before any record is decoded."""
     while offset + 4 <= len(data):
         kind, size = struct.unpack_from("<HH", data, offset)
         if kind in (0x002F, 0x000A):
-            return kind == 0x002F
+            return offset if kind == 0x002F else None
         offset += 4 + size
-    return False
+    return None
 
 
 def inspect_biff_stream(data: bytes, name: str, context, document: str, *, streams=()) -> None:

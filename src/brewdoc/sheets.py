@@ -16,7 +16,7 @@ from pathlib import Path
 
 from python_calamine import CalamineWorkbook
 
-from brewdoc._inspection_workbook import (MAX_GRID_CELLS, ODS_BLANK_MIN, _address, _calamine_panic_types,
+from brewdoc._inspection_workbook import (MAX_GRID_CELLS, ODS_BLANK_MIN, OUTSIDE_ROW, _address, _calamine_panic_types,
                                          _calamine_points, _cell_marker, _coordinate, _encrypted_xls,
                                          _ods_blank_runs, _scan_grid, _workbook_cell_findings, _xlsx_formulas,
                                          column_letters)
@@ -35,7 +35,7 @@ MAX_DENSE_CELLS = 100_000
 STORED_NUMBERS = "Stored numbers shown; date formats were not applied."
 UNMARKED_FACTS = ("All stored values are shown, but formula errors, missing cached results, merged ranges and explicit "
                   "blanks may be unmarked and appear empty or as 0: %s.")
-UNFINISHED = "native reader did not finish this sheet"
+UNREAD = "native reader could not fully read this sheet"
 
 VBA_PROJECT_KEY = "vba/project/000001"
 VBA_RELATIONSHIP_TYPE = "http://schemas.microsoft.com/office/2006/relationships/vbaProject"
@@ -240,16 +240,20 @@ def _sheet_values(book, path: Path, name: str, alias: str | None, cells: list, b
     """Load calamine values, or refuse a sheet whose cells could be lost; None means complete stored values."""
     limit = None if scan is None or ordinal in scan.finished else scan.stopped()
     suffix = path.suffix.lower()
-    # Every ZIP reader marks a sheet as finished; a native error can end one early without any limit.
-    early = scan is not None and suffix != ".xls" and ordinal not in scan.finished
-    gap = limit or (UNFINISHED if early else None)
-    lost = scan is not None and bool(gap or ordinal in scan.lost)
+    if scan is not None and ordinal in scan.unplaced:
+        raise BrewdocError("sheet '%s' cannot be rendered completely: %s" % (name, OUTSIDE_ROW))
+    # Every ZIP reader marks a sheet as finished, the XLS reader only as found.
+    # A native error can end one early or skip a cell without any limit.
+    early = scan is not None and ordinal not in (scan.declared if suffix == ".xls" else scan.finished)
+    unread = early or scan is not None and ordinal in scan.lost
+    gap = limit or (UNREAD if early or unread and suffix != ".xls" else None)
+    lost, exact = bool(limit or unread), ()
     if alias is not None:
         try:
             if suffix in (".ods", ".xls"):
                 allocated = [point for point in cells if point not in blanks]
             elif lost or scan is not None and None in scan.lost or _span(cells) > MAX_GRID_CELLS:
-                allocated = _calamine_points(path, alias)
+                allocated = exact = _calamine_points(path, alias)
                 lost = not allocated.issubset(cells)
             else:
                 allocated = cells
@@ -257,7 +261,11 @@ def _sheet_values(book, path: Path, name: str, alias: str | None, cells: list, b
             raise BrewdocError("sheet '%s' cannot be rendered completely: %s" % (name, exc)) from exc
         if _span(allocated) <= MAX_GRID_CELLS:
             sheet = book.get_sheet_by_name(alias)
-            if sheet.start is None or _span([sheet.start, sheet.end]) <= MAX_GRID_CELLS:
+            edges = [] if sheet.start is None else [(row + 1, column + 1) for row, column in (sheet.start, sheet.end)]
+            if _span([*exact, *edges]) != _span(edges):
+                raise BrewdocError("sheet '%s' cannot be rendered completely: "
+                                   "python-calamine stopped before its last stored cell" % name)
+            if _span(edges) <= MAX_GRID_CELLS:
                 return sheet, gap
             lost = True                          # calamine found distant cells that the native scan did not
     if lost:
@@ -391,11 +399,19 @@ def _sheet_relation_id(element: ET.Element, name: str) -> str:
     raise BrewdocError("worksheet relationship is missing for sheet %s" % name)
 
 
+def _sheet_formulas(root: ET.Element, sheet: str) -> Iterator[tuple[str, ET.Element]]:
+    """Yield formulas with addresses, or refuse one whose address nothing states."""
+    for address, formula in _xlsx_formulas(root):
+        if address is None:
+            raise BrewdocError("sheet '%s' has a formula outside a row and without an address" % sheet)
+        yield address, formula
+
+
 def _formula_cells(root: ET.Element, sheet: str) -> tuple[CellFormula, ...]:
     """Read formula elements, including empty shared followers."""
     return tuple(CellFormula(sheet, address, "".join(formula.itertext()),
                              tuple(sorted(formula.attrib.items())))
-                 for address, formula in _xlsx_formulas(root))
+                 for address, formula in _sheet_formulas(root, sheet))
 
 
 def _read_formula_artifacts(path: Path, sheets, references=False,
@@ -438,7 +454,7 @@ def _read_formula_artifacts(path: Path, sheets, references=False,
                 root = _xml_part(package, target, budget)
                 key = "formula/sheet/%06d" % ordinal
                 if references:
-                    count = sum(1 for _formula in _xlsx_formulas(root))
+                    count = sum(1 for _formula in _sheet_formulas(root, name))
                     if count:
                         artifacts.append(ArtifactRef(
                             key, "formula", "available", count,

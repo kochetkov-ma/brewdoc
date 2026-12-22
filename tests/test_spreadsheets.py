@@ -617,6 +617,41 @@ def test_formulas_without_a_cell_address_take_it_from_their_position(tmp_path):
         "an address that the source leaves out must follow from the row and the previous cell")
 
 
+def test_empty_cell_address_counts_as_an_omitted_one(tmp_path):
+    # GIVEN a formula cell whose address is present but empty, which calamine refuses to load
+    path = formula_book(tmp_path / "book.xlsx")
+    sheet = zipfile.ZipFile(path).read("xl/worksheets/sheet2.xml")
+    rewrite_member(path, "xl/worksheets/sheet2.xml", sheet[sheet.index(b"<row"):sheet.index(b"</sheetData>")],
+                   b'<row r="1"><c r="A1"><v>1</v></c><c r=""><f>A1</f><v>1</v></c></row>')
+    # WHEN the formula artifact and the inspection read it
+    artifact, = brewdoc.read_formulas(path, sheets=("Calc",))
+    findings = brewdoc.inspect_document(path)["findings"]
+    # THEN both place it behind the cell before
+    assert ([(item.cell, item.formula) for item in artifact.formulas],
+            [item["location"]["cell"] for item in findings
+             if item["kind"] == "cell" and item["location"]["sheet"] == "Calc"]) == ([("B1", "A1")], ["A1", "B1"]), (
+        "an empty address must not stop the readers that do not need calamine")
+
+
+@pytest.mark.parametrize("rows", [
+    b'<c><f>A2*7</f><v>7</v></c><row r="2"><c r="A2"><v>1</v></c></row>',
+    b'<row r="2"><c r="A2"><v>1</v></c></row><c r=""><f>A2*7</f><v>7</v></c>',
+], ids=["before-the-first-row", "after-the-last-row"])
+def test_formula_without_an_address_outside_a_row_is_refused(tmp_path, rows):
+    # GIVEN a formula cell that neither states an address nor stands in a row that gives one
+    path = formula_book(tmp_path / "book.xlsx")
+    sheet = zipfile.ZipFile(path).read("xl/worksheets/sheet2.xml")
+    rewrite_member(path, "xl/worksheets/sheet2.xml", sheet[sheet.index(b"<row"):sheet.index(b"</sheetData>")], rows)
+    # WHEN the formula artifact and the conversion are requested
+    code, receipt, markdown = brewdoc.run(path, sheets=("Calc",))
+    # THEN both refuse by name instead of guessing an address
+    assert (code, receipt["reason"], markdown) == (
+        1, "sheet 'Calc' cannot be rendered completely: worksheet cell outside a row", ""), "no address may be invented"
+    with pytest.raises(brewdoc.BrewdocError, match=exact(
+            "sheet 'Calc' has a formula outside a row and without an address")):
+        brewdoc.read_formulas(path, sheets=("Calc",))
+
+
 def test_formula_models_are_immutable(tmp_path):
     # GIVEN one formula artifact read from a workbook
     artifact = brewdoc.read_formulas(formula_book(tmp_path / "book.xlsx"), sheets=("Calc",))[0]
@@ -684,6 +719,7 @@ DAMAGED_CODEPAGE = record(0x0042, b"\xcc\xd7")
     pytest.param(FILEPASS_XOR + DAMAGED_CODEPAGE, "Workbook is password protected", id="xor"),
     pytest.param(FILEPASS_XOR, "Workbook is password protected", id="xor-readable-by-calamine"),
     pytest.param(FILEPASS_RC4, "Workbook is password protected", id="rc4"),
+    pytest.param(record(0x0086) + FILEPASS_XOR, "Workbook is password protected", id="after-write-protection"),
     pytest.param(DAMAGED_CODEPAGE, "Cfb error: Codepage D7CC not found", id="damaged-not-encrypted"),
 ])
 def test_encrypted_xls_is_refused_as_password_protected(tmp_path, leading, reason):
@@ -695,6 +731,24 @@ def test_encrypted_xls_is_refused_as_password_protected(tmp_path, leading, reaso
     # THEN encryption is named as the reason and other damage keeps its own
     with pytest.raises(brewdoc.BrewdocError, match=exact("spreadsheet unreadable: %s: %s" % (path, reason))):
         brewdoc.render_book(path)
+
+
+@pytest.mark.parametrize("damage", [
+    lambda data: data + bytes(100), lambda data: data[:34] + b"\x01" + data[35:],
+], ids=["trailing-bytes", "reserved-header-byte"])
+@pytest.mark.parametrize("leading, outcome", [
+    (FILEPASS_XOR, (1, "Workbook is password protected")), (record(0x0086) + FILEPASS_XOR, (1, "Workbook is password protected")),
+    (record(0x005C, stream(b"")[:20] + "/wiki".encode("utf-16-le")), (0, "0 column splits")),
+], ids=["xor", "xor-after-write-protection", "healthy"])
+def test_encryption_is_found_in_containers_that_only_calamine_opens(tmp_path, damage, leading, outcome):
+    # GIVEN a workbook that the strict reader refuses, encrypted or with text that resembles an encryption record
+    path = tmp_path / "book.xls"
+    path.write_bytes(damage(compound_book(stream(record(0x0203, struct.pack("<HHHd", 0, 0, 0, 42.0)),
+                                                 globals_records=leading))))
+    # WHEN it is converted
+    code, receipt, _markdown = brewdoc.run(path)
+    # THEN ciphertext never passes as cell text, and a healthy workbook is still read
+    assert (code, re.split("[:,] ", receipt["reason"])[-1]) == outcome, "encryption must not depend on the container"
 
 
 def source_identity_rows(path: Path) -> str:
