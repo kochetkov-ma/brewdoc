@@ -632,7 +632,8 @@ def test_package_versions_and_platform_filters_are_exact(npm_builder):
     main = npm_builder.package_metadata(version)
     linux = npm_builder.package_metadata(version, "linux-x64")
 
-    # THEN optional dependencies and platform admission remain exact.
+    # THEN optional dependencies, the Node range and platform admission remain exact.
+    assert main["engines"] == {"node": ">=24.21.0 <27"}, "Node 24 to 26 may install the launcher"
     assert main["optionalDependencies"] == {
         "brewdoc-linux-x64-glibc": version,
         "brewdoc-darwin-arm64": version,

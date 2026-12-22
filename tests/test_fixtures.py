@@ -35,8 +35,9 @@ SNAPSHOT_KEYS = {
     True: RECEIPT_KEYS + ("markdown_schema", "unit_keys", "artifacts"),
 }
 SCAN = "pdf/us-patent-223898-scan.pdf"
-CORPUS_FILES = 68
-CORPUS_BYTES = 5_978_461
+EMPTY = ("odp/tika-testMasterFooter.odp", "odp/tika-testODPMacro.odp")   # no text on any slide
+CORPUS_FILES = 69
+CORPUS_BYTES = 6_013_287
 PROVENANCE = ("SOURCES.md", "receipts.json")
 ROW = re.compile(r"^\| `(?P<path>[^`]+)` \| (?P<url>\S+) \| \[(?P<license>[^\]]+)\]\((?P<link>[^)]+)\)"
                  r" \| `(?P<sha256>[0-9a-f]{64})` \| (?P<size>\d+) \| (?P<shape>.+) \|$")
@@ -57,7 +58,7 @@ ENCODINGS = {suffix: "utf-8" for suffix in
              (".docx", ".pptx", ".ods", ".xls", ".xlsb", ".xlsm", ".xlsx", ".odt", ".odp", ".eml")}
 RENDERABLE = [(rel, ENCODINGS.get(Path(rel).suffix.lower(), "ascii"))
               for rel in fixture_files(SUPPORTED)
-              if Path(rel).suffix.lower() not in {".html", ".epub", ".md", ".txt", ".pdf"}]
+              if Path(rel).suffix.lower() not in {".html", ".epub", ".md", ".txt", ".pdf"} and rel not in EMPTY]
 TEXT_FIXTURES = fixture_files((".md", ".txt"))
 HTML_FIXTURES = fixture_files((".html",))
 EPUB_FIXTURES = fixture_files((".epub",))
@@ -307,6 +308,19 @@ def test_the_scanned_patent_is_refused_by_name():
         "no text layer: 5 of 5 pages carry zero characters in %s - this reader does no OCR" % path,
         "",
     ), "a scan must be refused, never rendered empty"
+
+
+@pytest.mark.parametrize("rel", EMPTY)
+def test_a_presentation_without_text_is_refused_and_keeps_the_output(rel, tmp_path):
+    # GIVEN a real presentation with only empty placeholders and one shape without text, and an earlier output
+    out = tmp_path / "earlier.md"
+    out.write_bytes(b"earlier output")
+    # WHEN it is converted
+    rc, line, markdown = service.run(FIXTURES / rel, out)
+    # THEN the snapshot is a refusal that names the cause, and the output stays
+    assert (snapshot(rc, line), line["reason"], markdown, out.read_bytes()) == (
+        RECEIPTS[rel], "no readable text: %s" % (FIXTURES / rel), "", b"earlier output",
+    ), "a document without any text must be refused, never rendered empty"
 
 
 def test_every_unsupported_format_fixture_is_refused_by_suffix():

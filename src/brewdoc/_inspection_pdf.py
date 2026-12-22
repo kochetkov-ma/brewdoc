@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 from itertools import chain
+import logging
 import re
 import xml.etree.ElementTree as ET
 import zlib
@@ -13,7 +14,7 @@ from pdfminer.pdfdevice import PDFTextDevice
 from pdfminer.pdffont import PDFUnicodeNotDefined
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
 from pdfminer.pdfpage import PDFPage
-from pdfminer.pdftypes import PDFObjRef, PDFStream
+from pdfminer.pdftypes import PDFObjRef, PDFStream, stream_value
 from pdfminer.psparser import PSKeyword, PSLiteral
 from pdfminer.utils import decode_text
 
@@ -713,10 +714,10 @@ def _inspect_graph(document, objects, components, streams, sources, context, doc
 class _ImageOccurrences:
     """Replay admitted source content while keeping payload inventory physically distinct."""
 
-    def __init__(self, pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots):
+    def __init__(self, pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays):
         self.pdf, self.pages, self.objects, self.sources = pdf, pages, objects, sources
         self.context, self.document, self.version = context, document, version
-        self.decode_stream, self.cache = decode_stream, cache
+        self.decode_stream, self.cache, self.replays = decode_stream, cache, replays
         self.parsed, self.interpretations, self.content_seen, self.annotations_seen = {}, set(), set(), set()
         self.active_fonts, self.active_declarations = set(), set()
         location = {"kind": "pdf", "dictionary_path": "Images/AlternateRoots"}
@@ -918,18 +919,32 @@ class _ImageOccurrences:
             identities.append((identity["encoded_artifact"], identity["decoded_artifact"]))
         key = tuple(identities), interpretation, self.version
         if key not in self.parsed:
+            # Only inline images read colours or the exact version, so plain programs fit every supported revision.
+            program = self.version > (0, 0), *(segment["data"] for segment in segments)
+            known, used = (self.replays or {}).get(program), self.context.consumed.copy()
+            if known is not None and self.context.admit(*known[0]):
+                self.parsed[key] = known[1], [segment["source"] for segment in segments]
+                return self.parsed[key], interpretation
             records = []
             try:
                 for record in iter_content(segments, self.context, location,
                                            resolve_color=lambda name: self.color(colors.get(name)),
                                            version=self.version, decode=self.inline_decode):
                     self.context.charge("records", 1, location)
+                    record.pop("operands", None)
                     records.append(record)
             except ContentError as exc:
                 origin = exc.segments[0]["source"] if exc.segments else location
                 self.problem(str(exc), self.location(origin, decoded_span=exc.span, source_segments=exc.segments))
+                program = None
             self.context.charge("records", 1, location)
-            self.parsed[key] = records
+            self.parsed[key] = records, None
+            # Past half the record limit another whole revision rarely fits, so storing would mostly hold memory.
+            if (self.replays is not None and program and self.context.consumed["records"] * 2 < self.context.limits["records"]
+                    and all(record["operator"] != "BI" for record in records)):
+                stored = list(_located(records, [None] * len(segments)))
+                self.replays[program] = _spent(self.context, used), stored
+                self.parsed[key] = stored, [segment["source"] for segment in segments]
         return self.parsed[key], interpretation
 
     def inline(self, record, interpretation, bundle):
@@ -1118,7 +1133,7 @@ class _ImageOccurrences:
             xobjects = self.value(bundle["values"].get("XObject", {}))
             if not isinstance(xobjects, dict):
                 raise BrewdocError("PDF XObject resources is not a dictionary")
-            for record in records:
+            for record in _located(*records):
                 location = self.location(record["segments"][0]["source"], operator=record["operator"],
                                          operator_ordinal=record["operator_ordinal"], operator_span=record["span"],
                                          source_segments=record["segments"])
@@ -1258,9 +1273,23 @@ class _ImageOccurrences:
             self.problem(str(exc), location)
 
 
-def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=()):
-    """Inspect one admitted revision view; only physical inline identity survives in cache."""
-    _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots).run()
+def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=(), replays=None):
+    """Inspect one admitted revision view; only inline identity and plain programs survive it."""
+    _ImageOccurrences(pdf, pages, objects, sources, context, document, version, decode_stream, cache, roots, replays).run()
+
+
+def _spent(context, used):
+    """Total the charges `InspectionContext.admit` can repeat."""
+    return [context.consumed[name] - used[name] for name in ("decoded_bytes", "retained_bytes", "records")]
+
+
+def _located(records, sources):
+    """Bind operator records to one view's content sources, or to none while they are stored."""
+    if sources is None:
+        yield from records
+        return
+    for record in records:
+        yield record | {"segments": [part | {"source": sources[part["segment_ordinal"] - 1]} for part in record["segments"]]}
 
 
 def _difference_names(encoding):
@@ -1286,10 +1315,10 @@ def _difference_names(encoding):
 class _FontManager(PDFResourceManager):
     """Bind recovered source encodings to actual font instances instead of BaseFont names."""
 
-    def __init__(self, objects, components, streams, context, document):
+    def __init__(self, objects, components, streams, context, document, replays):
         super().__init__()
         self.objects, self.components, self.streams = objects, components, streams
-        self.context, self.document = context, document
+        self.context, self.document, self.replays, self.frozen = context, document, replays, {}
         self.font_sources, self.named_sources, self.headers = {}, {}, {}
         self.named_glyphs = 0
 
@@ -1366,6 +1395,57 @@ class _FontManager(PDFResourceManager):
         return source
 
 
+def _frozen(value, objects):
+    """List every value a font can read; a missing, undecoded or widely linked one never compares equal."""
+    pending, known, seen = [value], [repr(value)], set()
+    while pending:
+        item = pending.pop()
+        if isinstance(item, PDFObjRef):
+            if item.objid in seen:
+                continue
+            seen.add(item.objid)
+            item = objects.get(item.objid) if len(seen) <= 64 else None
+            known.append(object() if item is None else repr(item))
+        if isinstance(item, PDFStream):
+            known.append(object() if item.data is None else item.data)
+            item = item.attrs
+        if isinstance(item, (dict, list)):
+            pending.extend(item.values() if isinstance(item, dict) else item)
+    return tuple(known)
+
+
+class _TextInterpreter(PDFPageInterpreter):
+    """Reuse decoded text between revisions only for equal content, fonts and colour spaces."""
+
+    def do_Do(self, xobjid_arg):
+        self.device.replayable = False
+        super().do_Do(xobjid_arg)
+
+    def execute(self, streams):
+        """Replay after resolving, because what a reference charges depends on its revision chain."""
+        device, manager = self.device, self.rsrcmgr
+        admitted = [manager.objects.get(getattr(item, "objid", None)) for item in streams]
+        if manager.replays is None or not device.replayable or not all(isinstance(item, PDFStream) for item in admitted):
+            return super().execute(streams)
+        filters = [[item.attrs.get(name) for name in ("Filter", "F", "DecodeParms", "DP", "FDecodeParms")] for item in admitted]
+        fonts = [(name, manager.frozen.get(font) or manager.frozen.setdefault(
+            font, _frozen(manager.font_sources[font][1], manager.objects))) for name, font in self.fontmap.items()]
+        key = tuple(item.data for item in admitted), _frozen(filters, {}), repr(self.csmap), tuple(fonts)
+        streams = [stream_value(item) for item in streams]
+        known, used, created = manager.replays.get(key), device.context.consumed.copy(), len(manager.font_sources)
+        if known is not None and device.context.admit(*known[0]):
+            return device.fragments.append(known[1])
+        logger = logging.getLogger("pdfminer.pdfinterp")
+        logger.addFilter(device.warned)
+        try:
+            super().execute(streams)
+        finally:
+            logger.removeFilter(device.warned)
+        # An undefined font name builds a fallback font here, whose warnings each revision repeats.
+        if device.replayable and len(manager.font_sources) == created:
+            manager.replays[key] = _spent(device.context, used), "".join(device.fragments)
+
+
 class _TextDevice(PDFTextDevice):
     """Use the installed font decoder without retaining a second page layout."""
 
@@ -1373,7 +1453,12 @@ class _TextDevice(PDFTextDevice):
         super().__init__(manager)
         self.context, self.document, self.location = context, document, location
         self.fragments, self.byte_size = [], 0
-        self.text_show_ordinal = 0
+        self.text_show_ordinal, self.replayable = 0, True
+
+    def warned(self, _record):
+        """Decode a page that logs warnings in every revision, so stderr repeats them."""
+        self.replayable = False
+        return True
 
     def _append(self, text):
         size = len(text.encode("utf-8"))
@@ -1399,6 +1484,7 @@ class _TextDevice(PDFTextDevice):
                 try:
                     text = font.to_unichr(cid)
                 except PDFUnicodeNotDefined:
+                    self.replayable = False
                     source = self.rsrcmgr.named_source(font)
                     glyph = source["mapping"].get(cid)
                     if glyph is None:
@@ -1425,9 +1511,9 @@ class _TextDevice(PDFTextDevice):
         self._append("\n")
 
 
-def _page_text(document, pages, objects, components, streams, context, document_id, sources):
+def _page_text(document, pages, objects, components, streams, context, document_id, sources, replays):
     """Recover page and standalone Form XObject text after bounded stream admission."""
-    manager = _FontManager(objects, components, streams, context, document_id)
+    manager = _FontManager(objects, components, streams, context, document_id, replays)
     text_sources = [(attributes, sources[object_id]["location"] | scope | {
         "dictionary_path": "Page/Contents"}, "pdf-page-text") for object_id, attributes, scope in pages]
     text_sources.extend((value, sources[object_id]["location"] | {"dictionary_path": "Object"}, "pdf-xobject-text")
@@ -1439,7 +1525,7 @@ def _page_text(document, pages, objects, components, streams, context, document_
                 attributes = {"MediaBox": _resolve(attributes.attrs.get("BBox", [0, 0, 1, 1])),
                               "Resources": _resolve(attributes.attrs.get("Resources", {})), "Contents": attributes}
             with _TextDevice(manager, context, document_id, location) as device:
-                PDFPageInterpreter(manager, device).process_page(
+                _TextInterpreter(manager, device).process_page(
                     PDFPage(document, location["object_id"], attributes, None))
             text = "".join(device.fragments)
             if text.strip("\x0c\n\r\t "):
@@ -1525,7 +1611,7 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory):
     return value, result
 
 
-def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embedded):
+def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embedded, replays):
     """Inspect effective rows through one checked resolver and discard all native maps afterward."""
     objects, sources, alternate = {}, {}, []
     pdf._inspection_id = document
@@ -1580,11 +1666,11 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
         return source.decode(stream, pdf, location) if hasattr(stream, "_source_span") else _decode_stream(stream, context, location)
 
     _image_occurrences(pdf, page_rows, objects, sources, context, document,
-                       version=version, decode_stream=decode, cache=image_cache, roots=alternate)
+                       version=version, decode_stream=decode, cache=image_cache, roots=alternate, replays=replays)
     if context.exhausted:
         exhausted = context.exhausted[-1]
         raise InspectionLimit("inspection %s limit exceeded: %d" % (exhausted["limit"], exhausted["maximum"]))
-    named_glyphs = _page_text(pdf, page_rows, objects, components, streams, context, document, sources)
+    named_glyphs = _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
     roots = [(value, entry["location"] | {"source_component": entry["component"],
                "source_selection": "nonselected-xref-row"}, ()) for _object_id, value, entry in alternate]
     _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded, roots=roots, pages=[])
@@ -1659,7 +1745,7 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
     if context.exhausted:
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
-    named_glyphs = 0
+    named_glyphs, replays = 0, {} if len(source.revisions) > 1 else None
 
     def embedded(payload, filename, _context, **metadata):
         """Inspect each physical attachment once while retaining every trigger finding."""
@@ -1673,7 +1759,7 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
         try:
             with source.view(revision["id"]) as pdf:
                 named_glyphs += _pdf_view(source, pdf, context, document, inventory, image_cache,
-                                           embedded if scan_embedded is not None else None)
+                                           embedded if scan_embedded is not None else None, replays)
         except InspectionLimit as exc:
             location = context.exhausted[-1]["location"] if context.exhausted else {"kind": "pdf"}
             context.problem(document, CAPABILITIES, str(exc), location)

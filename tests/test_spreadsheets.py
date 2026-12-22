@@ -466,7 +466,7 @@ def test_run_reports_a_non_iterable_or_bare_string_selection_as_a_selection_erro
     # GIVEN a readable workbook and a selection that is not a sequence of names
     path = formula_book(tmp_path / "book.xlsx")
     # WHEN run receives it
-    actual = brewdoc.run(path, sheets=selection)
+    actual = rendering_result(brewdoc.run(path, sheets=selection))
     # THEN the receipt carries the same selection error as the raising entry points
     assert actual == (1, refused("sheet selection must be a sequence of names"), ""), (
         "run must report the shared selection error, not an unreadable-file error"

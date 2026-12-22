@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from inspection_contract import rendering_bytes, rendering_result
+from inspection_contract import rendering_result
 
 import brewdoc
 from test_contract import NOT_APPLICABLE, schema_two, zero_tally
@@ -35,8 +35,8 @@ def test_docx_ignores_near_match_namespaces_inside_valid_word_body(tmp_path, nam
     ), "namespace suffixes, unqualified tags and different local-name case must stay excluded"
 
 
-def test_empty_docx_body_keeps_one_empty_chapter_and_exact_success_receipt(tmp_path):
-    # GIVEN an empty main-story body with no heading or paragraph
+def test_empty_docx_body_keeps_one_empty_chapter_and_the_service_refuses_it(tmp_path):
+    # GIVEN an empty main-story body with no heading or paragraph and an earlier output
     path = docx(tmp_path / "empty.docx", "")
     out = tmp_path / "empty.md"
     omissions = ["images, charts, diagrams and embedded objects - only names and alternative text",
@@ -49,20 +49,19 @@ def test_empty_docx_body_keeps_one_empty_chapter_and_exact_success_receipt(tmp_p
         count=1, keys="chapter/000001", pages=0, sheets=0, chapters=1, tables=0, text_regions=0,
         omissions="\n".join("- " + item for item in omissions),
         contents='- [Chapter 1: "Body"](#brewdoc-chapter-000001)')
-    receipt = {"file_ok": True, "route": "doc", "source": "empty.docx", "out": str(out),
-               "reason": "doc rendered: 1 chapters, 0 tables, 0 text regions, 0 column splits",
-               "receipt_schema": "brewdoc.receipt/1", "unit_kind": "chapter", "units": 1,
+    receipt = {"file_ok": False, "route": "doc", "source": "empty.docx", "out": None,
+               "reason": "no readable text: %s" % path,
+               "receipt_schema": "brewdoc.receipt/1", "unit_kind": "chapter", "units": 0,
                "tables": 0, "text_regions": 0, "columns_split": 0, "broken_ligature_words": 0,
-               "dropped": zero_tally()["dropped"], "not_carried": omissions, "artifacts": [],
-               "markdown_schema": "brewdoc.markdown/2", "unit_keys": ["chapter/000001"]}
-    assert out.exists() is False, "the empty-document output must start absent"
+               "dropped": zero_tally()["dropped"], "not_carried": omissions}
+    out.write_bytes(b"earlier output")
     # WHEN both adapter and service render the empty document
     rendered = brewdoc.render_doc(path)
-    result = rendering_result(brewdoc.run(path, out), out)
-    # THEN the empty Body chapter is navigable and counted without a text region
-    assert (rendered, result, rendering_bytes(out.read_bytes())) == (
-        (expected, {**zero_tally(), "chapters": 1}), (0, receipt, expected), expected.encode("ascii"),
-    ), "empty DOCX must preserve complete metadata, body hashes, receipt and output bytes"
+    result = rendering_result(brewdoc.run(path, out))
+    # THEN the adapter keeps the empty Body chapter and the service refuses it without touching the output
+    assert (rendered, result, out.read_bytes()) == (
+        (expected, {**zero_tally(), "chapters": 1}), (1, receipt, ""), b"earlier output",
+    ), "an empty DOCX must keep its adapter document and must not become an empty success"
 
 
 def package(path: Path, members: dict[str, str | bytes]) -> Path:

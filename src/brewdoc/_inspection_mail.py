@@ -13,7 +13,7 @@ from email.parser import BytesHeaderParser
 from pathlib import PurePath
 
 from brewdoc._inspection_common import InspectionContext
-from brewdoc._ole import embedded_document_name
+from brewdoc._ole import ZIP_STARTS, embedded_document_name
 from brewdoc.common import BrewdocError
 
 _MAIL_CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms",
@@ -46,7 +46,7 @@ def _embedded_name(data, filename, media_type, charset, location, context):
     hinted = _MIME_SUFFIXES.get(media_type) or (original_suffix if original_suffix in _SUPPORTED else None)
     base = filename or "mime-%s" % location["mime_path"]
     detected = None
-    if data.startswith((b"PK\x03\x04", b"PK\x05\x06")):       # before PDF, which an archive may store at its start
+    if data.startswith(ZIP_STARTS):       # before PDF, which an archive may store at its start
         recognized = embedded_document_name("mime-payload", data, context, location)
         detected = PurePath(recognized).suffix if recognized else None
         if detected == ".xlsx" and hinted == ".xlsm":

@@ -263,8 +263,9 @@ def stored(*members):
 @pytest.mark.parametrize("data,expected", [
     (stored("report.pdf"), None),
     (stored("word/media/report.pdf", "word/document.xml"), "Package.docx"),
+    (b"PK\x07\x08" + stored("report.pdf"), None),
     (b"\n" + PDF, "Package.pdf"),
-], ids=["archive", "document", "bare-pdf"])
+], ids=["archive", "document", "spanned-archive", "bare-pdf"])
 def test_an_archive_that_stores_a_pdf_is_never_a_pdf(data, expected):
     # GIVEN a PDF header where a bare PDF may have it, alone or inside an archive.
     assert b"%PDF-" in data[:1024], "the PDF header must lie within the searched bytes"

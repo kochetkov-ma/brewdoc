@@ -35,7 +35,7 @@ def test_installed_smoke_makes_only_two_fresh_base_installations(tmp_path, monke
         calls.append(arguments)
         replies = {('uv', '--version'): b'uv 0.14.0', ('git', 'rev-parse'): ('a' * 40).encode()}
         report = {'verification_scope': 'smoke', 'oracle': [], 'probes': [{'probe': 'epub2'}, {'probe': 'formula'}],
-                  'inspection_api': inspection_api, 'inspection': inspection}
+                  'inspection_api': inspection_api, 'inspection': inspection, 'installed_bytes': {'brewdoc': 1}}
         return subprocess.CompletedProcess(arguments, 0, replies.get(tuple(arguments[:2]), json.dumps(report).encode()), b'')
 
     monkeypatch.setattr(INSTALL, 'command', command)
@@ -56,12 +56,13 @@ def test_installed_smoke_makes_only_two_fresh_base_installations(tmp_path, monke
         'both base installations require the complete packet-bound fifteen-case evidence')
 
 
-@pytest.mark.parametrize('child_change,count,expectation', [
-    ({}, 4, nullcontext()),
-    ({'version': '3.14.6'}, 1, pytest.raises(ValueError, match='Installed verification runtime differs from the selected cell')),
-    ({'soabi': 'cpython-314t-darwin'}, 1, pytest.raises(ValueError, match='Installed verification runtime differs from the selected cell')),
+@pytest.mark.parametrize('child_change,sizes,count,expectation', [
+    ({}, {'brewdoc': 1}, 4, nullcontext()),
+    ({}, None, 1, pytest.raises(ValueError, match='Installed size evidence is missing')),
+    ({'version': '3.14.6'}, {'brewdoc': 1}, 1, pytest.raises(ValueError, match='Installed verification runtime differs from the selected cell')),
+    ({'soabi': 'cpython-314t-darwin'}, {'brewdoc': 1}, 1, pytest.raises(ValueError, match='Installed verification runtime differs from the selected cell')),
 ])
-def test_full_installations_bind_the_same_pair_to_four_independent_expected_runtimes(tmp_path, monkeypatch, child_change, count, expectation):
+def test_full_installations_bind_the_same_pair_to_four_independent_expected_runtimes(tmp_path, monkeypatch, child_change, sizes, count, expectation):
     # GIVEN the sealed full pair and one exact representative runtime
     from test_install_verification import fake_package_command, module_pair, public_api_case
 
@@ -84,7 +85,7 @@ def test_full_installations_bind_the_same_pair_to_four_independent_expected_runt
         calls.append(arguments)
         replies = {('uv', '--version'): b'uv 0.14.0', ('git', 'rev-parse'): ('a' * 40).encode()}
         child = {'runtime': {**identity, **child_change}, 'verification_scope': 'full',
-                 'inspection_api': inspection_api, 'inspection': inspection}
+                 'inspection_api': inspection_api, 'inspection': inspection, 'installed_bytes': sizes}
         return subprocess.CompletedProcess(arguments, 0, replies.get(tuple(arguments[:2]), json.dumps(child).encode()), b'')
 
     monkeypatch.setattr(INSTALL, 'command', command)
@@ -96,7 +97,7 @@ def test_full_installations_bind_the_same_pair_to_four_independent_expected_runt
     probes = [arguments for arguments in calls if 'probe' in arguments]
     assert [arguments[-4:] for arguments in probes] == [
         ['--expected-python', '3.14.7', '--target', 'macos-arm64']
-    ] * count, 'a substituted interpreter must stop immediately'
+    ] * count, 'a substituted interpreter or missing evidence must stop immediately'
     environments = [arguments[-1] for arguments in calls if arguments[:2] == ['uv', 'venv']]
     assert [Path(path).name for path in environments] == [f'env-{index}' for index in range(count)], \
         'every admitted consumer requires an independent environment'

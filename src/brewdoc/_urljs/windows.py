@@ -18,6 +18,7 @@ _ACTIVE_PROCESS = 0x08
 _PROCESS_MEMORY = 0x100
 _KILL_ON_CLOSE = 0x2000
 _RESERVE_STACK = 0x10000
+_LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800
 _PAGE_GUARD = 0x100
 CANCELLED = 0x42524443
 
@@ -144,7 +145,7 @@ def guarded_call(function: Callable, size: int):
             failure.append(exc)
         return 0
 
-    begin = ctypes.CDLL('ucrtbase')._beginthreadex
+    begin = ctypes.CDLL('ucrtbase.dll', winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)._beginthreadex
     begin.restype = c_size_t
     thread = begin(None, size, invoke, None, _RESERVE_STACK, None)
     if not thread:

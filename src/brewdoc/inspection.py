@@ -219,7 +219,7 @@ def _inspect_document(path: Path, *, source_provenance: dict | None = None,
             oversized = len(data) > context.limits["source_bytes"]
             actual_size = path.stat().st_size
     except OSError as exc:
-        raise BrewdocError("inspection source unreadable: %s: %s" % (path, exc)) from exc
+        raise BrewdocError("cannot read: %s: %s" % (path, exc.strerror or exc)) from exc
     source = {"name": path.name, "suffix": path.suffix.lower(), "byte_size": actual_size,
               "sha256": None if oversized else hashlib.sha256(data).hexdigest(), "kind": "local"}
     if source_provenance is not None:

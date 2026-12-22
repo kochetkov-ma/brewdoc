@@ -1,9 +1,9 @@
 # Corpus catalog
 
-The corpus contains **55 public Internet inputs and 0 generated inputs**:
+The corpus contains **56 public Internet inputs and 0 generated inputs**:
 9 PDFs, 6 DOCX documents, 1 ODT document, 2 EPUB publications, 4 PPTX presentations,
-1 ODP presentation, 22 workbooks, 7 HTML pages, 1 email message, 1 Markdown file
-and 1 plain text file, totaling 5,742,306 bytes. Original files remain in
+2 ODP presentations, 22 workbooks, 7 HTML pages, 1 email message, 1 Markdown file
+and 1 plain text file, totaling 5,777,132 bytes. Original files remain in
 [tests/fixtures](../tests/fixtures). Each input below links to its source file,
 public download and detailed annotation. [corpus.json](corpus.json) holds the
 searchable metadata, license links and immutable local hashes.
@@ -11,11 +11,12 @@ searchable metadata, license links and immutable local hashes.
 `core` contains 13 original government/research/reference/literary documents; `feature_probe`
 contains 20 public upstream Calamine examples and 10 public office-format
 examples, plus 6 MDN learning examples, 1 EPUBCheck example, 3 Tika email and
-OpenDocument examples and 2 public raw-text documents, 42 in total. Both groups
+OpenDocument examples, 1 Docling OpenDocument example and 2 public raw-text documents,
+43 in total. Both groups
 already appear in tests.
 Public provenance is separate from the feature-probe selection label. The
-manifest records 53 matches, one mismatch and one unavailable EPUB download that
-returned XHTML. Of the matches, 48 are verified downloads; the email, OpenDocument,
+manifest records 54 matches, one mismatch and one unavailable EPUB download that
+returned XHTML. Of the matches, 49 are verified downloads; the email, Tika OpenDocument,
 Markdown and text inputs match their retained SOURCES.md hashes and sizes without
 an upstream fetch. Stored inputs remain unchanged. The patent endpoint
 regenerates CreationDate; its explicit mismatch is confined to metadata in a
@@ -147,12 +148,14 @@ plain body. The DKIM signature header is inventoried, not verified.
 
 ## OpenDocument text and presentation
 
-Both packages have 16 archive members and one `content.xml` body. Annotations
+The Tika packages have 16 archive members, the Docling package has 9, and each has one
+`content.xml` body. Annotations
 record the declared text body or slide; styles and visual layout are not annotated.
 
 | Original file and title | Format / bytes | Chapters or slides | Topic and contents | Public source / annotation |
 |---|---|---:|---|---|
 | [tika-testOpenOffice2.odt](../tests/fixtures/odt/tika-testOpenOffice2.odt)<br>OpenOffice 2 text sample | ODT 1.0 / 26,460 | 1 | document parser features; paragraph order. One text paragraph with an explicit space element, followed by an empty paragraph; no headings or tables. | [public source](https://raw.githubusercontent.com/apache/tika/main/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-miscoffice-module/src/test/resources/test-documents/testOpenOffice2.odt) / [annotation](annotations/odt-tika-openoffice2.json) |
+| [docling-odf_presentation_01.odp](../tests/fixtures/odp/docling-odf_presentation_01.odp)<br>Three slides with lists, a merged table and speaker notes | ODP 1.4 / 34,826 | 3 | presentation parser features; bullet and numbered lists, merged table cells, speaker notes. A 9 by 7 table with cells merged across rows and columns, seven lists outside it, one text shape and notes on two slides; the only image is the stored preview of the table. | [public source](https://raw.githubusercontent.com/docling-project/docling/011469074fe53bdde54315ee1120c40710c3c00a/tests/data/odf/sources/odf_presentation_01.odp) / [annotation](annotations/odp-docling-presentation-01.json) |
 | [tika-testMasterFooter.odp](../tests/fixtures/odp/tika-testMasterFooter.odp)<br>ODP empty slide with a master footer | ODP 1.2 / 13,975 | 1 | presentation parser features; master footer. One slide with empty title and subtitle frames and a notes page; the footer text lives on the master page. | [public source](https://raw.githubusercontent.com/apache/tika/main/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-miscoffice-module/src/test/resources/test-documents/testMasterFooter.odp) / [annotation](annotations/odp-tika-master-footer.json) |
 
 ## Markdown and plain text

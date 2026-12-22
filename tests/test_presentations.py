@@ -25,8 +25,8 @@ PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
                  id="empty-slide-list"),
     pytest.param('<p:presentation xmlns:p="%s"/>' % P, id="absent-slide-list"),
 ])
-def test_empty_presentation_keeps_exact_zero_unit_document_and_success_receipt(tmp_path, main_xml):
-    # GIVEN a presentation declaring no slides, with no slide parts in its package
+def test_empty_presentation_keeps_a_zero_unit_document_and_the_service_refuses_it(tmp_path, main_xml):
+    # GIVEN a presentation declaring no slides, with no slide parts in its package, and an earlier output
     parts = base_parts([])
     parts["deck/presentation.xml"] = main_xml
     path = pptx(tmp_path / "empty.pptx", parts)
@@ -36,20 +36,19 @@ def test_empty_presentation_keeps_exact_zero_unit_document_and_success_receipt(t
                           route="presentation", unit="slide", count=0, keys="none", pages=0,
                           sheets=0, chapters=0, tables=0, text_regions=0,
                           omissions="\n".join("- " + item for item in omissions), contents="").rstrip() + "\n"
-    receipt = {"file_ok": True, "route": "presentation", "source": "empty.pptx", "out": str(out),
-               "reason": "presentation rendered: 0 slides, 0 tables, 0 text regions, 0 column splits",
+    receipt = {"file_ok": False, "route": "presentation", "source": "empty.pptx", "out": None,
+               "reason": "no slides: %s" % path,
                "receipt_schema": "brewdoc.receipt/1", "unit_kind": "slide", "units": 0,
                "tables": 0, "text_regions": 0, "columns_split": 0, "broken_ligature_words": 0,
-               "dropped": zero_tally()["dropped"], "not_carried": omissions, "artifacts": [],
-               "markdown_schema": "brewdoc.markdown/2", "unit_keys": []}
-    assert out.exists() is False, "the zero-slide output must start absent"
+               "dropped": zero_tally()["dropped"], "not_carried": omissions}
+    out.write_bytes(b"earlier output")
     # WHEN the adapter and service render the declared empty presentation
     rendered = render_presentation(path)
-    result = rendering_result(brewdoc.run(path, out), out)
-    # THEN zero slides remain distinct from one empty slide and still succeed
-    assert (rendered, result, rendering_bytes(out.read_bytes())) == (
-        (expected, zero_tally()), (0, receipt, expected), expected.encode("ascii"),
-    ), "empty presentations must preserve complete zero-unit schema, receipt and file bytes"
+    result = rendering_result(brewdoc.run(path, out))
+    # THEN the adapter keeps zero slides and the service refuses them without touching the output
+    assert (rendered, result, out.read_bytes()) == (
+        (expected, zero_tally()), (1, receipt, ""), b"earlier output",
+    ), "an empty presentation must keep its zero-unit document and must not become an empty success"
 
 
 def relationship(relation_id: str, kind: str, target: str, mode: str = "") -> str:
@@ -443,7 +442,7 @@ def test_api_cli_receipt_out_and_workbook_option_contracts_are_exact(tmp_path, c
             refused[1]["unit_kind"], refused[1]["units"], refused[1]["out"],
             refused[1]["reason"], refused[2]) == (
         1, False, "presentation", "slide", 0, None,
-        "--sheet and --artifact are workbook-only options", "",
+        "--sheet works only with workbooks", "",
     ), "workbook-only options must refuse PPTX without emitting Markdown"
     assert not refused_out.exists(), "a workbook-option refusal must not create output"
 

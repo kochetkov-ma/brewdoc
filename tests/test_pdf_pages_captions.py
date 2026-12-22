@@ -143,46 +143,45 @@ def test_mixed_pages_disclose_original_source_facts_without_changing_receipts(tm
         "mixed-page observations must preserve deterministic readable facts and rendering counters without claiming scans")
 
 
-def test_wholly_textless_pdf_keeps_exact_refusal_and_existing_destination(tmp_path):
-    # GIVEN a valid two-page nonempty PDF with no source characters
+@pytest.mark.parametrize("streams,cause", [
+    (["", RECTANGLE + IMAGE], "no text layer: 2 of 2 pages carry zero characters in %s - this reader does no OCR"),
+    ([], "no pages: %s"),
+], ids=["textless-pages", "zero-pages"])
+def test_wholly_textless_pdf_keeps_exact_refusal_and_existing_destination(tmp_path, streams, cause):
+    # GIVEN a valid PDF of two pages with no source characters, or of no page at all
     path = tmp_path / "sample.pdf"
-    path.write_bytes(selfcheck.synthetic_pdf(["", RECTANGLE + IMAGE]))
+    path.write_bytes(selfcheck.synthetic_pdf(streams))
     out = tmp_path / "preserved.md"
     out.write_bytes(b"previous output\n")
     with pdfplumber.open(path) as document:
         counts = [len(page.chars) for page in document.pages]
-    assert counts == [0, 0], "the old no-OCR refusal requires every page to be textless"
+    assert counts == [0] * len(streams), "the refusal requires every declared page to be textless"
     # WHEN the public service is asked to write the wholly textless source
     actual = rendering_result(service.run(path, out), out)
     # THEN the established rendering refusal leaves the prior destination intact
-    reason = "no text layer: 2 of 2 pages carry zero characters in %s - this reader does no OCR" % path
     receipt = {
-        "file_ok": False, "route": "pdf", "reason": reason, "source": path.name, "out": None,
+        "file_ok": False, "route": "pdf", "reason": cause % path, "source": path.name, "out": None,
         "receipt_schema": "brewdoc.receipt/1", "unit_kind": "page", "units": 0, "tables": 0,
         "text_regions": 0, "columns_split": 0, "dropped": zero_tally()["dropped"],
         "broken_ligature_words": 0, "not_carried": PDF_NOT_CARRIED,
     }
     assert (actual, out.read_bytes()) == ((1, receipt, ""), b"previous output\n"), (
-        "page observations must not turn a wholly textless nonempty PDF into successful output")
+        "a PDF without text must refuse, and one without pages must not be called a scan")
 
 
-@pytest.mark.parametrize("streams,body,pages,regions", [
-    ([], "\n", 0, 0),
-    ([text_op(72, 700, "hello"), text_op(72, 700, "world")],
-     page_heading(1) + "\nhello\n\n" + page_heading(2) + "\nworld\n", 2, 2),
-], ids=["zero-pages", "all-text-pages"])
-def test_empty_and_all_text_pdf_controls_preserve_complete_public_bytes(tmp_path, streams, body, pages, regions):
-    # GIVEN a zero-page document or two ordinary pages with extractable text
+def test_all_text_pdf_control_preserves_complete_public_bytes(tmp_path):
+    # GIVEN two ordinary pages with extractable text
     path = tmp_path / "sample.pdf"
-    path.write_bytes(selfcheck.synthetic_pdf(streams))
+    path.write_bytes(selfcheck.synthetic_pdf([text_op(72, 700, "hello"), text_op(72, 700, "world")]))
     with pdfplumber.open(path) as document:
         observed_pages = len(document.pages)
-    assert observed_pages == pages, "the control document must have the declared physical page count"
+    assert observed_pages == 2, "the control document must have the declared physical page count"
     # WHEN the existing public PDF route converts the source
     actual = rendering_result(service.run(path))
-    # THEN no source observation changes these complete successful outputs
-    assert actual == expected_pdf(path, body, pages=pages, regions=regions), (
-        "zero-page success and all-text Markdown/receipt bytes must remain unchanged")
+    # THEN no source observation changes this complete successful output
+    body = page_heading(1) + "\nhello\n\n" + page_heading(2) + "\nworld\n"
+    assert actual == expected_pdf(path, body, pages=2, regions=2), (
+        "all-text Markdown and receipt bytes must remain unchanged")
 
 
 def test_existing_two_page_rectangle_shape_discloses_vector_presence(tmp_path):

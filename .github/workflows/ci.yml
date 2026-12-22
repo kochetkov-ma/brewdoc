@@ -33,6 +33,8 @@ jobs:
           BREWDOC_BASE: ${{ github.event.pull_request.base.sha }}
           BREWDOC_HEAD: ${{ github.event.pull_request.head.sha }}
         run: uv run --no-project --python 3.12.14 python .github/workflows/release_assets.py ci-scope --checkout "${{ github.workspace }}" --base "$BREWDOC_BASE" --head "$BREWDOC_HEAD" --github-output "$GITHUB_OUTPUT"
+      - name: Check the versions in README, INSTALL and llms.txt
+        run: uv run --no-project --python 3.12.14 python .github/workflows/release_guide.py check
 
   standalone:
     name: standalone (${{ matrix.target }}, Python 3.12.14)
@@ -306,6 +308,20 @@ jobs:
           digest-mismatch: error
       - name: Verify normal npm and npx consumers from the sealed local package set
         run: uv run --no-project --python 3.12.14 python .github/workflows/build_npm.py probe --input "${{ runner.temp }}/ci-npm-release" --target "${{ matrix.target }}" --mode local --smoke --output "${{ runner.temp }}/ci-npm-probe-${{ matrix.target }}.json"
+      - uses: actions/setup-node@v7.2.0
+        if: matrix.target == 'linux-x64'
+        with:
+          node-version: "26.13.0"
+          package-manager-cache: false
+      - name: Install the same packages on the newest supported Node major
+        if: matrix.target == 'linux-x64'
+        shell: bash
+        run: |
+          BREWDOC_NPM_PREFIX=$(node -p 'const path = require("node:path"); path.resolve(path.dirname(process.execPath), "..")')
+          npm install --global --prefix "$BREWDOC_NPM_PREFIX" npm@12.2.3
+          uv run --no-project --python 3.12.14 python .github/workflows/build_npm.py probe --input "$RUNNER_TEMP/ci-npm-release" --target linux-x64 --mode local --smoke --node 26.13.0 --output "$RUNNER_TEMP/ci-npm-probe-node26.json"
+        env:
+          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-downloads
       - name: Preserve npm consumer observations
         if: always()
         uses: actions/upload-artifact@v7.0.2

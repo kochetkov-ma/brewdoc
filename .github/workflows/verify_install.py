@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
-import compileall
 import contextlib
 import copy
 import hashlib
@@ -37,12 +36,12 @@ WINDOWS_ENGINE = {
     "brewdoc/_vendor/quickjs-windows-x64-LICENSE.txt":
         (7_417, "d5455d3578ff8bcf5fa827994f9600490f0801fca9592f102290d93121d8ad2f"),
 }
-SDIST_MARKDOWN = {
-    "FORMATS.md", "INSTALL.md", "README.md", "RELEASING.md",
-    "LICENSE.md", "LICENSE-APACHE.md", "LICENSE-MIT.md", "LICENSE-ZLIB.md",
-    "CATALOG.md", "METHODOLOGY.md", "comparison.md", "document.md", "performance.md", "quality.md", "websites.md",
-    "SOURCES.md", "calamine-README.md", "pdfplumber-README.md",
-}
+SDIST_MARKDOWN = {"FORMATS.md", "INSTALL.md", "README.md"}
+# Reviewed byte limits: downloads by suffix, what --url adds to an installation, and a whole macOS ARM64 installation.
+PACKAGE_LIMITS = {".whl": 1_000_000, ".gz": 1_100_000}
+URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 40_000_000
+# Counted apart until BrewDoc stops installing them; no conversion imports either.
+UNUSED_REQUIREMENTS = {"pillow", "pypdfium2"}
 UNICODE_ROUTES = {"html", "epub", "sheet", "text", "odt", "odp", "eml"}
 EPUB_INPUTS = {"tests/fixtures/epub/epubcheck-minimal.epub",
                "tests/fixtures/epub/standardebooks-herland.epub"}
@@ -130,6 +129,12 @@ def distributions(folder: Path) -> tuple[Path, Path]:
     if len(wheels) != 1 or len(sources) != 1 or set(folder.iterdir()) != set(wheels + sources):
         raise ValueError("dist must contain exactly one wheel and one .tar.gz sdist")
     return wheels[0], sources[0]
+
+
+def check_size(name: str, size: int, limit: int) -> None:
+    """Stop when a download or an installation outgrows its reviewed limit."""
+    if size > limit:
+        raise ValueError(f"{name} exceeds its size budget: {size} > {limit} bytes")
 
 
 def canonical_json(value: object) -> bytes:
@@ -529,13 +534,16 @@ def _validate_inspection_packet(packet: dict, *, version: str, source_sha: str,
                     kind, len(payload), hashlib.sha256(payload).hexdigest())):
             raise ValueError("Inspection artifact list or payload membership differs")
         readable = case["readable"]
+        listed = readable["receipt"].get("artifacts", [])
+        rendered = [item for item in listed if not item["key"].startswith("inspection/")]
         if (set(readable) != {"code", "receipt", "markdown_size", "markdown_sha256"}
                 or type(readable["code"]) is not int or readable["code"] not in (0, 1)
                 or type(readable["markdown_size"]) is not int or readable["markdown_size"] < 0
                 or not re.fullmatch("[0-9a-f]{64}", readable["markdown_sha256"])
                 or readable["receipt"].get("source") != case["path"] or readable["receipt"].get("out") is not None
                 or readable["receipt"].get("file_ok") is not (readable["code"] == 0)
-                or [item for item in readable["receipt"].get("artifacts", []) if item["key"].startswith("inspection/")] != references):
+                or listed != [*rendered, reference]
+                or readable["receipt"].get("artifacts_total") != len(rendered) + len(references)):
             raise ValueError("Inspection readable receipt or Markdown identity differs")
         if case["id"] == ".pdf" and readable["code"] != 1:
             raise ValueError("Inspection PDF must retain its readable refusal")
@@ -691,11 +699,13 @@ def load_inspection_packet(bundle: Path, manifest: dict) -> dict | None:
 
 
 def inspection_receipt(case: dict) -> dict:
-    """Change only the three explicitly requested relative output destinations."""
+    """Set the three requested relative destinations; only a requested payload joins the receipt's list."""
     receipt = copy.deepcopy(case["readable"]["receipt"])
     receipt["out"] = "markdown.md" if case["readable"]["code"] == 0 else None
     destinations = {"inspection/report": "report.json", case["payload"]["key"]: "payload.bin"}
-    receipt["artifacts"] = [{**item, "out": destinations.get(item["key"], item["out"])} for item in receipt["artifacts"]]
+    payload = next(item for item in case["artifacts"] if item["key"] == case["payload"]["key"])
+    receipt["artifacts"] = [{**item, "out": destinations.get(item["key"], item["out"])}
+                            for item in (*receipt["artifacts"], payload)]
     return receipt
 
 
@@ -774,6 +784,8 @@ def prepare(checkout: Path, bundle: Path, *, smoke: bool = False, _inspection_ca
     project = tomllib.loads((checkout / "pyproject.toml").read_text(encoding="utf-8"))
     modules = check_module_sources(checkout, bundle)
     wheel, sdist = distributions(bundle / "dist")
+    for path in (wheel, sdist):
+        check_size(path.name, path.stat().st_size, PACKAGE_LIMITS[path.suffix])
     with zipfile.ZipFile(wheel) as archive:
         tree = ast.parse(archive.read("brewdoc/__init__.py"))
     exports = next(ast.literal_eval(node.value) for node in tree.body
@@ -941,15 +953,15 @@ def checked_projection(source: Path, actual: tuple[int, dict, str]) -> tuple[int
 
     report, payloads = _inspect_document(source)
     references = [item.to_dict() for item in inspection_artifacts(report, payloads)]
-    observed = [item for item in receipt.get("artifacts", ()) if item["key"].startswith("inspection/")]
+    legacy = [item for item in receipt["artifacts"] if not item["key"].startswith("inspection/")]
     readable = markdown if receipt["route"] == "text" else readable_projection(markdown)
     supplement = "" if receipt["route"] == "text" else inspection_markdown(report)
-    if (receipt["inspection"] != inspection_summary(report) or observed != references
+    if (receipt["inspection"] != inspection_summary(report) or receipt["artifacts"] != [*legacy, references[0]]
+            or receipt["artifacts_total"] != len(legacy) + len(references)
             or markdown != _append_inspection(readable, supplement)):
         raise ValueError("Installed inspection differs from source-bound evidence")
-    legacy = [item for item in receipt["artifacts"] if not item["key"].startswith("inspection/")]
     rendering = {key: legacy if key == "artifacts" else value for key, value in receipt.items()
-                 if key != "inspection"}
+                 if key not in ("inspection", "artifacts_total")}
     return code, rendering, readable
 
 
@@ -1058,8 +1070,8 @@ def probe_new_refusals(console: str) -> list[dict]:
             with zipfile.ZipFile(path, "w"):
                 pass
         else:
-            path.write_bytes(b"Content-Type: text/plain; charset=unknown-brewdoc\n\nbody"
-                             if suffix == "eml" else b"invalid UTF-8: \xff")
+            # Neither UTF-8 text nor a mail with headers.
+            path.write_bytes(b"invalid UTF-8: \xff")
         out = Path.cwd() / (suffix + "-refusal.md")
         sentinel = b"existing output\n"
         out.write_bytes(sentinel)
@@ -1077,53 +1089,57 @@ def probe_new_refusals(console: str) -> list[dict]:
     return observed
 
 
-def _runtime_sizes(inventory: list[dict], site: Path, external: bool) -> dict:
-    """Only installations carrying a second native engine get the pinned Windows allowance."""
-    expected = {(site / name).as_posix(): identity for name, identity in WINDOWS_ENGINE.items()}
-    observed = [(item["path"], (item["bytes"], item["sha256"])) for item in inventory if item["path"] in expected]
-    if sorted(observed) != sorted(expected.items()):
+def _file_records(paths: set[Path]) -> list[dict]:
+    """Identify installed files without the bytecode that Python writes later."""
+    return [{"path": path.relative_to(sys.prefix).as_posix(), "bytes": path.stat().st_size, "sha256": digest(path)}
+            for path in sorted(paths) if path.is_file() and path.suffix != ".pyc"]
+
+
+def _distribution_files(name: str) -> set[Path]:
+    """Resolve every file that one installed distribution records."""
+    distribution = importlib.metadata.distribution(name)
+    return {Path(os.path.normpath(distribution.locate_file(item))) for item in distribution.files or ()}
+
+
+def check_url_runtime(inventory: list[dict], site: str) -> int:
+    """Require the exact Windows engine files and return what JavaScript support adds within its limit."""
+    observed = {item["path"].removeprefix(site + "/"): (item["bytes"], item["sha256"]) for item in inventory}
+    if {name: observed.get(name) for name in WINDOWS_ENGINE} != WINDOWS_ENGINE:
         raise ValueError("Installed Windows engine or notice identity differs")
     total = sum(item["bytes"] for item in inventory)
-    payload = sum(size for size, _ in WINDOWS_ENGINE.values())
-    allowance = payload if external else 0
-    if total - allowance > 12_000_000:
-        raise ValueError(f"Installed URL runtime exceeds cap: {total} bytes, Windows allowance {allowance}")
-    return {"added_installed_bytes": total, "windows_payload_bytes": payload,
-            "windows_allowance_bytes": allowance, "budgeted_bytes": total - allowance}
+    check_size("Installed URL runtime", total, URL_RUNTIME_LIMIT)
+    return total
 
 
 def installed_url_runtime(enabled: bool) -> dict:
-    """Count all installed brewdoc and optional native bytes, including generated caches."""
+    """Count the engine package and the bundled JavaScript and Windows engine files."""
     import brewdoc
 
     package = Path(brewdoc.__file__).parent
-    compileall.compile_dir(package, quiet=2)
-    files = set(package.rglob("*"))
-    for name in ("htmlurl.py", "htmljs.py", "_urljs", "_vendor"):
-        if not (package / name).exists():
-            raise ValueError(f"Installed URL asset missing: {name}")
-    distributions = [importlib.metadata.distribution("brewdoc")]
+    files = {*package.rglob("*.js"), *(package.parent / name for name in WINDOWS_ENGINE)}
     if enabled:
-        distributions.append(importlib.metadata.distribution("quickjs-ng"))
-    for distribution in distributions:
-        for item in distribution.files or ():
-            path = Path(distribution.locate_file(item))
-            files.add(path)
-            if path.suffix == ".py":
-                compileall.compile_file(path, quiet=2)
-                files.update(path.parent.rglob("*.pyc"))
-    inventory = [{"path": path.relative_to(Path(sys.prefix)).as_posix(),
-                  "bytes": path.stat().st_size, "sha256": digest(path)}
-                 for path in sorted(files) if path.is_file()]
-    sizes = _runtime_sizes(inventory, package.parent.relative_to(sys.prefix), enabled and sys.platform != "win32")
-    return {**sizes, "inventory": inventory,
-            "shared_exclusion": "Existing Python and base conversion dependencies; entire brewdoc package included conservatively"}
+        files |= _distribution_files("quickjs-ng")
+    inventory = _file_records(files)
+    site = package.parent.relative_to(sys.prefix).as_posix()
+    return {"added_installed_bytes": check_url_runtime(inventory, site), "inventory": inventory}
+
+
+def installed_sizes() -> dict:
+    """Sum each installed distribution; macOS ARM64 has a limit for the whole installation."""
+    sizes = {}
+    for distribution in importlib.metadata.distributions():
+        name = distribution.metadata["Name"]
+        sizes[name] = sum(item["bytes"] for item in _file_records(_distribution_files(name)))
+    if (sys.platform, platform.machine()) == ("darwin", "arm64"):
+        check_size("macOS ARM64 installation", sum(size for name, size in sizes.items()
+                                                  if name not in UNUSED_REQUIREMENTS), INSTALLED_LIMIT)
+    return sizes
 
 
 def check_js_refusal(receipt: dict) -> None:
     """Require an unavailable runtime to stop before any acquisition request."""
     acquisition = receipt.get("acquisition", {})
-    if (receipt.get("reason") != "URL acquisition refused during prerequisites"
+    if (receipt.get("reason") != "JavaScript engine unavailable"
             or receipt.get("receipt_schema") != "brewdoc.receipt/2" or receipt.get("file_ok") is not False
             or acquisition.get("refusal_stage") != "prerequisites"
             or acquisition.get("counts", {}).get("requests") != 0):
@@ -1307,6 +1323,7 @@ def probe(checkout: Path, bundle: Path, render_js: bool = False, *, smoke: bool 
                 "module": str(Path(brewdoc.__file__).resolve()), "prefix": sys.prefix,
                 "self_check": checked.stdout.decode(), "inspection_api": inspection_api, **packet_evidence, **probe_smoke(checkout, console),
                 "javascript": probe_js(render_js),
+                "installed_bytes": installed_sizes(),
                 "packages": sorted((item.metadata["Name"], item.version)
                                    for item in importlib.metadata.distributions())}
     routes = []
@@ -1374,6 +1391,7 @@ def probe(checkout: Path, bundle: Path, render_js: bool = False, *, smoke: bool 
             "article": probe_article(console),
             "epub_refusal": probe_epub_refusal(console), "new_refusals": probe_new_refusals(console),
             "javascript": probe_js(render_js),
+            "installed_bytes": installed_sizes(),
             "packages": sorted((item.metadata["Name"], item.version)
                                for item in importlib.metadata.distributions())}
 
@@ -1440,6 +1458,8 @@ def verify(checkout: Path, bundle: Path, *, smoke: bool = False,
                 check_inspection_result(observed.get("inspection"), packet)
             elif "inspection" in observed:
                 raise ValueError("Unexpected installed inspection evidence without a sealed packet")
+            if not (observed.get("installed_bytes") or {}).get("brewdoc"):
+                raise ValueError("Installed size evidence is missing")
             if expected_python is not None:
                 check_runtime(observed.get("runtime", {}), expected_python, target)
                 if observed["runtime"] != identity:

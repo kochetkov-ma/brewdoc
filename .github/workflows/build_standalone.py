@@ -36,8 +36,8 @@ from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
 
-# Compressed archive limits, licenses included. Windows gets 1.7 MB more until its copied C runtime is gone.
-SIZE_BUDGET = {'linux-x64': 23_000_000, 'macos-arm64': 19_500_000, 'windows-x64': 18_500_000 + 1_700_000}
+# Compressed archive limits, licenses included.
+SIZE_BUDGET = {'linux-x64': 23_000_000, 'macos-arm64': 19_500_000, 'windows-x64': 18_500_000}
 # pdfplumber and cffi require these packages, but no conversion imports them.
 UNUSED_PACKAGES = ('pillow', 'pycparser', 'pypdfium2')
 # Third-party imports above, then standard modules reached only by servers, tests, archives or missing C code.
@@ -47,8 +47,8 @@ UNUSED_MODULES = ('selectolax.parser', 'PIL', 'pypdfium2', 'pypdfium2_raw', 'pyp
 UNUSED_IMPORTERS = {'PIL': ['pdfminer.image'], 'PIL.Image': ['pdfplumber.display'], 'PIL.ImageDraw': ['pdfplumber.display'],
                     'pypdfium2': ['pdfplumber.display'], 'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'],
                     'xmlrpc.client': ['multiprocessing.connection'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
-# Paths inside _internal; pdfminer.six and quickjs-ng read their own version at run time.
-UNUSED_FILES = re.compile(r'PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
+# Paths inside _internal; Windows 10 and later bring the C runtime, pdfminer.six and quickjs-ng read their own version.
+UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
                           r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
 # Script families of pdfminer's Adobe map names; every other name is Japanese.
 MAP_FAMILIES = {'chinese-simplified': 'GB', 'chinese-traditional': 'CNS|B5', 'korean': 'KSC|UniKS|Korea'}
@@ -105,8 +105,8 @@ def invalid_tls_probe(binary: Path, work: Path, environment: dict) -> dict:
     return tls_receipt(result)
 
 
-def zip_xml_refusal_case(work: Path, *, docx_structure: bool = True) -> tuple[Path, Path, dict]:
-    """Create a valid DOCX one member beyond the approved archive-entry bound."""
+def zip_xml_refusal_case(work: Path, *, current: bool = True) -> tuple[Path, Path, dict]:
+    """Create a valid DOCX one member beyond the archive-entry bound; `current` is the receipt form since 0.12.0."""
     source, output = work / 'zip-member-limit.docx', work / 'zip-member-output.md'
     members = (
         ('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -124,7 +124,7 @@ def zip_xml_refusal_case(work: Path, *, docx_structure: bool = True) -> tuple[Pa
     not_carried = (['images, charts, diagrams and embedded objects - only names and alternative text',
                     'deleted and moved-away text, comments, page headers and footers',
                     'text styling other than bold, italic, strikethrough, superscript and subscript']
-                   if docx_structure else  # Releases before 0.12.0
+                   if current else
                    ['images, charts and the text drawn inside them',
                     'tracked changes, comments, footnotes, headers and footers'])
     receipt = {
@@ -137,13 +137,15 @@ def zip_xml_refusal_case(work: Path, *, docx_structure: bool = True) -> tuple[Pa
                     'non_ascii_replaced': 0},
         'not_carried': [*not_carried, "a table's own formatting - only its cells, row by row"],
     }
+    if current:
+        receipt['hint'] = 'The document is too large or too complex. Split it.'
     return source, output, receipt
 
 
 def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict, *,
-                          inspection: bool = True, docx_structure: bool = True) -> dict:
+                          inspection: bool = True, current: bool = True) -> dict:
     """Require the real CLI to refuse excess ZIP members without changing output."""
-    source, output, expected = zip_xml_refusal_case(work, docx_structure=docx_structure)
+    source, output, expected = zip_xml_refusal_case(work, current=current)
     if not inspection:
         # Releases before 0.8.0 have no inspection artifact: exact plain refusal receipt only
         result = subprocess.run([*arguments, str(source), '--out', str(output)], cwd=work,
@@ -178,7 +180,10 @@ def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict, *
         reference = {'key': 'inspection/report', 'kind': 'inspection-report', 'availability': 'available',
                      'count': 1, 'location': 'source', 'media_type': 'application/json', 'byte_size': len(raw),
                      'sha256': hashlib.sha256(raw).hexdigest(), 'out': str(report_path)}
-        expected = {**expected, 'inspection': summary, 'artifacts': [reference, *report['artifacts']]}
+        references = [reference, *report['artifacts']]
+        expected = {**expected, 'inspection': summary, 'artifacts': references}
+        if current:  # the receipt lists the written report and counts the rest
+            expected.update(artifacts=[reference], artifacts_total=len(references))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValueError('ZIP/XML member refusal changed its receipt or existing output') from exc
     stdout = (json.dumps(expected, ensure_ascii=True, sort_keys=True) + os.linesep).encode('ascii')
@@ -435,6 +440,16 @@ def archive_bundle(root: Path, destination: Path, archive_format: str) -> dict:
                 archive.add(root.parent / name, arcname=name, recursive=False)
     else:
         raise ValueError('Unsupported standalone archive format')
+    return records
+
+
+def pack_bundle(root: Path, asset: Path, target: str, archive_format: str) -> dict:
+    """Archive a finished bundle; refuse unused files and a download above its reviewed limit."""
+    records = archive_bundle(root, asset, archive_format)
+    unused = [name for name in records if UNUSED_FILES.match(name.removeprefix('brewdoc/_internal/'))]
+    if unused:
+        raise ValueError('Unused files entered the standalone bundle: ' + ', '.join(unused[:5]))
+    verifier().check_size(asset.name, asset.stat().st_size, SIZE_BUDGET[target])
     return records
 
 
@@ -946,12 +961,6 @@ def check_freeze(log: str, report: str) -> None:
         raise ValueError('Review the importers of excluded modules: ' + ', '.join(changed))
 
 
-def check_size(name: str, size: int, limit: int) -> None:
-    """Stop a build whose download outgrew its reviewed budget."""
-    if size > limit:
-        raise ValueError(f'{name} exceeds its size budget: {size} > {limit} bytes')
-
-
 def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: bool = False) -> None:
     """Freeze the accepted wheel in an isolated managed interpreter and seal its oracle."""
     data = facts(checkout, target)
@@ -1016,7 +1025,7 @@ if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
 analysis=Analysis([{str(entry)!r}],datas=datas,
  hiddenimports=['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),excludes={list(UNUSED_MODULES)!r})
 builder=runpy.run_path({str(Path(__file__).resolve())!r})
-analysis.datas=[item for item in analysis.datas if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
+for table in (analysis.datas,analysis.binaries): table[:]=[item for item in table if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
 Path({str(native_sources)!r}).write_text(json.dumps(builder['capture_native_sources'](analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
 archive=PYZ(analysis.pure)
 executable=EXE(archive,analysis.scripts,[],exclude_binaries=True,name='brewdoc',console=True,strip={strip},upx=False)
@@ -1064,11 +1073,7 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
                                       'python': data['python'], 'target': target})
     archive_format = data['targets'][target]['archive']
     asset = output / f'brewdoc-{version}-{target}.{archive_format}'
-    records = archive_bundle(root, asset, archive_format)
-    unused = [name for name in records if UNUSED_FILES.match(name.removeprefix('brewdoc/_internal/'))]
-    if unused:
-        raise ValueError('Unused files entered the standalone bundle: ' + ', '.join(unused[:5]))
-    check_size(asset.name, asset.stat().st_size, SIZE_BUDGET[target])
+    records = pack_bundle(root, asset, target, archive_format)
     executable = 'brewdoc/brewdoc' + ('.exe' if target == 'windows-x64' else '')
     manifest = {'schema': 1, 'source_sha': producer['checkout_sha'], 'version': version,
                 'verification_scope': 'smoke' if smoke else 'full',
@@ -1168,7 +1173,7 @@ def check_output(result: subprocess.CompletedProcess, row: dict, output: Path | 
 
 def check_reviewed_row(row: dict, accepted: dict) -> None:
     """Match a sealed EPUB row to its review; the build already compared the text without its inspection part."""
-    receipt = {key: value for key, value in row['receipt'].items() if key != 'inspection'}
+    receipt = {key: value for key, value in row['receipt'].items() if key not in ('inspection', 'artifacts_total')}
     receipt['artifacts'] = [item for item in receipt['artifacts'] if not item['key'].startswith('inspection/')]
     if (row['source_sha256'], receipt) != (accepted['source_sha256'], accepted['receipt']):
         raise ValueError('Standalone EPUB oracle differs from independently reviewed output')

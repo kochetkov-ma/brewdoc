@@ -89,6 +89,7 @@ def test_supported_attachment_types_recurse_without_relying_on_filename(media, s
     ("application/pdf", b"%PDF-1.7\ntruncated"),
     ("application/pdf", b"ordinary non-PDF bytes"),
     ("application/pdf", package({"report.pdf": b"%PDF-1.4\n%%EOF\n"})),
+    ("application/pdf", b"PK\x07\x08" + package({"report.pdf": b"%PDF-1.4\n%%EOF\n"})),
     ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\x03\x04truncated"),
     ("application/vnd.ms-excel", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
     ("message/rfc822", b"no message header or separator"),

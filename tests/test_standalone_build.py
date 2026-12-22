@@ -63,7 +63,8 @@ def test_bundle_guard_refuses_unused_packages_sources_and_metadata_only():
                 'pypdfium2_raw/libpdfium.dylib': True, 'pdfium.dll': True, 'pycparser-3.12.dist-info/RECORD': True,
                 'cffi/__init__.py': True, 'pdfminer/cmap/H.json.gz': True, 'selectolax/lexbor.c': True, 'selectolax/lexbor.pyi': True,
                 'selectolax/parser.cpython-312-darwin.so': True, 'cryptography-51.0.1.dist-info/METADATA': True,
-                '_cffi_backend.cpython-312-darwin.so': False, 'character-maps/japanese.xz': False,
+                'ucrtbase': True, 'ucrtbase.dll': True, 'api-ms-win-crt-heap-l1-1-0.dll': True,
+                'VCRUNTIME140.dll': False, 'python312.dll': False, '_cffi_backend.cpython-312-darwin.so': False, 'character-maps/japanese.xz': False,
                 'selectolax/lexbor.cpython-312-darwin.so': False, 'selectolax/lexbor.cp312-win_amd64.pyd': False,
                 'pdfminer_six-20260107.dist-info/METADATA': False, 'quickjs_ng-0.18.0.2.dist-info/METADATA': False,
                 'cryptography/hazmat/bindings/_rust.abi3.so': False, 'brewdoc/licenses/installed/cffi/LICENSE': False}
@@ -127,15 +128,6 @@ def test_freeze_admits_only_reviewed_imports_of_excluded_modules_and_stripped_li
     # THEN a missing module that conversions could need stops the build by name
     with outcome:
         assert BUILDER.check_freeze(log, FREEZE_REPORT.replace(*changed, 1)) is None, 'the reviewed report must pass'
-
-
-def test_download_budget_admits_its_exact_limit_and_names_any_excess():
-    # GIVEN a download at its reviewed limit
-    assert BUILDER.check_size('bundle.tar.gz', 10, 10) is None, 'the exact budget is still allowed'
-    # WHEN the archive grows by one byte
-    # THEN the build stops and names the file, its size and its budget
-    with pytest.raises(ValueError, match=r'^bundle\.tar\.gz exceeds its size budget: 11 > 10 bytes$'):
-        BUILDER.check_size('bundle.tar.gz', 11, 10)
 
 
 def native_record(tmp_path, target='linux-x64'):

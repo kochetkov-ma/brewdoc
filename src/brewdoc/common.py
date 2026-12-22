@@ -64,7 +64,11 @@ _JOINER = re.compile("[\u200c\u200d]")
 
 
 class BrewdocError(Exception):
-    """A refusal naming what was not found or not parsed, and where."""
+    """A refusal: `reason` names what was not found or not parsed and where, `hint` the next step."""
+
+    def __init__(self, reason: str, hint: str | None = None):
+        super().__init__(reason)
+        self.hint = hint
 
 
 @dataclass(slots=True)
@@ -660,7 +664,7 @@ def _link_tokens(source: str | None) -> tuple[tuple[str, bool], tuple[str, bool]
 _EMPHASIS_FORMS = {"*": ("*", "_"), "**": ("**", "__"), "~~": ("~~",)}
 _EDGE_SPACES = " \t\n"
 _BARE_TILDE = re.compile(r"(?<![^\s/])~(?!~)")
-_CLOSING_TILDE = re.compile(r"\A~(?![^\W_])")
+_CLOSING_TILDE = re.compile(r"\A~(?![^\W_]|~)")         # a written `~~` opens a deletion
 _BLANK_LINE = re.compile(r"(?<![ \t])[ \t]*\n[ \t]*\n\s*")
 # `~~` cannot act beside any Unicode space, and it must not be lost.
 _STRUCK_EDGES = _EDGE_SPACES + "".join(map(chr, (0xa0, 0x1680, *range(0x2000, 0x200b), 0x202f, 0x205f, 0x3000)))

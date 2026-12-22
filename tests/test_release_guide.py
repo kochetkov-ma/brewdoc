@@ -336,7 +336,7 @@ def test_cli_navigation_resolves_ordered_sections_and_preserves_channel_truth(
     # WHEN the actual rendering CLI writes its version-bound release body
     code, body = render_cli(release, phase)
     # THEN top links resolve unique sections and installation/download claims follow admission
-    navigation = "[Release notes](#release-notes) | [Installation](#installation) | [Downloads](#downloads) | [Documentation](#documentation)"
+    navigation = "[Release notes](#user-content-release-notes) | [Installation](#user-content-installation) | [Downloads](#user-content-downloads) | [Documentation](#user-content-documentation)"
     sections = re.findall(r'^<a name="([^"]+)"></a>\n## ([^\n]+)', body, re.MULTILINE)
     before_rule, _separator, after_rule = body.partition("\n---\n")
     installation = body.partition("## Installation\n")[2].partition('<a name="downloads"></a>')[0]
@@ -364,6 +364,18 @@ def test_cli_navigation_resolves_ordered_sections_and_preserves_channel_truth(
         [record["archive"]["filename"] for record in facts["targets"].values()] + ["SHA256SUMS"],
         ["FORMATS.md", "INSTALL.md", "README.md"],
     ), "release navigation, versioned installation and available native/registry channels must remain coherent"
+
+
+@pytest.mark.parametrize("link", ["#downloads", "#user-content-files"], ids=["without-prefix", "unknown-section"])
+def test_release_notes_refuse_a_navigation_link_that_would_not_scroll(release, link):
+    # GIVEN valid rendered notes in which one link misses the anchor that GitHub generates
+    facts = admit(release, "public")
+    body = guide.render(facts)
+    assert body.count("](#user-content-downloads)") == 1, "the unchanged notes link every section once"
+    # WHEN the notes are checked before they are written
+    # THEN the wrong link is refused
+    with pytest.raises(ValueError, match="^Release notes navigation differs from its anchors$"):
+        guide.check_document(body.replace("#user-content-downloads", link), "1.2.3", facts["policy"])
 
 
 def test_cli_notes_group_supplied_changes_examples_and_pr_before_installation(release, capsys):
