@@ -8,7 +8,7 @@ import statistics
 import unicodedata
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from itertools import groupby, pairwise
+from itertools import groupby, pairwise, takewhile
 
 from brewdoc._vendor.pdfplumber.utils import extract_text, extract_words
 from brewdoc._vendor.pdfplumber.utils.text import LIGATURES
@@ -24,6 +24,7 @@ SUBSCRIPT = 0.765          # a smaller glyph is a script or a note mark, relativ
 MARK = 0.92                # a raised mark that touches its word may be this large
 SCRIPT_GAP = 0.35          # the widest gap between a script and its letter, in sizes of the letter
 SMALLEST = 0.28            # smaller print beside a glyph is a text of its own, not its script
+DROP_CAP = 1.8             # a first letter over two or more lines is at least this much larger than their text
 BOLD_FONT = re.compile(r"bold|black|heavy|demi|medi|-bd|cmbx|sfbx", re.IGNORECASE)
 BULLETS = "\u2022\u25cf\u25cb\u25aa\u25a0\u25e6\u2023"
 _MIRROR = str.maketrans("()[]{}<>\u00ab\u00bb", ")(][}{><\u00bb\u00ab")
@@ -86,7 +87,27 @@ def _lines(chars, bars=()):
     if lost:
         lines += [sorted(line, key=_left) for line in lost.values()]
         lines.sort(key=lambda line: statistics.median(map(_baseline, line)))
-    return _attach_scripts(lines, bars)
+    return _drop_caps(_attach_scripts(lines, bars))
+
+
+def _drop_caps(lines):
+    """Move a first letter that is several lines high from the line at its foot to the first line beside it."""
+    out, moved = list(lines), False
+    for at, (cap, *foot) in enumerate(lines):
+        if not cap["text"].isupper() or foot and foot[0]["size"] * DROP_CAP > cap["size"]:
+            continue
+        above = takewhile(lambda i: _baseline(lines[i][0]) < _baseline(cap), range(at + 1, len(lines)))
+        beside = [(i, line) for i, line in [*((i, lines[i]) for i in above), (at, foot)] if line
+                  and line[0]["size"] * DROP_CAP <= cap["size"] and abs(line[0]["x0"] - cap["x1"]) <= 0.5 * line[0]["size"]]
+        first, line = beside[0] if len(beside) > 1 else (at, foot)
+        word = "".join(c["text"] for c in line[:2])
+        # A number or a capitalised word beside a large letter starts a text of its own.
+        if first == at or not re.match(r"[^\W\d_]|['\u2019]", word) or word.istitle():
+            continue
+        # The letter takes the size and the place of its line; only a printed space parts it from the next one.
+        place = {key: line[0][key] for key in ("size", "top", "bottom", "matrix") if key in line[0]}
+        out[at], out[first], moved = foot, [dict(cap, x1=line[0]["x0"], **place), *line], True
+    return sorted(filter(None, out), key=_top) if moved else out
 
 
 def _overprinted(line, base):
@@ -116,8 +137,8 @@ def _left(char):
 
 
 def _top(line):
-    """Where the largest text of a line starts; the box of a tall delimiter says nothing about it."""
-    text = [c for c in line if "CMEX" not in c["fontname"]] or line
+    """Where the largest text of a line starts; the box of a tall delimiter or of a bullet in another font says nothing about it."""
+    text = [c for c in line if "CMEX" not in c["fontname"] and c["text"] not in BULLETS] or line
     largest = max(c["size"] for c in text)
     return min(c["top"] for c in text if c["size"] >= MARK * largest)
 

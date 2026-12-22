@@ -1,11 +1,13 @@
 """Reading order of PDF pages: columns, rows, running heads and turned text."""
 
+import re
 from collections import Counter
 
 from brewdoc._vendor import pdfplumber
 import pytest
 
 from brewdoc import _pdf_columns, _pdf_layout, common, selfcheck, service
+from test_inspect_pdf import _pdf
 from test_pdf_regressions import printed
 
 LEFT = ["The council opened on 7 June and heard", "two letters about the old harbour.", "The first letter lists the price of",
@@ -195,6 +197,60 @@ def test_sideways_page_reads_like_an_upright_page(tmp_path):
     # THEN the lines keep their order and nothing is reported as left out
     assert (code, selfcheck.chapter_lines(markdown, "Page 1"), [n for n in receipt["not_carried"] if n.startswith("Page")]) == (
         0, JOINED_LEFT[:2], []), "a page set sideways must not come out empty"
+
+
+def low_font_pdf(commands):
+    """A page whose font F2 places the boxes of its glyphs 15 pt below the baseline at 10 pt."""
+    objects = {int(number): body for number, body in
+               re.findall(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", selfcheck.synthetic_pdf([commands]))}
+    objects[3] = objects[3].replace(b"/F1 5 0 R", b"/F1 5 0 R /F2 6 0 R")
+    objects[6] = (b"<< /Type /Font /Subtype /Type1 /BaseFont /Low /FirstChar 0 /LastChar 255 /Widths [" + b"500 " * 256
+                  + b"] /Encoding /WinAnsiEncoding /FontDescriptor << /Type /FontDescriptor /FontName /Low /Flags 32 /FontBBox [0 0 500 700] "
+                  b"/ItalicAngle 0 /Ascent 700 /Descent -1500 /CapHeight 700 /StemV 80 >> >>")
+    return _pdf(objects)
+
+
+def paragraph(cap, size, x, beside, below):
+    """A first letter `size` high whose foot stands on the last of the lines `beside` it, then the lines `below`."""
+    foot = 700 - 12 * (len(beside) - 1)
+    lines = [selfcheck._text_op(x, 700 - 12 * at, text) for at, text in enumerate(beside)]
+    lines += [selfcheck._text_op(72, foot - 12 - 12 * at, text) for at, text in enumerate(below)]
+    return selfcheck._text_op(72, foot, cap, size) + "".join(lines)
+
+
+BELOW = ["and the office reads every one of them again before the end of the next year,", "as the law asks."]
+
+
+@pytest.mark.parametrize("commands,expected", [
+    pytest.param(paragraph("T", 28, 91, ["his report names the stores that were open in the north of the country at noon", "in March, in April and in the first days of the warm and dry month of May,"], BELOW),
+                 ["This report names the stores that were open in the north of the country at noon in March, in April and in the first days of the warm and dry month of May, "
+                  + " ".join(BELOW)], id="letter-over-two-lines"),
+    pytest.param(paragraph("T", 43, 101, ["his report names the stores that were open in the north of the", "country in March, in April and in the first days of the warm month",
+                                          "of May, when the river was low and the bridges were open to all,"], BELOW),
+                 ["This report names the stores that were open in the north of the country in March, in April and in the first days of the warm month "
+                  "of May, when the river was low and the bridges were open to all, " + " ".join(BELOW)], id="letter-over-three-lines"),
+    pytest.param(paragraph("A ", 28, 93, ["report names the stores that were open in the north of the country at noon", "in March, in April and in the first days of the warm and dry month of May,"], BELOW),
+                 ["A report names the stores that were open in the north of the country at noon in March, in April and in the first days of the warm and dry month of May, "
+                  + " ".join(BELOW)], id="letter-that-is-a-word"),
+    pytest.param(paragraph("B", 28, 96, ["name of the owner and of the person who lives in the house", "city and number of the street"], []),
+                 ["B city and number of the street", "name of the owner and of the person who lives in the house"], id="label-of-a-field"),
+    pytest.param("".join(selfcheck._text_op(72, 700 - 24 * at, "\\267") + "".join(
+        "BT /F2 10 Tf 1 0 0 1 90 %d Tm (%s) Tj ET\n" % (700 - 24 * at - 12 * below, text) for below, text in enumerate(item)) for at, item in enumerate([
+            ("Hold the tube with two hands and place one or both of your elbows on", "the bench to steady it."),
+            ("Press the air out of the tube before you fill it. If a bubble forms a", "cap, the water flows out."),
+            ("Close the tube and write down the hour and the number of the shelf in", "the red book.")])),
+                 ["- Hold the tube with two hands and place one or both of your elbows on the bench to steady it.",
+                  "- Press the air out of the tube before you fill it. If a bubble forms a cap, the water flows out.",
+                  "- Close the tube and write down the hour and the number of the shelf in the red book."], id="bullet-above-the-boxes-of-its-line"),
+])
+def test_lines_of_a_paragraph_keep_their_printed_order(tmp_path, commands, expected):
+    # GIVEN lines beside a letter several lines high, or beside a bullet whose box stands above theirs
+    path = tmp_path / "paragraph.pdf"
+    path.write_bytes(low_font_pdf(commands))
+    # WHEN the page is converted
+    code, _receipt, markdown = service.run(path)
+    # THEN a first letter opens its word and its line stands first; a label further away joins no word, but still leads its foot line
+    assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected), "a line changed its place"
 
 
 @pytest.mark.parametrize("lines", [list(zip(LEFT, RIGHT)), FIGURES, FORM], ids=["prose", "figures", "form"])

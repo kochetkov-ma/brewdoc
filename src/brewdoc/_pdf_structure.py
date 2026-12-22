@@ -85,7 +85,9 @@ def styled_line(text: str, entry: dict, page: int, margin: bool = False) -> Line
         return None
     fonts, last = Counter(char["fontname"] for char in chars), chars[-1]["text"][-1]
     fields = any("form" in char for char in chars) or _has_fields(chars, _right_to_left(text))
-    return Line(text, entry["x0"], entry["top"], entry["x1"], entry["bottom"],
+    # Fonts place their boxes differently: a bullet can stand far above the letters of its line.
+    top = min((char["top"] for char in chars if char["text"] not in BULLETS), default=entry["top"])
+    return Line(text, entry["x0"], top, entry["x1"], entry["bottom"],
                 Counter(round(char["size"], 1) for char in chars).most_common(1)[0][0],
                 sum(count for name, count in fonts.items() if BOLD_FONT.search(name)) / len(chars),
                 len(chars), page, margin, soft=last == "\u00ad", fields=fields,
