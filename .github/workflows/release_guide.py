@@ -174,7 +174,7 @@ def render(facts: dict) -> str:
     labels = {"linux-x64": "Linux x64/glibc", "windows-x64": "Windows x64", "macos-arm64": "macOS ARM64"}
     downloads = " | ".join(
         f"[{labels[target]}]({base}/{record['archive']['filename']})" for target, record in facts["targets"].items())
-    return f'''[Release notes](#release-notes) | [Installation](#installation) | [Downloads](#downloads) | [Documentation](#documentation)
+    return f'''[Release notes](#user-content-release-notes) | [Installation](#user-content-installation) | [Downloads](#user-content-downloads) | [Documentation](#user-content-documentation)
 
 <a name="release-notes"></a>
 ## Release notes
@@ -308,6 +308,10 @@ def check_document(text: str, version: str, policy: dict, *, maintained: bool = 
             or any(found != (bundle if operator == "@" else version) for operator, found in specs)
             or any(tag != bundle or name not in assets for tag, name in downloads)):
         raise ValueError("Maintained guide version or asset differs")
+    # GitHub prefixes anchors in release notes, but not the links to them.
+    links = set(re.findall(r"\]\(#([^)]+)\)", text))
+    if not maintained and links != {"user-content-" + name for name in re.findall(r'<a name="([^"]+)"></a>', text)}:
+        raise ValueError("Release notes navigation differs from its anchors")
 
 
 def main(argv=None) -> int:

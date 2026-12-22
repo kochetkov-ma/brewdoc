@@ -22,8 +22,11 @@ admission, publication and consumer gates below still apply.
 The first line is exactly:
 
 ```markdown
-[Release notes](#release-notes) | [Installation](#installation) | [Downloads](#downloads) | [Documentation](#documentation)
+[Release notes](#user-content-release-notes) | [Installation](#user-content-installation) | [Downloads](#user-content-downloads) | [Documentation](#user-content-documentation)
 ```
+
+GitHub renders each anchor below as `user-content-<name>` in release notes and does not adjust
+the links, so a link without the prefix does not scroll.
 
 Emit these explicit anchors and level-two headings once, in this order:
 
@@ -140,6 +143,10 @@ proof covers three hosts; npm proof covers Linux/macOS. At most two heavy jobs r
 Changes limited to `docs/` and the [listed release files](.github/workflows/release_assets.py)
 run only scope and status checks. Tag a fully verified producer commit.
 
+The `scope` job of every CI run executes `release_guide.py check`. It compares the package
+versions, download names and guide links in README.md, INSTALL.md and llms.txt with
+`pyproject.toml`, but not versions in plain text or links to release pages.
+
 The guide helper validates version, targets, asset hashes and availability before
 rendering concise notes. Keep public byte/consumer gates when shortening text.
 Full lifecycle details belong in [INSTALL.md](INSTALL.md); retain usable installation
@@ -169,6 +176,20 @@ native archives with exact versioned URLs and downloaded SHA-256 values. Install
 bundle in libexec, including runtime files, licenses, manifest and internal links; link its
 existing executable. Do not rebuild from source or add a release asset.
 
+After `release-complete` succeeds, render the formula in a checkout of the release tag. `<run>`
+is the release workflow run and `<work>` a new directory outside the checkout:
+
+```sh
+gh release download vX.Y.Z -R kochetkov-ma/brewdoc -D <work>/assets
+gh run download <run> -R kochetkov-ma/brewdoc -n release-public-acceptance -D <work>/acceptance
+uv run --no-project --python 3.12.14 python .github/workflows/release_guide.py homebrew \
+  --phase public --native-manifest <work>/assets/binaries.json \
+  --npm-manifest <work>/assets/npm-manifest.json \
+  --availability <work>/acceptance/public-acceptance.json --output <work>/brewdoc.rb
+```
+
+Commit the result to the tap as `Formula/brewdoc.rb`.
+
 Publish two real tap versions in order: accepted public 0.4.1, then the current release after
 its native release passes admission. A fabricated old formula or relabelled archive is not an
 upgrade baseline. Both versions belong to the existing tap; no second Brewdoc PR is needed.
@@ -179,6 +200,15 @@ perform a real upgrade to the current release, and compare installed file hashes
 and internal links against admitted bundle inventories. Verify conversion, self-check, refusal preserving
 output, supported JS/child cleanup, unlink/relink and removal with an external user-file sentinel.
 Cleaning/rpath precautions alone do not prove byte parity. Mismatches stop acceptance.
+
+Dispatch the consumer workflow while the formula commit is still the head of the tap. The
+bootstrap commit installs 0.4.1:
+
+```sh
+gh workflow run homebrew.yml -R kochetkov-ma/brewdoc --ref vX.Y.Z -f tag=vX.Y.Z \
+  -f source_sha=<commit of the tag> -f tap_sha=<formula commit> \
+  -f bootstrap_tap_sha=55106e3edbc6216453284dc1a302644f3a72d43c
+```
 
 Run the reviewed consumer tools from the dispatch commit. Check out the immutable release
 tag separately and pass that directory as --checkout. Keep its tag/source identity checks;
