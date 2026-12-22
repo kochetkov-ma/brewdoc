@@ -22,8 +22,6 @@ def _dispatch(data: bytes | None, name: str, context: InspectionContext, documen
               members: tuple | None = None, prefix: str = "", source_members=(),
               media_type: str | None = None) -> None:
     """Route original bytes; callbacks retain the same operation and ancestry."""
-    from brewdoc._inspection_html import inspect_html, inspect_plain_targets, inspect_text
-
     def embedded(child_data: bytes, child_name: str, child_context=None, *,
                  parent: str, location: dict, component: str | None = None) -> str:
         """Admit only supported child documents under this operation's existing limits."""
@@ -39,6 +37,8 @@ def _dispatch(data: bytes | None, name: str, context: InspectionContext, documen
         """Keep nested payload provenance and callbacks inside the same operation."""
         if child_context is not context:
             raise ValueError("HTML inspection must share its parent context")
+        from brewdoc._inspection_html import inspect_html
+
         if location is None:
             location = next(item["location"] for item in context.documents if item["id"] == child_document)
         inspect_html(source, source_name, context, child_document,
@@ -87,12 +87,15 @@ def _dispatch(data: bytes | None, name: str, context: InspectionContext, documen
     elif suffix in (".html", ".htm"):
         html(data, name, context, document)
     elif suffix == ".eml":
+        from brewdoc._inspection_html import inspect_plain_targets
         from brewdoc._inspection_mail import inspect_mail
 
         inspect_mail(data, name, context, document,
                      scan_html=html, scan_embedded=embedded,
                      scan_text=inspect_plain_targets)
     else:
+        from brewdoc._inspection_html import inspect_text
+
         inspect_text(data, name, context, document, scan_embedded=embedded)
 
 

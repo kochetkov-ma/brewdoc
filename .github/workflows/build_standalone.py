@@ -955,13 +955,14 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     tool_versions = {requirement.split('==')[0]: requirement.split('==')[1].split(';')[0].strip()
                      for requirement in project['dependency-groups']['standalone']}
     strip = target != 'windows-x64'
-    specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,copy_metadata
+    specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,collect_submodules,copy_metadata
 import json,runpy,sys
 from pathlib import Path
 datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])+[({str(maps)!r},{maps.name!r})]
 if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
 analysis=Analysis([{str(entry)!r}],datas=datas,
- hiddenimports=['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),excludes={list(UNUSED_MODULES)!r})
+ hiddenimports=collect_submodules('brewdoc')+['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),
+ excludes={list(UNUSED_MODULES)!r})
 builder=runpy.run_path({str(Path(__file__).resolve())!r})
 for table in (analysis.datas,analysis.binaries): table[:]=[item for item in table if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
 Path({str(native_sources)!r}).write_text(json.dumps(builder['capture_native_sources'](analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')

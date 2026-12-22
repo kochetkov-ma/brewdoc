@@ -7,44 +7,38 @@ import hashlib
 import os
 import re
 import stat
+from collections import UserDict
 from collections.abc import Mapping
 from dataclasses import replace
 from difflib import get_close_matches
+from importlib import import_module
 from pathlib import Path
 
 from brewdoc.common import (RECEIPT_SCHEMA, ArtifactRef, BrewdocError, Rendered, Route, _body_only, _ZipBudget,
                             new_tally)
-from brewdoc.docx import ROUTE as DOC_ROUTE
-from brewdoc.eml import ROUTE as EML_ROUTE
-from brewdoc.epub import ROUTE as EPUB_ROUTE
-from brewdoc.htmltext import ARTICLE_OMISSION, LINKS_OMISSION, ROUTE as HTML_ROUTE, _html_content
 from brewdoc._source_summary import source_summary
 from brewdoc.inspection import _inspect_document, _supplement_separator, inspection_artifacts, inspection_summary
-from brewdoc.odf import ODP_ROUTE, ODT_ROUTE
 from brewdoc.output import _output_targets, _write_outputs
-from brewdoc.pdf import ROUTE as PDF_ROUTE
-from brewdoc.pptx import ROUTE as PRESENTATION_ROUTE
-from brewdoc.sheets import ROUTE as SHEET_ROUTE
-from brewdoc.sheets import _artifact_payloads, _sheet_selection
-from brewdoc.text import ROUTE as TEXT_ROUTE
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
 
 
-def _route_map(*routes: Route) -> dict[str, Route]:
-    """Suffix -> route; two adapters claiming one suffix is a defect, not a last-one-wins race."""
-    table: dict[str, Route] = {}
-    for route in routes:
-        for suffix in route.suffixes:
-            if suffix in table:
-                raise BrewdocError("suffix '%s' is claimed by both the %s and %s routes"
-                                   % (suffix, table[suffix].name, route.name))
-            table[suffix] = route
-    return table
+class _Routes(UserDict):
+    """Suffix -> route. A reader and its record load when their format is first asked for."""
+
+    def __getitem__(self, suffix: str) -> Route:
+        route = self.data[suffix]
+        if isinstance(route, str):
+            module, record = route.split(".")
+            route = self.data[suffix] = getattr(import_module("brewdoc." + module), record)
+        return route
 
 
-ROUTES = _route_map(PDF_ROUTE, DOC_ROUTE, PRESENTATION_ROUTE, SHEET_ROUTE, HTML_ROUTE,
-                    EPUB_ROUTE, TEXT_ROUTE, EML_ROUTE, ODT_ROUTE, ODP_ROUTE)
+ROUTES = _Routes({
+    ".pdf": "pdf.ROUTE", ".docx": "docx.ROUTE", ".pptx": "pptx.ROUTE",
+    **dict.fromkeys((".ods", ".xls", ".xlsb", ".xlsm", ".xlsx"), "sheets.ROUTE"),
+    ".html": "htmltext.ROUTE", ".htm": "htmltext.ROUTE", ".epub": "epub.ROUTE", ".md": "text.ROUTE",
+    ".txt": "text.ROUTE", ".eml": "eml.ROUTE", ".odt": "odf.ODT_ROUTE", ".odp": "odf.ODP_ROUTE"})
 SUFFIXES = " ".join(sorted(ROUTES))
 NO_ROUTE = Route("none", "none", (), None, ())
 HTML_ONLY = "--article is an HTML-only option"
@@ -54,7 +48,7 @@ _REFUSED_OPTIONS = {"article": (HTML_ONLY, "Leave out --article."), "links": (LI
                     "sheets": (SHEETS_ONLY, "Leave out --sheet.")}
 LOCAL_ONLY = "--sheet and --artifact are for local files only"
 # An output with one of these endings would replace or imitate a source document.
-INPUT_FORMATS = frozenset(ROUTES) - frozenset(TEXT_ROUTE.suffixes)
+INPUT_FORMATS = frozenset(suffix for suffix, record in ROUTES.data.items() if record != "text.ROUTE")
 RECEIPT_KINDS = ("inspection-report", "formula", "vba-project")
 _SAVE_AS = {**dict.fromkeys((".doc", ".docm", ".rtf", ".pages"), "Save it as .docx first."),
             **dict.fromkeys((".ppt", ".pptm", ".ppsx", ".key"), "Save it as .pptx first."),
@@ -93,8 +87,18 @@ def _route(path: Path) -> Route:
 
 def _html_receipt_route(article: bool, links: bool = True) -> Route:
     """Keep article, then links, disclosure on an unregistered copy of the HTML receipt route."""
+    from brewdoc.htmltext import ARTICLE_OMISSION, LINKS_OMISSION
+
+    route = ROUTES[".html"]
     omissions = ((ARTICLE_OMISSION,) if article else ()) + (() if links else (LINKS_OMISSION,))
-    return replace(HTML_ROUTE, not_carried=HTML_ROUTE.not_carried + omissions) if omissions else HTML_ROUTE
+    return replace(route, not_carried=route.not_carried + omissions) if omissions else route
+
+
+def _html_content(*args, **options) -> tuple[str, list]:
+    """Read the HTML body of a mail; only such a mail needs the HTML reader."""
+    from brewdoc.htmltext import _html_content as read
+
+    return read(*args, **options)
 
 
 def _line(route: Route, file_ok: bool, reason: str, path, tally: dict | None = None,
@@ -233,18 +237,22 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
     """(exit code, receipt, Markdown); every path returns a receipt, a refusal names what and where.
     Body-only derives its Markdown from the full rendering, so limits and receipts stay the same."""
     asked, path = os.fspath(path), Path(path)
-    route = _route(path)
-    if route.name == "html":
-        route = _html_receipt_route(article, links)
+    route = NO_ROUTE
     inspection = None
     references: tuple[ArtifactRef, ...] = ()
     written: dict[str, str] = {}
     try:
+        route = _route(path)                      # a reader whose library is missing fails here
+        if route.name == "html":
+            route = _html_receipt_route(article, links)
         _check_input(path, asked)
         for option, given in (("article", article), ("links", not links), ("sheets", sheets is not None)):
             if given and option not in route.options:
                 raise BrewdocError(*_REFUSED_OPTIONS[option])
-        sheets = _sheet_selection(sheets)
+        if sheets is not None:
+            from brewdoc.sheets import _sheet_selection
+
+            sheets = _sheet_selection(sheets)
         pairs = _artifact_output_pairs(artifact_outputs)
         # A URL snapshot has a temporary name that must not reach a hint.
         targets = _output_targets(path, out, pairs, INPUT_FORMATS, path.stem if _inspection_source is None else "page")
@@ -284,8 +292,12 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
                                "The receipt lists the formula/ and vba/ keys. All others are in the report: "
                                "--artifact inspection/report=report.json")
         legacy_keys = tuple(key for key in shown if key not in inspected_payloads)
-        legacy_payloads = (dict(zip(legacy_keys, _artifact_payloads(
-            path, sheets, rendered_references, legacy_keys, zip_budget))) if legacy_keys else {})
+        legacy_payloads = {}
+        if legacy_keys:
+            from brewdoc.sheets import _artifact_payloads
+
+            legacy_payloads = dict(zip(legacy_keys, _artifact_payloads(
+                path, sheets, rendered_references, legacy_keys, zip_budget)))
         payloads = tuple(inspected_payloads[key] if key in inspected_payloads
                          else legacy_payloads[key] for key in shown)
         references = available                    # not earlier: a refused read must not offer its artifact

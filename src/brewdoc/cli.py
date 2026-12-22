@@ -16,7 +16,6 @@ from typing import NoReturn
 from brewdoc import __version__
 from brewdoc.common import BrewdocError
 from brewdoc.output import _check_name
-from brewdoc.selfcheck import self_check
 from brewdoc.service import EXIT_FAIL, EXIT_OK, EXIT_USAGE, INPUT_FORMATS, KEY_HINT, LOCAL_ONLY, ROUTES, run
 
 RENDERED_BY = "brewdoc"
@@ -64,6 +63,13 @@ def _printable(text: str) -> str:
 def _explained(reason: str, hint: str | None) -> str:
     """Put the next step on its own line below the cause."""
     return _printable(reason) + ("\nhint: " + _printable(hint) if hint else "")
+
+
+def self_check() -> int:
+    """Run the self-check, whose module loads every reader."""
+    from brewdoc.selfcheck import self_check as check
+
+    return check()
 
 
 class _Parser(argparse.ArgumentParser):

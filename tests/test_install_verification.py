@@ -438,7 +438,7 @@ def test_actual_inspection_probe_refuses_a_missing_public_api(tmp_path, monkeypa
     import brewdoc
 
     source, expected = public_api_case(tmp_path)
-    monkeypatch.delattr(brewdoc, api)
+    monkeypatch.delitem(brewdoc._MODULES, api)
     # WHEN a fresh consumer invokes its generic API probe
     # THEN remaining imports cannot substitute for the missing operation
     with pytest.raises(ValueError, match="Installed public inspection API is unavailable"):

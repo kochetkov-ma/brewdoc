@@ -12,7 +12,7 @@ import brewdoc
 from brewdoc import cli, htmlurl, output, service
 from brewdoc.common import new_tally
 
-from test_contract import HEADING, docx, pdf
+from test_contract import HEADING, docx, pdf, zones_book
 from test_presentations import base_parts, picture, pptx, relationship, relationships, slide
 from test_spreadsheets import formula_book, zero_sheet_book
 
@@ -453,6 +453,23 @@ def test_a_missing_library_blames_the_installation_and_not_the_document(tmp_path
     assert (code, receipt["reason"], receipt["hint"]) == (
         1, "BrewDoc installation is incomplete: No module named 'pdfplumber'", "Reinstall BrewDoc."), (
         "a broken installation must not look like a damaged file")
+
+
+def test_a_reader_that_cannot_load_refuses_only_its_own_format(tmp_path, monkeypatch):
+    # GIVEN a workbook reader that cannot be imported, a workbook and a text
+    monkeypatch.setitem(service.ROUTES, ".xlsx", "sheets.ROUTE")
+    monkeypatch.setitem(sys.modules, "brewdoc.sheets", None)
+    workbook, text = tmp_path / "a.xlsx", tmp_path / "a.txt"
+    zones_book(workbook)
+    text.write_text("words", encoding="utf-8")
+    # WHEN both are converted
+    results = [(code, line["route"], line["reason"], line.get("hint"))
+               for code, line, _markdown in map(brewdoc.run, (workbook, text))]
+    # THEN the workbook names the installation and the text converts
+    assert results == [
+        (1, "none", "BrewDoc installation is incomplete: import of brewdoc.sheets halted; None in sys.modules",
+         "Reinstall BrewDoc."),
+        (0, "text", "text passed through without normalization", None)], "one broken library must not stop every format"
 
 
 def test_the_receipt_lists_useful_artifacts_and_counts_all(tmp_path):

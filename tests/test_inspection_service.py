@@ -282,7 +282,7 @@ def test_render_refusal_saves_only_requested_inspection_artifacts(tmp_path, monk
         """Refuse rendering after the source remains independently inspectable."""
         raise BrewdocError("synthetic readable projection refused")
 
-    monkeypatch.setattr(service, "HTML_ROUTE", replace(service.HTML_ROUTE, render=refuse))
+    monkeypatch.setitem(service.ROUTES, ".html", replace(service.ROUTES[".html"], render=refuse))
     assert inspection.read_document_artifact(source, key) == b"literal();", "script source must be retrievable before rendering"
     # WHEN run refuses Markdown after independent inspection has completed
     code, receipt, markdown = service.run(source, output, artifact_outputs={
@@ -339,7 +339,7 @@ def test_artifact_only_replace_failure_rolls_back_all_sidecars(tmp_path, monkeyp
         """Fail the second publication after the first sidecar has changed."""
         raise OSError("injected artifact replace failure")
 
-    monkeypatch.setattr(service, "HTML_ROUTE", replace(service.HTML_ROUTE, render=refuse))
+    monkeypatch.setitem(service.ROUTES, ".html", replace(service.ROUTES[".html"], render=refuse))
     steps = itertools.chain((os.replace, fail_replace), itertools.repeat(os.replace))
     monkeypatch.setattr(os, "replace", lambda first, second: next(steps)(first, second))
     assert (report_path.read_bytes(), script_path.read_bytes()) == (
