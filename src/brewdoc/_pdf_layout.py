@@ -194,12 +194,13 @@ class Grid(list):
 
 
 def _form(cell):
-    """The shape of a value: digits as one 0, without sign, brackets and note marks."""
+    """The shape of a value: digits as one 0, without sign, currency, brackets and note marks."""
     text = re.sub(r"[\s\u2070-\u209f\u00b2\u00b3\u00b9\u2020\u2021*]", "", cell)
     if re.fullmatch(r"[-\u2013\u2014]|N/?A", text, re.I):
         return "0"
     if not AMOUNT.fullmatch(text) or YEAR.fullmatch(text):
         return ""
+    text = re.sub(r"[$\u20ac\u00a3\u00a5\u20b9]|Rs\.?|kr\.?|CHF|EUR|USD|GBP|SEK|NOK|DKK|PLN|INR", "", text, flags=re.I)
     return re.sub(r"\d[\d.,]*", "0", re.sub(r"^[-+\u2212\u2013(<>~]+|\)$", "", text))
 
 
@@ -605,10 +606,12 @@ def _headed(page, box, eligible, shades):
     def middle(line):
         return (min(c["top"] for c in line) + max(c["bottom"] for c in line)) / 2
 
-    if _bold(first) and not _bold(last):
+    if _bold(first) and not any(map(_bold, lines[1:])):
         return True
-    if any(top <= middle(first) <= bottom and not top <= middle(last) <= bottom and min(right, box[2]) - max(left, box[0]) >= 0.8 * wide
-           for left, top, right, bottom in shades):
+    shaded = [(top, bottom) for left, top, right, bottom in shades if min(right, box[2]) - max(left, box[0]) >= 0.8 * wide]
+    # Shading that returns further down marks every second record or a total, not the header.
+    if any(top <= middle(first) <= bottom < middle(last) for top, bottom in shaded) and not any(
+            middle(first) < top < box[3] - 1 for top, _ in shaded):
         return True
     inner = {round(e["top"]) for e in page.edges if e["orientation"] == "h" and e["x1"] - e["x0"] >= 0.9 * wide
              and e["x0"] < box[2] and e["x1"] > box[0] and middle(first) < e["top"] < middle(last)}

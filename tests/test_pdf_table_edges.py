@@ -111,3 +111,64 @@ def test_page_above_a_work_limit_names_it_and_keeps_its_text(tmp_path, monkeypat
         tables = _pdf_tables.components(document.pages[0], found)
     # THEN no table is guessed and the notice names the page and the limit
     assert (tables, found) == ([], [notice]), "a skipped search must be named"
+
+
+def shades(*tops, height=20):
+    return "".join(f"q .8 g 60 {top} 300 {height} re f Q\n" for top in tops)
+
+
+PAIRS = (("Fruit", "Color", "Origin"), ("Tempora co", "red", "Spain"), ("Voluptatem", "green", "Italy"), ("Etincidunt", "blue", "France"),
+         ("Dolor ipsum", "black", "Greece"))
+EMPTY_HEAD = ("", "", "")
+EXEMPT = [("Kind", "Exempt"), ("Interest", "payees 1"), ("Rent", "payees 2"), ("Fees", "payees 3")]
+LABELLED = [("Beans", "2.50", "3.10", "9.9"), ("Rice", "1.20", "1.35", "8.8"), ("Salt", "0.40", "0.45", "7.7"), ("Peas", "0.70", "0.75", "6.6")]
+
+
+@pytest.mark.parametrize(("drawing", "rows"), [
+    pytest.param(grid((60, 160, 360), (700, 680, 660, 640, 620, 600)) + body([("Goods", "Price"), *PRICES], xs=XS),
+                 [("Goods", "Price", ""), *PRICES, EMPTY_HEAD], id="empty-cell-in-a-column-of-two-fields"),
+    pytest.param(segments(XS, (700, 680)) + segments((60, 110, 160, 210, 260, 310, 360), (660, 640, 620))
+                 + "".join(rule(x, 620, 0.5, 80) for x in XS) + body([("Goods", "Old", "New"), *PRICES]),
+                 [("Goods", "Old", "New"), *PRICES], id="pieces-that-miss-inner-rows"),
+    pytest.param(grid((60, 130, 230, 330), (700, 680, 640, 600)) + body(PAIRS, xs=(60, 130, 230)), list(PAIRS), id="rule-after-every-second-record"),
+    pytest.param(shades(680, 640) + grid(XS, (700, 680, 660, 640, 620)) + body([*PRICES, ("Peas", "0.70", "0.75")]),
+                 [EMPTY_HEAD, *PRICES, ("Peas", "0.70", "0.75")], id="every-second-record-shaded"),
+    pytest.param(grid(XS, YS) + body([("Beans", "$2.50", "$3.10"), *PRICES[1:]]),
+                 [EMPTY_HEAD, ("Beans", "$2.50", "$3.10"), *PRICES[1:]], id="currency-in-the-first-record"),
+    pytest.param(segments((60, 160, 360), (700, 680, 660, 640, 620, 600)) + body([*EXEMPT, ("", "payees 4")], xs=(60, 160))
+                 + line(605, (97, "for settlement")), [*EXEMPT, ("for settlement", "payees 4")],
+                 id="label-that-ends-close-to-its-value"),
+    pytest.param(segments((160, 260, 360, 460), (700, 680, 600)) + body(LABELLED, xs=(60, 166, 266, 366)), [("",) * 4, *LABELLED],
+                 id="labels-left-of-the-rules"),
+    pytest.param(rule(268, 720, 0.5, 40) + grid((60, 160, 360), (700, 660, 640, 620, 600)) + rule(255, 660, 0.5, 18)
+                 + line(685, (215, "Price of the goods"))
+                 + line(665, (66, "Goods"), (215, "Old"), (300, "New")) + body(PRICES, top=645, xs=(60, 209, 294)),
+                 [("", "Price of the goods", ""), ("Goods", "Old", "New"), *PRICES], id="divider-of-another-table-above"),
+    pytest.param(grid((60, 160, 260), (700, 680, 660, 640, 620)) + rule(105, 680, 0.5, 20)
+                 + body([("From", "To", "Tax"), *(("1", "50", "2.10"), ("51", "90", "3.20"), ("91", "99", "4.30"))], xs=(60, 110, 160)),
+                 [("From", "To", "Tax"), ("1", "50", "2.10"), ("51", "90", "3.20"), ("91", "99", "4.30")], id="divider-only-in-the-header"),
+])
+def test_every_value_keeps_its_own_record_and_column(tmp_path, drawing, rows):
+    # GIVEN a ruled table whose rules, shading or gaps are ambiguous beside clear text
+    path, result = page_rows(tmp_path, drawing)
+    assert source_lines(path) == [" ".join(filter(None, row)) for row in rows if any(row)], "the page prints one record per line"
+    # WHEN the page is rendered THEN each record is one row with its values in place
+    head, *records = ["| %s |" % " | ".join(row) for row in rows]
+    assert result == (0, 1, [head, "|" + " --- |" * len(rows[0]), *records]), "a value may not leave its label or header"
+
+
+@pytest.mark.parametrize("drawing", [
+    pytest.param(grid((60, 80, 105, 130, 155, 180), (690, 665, 640, 615, 590))
+                 + "".join(rule(x, 690, 0.5, 20) for x in (60, 80, 105, 130, 155, 180))
+                 + line(695, (84, "Negative Triples")) + line(670, (84, "Positive")), id="legend-over-chart-lines"),
+    pytest.param(grid((60, 75, 95, 115, 140, 165), (700, 690, 665, 640, 615, 590)) + line(692, (85, "Negative Triples"))
+                 + line(680, (85, "Positive Triples")), id="legend-inside-chart-cells"),
+    pytest.param("".join(f"{x} {y} 38 18 re S\n" for x in (60, 99) for y in (680, 660)) + line(685, (66, "CLS"), (106, "E1"))
+                 + line(665, (66, "Tok"), (106, "one")), id="touching-boxes-of-a-diagram"),
+])
+def test_drawing_stays_text_with_whole_words(tmp_path, drawing):
+    # GIVEN rules that belong to a chart or a diagram
+    path, (code, tables, rendered) = page_rows(tmp_path, drawing)
+    lines = source_lines(path)
+    # WHEN the page is rendered THEN its text stays text with whole words
+    assert (code, tables, [" ".join(row.split()) for row in rendered if row != "```"]) == (0, 0, lines), "a drawing is no table"

@@ -53,6 +53,7 @@ class Component:
     ambiguous: bool = False
     resolved: Resolved | None = None
     stub: bool = False    # a row label stands below the first band
+    paired: bool | None = None    # bands hold several records each
 
     @property
     def bbox(self) -> Box:
@@ -340,6 +341,7 @@ def _joined(edges, at="x0", low="top", high="bottom"):
 
 def _complete(cells, edges, positions, others, sides):
     """Give header text outside every closed cell the rectangle its dividers and rules leave open."""
+    before = list(cells)
     inside = _intervals(cells, 0)
     xs, ys = sorted({*inside, *sides}), _intervals(cells, 1)
     verticals = _joined([e for e in edges if e["orientation"] == "v"])
@@ -404,11 +406,16 @@ def _complete(cells, edges, positions, others, sides):
         if closed < 3 and not exterior:
             continue
         band = [(x, c) for x, y, c in positions if c["text"].strip() and box[1] <= y < box[3]]
+        if not any(box[0] <= x < box[2] for x, _ in band):
+            continue
         # Text that runs on past the outer edge of the grid belongs to the page.
         outer = [x for x in (box[0], box[2]) if x in (xs[0], xs[-1])]
-        if any(box[0] <= x < box[2] for x, _ in band) and not any(
-                _centre(run[0])[0] < x <= _centre(run[-1])[0] for line in _lines(c for _, c in band) for run in _field_runs(line) for x in outer):
-            cells.append(box)
+        if any(_centre(run[0])[0] < x <= _centre(run[-1])[0] for line in _lines(c for _, c in band) for run in _field_runs(line) for x in outer):
+            if level_top:
+                cells[:] = before
+                return
+            continue
+        cells.append(box)
 
 
 def _partial_tiers(cells, edges, positions, glyphs=None):
@@ -448,6 +455,21 @@ def _partial_tiers(cells, edges, positions, glyphs=None):
 def _inner_columns(cells, edges, glyphs):
     """Cut a physical column where its records leave a clear strip between repeated fields."""
     spans, bounds, before = defaultdict(list), _intervals(cells, 0), len(cells)
+    top, bottom = min(c[1] for c in cells), max(c[3] for c in cells)
+    for left, right in sorted({(c[0], c[2]) for c in cells}):
+        # A header divider goes on through a column whose every line has a field on both sides of it.
+        inner = [x for x in bounds if left < x < right]
+        end = max((c[3] for c in cells if left <= c[0] and c[2] <= right and (c[0] in inner or c[2] in inner)), default=0)
+        column = [c for c in cells if c[0] == left and c[2] == right and c[1] >= end] if inner else []
+        fields, count = list(range(len(inner) + 1)), 0
+        for line in (line for cell in column for line in _lines(glyphs.get(cell, ()))):
+            runs = _cut_fields(line, inner)
+            if runs and any([bisect_right(inner, run[at][side]) for run in runs] != fields for at, side in ((0, "x0"), (-1, "x1"))):
+                break
+            count += bool(runs)
+        else:
+            for cell in column if count >= 3 else ():
+                _open_band(cells, cell, [left, *inner, right], glyphs)
     for cell in cells:
         lines = [_fields(line) for line in _lines(glyphs.get(cell, ()))]
         if any(len(line) >= 2 for line in lines):
@@ -461,6 +483,9 @@ def _inner_columns(cells, edges, glyphs):
                 occupied[-1][1] = max(occupied[-1][1], stop)
             else:
                 occupied.append([start, stop])
+        # A strip seen in few of the ruled rows belongs to a chart or a note.
+        if len(group) * 3 < sum(c[0] == left and c[2] == right for c in cells):
+            continue
         cuts = []
         for (first, low), (high, _) in pairwise(occupied):
             if bisect_right(bounds, first + SNAP) != bisect_right(bounds, high + SNAP):
@@ -483,7 +508,8 @@ def _inner_columns(cells, edges, glyphs):
             across = sum(line[0][0]["x0"] < low and line[0][-1]["x1"] > high for line in lines if len(line) == 1)
             if across * 3 > len(pairs):
                 continue
-            inside = [e["x0"] for e in edges if e["orientation"] == "v" and low <= e["x0"] <= high]
+            inside = [e["x0"] for e in edges if e["orientation"] == "v" and low <= e["x0"] <= high
+                      and e["top"] < bottom and e["bottom"] > top]
             cuts.append(min(inside, key=lambda x: abs(x - (low + high) / 2)) if inside else (low + high) / 2)
         if not cuts:
             continue
@@ -514,15 +540,27 @@ def _clear(line, x):
         a["x1"] <= x <= b["x0"] and b["x0"] - a["x1"] < 0.5 * a["size"] for a, b in pairwise(line))
 
 
+def _cut_fields(line, cuts):
+    """Fields of one line; a gap wider than a word space that holds a column edge separates them too."""
+    out = []
+    for run in _fields([c for c in line if c["text"].strip()]):
+        out.append([run[0]])
+        for a, b in pairwise(run):
+            if b["x0"] - a["x1"] > 0.5 * b["size"] and a["text"] not in SIGNS and any(a["x1"] <= x <= b["x0"] for x in cuts):
+                out.append([])
+            out[-1].append(b)
+    return out
+
+
 def _open_band(cells, cell, xs, glyphs, snap=SNAP):
     """Give an undivided body band the columns of its header, one field at a time."""
-    lines = [_fields(line) if snap else [[c] for c in line] for line in _lines(glyphs.get(cell, ()))]
+    lines = [_cut_fields(line, xs[1:-1]) if snap else [[c] for c in line] for line in _lines(glyphs.get(cell, ()))]
     cells.remove(cell)
     parts = [(a, cell[1], b, cell[3]) for a, b in pairwise(xs)]
     cells.extend(parts)
     column = {c["_source_index"]: bisect_right(xs[1:-1], run[0]["x0"] + snap)
               for line in lines for run in line for c in run}
-    for char in glyphs.pop(cell):
+    for char in glyphs.pop(cell, ()):
         index = column.get(char["_source_index"], bisect_right(xs[1:-1], char["x0"]))
         glyphs[parts[index]].append(char)
 
@@ -547,7 +585,9 @@ def _below(xs, end, ink, height):
 def _segment_grids(page, positions, notices):
     """Rules drawn as one touching segment per column state their columns at the shared joints."""
     rows = []
-    for edge in sorted((e for e in page.edges if e["orientation"] == "h" and e["width"] > SNAP),
+    boxes = {(r["x0"], r["x1"], y) for r in page.rects if r["height"] > SNAP for y in (r["top"], r["bottom"])}
+    for edge in sorted((e for e in page.edges if e["orientation"] == "h" and e["width"] > SNAP
+                        and (e["x0"], e["x1"], e["top"]) not in boxes),
                        key=lambda e: (e["top"], e["x0"])):
         if not rows or edge["top"] - rows[-1][0]["top"] > SNAP / 2:
             rows.append([])
@@ -592,8 +632,38 @@ def _segment_grids(page, positions, notices):
         whole = sum(all(bisect_right(xs, run[0]["x0"] + SNAP) == bisect_right(xs, run[-1]["x1"] - SNAP) for run in row)
                     for row in fields)
         filled = [{bisect_right(xs, run[0]["x0"] + SNAP) for run in row} for row in fields]
+        # A first column of numbers with text left of it on the same lines: the labels stand outside the rules.
+        bare = [row for row, at in zip(fields, filled) if 1 in at and NUMBER.fullmatch(_plain(row[0]))]
+        bare = bare if len(bare) * 2 > sum(1 in at for at in filled) else []
+        beside = _lines(c for x, y, c in ink if x < xs[0] and ys[0] <= y < ys[-1] and not any(
+            g[0][0] <= y <= g[0][-1] and min(g[1]) - SNAP <= x <= max(g[1]) + SNAP for g in grids)) if bare else []
+        levels = sorted(_baseline(line[0]) for line in beside)
+        named = sum(bisect_left(levels, _baseline(row[0][0]) - 1) < bisect_right(levels, _baseline(row[0][0]) + 1) for row in bare)
+        if named * 2 > len(bare):
+            ends = [line[-1]["x1"] for line in beside]
+            # Lines of equal length or of several fields are another text column, not labels.
+            if max(ends) > xs[0] + SNAP or sum(end > max(ends) - SNAP for end in ends) * 2 > len(ends) or sum(
+                    len(_fields(line)) == 1 for line in beside) * 5 < 4 * len(beside):
+                continue
+            xs = [min(line[0]["x0"] for line in beside) - 1, *xs]
         if sum(len(row) >= 2 for row in filled) >= 2 and whole >= 0.8 * len(fields) and not _cuts_number(xs, lines):
             yield [(a, y, b, stop) for y, stop in pairwise(ys) for a, b in pairwise(xs)]
+
+
+def _filled(group, edges, positions):
+    """Settle tiers and inner columns of a grid in place and assign its glyphs."""
+    _partial_tiers(group, edges, positions)
+    glyphs = _assign(group, positions)
+    if _inner_columns(group, edges, glyphs):
+        _partial_tiers(group, edges, positions, glyphs)
+    xs = _intervals(group, 0)
+    for cell in [c for c in group if len(xs) > 2 and c[0] == xs[0] and c[2] == xs[-1]]:
+        lines = [_fields(line) for line in _lines(glyphs.get(cell, ()))]
+        named = cell[1] == min(c[1] for c in group) and len(lines) == 1 and [
+            bisect_right(xs, run[0]["x0"] + SNAP) for run in lines[0]] == list(range(1, len(xs)))
+        if named or sum(len(line) >= 2 for line in lines) >= 2:
+            _open_band(group, cell, xs, glyphs)
+    return glyphs
 
 
 def components(page, found: list[str] | None = None) -> list[Component]:
@@ -621,18 +691,21 @@ def components(page, found: list[str] | None = None) -> list[Component]:
             if count >= 2 and not any(
                     c[1] < end and c[3] > rows[-1] + SNAP and c[0] < _intervals(group, 0)[-1] and c[2] > group[0][0] for c in local):
                 group.extend((a, rows[-1], b, end) for a, b in pairwise(_intervals(group, 0)))
-        _complete(group, edges, local_positions, local, sides)
-        _partial_tiers(group, edges, local_positions)
-        glyphs = _assign(group, local_positions)
-        if _inner_columns(group, edges, glyphs):
-            _partial_tiers(group, edges, local_positions, glyphs)
-        xs = _intervals(group, 0)
-        for cell in [c for c in group if len(xs) > 2 and c[0] == xs[0] and c[2] == xs[-1]]:
-            lines = [_fields(line) for line in _lines(glyphs.get(cell, ()))]
-            named = cell[1] == min(c[1] for c in group) and len(lines) == 1 and [
-                bisect_right(xs, run[0]["x0"] + SNAP) for run in lines[0]] == list(range(1, len(xs)))
-            if named or sum(len(line) >= 2 for line in lines) >= 2:
-                _open_band(group, cell, xs, glyphs)
+        # Charts and drawings close cells too; only a grid that holds a column of text or two has a header to complete.
+        closed = list(group)
+        filled = [cell for cell, chars in _assign(group, local_positions).items() if any(c["text"].strip() for c in chars)]
+        several = len({cell[0] for cell in filled}) >= 2
+        if several or len(filled) >= 3:
+            _complete(group, edges, local_positions, local, sides)
+        grown = group != closed
+        glyphs = _filled(group, edges, local_positions)
+        cuts = _cut_words(glyphs, local_positions) if glyphs and (grown or not several) else 0
+        if cuts and not several:
+            continue
+        if cuts:
+            glyphs_closed = _filled(closed, edges, local_positions)
+            if glyphs_closed and _cut_words(glyphs_closed, local_positions) < cuts:
+                group, glyphs = closed, glyphs_closed
         xs, ys = _intervals(group, 0), _intervals(group, 1)
         occupied = {cell for cell, chars in glyphs.items() if any(c["text"].strip() for c in chars)}
         columns = {cell[0] for cell in occupied}
@@ -646,6 +719,9 @@ def components(page, found: list[str] | None = None) -> list[Component]:
         if len(occupied) * 2 < len(group) and any(
                 sum(curve["x0"] < x < curve["x1"] for x in xs[1:-1]) >= 2
                 and sum(curve["top"] < y < curve["bottom"] for y in ys[1:-1]) >= 2 for curve in page.curves):
+            continue
+        # The rules of a chart or a drawing run through its text.
+        if (len(occupied) * 2 < len(group) or len(occupied) < 10) and _cut_words(glyphs, local_positions) >= 0.5:
             continue
         eligible = frozenset(c["_source_index"] for chars in glyphs.values() for c in chars if c["text"].strip())
         component = Component(group, xs, ys, eligible, glyphs)
@@ -661,7 +737,8 @@ def components(page, found: list[str] | None = None) -> list[Component]:
         xs, ys = _intervals(group, 0), _intervals(group, 1)
         crossed = [f for f in tables if f.xs[0] < xs[-1] and f.xs[-1] > xs[0] and f.ys[0] < ys[-1] and f.ys[-1] > ys[0]]
         # Two finished grids that only touch stay two tables.
-        if len(crossed) > 1 or any(len(f.xs) >= len(xs) or any(all(abs(x - k) > SNAP for k in xs) for x in f.xs[1:-1]) for f in crossed):
+        if len(crossed) > 1 or any(len(f.xs) >= len(xs) or any(all(abs(x - k) > SNAP for k in xs) for x in f.xs[1:-1])
+                                   or any(all(abs(y - k) > SNAP for k in ys) for y in f.ys[1:-1]) for f in crossed):
             continue
         glyphs = defaultdict(list)
         for cell, chars in (_assign(header, positions) if header else {}).items():
@@ -697,6 +774,17 @@ def _cuts_word(chars, edge):
             near.append(char)
     return any(a["x1"] <= edge <= b["x0"] and b["x0"] - a["x1"] <= max(a["size"], b["size"]) * CELL_GAP
                for line in _lines(near) for a, b in pairwise(line))
+
+
+def _cut_words(glyphs, positions) -> float:
+    """Cuts per line between two letters or two digits of one word; a printed divider may part `18` from `kg`."""
+    column = {c["_source_index"]: box[0] for box, chars in glyphs.items() for c in chars}
+    top, bottom = min(box[1] for box in glyphs), max(box[3] for box in glyphs)
+    lines = _lines(c for x, y, c in positions if top <= y < bottom and c["text"].strip())
+    lines = [line for line in lines if any(c["_source_index"] in column for c in line)]
+    return sum(((a["text"] + b["text"]).isalpha() or (a["text"] + b["text"]).isdigit()) and b["x0"] - a["x1"] <= 0.1 * a["size"]
+               and column.get(a["_source_index"]) != column.get(b["_source_index"])
+               for line in lines for a, b in pairwise(line)) / max(1, len(lines))
 
 
 def _cuts_number(xs, lines, least=-1.0):
@@ -841,8 +929,8 @@ def _records(cells, table, one_per_band=False):
     limit = table.xs[min((col for col in starts.values() if col), default=1)]
     if numeric < 0:
         marked = sum(bool(re.match(r"\(?\d{1,3}[.)]", _plain(rows[i][0]))) for i in anchors if 0 in rows[i]) * 2 > len(anchors)
-        if len(anchors) < len(rows) and not marked or not all(0 in rows[i] for i in anchors) or any(
-                _continues(rows[a][0], rows[b][0], limit, False, hang=False) for a, b in pairwise(anchors)):
+        if not _paired(table) and (len(anchors) < len(rows) and not marked or not all(0 in rows[i] for i in anchors) or any(
+                _continues(rows[a][0], rows[b][0], limit, False, hang=False) for a, b in pairwise(anchors))):
             return [fields]
     data = [rows[i] for i in anchors]
     records = dict(zip(anchors, data))
@@ -894,6 +982,24 @@ def _records(cells, table, one_per_band=False):
     for col, chars in fields.items():
         data[0][col].extend(c for c in chars if not c["upright"])
     return [records[i] for i in sorted(records)]
+
+
+def _paired(table):
+    """Two or more bands of several lines that all fill three or more columns hold records: wrapped text leaves gaps."""
+    if table.paired is None:
+        bands = defaultdict(list)
+        for cell, chars in table.glyphs.items():
+            for char in chars:
+                if char["text"].strip():
+                    bands[cell[1]].append((table.xs.index(cell[0]), char))
+        found = []
+        for band in bands.values() if len(table.xs) > 3 else ():
+            column = {c["_source_index"]: col for col, c in band}
+            lines = [{column[c["_source_index"]] for c in line} for line in _lines(c for _, c in band)]
+            if len(lines) > 1:
+                found.append(all(len(line) == len(table.xs) - 1 for line in lines))
+        table.paired = len(found) > 1 and all(found)
+    return table.paired
 
 
 def _continues(first, second, limit, lower, hang=True, pitch=0):
