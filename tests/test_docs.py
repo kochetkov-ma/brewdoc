@@ -9,7 +9,8 @@ from urllib.parse import unquote
 import pytest
 
 import brewdoc
-from brewdoc import _inspection_common, _inspection_workbook, _urlcss, _urlpolicy, common, eml, epub, htmljs, htmltext
+from brewdoc import _inspection_common, _inspection_workbook, _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
+from brewdoc import _urlcss, _urlpolicy, common, eml, epub, htmljs, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
 from brewdoc._vendor import pdfplumber
 from brewdoc.cli import build_parser
@@ -89,6 +90,8 @@ def number(value: int) -> str:
 ZIP, BOOK, REPORT = common.ZIP_XML_LIMITS, epub.LIMITS, _inspection_common.INSPECTION_LIMITS
 TABLE_LIMITS = [number(odf.TABLE_MAX_COLUMNS), number(odf.TABLE_MAX_SLOTS), number(odf.TOTAL_TABLE_MAX_SLOTS)]
 LIMITS = {
+    "PDF": [size(_pdf_filters.PAGE_LIMIT), number(_pdf_forms.MAX_FIELDS), number(_pdf_forms.MAX_TEXT),
+            number(_pdf_tables.MAX_RULES), number(_pdf_tables.MAX_SEGMENTS), number(_pdf_columns.MAX_BOXES)],
     "Office and OpenDocument files": [
         number(ZIP["members"]), size(ZIP["member_bytes"]), size(ZIP["consumed_bytes"]),
         number(ZIP["document_elements"]), number(ZIP["total_elements"]), number(ZIP["document_characters"]),
