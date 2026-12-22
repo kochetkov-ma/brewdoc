@@ -82,6 +82,11 @@ _MEDIA = {"text/html": ".html", _XHTML: ".html", "application/pdf": ".pdf", "app
 _ZIP = b"PK\x03\x04"
 _COMPOUND = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _BLANKS = b"\0\t\n\f\r "
+_TEXT = (".html", ".txt", ".md")
+# Five binary bytes of the WHATWG sniffing rule, one of them NUL, unless a Unicode mark or markup opens the body.
+# Manual pages, chat logs and slide text have many control characters, but no NUL.
+_BINARY = re.compile(rb"(?!\xef\xbb\xbf|\xfe\xff|\xff\xfe|[\0\t\n\f\r ]*+<)(?=[^\0]*+\0)"
+                     rb"(?:[^\0-\x08\x0b\x0e-\x1a\x1c-\x1f]*+[\0-\x08\x0b\x0e-\x1a\x1c-\x1f]){5}")
 _TYPED = (".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb")  # Office packages, which carry a list of part types
 # Root streams of Word, PowerPoint and mail files, and of any Office file behind a password.
 _OLD_OFFICE = frozenset({"worddocument", "powerpoint document", "__properties_version1.0"})
@@ -460,17 +465,30 @@ def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str, 
     raise _unproved(body, named, "URL document format not recognized")
 
 
+def _holds_binary(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
+    """Tell a file under a text label from text; UTF-16 text is full of NUL bytes by nature."""
+    if _MAGIC[".pdf"](body):
+        return True
+    if not _BINARY.match(body, 0, 1445):
+        return False
+    label = _charset(headers)
+    try:
+        return label is None or not _codec(label)[0].startswith("UTF-16")
+    except BrewdocError:
+        return False  # An unknown charset refuses under its own reason.
+
+
 def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -> tuple[str, str | None]:
-    """Return the snapshot suffix confirmed by magic bytes and the text charset label."""
+    """Return the snapshot suffix confirmed by the bytes, which outrank a text label, and the charset label."""
     media = _media_type(headers)
     if media and media not in _MEDIA:
         raise _error("URL content type refused: %s", "media", BrewdocError, media_name(media))
     suffix = _MEDIA.get(media)
-    if suffix is None:
+    if suffix is None or suffix in _TEXT and _holds_binary(body, headers):
         suffix = _proved_suffix(body, headers, url, labelled=bool(media))
     elif suffix in _MAGIC and not _MAGIC[suffix](body) and _package_suffix(body) != suffix:
         raise _unproved(body, suffix, "URL %s content does not match its media type", suffix)
-    return suffix, _charset(headers) if suffix in (".html", ".txt", ".md") else None
+    return suffix, _charset(headers) if suffix in _TEXT else None
 
 
 def _page_source(body: bytes, headers: tuple[tuple[str, str], ...], label: str | None) -> tuple[str, str, str]:

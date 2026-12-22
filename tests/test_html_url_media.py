@@ -16,6 +16,9 @@ from test_html_url import (DOCX_TYPE, HTML_TYPE, MALFORMED_DISPOSITION, OCTET, C
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HOST = "https://example.com"
+LATIN = "text/%s; charset=windows-1252"
+KOREAN = "요금 리스본 포르투 안내"
+MAIL = b"From: a@x.test\r\nSubject: Fares\r\nMIME-Version: 1.0\r\nContent-Type: %s\r\n\r\n%s"
 TEXT = "Lisbon to Porto costs 25 EUR."
 HTML = ("<!doctype html><html><head><title>Fares</title></head><body><p>%s</p></body></html>" % TEXT).encode()
 XHTML = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="a"/><title/>'
@@ -162,11 +165,16 @@ def test_page_with_an_ordinary_wrong_label_converts_with_all_its_text(monkeypatc
     ("/a", (typed("application/vnd.ms-excel"),), fixture("xls/calamine-date.xls"), ".xls"),
     ("/a", (OCTET,), fixture("xls/calamine-date.xls"), ".xls"),
     ("/a.md", (typed("text/x-markdown"),), lambda path: b"# Fares\n", ".md"),
+    ("/report", (HTML_TYPE,), fixture("xls/calamine-date.xls"), ".xls"),
+    ("/report", (typed(LATIN % "plain"),), fixture("xls/calamine-date.xls"), ".xls"),
+    ("/report", (HTML_TYPE,), pdf_bytes, ".pdf"),
+    ("/report", (typed(LATIN % "plain"),), pdf_bytes, ".pdf"),
+    ("/report", (typed(LATIN % "html"),), docx_bytes, ".docx"),
 ], ids=["x-pdf", "binary", "force-download", "x-download", "pdf-without-suffix",
         "pdf-without-type", "pdf-under-another-name", "docx-as-zip", "docx-as-zip-without-suffix", "docx-as-doc",
         "xlsx-as-xls", "xlsm-without-suffix", "odt-without-suffix", "epub-without-suffix", "epub-mimetype-last",
         "epub-mimetype-last-right-label", "odt-mimetype-last-right-label", "xls-by-stream", "xls-as-binary",
-        "x-markdown"])
+        "x-markdown", "xls-as-html", "xls-as-text", "pdf-as-html", "pdf-as-text", "docx-as-html"])
 def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(
         monkeypatch, tmp_path, target, headers, build, suffix):
     # GIVEN a document sent under a generic, old or missing label and its local conversion
@@ -181,6 +189,32 @@ def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(
     # THEN the unchanged bytes take the proved route
     assert (result[0], result[1]["route"], snapshots, readable_markdown(result[2])) == (
         0, receipt["route"], [(name, body)], markdown), "bytes that prove a format must outrank a wrong label"
+
+
+@pytest.mark.parametrize("label,body", [
+    ("text/plain; charset=UCS-2", TEXT.encode("utf-16-le")),
+    ("text/plain", b"\xff\xfe" + TEXT.encode("utf-16-le")),
+    ("text/plain", b"\xfe\xff" + TEXT.encode("utf-16-be")),
+    ("text/plain", b"\xef\xbb\xbf" + bytes(9) + TEXT.encode()),
+    ("text/html; charset=iso-2022-jp", HTML.replace(b"Fares", "運賃".encode("iso2022_jp"))),
+    ("text/html", HTML.replace(b"Fares", b"Fares\0\1\2\3\4\5\6")),
+    ("text/html", bytes(6) + HTML),
+    ("text/plain", b"Fares\0\x01\x08\x0b\n" + TEXT.encode()),
+    ("text/plain", (TEXT + "\n").encode() * 50 + bytes(9)),
+    ("text/plain", b"N\x08NA\x08AM\x08ME\x08E\n     _\x08f_\x08a_\x08r_\x08e - " + TEXT.encode()),
+    ("message/rfc822", MAIL % (b"text/plain; charset=iso-2022-kr", KOREAN.encode("iso2022_kr") + b"\r\n" + TEXT.encode())),
+    ("message/rfc822", MAIL % (b"multipart/mixed; boundary=b", b"--b\r\n\r\n" + TEXT.encode() + b"\r\n--b\r\n"
+     b"Content-Type: image/x-icon\r\nContent-Transfer-Encoding: binary\r\n\r\n" + bytes(range(32)) + b"\r\n--b--\r\n")),
+], ids=["utf-16-charset", "utf-16le-mark", "utf-16be-mark", "utf-8-mark", "iso-2022-jp", "page-with-seven",
+        "page-behind-nul", "four-control-bytes", "nine-late", "man-page", "korean-mail", "mail-with-binary-part"])
+def test_text_with_control_characters_stays_text(monkeypatch, label, body):
+    # GIVEN readable text that holds control bytes by its encoding or by accident
+    calls = answer(monkeypatch, {HOST + "/fares": ((typed(label),), body)})
+    assert any(byte < 32 and byte not in b"\t\n\f\r" for byte in body), "the body must hold control bytes"
+    # WHEN URL acquisition receives it
+    code, _receipt, markdown = htmlurl._run_url(HOST + "/fares", render_js="implicit")
+    # THEN it converts as the text that it is
+    assert (code, TEXT in markdown, calls) == (0, True, [HOST + "/fares"]), "a stray byte must not turn text into a file"
 
 
 @pytest.mark.parametrize("target,headers,build,stage,reason,route", [
@@ -219,6 +253,20 @@ def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(
      "URL document is password-protected", "sheet"),
     ("/a.xls", (typed("application/vnd.ms-excel"),), lambda path: compound("EncryptedPackage"), "media",
      "URL document is password-protected", "sheet"),
+    ("/a", (HTML_TYPE,), lambda path: compound("WordDocument"), "media",
+     "URL document format refused: old Office file", "html"),
+    ("/a", (typed(LATIN % "plain"),), lambda path: compound("EncryptedPackage"), "media",
+     "URL document is password-protected", "html"),
+    ("/a", (typed(LATIN % "html"),), lambda path: b"GIF89a\1\0\1\0\x80\0\0\0\0\0\xff\xff\xff!", "media",
+     "URL document format not recognized", "html"),
+    ("/a", (typed(LATIN % "markdown"),), lambda path: b"RIFF\x24\0\0\0WEBPVP8 \x18\0\0\0", "media",
+     "URL document format not recognized", "html"),
+    ("/a", (typed(LATIN % "plain"),), lambda path: b"ID3\4\0\0\0\0\0\x23TSSE", "media",
+     "URL document format not recognized", "html"),
+    ("/a", (typed("text/plain"),), lambda path: b"Fares\0\x01\x08\x0b\x1a\n" + TEXT.encode(), "media",
+     "URL document format not recognized", "html"),
+    ("/a", (typed("text/plain; charset=iso-2022-kr"),), lambda path: b"\0" + KOREAN.encode("iso2022_kr"), "encoding",
+     "URL html encoding refused", "html"),
     ("/a", (OCTET,), zipped("a.pdf"), "media", "URL document format not recognized", "html"),
     ("/a", (OCTET,), zipped("a.pdf", "b.pdf"), "media", "URL document format not recognized", "html"),
     ("/a.pdf", (typed("application/pdf"),), zipped("a.pdf"), "media", "URL .pdf content does not match its media type",
@@ -233,8 +281,9 @@ def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(
 ], ids=["pdf-claims-docx", "pdf-behind-junk", "xlsx-without-type-list", "conflicting-types",
         "conflicting-lengths", "gzip-twice", "chunked-twice", "brotli", "gzip-trailing-junk", "gzip-truncated",
         "deflate-padding", "doc", "msg-as-xls", "ppt", "doc-named-xls", "unknown-ole", "truncated-xls",
-        "protected-docx", "protected-xlsx", "protected-named-xls", "zip-of-one-pdf", "zip-of-two-pdfs",
-        "zip-says-pdf", "zip-of-one-pdf-says-zip", "plain-zip", "broken-xlsx", "html-as-binary", "text-without-type",
+        "protected-docx", "protected-xlsx", "protected-named-xls", "doc-as-html", "protected-as-text",
+        "gif-as-html", "webp-as-markdown", "mp3-as-text", "five-control-bytes", "refused-charset",
+        "zip-of-one-pdf", "zip-of-two-pdfs", "zip-says-pdf", "zip-of-one-pdf-says-zip", "plain-zip", "broken-xlsx", "html-as-binary", "text-without-type",
         "malformed-disposition"])
 def test_contradictory_or_unproved_content_still_refuses_before_conversion(
         monkeypatch, tmp_path, target, headers, build, stage, reason, route):
