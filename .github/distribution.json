@@ -51,19 +51,34 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_features": [],
+  "release_notes_version": "0.12.0",
+  "release_features": [
+    "**Changed:** the Markdown no longer carries the full source data, at most a short `## Source summary` at its end. Get all of it with `brewdoc report.pdf --artifact inspection/report=report.json`.",
+    "**Changed:** `--body-only` writes no source data at all. Its headings start at `#`, and it always prints the sheet name.",
+    "**Changed:** workbook cells read `50`, `12.34%` or `2024-03-15`, without the cell address. Empty formatted cells are listed below the table.",
+    "**Changed:** Word and OpenDocument chapters start only at Title and Heading 1, so `unit_keys` in the receipt changes. Text of Word, PowerPoint and OpenDocument files is escaped, so a typed `#` or `*` stays text.",
+    "**Changed:** PDF text has Markdown headings and lists, whole paragraphs, form values and pages set sideways. A header that repeats on three or more pages prints once.",
+    "**Changed:** BrewDoc now refuses a document or web page without readable text, a workbook with more than 2,000,000 filled cells and a PDF with a page that unpacks to more than 64 MiB.",
+    "**Changed:** with `--url`, a PDF that the server labels as text converts. Unknown binary content with that label is refused.",
+    "**Changed:** the receipt lists fewer `artifacts`, with the full number in `artifacts_total`. Refusals can carry a `hint`, and many `reason` texts are new.",
+    "**Changed:** some wrong commands end with exit code 2 instead of 1. `--out` and `--artifact` refuse file names of input formats, such as `a.docx` or `page.htm`.",
+    "**Changed:** in Python, `render_pdf()`, `render_doc()` and `render_presentation()` write raised and lowered text as `10^6` and `H_2O`, not `106` and `H2O`. The last two print a minus sign as `-`, not `?`.",
+    "**Changed:** when the scripts of a web page reach a storage or job limit, you get the original content as a partial result instead of a refusal.",
+    "**Changed:** some PDF files take longer, because their inspection report used to stop at an error and now reads further.",
+    "**Removed:** `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code imports one of them, install it yourself.",
+    "Word, PowerPoint and OpenDocument files keep more lists, links, notes and formulas.",
+    "HTML files may have up to 32 MiB instead of 8, and may end in `.htm`. Fractions, inline code and task lists print correctly.",
+    "New on the command line: `--version`, `-o`, `--output` and `python -m brewdoc`.",
+    "The Linux download runs on systems with glibc 2.28 or newer. Version 0.11.1 needed 2.35.",
+    "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/CHANGELOG.md)."
+  ],
   "release_fixes": [
-    "Large workbooks, typically above 100,000 cells in total: sheets of any size could lose rows, errors or missing-result markers, show dates as numbers or come out empty. This is fixed within the reader limits. Very large XLSX files, for example with one sheet near one million cells, can still exceed them. Conversion then fails and names the limit with the sheet or its file part. In Excel formats, a sheet spanning more than 2,000,000 cells still shows dates as stored numbers and says so. Complete large workbooks need more time and memory than in 0.11.0, which dropped rows.",
-    "Workbooks: when the reader detects that errors, missing results, merged ranges or blanks could not be checked, the sheet keeps the values it could read and says so. In XLS this notice appears only when the reader stops early. If a sheet's values cannot be loaded within the limits, conversion fails and names the sheet or its file part.",
-    "ODS: the text of a cell comment no longer appears as the value of an otherwise empty cell, in Markdown or in the inspection report. The report still lists the comment separately.",
-    "XLSX and XLSM: a formula saved without a result (empty `<v/>`) shows `[missing cached result]` instead of `[blank]`. The inspection report also marks the result as missing.",
-    "EPUB: numeric superscripts are kept. A power written as `10<sup>6</sup>` becomes `10⁶` instead of `106`.",
-    "Command line: closing the output early, for example with `brewdoc report.pdf | head -n 1`, no longer prints a Python traceback. An interrupted write exits with code 1.",
-    "`--url`: a page that breaks a quota requiring refusal, such as the limit of 200 pending timers, is now refused even if its scripts also time out. Before, the timeout could hide this and return a partial capture.",
-    "`--url`: in rare cases a finished capture was reported as a JavaScript crash. It is now kept.",
-    "Python API: `read_formulas`, `list_book_artifacts` and `read_book_artifact` raise `BrewdocError` for damaged or encrypted sheets, and `render_epub` does so for a missing file."
+    "Word, PowerPoint and OpenDocument: in a test with 1,128 public files, 0.11.0 lost words of 206 files without a notice. Now the words are printed, or a notice names what is left out.",
+    "A saved web page takes about 30% less processor work than in 0.11.1, measured on 50 real pages.",
+    "A Python install needs about 36 instead of 57 MB on a Mac with Apple silicon. The standalone downloads are about half as large."
   ],
   "release_examples": [],
+  "release_pr": 98,
   "releases": {
     "0.2.0": {
       "source_sha": "dc1f0c7fdedeec024840127ed989e1f58416762a",

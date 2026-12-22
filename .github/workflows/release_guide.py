@@ -319,8 +319,8 @@ def check_document(name: str, text: str, version: str, policy: dict, *, maintain
         raise ValueError("Release notes navigation differs from its anchors")
 
 
-def check_finished(checkout: Path, version: str) -> None:
-    """Refuse a release while a page has open values or CHANGELOG.md has no final entry for it."""
+def check_finished(checkout: Path, version: str, policy: dict) -> None:
+    """Refuse a release with open values, no final CHANGELOG.md entry or the notes of another version."""
     changes = checkout / "CHANGELOG.md"
     for page in [checkout / "README.md", changes, *sorted((checkout / "docs").rglob("*.md"))]:
         if marks := re.findall(r"TODO:[\w-]*" + (r"|\(draft.*" if page == changes else ""), page.read_text(encoding="utf-8")):
@@ -331,6 +331,8 @@ def check_finished(checkout: Path, version: str) -> None:
         date.fromisoformat(found[1] if found else "")
     except ValueError:
         raise ValueError(f"CHANGELOG.md has no heading '{heading} (YYYY-MM-DD)' with a real date") from None
+    if policy.get("release_notes_version") != version or not (policy["release_features"] or policy.get("release_fixes")):
+        raise ValueError(f".github/distribution.json has no notes for {version}: write them and set release_notes_version")
 
 
 def main(argv=None) -> int:
@@ -349,7 +351,7 @@ def main(argv=None) -> int:
         version = project_version(args.checkout)
         policy = read_json(args.checkout / ".github/distribution.json")
         if args.release or args.mode == "render":
-            check_finished(args.checkout, version)
+            check_finished(args.checkout, version, policy)
         if args.mode == "check":
             pages = [args.checkout / name for name in ("README.md", "INSTALL.md", "llms.txt")]
             for page in pages + sorted((args.checkout / "docs").rglob("*.md")):

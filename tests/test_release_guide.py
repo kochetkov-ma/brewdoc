@@ -33,7 +33,7 @@ def release(tmp_path):
                "windows-x64": {"archive": "zip", "render_js": False, "verification_floor": "Windows"},
                "macos-arm64": {"archive": "tar.gz", "render_js": True, "verification_floor": "macOS"}}
     policy = {"schema": 1, "python": "3.12.16", "targets": targets,
-              "release_features": ["Accepted conversion"],
+              "release_notes_version": "1.2.3", "release_features": ["Accepted conversion"],
               "signing": {"linux": "Checksums", "windows": "Unsigned", "macos": "Ad hoc"},
               "npm": {"name": "brewdoc", "node": "24.24.0", "npm": "12.2.3", "packages": {
                   "linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}}}
@@ -313,6 +313,32 @@ def test_release_refuses_unfinished_pages(release, capsys, command, page, text, 
     # THEN the message leads to the page and the open place
     assert (refusal.value.code, capsys.readouterr().err) == (
         1, f"Release guide refused: {reason}\n"), "a release must not publish open places"
+
+
+@pytest.mark.parametrize("command", ["check", "render"])
+@pytest.mark.parametrize("change", [{"release_notes_version": "1.2.2"}, {"release_notes_version": None},
+                                    {"release_features": []}], ids=["other-version", "no-version", "no-notes"])
+def test_release_refuses_notes_of_another_version(release, capsys, command, change):
+    # GIVEN finished pages while distribution.json still holds the notes of the last release, or none
+    checkout = release[0]
+    admit(release)
+    for name in ("INSTALL.md", "llms.txt"):
+        (checkout / name).write_text("brewdoc==1.2.3\n", encoding="utf-8")
+    argv = {"check": ["check", "--release"], "render": [
+        "render", "--native-manifest", str(checkout / "binaries.json"),
+        "--npm-manifest", str(checkout / "npm-manifest.json"), "--output", str(checkout / "notes.md")]}[command]
+    argv += ["--checkout", str(checkout)]
+    assert guide.main(argv) == 0, "notes of this version must not stop a release"
+    path = checkout / ".github/distribution.json"
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | change), encoding="utf-8")
+    assert guide.main(["check", "--checkout", str(checkout)]) == 0, "old notes must not stop CI during development"
+    # WHEN the release is checked or its notes are written
+    with pytest.raises(SystemExit) as refusal:
+        guide.main(argv)
+    # THEN the message leads to the file and the fields
+    assert (refusal.value.code, capsys.readouterr().err) == (
+        1, "Release guide refused: .github/distribution.json has no notes for 1.2.3: write them and set "
+           "release_notes_version\n"), "a release must not publish the notes of another version"
 
 
 def test_cli_refusal_preserves_an_existing_reviewed_body(release, capsys):
