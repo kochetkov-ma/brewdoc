@@ -81,6 +81,8 @@ _INVISIBLE = {"\u2061": _Piece(shape="apply"), "\u2062": _Piece(shape="times"),
               "\u2063": _Piece(",", "stop", "separator", "character"), "\u2064": _Piece()}
 # Right edges that multiply a fraction, and left edges that a fraction would take into its denominator.
 _FACTORS = {"fraction", "leading", "mixed", "script", "slash", "value", "word"}
+# Typed characters that would take only the numerator of a fraction behind them.
+_PREFIXES = ("√", "∛", "∜", "^", "_")
 _OPERANDS = {"big", "fraction", "leading", "letter", "loose", "number", "open", "postfix", "root", "word"}
 
 
@@ -257,7 +259,11 @@ def _group(pieces: list[_Piece], links: list[tuple[str, str]], pairs: dict[int, 
             end = "value" if index and closing[index - 1] else before.end
             joint = links[index][1] if index else ""
             absorbed = joint and end != "big" or end in _FACTORS or end == "number" and not _is_number(before)
-            if (piece.start == "fraction" and absorbed
+            signed = index > 1 and before.text in _SIGNS                # 2^(−1/2)
+            prefix = pieces[index - 1 - signed] if index else before
+            if piece.start == "fraction" and prefix.text[-1:] in _PREFIXES:
+                surround(index - signed, index)
+            elif (piece.start == "fraction" and absorbed
                     or piece.end == "fraction" and followed and pieces[index + 1].start in _OPERANDS):
                 surround(index, index)
         elif "loose" in (piece.start, piece.end):
@@ -299,7 +305,8 @@ def _line(pieces: list[_Piece]) -> _Piece:
     parts, end = [], ""
     for index, piece in enumerate(pieces):
         start = "open" if index in opening else piece.start
-        signed = index in opening and piece.text in _SIGNS  # 2·(−3), where the times sign was invisible
+        # 2·(−3), where the times sign was invisible
+        signed = index in opening and piece.text in _SIGNS and links[index][1] == "times"
         gap = "·" if signed else _gap(end, start, *links[index]) if index else ""
         parts += [gap, "(" if index in opening else "", piece.text, ")" * closing[index]]
         end = "value" if closing[index] else piece.end

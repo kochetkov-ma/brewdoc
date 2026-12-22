@@ -622,11 +622,21 @@ def _script_text(text: str, position: str, before: str = "") -> str:
 # Raised or lowered characters that a document holds as such, or that `_script_text` wrote.
 _TYPED_SCRIPT = re.compile("([⁰-ⁿ²³¹ʰ-ʸˠ-ˤᴬ-ᵡᶛ-ᶿⱽ]+)|[₀-ₜᵢ-ᵪⱼ]+")
 _TYPED_FRACTION = re.compile("[¼-¾⅐-⅞↉]")
+_MIXED_NUMBER = re.compile("(?<![0-9])([0-9]*)(%s)" % _TYPED_FRACTION.pattern)
 
 
-def _ascii_notation(text: str, before: str = "") -> str:
+def _ascii_notation(text: str, before: str = "", after: str = "") -> str:
     """Write what folding to ASCII would turn into another value: `10^6`, `H_2O`, `10^(-6)`, `2 1/2`, `2*3`.
-    `before` is the character in front; a script without one keeps its place on the line."""
+    `before` and `after` are the characters around it; a script without one before it keeps its place on the line."""
+    def fraction(match: re.Match[str]) -> str:
+        plain = unicodedata.normalize("NFKD", match[2]).replace("⁄", "/")
+        plain = match[1] + " " + plain if match[1] else plain
+        base = text[match.start() - 1] if match.start() else before
+        following = text[match.end():match.end() + 1] or after
+        if base in ("^", "_") or following.isdigit() or _TYPED_SCRIPT.match(following):
+            return "(%s)" % plain
+        return " " + plain if base.isnumeric() else plain
+
     def written(match: re.Match[str]) -> str:
         plain = unicodedata.normalize("NFKD", match.group()).replace("−", "-")
         base = text[match.start() - 1] if match.start() else before
@@ -636,7 +646,7 @@ def _ascii_notation(text: str, before: str = "") -> str:
 
     if text.isascii():
         return text
-    text = re.sub("(?<=[0-9])(?=%s)" % _TYPED_FRACTION.pattern, " ", before + text)[len(before):]
+    text = _MIXED_NUMBER.sub(fraction, text)
     return _TYPED_SCRIPT.sub(written, text).replace("·", "*").replace("⋅", "*")
 
 
@@ -991,8 +1001,9 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
     Pass the result to `_source_lines`, or join paragraphs with line feeds for a table cell."""
     parts, resolved = [], list(_resolved_runs(runs))
     if not preserve_unicode:
-        ends = ["", *(run.text[-1] for run in resolved)]
-        resolved = [replace(run, text=_ascii_notation(run.text, before)) for run, before in zip(resolved, ends)]
+        texts = ["", *(run.text for run in resolved), ""]
+        resolved = [replace(run, text=_ascii_notation(run.text, before[-1:], after[:1]))
+                    for run, before, after in zip(resolved, texts, texts[2:])]
     if len(resolved) == 1 and resolved[0] == TextRun(resolved[0].text):
         # Most paragraphs are one plain run, which needs no tokens.
         text = "\n".join(_escape_markdown_text(line, preserve_unicode=preserve_unicode).lstrip(" ")
