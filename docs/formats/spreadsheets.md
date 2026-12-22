@@ -34,7 +34,7 @@ Source range: A1:C5
 | More than 3 empty rows or columns in a row | Left out, with a note |
 | Very sparse sheet | A list with the columns `Row`, `Column` and `Value` |
 
-Choose sheets with `--sheet NAME`. Repeat it for several, in the order you want. Names are exact, upper and lower case count.
+Choose sheets with `--sheet NAME`. Repeat it for several, in the order you want. Names are exact, upper and lower case count. The [source summary](../receipt.md#layout-of-the-markdown-file) at the end still covers the whole file and can name the other sheets. `--body-only` leaves it out.
 
 ## Formulas and macros
 
@@ -64,6 +64,7 @@ The first works for `.xlsx` and `.xlsm`, the second for `.xlsm` and `.xlsb`. The
 - A percentage shows all stored digits, such as `9.34886107464732%` where Excel shows `9.35%`.
 - Fractions and scaled formats such as `0.0,"K"` print the plain number.
 - Currency formats that depend on the language of Excel print the number without the sign.
+- Digits that are raised inside a cell lose their position: `10⁶` prints as `106`.
 - Large workbooks need much memory: TODO:workbook-memory at the cell limit.
 
 Up: [All formats](README.md) · Next: [OpenDocument text](opendocument.md) · [Receipt](../receipt.md)

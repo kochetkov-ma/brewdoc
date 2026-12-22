@@ -40,6 +40,7 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 - When BrewDoc cannot prove the cells of a table, it prints the text as a block that keeps the layout. The receipt names the page and the reason.
 - Some justified paragraphs come out as such a block too, with every word in place.
 - A table without lines can stay plain text.
+- Raised and lowered digits lose their position: `10⁶` prints as `106`, and the receipt does not warn. One case is marked: a raised note after a dash in a table prints as `-^7`, while `-7` is a negative number.
 - Text that is covered or cut off on the page can still appear, because it is in the text layer.
 - PDF is the slowest format. See [Results](../benchmarks.md#speed-and-memory).
 

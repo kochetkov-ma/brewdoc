@@ -33,9 +33,41 @@ BrewDoc can miss a page that looks complete but loads more later. Use `--render-
 
 ## When the capture ends
 
-Scripts are done when no request is open, no script or promise is waiting and no timer is due within 500 ms. Then the capture is `settled`.
+Scripts are done when no request is open, no script is waiting and no timer is due within 500 ms. BrewDoc waits for a later timer only when it can see that the timer fills an empty or `Loading…` container. When nothing is left over and nothing failed, the capture is `settled`, otherwise `partial`.
 
-Repeating timers, animation frames and later timers do not hold the capture open. After 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`.
+After 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`.
+
+## Why a capture is partial
+
+`partial` warns that something may be missing. It does not prove a loss. Once scripts have run, each of these is enough, even when all text is there:
+
+- The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
+- A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
+- A module imports another file. BrewDoc cannot see when the import is done.
+- Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
+
+`errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
+
+- `script_execution_failed`: A script stopped with an error
+- `javascript_callback_failed`: A timer or event function stopped with an error
+- `unhandled_promise_rejection`: A promise failed, and the page did not handle it
+- `script_resource_failed`: A script file did not load
+- `ancillary_transport_failed`: A request failed or its answer was refused
+- `cors_denied`: Another site does not allow the request
+- `request_options_unsupported`: A request with POST, cookies or another special option
+- `request_headers_unsupported`: A request with its own headers
+- `resource_encoding_unsupported`: A loaded file is not UTF-8
+- `csp_policy_unsupported`: The page has a content security policy
+- `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
+- `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
+- `promise_completion_unobservable`: A script changed how promises work, so their end is not visible
+- `capture_timeout`: The time for scripts was over
+- `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
+- `javascript_unavailable`: The engine is missing
+- `javascript_required`: Only the summary for search engines was found
+- `initial_html_…_fallback`: The original page was converted. The [names](#what-happens-when-something-fails) say why
+
+After a refusal, `category` names the step that refused.
 
 ## What scripts can use
 
@@ -59,10 +91,11 @@ There is one exception for POST. On `hn.algolia.com`, with `--render-js auto` or
 | Event | Result |
 |---|---|
 | One script has an error | The other scripts run on. `partial` |
-| A script file or data request fails | The page continues without it. `partial`, error `ancillary_transport_failed` |
+| A script file or data request fails | The page continues without it. `partial` |
 | A page limit is reached: script size, timers, promise jobs, storage, memory | Scripts stop and the original page is converted. `partial`, see the kinds below |
 | The time is over | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
+| The page needs more than 100 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, or breaks a safety rule | Refused |
 | The engine crashes or cannot be stopped | Refused |
 
@@ -96,7 +129,7 @@ The numbers for requests, sizes, timers, memory and time are on the [limits page
 
 ## Known problems
 
-- A redirect made by a script (`location.href = …`) is not followed. The page before it is converted.
+- A redirect made by a script (`location.href = …`) is not followed. The page before it is converted, and the receipt says `settled` without any error.
 - Sites built with frameworks that need missing browser functions stay partial or are refused.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
 - On a very busy computer a page may hit the time limit and come out `partial`.

@@ -22,7 +22,7 @@ Speaker notes:
 Some notes on the second slide.
 ```
 
-- **Slides.** Without `--body-only` the first line is `## Slide 2: "Second slide title"`. A slide without a title is `"Untitled"`. A hidden slide is printed and marked `(hidden)`.
+- **Slides.** Without `--body-only` the first line is `## Slide 2: "Second slide title"`. A slide without a title is `"Untitled"`. In `.odp` files it takes the name given to the slide, such as `"Slide3"`. A hidden slide is printed and marked `(hidden)`.
 - **Lists and tables.** Levels, numbers and merged cells are kept.
 - **Text.** Emphasis, links, powers and formulas print as in [Word files](word.md#what-you-get).
 - **Notes.** Speaker notes follow the slide after the line `Speaker notes:`.

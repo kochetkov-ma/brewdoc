@@ -60,8 +60,11 @@ uv tool install --python 3.12 "brewdoc==0.12.0"
 uv tool update-shell
 ```
 
+Open a new terminal, so that it finds the command.
+
 - **Update:** `uv tool install --force --python 3.12 "brewdoc==X.Y.Z"`
 - **Remove:** `uv tool uninstall brewdoc`
+- **Run from source:** in a clone of the repository `uv sync --locked`, then `uv run --locked brewdoc report.pdf --out report.md`
 
 ## pipx
 
@@ -71,6 +74,8 @@ Needs [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) and Python 3.
 pipx install --python 3.12 "brewdoc==0.12.0"
 pipx ensurepath
 ```
+
+Open a new terminal, so that it finds the command.
 
 - **Update:** `pipx install --force --python 3.12 "brewdoc==X.Y.Z"`
 - **Remove:** `pipx uninstall brewdoc`
@@ -142,7 +147,7 @@ Expand-Archive brewdoc.zip -DestinationPath .
 
 The two long values must be equal. Go on only then.
 
-- **Use it from any folder:** add the unpacked `brewdoc` folder to your `PATH`.
+- **Use it from any folder:** add the unpacked `brewdoc` folder to your `PATH`. For this terminal only, run `export PATH="$PWD/brewdoc:$PATH"` on macOS and Linux or `$env:Path = "$PWD\brewdoc;$env:Path"` in PowerShell. To keep it, add the full path to your shell profile or to the user `PATH` of Windows, then open a new terminal.
 - **Update:** unpack the new version into a new folder and change the `PATH`.
 - **Remove:** delete the folder and its `PATH` entry.
 - The Windows program is not signed, and the macOS program is not notarized by Apple. Your system may ask before it starts.
@@ -151,12 +156,13 @@ The two long values must be equal. Go on only then.
 
 | System | Python package | Standalone, npm, Homebrew |
 |---|---|---|
-| Windows x64 | Yes | Standalone, tested on Windows Server 2025 |
+| Windows x64 | Yes | Standalone, for Windows 10 or later, tested on Windows Server 2025 |
 | macOS, Apple Silicon | Yes | Yes, tested on macOS 15 |
 | Linux x64 with glibc (Debian, Ubuntu) | Yes | Yes, with glibc 2.35 or newer |
 | Linux ARM64 with glibc | Yes | No |
 | Alpine Linux, x64 and ARM64 | Yes | No |
-| Intel Mac, Windows ARM64, 32-bit systems | Not supported | No |
+| Intel Mac | Not tested and not supported. Web pages convert without scripts | No |
+| Windows ARM64, 32-bit systems | Not supported | No |
 
 - **Python versions.** BrewDoc needs Python 3.12 or newer. HTML files and web pages need the standard CPython, 3.12 to 3.15. On another Python, HTML is refused by name and all other formats work.
 - **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and on Debian, Ubuntu and Alpine for x64 and ARM64.

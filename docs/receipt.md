@@ -24,13 +24,13 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | `hint` | The next step. Only after a refusal |
 | `source`, `out` | Name of the document, path of the Markdown file or `null` |
 | `route` | The reader: `pdf`, `doc`, `presentation`, `sheet`, `html`, `epub`, `text`, `eml`, `odt`, `odp` or `none` |
-| `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and their keys such as `page/000001` |
+| `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and their keys such as `page/000001`. No keys after a refusal |
 | `tables`, `text_regions`, `columns_split` | Counters of the content |
 | `not_carried` | What the Markdown leaves out |
 | `dropped`, `broken_ligature_words` | Counters of removed or repaired characters |
-| `artifacts`, `artifacts_total` | Files you can save with `--artifact`, and the number of all of them |
-| `inspection` | Summary of the [inspection report](#inspection-report) |
-| `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout |
+| `artifacts`, `artifacts_total` | Files you can save with `--artifact`, and the number of all of them. Missing when the file could not be opened or the page not loaded |
+| `inspection` | Summary of the [inspection report](#inspection-report). Missing in the same cases |
+| `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout. The second only after a conversion |
 | `selected_sheets` | The chosen sheets. Only with `--sheet` |
 | `article_fallback` | `true` when `--article` found no article and the whole page was kept |
 | `charset_fallback` | The guessed character set of an HTML file. Only after a guess |
@@ -121,9 +121,9 @@ With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added. The u
 
 | Field | Meaning |
 |---|---|
-| `capture_status` | `static`, `settled`, `partial`, or `not_applied` for a document loaded with `--render-js always` |
+| `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always` |
 | `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
-| `errors`, `error_count` | Up to 16 problems, each with its kind and address |
+| `errors`, `error_count` | Up to 16 problems, each with its [kind](web-javascript.md#why-a-capture-is-partial) and address |
 | `pending` | Requests, timers and promises that were still open |
 | `final_url`, `redirect_count`, `http_status` | Where the address led |
 | `render_js`, `mode` | The chosen script mode, and what really ran |

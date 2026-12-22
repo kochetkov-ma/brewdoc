@@ -16,6 +16,7 @@ brewdoc a.docx --out a.md --artifact inspection/report=a.json        # also save
 
 - **Line 1** is the [receipt](receipt.md): JSON with `file_ok`, `reason` and, after a refusal, `hint`.
 - **The Markdown** goes to the file named with `--out`. Without `--out` it follows line 1.
+- The Markdown is UTF-8 without a byte order mark and has LF line ends on every system. Only `.md` and `.txt` files keep their own bytes.
 - After a refusal nothing is written to `--out`. A file that is already there stays as it was.
 - On a terminal, `reason` and `hint` also appear as readable text. A program that captures the output gets the JSON only.
 
@@ -52,6 +53,12 @@ To convert many files, run BrewDoc once for each:
 
 ```sh
 for file in *.pdf; do brewdoc "$file" --out "${file%.pdf}.md"; done
+```
+
+In PowerShell:
+
+```powershell
+Get-ChildItem *.pdf | ForEach-Object { brewdoc $_.Name --out "$($_.BaseName).md" }
 ```
 
 ## Full help

@@ -2,7 +2,7 @@
 
 This page helps you choose between BrewDoc and other tools that turn documents or web pages into Markdown on your own computer, including the jobs where another tool is the better choice.
 
-Facts on this page were checked on 2026-12-21 in each project's own documentation, source code or package registry. Measured results are on the [results page](benchmarks.md).
+Facts on this page were checked on 2026-12-21 and 2026-12-22 in each project's own documentation, source code or package registry. Measured results are on the [results page](benchmarks.md).
 
 ## Which tool for which job?
 
@@ -27,12 +27,12 @@ Facts on this page were checked on 2026-12-21 in each project's own documentatio
 |---|---|---|---|---|
 | BrewDoc 0.12.0 | 15 | None | MIT, Python | TODO:brewdoc-size |
 | [Xberg](https://github.com/xberg-io/xberg) 1.5.5 | 15 | Optional | MIT, Rust | 46 to 87 MB |
-| [Docling](https://github.com/docling-project/docling) 2.159.1 | 14, no `.xlsb` | Layout, table and OCR models by default | MIT, Python | About 50 MB, plus models |
+| [Docling](https://github.com/docling-project/docling) 2.159.1 | 14, no `.xlsb`. `.xls` needs LibreOffice, OpenDocument files an extra package | Layout, table and OCR models by default | MIT, Python | 1.5 MB, plus packages and models |
 | [MarkItDown](https://github.com/microsoft/markitdown) 0.1.10 | 11, no `.odt` `.odp` `.ods` `.xlsb` | A small model finds the file type | MIT, Python | 0.1 MB, plus packages |
 | [anydoc](https://github.com/firecrawl/anydoc) 0.2.5 | 11, no `.html` `.eml` `.md` `.txt` | None. OCR only in the cloud, on request | MIT, Rust | 3.3 to 3.8 MB |
 | [Pandoc](https://pandoc.org/) 3.15 | 7, no `.pdf` | None | GPL-2.0-or-later, Haskell | 30 to 47 MB |
 | [LiteParse](https://github.com/run-llama/liteparse) 2.26.0 | PDF. Office files need LibreOffice | OCR by default, can be turned off | Apache-2.0, Rust | 12 to 18 MB |
-| [PyMuPDF4LLM](https://github.com/pymupdf/pymupdf4llm) 2.3 | PDF | Layout model by default, can be turned off | AGPL-3.0 or commercial, C and Python | 63 to 69 MB |
+| [PyMuPDF](https://github.com/pymupdf/PyMuPDF) 2.3 with PyMuPDF4LLM | PDF | Layout model by default, can be turned off | AGPL-3.0 or commercial, C and Python | 63 to 69 MB |
 
 ## Web page tools
 
@@ -41,9 +41,9 @@ Facts on this page were checked on 2026-12-21 in each project's own documentatio
 | BrewDoc 0.12.0 | Small built-in engine, no browser | MIT, Python | TODO:brewdoc-size |
 | [Crawl4AI](https://github.com/unclecode/crawl4ai) 0.9.6 | Full Chromium | Apache-2.0 with an attribution clause, Python | 0.5 MB, plus a browser |
 | [Lightpanda](https://github.com/lightpanda-io/browser) 1.0.10 | Own browser engine | AGPL-3.0, Zig | 28 to 31 MB |
-| [webclaw](https://github.com/0xMassi/webclaw) 0.7.11 | Inline scripts for up to 0.25 s, to collect data | AGPL-3.0, Rust | 32 to 34 MB |
+| [webclaw](https://github.com/0xMassi/webclaw) 0.7.11 | Inline scripts for up to 0.25 s, to collect data. Built from source it can render pages in your Chrome | AGPL-3.0, Rust | 30 to 36 MB |
 | [Trafilatura](https://github.com/adbar/trafilatura) 2.4.0 | None | Apache-2.0, Python | 0.2 MB, plus packages |
-| [Defuddle](https://github.com/kepano/defuddle) 0.19.13 | None | MIT, TypeScript | 2.8 MB, plus Node |
+| [Defuddle](https://github.com/kepano/defuddle) 0.19.13 | None | MIT, TypeScript | 0.7 MB, plus Node |
 
 ## Rules for this page
 

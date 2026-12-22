@@ -29,9 +29,10 @@ SIZES = {"README.md": 7_000, "INSTALL.md": 8_000, "CHANGELOG.md": 10_000, "FORMA
 LINKED = [*SIZES, "RELEASING.md", "benchmarks/README.md", "benchmarks/METHODOLOGY.md", "benchmarks/websites/README.md"]
 
 
-def pending(*values, owner: str, **options):
+def pending(*values, owner: str, marks=(), **options):
     """Mark a page that describes 0.12.0 ahead of its code; it must lose the mark when the code lands."""
-    return pytest.param(*values, marks=pytest.mark.xfail(strict=True, reason="0.12.0 step open: " + owner), **options)
+    mark = pytest.mark.xfail(raises=AssertionError, strict=True, reason="0.12.0 step open: " + owner)
+    return pytest.param(*values, marks=[mark, *marks], **options)
 
 
 def prose(text: str) -> str:
@@ -130,7 +131,6 @@ def test_the_limits_page_shows_the_limits_in_the_code(section):
     assert values == LIMITS[section], "the page must name the limits that the program applies"
 
 
-@pytest.mark.xfail(strict=True, reason="0.12.0 step open: command line, part 2")
 def test_the_command_line_page_shows_the_real_help(monkeypatch):
     # GIVEN the help of this version at the width of a terminal, whose address changes with every release
     monkeypatch.setenv("COLUMNS", "80")
@@ -185,11 +185,10 @@ def page_five(path: Path) -> str:
     pending("slides.md", body, owner="heading levels with --body-only", id="slides"),
     pending("spreadsheets.md", body, owner="workbook step W4", id="spreadsheets"),
     pytest.param("opendocument.md", body, id="opendocument"),
-    pending("html.md", body, owner="heading levels with --body-only", id="html"),
+    pending("html.md", body, owner="heading levels with --body-only", id="html", marks=[supported_html]),
     pending("epub.md", body, owner="heading levels with --body-only", id="epub"),
     pytest.param("mail-and-text.md", body, id="mail"),
 ])
-@supported_html
 def test_the_example_of_a_page_is_real_output(tmp_path, name, convert):
     # GIVEN the example of a page and the file it links, or the Word file that the README describes
     page = ROOT / name if name == "README.md" else FORMATS / name

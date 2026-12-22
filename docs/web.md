@@ -34,8 +34,10 @@ Read the first line of the output, the [receipt](receipt.md#web-addresses).
 |---|---|
 | `"file_ok": true`, `capture_status` is `static` | Converted without scripts |
 | `"file_ok": true`, `capture_status` is `settled` | Scripts ran and came to rest |
-| `"file_ok": true`, `capture_status` is `partial` | Converted, but something did not load or finish. `reason` ends with `Partial page capture. Some content may be missing.` |
+| `"file_ok": true`, `capture_status` is `partial` | Converted, but something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
 | `"file_ok": false` | Nothing was written. `reason` names the cause, `hint` the next step |
+
+`partial` is a warning, not proof of a loss. Once scripts have run, a security policy sent by the page, a script that uses `localStorage` or a timer of 900 ms is enough, even when all text is there. [All causes](web-javascript.md#why-a-capture-is-partial)
 
 When a page stays empty but holds a summary for search engines, BrewDoc converts that summary and marks the result as partial (`snapshot.kind` is `embedded_data`).
 
@@ -45,7 +47,7 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. An address that repeats, and a step from `https` to `http`, are refused. A redirect made by a script is not followed.
+BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. An address that repeats, and a step from `https` to `http`, are refused. A redirect made by a script is not followed, and the receipt may not mention it.
 
 ## When a page is refused
 
@@ -59,16 +61,18 @@ BrewDoc follows up to 10 redirects, by the server or by a page that only forward
 | `URL HTTP status refused: 404` | The server has no such page | Check the address |
 | `URL login page refused` | The page needs a login | Save the page in your browser and convert the file |
 | `URL captcha or bot challenge refused` | The site blocks programs | Same |
-| `URL page has no readable text` | Empty page, or only menus and forms | Try `--render-js always` |
+| `URL page has no readable text without its scripts` | The scripts did not run | Add `--render-js always` |
+| `URL page has no readable text`, nothing after it | Empty page, or only menus, forms and pictures | Check the address in a browser |
+| `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |
 | `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Save the page in your browser and convert the file |
 
-BrewDoc never solves a captcha and never logs in.
+BrewDoc never solves a captcha and never logs in. It knows captcha pages only by fixed marks, so an unknown kind can come through as a page.
 
 ## What it sends and to whom
 
 - Only public addresses on the ports 80 and 443. Every name lookup, connection and redirect is checked.
 - No cookies, no passwords, no proxy settings from your system.
-- Certificates are checked with the trust store of your operating system.
+- Certificates are checked with the trust store of your operating system. macOS and Windows may fetch a missing intermediate certificate themselves, outside BrewDoc's address checks.
 - No request is sent twice.
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, and only from the same site.
 - Scripts have no access to your files or programs. The engine runs in its own process with limits for time and memory. This is no full sandbox against a flaw in the engine itself.
