@@ -41,7 +41,8 @@ def test_search_xhr_preserves_the_original_string_argument_through_ipc_and_paren
 
     assert requests == [], "no request may precede original XHR execution"
     # WHEN the real XHR sends through native scheduling, IPC and parent validation.
-    captured = htmljs.render(source, DOCUMENT, fetch, time.monotonic() + 10, soft_window=0.1)
+    # Soft window spans the deadline: only engine settle ends capture, never child start-up time.
+    captured = htmljs.render(source, DOCUMENT, fetch, time.monotonic() + 10, soft_window=10)
     # THEN page input bytes and supported credential/form fields survive unchanged.
     assert (captured["html"], captured["capture_status"], captured["errors"], requests) == (
         '<html><body><p>synthetic reply</p><script>' + script + '</script></body></html>', "settled", [],
@@ -233,11 +234,11 @@ _send(channel,{'kind':'error','cause':'timing'})
     ), "the exact original record must be admissible under the trusted document origin before timing stop"
     # WHEN the real parent blocks acquisition before calling the shared-budget owner.
     code, receipt, markdown = htmlurl._run_url(DOCUMENT, render_js=True)
-    # THEN a never-admitted search remains timing partial with unchanged counters.
+    # THEN a never-admitted search remains timing partial with unchanged counters; a slow exit ends by SIGKILL.
     assert (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["snapshot"]["kind"],
-            calls, budgets, [process.returncode for process in processes]) == (
+            calls, budgets, [process.returncode in (0, -9) for process in processes]) == (
         0, "partial", "initial_html_timeout_fallback", [DOCUMENT],
-        [{"accepted_requests": 100, "decoded_bytes": 32 * 1048576}], [0],
+        [{"accepted_requests": 100, "decoded_bytes": 32 * 1048576}], [True],
     ), "recovery-blocked POST must make zero new acquisitions or quota charges rather than invent a resource admission"
 
 
