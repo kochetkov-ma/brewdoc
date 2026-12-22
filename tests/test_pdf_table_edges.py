@@ -1,0 +1,113 @@
+"""Edges, joints, padding and header rows of ruled PDF tables, and the work limits of their search."""
+
+import pdfplumber
+import pytest
+
+from test_pdf_cells import grid, line
+from test_pdf_regressions import rule, source_lines, with_font
+
+from brewdoc import _pdf_tables, selfcheck, service
+
+BOLD = b"/Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold"
+XS, YS = (60, 160, 260, 360), (700, 680, 660, 640)
+PRICES = (("Beans", "2.50", "3.10"), ("Rice", "1.20", "1.35"), ("Salt", "0.40", "0.45"))
+
+
+def page_rows(tmp_path, drawing, *, bold=False):
+    """Render one synthetic page to (exit code, table count, body lines)."""
+    path = tmp_path / "page.pdf"
+    data = selfcheck.synthetic_pdf([drawing])
+    path.write_bytes(with_font(data, BOLD) if bold else data)
+    code, receipt, markdown = service.run(path)
+    return path, (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1"))
+
+
+def body(rows, top=685, xs=XS, step=20):
+    return "".join(line(top - step * i, *((x + 6, value) for x, value in zip(xs, row) if value)) for i, row in enumerate(rows))
+
+
+def segments(xs, ys):
+    """Horizontal rules drawn as one touching piece per column, without vertical rules."""
+    return "".join(rule(a, y, b - a) for y in ys for a, b in zip(xs, xs[1:]))
+
+
+def test_joints_of_touching_rule_pieces_are_the_columns_of_a_table(tmp_path):
+    # GIVEN rules drawn piece by piece whose joints are the only column marks
+    rows = [("Goods", "Old", "New"), *PRICES]
+    path, result = page_rows(tmp_path, segments(XS, (700, 680, 620)) + body(rows))
+    assert source_lines(path) == [" ".join(row) for row in rows], "the source holds one header and three records"
+    # WHEN the page is rendered THEN every joint is a column edge
+    assert result == (0, 1, ["| Goods | Old | New |", "| --- | --- | --- |",
+                             *("| %s |" % " | ".join(row) for row in PRICES)]), "joints must give three columns"
+
+
+def test_header_wider_than_the_open_column_below_it_keeps_all_its_letters(tmp_path):
+    # GIVEN an outer column without an outer rule whose header text is wider than its values
+    drawing = "".join(rule(160, y, 200) for y in (700, 670)) + "".join(rule(x, 610, 0.5, 90) for x in (160, 260, 360))
+    drawing += line(688, (366, "Change since the")) + line(676, (166, "Old"), (266, "New"), (366, "last report"))
+    drawing += "".join(line(y, (100, a), (166, b), (266, c), (380, d)) for y, a, b, c, d in (
+        (655, "Beans", "2.50", "3.10", "0.60"), (635, "Rice", "1.20", "1.35", "0.15"), (617, "Salt", "0.40", "0.45", "0.05")))
+    path, (code, tables, lines) = page_rows(tmp_path, drawing)
+    assert source_lines(path)[:2] == ["Change since the", "Old New last report"], "the header takes two lines"
+    # WHEN the page is rendered THEN the outer edge stands beside the header and not inside it
+    assert (code, tables, [row for row in lines if "Change" in row or "Beans" in row]) == (
+        0, 1, ["|  | Old | New | Change since the last report |", "| Beans | 2.50 | 3.10 | 0.60 |"]), "no letter may leave the header"
+
+
+def test_narrow_empty_strip_beside_a_cell_is_padding(tmp_path):
+    # GIVEN a grid whose second divider is drawn twice, six points apart
+    path, result = page_rows(tmp_path, grid((60, 160, 166, 260, 360), YS)
+                             + body([("Goods", "Old", "New"), *PRICES[:2]], xs=(60, 166, 260)))
+    assert source_lines(path)[0] == "Goods Old New", "the strip between the dividers is empty"
+    # WHEN the page is rendered THEN the strip is no column
+    assert result == (0, 1, ["| Goods | Old | New |", "| --- | --- | --- |", "| Beans | 2.50 | 3.10 |",
+                             "| Rice | 1.20 | 1.35 |"]), "padding must join its neighbour"
+
+
+@pytest.mark.parametrize(("before", "bold", "head", "header"), [
+    pytest.param("", False, PRICES[0], ["|  |  |  |", "| --- | --- | --- |", "| Beans | 2.50 | 3.10 |"], id="record-first"),
+    pytest.param("", True, PRICES[0], ["| Beans | 2.50 | 3.10 |", "| --- | --- | --- |"], id="bold-first-row"),
+    pytest.param("q .8 g 60 680 300 20 re f Q\n", False, PRICES[0], ["| Beans | 2.50 | 3.10 |", "| --- | --- | --- |"], id="shaded-first-row"),
+    pytest.param("", False, ("Goods", "2024", "2025"), ["| Goods | 2024 | 2025 |", "| --- | --- | --- |"], id="years-are-no-amounts"),
+    pytest.param("", False, ("", "7.50", "8.50"), ["|  | 7.50 | 8.50 |", "| --- | --- | --- |"], id="empty-first-cell"),
+])
+def test_first_record_never_becomes_the_header_of_the_records_below(tmp_path, before, bold, head, header):
+    # GIVEN a closed grid whose first row may be a record, a marked header or a row of titles
+    first = body([head])
+    drawing = before + grid(XS, YS) + (first.replace("/F1", "/F2") if bold else first) + body(PRICES[1:], top=665)
+    path, result = page_rows(tmp_path, drawing, bold=bold)
+    assert source_lines(path)[0] == " ".join(filter(None, head)), "the first row is printed as given"
+    # WHEN the page is rendered THEN only a first record gets an empty header row above it
+    assert result == (0, 1, [*header, "| Rice | 1.20 | 1.35 |", "| Salt | 0.40 | 0.45 |"]), "a value may not head other values"
+
+
+@pytest.mark.parametrize(("drawing", "lines"), [
+    pytest.param(grid(XS, YS) + line(685, (66, "Only a title"), (166, "beside it")), ["Only a title beside it"], id="empty-frame"),
+    pytest.param(segments((60, 160, 243, 360), (700, 680, 640))
+                 + body([("Measure", "Last year"), ("Births", "1 080"), ("Deaths", "1 064")], xs=(60, 228)),
+                 ["Measure Last year", "Births 1 080", "Deaths 1 064"], id="edge-inside-a-number"),
+])
+def test_grid_that_proves_no_columns_stays_text(tmp_path, drawing, lines):
+    # GIVEN rules that hold no table or that would cut a number set with a space
+    path, (code, tables, rendered) = page_rows(tmp_path, drawing)
+    assert source_lines(path) == lines, "the page prints whole numbers"
+    # WHEN the page is rendered THEN its text stays text
+    assert (code, tables, [" ".join(row.split()) for row in rendered if row != "```"]) == (0, 0, lines), "no edge may be guessed"
+
+
+@pytest.mark.parametrize(("limit", "notice"), [
+    ("MAX_RULES", "Page 1: more than 5 rules; ruled tables stay text."),
+    ("MAX_SEGMENTS", "Page 1: more than 5 touching pieces of rules; their tables stay text."),
+])
+def test_page_above_a_work_limit_names_it_and_keeps_its_text(tmp_path, monkeypatch, limit, notice):
+    # GIVEN a page of touching rule pieces and a limit that it exceeds
+    rows = [("Goods", "Old", "New"), *PRICES]
+    path, (_, tables, _) = page_rows(tmp_path, segments(XS, (700, 680, 620)) + body(rows))
+    assert tables == 1, "below the limit the pieces are a table"
+    # WHEN its tables are searched above the limit
+    monkeypatch.setattr(_pdf_tables, limit, 5)
+    found = []
+    with pdfplumber.open(path) as document:
+        tables = _pdf_tables.components(document.pages[0], found)
+    # THEN no table is guessed and the notice names the page and the limit
+    assert (tables, found) == ([], [notice]), "a skipped search must be named"

@@ -22,10 +22,10 @@ from pdfplumber.utils.exceptions import PdfminerException
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
-from brewdoc._pdf_lines import (MARGIN_BAND, SUBSCRIPT, WIDE_GAP, WORD_GAP, _baseline_lines, _clean, _gaps, _line_chars, _runs, _split_runs,
+from brewdoc._pdf_lines import (MARGIN_BAND, SUBSCRIPT, WIDE_GAP, WORD_GAP, _baseline_lines, _clean, _gaps, _line_chars, _lines, _runs, _split_runs,
                                 _tabular_run, _text_lines, is_tabular, space_unit)
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
-from brewdoc._pdf_tables import Component, Resolved, components, paired_component, resolve
+from brewdoc._pdf_tables import AMOUNT, YEAR, Component, Resolved, _bold, _cuts_number, components, paired_component, resolve
 from brewdoc.common import CID_RE, head_key
 
 # Layout thresholds, measured on real documents.
@@ -182,8 +182,35 @@ def _layout_block(page, band, tally: dict, *, preserve_unicode: bool = True) -> 
 
 def _clean_rows(grid, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
     """Clean every cell and join its wrapped lines with spaces, because no source break separates them."""
-    return [[_clean(cell or "", tally, preserve_unicode=preserve_unicode).strip().replace("\n", " ")
+    rows = [[_clean(cell or "", tally, preserve_unicode=preserve_unicode).strip().replace("\n", " ")
              for cell in row] for row in grid]
+    return [[""] * len(rows[0]), *rows] if rows and not getattr(grid, "headed", False) and _is_record(rows) else rows
+
+
+class Grid(list):
+    """Rows of a table whose first row the page may mark as a header by weight, shading or its only inner rule."""
+
+    headed = False
+
+
+def _form(cell):
+    """The shape of a value: digits as one 0, without sign, brackets and note marks."""
+    text = re.sub(r"[\s\u2070-\u209f\u00b2\u00b3\u00b9\u2020\u2021*]", "", cell)
+    if re.fullmatch(r"[-\u2013\u2014]|N/?A", text, re.I):
+        return "0"
+    if not AMOUNT.fullmatch(text) or YEAR.fullmatch(text):
+        return ""
+    return re.sub(r"\d[\d.,]*", "0", re.sub(r"^[-+\u2212\u2013(<>~]+|\)$", "", text))
+
+
+def _is_record(rows) -> bool:
+    """A labelled first row is a record when most of its other cells are amounts of the same form as the cells below."""
+    fields = [(col, cell) for col, cell in enumerate(rows[0]) if col and cell.strip()]
+    if not rows[0][0].strip() or not fields:
+        return False
+    below = [Counter(_form(row[col]) for row in rows[1:] if row[col].strip()).most_common(1) for col, _ in fields]
+    amounts = sum(bool(form) and form[0][0] == _form(cell) != "" for (_, cell), form in zip(fields, below))
+    return amounts * 2 >= len(fields)
 
 
 def _caption_table(page, band, start: int, end: int, tally: dict, *,
@@ -192,11 +219,11 @@ def _caption_table(page, band, start: int, end: int, tally: dict, *,
     crop = _line_crop(page, rows)
     if crop is None:
         return None
-    tables = crop.extract_tables(TEXT_TABLE)
-    if not tables:
+    tables = crop.find_tables(TEXT_TABLE)
+    if not tables or _cuts_number(sorted({x for c in tables[0].cells for x in (c[0], c[2])}), _lines(crop.chars)):
         return None
     # The text strategy lays a row edge on every baseline, so widely leaded tables gain empty rows.
-    grid = [row for row in tables[0] if any(cell and cell.strip() for cell in row)]
+    grid = [row for row in tables[0].extract() if any(cell and cell.strip() for cell in row)]
     if len(grid) < MIN_TABULAR_LINES or max((len(row) for row in grid), default=0) < 2:
         return None
     return _clean_rows(grid, tally, preserve_unicode=preserve_unicode)
@@ -532,7 +559,8 @@ def _page_tables(page, physical=None, math_boxes=()) -> list:
         bbox = (xs[0], ys[0], xs[-1], ys[-1])
         eligible = frozenset(char["_source_index"] for char in page.chars
                              if char["text"].strip() and _inside(char, bbox))
-        if not eligible or not eligible.isdisjoint(claimed):
+        if not eligible or not eligible.isdisjoint(claimed) or _cuts_number(
+                xs, _lines(c for c in page.chars if c["_source_index"] in eligible), least=0.2):  # words stay whole here
             continue
         grid = _logical_rows(page, bbox, xs, table)
         if sum(sum(bool(cell.strip()) for cell in row) >= 2 for row in grid) < 2:
@@ -547,7 +575,44 @@ def _page_tables(page, physical=None, math_boxes=()) -> list:
         if not result.ambiguous:
             kept.append((table.bbox, table.eligible, result))
             claimed.update(table.eligible)
+    shades = _shaded_rows(page.root_page) if kept else ()
+    for box, eligible, result in kept:
+        if result is not None and not result.ambiguous:
+            result.matrix = Grid(result.matrix)
+            result.matrix.headed = _headed(page, box, eligible, shades)
     return sorted(kept, key=lambda item: (item[0][1], item[0][0]))
+
+
+def _shaded_rows(page):
+    """Extents of filled boxes that touch side by side, such as a shaded table header."""
+    rows = []
+    for rect in sorted((r for r in page.rects if not r.get("stroke") and r["height"] > RULE_SNAP), key=lambda r: (round(r["top"]), r["x0"])):
+        last = rows[-1] if rows else None
+        if last and abs(last[1] - rect["top"]) <= 1 and abs(last[3] - rect["bottom"]) <= 1 and rect["x0"] - last[2] <= 1:
+            last[2] = max(last[2], rect["x1"])
+        else:
+            rows.append([rect["x0"], rect["top"], rect["x1"], rect["bottom"]])
+    return [tuple(row) for row in rows if row[2] - row[0] < page.width * 0.98]
+
+
+def _headed(page, box, eligible, shades):
+    """The page marks the first line as a header: bold over plain text, shaded over unshaded, or the only inner rule."""
+    lines = _lines(c for c in page.chars if c["_source_index"] in eligible)
+    if len(lines) < 2:
+        return False
+    first, last, wide = lines[0], lines[-1], box[2] - box[0]
+
+    def middle(line):
+        return (min(c["top"] for c in line) + max(c["bottom"] for c in line)) / 2
+
+    if _bold(first) and not _bold(last):
+        return True
+    if any(top <= middle(first) <= bottom and not top <= middle(last) <= bottom and min(right, box[2]) - max(left, box[0]) >= 0.8 * wide
+           for left, top, right, bottom in shades):
+        return True
+    inner = {round(e["top"]) for e in page.edges if e["orientation"] == "h" and e["x1"] - e["x0"] >= 0.9 * wide
+             and e["x0"] < box[2] and e["x1"] > box[0] and middle(first) < e["top"] < middle(last)}
+    return len(inner) == 1 and max(c["bottom"] for c in first) - 1 <= min(inner) <= min(c["top"] for c in lines[1]) + 1
 
 
 def _competing_rule(edge, box):
@@ -1368,7 +1433,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
     """Render qualified table boxes and preserve the text beside them in column order.
     Omissions seen on this page are added to `found`."""
     page = _structural_page(_pdf_page(page, preserve_unicode=preserve_unicode))
-    physical = components(page)
+    physical = components(page, found)
     ruled = {i for table in physical for i in table.eligible}
     mathematics = _math_regions(page.filter(lambda obj: obj["object_type"] != "char"
                                             or obj["_source_index"] not in ruled) if ruled else page)
