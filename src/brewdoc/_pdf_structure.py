@@ -603,7 +603,8 @@ def _assembled(parts: list) -> list[tuple]:
                     places.pop()
                 if not places or part.x > places[-1] + SAME_PLACE:
                     places.append(part.x)
-                marker, prefix = _list_marker(part.label)
+                # A note `1)` keeps its sign, since the page can also number titles `1.`.
+                marker, prefix = ("- ", part.label + " ") if part.label[-1] == ")" else _list_marker(part.label)
                 first, *others = (_escape_markdown_text(text, preserve_unicode=True) for text in part.lines())
                 items.append((len(places) - 1, marker, [("text", _source_lines("\n".join([prefix + first, *others])))]))
             out += _flat_list(items)
