@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import codecs
-import email.message
 import hashlib
 import http.client
 import ipaddress
@@ -11,6 +10,7 @@ import itertools
 import json
 import math
 import os
+import posixpath
 import re
 import socket
 import ssl
@@ -51,6 +51,8 @@ _USER_AGENT = "brewdoc URL acquisition"
 _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css",
            "script": "text/javascript, application/javascript",
            "module": "text/javascript, application/javascript", "api": "*/*"}
+_PARAMETER = re.compile(r'(?:^|;)\s*([^\s=;"]*)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*+)"|([^;]*)))?', re.S | re.ASCII)
+_NAME_KEY = re.compile(r"filename(?P<star>\*(?:(?P<part>\d+)\*?)?)?", re.ASCII)
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 _REDIRECT_LIMIT = 10  # One address may forward this often, over HTTP and by page markup together.
 _CONNECT_ATTEMPTS = 3
@@ -443,28 +445,49 @@ def _unproved(body: bytes, suffix: str, message: str, *values: str) -> BrewdocEr
     return error
 
 
+def _disposition_name(value: str) -> str:
+    """Read the file name by RFC 6266 and RFC 2231 alone, because the standard library differs by version.
+    Numbered parts with a gap or a repeated number count as no name."""
+    plain, parts = "", []
+    for key, quoted, token in _PARAMETER.findall(value):
+        name = _NAME_KEY.fullmatch(key.lower())
+        if name is None:
+            continue
+        text = re.sub(r"\\(.)", r"\1", quoted, flags=re.S) or token.strip()
+        star, part = name["star"], name["part"] or ""
+        if star is None:
+            plain = plain or text
+            continue
+        if star.endswith("*"):  # Percent-encoded; the first part may start with its character set and language.
+            label, *rest = text.split("'", 2) if part in ("", "0") else (text,)
+            if len(rest) == 2 and not re.fullmatch(r"[\w.:+-]*", label, re.ASCII):
+                raise ValueError("file name character set refused")
+            text = unquote(rest[1] if len(rest) == 2 else text)
+        parts.append((len(part), part, text))
+    parts.sort()
+    numbers = [part for _, part, _ in parts]
+    if "" in numbers and numbers[-1]:
+        raise ValueError("file name given whole and in parts")
+    complete = numbers in ([""], [str(number) for number in range(len(numbers))])
+    return "".join(text for *_, text in parts) * complete or plain
+
+
 def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str, *, labelled: bool) -> str:
-    """Choose a route from the bytes, letting the file name settle only formats that share a signature."""
-    message = email.message.Message()
-    disposition = _header(headers, "content-disposition") or ""
-    message["content-disposition"] = disposition
+    """Choose a route from the bytes; the file name settles only what they leave open."""
     try:
-        # Python 3.12 cannot read a name sent both whole and in numbered parts; later versions guess.
-        parts = re.findall(r";\s*(\w+)\*(\d*)", disposition.lower())
-        if {name for name, part in parts if part} & {name for name, part in parts if not part}:
-            raise ValueError("ambiguous parameter")
-        name = message.get_filename() or unquote(urlsplit(url).path.rpartition("/")[2])
-    except (TypeError, ValueError) as exc:
+        name = (_disposition_name(_header(headers, "content-disposition") or "")
+                or unquote(urlsplit(url).path.rpartition("/")[2]))
+    except ValueError as exc:
         raise _error("URL content disposition refused", "media") from exc
-    named = PurePosixPath(name).suffix.lower()
-    if named in _MAGIC and _MAGIC[named](body):
-        return named
+    named = posixpath.splitext(name)[1].lower()  # pathlib counts leading dots differently since Python 3.14
     if _MAGIC[".pdf"](body):
         return ".pdf"
     if suffix := _package_suffix(body):
         return suffix
     if _root_streams(body) & {"workbook", "book"}:
         return ".xls"
+    if named in _MAGIC and _MAGIC[named](body):
+        return named
     if not labelled and _HTML_START.match(body):
         return ".html"
     raise _unproved(body, named, "URL document format not recognized")

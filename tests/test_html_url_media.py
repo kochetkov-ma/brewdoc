@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from brewdoc import htmlurl
+from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_contract import zones_book
 from test_html_url import (DOCX_TYPE, HTML_TYPE, MALFORMED_DISPOSITION, OCTET, Connection, Response, converted, docx_bytes, moved,
@@ -29,6 +30,11 @@ XHTML = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1
 def typed(value):
     """Return one Content-Type header."""
     return ("Content-Type", value)
+
+
+def named(value):
+    """Return one Content-Disposition header with a file name."""
+    return ("Content-Disposition", "attachment; filename=" + value)
 
 
 def encoded(value, *more):
@@ -170,11 +176,17 @@ def test_page_with_an_ordinary_wrong_label_converts_with_all_its_text(monkeypatc
     ("/report", (HTML_TYPE,), pdf_bytes, ".pdf"),
     ("/report", (typed(LATIN % "plain"),), pdf_bytes, ".pdf"),
     ("/report", (typed(LATIN % "html"),), docx_bytes, ".docx"),
+    ("/a", (OCTET, named("r.docx")), fixture("xlsx/calamine-date.xlsx"), ".xlsx"),
+    ("/a", (OCTET, named("r.pptx")), macro_book, ".xlsm"),
+    ("/r.xlsb", (OCTET,), fixture("xlsx/calamine-date.xlsx"), ".xlsx"),
+    ("/a", (OCTET, named("r.ods")), fixture("odt/tika-testODTStyles2.odt"), ".odt"),
+    ("/a", (OCTET, named("r.pdf; filename*0=a; filename*2=b")), pdf_bytes, ".pdf"),
 ], ids=["x-pdf", "binary", "force-download", "x-download", "pdf-without-suffix",
         "pdf-without-type", "pdf-under-another-name", "docx-as-zip", "docx-as-zip-without-suffix", "docx-as-doc",
         "xlsx-as-xls", "xlsm-without-suffix", "odt-without-suffix", "epub-without-suffix", "epub-mimetype-last",
         "epub-mimetype-last-right-label", "odt-mimetype-last-right-label", "xls-by-stream", "xls-as-binary",
-        "x-markdown", "xls-as-html", "xls-as-text", "pdf-as-html", "pdf-as-text", "docx-as-html"])
+        "x-markdown", "xls-as-html", "xls-as-text", "pdf-as-html", "pdf-as-text", "docx-as-html",
+        "xlsx-named-docx", "xlsm-named-pptx", "xlsx-named-xlsb-by-url", "odt-named-ods", "pdf-with-a-broken-name"])
 def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(
         monkeypatch, tmp_path, target, headers, build, suffix):
     # GIVEN a document sent under a generic, old or missing label and its local conversion
@@ -352,3 +364,48 @@ def test_page_behind_ten_redirects_converts(monkeypatch):
             readable_markdown(markdown).splitlines()[-1], calls) == (
         0, 10, 11, TEXT, ["%s/%d" % (HOST, index) for index in range(11)],
     ), "ten redirects are inside the shared limit"
+
+
+@pytest.mark.parametrize("header,name", [
+    ("attachment", ""), ('attachment; filename="Report.PDF"', "Report.PDF"), ("filename=a.pdf", "a.pdf"),
+    ('attachment;FileName = "a;b\\"c.pdf" ; size=3', 'a;b"c.pdf'), ('attachment; filename="a.pdf', '"a.pdf'),
+    ("attachment; filename=a.pdf; filename=b.pdf", "a.pdf"), ("attachment; filename", ""),
+    ("attachment; filename*=UTF-8''%e2%82%ac.xlsx; filename=a.pdf", "\u20ac.xlsx"),
+    ("attachment; filename=a.pdf; filename*=utf-8'en'b.xlsx", "b.xlsx"), ("attachment; filename*=a%20b.pdf", "a b.pdf"),
+    ("attachment; filename*1=df; filename*0=a.p", "a.pdf"), ("attachment; filename*0*=UTF-8''%41.p; filename*1=df", "A.pdf"),
+    ("attachment; " + "; ".join("filename*%d=%d" % (part, part) for part in range(11)), "012345678910"),
+    ("attachment; ;filename*;filename*0*", None), ("attachment; filename*=a.pdf; filename*0=b.pdf", None),
+    ("filename*0=a.pdf; filename*0*=b.pdf; filename=c.pdf", "c.pdf"), ("filename*0=a.pdf; filename*00=b.pdf", ""),
+    ("filename*1=a.pdf", ""), ("filename=c.pdf; filename*0=a.; filename*2=pdf", "c.pdf"),
+    ("filename*=a.pdf; filename*=b.pdf", ""), ("attachment; filename*0*=utf-8\x00'';x%)", None),
+    ("filename*0*=x'y; filename*0*=utf-8\x00'';x%)", None), ('attachment; filename="..docx"', "..docx"),
+], ids=["none", "quoted", "no-type", "escaped", "open-quote", "twice", "no-value", "extended-first", "extended-last",
+        "extended-without-label", "parts", "extended-parts", "eleven-parts", "whole-and-part", "whole-and-numbered",
+        "same-part", "same-number", "missing-first-part", "missing-part", "whole-twice", "bad-label",
+        "bad-label-in-a-repeated-part", "leading-dots"])
+def test_file_name_follows_one_rule_on_every_python(header, name):
+    # GIVEN one Content-Disposition value
+    # WHEN its file name is read
+    try:
+        read = htmlurl._disposition_name(header)
+    except ValueError:
+        read = None
+    # THEN the result comes from the header alone, and None stands for a refusal
+    assert read == name, "the Python version must not change which file a header names"
+
+
+@pytest.mark.parametrize("name,suffix", [
+    ("r.docx", ".docx"), ("R.XLSM", ".xlsm"), ("folder/r.pptx", ".pptx"), ("..docx", None), ("...xlsm", None),
+    (".docx", None), ("r.docx.", None), ("r.pdf", None), ("r", None),
+])
+def test_file_name_settles_only_what_the_bytes_leave_open(name, suffix):
+    # GIVEN an Office package whose parts do not tell its format
+    package = b"PK\x03\x04[Content_Types].xml"
+    assert htmlurl._package_suffix(package) is None, "the bytes alone must leave the format open"
+    # WHEN its name has to decide
+    try:
+        chosen = htmlurl._media_suffix(package, (OCTET, named(name)), HOST + "/a")[0]
+    except BrewdocError:
+        chosen = None
+    # THEN one reading of the suffix holds on every Python, and None stands for a refusal
+    assert chosen == suffix, "Python 3.14 changed what counts as a suffix"

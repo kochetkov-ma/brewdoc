@@ -13,7 +13,7 @@ import pytest
 
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_html import inspect_plain_targets
-from brewdoc._inspection_mail import inspect_mail
+from brewdoc._inspection_mail import _embedded_name, inspect_mail
 
 
 def package(members):
@@ -575,3 +575,16 @@ def test_undecodable_preamble_retains_exact_bytes_and_sticky_text_failure():
     assert [(item["disposition"], context.payloads[item["artifact"]]) for item in failed] == [
         ("unreadable", b"\xff\r\n")], "undecodable supplementary bytes must remain exact and explicitly unreadable"
     assert context.coverage[("document/000001", "text")]["status"] == "partial", "later valid child text must not erase preamble failure"
+
+
+@pytest.mark.parametrize("filename,expected", [
+    ("r.docx", ("r.docx", "filename+structure", None)), ("..docx", ("..docx.docx", "structure", None)),
+    ("r.docx.", ("r.docx..docx", "structure", None)), (None, ("mime-1.docx", "structure", None)),
+])
+def test_attachment_name_with_leading_dots_reads_the_same_on_every_python(filename, expected):
+    # GIVEN a Word package under a generic media type
+    data = package({"word/document.xml": b"<document/>"})
+    # WHEN its name and its bytes choose the format
+    chosen = _embedded_name(data, filename, "application/octet-stream", "utf-8", {"mime_path": "1"}, InspectionContext())
+    # THEN dots alone are no suffix, as Python has it since 3.14
+    assert chosen == expected, "the Python version must not change how an attachment is read"
