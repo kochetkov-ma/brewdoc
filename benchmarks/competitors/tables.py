@@ -171,6 +171,9 @@ class Page:
     def cost(self, title: str, names: list[str], group: str, source: str) -> None:
         """Add work, memory and size; a run on a busy machine shows only the size."""
         rows, quiet = [], self.result["quiet"]
+        # Virtual machines can hide the instruction counter; every count is 0 there.
+        counted = any(self.result["cost"][name].get(group, {}).get("median_instructions") for name in names)
+        shown = lambda count: f"{count / 1e9:.2f}" if count else "not counted"
         for name in names:
             spent, spec = self.result["cost"][name].get(group, {}), self.result["settings"][name]
             if spent.get("captures"):
@@ -182,7 +185,7 @@ class Page:
                         self.label(name),
                         *(
                             [
-                                f"{spent['median_instructions'] / 1e9:.2f}",
+                                *([shown(spent["median_instructions"])] if counted else []),
                                 f"{spent['median_cpu_seconds']:.2f}",
                                 f"{spent['median_peak_megabytes']:.0f}",
                             ]
@@ -196,7 +199,8 @@ class Page:
         self.table(
             title,
             (
-                "Medians of new processes, start included. Fewer instructions mean less work. "
+                "Medians of new processes, start included. "
+                + ("Fewer instructions mean less work. " if counted else "This computer does not count instructions. ")
                 if quiet
                 else "Work and memory are not shown, because the computer was busy with other programs before "
                 f"{self.result['busy_blocks'][0]} of {self.result['busy_blocks'][1]} groups of runs. "
@@ -209,7 +213,8 @@ class Page:
             + "The last column adds downloads of models and OCR data after a plus sign.",
             [
                 "Tool",
-                *(["Instructions, billions", "Processor seconds", "Memory, MB"] if quiet else []),
+                *(["Instructions, billions"] if quiet and counted else []),
+                *(["Processor seconds", "Memory, MB"] if quiet else []),
                 "Installed, MB",
             ],
             rows,

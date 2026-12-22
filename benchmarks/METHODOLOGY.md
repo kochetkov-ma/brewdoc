@@ -160,6 +160,12 @@ label them cold/warm measurements or infer a speed improvement from two values.
 
 ## Compare speed with an earlier release
 
+A release claims a change of instructions of at least 3%, and of peak memory only if the ranges of both versions do
+not overlap, from three runs of each version in turn on one computer that counts instructions. It claims nothing from
+processor time, from wall time on a busy computer or from values of two computers. The 0.12.0 table compares with 0.11.1
+and was measured on the Mac with the M4 Max by a script outside this repository. The rest of this section describes the
+tool in this repository.
+
 [compare_latency.py](compare_latency.py) measures two Git revisions on one macOS or
 Linux host. It reads the module list from each revision and the documents from
 `corpus.json`, so new modules and new inputs need no change to the tool.
