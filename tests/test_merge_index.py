@@ -2,6 +2,7 @@
 
 import struct
 import sys
+import threading
 
 import pytest
 
@@ -67,12 +68,13 @@ def merged_cells(context, *addresses):
 
 
 def loop_steps(work):
-    """Count the loop steps of one call, which do not depend on the host."""
+    """Count the loop steps of one call, which do not depend on the host. Other threads, such as xdist's, stay out."""
     monitoring, tool, steps = sys.monitoring, 3, 0         # 3 is free, cProfile holds PROFILER_ID
+    own = threading.get_ident()
 
     def count(*_event):
         nonlocal steps
-        steps += 1
+        steps += threading.get_ident() == own
 
     monitoring.use_tool_id(tool, "loop steps")
     try:
