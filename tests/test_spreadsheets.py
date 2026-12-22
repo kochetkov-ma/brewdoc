@@ -982,7 +982,7 @@ def test_vba_relationship_target_spellings_return_the_same_project(tmp_path, tar
     ("local", "central", "value", "header", "reason"),
     [
         pytest.param(6, 8, (1).to_bytes(2, "little"), (1, 14),
-                     "VBA project part is encrypted: xl/vbaProject.bin", id="encrypted"),
+                     "VBA project part is password-protected: xl/vbaProject.bin", id="encrypted"),
         pytest.param(22, 24, (16 * 1024 * 1024 + 1).to_bytes(4, "little"), (0, 16777217),
                      "VBA project part exceeds 16777216 bytes: xl/vbaProject.bin",
                      id="declared-oversize"),
@@ -1013,9 +1013,9 @@ def test_unsafe_vba_member_headers_are_refused_before_read(
 
 @pytest.mark.parametrize(("damage", "reason"), [
     pytest.param(lambda path, part: rewrite_member_headers(path, part, 6, 8, b"\x01\x00"),
-                 "File <ZipInfo filename='xl/worksheets/sheet2.xml'",
+                 "is password-protected: %s",
                  id="encrypted"),
-    pytest.param(break_deflate_stream, "Error -3 while decompressing data: ", id="damaged"),
+    pytest.param(break_deflate_stream, "unreadable: %s: Error -3 while decompressing data: ", id="damaged"),
 ])
 @pytest.mark.parametrize("call", [
     lambda path: brewdoc.read_formulas(path),
@@ -1031,9 +1031,9 @@ def test_unreadable_formula_sheet_is_refused_as_a_brewdoc_error(tmp_path, call, 
             packed.writestr(info.filename, plain.read(info))
     damage(path, "xl/worksheets/sheet2.xml")
     # WHEN a public artifact function reads that sheet
-    # THEN the refusal names the file and the reader error instead of leaking zlib.error or RuntimeError
+    # THEN the refusal names the file and the cause instead of leaking zlib.error or RuntimeError
     with pytest.raises(brewdoc.BrewdocError, match="^" + re.escape(
-            "formula artifact unreadable: %s: %s" % (path, reason))):
+            "formula artifact " + reason % path)):
         call(path)
 
 

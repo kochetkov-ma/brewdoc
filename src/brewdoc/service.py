@@ -72,7 +72,7 @@ _HINTS = tuple((re.compile(pattern), hint) for pattern, hint in (
     ("^((unknown|duplicate) )?sheet selection", "Name each sheet once, exactly as in the file. Upper and lower case "
                                                 "count."),
     # Only the words of a reader count, never a name from the document that follows its colon.
-    ("^[^:]*(password-protected|DRM or encryption|encrypted ZIP|is encrypted)"
+    ("^[^:]*(password-protected|DRM or encryption)"
      "|^(spreadsheet|pdf) unreadable:.*: (Workbook is password protected|PDFPasswordIncorrect)$",
      "The file is protected. Convert a copy without protection."),
     ("^[^:]*unsupported", "The file uses a feature that BrewDoc does not support. Save it in another format."),

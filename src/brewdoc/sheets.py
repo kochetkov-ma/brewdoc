@@ -18,7 +18,7 @@ from brewdoc._inspection_workbook import (MAX_GRID_CELLS, GridSheet, _address, _
                                          _encrypted_xls, _scan_grid, _workbook_sheets, _xlsx_formulas, column_letters)
 from brewdoc._number_format import NumberFormat, format_number
 from brewdoc.common import (CAPABILITY_FIELDS, ArtifactRef, BrewdocError, Rendered, Route,
-                            _ZipBudget, _assemble, _check_zip_members, _opc_main_part,
+                            _ZipBudget, _assemble, _check_zip_members, _encrypted_zip, _opc_main_part,
                             _relationship_elements, _relationship_part, _resolve_ooxml_part,
                             _unit_anchor, _unit_key, _xml_part, _zip_member_bytes,
                             new_tally, reading, sanitise)
@@ -251,7 +251,7 @@ def _gap_note(cells: GridSheet, gap: str) -> str:
     return INCOMPLETE % (places, unread.get(None) or next(iter(unread.values())))
 
 
-def _complete_sheet(book, scan, cells: GridSheet, name: str, alias: str | None, suffix: str) -> str | None:
+def _complete_sheet(book, scan, cells: GridSheet, name: str, alias: str | None, path: Path) -> str | None:
     """Fill the cells that the native scan lacks from python-calamine and name the gap, or refuse the sheet."""
     limit = None if cells.finished else scan.stopped()
     gap = limit if limit or cells.finished else UNREAD
@@ -259,7 +259,7 @@ def _complete_sheet(book, scan, cells: GridSheet, name: str, alias: str | None, 
         gap = cells.gap or scan.unformatted
         return gap and COMPLETE % gap
     # python-calamine has already loaded XLS and ODS, but allocates the rectangle of other sheets on demand.
-    loaded = suffix in (".ods", ".xls") and not any(item["limit"] == "cells" for item in scan.exhausted)
+    loaded = path.suffix.lower() in (".ods", ".xls") and not any(item["limit"] == "cells" for item in scan.exhausted)
     if alias is not None and (loaded or (_known_extent(cells) or MAX_GRID_CELLS + 1) <= MAX_GRID_CELLS):
         sheet = book.get_sheet_by_name(alias)
         if sheet.start is None or sheet.height * sheet.width <= MAX_GRID_CELLS:
@@ -270,6 +270,8 @@ def _complete_sheet(book, scan, cells: GridSheet, name: str, alias: str | None, 
                         cells.rows.setdefault(row, {}).setdefault(column, value)
             return _gap_note(cells, gap or UNREAD)
     too_large = limit and scan.exhausted
+    if not too_large and _encrypted_zip(path):
+        raise BrewdocError("spreadsheet is password-protected: %s" % path)
     raise BrewdocError("sheet '%s' cannot be rendered completely: %s" % (
         name, limit + "; select smaller sheets with --sheet" if too_large else
         gap or cells.lost.get(None) or "unreadable cells in a range above %d cells" % MAX_GRID_CELLS),
@@ -324,7 +326,7 @@ def _render_book(path: Path, sheets, *, _zip_budget: _ZipBudget | None = None) -
         units = []
         for _position, name in _select_sheets(source, sheets):
             ordinal, cells, alias = source[name]
-            gap = _complete_sheet(book, scan, cells, name, alias, suffix)
+            gap = _complete_sheet(book, scan, cells, name, alias, path)
             known = metadata.get(alias)
             units.append((ordinal, name, _sheet_blocks(
                 cells, str(known and known.visible).rpartition(".")[2],
@@ -455,7 +457,7 @@ def _vba_member(package: zipfile.ZipFile, package_part: str,
         raise BrewdocError("OOXML part occurs more than once: %s" % package_part)
     info = matches[0]
     if info.flag_bits & 1:
-        raise BrewdocError("VBA project part is encrypted: %s" % package_part)
+        raise BrewdocError("VBA project part is password-protected: %s" % package_part)
     return _zip_member_bytes(
         package, info, budget, max_bytes=MAX_VBA_PROJECT_BYTES,
         limit_error="VBA project part exceeds %d bytes: %s" % (MAX_VBA_PROJECT_BYTES, package_part))

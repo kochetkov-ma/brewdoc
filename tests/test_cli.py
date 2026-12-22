@@ -1,8 +1,10 @@
 import json
 import os
 import shlex
+import struct
 import subprocess
 import sys
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -444,6 +446,53 @@ def test_the_hint_follows_the_words_of_the_reader_and_not_names_from_the_documen
     code, receipt, _markdown = brewdoc.run(path)
     # THEN the next step fits the cause
     assert (code, receipt["reason"], receipt["hint"]) == (1, reason, hint), "a wrong next step wastes time"
+
+
+def encrypt(path: Path, source: Path, only: str | None = None, method: int | None = None) -> Path:
+    """Copy a package and mark its members as encrypted, as `zip -P` does; method 99 is AES."""
+    data = bytearray(source.read_bytes())
+    with zipfile.ZipFile(source) as package:
+        members, entry = package.infolist(), package.start_dir
+    for info in members:
+        if only in (None, info.filename):
+            for flags in (entry + 8, info.header_offset + 6):
+                data[flags] |= 1
+                struct.pack_into("<H", data, flags + 2, info.compress_type if method is None else method)
+        entry += 46 + sum(struct.unpack_from("<3H", data, entry + 28))
+    path.write_bytes(data)
+    return path
+
+
+@pytest.mark.parametrize(("source", "only", "method", "reason"), [
+    pytest.param("docx/tika-testWORD.docx", None, None, "document is password-protected: %s", id="docx"),
+    pytest.param("docx/tika-testWORD.docx", None, 99, "document is password-protected: %s", id="docx-aes"),
+    pytest.param("docx/tika-testWORD.docx", "word/document.xml", None, "document is password-protected: %s",
+                 id="docx-text-only"),
+    pytest.param("pptx/python-pptx-test.pptx", None, None, "presentation is password-protected: %s", id="pptx"),
+    pytest.param("xlsx/calamine-any_sheets.xlsx", None, None, "spreadsheet is password-protected: %s", id="xlsx"),
+    pytest.param("xlsx/calamine-any_sheets.xlsx", "xl/worksheets/sheet1.xml", None,
+                 "spreadsheet is password-protected: %s", id="xlsx-one-sheet"),
+    pytest.param("xlsm/calamine-vba.xlsm", None, None, "spreadsheet is password-protected: %s", id="xlsm"),
+    pytest.param("xlsm/calamine-vba.xlsm", "xl/vbaProject.bin", None,
+                 "VBA project part is password-protected: xl/vbaProject.bin", id="xlsm-macros-only"),
+    pytest.param("xlsb/calamine-issues.xlsb", None, None, "spreadsheet is password-protected: %s", id="xlsb"),
+    pytest.param("xlsb/calamine-issues.xlsb", "xl/sharedStrings.bin", None, "spreadsheet is password-protected: %s",
+                 id="xlsb-strings-only"),
+    pytest.param("ods/calamine-any_sheets.ods", None, None, "spreadsheet is password-protected: %s", id="ods"),
+    pytest.param("odt/tika-testODTStyles2.odt", None, None, "ODF is password-protected: %s", id="odt"),
+    pytest.param("odp/docling-odf_presentation_01.odp", None, None, "ODF is password-protected: %s", id="odp"),
+    pytest.param("epub/epubcheck-minimal.epub", None, None, "EPUB is password-protected: mimetype", id="epub"),
+])
+def test_an_encrypted_package_is_refused_as_protected_and_not_as_damaged(tmp_path, capsys, source, only, method, reason):
+    # GIVEN a package with every member, or one that its reader needs, encrypted
+    source = Path(__file__).parent / "fixtures" / source
+    path = encrypt(tmp_path / ("copy" + source.suffix), source, only, method)
+    # WHEN the command and the function convert it
+    command = cli.main([str(path)]), json.loads(capsys.readouterr().out)
+    results = [(code, receipt["reason"], receipt["hint"]) for code, receipt in (command, brewdoc.run(path)[:2])]
+    # THEN both name the protection and the way out
+    assert results == [(1, reason.replace("%s", str(path)), PROTECTED)] * 2, (
+        "saving a protected file again does not help")
 
 
 def test_a_missing_library_blames_the_installation_and_not_the_document(tmp_path, monkeypatch):

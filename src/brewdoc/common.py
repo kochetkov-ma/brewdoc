@@ -94,20 +94,35 @@ class _ZipBudget:
         setattr(self, key, value)
 
 
+def _encrypted_zip(path: Path) -> bool:
+    """Tell whether a file is a ZIP package with an encrypted member; an unreadable one is not."""
+    try:
+        with zipfile.ZipFile(path) as package:
+            return any(info.flag_bits & 1 for info in package.infolist())
+    except Exception:                             # ZIP readers raise their own types; the first failure counts
+        return False
+
+
 @contextlib.contextmanager
 def reading(path: Path, noun: str) -> Iterator[None]:
     """Every parser error becomes one `<noun> unreadable` refusal; a BrewdocError passes through."""
     try:
         yield
-    except BrewdocError:
-        raise
     except Exception as exc:                      # each reader raises its own error types
+        refusal = isinstance(exc, BrewdocError)
+        if refusal and "ZIP compression is unsupported" not in str(exc):  # AES encryption shows as a method too
+            raise
         if isinstance(exc, zipfile.BadZipFile):
             # Office keeps a protected package in an OLE file, as a stream of this zero-terminated name.
             data = path.read_bytes()
-            if (data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
-                    and "EncryptedPackage\0".encode("utf-16-le") in data):
-                raise BrewdocError("%s is password-protected: %s" % (noun, path)) from exc
+            protected = (data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+                         and "EncryptedPackage\0".encode("utf-16-le") in data)
+        else:
+            protected = _encrypted_zip(path)
+        if protected:
+            raise BrewdocError("%s is password-protected: %s" % (noun, path)) from exc
+        if refusal:
+            raise
         raise BrewdocError("%s unreadable: %s: %s" % (noun, path, exc)) from exc
 
 

@@ -13,11 +13,13 @@ import pytest
 from brewdoc import _urlrefusal, htmljs, htmlurl, output, selfcheck
 from brewdoc.common import BrewdocError
 from brewdoc.service import LOCAL_ONLY
+from test_cli import encrypt
 from test_html_url import Socket, failing, ok, page_hop, pdf_bytes, serve
 from test_inspect_pdf import _password_pdf
 from test_presentations import P as PRESENTATION, base_parts, pptx
 from test_workbook_fidelity import fidelity_book
 
+FIXTURES = Path(__file__).parent / "fixtures"
 PAGE = "https://example.com/page"
 SECRET = "/private/secret-7f3a"
 OFFICE = "application/vnd.openxmlformats-officedocument."
@@ -156,6 +158,8 @@ def test_failed_conversion_or_output_names_its_cause_without_a_temporary_path(
      "without a password"),
     ("ODF document is password-protected: encrypted part content.xml", "ODF document is password-protected",
      "without a password"),
+    *(("%s is password-protected: %s" % (noun, SECRET), noun + " is password-protected", "without a password")
+      for noun in ("document", "presentation", "spreadsheet", "VBA project part", "ODF", "EPUB")),
     ("EPUB is protected by DRM or encryption: %s.xhtml" % SECRET, "EPUB is protected by DRM or encryption",
      "without protection"),
     ("no readable text: %s/url-0.docx" % SECRET, "no readable text", "only images"),
@@ -177,7 +181,8 @@ def test_failed_conversion_or_output_names_its_cause_without_a_temporary_path(
      "URL snapshot conversion or output refused", "convert it from disk"),
     ("EPUB member is missing: %s limit exceeded: 9" % SECRET, "URL snapshot conversion or output refused",
      "convert it from disk"),
-], ids=["xls", "odf", "epub", "empty", "installation", "html-limit", "epub-limit", "part-limit", "no-pages", "no-slides",
+], ids=["xls", "odf", "protected-docx", "protected-pptx", "protected-xlsx", "protected-macros", "protected-odt",
+        "protected-epub", "epub", "empty", "installation", "html-limit", "epub-limit", "part-limit", "no-pages", "no-slides",
         "protected-pdf", "damaged-sheet", "large-sheet", "sheet-name-imitates", "foreign-sheet-text", "foreign-text"])
 def test_reader_refusal_is_named_without_text_of_the_document(text, reason, step):
     # GIVEN the refusal text of a reader
@@ -207,13 +212,21 @@ NO_SLIDES = base_parts([]) | {"deck/presentation.xml": '<p:presentation xmlns:p=
      "The document is empty. Open it in its own program to check it."),
     ("application/pdf", lambda folder: _password_pdf()[0], "PDF document is password-protected",
      "Open the file in its program, save a copy without a password and convert that copy."),
+    *((media, lambda folder, name=name: encrypt(folder / "copy", FIXTURES / name).read_bytes(),
+       noun + " is password-protected",
+       "Open the file in its program, save a copy without a password and convert that copy.") for media, name, noun in (
+        (OFFICE + "wordprocessingml.document", "docx/tika-testWORD.docx", "document"),
+        (OFFICE + "spreadsheetml.sheet", "xlsx/calamine-any_sheets.xlsx", "spreadsheet"),
+        ("application/vnd.oasis.opendocument.text", "odt/tika-testODTStyles2.odt", "ODF"),
+        ("application/epub+zip", "epub/epubcheck-minimal.epub", "EPUB"))),
     (OFFICE + "presentationml.presentation", lambda folder: package(pptx, folder, NO_SLIDES), "no slides",
      "The document is empty. Open it in its own program to check it."),
     (OFFICE + "spreadsheetml.sheet", lambda folder: package(fidelity_book, folder, rows=HUGE, label="no pages: x"),
      "sheet cannot be rendered completely",
      "The sheet is damaged. Download the workbook, open it in its own program and save it again, or choose other sheets "
      "with --sheet."),
-], ids=["no-pages", "protected-pdf", "no-slides", "damaged-sheet"])
+], ids=["no-pages", "protected-pdf", "protected-docx", "protected-xlsx", "protected-odt", "protected-epub", "no-slides",
+        "damaged-sheet"])
 def test_online_document_that_a_reader_refuses_names_its_own_cause(monkeypatch, tmp_path, media, build, reason, hint):
     # GIVEN a server that sends a document BrewDoc cannot convert
     calls = serve(htmlurl, monkeypatch, {PAGE: ok((("Content-Type", media),), build(tmp_path))})

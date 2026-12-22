@@ -145,7 +145,7 @@ def _archive_members(package: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
         if mode not in allowed:
             raise BrewdocError("EPUB unsupported archive member kind: %s" % name)
         if info.flag_bits & 1:
-            raise BrewdocError("EPUB encrypted ZIP member: %s" % name)
+            raise BrewdocError("EPUB is password-protected: %s" % name)
         if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             raise BrewdocError("EPUB unsupported ZIP compression: %s" % name)
         members[name] = info

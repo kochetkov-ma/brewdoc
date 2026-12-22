@@ -131,7 +131,7 @@ _CONVERSIONS = tuple((re.compile(pattern, re.S), hint) for pattern, hint in (
     (r"(BrewDoc installation is incomplete)\b.*", "Reinstall BrewDoc."),
     (r"pdf unreadable: .*: (PDFPasswordIncorrect)", _UNLOCK),
     (r"spreadsheet unreadable: .*: (Workbook is password protected)", _UNLOCK),
-    (r"(ODF document is password-protected)\b.*", _UNLOCK),
+    (r"((?:document|presentation|spreadsheet|VBA project part|ODF(?: document)?|EPUB) is password-protected): .*", _UNLOCK),
     (r"(EPUB is protected by DRM or encryption)\b.*", "BrewDoc cannot read protected books. Use a copy without "
                                                       "protection."),
     (r"(output name is not a file name)\b.*", "Give --out a file name, such as page.md."),
