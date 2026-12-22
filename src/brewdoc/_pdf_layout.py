@@ -19,8 +19,9 @@ from pdfplumber.utils.exceptions import PdfminerException
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
+from brewdoc._pdf_lines import MARGIN_BAND, WIDE_GAP, WORD_GAP, _gaps, _line_chars, _tabular_run, _text_lines, is_tabular, space_unit
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
-from brewdoc._pdf_tables import SUBSCRIPT, WORD_GAP, Component, Resolved, components, paired_component, resolve
+from brewdoc._pdf_tables import SUBSCRIPT, Component, Resolved, components, paired_component, resolve
 from brewdoc.common import CID_RE, head_key, sanitise
 
 # Layout thresholds, measured on real documents.
@@ -31,14 +32,10 @@ GUTTER_BAND = (0.35, 0.65)   # a gutter sits near the middle; a margin is not a 
 GUTTER_MIN_CHARS = 40    # below this a region has no histogram worth reading
 WIDE_TABLE = 0.60        # a lined table this wide means the page is a table, not two columns
 BLANK_BAND = 1.6         # a vertical gap this many line-heights wide separates two regions
-WIDE_GAP = 2.5           # an inter-word gap this many space-widths wide is a column boundary
-MIN_WIDE_GAPS = 2        # a tabular line has at least this many of them
 MIN_TABULAR_LINES = 2    # one aligned line is a heading, not a table
 COLUMN_TOLERANCE = 3.0   # two column starts this close are the same column
 MIN_SHARED_COLUMNS = 2   # two-column prose shares one start (the gutter); a table shares more
 MIN_REGION = 4.0         # a band thinner than this holds no line
-DEFAULT_SPACE = 2.5      # the space width assumed when a region has no gap to measure
-MARGIN_BAND = 0.08       # the share of page height a running head or folio sits in
 MIN_RULE_COLUMNS = 4     # a rule cut into fewer pieces is an underline, not a column grid
 GRID_ROW_COLUMNS = 3     # a row filling this many columns is using the grid
 GRID_ROW_SHARE = 3       # and one row in this many must, or the band is prose beside a rule
@@ -54,29 +51,6 @@ PDF_GLYPHS = {"−": "-", "α": "[alpha]", "β": "[beta]", "θ": "[theta]", "π"
               "∈": "[in]", "≻": "[succeeds]", "∑": "[sum]", "∏": "[product]",
               "∼": "~", "∗": "*", "ˆ": "^", "′": "[prime]", "·": "[middle-dot]",
               "×": "[times]", "†": "[dagger]", "‡": "[double-dagger]", "̸": "[overlay:0338]"}
-
-
-def _line_chars(line) -> list:
-    return sorted((c for c in line["chars"] if c["text"].strip()), key=lambda c: c["x0"])
-
-
-def _gaps(chars) -> list[float]:
-    return [b["x0"] - a["x1"] for a, b in pairwise(chars) if b["x0"] - a["x1"] > 0]
-
-
-def space_unit(lines) -> float:
-    """The width of one word space in this region: the median inter-char gap, at any font size."""
-    gaps = [gap for line in lines for gap in _gaps(_line_chars(line))]
-    return statistics.median(gaps) if gaps else DEFAULT_SPACE
-
-
-def is_tabular(line, unit: float) -> bool:
-    """A line with several column-wide gaps. Not the two-column test: see `aligned_columns`."""
-    chars = _line_chars(line)
-    if len(chars) < 3:
-        return False
-    threshold = max(4.0, WIDE_GAP * unit)
-    return sum(1 for gap in _gaps(chars) if gap >= threshold) >= MIN_WIDE_GAPS
 
 
 def detect_gutter(chars, width: float) -> float | None:
@@ -182,55 +156,6 @@ def _bands(lines) -> list[list]:
         else:
             bands[-1].append(current)
     return bands
-
-
-def _tabular_run(flags: list[bool]) -> tuple[int, int]:
-    """Return the longest half-open true run, retaining the earliest run when lengths tie."""
-    best, start, index = (0, 0), 0, 0
-    while index < len(flags):
-        if not flags[index]:
-            index += 1
-            continue
-        start = index
-        while index < len(flags) and flags[index]:
-            index += 1
-        if index - start > best[1] - best[0]:
-            best = (start, index)
-    return best
-
-
-def _prose_runs(entry):
-    """Separate overlapping source runs before geometric sorting interleaves their letters."""
-    chars = entry["chars"]
-    if not any(left["_source_index"] > right["_source_index"] for left, right in pairwise(chars)):
-        return [entry["text"]]
-    source = {char["_source_index"]: char for char in chars}
-    runs = [[]]
-    for index in sorted(source):
-        char = source[index]
-        if runs[-1] and char["x1"] <= runs[-1][-1]["x0"]:
-            runs.append([])
-        runs[-1].append(char)
-    if any(min(first[-1]["x1"], second[-1]["x1"]) - max(first[0]["x0"], second[0]["x0"])
-           >= min(first[0]["size"], second[0]["size"]) for first, second in pairwise(runs)):
-        return [extract_text(run, **WORD_GAP) for run in runs]
-    return [entry["text"]]
-
-
-def _text_lines(page, band, tally: dict, margins: list[str], *, preserve_unicode: bool = True) -> list[str]:
-    # Registered on the rendered strings: a column split turns one running head into two.
-    height = page.bbox[3] - page.bbox[1]
-    top, bottom = page.bbox[1] + MARGIN_BAND * height, page.bbox[3] - MARGIN_BAND * height
-    out = []
-    for entry in band:
-        for run in _prose_runs(entry):
-            text = sanitise(run, tally, preserve_unicode=preserve_unicode).strip()
-            if not text:
-                continue
-            if entry["top"] <= top or entry["bottom"] >= bottom:
-                margins.append(text)
-            out.append(text)
-    return out
 
 
 def _layout_block(page, band, tally: dict, *, preserve_unicode: bool = True) -> list[str]:

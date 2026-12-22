@@ -11,11 +11,12 @@ from statistics import median, multimode
 from pdfplumber.table import DEFAULT_SNAP_TOLERANCE
 from pdfplumber.utils import extract_words
 
+from brewdoc._pdf_lines import WORD_GAP, _lines, _runs
+
 Box = tuple[float, float, float, float]
 SNAP = DEFAULT_SNAP_TOLERANCE
 SUBSCRIPT = 0.75  # Font size relative to the body of a cell.
 CELL_GAP = 0.2  # Maximum within-word gap in em.
-WORD_GAP = {"x_tolerance_ratio": 0.15}  # Preserve tight TeX word gaps.
 
 
 @dataclass
@@ -177,28 +178,6 @@ def _assign(cells, positions):
             if cell[0] <= x < cell[2]:
                 glyphs[cell].append(char)
     return glyphs
-
-
-def _lines(chars):
-    """Cluster glyphs on a baseline before testing for repeated field alignments."""
-    lines = []
-    for char in sorted(chars, key=lambda c: (c["bottom"], c["x0"])):
-        if not char["upright"] or not char["text"].strip():
-            continue
-        if not lines or char["bottom"] - lines[-1][0]["bottom"] > char["size"] * 0.4:
-            lines.append([])
-        lines[-1].append(char)
-    return [sorted(line, key=lambda c: c["x0"]) for line in lines]
-
-
-def _runs(line):
-    """A gap wider than an em separates potential fields on an unruled baseline."""
-    groups = []
-    for char in line:
-        if not groups or char["x0"] - groups[-1][-1]["x1"] > char["size"]:
-            groups.append([])
-        groups[-1].append(char)
-    return [(g[0]["x0"], g[-1]["x1"]) for g in groups]
 
 
 def _aligned(first, second):
