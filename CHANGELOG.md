@@ -50,7 +50,7 @@ Every version number links to its full release notes and downloads.
 - Seven of ten test PDFs need 20 to 58% less processor work than in 0.11.1. Two long ones need 22% more, and a refused scan 5%. [Measured](docs/benchmarks.md#speed-and-memory)
 - A saved web page takes about 30% less processor work than in 0.11.1. We measured 50 real pages, and each needs at least 23% less. Pages whose scripts only now give a result can take longer.
 - BrewDoc loads only the reader of the format it converts, so small files need less work.
-- Large files need less memory: an `.xlsb` with 2 million cells about 590 instead of 1,940 MiB.
+- Large files need less memory: an `.xlsb` with 2 million cells about 580 instead of 1,950 MiB.
 - A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. The package itself grew from 0.87 to 1.05 MB, because it holds these parts and larger readers.
 - Standalone downloads are about half as large. The Linux one needs glibc 2.28 or newer, as in RHEL 8.
 - Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.

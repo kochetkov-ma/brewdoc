@@ -113,11 +113,11 @@ Most files need less work and memory than in 0.11.1. Two long PDF files need 22%
 |---|---:|---:|
 | Seven PDF files | -20 to -58% | -13 to -58% |
 | `sp800-88.pdf` | +22% | -44% |
-| `steo.pdf` | +22% | +21% |
+| `steo.pdf` | +22% | +22% |
 | A scan, refused by both | +5% | -3% |
-| One ODS, one EPUB, one PPTX | -22 to -29% | -32 to -72% |
+| One ODS, one EPUB, one PPTX | -22 to -30% | -33 to -72% |
 | HTML table, 90,000 cells | -14% | -60% |
-| XLSB, 2 million cells | -16% | -69% |
+| XLSB, 2 million cells | -15% | -70% |
 | XLSX, 2 million cells | -26% | -11% |
 
 The last three are generated. LiteParse and anydoc are compiled and much faster on PDF files: 0.04 and 0.07 processor seconds for a page, BrewDoc 0.26.
