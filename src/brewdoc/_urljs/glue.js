@@ -5,6 +5,7 @@
   let frameTime;
   let baseURL = '';
   let baseElement, baseValue = '', originalURL, initialOrigin, hasBase = false;
+  let followRefresh;
   let route;
   const requests = [];
   const pending = new Map();
@@ -657,7 +658,8 @@
       if (foreignURL(text)) return;
       let next;
       try { next = anchorURL(text, pageDocument.baseURI); } catch { /* A damaged address leaves the page too. */ }
-      if (next && text.includes('#') && next.href.split('#', 1)[0] === route.href.split('#', 1)[0]) location.hash = next.hash;
+      if (next?.hash && ['protocol', 'host', 'pathname', 'search'].every(part => next[part] === route[part]))
+        location.hash = next.hash;
       else if (!left) {
         left = true;
         errors.push({ category: 'page_redirect_not_followed' });
@@ -669,7 +671,7 @@
       reload() { leave(route.href.split('#', 1)[0]); },
       origin: initial.origin,
       toString() { return route.href; },
-      get hash() { return route.hash; },
+      get hash() { return route.hash === '#' ? '' : route.hash; },
       set hash(value) {
         const raw = asString(value).replace(/[^\x21-\x7e]|["<>`]/gu, encodeURL);
         const next = raw && !raw.startsWith('#') ? '#' + raw : raw;
@@ -690,6 +692,21 @@
       defineProperty(location, key, { enumerable: true, get: () => route[key], set() { location.reload(); } });
     Object.freeze(location);
     for (const owner of [hostGlobal, pageDocument]) defineProperty(owner, 'location', { get: () => location, set: leave });
+    // A click by script opens a link as a reader's click does, unless the page handles it or the link opens elsewhere.
+    HTMLElement.prototype.click = function () {
+      const event = new pageEvent('click', { bubbles: true, cancelable: true });
+      event.button = 0;
+      const link = this.closest('a[href]');
+      if (this.dispatchEvent(event) && link && rawAttribute(link, 'download') === null &&
+          /^(?:_self|_parent|_top)?$/i.test(rawAttribute(link, 'target') ?? '')) leave(rawAttribute(link, 'href'));
+    };
+    const knownRefresh = new Set(queryAll('meta[http-equiv]').map(meta => rawAttribute(meta, 'content')));
+    followRefresh = meta => {
+      const content = rawAttribute(meta, 'content');
+      if (lowerCase(rawAttribute(meta, 'http-equiv') ?? '') !== 'refresh' || knownRefresh.has(content)) return;
+      const target = /^\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?["']?([^"']+)/i.exec(content ?? '')?.[1];
+      if (target) leave(target);
+    };
     defineProperty(pageDocument, 'URL', { get: () => route.href });
     defineProperty(pageDocument, 'baseURI', { get() { readBase(); return baseURL || route.href; } });
     function change(data, url, push) {
@@ -752,7 +769,7 @@
   // Frameworks mark their own addresses with other schemes. These are plain data; the host refuses to request them.
   const foreignURL = text => {
     const [, scheme, authority = '', pathname, search = '', hash = ''] =
-      /^([a-z][a-z0-9+.-]*:)(\/\/[^/?#]*)?([^?#]*)(\?[^#]*)?(#.*)?$/is.exec(text.trim()) ?? [];
+      /^([a-z][a-z0-9+.-]*:)(\/\/[^/?#]*)?([^?#]*)(\?[^#]*)?(#.*)?$/is.exec(trimText(text)) ?? [];
     if (!scheme || /^https?:$/i.test(scheme)) return null;
     const protocol = scheme.toLowerCase(), host = authority.slice(2);
     return { protocol, authority, host, hostname: host.replace(/:\d*$/, ''), port: /:(\d+)$/.exec(host)?.[1] ?? '',
@@ -1102,13 +1119,17 @@
     disconnect() {}
   }
 
-  // Without a layout every connected, visible target counts as in view. Each element is reported once, because a feed
-  // that watches its last element again after each page would otherwise load up to the request limit.
+  // Without a layout every connected, visible target counts as in view, once per element. A feed that watches each new
+  // last row would still load up to the request limit and lose the page, so later rounds stop and the receipt says so.
   const reported = new WeakSet();
-  let watched = [];
+  let watched = [], viewRounds = 0;
   function reportViews() {
     const batch = watched.filter(([, target]) => target.isConnected && !concealed(target));
     watched = [];
+    if (batch.length && ++viewRounds > 5) {
+      if (viewRounds === 6) errors.push({ category: 'scroll_loading_limited' });
+      return;
+    }
     const lists = new Map();
     for (const [observer, target] of batch) {
       reported.add(target);
@@ -1189,7 +1210,7 @@
       const number = typeof value === 'bigint' ? value : asNumber(value);
       const sign = number < 0 || Object.is(number, -0) ? '-' : '';
       // Round the shortest decimal text half up, as ICU does; toFixed rounds the binary value.
-      const text = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(asString(number).replace('-', ''));
+      const text = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(asString(number).replace(/^-/, ''));
       if (!text) return Number.isNaN(number) ? 'NaN' : sign + '\u221e';
       const [, whole, part = '', exponent = 0] = text;
       const extra = BigInt(part.length - exponent - most);
@@ -1216,7 +1237,9 @@
     if (timeStyle) Object.assign(fields, { hour: 'numeric', minute: 'numeric', second: timeStyle === 'medium' ? 'numeric' : undefined });
     if (!['weekday', 'year', 'month', 'day', 'hour', 'minute', 'second'].some(name => fields[name]))
       fields = { ...fields, year: 'numeric', month: 'numeric', day: 'numeric' };
-    if (fields.day && !fields.month && (fields.weekday || fields.year) || fields.minute && !fields.hour)
+    if ((fields.weekday || fields.year) && fields.day && !fields.month ||
+        fields.weekday && !fields.day && (fields.month || fields.year) ||
+        fields.minute && !fields.hour || fields.second && !fields.minute)
       throw new RangeError('date field combination unsupported');
     const two = value => asString(value).padStart(2, '0');
     const sized = (name, value) => fields[name] && (fields[name] === '2-digit' ? two(value % 100) : asString(value));
@@ -1232,9 +1255,10 @@
       const weekday = fields.weekday && cut('weekday', dayNames[date.getUTCDay()]);
       const half = !(fields.hour12 === false || fields.hour12 === undefined && fields.hourCycle === 'h23');
       const shown = half ? hour % 12 || 12 : hour;
-      const time = fields.hour && [fields.hour === '2-digit' || !half ? two(shown) : shown,
+      const clockTime = fields.hour && [fields.hour === '2-digit' || !half ? two(shown) : shown,
         fields.minute && two(date.getUTCMinutes()), fields.second && two(date.getUTCSeconds())].filter(Boolean).join(':') +
-        (half ? hour < 12 ? ' AM' : ' PM' : '') + (fields.timeZoneName ? ' UTC' : '');
+        (half ? hour < 12 ? ' AM' : ' PM' : '');
+      const time = [clockTime, fields.timeZoneName && 'UTC'].filter(Boolean).join(' ');
       return [[weekday, calendar].filter(Boolean).join(', '), time].filter(Boolean)
         .join(fields.month === 'long' ? ' at ' : ', ');
     };
@@ -1703,6 +1727,9 @@
         node = getEnd(node);
       } else if (name === 'slot') slots.push(node);
       else if (node.nodeType === 3) text += node[VALUE];
+      // A nested component shows its own root, and an image shows its text.
+      else if (name && shadowRootOf(shadowRoots, node)?.mode === 'open') text += 'x';
+      else if (name === 'img') text += rawAttribute(node, 'alt') || '';
     }
     if (!slots.length && !trimText(text)) return;
     place(host, childrenOf(shadowRoot));
@@ -1717,7 +1744,10 @@
   globalThis.__smallShadow = () => {
     // Follow the links while they change, because a shadow tree can hold further hosts.
     for (let node = pageDocument[NEXT]; node !== pageDocument[END]; node = node[NEXT])
-      if (node.nodeType === 1) showShadow(node);
+      if (node.nodeType === 1) {
+        showShadow(node);
+        if (node.localName === 'meta') followRefresh(node);
+      }
   };
   globalThis.__smallRawRoot = () => { rawCursor = pageDocument; return rawCursor; };
   globalThis.__smallRawCurrent = () => rawCursor;

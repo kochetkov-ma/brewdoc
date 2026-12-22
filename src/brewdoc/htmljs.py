@@ -25,6 +25,8 @@ from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPolicyError, URLQuotaError, U
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
 _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
+# LinkeDOM ends each element that has `ownerSVGElement` as ` />`. HTML reads that as open and hides what follows.
+_SHORT_END = re.compile(r"""if\s*\(["']ownerSVGElement["']\s*in start\)\s*out\.push\(["'] />["']\);\s*else if""")
 BYTE_LIMIT = 8 * 1048576
 IPC_LIMIT = 18 * 1048576
 PROCESS_LIMIT = 256 * 1048576
@@ -706,7 +708,8 @@ def _validate_capture(result, soft_window, document_url=None):
                   'resource_encoding_unsupported', 'ancillary_transport_failed', 'script_resource_failed',
                   'script_execution_failed', 'javascript_callback_failed', 'unhandled_promise_rejection',
                   'csp_policy_unsupported', 'inline_style_only', 'ephemeral_storage_only',
-                  'promise_completion_unobservable', 'page_redirect_not_followed', 'capture_timeout'}
+                  'promise_completion_unobservable', 'page_redirect_not_followed',
+                  'scroll_loading_limited', 'capture_timeout'}
     errors = result['errors']
     valid = valid and isinstance(errors, list) and len(errors) <= 20
     valid = valid and all(isinstance(error, dict) and set(error) == {'category', 'resource_url'}
@@ -815,7 +818,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     try:
         worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
         bundle, marker, suffix = worker.rpartition('\nexport {')
-        if not marker or not suffix.endswith('};\n'):
+        bundle, short_ends = _SHORT_END.subn('if', bundle)
+        if not marker or not suffix.endswith('};\n') or short_ends != 1:
             raise BrewdocError('JS installed DOM bundle shape refused')
         glue = Path(__file__).with_name('_urljs').joinpath('glue.js').read_text(encoding='utf-8')
         native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap')
@@ -863,6 +867,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                                                         {'category': 'request_options_unsupported'},
                                                         {'category': 'request_headers_unsupported'},
                                                         {'category': 'page_redirect_not_followed'},
+                                                        {'category': 'scroll_loading_limited'},
                                                         {'category': 'promise_completion_unobservable'})
                  else 'javascript_callback_failed', 'resource_url': None} for item in observed]
             recorded.extend({'category': 'unhandled_promise_rejection', 'resource_url': None} for _ in range(native.rejections))
@@ -993,7 +998,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))
             pending = inspect_pending(timers)
             if time.monotonic() >= soft_end:
-                return finish(pending)
+                # A page that still inserts scripts or styles is not finished, even with nothing pending.
+                return finish(pending, timed=bool(added) and not any(pending.values()))
             # Look once more before settling: the last callback may have inserted a script or a style.
             if not (pending['requests'] or queue or added or pending['jobs'] or discover()):
                 one_shots = [t for t in timers if not t['repeat'] and not t['frame']]

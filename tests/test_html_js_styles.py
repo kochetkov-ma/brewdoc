@@ -1,11 +1,16 @@
 """Scripts wait for styles that BrewDoc never requests, and call the node getters of the base class directly."""
 
 import json
+import time
 
 import pytest
 
+from brewdoc import htmlurl
+from brewdoc.htmljs import render
+from inspection_contract import readable_markdown
 from test_html_js_builtins import capture
 from test_html_js_content import IDLE, native_supported
+from test_html_url import ok, page_hop, serve
 
 pytestmark = native_supported
 LINK = "const link=(rel,href='/a.css')=>{const l=document.createElement('link');l.rel=rel;l.href=href;" \
@@ -79,6 +84,17 @@ const own=el('x-own');own.append('y');out([box.innerHTML,own.textContent])"""
         "base methods must not drop changes silently"
 
 
+def test_page_that_never_stops_inserting_styles_does_not_look_complete():
+    # GIVEN a page that answers each loaded style with one more
+    source = ("<html><body><p>Porto 25</p><script>const add=()=>{const l=document.createElement('link');l.rel='stylesheet';"
+              "l.href='/a.css';l.addEventListener('load',add);document.head.append(l)};add()</script></body></html>")
+    # WHEN the capture window ends
+    captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 10, soft_window=0.5)
+    # THEN the text is kept and the receipt says that the page was still at work
+    assert ("Porto 25" in captured["html"], captured["capture_status"], captured["errors"], captured["pending"]) == (
+        True, "partial", [{"category": "capture_timeout", "resource_url": None}], IDLE), "work without an end is not a finished page"
+
+
 @pytest.mark.parametrize("script,expected", [
     ("const seen=[],io=new IntersectionObserver((list,own)=>seen.push(own===io,...list.map(e=>"
      "[e.target.id,e.isIntersecting,e.intersectionRatio])));for(const id of ['one','two'])io.observe(box(id));"
@@ -105,3 +121,27 @@ def test_visible_target_is_reported_once(script, expected):
     # THEN every connected and visible target is in view once, so an endless feed stays finite
     assert (json.loads(text), captured["errors"], captured["pending"]) == (expected, [], IDLE), \
         "lazy content must load, but only once per element"
+
+
+@pytest.mark.parametrize("more,requests", [
+    ("add(++n)", []),
+    ("fetch('/more?'+(++n)).then(r=>r.text()).then(add)", ["https://site.test/more?%d" % n for n in range(1, 6)]),
+], ids=["local-rows", "requested-rows"])
+@pytest.mark.parametrize("observer", ["io", "new IntersectionObserver(load)"], ids=["one-observer", "observer-per-row"])
+def test_feed_that_watches_its_newest_row_keeps_its_first_rows(monkeypatch, observer, more, requests):
+    # GIVEN a feed that asks for more rows whenever its last row comes into view
+    script = ("let n=0;const list=document.querySelector('ul'),add=t=>{const row=document.createElement('li');"
+              "row.textContent='row '+t;list.append(row);%s.observe(row);if(n===5)setTimeout(()=>io.observe(list),40)},load=()=>{%s},"
+              "io=new IntersectionObserver(load);io.observe(list.lastElementChild)" % (observer, more))
+    calls = serve(htmlurl, monkeypatch, {"https://site.test/": page_hop(
+        "<html><body><ul><li>row 0</li></ul><script>%s</script></body></html>" % script), **{
+        url: ok((("Content-Type", "text/plain"),), b"%d" % n) for n, url in enumerate(requests, 1)}})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN the page is rendered
+    code, receipt, markdown = htmlurl._run_url("https://site.test/", render_js="always", body_only=True)
+    # THEN loading stops early, the rows stay and the receipt names the cut once
+    acquisition = receipt["acquisition"]
+    assert (code, readable_markdown(markdown), acquisition["capture_status"], acquisition["errors"], calls) == (
+        0, "".join("- row %d\n" % n for n in range(6)), "partial",
+        [{"category": "scroll_loading_limited", "resource_url": None}], ["https://site.test/", *requests]), \
+        "an endless feed must not cost the page its rows"

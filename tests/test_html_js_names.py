@@ -1,9 +1,11 @@
 """One row per browser name that stopped a sampled page, with the smallest behavior that lets the page go on."""
 
 import json
+import time
 
 import pytest
 
+from brewdoc.htmljs import render
 from test_html_js_builtins import capture
 from test_html_js_content import IDLE, native_supported
 
@@ -115,16 +117,24 @@ def test_storage_class_works_on_both_stores():
     ("location='/next?key=1'", "", 1), ("location.href='https://other.test/'", "", 1), ("window.location='/next'", "", 1),
     ("document.location='/next'", "", 1), ("location.assign('/next')", "", 1), ("location.replace('/next')", "", 1),
     ("location.search='?page=2'", "", 1), ("location.reload()", "", 1), ("location.href=location.href", "", 1),
-    ("location.href='/a b'", "", 1), ("location='/one';location='/two'", "", 1),
-    ("location.hash='part'", "#part", 0), ("location.href='#part'", "#part", 0),
+    ("location.href='/a b'", "", 1), ("String.prototype.trim=()=>'mailto:x';location='/next'", "", 1), ("location='/one';location='/two'", "", 1),
+    ("location.href='/next#part'", "", 1), ("location.hash='part'", "#part", 0), ("location.href='#part'", "#part", 0),
     ("location.replace('https://site.test/#part')", "#part", 0), ("history.pushState(null,'','/#part')", "#part", 0),
     ("location.href='javascript:void(0)'", "", 0), ("location='mailto:a@b.test'", "", 0),
-], ids=["global", "href", "window", "document", "assign", "replace", "search", "reload", "same-address", "damaged", "twice",
-        "hash", "href-fragment", "replace-fragment", "push-state", "script-scheme", "mail-scheme"])
+    ("link({href:'/next'}).firstChild.click()", "", 1), ("link({href:'#part'}).click()", "#part", 0), ("link({href:'#'}).click()", "", 0),
+    ("link({href:'/file',download:''}).click()", "", 0), ("link({href:'/next',target:'_blank'}).click()", "", 0),
+    ("const a=link({href:'/next'});a.addEventListener('click',e=>e.preventDefault());a.click()", "", 0),
+    ("const m=document.createElement('meta');m.httpEquiv='refresh';m.content='0;url=/next';document.head.append(m)", "", 1),
+    ("document.head.insertAdjacentHTML('beforeend','<meta http-equiv=Refresh content=\"3; URL=\\'/next\\'\">')", "", 1),
+    ("document.head.insertAdjacentHTML('beforeend','<meta http-equiv=refresh content=300>')", "", 0),
+], ids=["global", "href", "window", "document", "assign", "replace", "search", "reload", "same-address", "damaged", "replaced-trim", "other-page-fragment", "twice",
+        "hash", "href-fragment", "replace-fragment", "push-state", "script-scheme", "mail-scheme", "link-click", "link-fragment", "link-empty-fragment", "link-download", "link-new-window", "link-handled",
+        "meta-refresh", "meta-refresh-markup", "meta-reload"])
 @pytest.mark.parametrize("mode", ["'use strict';", ""], ids=["strict", "sloppy"])
 def test_page_that_sends_its_reader_elsewhere_never_looks_complete(mode, code, hash, recorded):
     # GIVEN a page whose script leaves for another document, or only moves inside this one
-    script = "(()=>{%s%s;setTimeout(()=>out([location.pathname,location.hash]),20)})()" % (mode, code)
+    script = "(()=>{%sconst link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);" \
+             "a.innerHTML='<b>go</b>';document.body.append(a);return a};%s;setTimeout(()=>out([location.pathname,location.hash]),20)})()" % (mode, code)
     # WHEN the capture keeps the page
     captured, text = capture(script)
     # THEN one entry without the target says so, and a move inside the page stays complete
@@ -132,3 +142,14 @@ def test_page_that_sends_its_reader_elsewhere_never_looks_complete(mode, code, h
         ["/", hash], ["settled", "partial"][recorded],
         [{"category": "page_redirect_not_followed", "resource_url": None}] * recorded, recorded), \
         "the page before a redirect must not pass as the whole answer"
+
+
+def test_refresh_of_the_original_page_is_not_a_redirect_by_script():
+    # GIVEN a readable page that already names a refresh, which acquisition judged before any script ran
+    source = ('<html><head><meta http-equiv="refresh" content="0;url=/next"></head><body><p>Porto 25</p>'
+              '<script>document.title="Fares"</script></body></html>')
+    # WHEN the capture runs its script
+    captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 10, soft_window=5)
+    # THEN the page counts as complete
+    assert (captured["capture_status"], captured["errors"], captured["pending"]) == ("settled", [], IDLE), \
+        "only a refresh that a script adds may be reported"
