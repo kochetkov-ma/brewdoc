@@ -515,8 +515,9 @@ def _body_columns(words, bbox, structural) -> list[float]:
         return []
     # A single label centered vertically beside aligned records is a spanning first field.
     local = [[w for w in band if bbox[0] <= (w["x0"] + w["x1"]) / 2 < bbox[2]] for band in bands]
-    middle = (statistics.median(w["top"] for w in records[0] if bbox[0] <= (w["x0"] + w["x1"]) / 2 < bbox[2])
-              + statistics.median(w["top"] for w in records[-1] if bbox[0] <= (w["x0"] + w["x1"]) / 2 < bbox[2])) / 2
+    # Numbers centred on the right edge itself make a record without a word inside the bounds.
+    middle = sum(statistics.median([w["top"] for w in band if bbox[0] <= (w["x0"] + w["x1"]) / 2 < bbox[2]] or [band[0]["top"]])
+                 for band in (records[0], records[-1])) / 2
     labels = [band for band in local if band and abs(band[0]["top"] - middle) <= height * 0.4
               and all(bbox[0] - RULE_SNAP <= word["x0"] and word["x1"] + height * 0.6 < intervals[0][0]
                       for word in band)]
@@ -712,7 +713,8 @@ def _math_regions(page) -> list:
 
 def _math_block(chars, bars, tally: dict, *, preserve_unicode: bool = True) -> list[str]:
     """Use one expanded x grid for every measured math tier and source fraction bar."""
-    unit = statistics.median(char["width"] for char in chars if char["width"] > 0) or 1
+    # A font may give all its glyphs no width; half their size then stands for it.
+    unit = statistics.median([char["width"] for char in chars if char["width"] > 0] or [char["size"] / 2 for char in chars]) or 1
     left = min([char["x0"] for char in chars] + [bar["x0"] for bar in bars])
     rows = []
     for char in sorted(chars, key=lambda item: (item["top"], item["x0"])):
@@ -1341,7 +1343,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
         taken |= {char["_source_index"] for char in glyphs}
         objects.append((region, glyphs))
     free = [char for char in ink if char["text"].strip() and char["_source_index"] not in taken and _inside(char, page.bbox)]
-    em = statistics.median([char["size"] for char in ink if char["text"].strip()] or [1])
+    em = statistics.median([char["size"] for char in ink if char["text"].strip()] or [1]) or 1     # hidden text can have size 0
     # A long rule ends a column run, also one that leans by less than a point.
     rules = [edge for edge in [*(edge for edge in page.edges if edge["orientation"] == "h"),
                                *(line for line in page.lines if 0 < line["height"] < 1)]
