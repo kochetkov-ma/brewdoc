@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -209,6 +210,21 @@ def test_malformed_supported_sources_cannot_produce_complete_empty_reports(tmp_p
         hashlib.sha256(b"invalid source").hexdigest(), [], [],
         {("unavailable", "malformed%s inspection stopped: BrewdocError: %s" % (suffix, reason))},
     ), "a parser refusal must never be represented as complete empty extraction"
+
+
+@pytest.mark.corpus
+@pytest.mark.parametrize("name", ["xlsx/calamine-date.xlsx", "xlsb/calamine-date.xlsb", "ods/calamine-date.ods",
+                                  "epub/epubcheck-minimal.epub"])
+def test_package_behind_a_split_archive_marker_keeps_its_whole_report(tmp_path, name):
+    # GIVEN an archive that was meant to be split but fitted into one part, so that it starts with a marker
+    source = Path(__file__).parent / "fixtures" / name
+    marked = tmp_path / source.name
+    marked.write_bytes(b"PK\x07\x08" + source.read_bytes())
+    # WHEN both are inspected
+    evidence = [([item["kind"] for item in report["findings"]], report["coverage"])
+                for report in map(inspection.inspect_document, (marked, source))]
+    # THEN the marker, which every reader of the readable text accepts, hides nothing
+    assert evidence[0] == evidence[1], "a readable package must not lose its inspection report"
 
 
 def test_public_report_matches_saved_json_for_html_attribute_occurrences(tmp_path):

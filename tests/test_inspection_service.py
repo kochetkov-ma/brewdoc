@@ -16,11 +16,11 @@ import pytest
 from brewdoc import cli, inspection, service
 from brewdoc.common import BrewdocError
 from brewdoc.selfcheck import synthetic_pptx
-from brewdoc.selfcheck import _synthetic_xlsx
 from test_contract import docx
 from test_epub import epub2_members, write_epub, xhtml
 from test_extraction_regressions import _image_button_pdf
 from test_inspect_pdf import _pdf
+from test_workbook_fidelity import fidelity_book
 
 
 @pytest.mark.parametrize("prefix,source,expected", [
@@ -185,10 +185,9 @@ def test_workbook_supplement_starts_after_a_blank_markdown_block_separator(tmp_p
     # GIVEN a readable workbook whose last source row ends a Markdown table
     import brewdoc
 
-    source = tmp_path / "source.xlsx"
-    _synthetic_xlsx(source)
+    source = fidelity_book(tmp_path / "source.xlsx", rows='<row r="3"><c r="A3"><v>9</v></c></row>')
     direct = brewdoc.render_book(source)[0]
-    assert direct.endswith("| 3 | A3: South | B3: 9.0 | C3: [blank] |\n"), "the last readable block must be a table row"
+    assert direct.endswith("| 3 | 9 |\n"), "the last readable block must be a table row"
     # WHEN the service exposes the independent findings after that table
     code, _receipt, markdown = service.run(source)
     appended = markdown[len(direct):]

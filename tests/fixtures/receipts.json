@@ -906,7 +906,7 @@
   "rc": 0,
   "receipt_schema": "brewdoc.receipt/1",
   "route": "sheet",
-  "tables": 2,
+  "tables": 1,
   "text_regions": 0,
   "unit_keys": [
    "sheet/000001",

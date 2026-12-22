@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from brewdoc.common import ArtifactRef, BrewdocError, _ZipBudget
 
@@ -59,6 +59,8 @@ class _InspectionZipBudget(_ZipBudget):
 
 class InspectionContext:
     """Own one report, retained payloads and shared limits across nested documents."""
+
+    grid_only = False                              # the grid scan sets this to skip report-only work
 
     def __init__(self, *, limits: dict[str, int] | None = None):
         self.limits = INSPECTION_LIMITS.copy()
@@ -162,6 +164,18 @@ class InspectionContext:
         if (document, capability) in self._failed and coverage is not None:
             coverage["status"] = "partial"
         return key
+
+    def cell(self, document: str, location: dict, *, style=None, component: str | None = None,
+             **details) -> str:
+        """Record one workbook cell. Only the grid scan reads its number format reference."""
+        return self.finding(document, "cells", "cell", location, component=component, **details)
+
+    def blank_block(self, sheet: str, ordinal: int, bounds: tuple[int, int, int, int], explicit: bool) -> bool:
+        """Take a repeated blank as one block, which only the grid scan does."""
+        return False
+
+    def number_formats(self, load: Callable[[], tuple]) -> None:
+        """Load the number formats of a workbook, which only the grid scan needs."""
 
     def cover(self, document: str, capability: str, status: str, reason: str,
               locations: Iterable[dict] = ()) -> None:

@@ -373,9 +373,8 @@ def self_check() -> int:
         want("the sheet's measured types survive",
              chapter_lines(book_md, "Zones"),
              ["Source range: A1:C3", "| Row | A | B | C |", "| --- | --- | --- | --- |",
-              "| 1 | A1: Zone | B1: Area | C1: Sown |",
-              "| 2 | A2: café 東京 | B2: 12.5 | C2: 2026-07-18 |",
-              "| 3 | A3: South | B3: 9.0 | C3: [blank] |"])
+              "| 1 | Zone | Area | Sown |", "| 2 | café 東京 | 12.5 | 2026-07-18 |",
+              "| 3 | South | 9 |  |", "Explicit blanks: C3."])
         want("the sheet route counts its sheets", book_tally["sheets"], 1)
         out = Path(tmp, "out.md")
         rc, line, inspected_book = run(book_path, out=out)

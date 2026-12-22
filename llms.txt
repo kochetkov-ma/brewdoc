@@ -4,9 +4,9 @@
 
 Local conversion after installation is offline and downloads no runtime components.
 Supported formats and readable-file constraints are defined in FORMATS.md.
-Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#zipxml-reader-limits)
+Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/FORMATS.md#zipxml-reader-limits)
 for DOCX/PPTX and workbook metadata/artifacts, with refusal before output writes.
-Native workbook values and total process memory are outside those bounds.
+Values read by python-calamine and total process memory are outside those bounds.
 
 Version 0.5.0 added ODT/ODP text and tables, selected MIME email bodies and exact UTF-8
 MD/TXT pass-through. It preserved workbook Unicode and exposed datetime precision and used
@@ -35,14 +35,16 @@ Version 0.10.0 improves Auto detection, delayed content, same-page routing and H
 table and code rendering. Partial URL captures now warn in the first JSON line.
 PyPI 0.10.1 includes the JavaScript engine in plain installs on supported platforms.
 Version 0.11.0 makes Auto the default for --url and adds JavaScript to Windows x64 standalone.
+Version 0.11.1 fixes lost rows, errors and dates in large workbooks within the reader limits,
+keeps numeric superscripts in EPUB and exits quietly when the reader closes stdout early.
 FORMATS.md owns the limits.
 
-- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.
-- [CLI/API and receipts](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/README.md): deterministic Markdown and machine-readable results, including article mode introduced in 0.4.0.
-- [Format limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md): supported/refused inputs, omissions, resource budgets and package compatibility evidence.
+- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.
+- [CLI/API and receipts](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/README.md): deterministic Markdown and machine-readable results, including article mode introduced in 0.4.0.
+- [Format limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/FORMATS.md): supported/refused inputs, omissions, resource budgets and package compatibility evidence.
 - [Latest release](https://github.com/kochetkov-ma/brewdoc/releases/latest): concise features, actual assets and channel availability.
-- Use `python -m pip install "brewdoc==0.11.0"` in a virtual environment.
-- For native downloads, npm and Homebrew check the [0.11.0 release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.0). npm targets Linux x64/glibc and macOS ARM64. Windows uses GitHub native or Python.
+- Use `python -m pip install "brewdoc==0.11.1"` in a virtual environment.
+- For native downloads, npm and Homebrew check the [0.11.1 release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1). npm targets Linux x64/glibc and macOS ARM64. Windows uses GitHub native or Python.
 - When listed as available in the release, `kochetkov-ma/brew/brewdoc` installs the complete bundle on macOS 15+ ARM64 or Linux x64/system glibc 2.35+; see installation for lifecycle commands.
 
 ## CLI and API
@@ -62,7 +64,8 @@ UTF-8 MD/TXT use brewdoc.markdown/passthrough/1 with exact bytes, no envelope an
 --body-only (API body_only=True) drops the title, metadata, omissions, contents and unit
 anchors; unit headings stay only for several units and the receipt is unchanged.
 Local receipts are brewdoc.receipt/1, URL receipts brewdoc.receipt/2.
-Exit 0 means conversion, 1 refusal and 2 invalid usage. Success does not prove fidelity.
+Exit 0 means conversion, 1 refusal or, in the CLI, a reader that closed stdout early, and 2 invalid usage.
+Success does not prove fidelity.
 
 ```python
 import brewdoc
@@ -74,14 +77,14 @@ Local run/render APIs and self-check never acquire URLs.
 
 ## Deliberate HTTP acquisition
 
-In 0.11.0, --url defaults to Auto. Use --no-render-js or --render-js never
+Since 0.11.0, --url defaults to Auto. Use --no-render-js or --render-js never
 to disable scripts.
 For releases through 0.10.1, request Auto explicitly with --render-js auto.
-Use Python package 0.11.0
+Use Python package 0.11.1
 with standard 64-bit CPython 3.12-3.14 on Windows x64, macOS ARM64 or Linux x86_64
 or aarch64 with glibc (Debian, Ubuntu) or musl (Alpine). The `[render-js]` extra
 remains a compatibility alias. Windows x64 standalone includes the engine. Standalone and npm
-0.11.0 include the engine on Linux x64 with glibc and macOS ARM64.
+0.11.1 include the engine on Linux x64 with glibc and macOS ARM64.
 
 ```sh
 brewdoc --url https://quotes.toscrape.com/js-delayed/ --out quotes.md
@@ -137,7 +140,7 @@ article. With no rendered candidate, the whole clean page renders and the receip
 replacement or inferred author/date metadata. When content is selected, receipt `not_carried`
 and Markdown Known omissions include
 `body content outside the selected article or main subtree; complete page coverage is not claimed`.
-See [the article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#article-selection).
+See [the article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/FORMATS.md#article-selection).
 
 [Earlier source-package CI](https://github.com/kochetkov-ma/brewdoc/actions/runs/38431645006) passed on
 Ubuntu 22.04 x64/glibc with CPython 3.13.15, macOS 15 ARM64 and Windows Server 2025 x64
@@ -147,7 +150,7 @@ tested patches. CPython 3.12.14 retains local macOS full-suite and existing CI s
 These results predate the 0.5.0 changes.
 Source-package checks are separate from standalone binaries; other OS/minor combinations,
 free-threaded CPython and other architectures remain untested here.
-See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#python-package-compatibility).
+See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/FORMATS.md#python-package-compatibility).
 
 ## Related projects
 

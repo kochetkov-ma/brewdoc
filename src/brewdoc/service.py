@@ -252,12 +252,13 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         report, inspected_payloads = _inspect_document(path, source_provenance=_inspection_source)
         references = inspection_artifacts(report, inspected_payloads)
         inspection = inspection_summary(report)
+        report["components"] = []                 # already serialized and counted; not read again
         zip_budget = _ZipBudget() if route.name == "sheet" else None
         rendered_references: tuple[ArtifactRef, ...] = ()
         render_error = None
         try:
             if route.name == "sheet":
-                rendered = route.render(path, sheets, _zip_budget=zip_budget, _inspection_report=report)
+                rendered = route.render(path, sheets, _zip_budget=zip_budget)
             elif route.name == "eml":
                 rendered = route.render(path, sheets, _html_content=_html_content)
             elif route.name == "html":
