@@ -383,7 +383,7 @@ class Context:
         if self.snapshot_refused:
             raise NativeError('native snapshot inspection refused', resource=True, fallback='dom')
 
-    def _begin(self, *, recovery=False):
+    def _begin(self, *, recovery=False, budget=0.250):
         """Enforce trusted cutoffs before any page effect and retain hard precedence."""
         if not self.context:
             raise NativeError('native context is closed')
@@ -394,7 +394,7 @@ class Context:
         if self._active_deadline is not None and time.monotonic() >= self._active_deadline:
             self.interrupted = True
             raise NativeError('execution deadline exceeded', timing=True)
-        self.deadline = time.thread_time() + 0.250
+        self.deadline = time.thread_time() + budget
         self.interrupted = False
 
     def _string(self, value):
@@ -442,9 +442,9 @@ class Context:
                 self.lib.JS_FreeValue(self.context, exception)
         raise NativeError(message[:512])
 
-    def eval(self, source, name, module=False, *, meta_url=None):
+    def eval(self, source, name, module=False, *, meta_url=None, budget=0.250):
         """Evaluate unchanged source; retain module promises for pending status."""
-        self._begin()
+        self._begin(budget=budget)
         encoded = source.encode('utf-8')
         value = self.lib.JS_Eval(self.context, encoded, len(encoded), name.encode('utf-8'), 33 if module else 0)
         try:

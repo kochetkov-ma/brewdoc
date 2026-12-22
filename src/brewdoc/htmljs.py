@@ -832,7 +832,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         if not marker or not suffix.endswith('};\n') or short_ends != 1:
             raise BrewdocError('JS installed DOM bundle shape refused')
         glue = Path(__file__).with_name('_urljs').joinpath('glue.js').read_text(encoding='utf-8')
-        native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap')
+        # The budget of one call stops page code. This is our own fixed code, so only the total time limits it.
+        native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap', budget=math.inf)
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
                  'RunTimer', 'Clock', 'Waiting', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript', 'TrackModule', 'Modules',

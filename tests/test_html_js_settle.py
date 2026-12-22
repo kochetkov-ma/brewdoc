@@ -12,7 +12,7 @@ from brewdoc import htmljs, htmlurl
 from inspection_contract import rendering_result
 from brewdoc.common import BrewdocError
 from brewdoc.htmljs import OMISSIONS, render
-from test_html_js import AVAILABLE
+from test_html_js import AVAILABLE, CLOCKED_WORKER
 from test_html_timeout import CHAPTER, URL, _html_response, _replace_worker
 from test_html_timeout_guards import WORKER_BOOT
 from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, static_page
@@ -568,8 +568,9 @@ def owned_workers(monkeypatch):
     pytest.param(LARGE_PAGE, id='during-parse'),
     pytest.param('<html><body><p>article</p><script>' + CAUGHT_HEAP + '</script></body></html>', id='caught-during-script'),
 ])
-def test_native_heap_exhaustion_falls_back_to_labelled_initial_html(owned_workers, source):
-    # GIVEN a page that exhausts the 64 MiB native heap before or after any script runs.
+def test_native_heap_exhaustion_falls_back_to_labelled_initial_html(owned_workers, monkeypatch, source):
+    # GIVEN a page that exhausts the 64 MiB native heap before or after any script runs, on a computer of any speed.
+    _replace_worker(monkeypatch, CLOCKED_WORKER % (None, 0))
     # WHEN capture meets the sticky heap denial.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 30, soft_window=SOFT_WINDOW)
     # THEN original HTML is published under the heap cause and the worker exits cleanly.
