@@ -64,6 +64,7 @@
     "**Changed:** some wrong commands end with exit code 2 instead of 1. `--out` and `--artifact` refuse file names of input formats, such as `a.docx` or `page.htm`.",
     "**Changed:** in Python, `render_pdf()`, `render_doc()` and `render_presentation()` write raised and lowered text as `10^6` and `H_2O`, not `106` and `H2O`. The last two print a minus sign as `-`, not `?`.",
     "**Changed:** when the scripts of a web page reach a storage or job limit, you get the original content as a partial result instead of a refusal.",
+    "**Changed:** a web page opened by `https` no longer loads scripts and data from `http` addresses, as in a browser.",
     "**Changed:** some PDF files take longer, because their inspection report used to stop at an error and now reads further.",
     "**Removed:** `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code imports one of them, install it yourself.",
     "Word, PowerPoint and OpenDocument files keep more lists, links, notes and formulas.",
@@ -75,6 +76,7 @@
     "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/CHANGELOG.md)."
   ],
   "release_fixes": [
+    "Security: with `--url`, a hostile server could go around the limit for the size of a page and fill the memory of your computer. This is fixed. All earlier versions with `--url` have the problem, so please update.",
     "Word, PowerPoint and OpenDocument: in a test with 1,128 public files, 0.11.0 lost words of 206 files without a notice. Now the words are printed, or a notice names what is left out."
   ],
   "release_examples": [],

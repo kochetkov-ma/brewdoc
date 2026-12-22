@@ -6,6 +6,8 @@ Every version number links to its full release notes and downloads.
 
 ## [0.12.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.0) (2026-12-22)
 
+**Security:** with `--url`, a hostile server could go around the limit for the size of a page and fill the memory of your computer. This is fixed. All earlier versions with `--url` have the problem, so please update.
+
 **Look at these first, they can change your results**
 
 - The Markdown file ends with a short `## Source summary` instead of all source data, or with nothing when there is nothing to list. The sections `Links`, `Active content` and `Extracted content` are gone. Their data is in a separate file: `--artifact inspection/report=report.json`.
