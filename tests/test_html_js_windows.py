@@ -3,6 +3,7 @@
 import platform
 import sys
 import threading
+import time
 from contextlib import ExitStack
 from functools import partial
 from multiprocessing import Pipe
@@ -73,7 +74,12 @@ def test_answer_that_the_worker_never_reads_cannot_block_the_parent(end):
 
     writer = threading.Thread(target=answer, daemon=True)
     writer.start()
-    assert (theirs.poll(10), outcome) == (True, []), "the write must have started and must still wait"
+    # The bytes are visible before `send_bytes` records its pending write, and only a recorded write can be cancelled.
+    limit = time.monotonic() + 10
+    while ours._send_ov is None and time.monotonic() < limit:
+        time.sleep(0.001)
+    assert (ours._send_ov is not None, theirs.poll(10), outcome) == (True, True, []), (
+        "the write must be recorded and must still wait")
     # WHEN the worker's end closes with its process, or the parent gives up on a worker that still runs
     {"worker-is-gone": theirs.close, "worker-survived-its-kill": partial(htmljs._cut, ours)}[end]()
     writer.join(10)
