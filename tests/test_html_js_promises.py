@@ -374,16 +374,14 @@ def test_native_promise_roots_and_saved_control_handles_remain_protected():
     # GIVEN the public native ancestors and the actual saved host capability names.
     script = """
 const native=Object.getPrototypeOf(Promise);const prototype=Object.getPrototypeOf(Promise.prototype);
-let constructor_rejected=false,prototype_rejected=false;
-try{native.resolve=()=> 'forged';}catch(error){constructor_rejected=error.name==='TypeError';}
-try{prototype.then=()=> 'forged';}catch(error){prototype_rejected=error.name==='TypeError';}
-emit({constructor_rejected,prototype_rejected,native_chain:native.prototype===prototype,
+const {resolve}=native,{then}=prototype;native.resolve=()=> 'forged';prototype.then=()=> 'forged';
+emit({constructor_kept:native.resolve===resolve,prototype_kept:prototype.then===then,native_chain:native.prototype===prototype,
   hidden:['__smallBoot','__smallRequests','__smallComplete','__smallSnapshot','__smallParseStart','__smallParseResume','__smallParseEnd'].map(name=>typeof globalThis[name])});
 """
     # WHEN page code attempts to overwrite protected native methods and inspect host handles.
     captured = _capture(script)
-    # THEN native methods reject writes and every saved private capability stays absent.
-    _assert_capture(captured, {"constructor_rejected": True, "prototype_rejected": True, "native_chain": True,
+    # THEN native methods stay the same and every saved private capability stays absent.
+    _assert_capture(captured, {"constructor_kept": True, "prototype_kept": True, "native_chain": True,
                                "hidden": ["undefined"] * 7})
 
 
@@ -396,17 +394,16 @@ def test_private_host_fetch_completes_after_page_promise_replacement_and_host_ta
         return {"status": 200, "headers": (), "final_url": request["url"], "body": b'guarded'}
     script = """
 globalThis.Promise=function Replacement(){};
-let json_rejected=false,map_rejected=false;
-try{JSON.stringify=()=> 'forged';}catch(error){json_rejected=true;}
-try{Map.prototype.get=()=>null;}catch(error){map_rejected=true;}
-fetch('/data').then(response=>response.text()).then(value=>emit({value,json_rejected,map_rejected}));
+const {stringify}=JSON,{get}=Map.prototype;JSON.stringify=()=> 'forged';Map.prototype.get=()=>null;
+const kept=[JSON.stringify===stringify,Map.prototype.get===get];
+fetch('/data').then(response=>response.text()).then(value=>emit({value,kept}));
 """
     assert requested == [], "the host resource must start unrequested"
     # WHEN private native host promises complete independently of the replaced page constructor.
     captured = _capture(script, fetch)
     # THEN real guarded content and protected control serialization survive with truthful unknown status.
     assert requested == ["https://fixture.test/data"], "only the requested guarded resource may reach transport"
-    _assert_capture(captured, {"value": "guarded", "json_rejected": True, "map_rejected": True},
+    _assert_capture(captured, {"value": "guarded", "kept": [True, True]},
                     status="partial", categories=(UNKNOWN,))
 
 

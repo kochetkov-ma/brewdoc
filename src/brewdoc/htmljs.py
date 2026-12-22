@@ -48,9 +48,9 @@ def _capture_errors(errors: list[dict], limit: int) -> list[dict]:
 
 
 OMISSIONS = (
-    'whole_document_parsed_before_scripts', 'no_layout_or_intersection_observer',
+    'whole_document_parsed_before_scripts', 'no_layout',
     'no_cookies_or_credentials', 'no_browser_csp_enforcement',
-    'no_shadow_root_or_subframe_export', 'no_canvas_media_or_service_workers',
+    'no_closed_shadow_root_or_subframe_export', 'no_canvas_media_or_service_workers',
     'coarse_async_defer_and_module_event_order', 'document_write_buffered',
     'protected_host_intrinsic_prototypes',
     'imported_module_completion_unobservable',
@@ -706,7 +706,7 @@ def _validate_capture(result, soft_window, document_url=None):
                   'resource_encoding_unsupported', 'ancillary_transport_failed', 'script_resource_failed',
                   'script_execution_failed', 'javascript_callback_failed', 'unhandled_promise_rejection',
                   'csp_policy_unsupported', 'inline_style_only', 'ephemeral_storage_only',
-                  'promise_completion_unobservable', 'capture_timeout'}
+                  'promise_completion_unobservable', 'page_redirect_not_followed', 'capture_timeout'}
     errors = result['errors']
     valid = valid and isinstance(errors, list) and len(errors) <= 20
     valid = valid and all(isinstance(error, dict) and set(error) == {'category', 'resource_url'}
@@ -820,9 +820,9 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         glue = Path(__file__).with_name('_urljs').joinpath('glue.js').read_text(encoding='utf-8')
         native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap')
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
-                 'RunTimer', 'Clock', 'Errors', 'Ready',
+                 'RunTimer', 'Clock', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript', 'TrackModule', 'Modules',
-                 'Scripts', 'ScriptDone', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation')
+                 'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation')
         names += ('RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')
         native.save(['__small' + name for name in names])
         def reached_limit():
@@ -854,12 +854,15 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     'promises': native.pending_promises, 'jobs': bool(native.lib.JS_IsJobPending(native.runtime))}
         def finish(pending, *, timed=False):
             """Serialize once through protected controls and retain sanitized observations."""
+            if native.recovery_deadline is None:
+                call('Shadow')
             observed = json.loads(call('Errors'))
             recorded = errors + [
                 {'category': item['category'] if item in ({'category': 'inline_style_only'},
                                                         {'category': 'ephemeral_storage_only'},
                                                         {'category': 'request_options_unsupported'},
                                                         {'category': 'request_headers_unsupported'},
+                                                        {'category': 'page_redirect_not_followed'},
                                                         {'category': 'promise_completion_unobservable'})
                  else 'javascript_callback_failed', 'resource_url': None} for item in observed]
             recorded.extend({'category': 'unhandled_promise_rejection', 'resource_url': None} for _ in range(native.rejections))
@@ -956,6 +959,9 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                         errors.append({'category': 'script_execution_failed', 'resource_url': None})
                 call('ScriptDone', script['index'], int(success))
             return len(found)
+        def discover():
+            """Run new scripts and report new styles as loaded, because page code may wait for either."""
+            return scripts() + int(call('Styles'))
         scripts(initial=True)
         call('Ready')
         drain()
@@ -974,7 +980,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 response = request({**queued, 'kind': 'api'})
                 call('Complete', json.dumps({**response, 'id': queued['id']}))
             drain()
-            added = scripts()
+            added = discover()
             for timer in sorted(json.loads(call('Timers')), key=lambda item: (item['due'], item['id'])):
                 if timer['due'] > now:
                     continue
@@ -988,7 +994,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             pending = inspect_pending(timers)
             if time.monotonic() >= soft_end:
                 return finish(pending)
-            if not (pending['requests'] or queue or added or pending['jobs']):
+            # Look once more before settling: the last callback may have inserted a script or a style.
+            if not (pending['requests'] or queue or added or pending['jobs'] or discover()):
                 one_shots = [t for t in timers if not t['repeat'] and not t['frame']]
                 due = min((t['due'] for t in one_shots), default=math.inf)
                 if due > now + SETTLE_MS:

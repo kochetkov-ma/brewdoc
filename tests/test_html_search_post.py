@@ -12,7 +12,10 @@ from urllib.parse import urlencode
 import pytest
 
 from brewdoc import _urlpolicy, cli, htmljs, htmlurl
+from inspection_contract import readable_markdown
+from test_html_js import AVAILABLE
 from test_html_timeout import _html_response
+from test_html_url import HTML_TYPE, ok, serve
 
 
 DOCUMENT = "https://hn.algolia.com/"
@@ -550,3 +553,29 @@ def test_admitted_search_reaches_real_http_with_original_utf8_bytes_and_form_hea
          b"origin": b"https://hn.algolia.com", b"content-type": FORM.encode(),
          b"content-length": str(len(BODY.encode("utf-8"))).encode()},
     ), "guarded POST must preserve original UTF-8/form bytes and host-controlled headers"
+
+
+@pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
+@pytest.mark.parametrize("page,outcome", [
+    ("https://site.test/", (0, "partial", "request_options_unsupported", "Seat 8 EUR\n")),
+    (DOCUMENT, (1, "refused", "javascript", "")),
+], ids=["ordinary-page", "search-page"])
+@pytest.mark.parametrize("body", [
+    pytest.param(sized_body(16385), id="long-body"),
+    pytest.param(search_body(tagFilters=[[[["story"]]]]), id="deep-body"),
+    pytest.param(search_body(analyticsTags=["x"] * 254), id="many-entries"),
+])
+def test_excessive_body_refuses_only_the_page_that_may_search(page, outcome, body, monkeypatch):
+    # GIVEN a page that reports its own error by POST and then goes on
+    script = ("const x=new XMLHttpRequest();x.open('POST','/report');x.send(" + json.dumps(body) + ");"
+              "document.querySelector('p').textContent='Seat 8 EUR'")
+    calls = serve(htmlurl, monkeypatch, {page: ok((HTML_TYPE,), (
+        "<html><body><p>Loading</p><script>" + script + "</script></body></html>").encode())})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN its scripts run
+    code, receipt, markdown = htmlurl._run_url(page, render_js="always", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN the body is never sent, and an ordinary page keeps its content with one entry
+    assert (code, acquisition["capture_status"], [error["category"] for error in acquisition["errors"]],
+            markdown and readable_markdown(markdown), calls) == (
+        *outcome[:2], [outcome[2]], outcome[3], [page]), "the search bounds belong to the one page that may search"

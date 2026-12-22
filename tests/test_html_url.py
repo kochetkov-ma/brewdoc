@@ -260,7 +260,7 @@ JS_ENVELOPE = {
     "engine": {"name": "quickjs-ng", "version": None, "dom_name": "linkedom", "dom_version": None},
     "unsupported_resources": ["stylesheets", "images", "subframes", "media", "service_workers",
                               "websockets", "web_rtc", "navigation", "layout", "canvas",
-                              "shadow_roots", "browser_state", "parser_blocking_order",
+                              "closed_shadow_roots", "browser_state", "parser_blocking_order",
                               "async_script_order"], "render_js": "always"}
 RAN_ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
               "dom_name": "linkedom", "dom_version": "0.18.14"}

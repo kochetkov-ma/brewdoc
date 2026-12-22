@@ -23,8 +23,8 @@ SOURCE = '<script src="/a.js"></script>'
 LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(70000))}catch(e){}",
           "timers": "try{for(let i=0;i<201;i++)setTimeout(()=>{},9999)}catch(e){}",
           "jobs": "let p=Promise.resolve();for(let i=0;i<2001;i++)p=p.then(()=>{});"}
-# A search body above its bound: the one hard violation that a module can commit too.
-HARD = "const x=new XMLHttpRequest();x.open('POST','/s');x.send('a'.repeat(16385));"
+# A relative base after a changed address: a hard violation that a module can commit too.
+HARD = "history.pushState(null,'','/a/b');document.head.innerHTML='<base href=c/>';try{document.baseURI}catch(e){}"
 HEAP = "try{new Uint8Array(80*1048576)}catch(e){}"
 TIME_OVER = {"loading_deadline": 0.0}
 MODULE_LATE = {"host_error": URLTimeoutError("JS loading deadline exceeded")}

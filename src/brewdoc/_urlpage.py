@@ -245,7 +245,7 @@ def _acquisition(render_js: bool) -> dict:
             "counts": {"requests": 0, "promise_jobs": 0, "timer_callbacks": 0},
             "unsupported_resources": (["stylesheets", "images", "subframes", "media",
                                        "service_workers", "websockets", "web_rtc", "navigation",
-                                       "layout", "canvas", "shadow_roots", "browser_state",
+                                       "layout", "canvas", "closed_shadow_roots", "browser_state",
                                        "parser_blocking_order", "async_script_order"] if render_js else
                                       ["scripts", "stylesheets", "images", "subframes", "media", "browser_state"]),
             "refusal_stage": None, "soft_window_seconds": None,
