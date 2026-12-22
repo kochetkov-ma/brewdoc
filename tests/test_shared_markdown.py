@@ -215,8 +215,8 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
     pytest.param([TextRun("2"), TextRun("n", italic=True, position="super"), TextRun("+1", position="super"),
                   TextRun(" x"), TextRun("max", position="sub")], {}, "2^(n+1) x_max", "2^(n+1) x_max",
                  id="split-script"),
-    pytest.param([TextRun("2"), TextRun("n", bold=True, position="super"), TextRun("+1", position="super")], {},
-                 "2^(n+1)", "2^(n+1)", id="partly-bold-script"),
+    pytest.param([TextRun("5"), TextRun("t", bold=True, position="super"), TextRun("h", position="super")], {},
+                 "5th", "5th", id="partly-bold-script"),
     pytest.param([TextRun("See "), TextRun("the ", target=SITE), TextRun("policy", bold=True, target=SITE)], {},
                  "See [the **policy**](https://example.org/policy)", "See the policy", id="one-link"),
     pytest.param([TextRun("run", target="javascript:alert(1)"), TextRun(" "), TextRun(" ", target=SITE)], {},
@@ -317,9 +317,9 @@ def test_object_lines_name_only_what_is_known(fields, expected):
 
 
 def test_table_cells_keep_line_breaks_when_their_text_is_escaped():
-    # GIVEN cells with a break, blank lines, a typed tag, a pipe and a number
-    rows = [["N\ntwo", "\n a|b \n\n"], ["<br>", 1.5]]
-    expected = ["| N<br>two | a\\|b |", "| --- | --- |", "| &lt;br> | 1.5 |"]
+    # GIVEN cells with a break, blank lines, a typed tag, a pipe, a number and lines that start with a tilde
+    rows = [["N\ntwo", "\n a|b \n\n"], ["<br>", 1.5], ["~\n~", "~5\n~6"]]
+    expected = ["| N<br>two | a\\|b |", "| --- | --- |", "| &lt;br> | 1.5 |", "| ~<br>\\~ | ~5<br>~6 |"]
     # WHEN they are written within exactly the bytes they need
     table = common.markdown_table(rows, escape=common._escape_raw_text, preserve_unicode=True,
                                   max_markdown_bytes=len("\n".join(expected)))

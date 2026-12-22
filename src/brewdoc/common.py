@@ -450,8 +450,10 @@ def markdown_table(rows, *, escape: Callable[[str], str] | None = None, preserve
         row_size = 3 * width + 1
         for value in row:
             if escape and isinstance(value, str) and "\n" in value:
-                text = "<br>".join(escape(line) for part in value.split("\n")
-                                   if (line := cell_text(part, preserve_unicode=preserve_unicode)))
+                first, *rest = [escape(line) for part in value.split("\n")
+                                if (line := cell_text(part, preserve_unicode=preserve_unicode))] or [""]
+                # Behind `<br>` a leading tilde could close a deletion mark.
+                text = "<br>".join([first, *(_CLOSING_TILDE.sub(r"\~", line) for line in rest)])
             else:
                 text = cell_text(value, preserve_unicode=preserve_unicode)
                 text = escape(text) if escape else text
@@ -490,9 +492,8 @@ def _drop_furniture(lines: list[str], heads: set[str], numbers: set[str],
     return kept
 
 
-# Only syntax a source string could activate; `markdown_table` alone escapes a pipe.
-# `_` stays literal between two letters or digits, where CommonMark cannot open emphasis, and `~` where it cannot
-# close: in `~5` and in the address `/~name/`, which a backslash would break.
+# Only syntax a source string could activate (`markdown_table` alone escapes a pipe): `_` stays literal between two
+# letters or digits, and `~` where it cannot close, as in `~5` or the address `/~name/` that a backslash would break.
 _ENTITY = r"&(?=#?[0-9A-Za-z_]+;)"
 _INLINE = (r'[\\`*\[\]<"\x00-\x1f\x7f%s]|' + _ENTITY + r"|(?<![^\W_])_|_(?![^\W_])"
            r"|~(?=~)|(?<=[^ %s/])~|(?<=/)~(?![^\W_])")
