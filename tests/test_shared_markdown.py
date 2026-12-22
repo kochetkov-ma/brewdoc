@@ -192,6 +192,7 @@ def test_cleaning_characters_counts_like_sanitising_but_keeps_spaces():
     pytest.param("a\u200cb", False, "ab", 1, id="joiner-in-ascii"),
     pytest.param("N\u00b7m 10\u207b\u2076 v\u208b \u22125 \u2612 \u2611 \u2610", False,
                  "N-m 10-6 v- -5 [x] [x] [ ]", 0, id="signs-and-boxes-in-ascii"),
+    pytest.param("caf\u00e9\t\t\u20ac5\n\u20ac 6", True, "caf\u00e9 \u20ac5\n\u20ac 6", 0, id="tabs-in-printable-text"),
 ])
 def test_cleaning_keeps_breaks_joined_words_and_signs(source, preserve_unicode, expected, controls):
     # GIVEN text with line separators, joiners, formula signs or form boxes
@@ -241,6 +242,8 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
     pytest.param([TextRun("snake"), TextRun("_case <b>")], {}, "snake_case &lt;b>", "snake_case <b>",
                  id="split-word"),
     pytest.param([TextRun(" one  two\n"), TextRun("three ")], {}, "one two\nthree", "one two three", id="break"),
+    pytest.param([TextRun("all bold", bold=True)], {}, "**all bold**", "all bold", id="one-bold-run"),
+    pytest.param([TextRun("one\n  \ufb01ve \u20ac")], {}, "one\nfive \u20ac", "one five \u20ac", id="one-plain-run"),
     pytest.param([TextRun("caf\u00e9 so\u00adft x"), TextRun("2", position="super"), TextRun("\u00b73\u22c5y")],
                  {"preserve_unicode": False}, "cafe soft x2\\*3\\*y", "caf\u00e9 soft x²\u00b73\u22c5y", id="ascii"),
 ])
@@ -410,6 +413,21 @@ def test_a_protected_office_file_is_refused_as_such(tmp_path, name, signature, t
     # THEN only the stream of an encrypted package is called a password
     assert (code, receipt["reason"], markdown) == (1, reason % path, ""), (
         "a reader must learn that a password, not damage, stops the conversion")
+
+
+@pytest.mark.parametrize(("heads", "numbers", "kept", "dropped"), [
+    pytest.param(set(), set(), ["Report 7", "7", "Text"], (0, 0), id="none-known"),
+    pytest.param({"Report #"}, set(), ["7", "Text"], (1, 0), id="running-head"),
+    pytest.param(set(), {"7"}, ["Report 7", "Text"], (0, 1), id="page-number"),
+])
+def test_only_known_page_furniture_is_dropped(heads, numbers, kept, dropped):
+    # GIVEN lines of a page with a running head and a page number
+    tally = common.new_tally()
+    # WHEN the known ones are dropped
+    lines = common._drop_furniture(["Report 7", "7", "Text"], heads, numbers, tally)
+    # THEN every dropped line is counted and all others stay
+    assert (lines, tally["dropped"]["running_heads"], tally["dropped"]["page_numbers"]) == (kept, *dropped), (
+        "a line may only disappear when it is known furniture, and never without a count")
 
 
 @pytest.mark.parametrize(("text", "expected"), [

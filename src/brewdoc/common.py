@@ -112,7 +112,7 @@ def reading(path: Path, noun: str) -> Iterator[None]:
 
 
 def _local_name(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
+    return tag.rpartition("}")[2]
 
 
 def _check_zip_members(package: zipfile.ZipFile, budget: _ZipBudget) -> None:
@@ -360,10 +360,13 @@ def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
     """Count named cleanup losses and keep every space; fold to ASCII unless Unicode is preserved.
     Unicode line separators become line feeds, and joiners inside words and emoji stay."""
     drop = tally["dropped"]
-    tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text))
-    drop["cid_survivors"] += len(CID_RE.findall(text))
-    text = CID_RE.sub("", text)
-    if text.isascii() and text.isprintable():
+    survivors = CID_RE.findall(text)              # raises for anything but text before a count changes
+    # Most text needs no change; plain tests see that far faster than a pattern or the loop below.
+    tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text)) if BROKEN_LIGATURE in text else 0
+    drop["cid_survivors"] += len(survivors)
+    text = CID_RE.sub("", text) if survivors else text
+    if ((text.isascii() or preserve_unicode and LIGATURES.keys().isdisjoint(text))
+            and text.replace("\n", "").replace("\t", "").isprintable()):
         return text
     out, after = [], 0
     for ch in text:
@@ -417,7 +420,7 @@ def sanitise(text: str, tally: dict, keep_layout: bool = False, *,
              preserve_unicode: bool = False) -> str:
     """Clean characters, trim line ends and collapse repeated blanks unless the layout is kept."""
     text = _clean_characters(text, tally, preserve_unicode)
-    if not keep_layout:
+    if not keep_layout and ("  " in text or "\t" in text):
         text = re.sub(r"[ \t]{2,}", " ", text)
     return "\n".join(line.rstrip() for line in text.split("\n"))
 
@@ -484,6 +487,8 @@ def head_key(text: str) -> str:
 def _drop_furniture(lines: list[str], heads: set[str], numbers: set[str],
                     tally: dict) -> list[str]:
     """Drop page numbers before running heads; increment each removed line's loss counter."""
+    if not heads and not numbers:
+        return lines
     kept = []
     for line in lines:
         text = line.strip()
@@ -498,12 +503,13 @@ def _drop_furniture(lines: list[str], heads: set[str], numbers: set[str],
 
 # Only syntax a source string could activate (`markdown_table` alone escapes a pipe): `_` stays literal between two
 # letters or digits, and `~` where it cannot close, as in `~5` or the address `/~name/` that a backslash would break.
-_ENTITY = r"&(?=#?[0-9A-Za-z_]+;)"
-_INLINE = (r'[\\`*\[\]<"\x00-\x1f\x7f%s]|' + _ENTITY + r"|(?<![^\W_])_|_(?![^\W_])"
-           r"|~(?=~)|(?<=[^ %s/])~|(?<=/)~(?![^\W_])")
+_ENTITY = r"(?=#?[0-9A-Za-z_]+;)"
+# One leading character class lets the search skip all other text; the conditions look back at what it matched.
+_INLINE = (r'[\\`*\[\]<"&_~\x00-\x1f\x7f%s](?:(?<![&_~])|(?<=&)' + _ENTITY
+           + r"|(?<=_)(?:(?<![^\W_]_)|(?![^\W_]))|(?<=~)(?:(?=~)|(?<=[^ %s/]~)|(?<=/~)(?![^\W_])))")
 _ASCII_INLINE = re.compile(_INLINE % ("", ""), re.ASCII)
 _UNICODE_INLINE = re.compile(_INLINE % (r"\x80-\x9f", r"\xa0"))
-_ENTITY_RE = re.compile(_ENTITY)
+_ENTITY_RE = re.compile("&" + _ENTITY)
 _ENTITY_TAIL = re.compile(r"#?[0-9A-Za-z_]*")
 _LITERAL_ESCAPES = {**{chr(code): "&#%d;" % code for code in (*range(32), *range(127, 160))},
                     **{character: "\\" + character for character in "\\`*[]_~"},
@@ -575,7 +581,10 @@ def _escape_markdown_text(text: str, *, before: str = "", preserve_unicode: bool
 def _escape_line_start(line: str) -> str:
     """Drop leading blanks so an inline-escaped source line cannot open a Markdown block."""
     line = line.lstrip(" \t")
-    return "\\" + line if _BLOCK_OPENER.match(line) else _LABEL_OPENER.sub(r"\g<0>\\", line)
+    if _BLOCK_OPENER.match(line):
+        return "\\" + line
+    label = _LABEL_OPENER.match(line)
+    return label.group() + "\\" + line[label.end():] if label else line
 
 
 def _source_lines(text: str, depth: int | None = None) -> list[str]:
@@ -702,6 +711,8 @@ def _code_span(code: str) -> str:
 def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
     """Join escaped text, `(marker, opening)` tokens (`*`, `**`, `~~`, others literal link text) and opaque
     ("`", code) or ("$", tex) into valid GFM; edge spaces move outside, same runs merge, `~~` is never lost."""
+    if len(parts) == 1 and isinstance(parts[0], str):
+        return parts[0]
     if all(isinstance(part, str) for part in parts):
         joined = []                               # plain text only drops the second of two spaces between parts
         for part in parts:
@@ -866,27 +877,28 @@ def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
         left, right = _flanking(before, after, symbols)
         return right and not (character == "_" and left and not _punctuation(after, symbols))
 
-    # GitHub looks past `~` around `*` and `_`, and reads symbols such as the euro sign as letters: satisfy all readers.
-    texts = [token.strip("~") for token in tokens if isinstance(token, str)]
-    pasts = ("", "~") if struck or any("~" in token for token in tokens if isinstance(token, str)) else ("",)
-    readings = (True, False) if any(_punctuation(character) and not _punctuation(character, False)
-                                    for text in texts for character in text[:1] + text[-1:]) else (True,)
-    # A run's validity reads only the delimiters between its own two text neighbours.
-    clusters, cluster = {}, None
-    for token in tokens:
-        if isinstance(token, str):
-            cluster = cluster if not token.strip("~") else None
-            continue
-        cluster = [] if cluster is None else cluster
-        clusters[token] = cluster
-        cluster.extend([token[0]] if choice[token[0]] < 2 else [])
-    pending = list(range(len(markers)))[::-1]
-    while pending:
-        run = pending.pop()
-        if choice[run] < 2 and markers[run] != "~~" and not all(
-                valid(run, past, symbols) for past in pasts for symbols in readings):
-            choice[run] += 1
-            pending += clusters[run, True] + clusters[run, False] + children.get(run, [])
+    if markers:                                   # links and code alone need no choice of markers
+        # GitHub looks past `~` around `*` and `_` and reads symbols such as the euro sign as letters: satisfy all.
+        texts = [token.strip("~") for token in tokens if isinstance(token, str)]
+        pasts = ("", "~") if struck or any("~" in token for token in tokens if isinstance(token, str)) else ("",)
+        readings = (True, False) if any(_punctuation(character) and not _punctuation(character, False)
+                                        for text in texts for character in text[:1] + text[-1:]) else (True,)
+        # A run's validity reads only the delimiters between its own two text neighbours.
+        clusters, cluster = {}, None
+        for token in tokens:
+            if isinstance(token, str):
+                cluster = cluster if not token.strip("~") else None
+                continue
+            cluster = [] if cluster is None else cluster
+            clusters[token] = cluster
+            cluster.extend([token[0]] if choice[token[0]] < 2 else [])
+        pending = list(range(len(markers)))[::-1]
+        while pending:
+            run = pending.pop()
+            if choice[run] < 2 and markers[run] != "~~" and not all(
+                    valid(run, past, symbols) for past in pasts for symbols in readings):
+                choice[run] += 1
+                pending += clusters[run, True] + clusters[run, False] + children.get(run, [])
     written = [token if isinstance(token, str) else delimiter(token) for token in tokens]
     for index, _closer, _marker in regions:
         # A text `!` right before a link opener would turn the link into an image.
@@ -912,10 +924,12 @@ def _emphasis(parts: list[str | tuple[str, bool | str]]) -> str:
             before, after = beside(closer, "~")
             if not all(_flanking(before, after, symbols)[1] for symbols in readings):
                 written[closer] = "~~ "
+        content = _join_escaped(written[opener + 1:closer])
+        if "\n" not in content:
+            continue
         # A blank line ends every inline run, so each paragraph gets its own pair.
         ending = written[closer].strip()
-        content, breaks = _BLANK_LINE.subn(lambda match: ending + match.group() + marker,
-                                           _join_escaped(written[opener + 1:closer]))
+        content, breaks = _BLANK_LINE.subn(lambda match: ending + match.group() + marker, content)
         if breaks:
             written[opener + 1:closer] = [content, *[""] * (closer - opener - 2)]
     return _join_escaped(written)
@@ -954,16 +968,25 @@ def _resolved_runs(runs: Iterable[TextRun]) -> Iterator[TextRun]:
 def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = True) -> str:
     """Clean, count and escape one paragraph of runs as inline Markdown; breaks stay, repeated spaces collapse.
     Pass the result to `_source_lines`, or join paragraphs with line feeds for a table cell."""
-    parts = []
-    dots = {} if preserve_unicode else {ord("·"): "*", ord("⋅"): "*"}      # a product must not read as a minus
-    for target, group in groupby(_resolved_runs(runs), attrgetter("target")):
+    parts, resolved = [], list(_resolved_runs(runs))
+
+    def clean(text: str) -> str:
+        # In ASCII a product must not read as a minus.
+        text = text if preserve_unicode else text.replace("·", "*").replace("⋅", "*")
+        return _clean_characters(text, tally, preserve_unicode)
+
+    if len(resolved) == 1 and resolved[0] == TextRun(resolved[0].text):
+        # Most paragraphs are one plain run, which needs no tokens.
+        text = "\n".join(_escape_markdown_text(line, preserve_unicode=preserve_unicode).lstrip(" ")
+                         for line in clean(resolved[0].text).split("\n"))
+        return (re.sub(" {2,}", " ", text) if "  " in text else text).strip()
+    for target, group in groupby(resolved, attrgetter("target")):
         link, start = _link_tokens(target), len(parts)
         parts += link[:1] if link else ()
         for run in group:
             markers = [marker for marker, on in (("~~", run.strike), ("**", run.bold), ("*", run.italic)) if on]
             parts += [(marker, True) for marker in markers]
-            text = run.text if run.literal else _clean_characters(run.text.translate(dots), tally, preserve_unicode)
-            for index, line in enumerate(text.split("\n")):
+            for index, line in enumerate((run.text if run.literal else clean(run.text)).split("\n")):
                 parts += ["\n"] if index else []
                 parts.append(line if run.literal else _escape_markdown_text(
                     line, before=_last_character(parts), preserve_unicode=preserve_unicode))
