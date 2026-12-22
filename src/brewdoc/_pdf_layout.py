@@ -9,11 +9,14 @@ from collections import Counter
 from copy import copy
 from itertools import groupby, pairwise
 
+from pdfminer.encodingdb import name2unicode
+from pdfminer.layout import LTChar
 from pdfminer.pdfinterp import PDFPageInterpreter
-from pdfminer.pdftypes import resolve1, stream_value
+from pdfminer.pdftypes import list_value, resolve1, stream_value
+from pdfminer.psparser import PSLiteral
 from pdfminer.utils import apply_matrix_pt, get_bound
 from pdfplumber.page import PDFPageAggregatorWithMarkedContent
-from pdfplumber.utils import extract_text, extract_words, get_bbox_overlap
+from pdfplumber.utils import extract_text, extract_words, get_bbox_overlap, resolve_and_decode
 from pdfplumber.utils.exceptions import PdfminerException
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
@@ -1452,8 +1455,77 @@ def _clipped_layout(page, contents):
             char["_clip"] = clip
 
 
-def _inline_layout(page):
-    """Recover text clips and mask false inline JPEG terminators for pdfminer layout only."""
+def _named_codes(manager):
+    """Correct each loaded font by the glyph names of its encoding, where pdfminer guesses or gives U+FFFD."""
+    load, done = manager.get_font, set()
+
+    def get_font(objid, spec):
+        font = load(objid, spec)
+        if objid in done:
+            return font
+        if objid:
+            done.add(objid)
+        encoding, letters = resolve1(spec.get("Encoding")), getattr(font, "cid2unicode", None)
+        if letters is None or not isinstance(encoding, dict):
+            return font
+        mapped = getattr(font.unicode_map, "cid2unichr", {})
+        code = 0
+        for item in list_value(encoding.get("Differences", [])):
+            if isinstance(item, int):
+                code = item
+            elif isinstance(item, PSLiteral):
+                try:
+                    letter = name2unicode(item.name)
+                except (KeyError, ValueError):
+                    # pdfminer keeps the letter of the base encoding; old TeX fonts name ASCII codes `a49` for `1`.
+                    if code > 127 and item.name != ".notdef":
+                        letters.pop(code, None)
+                else:
+                    if mapped.get(code) in ("", "\ufffd"):
+                        mapped[code] = letter
+                code += 1
+        return font
+
+    manager.get_font = get_font
+
+
+_GLYPH = ("adv", "height", "matrix", "mcid", "size", "tag", "upright", "width", "x0", "x1", "y0", "y1", "fontname")
+
+
+def _char_objects(page):
+    """Copy glyph attributes as they are; pdfplumber searches each one for references, and glyphs hold none."""
+    general = page.process_object
+    left, top = page.mediabox[:2]
+
+    def convert(item):
+        if type(item) is not LTChar or isinstance(item.fontname, bytes):
+            return general(item)
+        char = {key: getattr(item, key) for key in _GLYPH}
+        char["object_type"], char["page_number"], char["text"] = "char", page.page_number, item.get_text()
+        char["ncs"] = resolve_and_decode(item.ncs.name)
+        state = item.graphicstate
+        for key, value in (("stroking_color", state.scolor), ("non_stroking_color", state.ncolor)):
+            char[key] = value if isinstance(value, tuple) else (value,)
+        char["top"], char["bottom"] = page.height - item.y1 + top, page.height - item.y0 + top
+        char["doctop"] = page.initial_doctop + char["top"]
+        if left:
+            char["x0"], char["x1"] = item.x0 + left, item.x1 + left
+        return char
+
+    page.process_object = convert
+
+
+def _low_octal(data: bytes) -> bytes:
+    """Write octal escapes above 377 as PDF programs read them, without the overflow bit; pdfminer refuses the page."""
+    if not re.search(rb"\\[4-7][0-7]{2}", data):
+        return data
+    return re.sub(rb"(?s)\\(?:[^4-7]|([4-7])(?=[0-7]{2}))",
+                  lambda escape: b"\\%d" % (int(escape[1]) - 4) if escape[1] else escape[0], data)
+
+
+def _inline_layout(page, found):
+    """Recover text clips and repair page contents for pdfminer layout only: octal escapes, false JPEG terminators."""
+    _char_objects(page)
     original = page.page_obj.contents
     contents = list(original)
     clipped = False
@@ -1461,6 +1533,10 @@ def _inline_layout(page):
         stream = stream_value(item)
         data = stream.get_data()
         clipped |= b"W" in data and b"re" in data
+        repaired = _low_octal(data)
+        if repaired != data:
+            contents[index] = copy(stream)
+            contents[index].data = data = repaired
         if b"\xff\xd8" not in data or b"BI" not in data or data.count(b"EI") < 2:
             continue
         # Normalize CRLF only for framing, preserving offsets into the original stream.
@@ -1477,7 +1553,8 @@ def _inline_layout(page):
                     if layout is None:
                         layout = bytearray(data)
                     layout[start + match.start()] = 0
-        except (ContentError, InspectionLimit):
+        except (ContentError, InspectionLimit, UnicodeDecodeError):
+            found.append("Page %d: inline image data may stand in the text." % page.page_number)
             continue
         if layout is not None:
             contents[index] = copy(stream)

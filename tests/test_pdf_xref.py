@@ -558,3 +558,27 @@ def test_source_accounting_stops_at_first_shared_record_exhaustion(rows, bootstr
           "location": {"kind": "pdf", "object_id": 12, "generation": 0, "xref_offset": 292}}],
         consumed, True,
     ), "exhaustion must preserve admitted rows, close views and stop before later rows, gaps or decoder work"
+
+
+def _linearized_streams():
+    """A linearized base with xref streams whose T names its main section."""
+    data, _first, main = _linearized_base(stream=True)
+    return data.replace(b"/T %010d" % (main + len(b"xref\n0 4\n") - 1), b"/T %010d" % main, 1)
+
+
+@pytest.mark.parametrize("before", [b"\n\n\n", b"Content-Type: application/pdf\r\n\r\n"], ids=["line-breaks", "http-header"])
+@pytest.mark.parametrize("build", [
+    lambda: _linearized_base()[0], _linearized_streams,
+    lambda: _compressed_revisions("hybrid")[1], lambda: _table_revision(_revision_base(), ((3, 0, b"null"),))[0],
+], ids=["linearized-tables", "linearized-streams", "hybrid", "two-tables"])
+def test_offsets_that_count_from_a_late_header_name_the_same_bytes(before, build):
+    # GIVEN a document whose offsets count from its header, alone and behind foreign bytes
+    data = build()
+    # WHEN both sources are read and accounted
+    plain, moved = (_source(source)[0] for source in (data, before + data))
+    regions = [source.account_regions() for source in (plain, moved)]
+    # THEN every span moves by the foreign bytes, which stay as evidence and raise no problem
+    spans = [{(start - source.base, end - source.base, kind) for start, end, kind in source.claims} for source in (plain, moved)]
+    assert (moved.base, plain.problems, moved.problems, spans[1] - spans[0], spans[0] - spans[1], len(moved.rows), regions[1][0]["data"]) == (
+        len(before), [], [], {(-len(before), 0, "pdf-unclaimed-source")}, set(), len(plain.rows), before), (
+        "a late header must not hide sections, rows or objects")

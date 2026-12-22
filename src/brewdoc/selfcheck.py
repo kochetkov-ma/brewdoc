@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 import brewdoc.htmltext as htmltext
-from brewdoc.common import (UNIT_COUNTERS, _escape_markdown_text, cell_text, markdown_table,
+from brewdoc.common import (UNIT_COUNTERS, BrewdocError, _escape_markdown_text, cell_text, markdown_table,
                             new_tally, sanitise, sha256)
 from brewdoc.docx import render_doc
 from brewdoc.epub import render_epub
@@ -277,6 +277,18 @@ def self_check() -> int:
         if got != expected:
             failures.append("%s: got %r want %r" % (label, got, expected))
 
+    try:
+        _run_checks(want)
+    except BrewdocError as exc:
+        failures.append(str(exc))
+    for failure in failures:
+        print("FAIL %s" % failure)
+    print("self-check: %s (%d checks)" % ("FAIL" if failures else "ok", len(checks)))
+    return EXIT_FAIL if failures else EXIT_OK
+
+
+def _run_checks(want) -> None:
+    """Pass every rendered fixture and its pinned expectation to `want`."""
     tally = new_tally()
     want("sanitise folds and counts",
          sanitise(" a b (cid:9) oﬃce dišerent­ \x01x – ≥", tally),
@@ -451,11 +463,6 @@ def self_check() -> int:
              ((written_rc, written_line["file_ok"], written_md,
                epub_out.read_bytes() if written_rc == EXIT_OK else None), new_routes),
              ((EXIT_OK, True, epub_md, epub_md.encode("utf-8")), expected_routes))
-
-    for failure in failures:
-        print("FAIL %s" % failure)
-    print("self-check: %s (%d checks)" % ("FAIL" if failures else "ok", len(checks)))
-    return EXIT_FAIL if failures else EXIT_OK
 
 
 def chapter_lines(markdown: str, heading: str) -> list[str]:
