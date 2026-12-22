@@ -522,6 +522,7 @@ def test_native_verify_logs_tls_probe_stage_before_preserving_refusal(tmp_path, 
     monkeypatch.setattr(BUILDER, 'consumer_environment', lambda work: {})
     monkeypatch.setattr(BUILDER, 'child_checks', lambda *args: {})
     monkeypatch.setattr(BUILDER, 'zip_xml_refusal_probe', lambda *args: {})
+    monkeypatch.setattr(BUILDER, 'east_asian_probe', lambda *args: None)
     commands = {('--self-check',): f'self-check: ok (38 checks){os.linesep}'.encode(),
                 ('--url', 'https://example.org/', '--timeout', '30'): json.dumps({
                     'file_ok': True, 'acquisition': {'capture_status': 'static'}}).encode()}
@@ -716,6 +717,54 @@ def test_normal_cli_arguments_and_exit_code_are_forwarded_unchanged(monkeypatch,
     # THEN public argument parsing and its conversion-failure code belong to the existing CLI
     assert (code, calls) == (1, [arguments]), (
         "standalone dispatch must preserve normal CLI operands and the delegated exit code")
+
+
+# Runs the real entry as a frozen bundle whose pdfminer has no map files, then reports whether pdfminer loaded.
+FROZEN_ENTRY = '''import os,sys
+from brewdoc import _standalone
+exists=os.path.exists
+os.path.exists=lambda path: not str(path).endswith('.json.gz') and exists(path)
+sys.frozen,sys._MEIPASS=True,sys.argv[1]
+code=_standalone.main(sys.argv[2:])
+print('pdfminer' in sys.modules,file=sys.stderr)
+sys.exit(code)
+'''
+
+
+@pytest.mark.parametrize('removed,outcome', [
+    (None, contextlib.nullcontext()),
+    ('japanese', pytest.raises(ValueError, match='^Standalone character maps lost East Asian text: Japan1$')),
+], ids=['complete', 'missing-japanese'])
+def test_frozen_entry_reads_east_asian_text_only_through_its_packed_maps(tmp_path, removed, outcome):
+    # GIVEN a bundle folder with the packed maps that the four-script page needs
+    upstream = Path(importlib.util.find_spec('pdfminer').origin).with_name('cmap')
+    source, packed = tmp_path / 'cmap', tmp_path / 'character-maps'
+    source.mkdir()
+    names = [name for collection, encoding, _codec, _text in BUILDER.EAST_ASIAN_LINES
+             for name in (encoding + '.json.gz', f'to-unicode-Adobe-{collection}.json.gz')]
+    for name in [*names, 'README.txt']:
+        shutil.copyfile(upstream / name, source / name)
+    BUILDER.pack_character_maps(source, packed)
+    index = json.loads((packed / 'index.json').read_bytes())
+    assert len(index) == 8, 'each script needs its encoding map and its Unicode map'
+    BUILDER.write_json(packed / 'index.json', {name: row for name, row in index.items() if row[0] != removed})
+    # WHEN the native probe converts that page through the frozen entry
+    # THEN every script is readable and one missing family is refused by name
+    with outcome:
+        assert BUILDER.east_asian_probe([sys.executable, '-c', FROZEN_ENTRY, str(tmp_path)], tmp_path, os.environ.copy()) is None, (
+            'text checked by Python codecs must survive the packed maps')
+
+
+def test_frozen_entry_loads_no_pdf_library_or_character_map_for_a_text_file(tmp_path):
+    # GIVEN a text file and a bundle folder without any packed maps
+    source = tmp_path / 'note.txt'
+    source.write_bytes(b'plain text')
+    # WHEN the frozen entry converts it to stdout
+    result = subprocess.run([sys.executable, '-c', FROZEN_ENTRY, str(tmp_path / 'absent'), str(source)],
+                            cwd=tmp_path, capture_output=True, timeout=30)
+    # THEN the conversion succeeds before anything asks for pdfminer or a map file
+    assert (result.returncode, result.stdout.splitlines()[-1], result.stderr.split()) == (0, b'plain text', [b'False']), (
+        'only a PDF may load the map loader')
 
 
 def test_dns_child_timeout_retains_the_named_acquisition_failure(monkeypatch):

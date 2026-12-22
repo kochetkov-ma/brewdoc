@@ -2,6 +2,8 @@
 
 import importlib.util
 import base64
+import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -21,6 +23,119 @@ CHECKOUT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('standalone_build', CHECKOUT / '.github/workflows/build_standalone.py')
 BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
+
+
+def character_map_sources(folder):
+    """Copy one real pdfminer map per script family and its license."""
+    upstream = Path(importlib.util.find_spec('pdfminer').origin).with_name('cmap')
+    folder.mkdir()
+    for name in ('ETen-B5-H.json.gz', 'GBK-EUC-V.json.gz', 'KSCms-UHC-H.json.gz', 'to-unicode-Adobe-Japan1.json.gz', 'README.txt'):
+        (folder / name).write_bytes((upstream / name).read_bytes())
+    return folder
+
+
+@pytest.mark.parametrize('damage,expected', [
+    ('none', (0, '4', '')),
+    ('changed-map', (1, '', 'Packed character map differs from pdfminer: ETen-B5-H')),
+    ('changed-method', (1, '', 'pdfminer CMapDB changed: review brewdoc._standalone before updating its hash')),
+])
+def test_build_admits_only_packed_character_maps_that_load_like_pdfminer(tmp_path, damage, expected):
+    # GIVEN four real maps packed from every script family, then one possible upstream difference
+    source, packed = character_map_sources(tmp_path / 'cmap'), tmp_path / 'character-maps'
+    BUILDER.pack_character_maps(source, packed)
+    assert sorted(path.name for path in packed.iterdir()) == [
+        'README.txt', 'chinese-simplified.xz', 'chinese-traditional.xz', 'index.json', 'japanese.xz', 'korean.xz'], \
+        'the bundle folder holds four families, their index and the Adobe license'
+    path = source / 'ETen-B5-H.json.gz'
+    changed = {'changed-map': (b'"IS_VERTICAL":false', b'"IS_VERTICAL":true')}.get(damage, (b'', b''))
+    path.write_bytes(gzip.compress(gzip.decompress(path.read_bytes()).replace(*changed, 1)))
+    reviewed = {'changed-method': '0' * 64}.get(damage, BUILDER.CMAPDB_SHA256)
+    # WHEN the build compares the packed loader with the installed pdfminer in a fresh interpreter
+    result = subprocess.run([sys.executable, '-c', BUILDER.CHARACTER_MAP_CODE, str(source), str(packed), reviewed],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    # THEN only complete equality with the reviewed loader lets the build continue
+    assert (result.returncode, result.stdout.strip(), result.stderr.strip()) == expected, 'any changed map or method must stop the build by name'
+
+
+def test_bundle_guard_refuses_unused_packages_sources_and_metadata_only():
+    # GIVEN names of files that conversions need and files that only add download size
+    expected = {'PIL/_imaging.cpython-312-darwin.so': True, 'pillow.libs/libtiff.so.6': True, 'pillow-13.0.0.dist-info/METADATA': True,
+                'pypdfium2_raw/libpdfium.dylib': True, 'pdfium.dll': True, 'pycparser-3.12.dist-info/RECORD': True,
+                'cffi/__init__.py': True, 'pdfminer/cmap/H.json.gz': True, 'selectolax/lexbor.c': True, 'selectolax/lexbor.pyi': True,
+                'selectolax/parser.cpython-312-darwin.so': True, 'cryptography-51.0.1.dist-info/METADATA': True,
+                '_cffi_backend.cpython-312-darwin.so': False, 'character-maps/japanese.xz': False,
+                'selectolax/lexbor.cpython-312-darwin.so': False, 'selectolax/lexbor.cp312-win_amd64.pyd': False,
+                'pdfminer_six-20260107.dist-info/METADATA': False, 'quickjs_ng-0.18.0.2.dist-info/METADATA': False,
+                'cryptography/hazmat/bindings/_rust.abi3.so': False, 'brewdoc/licenses/installed/cffi/LICENSE': False}
+    # WHEN the shared bundle rule classifies each path
+    actual = {name: bool(BUILDER.UNUSED_FILES.match(name)) for name in expected}
+    # THEN it drops exactly the unused files and keeps native engines, run-time metadata and licenses
+    assert actual == expected, 'the spec filter and the inventory guard share this exact boundary'
+
+
+@pytest.mark.parametrize('change,outcome', [
+    ({}, contextlib.nullcontext()),
+    ({'units': 99}, pytest.raises(ValueError, match='^Standalone EPUB oracle differs from independently reviewed output$')),
+], ids=['reviewed', 'changed-receipt'])
+def test_full_verification_matches_reviewed_epub_receipts_that_also_carry_inspection(change, outcome):
+    # GIVEN a reviewed EPUB receipt sealed together with its later inspection summary and artifact
+    records = json.loads((CHECKOUT / 'tests/fixtures/receipts.json').read_text(encoding='utf-8'))
+    accepted = records['epub/epubcheck-minimal.epub']['accepted_output']
+    receipt = {**accepted['receipt'], **change, 'inspection': {'schema': 'brewdoc.inspection/1'},
+               'artifacts': [{'key': 'inspection/report'}, *accepted['receipt']['artifacts']]}
+    # WHEN full native verification compares the sealed row with the review
+    # THEN inspection data is no difference, but any reviewed receipt field still is
+    with outcome:
+        assert BUILDER.check_reviewed_row({'source_sha256': accepted['source_sha256'], 'receipt': receipt}, accepted) is None, (
+            'the reviewed receipt fields must match exactly')
+
+
+FREEZE_REPORT = """missing module named msvcrt - imported by subprocess (optional), getpass (optional)
+missing module named 'xmlrpc.client' - imported by multiprocessing.connection (delayed)
+excluded module named _pydecimal - imported by decimal (optional)
+excluded module named _pydatetime - imported by datetime (optional)
+excluded module named tarfile - imported by shutil (delayed)
+excluded module named unittest - imported by pdfminer.ccitt (delayed, conditional)
+excluded module named pypdfium2 - imported by pdfplumber.display (top-level)
+missing module named 'PIL.ImageDraw' - imported by pdfplumber.display (top-level)
+missing module named 'PIL.Image' - imported by pdfplumber.display (top-level)
+excluded module named PIL - imported by pdfminer.image (delayed, conditional, optional)
+"""
+
+
+def refusal(message):
+    """Expect the build to stop with exactly this reason."""
+    return pytest.raises(ValueError, match='^' + message + '$')
+
+
+@pytest.mark.parametrize('excluded,log,changed,outcome', [
+    ((), '', ('', ''), contextlib.nullcontext()),
+    ((), '', ('shutil (delayed)', 'shutil (delayed), brewdoc.epub (top-level)'),
+     refusal('Review the importers of excluded modules: tarfile')),
+    ((), '', ('excluded module named unittest', 'missing module named other'),
+     refusal('Review the importers of excluded modules: unittest')),
+    (('truststore',), '', ('missing module named msvcrt', 'excluded module named truststore'),
+     refusal('Review the importers of excluded modules: truststore')),
+    ((), "WARNING: Failed to run strip on '/cache/libpython3.12.dylib'!", ('', ''),
+     refusal('PyInstaller could not strip every native library')),
+], ids=['reviewed', 'new-importer', 'lost-importer', 'new-exclusion', 'strip-failed'])
+def test_freeze_admits_only_reviewed_imports_of_excluded_modules_and_stripped_libraries(monkeypatch, excluded, log, changed, outcome):
+    # GIVEN the nine reviewed rows of a real PyInstaller report and one possible difference
+    monkeypatch.setattr(BUILDER, 'UNUSED_MODULES', (*BUILDER.UNUSED_MODULES, *excluded))
+    assert FREEZE_REPORT.count('excluded module named') + FREEZE_REPORT.count("module named '") == 9, 'the sample holds every reviewed row'
+    # WHEN the build checks its own freeze evidence before it copies anything else
+    # THEN a missing module that conversions could need stops the build by name
+    with outcome:
+        assert BUILDER.check_freeze(log, FREEZE_REPORT.replace(*changed, 1)) is None, 'the reviewed report must pass'
+
+
+def test_download_budget_admits_its_exact_limit_and_names_any_excess():
+    # GIVEN a download at its reviewed limit
+    assert BUILDER.check_size('bundle.tar.gz', 10, 10) is None, 'the exact budget is still allowed'
+    # WHEN the archive grows by one byte
+    # THEN the build stops and names the file, its size and its budget
+    with pytest.raises(ValueError, match=r'^bundle\.tar\.gz exceeds its size budget: 11 > 10 bytes$'):
+        BUILDER.check_size('bundle.tar.gz', 11, 10)
 
 
 def native_record(tmp_path, target='linux-x64'):
@@ -50,12 +165,15 @@ def native_record(tmp_path, target='linux-x64'):
     return directory, manifest
 
 
-def linux_runtime_fixture(tmp_path, monkeypatch):
+GCC_RUNTIMES = {'libgcc_s.so.1': 'libgcc-s1:amd64', 'libstdc++.so.6': 'libstdc++6:amd64'}
+
+
+def linux_runtime_fixture(tmp_path, monkeypatch, shipped=tuple(GCC_RUNTIMES)):
     """Provide actual copied library bytes with package-query I/O isolated at its edge."""
     root, host = tmp_path / 'brewdoc', tmp_path / 'host'
     (root / '_internal').mkdir(parents=True)
     sources = []
-    owners = {'libgcc_s.so.1': 'libgcc-s1:amd64', 'libstdc++.so.6': 'libstdc++6:amd64'}
+    owners = {name: GCC_RUNTIMES[name] for name in shipped}
     for filename, package in owners.items():
         source = host / 'usr/lib' / filename
         source.parent.mkdir(parents=True, exist_ok=True)
@@ -103,14 +221,15 @@ def linux_runtime_fixture(tmp_path, monkeypatch):
     return root, host, sources, notice, gpl, versions
 
 
-def test_linux_native_runtime_libraries_retain_matching_package_notices_and_hashes(tmp_path, monkeypatch):
-    # GIVEN copied compiler libraries whose installed owners and source notices agree
-    root, host, sources, notice, gpl, _versions = linux_runtime_fixture(tmp_path, monkeypatch)
-    assert len(sources) == 2, 'both actual compiler runtime payloads need retained notices'
+@pytest.mark.parametrize('shipped', [('libgcc_s.so.1',), ('libgcc_s.so.1', 'libstdc++.so.6')], ids=['trimmed', 'both'])
+def test_linux_native_runtime_libraries_retain_matching_package_notices_and_hashes(tmp_path, monkeypatch, shipped):
+    # GIVEN the compiler libraries that a bundle ships, whose installed owners and source notices agree
+    root, host, sources, notice, gpl, _versions = linux_runtime_fixture(tmp_path, monkeypatch, shipped)
+    assert len(sources) == len(shipped), 'every shipped compiler runtime needs retained notices'
     # WHEN the pre-archive collector binds host ownership to the copied runtime bytes
     retained, libraries = BUILDER.collect_linux_runtime_notices(root, sources, host=host)
     # THEN complete notice files and actual library hashes enter the existing retention records
-    assert [row['name'] for row in libraries] == ['libgcc_s.so.1', 'libstdc++.so.6'], 'the fixed runtime pair is recorded'
+    assert [row['name'] for row in libraries] == list(shipped), 'exactly the shipped runtimes are recorded'
     assert [(root / row['path']).read_bytes() for row in retained] == [gpl.read_bytes(), notice.read_bytes()], (
         'the collector retains complete original copyright and GPL3 bytes without rewriting them')
     copyright_record = {'package': 'gcc-12-base:amd64', 'version': '12.3.0-1ubuntu1~22.04.2',
@@ -124,7 +243,7 @@ def test_linux_native_runtime_libraries_retain_matching_package_notices_and_hash
                  'path': '_internal/' + name, 'bytes': len(('actual ' + name).encode()),
                  'sha256': hashlib.sha256(('actual ' + name).encode()).hexdigest(),
                  'copyright_package': copyright_record, 'gpl_package': gpl_record, 'notices': expected_notices}
-                for name, package in [('libgcc_s.so.1', 'libgcc-s1:amd64'), ('libstdc++.so.6', 'libstdc++6:amd64')]]
+                for name, package in GCC_RUNTIMES.items() if name in shipped]
     assert libraries == expected, 'complete public records bind exact binary/source versions, shipped bytes and full notice identities'
 
 
