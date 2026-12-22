@@ -167,15 +167,18 @@ def test_failed_conversion_or_output_names_its_cause_without_a_temporary_path(
     ("no pages: %s/url-0.pdf" % SECRET, "no pages", "document is empty"),
     ("no slides: %s/url-0.pptx" % SECRET, "no slides", "document is empty"),
     ("pdf unreadable: %s/url-0.pdf: PDFPasswordIncorrect" % SECRET, "PDF document is password-protected", "without a password"),
-    ("sheet '%s' cannot be rendered completely: 9 cells" % SECRET, "sheet cannot be rendered completely", "--sheet"),
+    ("sheet '%s' cannot be rendered completely: 9 cells" % SECRET, "sheet cannot be rendered completely",
+     "The sheet is damaged"),
+    ("sheet '%s' cannot be rendered completely: native cells limit 9 reached; select smaller sheets with --sheet" % SECRET,
+     "sheet cannot be rendered completely", "The sheet is too large"),
     ("sheet 'no pages: %s' limit exceeded: 9' cannot be rendered completely: no slides: x" % SECRET,
-     "sheet cannot be rendered completely", "--sheet"),
+     "sheet cannot be rendered completely", "The sheet is damaged"),
     ("EPUB member is missing: sheet '%s' cannot be rendered completely: 9" % SECRET,
      "URL snapshot conversion or output refused", "convert it from disk"),
     ("EPUB member is missing: %s limit exceeded: 9" % SECRET, "URL snapshot conversion or output refused",
      "convert it from disk"),
 ], ids=["xls", "odf", "epub", "empty", "installation", "html-limit", "epub-limit", "part-limit", "no-pages", "no-slides",
-        "protected-pdf", "sheet", "sheet-name-imitates", "foreign-sheet-text", "foreign-text"])
+        "protected-pdf", "damaged-sheet", "large-sheet", "sheet-name-imitates", "foreign-sheet-text", "foreign-text"])
 def test_reader_refusal_is_named_without_text_of_the_document(text, reason, step):
     # GIVEN the refusal text of a reader
     assert text not in _urlrefusal.REASONS, "a reader has its own words"
@@ -208,8 +211,9 @@ NO_SLIDES = base_parts([]) | {"deck/presentation.xml": '<p:presentation xmlns:p=
      "The document is empty. Open it in its own program to check it."),
     (OFFICE + "spreadsheetml.sheet", lambda folder: package(fidelity_book, folder, rows=HUGE, label="no pages: x"),
      "sheet cannot be rendered completely",
-     "The sheet is too large or too complex. Download the file and choose other sheets with --sheet."),
-], ids=["no-pages", "protected-pdf", "no-slides", "oversized-sheet"])
+     "The sheet is damaged. Download the workbook, open it in its own program and save it again, or choose other sheets "
+     "with --sheet."),
+], ids=["no-pages", "protected-pdf", "no-slides", "damaged-sheet"])
 def test_online_document_that_a_reader_refuses_names_its_own_cause(monkeypatch, tmp_path, media, build, reason, hint):
     # GIVEN a server that sends a document BrewDoc cannot convert
     calls = serve(htmlurl, monkeypatch, {PAGE: ok((("Content-Type", media),), build(tmp_path))})

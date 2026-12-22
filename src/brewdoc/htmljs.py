@@ -355,6 +355,9 @@ def _page_url(base_url, value):
         return _validate_url(url) if urlsplit(url).scheme in ('http', 'https') else None
     except (ValueError, URLSyntaxError):
         return None
+    except URLPolicyError as exc:
+        exc.acquisition_stage, exc.resource_url = 'url', url
+        raise
 
 
 def _validated_route(value: str, document_url: str) -> str:

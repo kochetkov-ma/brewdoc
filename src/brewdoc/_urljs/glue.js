@@ -640,6 +640,12 @@
     }
     return raw;
   }
+  function foreignOrigin(value) {
+    try {
+      const { protocol, host } = anchorURL(value, pageDocument.baseURI);
+      return protocol + '//' + host !== initialOrigin;
+    } catch { return false; }
+  }
   function requestBase() {
     const raw = readBase();
     return baseURL ? { base_href: raw } : { route_url: route.href };
@@ -938,8 +944,13 @@
     const id = nextId++;
     return new NativePromise((resolve, reject) => {
       if (options.signal?.aborted) { reject(options.signal.reason); return; }
+      const hidden = options.mode === 'no-cors';
+      // No script may read such an answer from another site, so no text depends on it and nothing is sent.
+      if (hidden && foreignOrigin(input)) {
+        resolve(new Response({ status: 0, url: '', headers: {}, body: '', redirected: false })); return;
+      }
       const request = { id, ...base, url: asString(input), method: String(options.method || 'GET').toUpperCase(),
-        headers: Object.fromEntries(new Headers(options.headers)), mode: options.mode || 'cors',
+        headers: Object.fromEntries(new Headers(options.headers)), mode: hidden ? 'same-origin' : options.mode || 'cors',
         credentials: options.credentials || 'same-origin', redirect: options.redirect || 'follow' };
       request.body_present = options.body !== undefined && options.body !== null;
       if (request.method === 'POST') {
@@ -1259,8 +1270,9 @@
         fields.minute && two(date.getUTCMinutes()), fields.second && two(date.getUTCSeconds())].filter(Boolean).join(':') +
         (half ? hour < 12 ? ' AM' : ' PM' : '');
       const time = [clockTime, fields.timeZoneName && 'UTC'].filter(Boolean).join(' ');
+      const close = !calendar && !fields.timeZoneName && (half || fields.minute);  // `Wed 12:05 AM`, but `Wed, 00`
       return [[weekday, calendar].filter(Boolean).join(', '), time].filter(Boolean)
-        .join(fields.month === 'long' ? ' at ' : ', ');
+        .join(fields.month === 'long' ? ' at ' : close ? ' ' : ', ');
     };
   });
   const Collator = formatKind('Collator', { numeric: [true, false], sensitivity: ['base', 'variant'], usage: ['sort', 'search'] },
@@ -1459,7 +1471,8 @@
         }, set() { return false; }
       });
     };
-    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false };
+    // A beacon has no answer, so none is sent and the page goes on.
+    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, sendBeacon: () => true };
     globalThis.innerWidth = 1024;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });

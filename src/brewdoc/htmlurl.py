@@ -31,10 +31,10 @@ from brewdoc._html_encoding import _codec, _decode_bytes
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
-from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, PageCheck, _acquisition, _client_redirect, _embedded_snapshot,
-                              _failed_startup, _html_syntax, _lacks_text, _no_text_refusal, _page_base, _page_check,
-                              _page_refusal, _primary_collapsed, _quiet, _record_partial, _script_gain, _sheet_url,
-                              _snapshot)
+from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
+                              _embedded_snapshot, _failed_startup, _html_syntax, _lacks_text, _no_text_refusal,
+                              _page_base, _page_check, _page_refusal, _primary_collapsed, _quiet, _record_partial,
+                              _script_gain, _sheet_url, _snapshot)
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
                                 URLQuotaError, URLResourceError, URLTimeoutError, _browser_target, _error, _header,
                                 _remaining, _request_key, _request_target, _search_body, _validate_url)
@@ -878,10 +878,14 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if run_scripts:
                 stage = "javascript"
                 acquisition.update(javascript)
+                # A page that is readable already waits for its scripts no longer than they may run.
+                stop = min(deadline, started + acquisition["soft_window_seconds"]) if check.sparse else deadline
+                unanswered = False
                 answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
+                    nonlocal unanswered
                     if isinstance(request, dict) and request.get("method") == "POST":
                         if (request.get("kind") != "api" or type(request.get("body")) is not str
                                 or request.get("origin") != "https://hn.algolia.com"
@@ -900,16 +904,24 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         raise URLPolicyError("URL child request policy refused")
                     kind = request["kind"]
                     address, mark, fragment = request["url"].partition("#")
+                    if check.sparse and _TRACKERS.search(urlsplit(address).hostname):
+                        return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
+                                "final_url": address}
                     answer = answers.get((kind, address))
                     if answer is None:
                         try:
-                            answer = _fetch(address, deadline=deadline, kind=kind, budget=budget,
+                            answer = _fetch(address, deadline=stop, kind=kind, budget=budget,
                                             origin=request.get("origin"),
                                             requested_with=request.get("requested_with", False))
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
                             answer, aliases = exc, (address, getattr(exc, "resource_url", address))
-                        if kind != "api":
+                            if check.sparse and isinstance(exc, URLTimeoutError):
+                                # Only this request ends: other scripts may have filled the page.
+                                answer = _error("URL transport failed", "timeout")
+                        if kind == "api":
+                            unanswered |= isinstance(answer, dict) and answer["status"] >= 400
+                        else:
                             for alias in aliases:
                                 answers[kind, alias.partition("#")[0]] = answer
                             if isinstance(answer, dict):  # A redirect's own fragment belongs to the redirect alone.
@@ -957,15 +969,20 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, final_url, (), before=check, sheets=rendered_styles, scripting=True, route_url=route_url,
                     require_content=implicit and snapshot_kind in ("initial_html_timeout_fallback",
                                                                    *QUOTA_LABELS.values()))
-                gain = (before.sparse and check.kind is None
-                        and _script_gain(static, source, final_url, route_url, styles, rendered_styles))
-                if before.sparse and not gain:
-                    source, check, snapshot_kind = static, PageCheck(), "static_html"
-                    if gain is None and _quiet(acquisition):
-                        acquisition.update(capture_status="static", errors=[], error_count=0)
-                    else:
+                if before.sparse:
+                    gain = loading = False
+                    if check.kind is None:
+                        gain, loading = _script_gain(static, source, final_url, route_url, styles, rendered_styles)
+                    if check.kind != "shell":
+                        acquisition["challenge"] = check.kind
+                    doubt = gain is False or loading or unanswered or gain is None and not _quiet(acquisition)
+                    if not gain:
+                        source, check, snapshot_kind = static, PageCheck(), "static_html"
+                    if doubt:
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
-                elif check.kind not in (None, "shell"):
+                    elif not gain:
+                        acquisition.update(capture_status="static", errors=[], error_count=0)
+                if check.kind not in (None, "shell"):
                     raise _page_refusal(check.kind, acquisition["http_status"], rendered=True)
                 elif (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
                         and (before.kind is None and check.old_browser and not before.old_browser
@@ -974,7 +991,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, check = static, PageCheck()
                     snapshot_kind = "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
-                else:
+                elif snapshot_kind != "static_html":
                     styles = rendered_styles
             if check.kind:  # The last capture is still a shell: convert static embedded data or refuse.
                 if not (source := _embedded_snapshot(static)):

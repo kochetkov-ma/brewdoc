@@ -123,8 +123,11 @@ _CONVERSIONS = tuple((re.compile(pattern, re.S), hint) for pattern, hint in (
     (r"(no readable text)\b.*", "The document is empty or holds only images, drawings or hidden parts."),
     (r"(no (?:page|slide)s): .*", "The document is empty. Open it in its own program to check it."),
     # Quoted names come from the document, so only the words around them count.
-    (r"(sheet )'.*' (cannot be rendered completely): .*",
+    (r"(sheet )'.*' (cannot be rendered completely): .*; select smaller sheets with --sheet",
      "The sheet is too large or too complex. Download the file and choose other sheets with --sheet."),
+    (r"(sheet )'.*' (cannot be rendered completely): .*",
+     "The sheet is damaged. Download the workbook, open it in its own program and save it again, or choose other "
+     "sheets with --sheet."),
     (r"(BrewDoc installation is incomplete)\b.*", "Reinstall BrewDoc."),
     (r"pdf unreadable: .*: (PDFPasswordIncorrect)", _UNLOCK),
     (r"spreadsheet unreadable: .*: (Workbook is password protected)", _UNLOCK),
