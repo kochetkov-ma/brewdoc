@@ -239,14 +239,16 @@ def _hidden(kind: str, target: str | None, details: dict, place: dict) -> tuple[
 
 
 def _hidden_size(kind: str, details: dict) -> int:
-    """How many rows or columns one hidden record covers; a damaged range counts once."""
+    """How many rows or columns of a sheet one hidden record covers; a damaged range counts once."""
     first, last = details.get("min", details.get("first_column")), details.get("max", details.get("last_column"))
     try:
         if kind == "column":                          # XLS stores letters and may count one column past the last
             from brewdoc._inspection_workbook import _coordinate
 
             first, last = _coordinate(first + "1")[1], min(_coordinate(last + "1")[1], 256)
-        return max(1, int(details["repeated"]) if "repeated" in details else int(last) - int(first) + 1)
+        # A file may state any number, a sheet has at most 1,048,576 rows and 16,384 columns.
+        return max(1, min(int(details["repeated"]), 1_048_576) if "repeated" in details else
+                   min(int(last), 16_384) - int(first) + 1)
     except (TypeError, ValueError):
         return 1
 
@@ -256,6 +258,7 @@ def _name(text: str, longest: int = 120, *, sheet: bool = False) -> str:
     and invisible characters, because --sheet needs the stored name."""
     text = (_BREAKS.sub(" ", text) if sheet else
             " ".join(sanitise(text, new_tally(), preserve_unicode=True, glyphs=False).split())) or "?"
+    text = text if sheet else re.sub("(`{8})`+", r"\1…", text)       # the marks around a long run take twice its size
     cut = text.encode("utf-8")[:longest].decode("utf-8", "ignore")
     return _code_span(text if cut == text else cut + "…")
 
@@ -273,8 +276,11 @@ def _gaps(report: dict) -> tuple[str, list[str]]:
     for row in rows:
         for reason in filter(None, row["reason"].split("; ")):
             kinds.setdefault(re.sub(r"finalize \w+|[0-9]\w*", "", reason) or reason, reason)
-    reasons = [reason for kind, reason in kinds.items() if not any(
-        other != kind and (kind.endswith(other) or other.startswith(kind)) for other in kinds)]
+    if rows and not kinds:
+        kinds["?"] = "no reason given"                # such as an error without a message
+    # One rule after the other: the shortest, then the longest reason stays, so two can never remove each other.
+    ends = [kind for kind in kinds if not any(other != kind and kind.endswith(other) for other in kinds)]
+    reasons = [kinds[kind] for kind in ends if not any(other != kind and other.startswith(kind) for other in ends)]
     where = ", ".join([*places[:3], *(["%d more" % (len(places) - 3)] if len(places) > 3 else [])])
     return "Source check incomplete" + (" in " + where if where else "") + ":", [_name(item, 160) for item in reasons]
 
@@ -374,6 +380,9 @@ def _names(report: dict, sheets) -> dict[str, Counter]:
     # The box of an XLS comment is a drawn object too.
     notes = {(finding["document"], finding["location"].get("sheet_ordinal"), finding["details"]["object_id"])
              for finding in findings if finding["kind"] == "biff-control" and finding["details"]["object_type"] == 25}
+    # The file inside an embedded object stands for that object.
+    unpacked = {(finding["document"], finding["location"].get("part")) for finding in findings
+                if finding["kind"] == "ole-native-payload"}
     types = _media_types(findings)
     listed, seen = _listed_text(types), set()
     for finding in findings:
@@ -387,6 +396,7 @@ def _names(report: dict, sheets) -> dict[str, Counter]:
                 and kinds & {(document, "hidden-row"), (document, "hidden-column")}
                 or kind == "object-text" and (
                     document, place.get("sheet_ordinal"), finding["details"].get("object_id")) in notes
+                or kind == "embedded-object" and (document, place.get("part")) in unpacked
                 or kind == "xfa-field" and (document, "pdf-field") in kinds
                 or kind == "pdf-field" and (document, place.get("field_path")) in groups):
             continue

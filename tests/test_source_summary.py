@@ -459,6 +459,15 @@ SCRIPT = "vnd.sun.star.script:Standard.Module1.Main?language=Basic"
         "hidden": True, "first_column": first, "last_column": last}} for first, last in (("C", "J"), ("IV", "IW"))),
         {"capability": "text", "kind": "object-text", "text": "box", "details": {"object_id": 7}}],
         "- Hidden rows and columns: 9\n- Text outside the body: drawings", id="old-workbook-columns-and-drawing"),
+    pytest.param([{"capability": "hidden_structures", "kind": "hidden-column", "details": {
+        "hidden": "1", "min": "2", "max": "9" * 4000}}, {"capability": "hidden_structures", "kind": "hidden-row",
+                                                       "details": {"repeated": int("9" * 4000)}}],
+                 "- Hidden rows and columns: %d" % (16_383 + 1_048_576), id="ranges-beyond-the-sheet"),
+    pytest.param([{"capability": "attachments", "kind": kind, "target": target, "location": {"part": part}}
+                  for kind, target, part in (
+                      ("embedded-object", "a.bin", "a.bin"), ("embedded-object", "b.bin", "b.bin"),
+                      ("ole-native-payload", "plan.zip", "a.bin"))],
+                 "- Attachments: 2 (`b.bin`, `plan.zip`)", id="file-inside-an-object"),
     pytest.param([{"capability": "macros", "kind": "macro-name", "text": "_xlfn.XLOOKUP"},
                   {"capability": "names", "kind": "defined-name", "text": "_xlfn.XLOOKUP", "details": {"flags": 15}},
                   {"capability": "names", "kind": "defined-name", "text": "Rate", "details": {"flags": 0}}],
@@ -507,6 +516,21 @@ def test_an_incomplete_check_comes_first_and_a_page_from_the_web_names_the_way_t
         "## Source summary\n\n- Source check incomplete in `page 1`, `a.xml`, `Table\u00a01 `, 1 more: `stream is damaged`, "
         "`record 0x0180 is unknown`, `limit 9 exceeded`\n- Formulas: 1\n\n"
         + REPORT % "download the file and " + "\n"), "a gap must never be missed"
+
+
+@pytest.mark.parametrize(("reasons", "line"), [
+    pytest.param(["bad: PDF bad: PDF", "bad: PDF"], "`bad: PDF`", id="one-starts-and-ends-with-the-other"),
+    pytest.param([""], "`no reason given`", id="error-without-a-message"),
+    pytest.param(["`" * 1000], "````````` ````````… `````````", id="only-code-marks"),
+])
+def test_a_gap_always_prints_a_reason(reasons, line):
+    # GIVEN gaps with reasons that the file itself can choose
+    coverage = [{"status": "partial", "reason": reason, "capability": "text", "locations": []} for reason in reasons]
+    # WHEN they are summarized
+    summary = summary_of([], coverage)
+    # THEN the line stands with a short reason
+    assert summary == "## Source summary\n\n- Source check incomplete: %s\n\n%s\n" % (line, REPORT % ""), (
+        "a missing line says that the whole source was read")
 
 
 @pytest.mark.parametrize(("address", "text", "missing"), [
