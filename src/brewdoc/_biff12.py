@@ -304,19 +304,23 @@ def _rich_string(data, offset, context, location):
         phonetic, end = _wide(data, end)
         count = _u32(data, end)
         end += 4
-        if count > 32_767 or end + count * 10 > len(data):
+        # MS-XLSB 2.5.103 ends every run with a font and flags. Excel writes that pair once, after all runs.
+        once = len(data) - end == count * 6 + 4
+        if count > 32_767 or not once and end + count * 10 > len(data):
             raise ValueError("invalid or truncated rich phonetic run count")
         context.charge("records", count, location)
         previous_phonetic, previous_source = -1, -1
         for _index in range(count):
-            first, source, length, font, native_flags = struct.unpack_from("<HHHHH", data, end)
+            first, source, length = struct.unpack_from("<HHH", data, end)
+            font, native_flags = struct.unpack_from("<HH", data, len(data) - 4 if once else end + 6)
             if not previous_phonetic < first < phonetic_characters or not previous_source < source < characters:
                 raise ValueError("rich phonetic run indexes are invalid or unordered")
             if source + length > characters:
                 raise ValueError("rich phonetic run exceeds source string")
             phonetic_runs.append({"phonetic_character": first, "source_character": source,
                                   "source_length": length, "font_index": font, "flags": native_flags})
-            previous_phonetic, previous_source, end = first, source, end + 10
+            previous_phonetic, previous_source, end = first, source, end + (6 if once else 10)
+        end += 4 * once
     if end != len(data):
         raise ValueError("trailing bytes in native rich string")
     return text, {"flags": flags, "coordinate_unit": "utf16-code-units", "runs": runs,

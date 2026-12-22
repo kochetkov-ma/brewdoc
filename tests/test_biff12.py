@@ -760,6 +760,25 @@ def test_biff12_rich_string_phonetics_preserve_source_and_pronunciation_coordina
         "phonetic text must not replace or erase the original source cell text")
 
 
+@pytest.mark.parametrize(("runs", "expected"), [
+    (struct.pack("<I6H2H", 2, 0, 0, 2, 3, 2, 1, 1, 0x35), [(0, 0, 2, 1, 0x35), (3, 2, 1, 1, 0x35)]),
+    (struct.pack("<I5H5H", 2, 0, 0, 2, 1, 4, 3, 2, 1, 5, 6), [(0, 0, 2, 1, 4), (3, 2, 1, 5, 6)]),
+    (struct.pack("<I2H", 0, 1, 0x35), []),
+    (struct.pack("<I", 0), []),
+], ids=["font once, as Excel writes", "font per run, as specified", "font without runs", "nothing"])
+def test_biff12_phonetic_runs_are_read_in_the_layouts_of_excel_and_of_the_specification(runs, expected):
+    # GIVEN a phonetic string whose record length tells the two run layouts apart
+    source = b"\x02" + _wide("豊田車") + _wide("トヨタクルマ") + runs
+    # WHEN the cell is inspected
+    context = _inspect(_members(_row(4) + _record(62, _cell(2, source))))
+    # THEN the cell keeps its text and every run its coordinates, font and flags
+    fields = ("phonetic_character", "source_character", "source_length", "font_index", "flags")
+    cells = [(item["details"]["value"], item["details"]["rich_text"]["phonetic"],
+              [tuple(run[field] for field in fields) for run in item["details"]["rich_text"]["phonetic_runs"]])
+             for item in context.findings if item["kind"] == "cell"]
+    assert cells == [("豊田車", "トヨタクルマ", expected)], "phonetic runs"
+
+
 @pytest.mark.parametrize("source", [
     b"\x01" + _wide("abc") + struct.pack("<IHH", 1, 3, 0),
     b"\x01" + _wide("abc") + struct.pack("<IHHHH", 2, 1, 0, 0, 0),

@@ -372,6 +372,47 @@ def test_ods_supplement_folds_only_root_repeats_with_safe_fences(width, parents,
     ), "unsafe repeats must remain verbatim and style text cannot close a fence"
 
 
+def test_ods_note_stays_beside_the_value_of_its_cell(tmp_path):
+    # GIVEN notes in a text cell, a bare cell, a paragraph and an error cell
+    note = '<office:annotation><text:p>see</text:p><text:p>below</text:p></office:annotation>'
+    text = '<table:table-cell office:value-type="string">%s</table:table-cell>'
+    path = tmp_path / "notes.ods"
+    path.write_bytes(_ods("<table:table-row>" + text % (note + "<text:p>value</text:p>")
+                          + "<table:table-cell>%s</table:table-cell>" % note + text % ("<text:p>a%sb</text:p>" % note)
+                          + '<table:table-cell calcext:value-type="error">%s<text:p>#DIV/0!</text:p></table:table-cell>'
+                          % note + text % "<text:p>plain</text:p>" + "</table:table-row>"))
+    # WHEN the workbook is inspected and rendered
+    cells = _cells(_inspect(path.read_bytes(), "notes.ods"))
+    markdown, _receipt = brewdoc.render_book(path)
+    # THEN the note is a detail of its cell and no part of the value, error or readable text
+    fields = ("source_cached_value", "value", "raw_value", "value_type", "note")
+    assert {address: tuple(item["details"].get(field) for field in fields) for address, item in cells.items()} == {
+        "A1": ("value", "value", "value", "string", "see\nbelow"), "B1": (None, None, "", "blank", "see\nbelow"),
+        "C1": ("ab", "ab", "ab", "string", "see\nbelow"), "D1": (None, "#DIV/0!", "#DIV/0!", "error", "see\nbelow"),
+        "E1": ("plain", "plain", "plain", "string", None)}, "values and notes"
+    assert "| 1 | A1: value | B1: [blank] | C1: ab | D1: #DIV/0! | E1: plain |" in markdown.split("\n"), "readable row"
+
+
+def test_xlsx_phonetic_guide_is_no_part_of_the_cell_text(tmp_path):
+    # GIVEN a shared string and an inline string that both carry a pronunciation
+    guided = "<t>東京</t>%s", "<r><t>課</t></r><r><t>長</t></r>%s"
+    shared, inline = (text % '<rPh sb="0" eb="2"><t>%s</t></rPh><phoneticPr fontId="1"/>' % guide
+                      for text, guide in zip(guided, ("トウキョウ", "カチョウ")))
+    data = _shared_string_book(tmp_path / "source.xlsx").read_bytes()
+    namespace = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    data = _rewrite(data, {
+        "xl/sharedStrings.xml": "<sst %s><si>%s</si></sst>" % (namespace, shared),
+        "xl/worksheets/sheet1.xml": '<worksheet %s><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c>'
+                                    '<c r="B1" t="inlineStr"><is>%s</is></c></row></sheetData></worksheet>'
+                                    % (namespace, inline)})
+    # WHEN the workbook is inspected
+    cells = _cells(_inspect(data))
+    # THEN the native text equals the shown text and an inline guide stays with its cell
+    fields = ("source_cached_value", "value", "phonetic")
+    assert {address: tuple(item["details"].get(field) for field in fields) for address, item in cells.items()} == {
+        "A1": ("東京", "東京", None), "B1": ("課長", "課長", "カチョウ")}, "phonetic guides"
+
+
 def test_ods_source_repeats_formula_error_visibility_and_merge_are_addressed():
     # GIVEN repeated empty rows and columns preceding source cells and a formula error
     data = _ods('<table:table-column table:number-columns-repeated="3" table:visibility="collapse"/>'

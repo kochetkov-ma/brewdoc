@@ -25,6 +25,7 @@ TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 OFFICE_NS = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 CALCEXT_NS = "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0"
 STYLE_NS = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+ODF_NOTE = "{%s}annotation" % OFFICE_NS
 ODS_MEDIA = "application/vnd.oasis.opendocument.spreadsheet"
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
 XML_SST_RELATIONS = ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings",
@@ -302,13 +303,19 @@ def _relations(roots: list[tuple[int, str, ET.Element]], source: str) -> list[di
             for node in _descendants(root, "Relationship")]
 
 
+def _xlsx_text(item: ET.Element) -> str:
+    """Join the text of one string item without its phonetic guides."""
+    return "".join(node.text or "" for part in item if _local_name(part.tag) != "rPh"
+                   for node in _descendants(part, "t"))
+
+
 def _xlsx_value(cell: ET.Element, strings: list[str]) -> tuple[object, str, str | None, str | None]:
     kind = cell.attrib.get("t", "n")
     cached = _child(cell, "v")
     raw = "".join(cached.itertext()) if cached is not None else None
     if kind == "inlineStr":
-        value = "".join(node.text or "" for node in _descendants(cell, "t"))
-        return value, "string", None, raw
+        inline = _child(cell, "is")
+        return _xlsx_text(cell if inline is None else inline), "string", None, raw
     if kind == "str" and raw is not None:
         return raw, "string", None, raw
     if raw is None or raw == "":
@@ -374,6 +381,9 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                 formula_node = _child(cell, "f")
                 formula = None
                 details = {"source_attributes": dict(cell.attrib), "raw_value": raw}
+                guides = list(_descendants(cell, "rPh")) if cell.attrib.get("t") == "inlineStr" else ()
+                if guides:                       # the package inspection records those of shared strings
+                    details["phonetic"] = "".join(map(_xlsx_text, guides))
                 cache = "not_formula"
                 if formula_node is not None:
                     formula = "".join(formula_node.itertext())
@@ -481,8 +491,7 @@ def _xlsx_strings(roots: list, members: tuple, workbook_part: str, relations: li
         context.problem(document, ("cells",), "unsupported shared-string target root",
                         {"kind": "package", "part": target, "member_ordinal": ordinal})
         return []
-    return ["".join(node.text or "" for node in _descendants(item, "t"))
-            for item in root if _local_name(item.tag) == "si"]
+    return [_xlsx_text(item) for item in root if _local_name(item.tag) == "si"]
 
 
 def _inspect_xlsx(members: tuple, data: bytes, context: InspectionContext, document: str) -> None:
@@ -563,7 +572,7 @@ def _odf_attr(node: ET.Element, name: str, namespace: str = TABLE_NS, default=No
 
 
 def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> str:
-    """Preserve ODF paragraph boundaries and explicit repeated spaces."""
+    """Preserve ODF paragraph boundaries and explicit repeated spaces, but leave out notes inside a node."""
     pieces = []
     stack = [(node, False)]
     while stack:
@@ -574,6 +583,9 @@ def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> s
                 pieces.append("\n")
             if child.tail:
                 pieces.append(child.tail)
+            continue
+        if child.tag == ODF_NOTE and child is not node:
+            pieces.append(child.tail or "")
             continue
         if name == "s":
             count = int(_odf_attr(child, "c", "urn:oasis:names:tc:opendocument:xmlns:text:1.0", "1"))
@@ -592,6 +604,12 @@ def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> s
     return "".join(pieces).rstrip("\n")
 
 
+def _odf_note(cell: ET.Element, context: InspectionContext, location: dict) -> str | None:
+    """Return the note paragraphs of one cell, which are no part of its value."""
+    paragraphs = [_odf_text(node, context, location) for note in cell.iter(ODF_NOTE) for node in _descendants(note, "p")]
+    return "\n".join(paragraphs) or None
+
+
 def _odf_value(cell: ET.Element, context: InspectionContext,
                location: dict) -> tuple[object, str, str | None, str | None]:
     """Read stored ODF cache types without interpreting formula source."""
@@ -604,7 +622,8 @@ def _odf_value(cell: ET.Element, context: InspectionContext,
         error = string_value or text or None
         return error, "error", error, error
     if string_value is None:
-        string_value = text if next(_descendants(cell, "p"), None) is not None else None
+        noted = {node for note in cell.iter(ODF_NOTE) for node in note.iter()}
+        string_value = text if any(node not in noted for node in _descendants(cell, "p")) else None
     if kind in ("float", "percentage", "currency"):
         return _json_value(float(raw)) if raw is not None else None, "number", None, raw
     if kind == "boolean":
@@ -669,13 +688,13 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
             location = _location(base, sheet, ordinal, _address(row_number, column))
             try:
                 value, kind, error, raw = _odf_value(cell, context, location)
-                formula = _odf_attr(cell, "formula")
-                metadata = (bool(set(_attrs(cell)) - {"number-columns-repeated"}) or kind != "blank"
+                formula, note = _odf_attr(cell, "formula"), _odf_note(cell, context, location)
+                metadata = (note is not None or bool(set(_attrs(cell)) - {"number-columns-repeated"}) or kind != "blank"
                             or _local_name(cell.tag) == "covered-table-cell")
                 if value is None and formula is None and not metadata:
                     blank_ranges.append((column, repeat_columns, cell))
                 else:
-                    row_cells.append((column, repeat_columns, cell, value, kind, error, raw, formula))
+                    row_cells.append((column, repeat_columns, cell, value, kind, error, raw, formula, note))
                     active += repeat_columns
             except ValueError as exc:
                 context.problem(document, ("cells", "formulas"), str(exc), location)
@@ -690,7 +709,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                             value=None, value_type="blank", source_attributes=dict(cell.attrib))
         dimensions = {}
         for source_row in range(row_number, row_number + repeat_rows) if row_cells else ():
-            for first_column, count, cell, value, kind, error, raw, formula in row_cells:
+            for first_column, count, cell, value, kind, error, raw, formula, note in row_cells:
                 # Defer validation until the first occurrence to retain preceding findings on failure.
                 if cell not in dimensions:
                     width = int(_odf_attr(cell, "number-columns-spanned", default="1"))
@@ -710,7 +729,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                     _cell_record(context, document, location, value=value, value_type=kind,
                                  formula=formula, cache=cache, error=error, merge_origin=origin,
                                  merge_range=merge_range, raw_value=raw, source_attributes=cell.attrib,
-                                 source_repetition=repetition)
+                                 source_repetition=repetition, **({"note": note} if note else {}))
                 last_row, last_column = source_row, max(last_column, first_column + count - 1)
         row_number += repeat_rows
     column = 1
