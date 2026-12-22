@@ -510,7 +510,7 @@ _LITERAL_ESCAPES = {**{chr(code): "&#%d;" % code for code in (*range(32), *range
                     "<": "&lt;", "&": "&amp;", '"': "&quot;"}
 _QUOTED_ESCAPES = _LITERAL_ESCAPES | dict.fromkeys("\r\n\t", " ")
 _PLAIN_ESCAPES = _QUOTED_ESCAPES | {'"': '"'}
-_BLOCK_OPENER = re.compile(r"[#>+|-]|=+[ \t]*\Z|:-+:?(?:[ \t]*\|[ \t]*:?-+:?)*[ \t]*\|?[ \t]*\Z")
+_BLOCK_OPENER = re.compile(r"[#>+|-]|=+[ \t]*\Z|:-+:?(?:[ \t]*\|[ \t]*:?-+:?)*[ \t]*(?:\|[ \t]*)?\Z")
 _RAW_FENCE = re.compile(r"\A( {0,3})(?=```|~~~)")
 _LABEL_OPENER = re.compile(r"\A(?:[0-9]+(?=[.)](?:[ \t]|\Z))|\[\^[0-9]+\](?=:))")
 

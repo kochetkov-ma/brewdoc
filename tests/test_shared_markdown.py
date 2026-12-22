@@ -133,6 +133,18 @@ def test_inline_tokens_keep_struck_text_code_formulas_and_breaks(parts, expected
     assert text == expected, "a reader must never see deleted text as current or a broken code span"
 
 
+@pytest.mark.parametrize(("line", "expected"), [
+    pytest.param(":-:| --- |  ", "\\:-:| --- |  ", id="table-delimiter-row"),
+    pytest.param(":-%sx" % (" " * 400_000), ":-%sx" % (" " * 400_000), id="long-gap-in-linear-time"),
+])
+def test_only_a_whole_delimiter_row_is_escaped(line, expected):
+    # GIVEN a line that starts like the delimiter row of a table
+    # WHEN it becomes the start of a Markdown line
+    actual = common._escape_line_start(line)
+    # THEN only a complete row gets a backslash, however long its gaps are
+    assert actual == expected, "source text must not open a table or stall on a long gap"
+
+
 def test_neighbouring_code_is_joined_once(monkeypatch):
     # GIVEN a count of all characters that are quoted as code
     sizes, quote = [], common._code_span
@@ -220,6 +232,8 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
                  "5th", "5th", id="partly-bold-script"),
     pytest.param([TextRun("See "), TextRun("the ", target=SITE), TextRun("policy", bold=True, target=SITE)], {},
                  "See [the **policy**](https://example.org/policy)", "See the policy", id="one-link"),
+    pytest.param([TextRun("fact"), TextRun("[1]", position="super", target=SITE), TextRun("[2]", position="super")],
+                 {}, "fact[\\[1\\]](https://example.org/policy)\\[2\\]", "fact[1][2]", id="linked-note-mark"),
     pytest.param([TextRun("run", target="javascript:alert(1)"), TextRun(" "), TextRun(" ", target=SITE)], {},
                  "run", "run", id="unsafe-and-blank-links"),
     pytest.param([TextRun("grew 5%"), TextRun("[^1]", literal=True, position="super"), TextRun("[1]")], {},
