@@ -2,6 +2,11 @@
 
 from pathlib import Path
 
+import io
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
 import pytest
 
 import brewdoc
@@ -10,6 +15,7 @@ from brewdoc.common import TextRun
 
 STRONG, STRUCK = (("**", True), ("**", False)), (("~~", True), ("~~", False))
 SITE = "https://example.org/policy"
+MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 
 def rendered(blocks, *, escaped=True, found=()):
@@ -297,3 +303,73 @@ def test_omissions_found_in_a_document_reach_its_file_and_receipt(tmp_path, monk
     # THEN the receipt and Known omissions both name it after the general omissions
     assert (code, receipt["not_carried"], "- attachments\n- unreadable part 2\n" in markdown) == (
         0, ["attachments", "unreadable part 2"], True), "a caller must see what this document lost"
+
+
+def alternative(choice=None, fallback=None):
+    """Write one `mc:AlternateContent` with the branches that are given."""
+    branches = {"Choice": choice, "Fallback": fallback}
+    return "<mc:AlternateContent>%s</mc:AlternateContent>" % "".join(
+        "<mc:%s>%s</mc:%s>" % (name, content, name) for name, content in branches.items() if content is not None)
+
+
+@pytest.mark.parametrize(("content", "expected"), [
+    pytest.param(alternative("<x:t>new</x:t>", "<y:t>old</y:t>"), ["Fallback"], id="fallback-text"),
+    pytest.param(alternative("<m:t>a+b</m:t>", "<y:pic/><y:t> </y:t>"), ["Choice"], id="formula-and-its-picture"),
+    pytest.param(alternative("<x:ink/>", "<y:pic/>"), ["Fallback"], id="picture-of-ink"),
+    pytest.param(alternative("<x:ink/>", "<y:imagedata/>"), ["Fallback"], id="legacy-picture"),
+    pytest.param(alternative("<x:t>new</x:t>"), ["Choice"], id="choice-only"),
+    pytest.param(alternative("", ""), ["Choice"], id="nothing-to-read"),
+    pytest.param(alternative(fallback=""), ["Fallback"], id="fallback-only"),
+    pytest.param(alternative(), [None], id="no-branch"),
+    pytest.param(alternative("<x:t>new</x:t>", alternative("<x:t>inner</x:t>", "")), ["Fallback", "Choice"],
+                 id="text-of-an-inner-choice"),
+    pytest.param(alternative("<x:t>new</x:t>", alternative("<x:ink/>", "<y:pic/>")), ["Choice", "Fallback"],
+                 id="picture-of-an-inner-fallback"),
+    pytest.param(alternative("<x:t>new</x:t>", alternative("<x:t> </x:t>", "") + "<y:t>old</y:t>"),
+                 ["Fallback", "Choice"], id="text-beside-an-inner-alternative"),
+])
+def test_alternative_content_reads_the_branch_that_holds_the_text(content, expected):
+    # GIVEN one object in several versions, some of them nested
+    root = ET.fromstring('<r xmlns:mc="%s" xmlns:x="urn:x" xmlns:y="urn:y" xmlns:m="urn:m">%s</r>' % (MC, content))
+    # WHEN the branch of every alternative is chosen
+    branches = common._alternate_branches(root)
+    # THEN text wins over pictures and inner alternatives count by what they show themselves
+    names = {None: None, **{element: element.tag.partition("}")[2] for element in root.iter()}}
+    assert [names[branches[item]] for item in root.iter("{%s}AlternateContent" % MC)] == expected, (
+        "a formula, drawing or its replacement must be read exactly once")
+
+
+def test_alternatives_nest_deeper_than_python_recursion():
+    # GIVEN more nested alternatives than Python can recurse, with text only in the innermost one
+    levels = sys.getrecursionlimit() + 50
+    opening, closing = alternative("", "|").split("|")
+    root = ET.fromstring('<r xmlns:mc="%s">%s<t>deep</t>%s</r>' % (MC, opening * levels, closing * levels))
+    # WHEN the branches are chosen
+    branches = common._alternate_branches(root)
+    # THEN every level reads the branch that leads to the text
+    assert [branch.tag for branch in branches.values()] == ["{%s}Fallback" % MC] * levels, (
+        "allowed XML depth must not end in a recursion error")
+
+
+@pytest.mark.parametrize(("part", "limits", "expected"), [
+    pytest.param("good.xml", {}, ("root", 16, 1, 3), id="readable"),
+    pytest.param("missing.xml", {}, (None, 0, 0, 0), id="missing"),
+    pytest.param("broken.xml", {}, (None, 0, 0, 0), id="malformed"),
+    pytest.param("damaged.xml", {}, (None, 0, 0, 0), id="bad-checksum"),
+    pytest.param("good.xml", {"document_characters": 2}, (None, 0, 0, 0), id="over-a-limit"),
+])
+def test_an_unreadable_optional_part_is_skipped_and_costs_nothing(part, limits, expected):
+    # GIVEN a package with a readable part, a malformed part and one with a wrong checksum
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("good.xml", "<root>abc</root>")
+        package.writestr("broken.xml", "<root>abc<child></root>")
+        package.writestr("damaged.xml", "<root>before</root>")
+    data = archive.getvalue().replace(b"before", b"after!")
+    budget = common._ZipBudget(limits={**common.ZIP_XML_LIMITS, **limits})
+    # WHEN an optional part is read
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
+        root = common._optional_xml_part(package, part, budget)
+    # THEN only a readable part is returned and charged
+    actual = (getattr(root, "tag", None), budget.consumed_bytes, budget.total_elements, budget.total_characters)
+    assert actual == expected, "a damaged extra part must neither stop a conversion nor use up its limits"

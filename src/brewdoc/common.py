@@ -206,6 +206,50 @@ def _xml_part(package: zipfile.ZipFile, part: str,
                            % (budget.format_name, part, exc)) from exc
 
 
+def _optional_xml_part(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> ET.Element | None:
+    """Read a part that a document converts without; a missing, damaged or oversized one gives None.
+    A failed read costs nothing, so it cannot make a later required part refuse."""
+    spent = budget.consumed_bytes, budget.total_elements, budget.total_characters
+    try:
+        return _xml_part(package, part, budget)
+    except Exception:                             # ZIP, inflate and XML readers raise their own types
+        budget.consumed_bytes, budget.total_elements, budget.total_characters = spent
+        return None
+
+
+_COMPATIBILITY = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+
+
+def _alternate_branches(root: ET.Element) -> dict[ET.Element, ET.Element | None]:
+    """Map every `mc:AlternateContent` of a tree to the branch to read, scanning each element once.
+    Fallback wins with text, or with a picture when the first Choice has no text; otherwise that Choice does."""
+    branches, contents = {}, {}
+
+    def scan(branch: ET.Element | None) -> set[str]:
+        """Name what a branch shows; an inner alternative counts by its own choice."""
+        shown, pending = set(), [] if branch is None else [branch]
+        while pending:
+            element = pending.pop()
+            if element in contents:
+                shown |= contents[element]
+                continue
+            name = _local_name(element.tag)
+            if name == "t" and (element.text or "").strip():
+                shown.add("text")
+            elif name in ("pic", "imagedata"):
+                shown.add("picture")
+            pending.extend(element)
+        return shown
+
+    # Reversed document order settles inner alternatives first.
+    for alternative in reversed(list(root.iter(_COMPATIBILITY + "AlternateContent"))):
+        choice, fallback = (alternative.find(_COMPATIBILITY + name) for name in ("Choice", "Fallback"))
+        offered, reserve = scan(choice), scan(fallback)
+        keep = choice is None or "text" in reserve or "picture" in reserve and "text" not in offered
+        branches[alternative], contents[alternative] = (fallback, reserve) if keep else (choice, offered)
+    return branches
+
+
 def _resolve_ooxml_part(base: str, target: str) -> str:
     """Resolve one internal relationship target without leaving the package root."""
     if not target:
