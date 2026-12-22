@@ -1,4 +1,4 @@
-"""Rebuild and compare with uv run --no-project --python 3.12.14 --with ziglang==0.14.1 --with pefile==2024.8.26 python .github/workflows/build_quickjs.py."""
+"""Rebuild and compare with uv run --no-project --python 3.12.16 --with ziglang==0.14.1 --with pefile==2024.8.26 python .github/workflows/build_quickjs.py."""
 
 import hashlib
 import io

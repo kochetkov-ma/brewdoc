@@ -182,7 +182,7 @@ is the release workflow run and `<work>` a new directory outside the checkout:
 ```sh
 gh release download vX.Y.Z -R kochetkov-ma/brewdoc -D <work>/assets
 gh run download <run> -R kochetkov-ma/brewdoc -n release-public-acceptance -D <work>/acceptance
-uv run --no-project --python 3.12.14 python .github/workflows/release_guide.py homebrew \
+uv run --no-project --python 3.12.16 python .github/workflows/release_guide.py homebrew \
   --phase public --native-manifest <work>/assets/binaries.json \
   --npm-manifest <work>/assets/npm-manifest.json \
   --availability <work>/acceptance/public-acceptance.json --output <work>/brewdoc.rb

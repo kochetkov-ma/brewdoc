@@ -618,7 +618,7 @@ def seal_inspection_packet(checkout: Path, cases: list[dict], *, version: str, s
     """Seal trusted source-runtime observations only after origin/version/module checks."""
     if (not isinstance(cases, list) or [case.get("id") for case in cases] != sorted(SUFFIXES)
             or any(set(case) != {"id", "path", "source"} or case["path"] != "passive" + case["id"] for case in cases)
-            or sys.version_info[:3] != (3, 12, 14)):
+            or sys.version_info[:3] != (3, 12, 16)):
         raise ValueError("Inspection source runtime inputs or interpreter differ")
     if module_sources(checkout) != modules:
         raise ValueError("Inspection source runtime module map differs")

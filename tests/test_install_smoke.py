@@ -134,7 +134,7 @@ def test_installed_smoke_generates_and_checks_synthetic_cli_without_corpus(tmp_p
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
     manifest = {'schema': 1, 'verification_scope': 'smoke', 'source_sha': 'a' * 40, 'version': __version__,
-                'python': '3.12.14', 'target': 'linux-x64', 'wheel_sha256': 'b' * 64, 'lock_sha256': 'c' * 64,
+                'python': '3.12.16', 'target': 'linux-x64', 'wheel_sha256': 'b' * 64, 'lock_sha256': 'c' * 64,
                 'executable': 'brewdoc/brewdoc', 'oracle': [], 'probes': result['probes'],
                 'archive': {'filename': f'brewdoc-{__version__}-linux-x64.tar.gz', 'bytes': 1, 'sha256': 'd' * 64},
                 'inventory': {'brewdoc': {'kind': 'directory', 'mode': 0o755},

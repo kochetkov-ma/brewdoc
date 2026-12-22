@@ -275,7 +275,7 @@ def sealed_release(tmp_path, monkeypatch):
         extension = {"windows-x64": "zip", "linux-x64": "tar.gz", "macos-arm64": "tar.gz"}[target]
         archive = native / f"brewdoc-{VERSION}-{target}.{extension}"
         inventory = builder.archive_bundle(root, archive, extension)
-        targets[target] = {"schema": 1, "source_sha": SOURCE, "version": VERSION, "python": "3.12.14",
+        targets[target] = {"schema": 1, "source_sha": SOURCE, "version": VERSION, "python": "3.12.16",
                            "target": target, "wheel_sha256": builder.digest(wheel),
                            "lock_sha256": builder.digest(checkout / "uv.lock"), "inventory": inventory,
                            "executable": "brewdoc/" + executable,
