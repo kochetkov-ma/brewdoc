@@ -14,7 +14,8 @@ from brewdoc._docx_styles import (BULLET, W, W_STRICT, WordStyles, _integer, _se
                                   _word_child, _word_flag)
 from brewdoc._formula import _run_character, linear_formula, office_formula
 from brewdoc._symbols import symbol_text
-from brewdoc.common import (BrewdocError, Rendered, Route, TextRun, _alternate_branches, _assemble,
+from brewdoc.common import (CONTENTS, OBJECT_KINDS, OBJECT_OMISSION, STYLE_OMISSION, UNDESCRIBED, UNNAMED, UNPRINTED,
+                            BrewdocError, Rendered, Route, TextRun, _alternate_branches, _assemble,
                             _check_zip_members, _flat_list, _link_tokens, _list_marker, _local_name,
                             _note_blocks, _object_line, _opc_main_part, _optional_xml_part, _plain_line,
                             _relationship_part, _resolve_ooxml_part, _run_label, _run_text,
@@ -39,11 +40,9 @@ BREAKS = {"br": "\n", "cr": "\n", "ptab": " "}
 LEAVES = {"t", "tab", "sym", "noBreakHyphen", "oMath", *BREAKS}
 WHITESPACE = str.maketrans("\t\r\n", "   ")    # a line feed inside w:t is source formatting
 COLUMNS = 63                                  # Word's own maximum of grid columns
-OBJECTS = {"chart": "Chart", "chartex": "Chart", "diagram": "Diagram"}
 PLAIN = (False, False, False, "")             # bold, italic, strike and position of a run
 LINK_FIELD_RE = re.compile(r'\s*HYPERLINK\s+(?:"([^"]*)"|([^\s"\\]\S*))(?:.*?\\l\s+"([^"]*)")?', re.I | re.S)
 CONTENTS_FIELD_RE = re.compile(r"\s*TOC\b", re.I)
-CONTENTS = "contents and figure lists, which repeat headings and captions"
 
 
 def _link(target: str, bookmark: str | None) -> str:
@@ -229,7 +228,8 @@ class _Document:
             if source == "picture":               # its content repeats the properties
                 self.targets.update(dict.fromkeys(content, False))
             else:
-                kind, group = OBJECTS.get(source, "Shape"), source in ("wordprocessingGroup", "wordprocessingCanvas")
+                kind = OBJECT_KINDS.get(source, "Shape")
+                group = source in ("wordprocessingGroup", "wordprocessingCanvas")
                 text = _own_text(drawing) if kind == "Shape" else ""
         elif "imagedata" not in parts:
             kind, text = "Shape", _own_text(parts.get("textbox", ()))
@@ -239,16 +239,16 @@ class _Document:
         described = {"".join(value.split()) for value in (alt, title)} - {""}
         if text and not group:
             if described - {text}:
-                self._count("alternative text of shapes with text")
+                self._count(UNPRINTED)
             return ""
-        if described or kind in OBJECTS.values():
+        if described or kind in OBJECT_KINDS.values():
             fields = {"name": "" if kind == "Image" else properties.get("name"), "alt": alt or title,
                       "caption": title if alt else ""}
             return _object_line(kind, **{key: self._plain(value) for key, value in fields.items()})
         if kind == "Image":
-            self._count("pictures without alternative text")
+            self._count(UNDESCRIBED)
         elif not text and drawing.tag != VML + "group":      # the shapes of a VML group count on their own
-            self._count("shapes without text or alternative text")
+            self._count(UNNAMED)
         return ""
 
     def _cite(self, kind: str, key: str | None) -> int:
@@ -475,9 +475,9 @@ def _render_doc(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
 
 
 ROUTE = Route("doc", "chapter", (".docx",), _render_doc,
-              ("images, charts, diagrams and embedded objects - only names and alternative text",
+              (OBJECT_OMISSION,
                "deleted and moved-away text, comments, page headers and footers",
-               "text styling other than bold, italic, strikethrough, superscript and subscript",
+               STYLE_OMISSION,
                "a table's own formatting - only its cells, row by row"))
 
 

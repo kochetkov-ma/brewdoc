@@ -17,8 +17,9 @@ from brewdoc._formula import linear_formula, office_formula
 from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, Levels, Paragraph, Placeholder,
                                    child, declared_bullet, declared_levels, labelled, placeholder, related_part)
 from brewdoc._symbols import symbol_text
-from brewdoc.common import (BrewdocError, Rendered, Route, TextRun, _alternate_branches, _ascii_integer,
-                            _assemble, _check_zip_members, _escape_markdown_text, _flat_list,
+from brewdoc.common import (LAYOUT_OMISSION, OBJECT_KINDS, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
+                            UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun, _alternate_branches,
+                            _ascii_integer, _assemble, _check_zip_members, _escape_markdown_text, _flat_list,
                             _link_target, _list_marker, _local_name, _object_line, _plain_line, _relationship_part,
                             _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
                             _zip_member_size, _ZipBudget, new_tally, reading)
@@ -35,11 +36,6 @@ RELATIONSHIP_NAMESPACES = {TRANSITIONAL_REL, STRICT_REL}
 TRUE_VALUES = {"1", "on", "true"}
 FALSE_VALUES = {"0", "off", "false"}
 SHAPE_NAMES = {"sp", "graphicFrame", "pic", "cxnSp", "contentPart", "grpSp"}
-# Frames by the last part of their graphicData URI; anything else is an embedded object.
-FRAME_KINDS = {"chart": "Chart", "chartex": "Chart", "diagram": "Diagram"}
-# What the receipt counts in one document.
-UNPRINTED = "alternative text of shapes with text"
-UNNAMED = "shapes without text or alternative text"
 # The marker of a top-level item; every other line of a list block is indented.
 ITEM_RE = re.compile(r"\A(?:[-*]|[0-9]+[.)])")
 OTHER_MARKER = str.maketrans("-*.)", "*-).")
@@ -404,7 +400,7 @@ def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], read: Reader, pictu
                 yield "table", _table_rows(content["tbl"], read, found, write), ""
                 continue
             uri = content.get("graphicData", {}).get("uri", "")
-            line = _object_line(FRAME_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
+            line = _object_line(OBJECT_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
         elif _described(shape):
             line = _object_line("Shape", **_attributes(shape, clean))
         else:                                     # a group shows only its shapes, an empty placeholder nothing
@@ -506,11 +502,8 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
 
 
 ROUTE = Route("presentation", "slide", (".pptx",), _render_presentation,
-              ("images, charts, diagrams and embedded objects - only names and alternative text",
-               "audio and video, comments, links of whole pictures and shapes",
-               "date, footer and slide number placeholders", "notes pages apart from the notes",
-               "text styling other than bold, italic, strikethrough, superscript and subscript",
-               "animations, transitions, visual positioning, layout and master text"))
+              (OBJECT_OMISSION, "audio and video, comments, links of whole pictures and shapes",
+               PLACEHOLDER_OMISSION, "notes pages apart from the notes", STYLE_OMISSION, LAYOUT_OMISSION))
 
 
 def render_presentation(path) -> tuple[str, dict]:

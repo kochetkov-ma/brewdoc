@@ -1029,6 +1029,19 @@ def _plain_line(text: str, tally: dict, preserve_unicode: bool) -> str:
     return " ".join(sanitise(text, tally, preserve_unicode=preserve_unicode).split())
 
 
+# Word, PowerPoint and OpenDocument name the same content alike; OOXML drawings by the last part of their URI.
+OBJECT_KINDS = {"chart": "Chart", "chartex": "Chart", "diagram": "Diagram"}
+OBJECT_OMISSION = "images, charts, diagrams and embedded objects - only names and alternative text"
+STYLE_OMISSION = "text styling other than bold, italic, strikethrough, superscript and subscript"
+PLACEHOLDER_OMISSION = "date, footer and slide number placeholders"
+LAYOUT_OMISSION = "animations, transitions, visual positioning, layout and master text"
+# Omissions of one document: named once, or counted.
+CONTENTS = "contents and figure lists, which repeat headings and captions"
+UNPRINTED = "alternative text of shapes with text"
+UNNAMED = "shapes without text or alternative text"
+UNDESCRIBED = "pictures without alternative text"
+
+
 def _object_line(kind: str, **fields: str | None) -> str:
     """One escaped record such as `Chart: name="G"; alt="Sales"` from cleaned fields; blank ones are left out."""
     written = ['%s="%s"' % (name, _escape_markdown_text(value, preserve_unicode=True, quoted=True))
