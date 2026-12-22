@@ -411,7 +411,7 @@ def self_check() -> int:
             want("an unsupported HTML runtime explicitly refuses its static route",
                  (rc, line["file_ok"], line["route"], line["unit_kind"], line["units"],
                   line["reason"], html_md),
-                 (EXIT_FAIL, False, "html", "chapter", 0, "HTML requires CPython 3.12-3.14", ""))
+                 (EXIT_FAIL, False, "html", "chapter", 0, "HTML requires CPython 3.12-3.15", ""))
 
         epub_path = Path(tmp, "fixture.epub")
         epub_path.write_bytes(_synthetic_epub())

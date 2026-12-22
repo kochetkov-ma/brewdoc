@@ -13,7 +13,7 @@ from brewdoc.inspection import readable_projection
 
 
 pytestmark = pytest.mark.skipif(
-    sys.implementation.name != "cpython" or sys.version_info >= (3, 15) or sys.maxsize < 2**32
+    sys.implementation.name != "cpython" or sys.version_info >= (3, 16) or sys.maxsize < 2**32
     or (sys.platform, platform.machine().lower()) not in {
         ("win32", "amd64"), ("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64"),
     },

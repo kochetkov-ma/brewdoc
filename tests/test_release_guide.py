@@ -26,7 +26,7 @@ def release(tmp_path):
     targets = {"linux-x64": {"archive": "tar.gz", "render_js": True, "verification_floor": "Linux"},
                "windows-x64": {"archive": "zip", "render_js": False, "verification_floor": "Windows"},
                "macos-arm64": {"archive": "tar.gz", "render_js": True, "verification_floor": "macOS"}}
-    policy = {"schema": 1, "python": "3.12.14", "targets": targets,
+    policy = {"schema": 1, "python": "3.12.16", "targets": targets,
               "release_features": ["Accepted conversion"],
               "signing": {"linux": "Checksums", "windows": "Unsigned", "macos": "Ad hoc"},
               "npm": {"name": "brewdoc", "node": "24.24.0", "npm": "12.2.3", "packages": {
@@ -40,7 +40,7 @@ def release(tmp_path):
         (tmp_path / name).write_bytes(payload)
         archive = {"filename": name, "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
         native["targets"][target] = {"schema": 1, "version": "1.2.3", "source_sha": "a" * 40,
-                                      "python": "3.12.14", "target": target, "archive": archive,
+                                      "python": "3.12.16", "target": target, "archive": archive,
                                       "minimum_tested": facts["verification_floor"], "signing": policy["signing"]}
         checksums.append(f"{archive['sha256']}  {name}")
     (tmp_path / "SHA256SUMS").write_text("\n".join(sorted(checksums)) + "\n", encoding="ascii")

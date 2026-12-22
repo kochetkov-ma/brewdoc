@@ -21,8 +21,8 @@ from test_contract import NOT_APPLICABLE, SCHEMA_TWO, docx, schema_two, zero_tal
 from test_epub import BANG_BEFORE_LINK, CODE_SPLIT_IMAGE_AND_BLANK_LINK, INLINE_BOUNDARY_WHITESPACE
 
 
-HTML_SUPPORTED = platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 15)
-supported_html = pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+HTML_SUPPORTED = platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 16)
+supported_html = pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 HTML_OMISSIONS = [
     "dynamic browser content, scripts and stylesheets",
     "graphical SVG content, canvas pixels and MathML semantics",
@@ -1070,7 +1070,7 @@ class ParserBlocker(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError("simulated parser import failure")
 sys.meta_path.insert(0, ParserBlocker())
 if mode == "unsupported-version":
-    sys.version_info = (3, 15, 0, "final", 0)
+    sys.version_info = (3, 16, 0, "final", 0)
 if mode == "unsupported-implementation":
     platform.python_implementation = lambda: "PyPy"
 import brewdoc
@@ -1097,7 +1097,7 @@ print(json.dumps({"suffix_registered": ".html" in service.ROUTES,
 @pytest.mark.parametrize("mode,attempts,self_rc", [
     pytest.param("missing-parser", 1, 1, id="supported-import-failure-simulation"),
     pytest.param("broken-parser", 1, 1, id="supported-native-failure-simulation"),
-    pytest.param("unsupported-version", 0, 0, id="cpython-315-version-simulation"),
+    pytest.param("unsupported-version", 0, 0, id="cpython-316-version-simulation"),
     pytest.param("unsupported-implementation", 0, 0, id="pypy-implementation-simulation"),
 ])
 def test_runtime_simulations_keep_static_api_legacy_success_and_expected_html_refusal(

@@ -76,7 +76,7 @@ def _library() -> ctypes.CDLL:
         from pathlib import Path
 
         if (machine not in ('amd64', 'x86_64') or sys.implementation.name != 'cpython'
-                or not (3, 12) <= sys.version_info < (3, 15) or sysconfig.get_config_var('Py_GIL_DISABLED')):
+                or not (3, 12) <= sys.version_info < (3, 16) or sysconfig.get_config_var('Py_GIL_DISABLED')):
             raise NativeUnavailableError('JavaScript native ABI is unavailable on this platform')
         # The Windows Python extension exports only PyInit__quickjs.
         dll = Path(__file__).resolve().parents[1] / '_vendor' / 'quickjs-windows-x64.dll'

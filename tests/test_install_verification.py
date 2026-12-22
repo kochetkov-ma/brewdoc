@@ -653,7 +653,7 @@ def test_expected_runtime_rejects_wrong_interpreter_platform_or_abi(change):
 
 @pytest.mark.parametrize("version,target,system,machine,libc,soabi,os_name,os_version", [
     ("3.13.15", "linux-x64", "Linux", "x86_64", ["glibc", "2.35"], "cpython-313-x86_64-linux-gnu", "ubuntu", "22.04"),
-    ("3.14.7", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-314-darwin", "Darwin", "15.8.1"),
+    ("3.15.3", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-315-darwin", "Darwin", "15.8.1"),
     ("3.14.7", "windows-x64", "Windows", "AMD64", ["", ""], "cp314-win_amd64", "Windows Server 2025 Datacenter", "10.0.26100"),
 ])
 def test_expected_runtime_accepts_the_exact_selected_cells(version, target, system, machine, libc, soabi, os_name, os_version):
@@ -847,7 +847,8 @@ def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch, system,
     ("linux", "aarch64", "CPython", (3, 14), True),
     ("darwin", "x86_64", "CPython", (3, 14), False),
     ("win32", "AMD64", "CPython", (3, 13), False),
-    ("linux", "x86_64", "CPython", (3, 15), False),
+    ("linux", "x86_64", "CPython", (3, 15), True),
+    ("linux", "x86_64", "CPython", (3, 16), False),
     ("linux", "aarch64", "PyPy", (3, 12), False),
 ])
 def test_default_and_compatibility_extra_require_the_same_engine(monkeypatch, system, machine, implementation,

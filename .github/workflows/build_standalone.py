@@ -240,7 +240,7 @@ def verifier():
 def facts(checkout: Path, target: str) -> dict:
     """Admit only the reviewed native target table and exact embedded interpreter."""
     data = json.loads((checkout / '.github/distribution.json').read_text(encoding='utf-8'))
-    if data['schema'] != 1 or data['python'] != '3.12.14' or target not in data['targets']:
+    if data['schema'] != 1 or data['python'] != '3.12.16' or target not in data['targets']:
         raise ValueError('Unknown standalone target or interpreter policy')
     selected = data['targets'][target]
     if (platform.system(), platform.machine().lower()) != (selected['system'], selected['machine'].lower()):
@@ -276,8 +276,11 @@ def validate_manifest(manifest: dict) -> None:
     """Reject mutable identities and untrusted filenames before any artifact access."""
     formats = {'linux-x64': 'tar.gz', 'windows-x64': 'zip', 'macos-arm64': 'tar.gz'}
     target, version = manifest.get('target'), manifest.get('version', '')
-    if (manifest.get('schema') != 1 or target not in formats or manifest.get('python') != '3.12.14'
-            or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)):
+    if (manifest.get('schema') != 1 or target not in formats
+            or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)
+            # Releases below 0.12.0 embed 3.12.14, and Homebrew verification reads the published 0.4.1.
+            or manifest.get('python') != '3.12.16' and (
+                manifest.get('python') != '3.12.14' or tuple(map(int, version.split('.'))) >= (0, 12))):
         raise ValueError('Invalid standalone manifest identity')
     for key in ('source_sha', 'wheel_sha256', 'lock_sha256'):
         length = 40 if key == 'source_sha' else 64

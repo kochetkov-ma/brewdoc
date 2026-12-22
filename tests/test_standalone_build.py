@@ -144,7 +144,7 @@ def native_record(tmp_path, target='linux-x64'):
     rows = [{'path': f'tests/fixtures/input-{number}.pdf', 'source_sha256': 'a' * 64,
              'code': 0, 'receipt': {'out': None}, 'markdown_bytes': 1, 'markdown_sha256': 'b' * 64}
             for number in range(11)]
-    manifest = {'schema': 1, 'source_sha': 'a' * 40, 'version': '0.3.0', 'python': '3.12.14',
+    manifest = {'schema': 1, 'source_sha': 'a' * 40, 'version': '0.3.0', 'python': '3.12.16',
                 'target': target, 'wheel_sha256': 'b' * 64, 'lock_sha256': 'c' * 64,
                 'executable': 'brewdoc/' + executable.name, 'inventory': records, 'oracle': rows,
                 'archive': {'filename': filename, 'bytes': asset.stat().st_size, 'sha256': BUILDER.digest(asset)},
@@ -539,6 +539,7 @@ def test_zip_special_file_type_is_refused_before_extraction(tmp_path):
 @pytest.mark.parametrize('delta,reason', [
     ({'target': 'linux-arm64'}, 'manifest identity'),
     ({'python': '3.12.3'}, 'manifest identity'),
+    ({'version': '0.12.0', 'python': '3.12.14'}, 'manifest identity'),
     ({'source_sha': 'f' * 39}, 'source or artifact hash'),
     ({'archive': {'filename': '../external', 'bytes': 1, 'sha256': 'a' * 64}}, 'archive identity'),
     ({'oracle': []}, 'oracle differs'),
