@@ -2164,6 +2164,49 @@
         "master-footer"
       ],
       "annotation_path": "benchmarks/annotations/odp-tika-master-footer.json"
+    },
+    {
+      "id": "odp-docling-presentation-01",
+      "title": "Three slides with lists, a merged table and speaker notes",
+      "topics": [
+        "presentation parser features",
+        "bullet and numbered lists",
+        "merged table cells",
+        "speaker notes"
+      ],
+      "language": "en",
+      "provenance_kind": "public",
+      "path": "tests/fixtures/odp/docling-odf_presentation_01.odp",
+      "source_url": "https://github.com/docling-project/docling/blob/011469074fe53bdde54315ee1120c40710c3c00a/tests/data/odf/sources/odf_presentation_01.odp",
+      "download_url": "https://raw.githubusercontent.com/docling-project/docling/011469074fe53bdde54315ee1120c40710c3c00a/tests/data/odf/sources/odf_presentation_01.odp",
+      "source_verification": {
+        "checked_at_utc": "2026-12-22T02:10:15+00:00",
+        "method": "GET",
+        "status": "match",
+        "http_status": 200,
+        "effective_url": "https://raw.githubusercontent.com/docling-project/docling/011469074fe53bdde54315ee1120c40710c3c00a/tests/data/odf/sources/odf_presentation_01.odp",
+        "download_sha256": "e226795c33f589c234d81f5adb414fb75d46a3d10e6fae09877f7a7645a8adb7",
+        "download_size_bytes": 34826
+      },
+      "license": "MIT",
+      "license_url": "https://github.com/docling-project/docling/blob/011469074fe53bdde54315ee1120c40710c3c00a/LICENSE",
+      "sha256": "e226795c33f589c234d81f5adb414fb75d46a3d10e6fae09877f7a7645a8adb7",
+      "size_bytes": 34826,
+      "format": "odp",
+      "variant": "ODF 1.4 presentation",
+      "group": "feature_probe",
+      "origin_kind": "upstream_parser_fixture",
+      "features": [
+        "three-slides",
+        "slide-titles",
+        "bullet-lists",
+        "numbered-lists",
+        "merged-table-cells",
+        "text-shape",
+        "speaker-notes",
+        "table-preview-image"
+      ],
+      "annotation_path": "benchmarks/annotations/odp-docling-presentation-01.json"
     }
   ],
   "gaps": [

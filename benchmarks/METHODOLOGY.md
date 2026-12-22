@@ -2,8 +2,8 @@
 
 Run from the repository checkout with its prepared Python 3.12 environment.
 Use [corpus.json](corpus.json) and [capture_results.py](capture_results.py).
-Do not install or discover tools during measurement. The corpus contains 55
-inputs: 13 `core` documents and 42 `feature_probe` documents. Select all 55;
+Do not install or discover tools during measurement. The corpus contains 56
+inputs: 13 `core` documents and 43 `feature_probe` documents. Select all 56;
 report the groups separately. These inputs are also test fixtures, not a
 held-out evaluation set.
 
@@ -11,7 +11,7 @@ A targeted HTML run selects the seven `format: html` records and records that
 selection explicitly. Its 14 capture locations are a partial corpus run.
 An EPUB acceptance run selects the two existing `format: epub` records, with
 four accepted capture locations. Failed quality captures remain separate evidence.
-Complete current runs have 110 locations, one per input per pass. Historical
+Complete current runs have 112 locations, one per input per pass. Historical
 runs retain their own frozen manifests, input counts and results; this
 expansion does not alter them.
 Coordinate quiet timing windows under the active task's resource protocol.
@@ -317,7 +317,7 @@ bundle in `benchmarks/results/<run-id>/` is versioned in the repository.
 The [results registry](results/README.md) links reviewed comparisons and historical
 bundles with their summaries and actual outputs.
 
-Select a completed full run explicitly for sharing. It must account for all 55
+Select a completed full run explicitly for sharing. It must account for all 56
 inputs in every pass, including refusals and failures, and retain provenance,
 source identity, output-integrity checks and source-based quality review.
 Quality failures belong in the bundle; a green quality verdict is not required.

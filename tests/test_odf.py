@@ -25,10 +25,13 @@ MIMES = {"odt": "application/vnd.oasis.opendocument.text",
          "odp": "application/vnd.oasis.opendocument.presentation"}
 KINDS = {"odt": "chapter", "odp": "slide"}
 BODY_TAGS = {"odt": "text", "odp": "presentation"}
-ODF_OMISSIONS = ["images, charts, equations, embedded objects and macros",
-                 "notes, comments and tracked-change history",
-                 "page layout, styles, list numbering and formula evaluation"]
-OMISSIONS = {"odt": ODF_OMISSIONS, "odp": ODF_OMISSIONS + ["masters and automatic headers and footers"]}
+OBJECT_OMISSION = "images, charts, diagrams and embedded objects - only names and alternative text"
+STYLE_OMISSION = "text styling other than bold, italic, strikethrough, superscript and subscript"
+OMISSIONS = {"odt": [OBJECT_OMISSION, "deleted text, comments, macros, links of whole pictures and shapes",
+                     "page headers and footers", STYLE_OMISSION],
+             "odp": [OBJECT_OMISSION, "audio and video, comments, macros, links of whole pictures and shapes",
+                     "date, footer and slide number placeholders", STYLE_OMISSION,
+                     "animations, transitions, visual positioning, layout and master text"]}
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
@@ -120,7 +123,7 @@ ODT_CASES = [
         '</table:table-row-group></table:table><text:p>after</text:p>',
         '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\nbefore\n\n'
         '| Joined |  | Right |\n| --- | --- | --- |\n| é | é | Z |\n| é | é | Z |\n\nafter\n',
-        ["Body"], 1, 2, id="merged-covered-repeated-table-order"),
+        ["Body"], 1, 2, [], id="merged-covered-repeated-table-order"),
     pytest.param(
         '<text:p>preface</text:p><text:section><text:h text:outline-level="1">Café 東京</text:h>'
         '<text:list><text:list-item><text:p>First</text:p><text:list><text:list-item>'
@@ -128,9 +131,9 @@ ODT_CASES = [
         '<text:p>Second</text:p></text:list-item></text:list><text:section><text:h '
         'text:outline-level="2">Next</text:h><text:p>last</text:p></text:section></text:section>',
         '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\npreface\n\n'
-        '<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "Café 東京"\n\nFirst\n\nNested\n\nSecond\n\n'
-        '<a id="brewdoc-chapter-000003"></a>\n## Chapter 3: "Next"\n\nlast\n',
-        ["Body", "Café 東京", "Next"], 0, 5, id="headings-lists-sections-once"),
+        '<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "Café 東京"\n\n- First\n  - Nested\n- Second\n\n'
+        '### Next\n\nlast\n',
+        ["Body", "Café 東京"], 0, 6, [], id="headings-lists-sections-once"),
     pytest.param(
         '<text:tracked-changes><text:changed-region><text:deletion><text:p>history</text:p>'
         '</text:deletion></text:changed-region></text:tracked-changes>'
@@ -140,16 +143,16 @@ ODT_CASES = [
         '<office:annotation><text:p>comment</text:p></office:annotation> end '
         '<text:a xlink:href="https://invalid.example/">visible</text:a></text:p>',
         '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
-        'one   two three\ncafé 東京 tail end visible\n',
-        ["Body"], 0, 1, id="controls-unicode-and-skipped-subtree-tails"),
+        'one two three\ncafé 東京[^1] tail end [visible](https://invalid.example/)\n\n[^1]: note\n',
+        ["Body"], 0, 2, ["comments: 1"], id="controls-unicode-and-skipped-subtree-tails"),
     pytest.param("", '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n',
-                 ["Body"], 0, 0, id="empty-body"),
+                 ["Body"], 0, 0, [], id="empty-body"),
 ]
 
 
-@pytest.mark.parametrize("blocks,body,labels,tables,text_regions", ODT_CASES)
+@pytest.mark.parametrize("blocks,body,labels,tables,text_regions,found", ODT_CASES)
 def test_odt_public_run_preserves_exact_blocks_receipt_and_utf8_output(
-        tmp_path, blocks, body, labels, tables, text_regions):
+        tmp_path, blocks, body, labels, tables, text_regions, found):
     # GIVEN qualified synthetic ODT content and an existing destination
     path = package(tmp_path / "source.odt", members("odt", blocks))
     out = tmp_path / "output.md"
@@ -162,7 +165,7 @@ def test_odt_public_run_preserves_exact_blocks_receipt_and_utf8_output(
 
     # THEN whole Markdown, counters, receipt and UTF-8 bytes match the source-derived contract
     assert code == 0, "ODT must render rather than return an unsupported-suffix receipt"
-    omissions = OMISSIONS["odt"]
+    omissions = OMISSIONS["odt"] + found
     expected = expected_document(path, "odt", body, labels, omissions, tables, text_regions)
     assert (line, markdown, rendering_bytes(out.read_bytes()), sorted(item.name for item in tmp_path.iterdir())) == (
         success(path, "odt", labels, omissions, tables, text_regions, out), expected,
@@ -193,18 +196,21 @@ def test_odp_public_run_keeps_hidden_empty_and_grouped_pages_in_source_order(tmp
     # WHEN public run renders direct pages in XML order
     code, line, markdown = rendering_result(run(path, out), out)
 
-    # THEN hidden and empty slides retain keys and grouped blocks retain table order
+    # THEN hidden and empty slides retain keys, grouped blocks their order, and the footer is counted
     assert code == 0, "ODP must render rather than return an unsupported-suffix receipt"
-    body = ('<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Étage"\n\nhidden body\n\n'
+    body = ('<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Étage (hidden)"\n\nhidden body\n\nSpeaker notes:\n\nprivate note\n\n'
             '<a id="brewdoc-slide-000002"></a>\n## Slide 2: "Untitled"\n\n'
             '<a id="brewdoc-slide-000003"></a>\n## Slide 3: "first"\n\nbefore\n\n'
             '| Left | Right |\n| --- | --- |\n\nafter\n')
-    labels = ["Étage", "Untitled", "first"]
+    labels = ["Étage (hidden)", "Untitled", "first"]
     omissions = OMISSIONS["odp"]
-    expected = expected_document(path, "odp", body, labels, omissions, 1, 3)
+    expected = expected_document(path, "odp", body, labels, omissions, 1, 4).replace(
+        "| Dropped running heads | 0 |", "| Dropped running heads | 1 |")
+    receipt_line = success(path, "odp", labels, omissions, 1, 4, out)
+    receipt_line["dropped"] = receipt_line["dropped"] | {"running_heads": 1}
     assert (line, markdown, rendering_bytes(out.read_bytes())) == (
-        success(path, "odp", labels, omissions, 1, 3, out), expected, expected.encode("utf-8"),
-    ), "slide title must label once, notes stay omitted and draw:name must not reorder pages"
+        receipt_line, expected, expected.encode("utf-8"),
+    ), "slide title must label once, notes close their slide and draw:name must not reorder pages"
 
 
 @pytest.mark.parametrize("kind", ["odt", "odp"])
@@ -340,20 +346,21 @@ def test_odf_manifest_encryption_is_refused_before_content_is_opened(tmp_path, m
     ), "encryption must precede readable content reads while inspection preserves the opaque payload"
 
 
-@pytest.mark.parametrize("optional_name", ["styles.xml", "meta.xml", "settings.xml", "../ignored.xml"])
-def test_odt_ignores_malformed_unconsumed_optional_members(tmp_path, optional_name):
-    # GIVEN valid ODT body text and an irrelevant malformed optional ZIP member
+@pytest.mark.parametrize("optional_name,found", [
+    ("styles.xml", ["unreadable part: styles"]), ("meta.xml", []), ("settings.xml", []), ("../ignored.xml", [])])
+def test_odt_malformed_optional_members_never_refuse_the_body(tmp_path, optional_name, found):
+    # GIVEN valid ODT body text and a malformed optional ZIP member
     parts = members("odt", "<text:p>kept</text:p>") + [(optional_name, "<")]
     path = package(tmp_path / "source.odt", parts)
     out = tmp_path / "output.md"
     assert out.exists() is False, "optional-part coverage must begin without an output file"
 
-    # WHEN only fixed consumed members feed public conversion
+    # WHEN public conversion reads the styles part and no other optional member
     code, line, markdown = rendering_result(run(path, out), out)
 
-    # THEN optional malformed bytes and ignored member names create no admission requirement
-    assert code == 0, "unconsumed optional members must not prevent valid body rendering"
-    omissions = OMISSIONS["odt"]
+    # THEN optional malformed bytes create no admission requirement, and only a part that is read is named
+    assert code == 0, "optional members must not prevent valid body rendering"
+    omissions = OMISSIONS["odt"] + found
     body = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\nkept\n'
     expected = expected_document(path, "odt", body, ["Body"], omissions, 0, 1)
     assert (line, markdown, rendering_bytes(out.read_bytes())) == (
@@ -476,21 +483,23 @@ CORPUS_CASES = [
     pytest.param("odt/tika-testODFwithOOo3.odt",
                  "b6cd74b570a98fcb6d838dd85ab869604e0711812d9533d5ecde0000b24ba7ef",
                  (24, 1, 1, 0, 0), "odt", 1, 0,
-                 ["This is a rather difficult test document, with interesting features.",
+                 ["This is a rather[^1] difficult test document, with interesting features.",
                   "First item", "Second item", "Third item", "Lucene website"],
                  id="odf-1.1-heading-list-no-table"),
     pytest.param("odt/tika-testODTStyles2.odt",
                  "eaa2f7d3fa686751699227a06b24e9e2b587da9db15d838ff93af8c5b14fabb8",
                  (42, 0, 0, 1, 0), "odt", 1, 1,
-                 ["| Publicatie Onbekwaamverklaring tov Belgisch Staatsblad |  |",
-                  "| --- | --- |", "| Identificatie vredegerecht | Vredegerecht Name |"],
+                 ["| **Publicatie Onbekwaamverklaring tov Belgisch Staatsblad** |  |",
+                  "| --- | --- |", "| **Identificatie vredegerecht** | Vredegerecht Name |"],
                  id="odf-1.2-two-column-covered-merge"),
-    pytest.param("odp/tika-testMasterFooter.odp",
-                 "c786aecfc72a2ff55ede5a21c4dfda14af298cebf1e788da685262da7025c833",
-                 (0, 0, 0, 0, 1), "odp", 1, 0, [], id="empty-master-footer-slide"),
-    pytest.param("odp/tika-testODPMacro.odp",
-                 "9132f1a2a5193fe415a9542f096ed705d008d69577f0ba1fab5ba83cd4e3e3f0",
-                 (1, 0, 0, 0, 1), "odp", 1, 0, [], id="empty-macro-slide"),
+    pytest.param("odp/docling-odf_presentation_01.odp",
+                 "e226795c33f589c234d81f5adb414fb75d46a3d10e6fae09877f7a7645a8adb7",
+                 (64, 0, 41, 1, 3), "odp", 3, 1,
+                 ["With footnote", "|  | A merged with B |  | C | A | B | C |", "| R3 | False |  |  |  | False |  |",
+                  "|  |  | True |  | True |  |  |", "- And baz things", "A rectangle shape with this text inside.",
+                  "Speaker notes:\n\nSome notes on the second slide.", "1. List item4\n2. List item5\n3. List item6\n\n- I1",
+                  "Speaker notes:\n\nFinal notes on the third slide.\n\nSecond line of notes."],
+                 id="odf-1.4-lists-merged-table-and-notes"),
 ]
 
 
@@ -516,7 +525,7 @@ def test_odf_licensed_original_bytes_render_only_source_backed_features(
     # THEN route units and only features present in these original sources are claimed
     assert (code, line["route"], line["unit_kind"], line["units"], line["tables"]) == (
         0, kind, KINDS[kind], units, tables,
-    ), "all five licensed ODF originals must render without invented nonempty ODP corpus coverage"
+    ), "every licensed ODF original with text must render"
     expression = r"(?!)" + "".join("|" + re.escape(fragment) for fragment in fragments)
     anchor = '<a id="brewdoc-%s-000001"></a>' % KINDS[kind]
     matched = re.findall(expression, markdown[markdown.index(anchor):])
@@ -526,29 +535,6 @@ def test_odf_licensed_original_bytes_render_only_source_backed_features(
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("relative,digest", [
-    ("odp/tika-testMasterFooter.odp", "c786aecfc72a2ff55ede5a21c4dfda14af298cebf1e788da685262da7025c833"),
-    ("odp/tika-testODPMacro.odp", "9132f1a2a5193fe415a9542f096ed705d008d69577f0ba1fab5ba83cd4e3e3f0"),
-])
-def test_odp_licensed_empty_slides_have_exact_body_receipt_and_zero_text_regions(tmp_path, relative, digest):
-    # GIVEN an original empty slide whose notes, footer or macro provide no slide text
-    path = FIXTURES / relative
-    out = tmp_path / "output.md"
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, "licensed source bytes must stay original"
-
-    # WHEN public run renders the empty declared slide
-    code, line, markdown = rendering_result(run(path, out), out)
-
-    # THEN the named slide remains navigable without fabricated notes or image text
-    assert code == 0, "the existing empty ODP fixture must be accepted"
-    body = '<a id="brewdoc-slide-000001"></a>\n## Slide 1: "page1"\n'
-    omissions = OMISSIONS["odp"]
-    expected = expected_document(path, "odp", body, ["page1"], omissions, 0, 0)
-    assert (line, markdown, rendering_bytes(out.read_bytes())) == (
-        success(path, "odp", ["page1"], omissions, 0, 0, out), expected, expected.encode("utf-8"),
-    ), "master/footer and macro corpus fixtures prove one empty slide and no body text regions"
-
-
 def repeated_table(*, columns=1, rows=1, text=""):
     """Return a tiny source table whose explicit repeat expansion remains observable."""
     return (f'<table:table><table:table-row table:number-rows-repeated="{rows}">'
@@ -567,8 +553,8 @@ BOUNDARY_ACCEPTANCE = [
                  ["Body"], 2, 0, id="exact-cumulative-table-slots"),
     pytest.param("EXPANDED_MAX_CHARACTERS", 5, '<text:p>ABCDE</text:p>',
                  BODY_START + 'ABCDE\n', ["Body"], 0, 1, id="exact-literal-characters"),
-    pytest.param("EXPANDED_MAX_CHARACTERS", 5, '<text:p>a<text:s text:c="3"/>b</text:p>',
-                 BODY_START + 'a   b\n', ["Body"], 0, 1, id="exact-expanded-spaces"),
+    pytest.param("EXPANDED_MAX_CHARACTERS", 3, '<text:p>a<text:s text:c="99999999999"/>b</text:p>',
+                 BODY_START + 'a b\n', ["Body"], 0, 1, id="exact-with-spaces-that-collapse"),
     pytest.param("EXPANDED_MAX_CHARACTERS", 4, repeated_table(columns=2, text="ab"),
                  BODY_START + '| ab | ab |\n| --- | --- |\n', ["Body"], 1, 0, id="exact-cell-copies"),
     pytest.param("EXPANDED_MAX_CHARACTERS", 4, repeated_table(rows=4, text="a"),
@@ -613,8 +599,8 @@ BOUNDARY_REFUSALS = [
                  "ODF total table slots limit exceeded: 4", id="one-over-cumulative-table-slots"),
     pytest.param("EXPANDED_MAX_CHARACTERS", 5, '<text:p>ABCDEF</text:p>',
                  "ODF expanded characters limit exceeded: 5", id="one-over-literal-characters"),
-    pytest.param("EXPANDED_MAX_CHARACTERS", 5, '<text:p><text:s text:c="6"/></text:p>',
-                 "ODF expanded characters limit exceeded: 5", id="one-over-expanded-spaces"),
+    pytest.param("EXPANDED_MAX_CHARACTERS", 1, '<text:p>ﬁ</text:p>',
+                 "ODF expanded characters limit exceeded: 1", id="one-over-letters-of-a-ligature"),
     pytest.param("EXPANDED_MAX_CHARACTERS", 4, repeated_table(columns=5, text="a"),
                  "ODF expanded characters limit exceeded: 4", id="one-over-cell-copies"),
     pytest.param("EXPANDED_MAX_CHARACTERS", 4, repeated_table(rows=5, text="a"),
@@ -646,31 +632,6 @@ def test_odf_one_over_injected_expansion_boundaries_preserve_destination(
     assert (result, out.read_bytes(), sorted(item.name for item in tmp_path.iterdir())) == (
         (1, expected, ""), b"protected destination", ["output.md", "source.odt"],
     ), "one-over repeat and cumulative budgets must refuse before output publication"
-
-
-def test_odf_character_refusal_precedes_space_materialization(tmp_path, monkeypatch):
-    # GIVEN more requested spaces than the operation's remaining character allowance
-    monkeypatch.setattr(odf, "EXPANDED_MAX_CHARACTERS", 5)
-    path = package(tmp_path / "source.odt", members("odt", '<text:p>x<text:s text:c="5"/></text:p>'))
-    allocations = []
-    original_spaces = odf._spaces
-
-    def tracked_spaces(count):
-        """Observe admitted space allocation without replacing its behavior."""
-        allocations.append(count)
-        return original_spaces(count)
-
-    monkeypatch.setattr(odf, "_spaces", tracked_spaces)
-    assert allocations == [], "space allocation observations must begin empty"
-
-    # WHEN text:s would grow extracted characters from one to six
-    result = rendering_result(run(path))
-
-    # THEN the character refusal happens before multiplying the spaces string
-    expected = receipt(path, "odt", "ODF expanded characters limit exceeded: 5") | {
-        "not_carried": OMISSIONS["odt"]}
-    assert (result, allocations) == ((1, expected, ""), []), (
-        "remaining operation capacity must be checked before _spaces is entered")
 
 
 def test_odf_slot_refusal_precedes_repeated_row_materialization(tmp_path, monkeypatch):

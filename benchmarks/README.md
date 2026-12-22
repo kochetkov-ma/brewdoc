@@ -1,16 +1,16 @@
 # Document conversion corpus
 
-[corpus.json](corpus.json) indexes 55 existing files (5,742,306 bytes) in
+[corpus.json](corpus.json) indexes 56 existing files (5,777,132 bytes) in
 [tests/fixtures](../tests/fixtures). Run examples from a repository checkout.
 Fixtures and benchmark tools are not installed by the brewdoc wheel.
 
 Browse the [file catalog](CATALOG.md) for each document's title, topics, structural features and
-pages, sheets, chapters or slides. All 55 inputs are public Internet files; none were generated for
+pages, sheets, chapters or slides. All 56 inputs are public Internet files; none were generated for
 this corpus. The [annotation and provenance contract](annotations/README.md) explains source
 evidence, download verification and remaining unknowns.
 
 For a complete run, follow the [baseline methodology](METHODOLOGY.md): freeze
-the context, capture all 55 inputs twice, compare observations and review source
+the context, capture all 56 inputs twice, compare observations and review source
 content. Immutable raw results live in `.codex/reports/<UTC>_baseline-results/`.
 Selected completed full runs have reviewed portable bundles in
 `benchmarks/results/<run-id>/` in the repository. Browse the
@@ -20,9 +20,9 @@ and actual outputs included in those bundles.
 The `core` group contains 9 government/research PDFs, 2 Census workbooks,
 1 Apache HTML reference and the Herland EPUB novel.
 The `feature_probe` group contains 20 upstream Calamine parser examples, 10
-DOCX/PPTX container examples, 3 Tika EML/ODT/ODP examples, 6 MDN HTML learning
-examples, 1 EPUBCheck example and 2 original Markdown/text files. Keep the 13
-core and 42 feature-probe results separate. Every input already appears in the
+DOCX/PPTX container examples, 3 Tika EML/ODT/ODP examples, 1 Docling ODP example,
+6 MDN HTML learning examples, 1 EPUBCheck example and 2 original Markdown/text files.
+Keep the 13 core and 43 feature-probe results separate. Every input already appears in the
 test suite; this is a reusable comparison set, not a held-out quality set.
 
 HTML adds three table pages, two article examples, a technical reference and a form.
@@ -30,7 +30,7 @@ Each source annotation covers one recovered body, including navigation and foote
 content. See [HTML source scope](annotations/README.md#html-body-records) for
 tables, declared controls, literal code and static exclusions. Source coverage
 does not establish format acceptance. A targeted seven-HTML capture has its own
-selection and cannot count as a complete 55-input run. Historical runs retain
+selection and cannot count as a complete 56-input run. Historical runs retain
 their frozen manifests and recorded coverage.
 
 ## EPUB acceptance
@@ -45,7 +45,7 @@ evidence is synthetic; no additional EPUB corpus is included.
 Each source receives two targeted captures for output acceptance. The scoped
 EPUB iteration compares the previous 47-input selection once before and once
 after shared changes. This compatibility comparison is separate from a complete
-two-pass 55-input benchmark. Historical result bundles retain their denominators.
+two-pass 56-input benchmark. Historical result bundles retain their denominators.
 
 The accepted capture pair for each EPUB agrees byte for byte and retains the
 same complete receipt after only output-path normalization. All 17 units, declared

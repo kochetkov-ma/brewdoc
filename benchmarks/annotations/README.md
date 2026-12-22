@@ -20,16 +20,16 @@ formats and local hashes retain their meanings. Added fields are:
 | `sha256`, `size_bytes` | Identity of the stored input bytes, independent of the current remote response. |
 | `annotation_path` | Repository-relative path to an existing annotation bound to the same input hash. |
 
-All 55 current inputs are `public`. The 42 `feature_probe` inputs comprise 20 Calamine
+All 56 current inputs are `public`. The 43 `feature_probe` inputs comprise 20 Calamine
 fixtures, 10 DOCX/PPTX examples, one EPUBCheck fixture, three Tika email and OpenDocument
-examples, two UTF-8 documents and six MDN HTML examples. The MDN examples use
+examples, one Docling presentation, two UTF-8 documents and six MDN HTML examples. The MDN examples use
 `origin_kind: upstream_learning_example`. Selection group and provenance are separate.
 The `core` group holds 13 original documents, including the Apache HTML reference
 and Herland EPUB novel.
 All inputs already appear in the test suite, so neither group is held out.
 Private company documents and private source-derived test shapes are prohibited.
 
-For 48 inputs a completed HTTP 200 GET matched both stored hash and size.
+For 49 inputs a completed HTTP 200 GET matched both stored hash and size.
 Five more match retained [source records](../../tests/fixtures/SOURCES.md)
 without a fresh download. HEAD accessibility alone is insufficient. A mismatch or
 unavailable source never authorizes replacing an input. The USPTO endpoint
@@ -49,7 +49,7 @@ source order, including empty sheets, image-only pages, hidden and empty slides.
 
 `annotation_scope` is `all_pages`, `all_sheets`, `main_story`, `all_slides`,
 `full_body` for HTML, `declared_spine` for EPUB, `declared_text_body` for ODT,
-`declared_slide_and_master_footer` for ODP, `root_message` for EML or
+`declared_slide_and_master_footer` or `declared_slides_and_speaker_notes` for ODP, `root_message` for EML or
 `opaque_utf8_text` for MD and TXT.
 `review_status` is `complete`, `complete within declared scope` or `partial`.
 State what was inspected and what remains uncertain.

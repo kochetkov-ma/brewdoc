@@ -417,6 +417,23 @@
   "unit_kind": "none",
   "units": 0
  },
+ "odp/docling-odf_presentation_01.odp": {
+  "artifacts": [],
+  "file_ok": true,
+  "markdown_schema": "brewdoc.markdown/2",
+  "rc": 0,
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "odp",
+  "tables": 1,
+  "text_regions": 26,
+  "unit_keys": [
+   "slide/000001",
+   "slide/000002",
+   "slide/000003"
+  ],
+  "unit_kind": "slide",
+  "units": 3
+ },
  "odp/tika-testMasterFooter.odp": {
   "artifacts": [],
   "file_ok": true,
@@ -538,7 +555,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "odt",
   "tables": 0,
-  "text_regions": 7,
+  "text_regions": 13,
   "unit_keys": [
    "chapter/000001"
   ],

@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "document_id": "odp-docling-presentation-01",
+  "source_sha256": "e226795c33f589c234d81f5adb414fb75d46a3d10e6fae09877f7a7645a8adb7",
+  "title": "Three slides with lists, a merged table and speaker notes",
+  "topics": [
+    "presentation parser features",
+    "bullet and numbered lists",
+    "merged table cells",
+    "speaker notes"
+  ],
+  "language": "en",
+  "annotation_scope": "declared_slides_and_speaker_notes",
+  "review_status": "complete within declared scope",
+  "evidence_method": "Standard-library source structure inspection. No Brewdoc output or visual rendering supplies these facts.",
+  "package": {
+    "mimetype": "application/vnd.oasis.opendocument.presentation",
+    "office_version": "1.4",
+    "archive_members": 9,
+    "content_part": "content.xml"
+  },
+  "slides": [
+    {
+      "index": 1,
+      "name": "Slide1",
+      "master_page": "Master1-Layout1-title-Title-Slide",
+      "direct_frame_classes": [
+        "title",
+        "subtitle",
+        null
+      ],
+      "body_paragraphs": [
+        "Test Table Slide",
+        "With footnote"
+      ],
+      "body_list_count": 0,
+      "body_table_count": 1,
+      "table_rows": [
+        [
+          "",
+          "Class1",
+          "",
+          "",
+          "Class2",
+          "",
+          ""
+        ],
+        [
+          "",
+          "A merged with B",
+          "",
+          "C",
+          "A",
+          "B",
+          "C"
+        ],
+        [
+          "R1",
+          "True",
+          "False",
+          "",
+          "False",
+          "True",
+          "True"
+        ],
+        [
+          "R2",
+          "",
+          "",
+          "True",
+          "False",
+          "",
+          ""
+        ],
+        [
+          "R3",
+          "False",
+          "",
+          "",
+          "",
+          "False",
+          ""
+        ],
+        [
+          "",
+          "",
+          "True",
+          "",
+          "True",
+          "",
+          ""
+        ],
+        [
+          "R4",
+          "",
+          "",
+          "False",
+          "",
+          "False",
+          ""
+        ],
+        [
+          "",
+          "",
+          "True",
+          "",
+          "True",
+          "False",
+          "False"
+        ],
+        [
+          "",
+          "True",
+          "False",
+          "True",
+          "False",
+          "True",
+          "False"
+        ]
+      ],
+      "notes_paragraphs": []
+    },
+    {
+      "index": 2,
+      "name": "Slide2",
+      "master_page": "Master1-Layout2-obj-Title-and-Content",
+      "direct_frame_classes": [
+        "title",
+        "outline"
+      ],
+      "body_paragraphs": [
+        "Second slide title",
+        "Let’s introduce a list",
+        "With foo",
+        "Bar",
+        "And baz things",
+        "A rectangle shape with this text inside."
+      ],
+      "body_list_count": 2,
+      "body_table_count": 0,
+      "table_rows": [],
+      "notes_paragraphs": [
+        "Some notes on the second slide."
+      ]
+    },
+    {
+      "index": 3,
+      "name": "Slide3",
+      "master_page": "Master1-Layout2-obj-Title-and-Content",
+      "direct_frame_classes": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "body_paragraphs": [
+        "List item4",
+        "List item5",
+        "List item6",
+        "I1",
+        "I2",
+        "I3",
+        "I4",
+        "Some info:",
+        "Item A",
+        "Item B",
+        "Maybe a list?",
+        "List1",
+        "List2",
+        "List3",
+        "l1",
+        "l2",
+        "l3"
+      ],
+      "body_list_count": 5,
+      "body_table_count": 0,
+      "table_rows": [],
+      "notes_paragraphs": [
+        "Final notes on the third slide.",
+        "Second line of notes."
+      ]
+    }
+  ],
+  "limitations": [
+    "The only image is the stored preview of the table; the deck has no picture of its own.",
+    "Empty table cells and cells covered by a merge are both recorded as empty text; visual layout was not evaluated."
+  ]
+}
