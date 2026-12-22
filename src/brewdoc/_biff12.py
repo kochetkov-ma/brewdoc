@@ -596,11 +596,14 @@ def _related_occurrences(relationships, owner, relation, context, document, loca
         if resolved is None:
             context.problem(document, capabilities,
                             "binary control/drawing/object requires an internal package relationship", location)
-        components = [item for item in context.components if item["document"] == document
-                      and item["location"].get("part") == resolved and item["artifact"] is not None]
-        if resolved is not None and len(components) > 1:
+        artifacts = {}                # one per package member: its XML tree is a second component of the same bytes
+        for item in context.components:
+            if (item["document"] == document and item["location"].get("part") == resolved
+                    and item["artifact"] is not None):
+                artifacts.setdefault(item["location"].get("member_ordinal"), item["artifact"])
+        if resolved is not None and len(artifacts) > 1:
             context.problem(document, capabilities, "binary object package target is ambiguous", location)
-        yield (target, resolved, components[0]["artifact"] if len(components) == 1 else None,
+        yield (target, resolved, next(iter(artifacts.values())) if len(artifacts) == 1 else None,
                match["inspection_location"])
 
 
@@ -1667,12 +1670,13 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
                     raise ValueError("invalid BIFF12 sheet visibility")
                 sheet = {"name": sheet_name, "ordinal": len(sheets) + 1,
                          "sheet_id": _u32(payload, 4), "relationship": relation,
-                         "state": ("visible", "hidden", "veryHidden")[state], "location": location}
+                         "state": ("visible", "hidden", "veryHidden")[state],
+                         "location": {**location, "sheet": sheet_name, "sheet_ordinal": len(sheets) + 1}}
                 sheets.append(sheet)
                 if relation is None:
                     if state != 2:
                         raise ValueError("BIFF12 module sheet is not very hidden")
-                    context.finding(document, "macros", "module-sheet", location,
+                    context.finding(document, "macros", "module-sheet", sheet["location"],
                                     sheet=sheet_name, sheet_ordinal=sheet["ordinal"], state=sheet["state"])
             elif kind == 39:
                 value, end = _wide(payload, 9)
@@ -1781,7 +1785,8 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
         if (part, ordinal) not in scanned and any(kind == 129 for kind, *_rest in records):
             sheet = {"name": part, "ordinal": len(sheets) + 1, "state": "unreferenced",
                      "relationship": None, "sheet_id": None,
-                     "location": {"kind": "biff12", "part": part, "member_ordinal": ordinal}}
+                     "location": {"kind": "biff12", "part": part, "member_ordinal": ordinal,
+                                  "sheet": part, "sheet_ordinal": len(sheets) + 1}}
             sheets.append(sheet)
             sheet_parts[part] = sheet
             _sheet(records, sheet, (), (), (), relationships, context, document)

@@ -62,6 +62,9 @@ COMMENT_TAGS = frozenset("{%s}comment" % namespace for namespace in SPREADSHEET_
     "{http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments}threadedComment"}
 DRAWING_FONTS = frozenset(("{http://schemas.openxmlformats.org/drawingml/2006/main}font",
                            "{http://purl.oclc.org/ooxml/drawingml/main}font"))
+# These slide actions act on the show itself, so PowerPoint writes them with an empty relationship identifier.
+SLIDE_LINKS = frozenset(("hlinkClick", "hlinkHover", "hlinkMouseOver"))
+SLIDE_ACTION = re.compile(r"ppaction://(?:customshow|hlinkshowjump|macro|media|noaction|ole)(?:\?|$)")
 FIELD_COMMAND = re.compile(r"^\s*(HYPERLINK|INCLUDETEXT|INCLUDEPICTURE|DDEAUTO|DDE|LINK)\b", re.I)
 FIELD_ARGUMENT = re.compile(r'\s*(?:"((?:[^"\\]|\\.)*)"|([^\s]+))')
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
@@ -71,6 +74,7 @@ MEDIA_TYPES = {".xml": "application/xml", ".rels": "application/xml",
                ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".gif": "image/gif", ".svg": "image/svg+xml", ".txt": "text/plain"}
 CFB_SIGNATURE = bytes.fromhex("d0cf11e0a1b11ae1")
+APPLE_DOUBLE_SIGNATURE = bytes.fromhex("00051607")
 MANIFEST = "{urn:oasis:names:tc:opendocument:xmlns:manifest:1.0}"
 ODF_MEDIA = {"application/vnd.oasis.opendocument.spreadsheet": ".ods",
              "application/vnd.oasis.opendocument.text": ".odt",
@@ -143,6 +147,12 @@ def _member_kind(part: str) -> str:
     if "/embeddings/" in part or part.startswith("Object "):
         return "embedded-object"
     return "package-member"
+
+
+def _is_apple_double(part: str, payload: bytes | None) -> bool:
+    """Tell the file attributes that macOS stores as `._name` from a real part with the suffix of that name."""
+    return (payload is not None and PurePosixPath(part).name.startswith("._")
+            and payload.startswith(APPLE_DOUBLE_SIGNATURE))
 
 
 def _parse_xml(data: bytes, part: str, context: InspectionContext) -> ET.Element:
@@ -383,7 +393,9 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
                                 component=component, target=matches[0][0] if len(matches) == 1 else None,
                                 relationship_id=value,
                                 relationship_locations=[match[1] for match in matches])
-                if len(matches) != 1:
+                inside_show = (not value and local in SLIDE_LINKS
+                               and SLIDE_ACTION.match(attributes.get("action", "")))
+                if len(matches) != 1 and not inside_show:
                     context.problem(document, ("links",),
                                     "relationship reference is missing or ambiguous", attr_location)
             elif lowered in URL_ATTRIBUTES:
@@ -782,9 +794,10 @@ def inspect_package(data: bytes, name: str, context: InspectionContext, document
                 context.check("decoded_bytes", context.consumed["decoded_bytes"] + info.file_size, location)
                 payload = _zip_member_bytes(archive, info, context.zip_budget)
                 context.charge("decoded_bytes", len(payload), location)
-                artifact = context.payload(document, kind, location, payload,
-                                           MEDIA_TYPES.get(PurePosixPath(part).suffix.lower(),
-                                                           "application/octet-stream"))
+                media_type = MEDIA_TYPES.get(PurePosixPath(part).suffix.lower(), "application/octet-stream")
+                if _is_apple_double(part, payload):
+                    kind, media_type = "package-member", "application/octet-stream"
+                artifact = context.payload(document, kind, location, payload, media_type)
                 disposition = "extracted" if kind == "directory" else "opaque"
                 component = context.component(document, kind, location, data=payload,
                                               artifact=artifact, disposition=disposition,
@@ -866,6 +879,7 @@ def inspect_package_members(members, name: str, context: InspectionContext, docu
             is_xml = suffix in XML_SUFFIXES or any(
                 media in ("application/xml", "text/xml") or media.endswith("+xml") for media in media_types)
             if (payload is None or not is_xml or part in encrypted or _is_html(part, media_types)
+                    or _is_apple_double(part, payload)
                     or (payload == b"" and ((part in empty_resources and not media_types) or part.endswith("/")))
                     or any(part.startswith(child_prefix) for child_prefix in child_prefixes)
                     or member_stage != stage):
@@ -907,7 +921,8 @@ def inspect_package_members(members, name: str, context: InspectionContext, docu
         component, artifact = records[ordinal]
         suffix = PurePosixPath(part).suffix.lower()
         media_types = resource_types.get(part, [])
-        kind = _resource_kind(part, media_types)
+        apple_double = _is_apple_double(part, payload)
+        kind = "package-member" if apple_double else _resource_kind(part, media_types)
         if media_types:
             context.finding(document, "inventory", "package-resource-types", location,
                             component=component, artifact=artifact, target=part, media_types=media_types)
@@ -933,6 +948,8 @@ def inspect_package_members(members, name: str, context: InspectionContext, docu
             context.finding(document, "attachments", "opaque-package-resource", location,
                             component=component, artifact=artifact, target=part,
                             reason="no semantic reader for this resource type")
+        if apple_double:
+            continue
         if _is_html(part, media_types):
             scan_html(payload, part, context, document, location=location)
         elif (ordinal, part) in roots and suffix != ".rels":
@@ -963,5 +980,5 @@ def inspect_package_members(members, name: str, context: InspectionContext, docu
         context.cover(document, capability, "complete", "all package member occurrences scanned")
     _inspect_directories(groups, members, source_index, context, document, scan_embedded_members)
     return tuple((ordinal, part, None if source_index[ordinal, part].get("encrypted") else payload)
-                 for ordinal, part, payload in members
-                 if not any(part.startswith(child_prefix) for child_prefix in child_prefixes))
+                 for ordinal, part, payload in members if not _is_apple_double(part, payload)
+                 and not any(part.startswith(child_prefix) for child_prefix in child_prefixes))

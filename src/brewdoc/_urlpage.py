@@ -452,10 +452,15 @@ def _module_preload(node) -> bool:
             and bool((attrs.get("href") or "").strip()))
 
 
+def _own_host(host: str, own: frozenset) -> bool:
+    """Tell whether a host is one of the page's own or below one of them."""
+    return any(host == name or host.endswith("." + name) for name in own)
+
+
 def _tracked(source: str, own: frozenset) -> bool:
-    """Tell whether a script source names a known tracker; the page's own host names none."""
+    """Tell whether a script source names a known tracker; the page's own hosts name none."""
     host = _SOURCE_HOST.match(source)
-    return _TRACKERS.search(source[host.end():] if host and host[1].lower() in own else source) is not None
+    return _TRACKERS.search(source[host.end():] if host and _own_host(host[1].lower(), own) else source) is not None
 
 
 def _external_startup(scripts) -> tuple[bool, bool]:

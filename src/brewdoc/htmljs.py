@@ -35,6 +35,8 @@ SETTLE_MS = 500
 START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16
 # Microseconds for one engine step, at most as long as a fast computer needs: at least 23.5 on an Apple M4 Max.
 STEP_US = 20
+# Host calls that run page code. Each is a task of its own, like each script and each drain of promise jobs.
+_TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer'))
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
 STACK_LIMIT = 1048576
@@ -837,7 +839,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         # The budget of one call stops page code. This is our own fixed code, so only the total time limits it.
         native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap', budget=math.inf)
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
-                 'RunTimer', 'Clock', 'Waiting', 'Errors', 'Ready', 'Shadow',
+                 'RunTimer', 'Clock', 'Task', 'Waiting', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript', 'TrackModule', 'Modules',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation')
         names += ('RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')
@@ -854,6 +856,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase',
                      'RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')):
                 raise BrewdocError('JS resource recovery callback refused')
+            if name in _TASKS:
+                native.call('__smallTask')
             value = native.snapshot() if name == 'Snapshot' else native.call('__small' + name, *args)
             reached = reached_limit()
             if process_memory() > PROCESS_LIMIT:
@@ -918,6 +922,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             call('SetBase', base)
         def drain():
             """Drain native jobs under the cumulative per-capture cap."""
+            native.call('__smallTask')
             try:
                 native.jobs()
             finally:
@@ -961,6 +966,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                         aliases = {callback: selector for selector, callback in _stored_writes(text)
                                    if callback and selector in targets}
                     call('StartScript', script['index'], json.dumps(aliases) if aliases else '')
+                native.call('__smallTask')
                 try:
                     native.eval(text, name, module=module, meta_url=name if script['src'] else script_base)
                     if active:

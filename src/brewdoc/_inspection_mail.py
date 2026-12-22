@@ -10,6 +10,7 @@ import quopri
 import re
 from email import policy
 from email.header import decode_header
+from email.headerregistry import AddressHeader
 from email.parser import BytesHeaderParser
 from pathlib import PurePath
 
@@ -22,6 +23,8 @@ _MAIL_CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms
 _SUPPORTED = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
                         ".ods", ".odt", ".odp", ".html", ".htm", ".epub", ".eml", ".md", ".txt"))
 _ENCODED_WORD = re.compile(r"=\?([^?]+)\?([bBqQ])\?([^?]*)\?=")
+# Quoted strings are matched only to skip them.
+_EMPTY_GROUP = re.compile(r'("(?:\\.|[^"\\])*+"?)|:;', re.S)
 # Keep CRLF indivisible even when adjacent lines use different endings.
 _HEADER_SEPARATOR = re.compile(rb"(?>\r\n|[\r\n]){2}")
 _MIME_SUFFIXES = {
@@ -166,6 +169,20 @@ def inspect_mail(data: bytes, name: str, context: InspectionContext,
         context.problem(document, _MAIL_CAPABILITIES, "MIME inspection failed: %s" % exc, root_location)
 
 
+def _parsed_header(headers, name: str, value: str):
+    """Parse one header and reject the defects the standard library reports."""
+    if issubclass(headers.policy.header_factory[name], AddressHeader):
+        # Python reads a comment or blank after "name: ;" but not after "name:;".
+        value = _EMPTY_GROUP.sub(lambda match: match[1] or ": ;", value)
+    try:
+        parsed = headers.policy.header_fetch_parse(name, value)
+    except AttributeError as exc:  # Python 3.12 fails on other text after a group.
+        raise ValueError("malformed header: InvalidHeaderDefect") from exc
+    if parsed.defects:
+        raise ValueError("malformed header: " + ", ".join(type(item).__name__ for item in parsed.defects))
+    return parsed
+
+
 def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionContext,
            document: str, scan_html, scan_embedded, scan_text, source_offset=0) -> None:
     """Read one bounded header block and traverse its original body spans."""
@@ -193,11 +210,11 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
                 context.check("decoded_bytes", context.consumed["decoded_bytes"] + len(original) * 4, header_location)
                 text = _decoded_header(value)
                 context.charge("decoded_bytes", len(text.encode("utf-8")), header_location)
-                parsed = headers.policy.header_fetch_parse(header_name, value)
-                if parsed.defects:
-                    raise ValueError("malformed header: " + ", ".join(type(item).__name__ for item in parsed.defects))
+                parsed = _parsed_header(headers, header_name, value)
+                groups = [{"name": group.display_name, "members": [str(member) for member in group.addresses]}
+                          for group in getattr(parsed, "groups", ()) if group.display_name is not None]
                 context.finding(document, "text", "mime-header", header_location,
-                                text=text, raw=original.decode("latin1"))
+                                text=text, raw=original.decode("latin1"), **({"groups": groups} if groups else {}))
             except (ValueError, LookupError, UnicodeError, binascii.Error) as exc:
                 context.finding(document, "text", "mime-header", header_location,
                                 raw=original.decode("latin1"), decoding_error=str(exc))

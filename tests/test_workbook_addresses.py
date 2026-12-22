@@ -365,6 +365,42 @@ def test_text_that_only_looks_like_a_lost_pdf_glyph_stays_in_cells_and_sheet_nam
         ["- Hidden sheets: 1 (`%s`)" % name], 0, {"nbsp": 1}), "a workbook has characters, no glyphs without a name"
 
 
+@pytest.mark.corpus
+@pytest.mark.parametrize("selection, lines", [
+    (None, ["- Hidden sheets: 2 (`Sheet2`, `Sheet3`)"]),
+    (("Sheet1", "Sheet3", "Sheet4", "Sheet5", "Sheet6"), [
+        "- Hidden sheets: 2 (`Sheet2`, `Sheet3`)", "- Sheets left out by --sheet: 3 (`Sheet2`, `Sheet7`, `Sheet8`)"]),
+], ids=["all", "selected"])
+def test_summary_names_the_hidden_and_unselected_sheets_of_an_xlsb(tmp_path, selection, lines):
+    # GIVEN an XLSB of eight sheets with a hidden and a very hidden one
+    path = edited(tmp_path / "hidden.xlsb", FIXTURES / "xlsb/calamine-issue127.xlsb", [
+        ("xl/workbook.bin", struct.pack("<II", 0, number) + _wide("rId%d" % number) + name,
+         struct.pack("<II", state, number) + _wide("rId%d" % number) + name)
+        for number, state in ((2, 1), (3, 2)) for name in (_wide("Sheet%d" % number),)])
+    # WHEN it is converted and inspected
+    code, _receipt, markdown = brewdoc.run(path, sheets=selection)
+    places = [(item["location"]["part"], item["location"]["sheet"], item["location"]["sheet_ordinal"])
+              for item in brewdoc.inspect_document(path)["findings"] if item["kind"] == "sheet"]
+    # THEN each name stands once in the summary and each sheet record has its name and place
+    assert (code, [line for line in markdown.split("\n") if line.startswith(("- Hidden sheets", "- Sheets left"))],
+            places) == (0, lines, [("xl/workbook.bin", "Sheet%d" % number, number) for number in range(1, 9)]), (
+        "a reader must learn which sheets the text or the workbook hides")
+
+
+def test_extension_of_a_string_item_is_no_text_of_its_cell(tmp_path):
+    # GIVEN plain and raised inline strings whose extension list holds a text element
+    extension = "<extLst><ext><t>HIDDEN</t></ext></extLst>"
+    raised = '<r><t>m</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>2</t></r>'
+    path = fidelity_book(tmp_path / "extension.xlsx", '<row r="1">%s</row>' % "".join(
+        '<c r="%s1" t="inlineStr"><is>%s%s</is></c>' % (column, text, extension)
+        for column, text in (("A", "<t>plain</t>"), ("B", raised))), "Data")
+    # WHEN the workbook is converted
+    code, _receipt, markdown = brewdoc.run(path)
+    # THEN only the runs and the text of each item are shown
+    assert (code, body(markdown)) == (0, sheet_body("Data", ("Source range: A1:B1",), "AB", "| 1 | plain | m² |\n")), (
+        "Excel does not show the text of an extension")
+
+
 def test_unselected_sheets_do_not_spend_the_budget_of_a_selected_sheet(tmp_path, monkeypatch):
     # GIVEN a workbook whose sheets together exceed the element limit that the selected sheet fits
     path = formula_book(tmp_path / "book.xlsx")
