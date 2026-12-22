@@ -253,7 +253,7 @@ start. Repeated `run()` calls inside one process are not measured.
 
 ## Compare observations
 
-For a complete current run, check all 110 capture locations, helper exits, tool
+For a complete current run, check all 112 capture locations, helper exits, tool
 statuses and `capture_errors`. A command exit of zero does not override incomplete capture.
 Verify hashes of saved artifacts before review. Keep scan refusals and other
 failures visible in the result table.
