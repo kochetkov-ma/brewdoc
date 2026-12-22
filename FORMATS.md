@@ -141,8 +141,9 @@ does not reconstruct images, figures or text drawn only inside them.
 
 When other bytes, such as saved HTTP headers, stand before `%PDF-` within the first 1,024 bytes,
 BrewDoc reads the document from that header on and keeps those bytes in the inspection report.
-A glyph without a readable character prints as `[font-glyph:FONT:CODE]`, never as a guessed
-letter. A PDF without pages is refused.
+A glyph without a readable character prints as `[font-glyph:FONT:CODE]`. When a font gives a code
+up to 127 only a number for a name, BrewDoc prints the character of the base encoding, which can
+differ from the page. A PDF without pages is refused.
 
 BrewDoc processes each page independently. Separate grids can share an enclosing frame.
 Physical rules take precedence over inferred alignment. Within ruled tables, glyphs are

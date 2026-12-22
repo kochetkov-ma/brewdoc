@@ -11,9 +11,10 @@ from itertools import groupby, pairwise
 
 from pdfminer.encodingdb import name2unicode
 from pdfminer.layout import LTChar
+from pdfminer.pdfexceptions import PDFException
 from pdfminer.pdfinterp import PDFPageInterpreter
-from pdfminer.pdftypes import list_value, resolve1, stream_value
-from pdfminer.psparser import PSLiteral
+from pdfminer.pdftypes import PDFStream, dict_value, list_value, resolve1, stream_value
+from pdfminer.psparser import KWD, LIT, PSException, PSLiteral
 from pdfminer.utils import apply_matrix_pt, get_bound
 from pdfplumber.page import PDFPageAggregatorWithMarkedContent
 from pdfplumber.utils import extract_text, extract_words, get_bbox_overlap, resolve_and_decode
@@ -49,6 +50,7 @@ REPEATS_AS_HEAD = 3      # a first/last line this many pages share is furniture,
 
 TEXT_TABLE = {"vertical_strategy": "text", "horizontal_strategy": "text"}
 
+TEX_SIGNS = (162, 163, 165, 167)         # cent, pound, yen and section, where TeX sign fonts agree with the standard
 PDF_GLYPHS = {"−": "-", "α": "[alpha]", "β": "[beta]", "θ": "[theta]", "π": "[pi]",
               "ϕ": "[phi-symbol]", "σ": "[sigma]", "τ": "[tau]", "∇": "[nabla]",
               "∈": "[in]", "≻": "[succeeds]", "∑": "[sum]", "∏": "[product]",
@@ -1455,6 +1457,30 @@ def _clipped_layout(page, contents):
             char["_clip"] = clip
 
 
+def _late_trailers(document):
+    """Read the tables again when an object follows a trailer at once, which pdfminer takes for no trailer."""
+    parser = document._parser
+    if parser.fallback or all(table.get_trailer() for table in document.xrefs):
+        return
+    handle, tables = parser.do_keyword, []
+
+    def do_keyword(position, word):
+        """Hand out a trailer that waits below `N G obj`."""
+        if word is KWD(b"obj") and len(parser.curstack) == 3 and isinstance(parser.curstack[0][1], dict):
+            parser.add_results(parser.pop(3)[0])
+        else:
+            handle(position, word)
+
+    parser.do_keyword = do_keyword
+    try:
+        document.read_xref_from(parser, document.find_xref(parser), tables)
+    except (PSException, RecursionError):
+        return                      # the tables behind the trailer are damaged; the ones before it stay
+    finally:
+        parser.do_keyword = handle
+    document.xrefs[:] = tables
+
+
 def _named_codes(manager):
     """Correct each loaded font by the glyph names of its encoding, where pdfminer guesses or gives U+FFFD."""
     load, done = manager.get_font, set()
@@ -1468,22 +1494,25 @@ def _named_codes(manager):
         encoding, letters = resolve1(spec.get("Encoding")), getattr(font, "cid2unicode", None)
         if letters is None or not isinstance(encoding, dict):
             return font
-        mapped = getattr(font.unicode_map, "cid2unichr", {})
-        code = 0
+        mapped, names, code = getattr(font.unicode_map, "cid2unichr", {}), {}, 0
         for item in list_value(encoding.get("Differences", [])):
             if isinstance(item, int):
                 code = item
             elif isinstance(item, PSLiteral):
-                try:
-                    letter = name2unicode(item.name)
-                except (KeyError, ValueError):
-                    # pdfminer keeps the letter of the base encoding; old TeX fonts name ASCII codes `a49` for `1`.
-                    if code > 127 and item.name != ".notdef":
-                        letters.pop(code, None)
-                else:
-                    if mapped.get(code) in ("", "\ufffd"):
-                        mapped[code] = letter
+                names[code] = item.name
                 code += 1
+        # A TeX font without letters holds signs, and these stand at the codes of the base encoding.
+        kept = () if any(code < 128 and chr(code).isalpha() for code in names) else TEX_SIGNS
+        for code, name in names.items():
+            try:
+                letter = name2unicode(name)
+            except (KeyError, ValueError):
+                # pdfminer keeps the letter of the base encoding; old TeX fonts name ASCII codes `a49` for `1`.
+                if code > 127 and name != ".notdef" and code not in kept:
+                    letters.pop(code, None)
+            else:
+                if mapped.get(code) in ("", "\0", "\ufffd"):
+                    mapped[code] = letter
         return font
 
     manager.get_font = get_font
@@ -1523,12 +1552,29 @@ def _low_octal(data: bytes) -> bytes:
                   lambda escape: b"\\%d" % (int(escape[1]) - 4) if escape[1] else escape[0], data)
 
 
+def _repair_forms(resources):
+    """Repair the octal escapes of every form that these resources reach, once for each form."""
+    waiting = [resources]
+    while waiting:
+        for item in dict_value(dict_value(waiting.pop()).get("XObject", {})).values():
+            form = resolve1(item)
+            if not isinstance(form, PDFStream) or form.attrs.get("Subtype") is not LIT("Form") or hasattr(form, "_repaired"):
+                continue
+            form._repaired = True
+            waiting.append(form.attrs.get("Resources", {}))
+            try:
+                form.data = _low_octal(form.get_data())
+            except PDFException:
+                continue            # only a form that is drawn may refuse the page, and pdfminer does that
+
+
 def _inline_layout(page, found):
     """Recover text clips and repair page contents for pdfminer layout only: octal escapes, false JPEG terminators."""
     _char_objects(page)
+    _repair_forms(page.page_obj.resources)
     original = page.page_obj.contents
     contents = list(original)
-    clipped = False
+    clipped, notice = False, "Page %d: inline image data may stand in the text." % page.page_number
     for index, item in enumerate(original):
         stream = stream_value(item)
         data = stream.get_data()
@@ -1554,7 +1600,7 @@ def _inline_layout(page, found):
                         layout = bytearray(data)
                     layout[start + match.start()] = 0
         except (ContentError, InspectionLimit, UnicodeDecodeError):
-            found.append("Page %d: inline image data may stand in the text." % page.page_number)
+            found += [notice] * (notice not in found)
             continue
         if layout is not None:
             contents[index] = copy(stream)

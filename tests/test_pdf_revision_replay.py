@@ -1,5 +1,7 @@
 """Unchanged PDF content is decoded once per file while every revision keeps its own evidence."""
 
+import zlib
+
 import pytest
 
 from brewdoc import _inspection_pdf
@@ -161,3 +163,22 @@ def test_changed_object_moves_no_occurrence_of_an_older_revision(tmp_path):
     # THEN it reports what it reports as the only revision
     assert shown == [[(4, "Object/Resources/XObject/X1"), (3, "Object/AP/N/On"), (4, "Object/Resources/XObject/X1")]] * 2, (
         "work done for another revision must not change what this one shows")
+
+
+@pytest.mark.parametrize(("body", "limits", "reason"), [
+    pytest.param(zlib.compress(b" " * 50_000), {"payload_bytes": 20_000}, "payload_bytes limit exceeded", id="over-the-limit"),
+    pytest.param(zlib.compress(b" " * 50_000)[:-9], None, "Flate stream", id="damaged"),
+])
+def test_unreadable_stream_is_unpacked_once_for_all_revisions(tmp_path, monkeypatch, body, limits, reason):
+    # GIVEN three revisions beside one stream that cannot be unpacked
+    source, unpacked, unpack = _pdf(_objects(o12=_stream(body, b"/Filter /FlateDecode"), o13=b"null")), [], _inspection_pdf._filtered
+    for number in (1, 2):
+        source, _metadata = _table_revision(source, [(13, 0, b"%d" % number)])
+    path = tmp_path / "refused.pdf"
+    path.write_bytes(source)
+    monkeypatch.setattr(_inspection_pdf, "_filtered", lambda *a: unpacked.append(1) or unpack(*a))
+    # WHEN every revision asks for it
+    report, _payloads = _inspect_document(path, _limits=limits)
+    text = next(item for item in report["coverage"] if item["capability"] == "text")
+    # THEN it is refused again from memory and the gap stays named
+    assert (len(unpacked), reason in text["reason"], text["status"] == "complete") == (1, True, False), "a refusal must cost once"
