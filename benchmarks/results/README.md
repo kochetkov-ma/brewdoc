@@ -8,7 +8,8 @@ scenarios, 120 live pages, seven historical controls and a repeat of the
 from the independent sample. See the [offline capture instructions](../websites/README.md).
 
 The [0.12.0 comparison with other tools](0.12.0/competitors/README.md) holds the scores behind the
-[results page](../../docs/benchmarks.md).
+[results page](../../docs/benchmarks.md). [pdf-work.json](0.12.0/pdf-work.json) holds the work and memory of 68 PDF files
+in 0.11.1 and 0.12.0. We used these files while writing the PDF rules, so they are no random sample.
 
 | Versions | Selection | Execution per pass and version | Source review |
 |---|---|---|---|

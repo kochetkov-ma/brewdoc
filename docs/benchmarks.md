@@ -20,7 +20,7 @@ BrewDoc 0.12.0 against twelve other local tools, also where BrewDoc loses.
 
 200 pages of [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), whose maker also makes a PDF tool. No OCR, no AI models. With its models Docling reaches 0.908, 0.930 and 0.832.
 
-**With the default output of every tool BrewDoc is last in text order (0.575) and tables (0.210), and has 0.257 in headings.** The page text is the same, but the file also holds a table of facts about the source, a contents list and a page heading. Beside one page that is half the file, and it counts as wrong text. If you want only the text, use `--body-only`, as in the table above.
+**With the default output of every tool BrewDoc is last in text order (0.575) and tables (0.210), and has 0.257 in headings.** The file then also holds facts about the source, a contents list and a page heading. Beside one page that is half the file, and it counts as wrong text. Use `--body-only` for the text alone, as above.
 
 **We studied these pages while writing BrewDoc's PDF rules, so expect lower scores on new files.** Without the 51 pages we studied most BrewDoc has 0.925, 0.749 and 0.853, but the other pages are easier for it. anydoc and LiteParse are still ahead in tables with 0.824 and 0.817.
 
@@ -38,7 +38,7 @@ BrewDoc 0.11.0 had 0.904 and 0.470, and found no headings. Our goal for tables w
 | Xberg 1.5.5 | 0.903 | 0.018 | 0.009 | 30 of 30 |
 | Docling 2.159.1 | 0.860 | 0.011 | 0.011 | 30 of 30 |
 
-30 public files that nobody at BrewDoc opened before the measurement. **BrewDoc failed on one of them with an internal error.** This test found the fault. We fixed it before the release and did not measure again, so the numbers include the failure. BrewDoc 0.11.0 read all 30, with 0.866, 0.052 and 0.071.
+30 public files that nobody at BrewDoc opened before the measurement. **BrewDoc failed on one of them with an internal error.** We fixed this before the release and did not measure again, so the numbers include the failure. BrewDoc 0.11.0 read all 30, with 0.866, 0.052 and 0.071.
 
 BrewDoc is also last for added numbers, those that Poppler does not find: 0.121, with the failed file counted as 1. Docling with its AI models hit the memory limit on 19 of the 30 files.
 
@@ -46,7 +46,7 @@ Two files do not count in the averages, by a rule added after the download: Popp
 
 ## Which files can each tool read?
 
-BrewDoc and Xberg convert the most, 54 of 56 files. BrewDoc refuses a scan and slides without readable text.
+BrewDoc and Xberg convert the most, 54 of 56 files.
 
 | Tool | Converted | Refused with a reason | Not supported | Failed |
 |---|---:|---:|---:|---:|
@@ -59,11 +59,11 @@ BrewDoc and Xberg convert the most, 54 of 56 files. BrewDoc refuses a scan and s
 
 56 test files of BrewDoc in 15 formats, which favors BrewDoc. Failed means crashed, stopped at a limit, or empty but reported as success.
 
-In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/tree/main/bench) BrewDoc keeps 97.5% of the sentences whole, about equal to Xberg with 97.8%. In 13 other files it keeps all, as do Xberg and Docling.
+In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/tree/main/bench) BrewDoc keeps 97.5% of the sentences whole, about equal to Xberg with 97.8%.
 
 ## Which tool finds the main text of a saved web page?
 
-**Trafilatura is best with an F1 of 0.883, BrewDoc has 0.849.** Trafilatura leaves out clearly more menus and other unwanted text. BrewDoc keeps the most of the main text, recall 0.980. With default output BrewDoc has an F1 of 0.741 and Trafilatura 0.885.
+**Trafilatura is best with an F1 of 0.883, BrewDoc has 0.849.** Trafilatura leaves out clearly more menus and other unwanted text. BrewDoc keeps the most of the main text. With default output BrewDoc has an F1 of 0.741 and Trafilatura 0.885.
 
 | Tool | F1 | Precision | Recall |
 |---|---:|---:|---:|
@@ -77,13 +77,14 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 ## Which tool finds the facts on live web pages?
 
-**On pages that need scripts BrewDoc finds almost nothing: 4 of 112 facts.** Lightpanda finds all 112 and Crawl4AI 100 when told to wait for the page. BrewDoc finds every fact on static pages, and about as many as the best on mixed pages.
+**On pages that need scripts BrewDoc finds almost nothing: 4 of 112 facts.** Lightpanda finds all 112 and Crawl4AI 100 when told to wait for the page. **Script pages are no better than in 0.11.0**, mixed pages rose from 98 to 103 facts.
 
 BrewDoc refused 29 of its 40 loads of script pages, marked 9 as partial and passed 2 as complete with 1 of 6 facts. In 120 loads 0.11.0 called an empty file a success 14 times, 0.12.0 never.
 
 | Tool | Static pages | Mixed pages | Script pages |
 |---|---:|---:|---:|
 | BrewDoc 0.12.0 | **109 of 109** | 103 of 112 | 4 of 112 |
+| BrewDoc 0.11.0 | **109 of 109** | 98 of 112 | 4 of 112 |
 | Lightpanda 1.0.10 | **109 of 109** | 102 of 112 | 17 of 112 |
 | Lightpanda, `--wait-until networkidle` | **109 of 109** | **108 of 112** | **112 of 112** |
 | Crawl4AI 0.9.6 | 103 of 109 | 105 of 112 | 18 of 112 |
@@ -111,14 +112,15 @@ Without the 17 questions that the model can answer without a document, BrewDoc i
 
 ## Speed and memory
 
-Most files need less work and memory than in 0.11.1. Two long PDF files need 22% more work: their inspection report used to stop at an error and now reads further.
+48 of 68 PDF files need 3 to 60% less processor work than in 0.11.1. **But 16 need 7 to 68% more**, mostly because their inspection report now reads further. Five need up to 91% more memory. [All 68 files](../benchmarks/results/0.12.0/pdf-work.json), public releases, Mac with M4 Max.
+
+An earlier test from source code, without a refused scan (+5% here, -9% above):
 
 | 0.11.1 → 0.12.0 | Processor instructions | Peak memory |
 |---|---:|---:|
 | Seven PDF files | -20 to -58% | -13 to -58% |
 | `sp800-88.pdf` | +22% | -44% |
 | `steo.pdf` | +22% | +22% |
-| A scan, refused by both | +5% | -3% |
 | One ODS, one EPUB, one PPTX | -22 to -30% | -33 to -72% |
 | HTML table, 90,000 cells | -14% | -60% |
 | XLSB, 2 million cells | -15% | -70% |
