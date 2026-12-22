@@ -6,7 +6,7 @@ import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
-from brewdoc import selfcheck, service
+from brewdoc import _pdf_lines, selfcheck, service
 from test_pdf_cells import grid, line
 from test_pdf_regressions import source_lines, text_op
 
@@ -53,3 +53,23 @@ def test_clipped_line_follows_its_visible_cell_across_a_row_rule(tmp_path, clip,
     assert (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1")) == (
         0, 1, ["| Item | Stock |", "| --- | --- |", *records],
     ), "the clipped continuation must attach once to the record that owns its visible ink"
+
+
+def script_glyph(text, x0, x1, baseline, size):
+    return {"text": text, "x0": x0, "x1": x1, "top": baseline - 0.8 * size, "bottom": baseline + 0.2 * size,
+            "size": size, "fontname": "Body", "upright": True, "matrix": (1, 0, 0, 1, x0, -baseline)}
+
+
+@pytest.mark.parametrize("left_host", [0, 1], ids=["left-host-lower-address", "left-host-higher-address"])
+def test_equally_near_hosts_of_a_script_do_not_depend_on_memory_addresses(left_host):
+    # GIVEN a small run exactly between two hosts on one line, the left one itself a script of the line below
+    hosts = sorted(({}, {}), key=id)
+    left, right = hosts[left_host], hosts[1 - left_host]
+    left.update(script_glyph("a", 20, 24, 95, 5))
+    right.update(script_glyph("B", 36, 46, 95, 10))
+    lines = [[script_glyph("X", 10, 20, 100, 10)], [left, right], [script_glyph("r", 24, 36, 92, 3)]]
+    # WHEN the small run joins one of them
+    joined = _pdf_lines._attach_scripts(lines)
+    # THEN reading order decides the tie, wherever the glyph objects live
+    assert ["".join(char["text"] for char in line) for line in joined] == ["B", "Xar"], (
+        "an exact tie must go to the left host")

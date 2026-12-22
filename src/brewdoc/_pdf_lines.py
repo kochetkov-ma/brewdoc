@@ -196,8 +196,8 @@ def _attach_scripts(lines, bars=()):
                         gap = min((x for a, b in spans for x in ((a - c["x1"]) / c["size"], (c["x0"] - b) / c["size"] / 2) if -0.2 <= x <= (0.5 if bar else SCRIPT_GAP)),
                                   default=None)
                         if gap is not None:
-                            hosts.append((abs(_baseline(c) - _baseline(run[0])), abs(gap), other, id(c), c))
-            for *_, other, _, c in sorted(hosts, key=lambda h: h[:4]):
+                            hosts.append((abs(_baseline(c) - _baseline(run[0])), abs(gap), other, c))
+            for *_, other, c in sorted(hosts, key=lambda h: h[:3]):       # the sort is stable: the left host wins a tie
                 middle = (run[0]["top"] + run[0]["bottom"]) / 2
                 if c["top"] < middle < c["bottom"]:
                     beside[id(c)].append((number, c))
