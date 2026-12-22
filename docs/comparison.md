@@ -16,7 +16,7 @@ Facts on this page were checked on 2026-12-21 and 2026-12-22 in each project's o
 | Values of PowerPoint charts | [MarkItDown](https://github.com/microsoft/markitdown) | Writes the chart data as a table. BrewDoc prints only the chart's name |
 | Know what is missing in the Markdown | BrewDoc | The [receipt](receipt.md) names the losses of every file. We found no other tool on this page that does this |
 | Workbooks in every Excel and ODS format, complete | BrewDoc | Prints every filled cell or refuses, see [Spreadsheets](formats/spreadsheets.md) |
-| Links, macros, scripts and hidden parts of a file | BrewDoc | Every file ends with a [summary](receipt.md#source-summary) of them. The [inspection report](receipt.md#inspection-report) has all details |
+| Links, macros, scripts and hidden parts of a file | BrewDoc | The Markdown ends with a [summary](receipt.md#source-summary) of them. The [inspection report](receipt.md#inspection-report) has all details |
 | All 15 formats offline with one tool | BrewDoc, [Xberg](https://github.com/xberg-io/xberg) | No other tool below reads all of them |
 
 ## Document tools

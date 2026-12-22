@@ -30,6 +30,7 @@ Caption: Florence's weekly lesson timetable
 | `<code>`, `<pre>` | `` `code` ``, a fenced block with its language |
 | Task list | `- [x] done`, `- [ ] open` |
 | List or line break in a table cell | `red<br>green` |
+| Code of several lines in a table cell | `Code: text="…"` in the cell |
 | `<hr>` | `***` |
 | Picture with a description | `![Chart](chart.png)`, or the description alone without a usable address |
 | Icon link with a label for screen readers | `[Search](/s)` |
@@ -56,7 +57,7 @@ body content outside the selected article or main subtree and navigation inside 
 - Scripts and everything they would add. BrewDoc never runs scripts of a local file.
 - Style sheets. Only styles written on an element itself count, such as `display:none`.
 - Page menus, headers, footers and side columns outside the main content. A header with the page's `<h1>` stays.
-- Form fields and their values. Labels and useful button texts stay.
+- Form fields and their values. Labels, useful button texts and the checkboxes of task lists stay.
 - Drawings (SVG) apart from their text, canvas, audio, video and embedded pages.
 - Pictures without a description.
 - Content that the page itself hides, for example with `hidden` or `aria-hidden="true"`.

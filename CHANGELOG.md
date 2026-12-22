@@ -8,7 +8,7 @@ Every version number links to its full release notes and downloads.
 
 **Look at these first, they can change your results**
 
-- The Markdown file ends with a short `## Source summary` instead of all source data. The sections `Links`, `Active content` and `Extracted content` are gone. Their data is in a separate file: `--artifact inspection/report=report.json`.
+- The Markdown file ends with a short `## Source summary` instead of all source data, or with nothing when there is nothing to list. The sections `Links`, `Active content` and `Extracted content` are gone. Their data is in a separate file: `--artifact inspection/report=report.json`.
 - `--body-only` writes no source data at all. Its headings start at `#`, and a sheet name is always printed.
 - Workbook cells show units, dates and whole numbers as people write them: `12.34%`, `2024-03-15`, `50` instead of `50.0`. The cell address no longer stands in the cell. Empty formatted cells are listed below the table.
 - Word and OpenDocument chapters start only at Title and Heading 1, so `unit_keys` in the receipt changes.
@@ -16,7 +16,8 @@ Every version number links to its full release notes and downloads.
 - The receipt lists fewer `artifacts` and gains `artifacts_total` and `hint`. The text of `reason` changed for many refusals.
 - A document or web page without any readable text is refused.
 - Some wrong commands end with exit code 2 instead of 1. `--out` and `--artifact` refuse file names of other input formats, such as `a.docx`.
-- Workbooks above 2,000,000 filled cells are refused by name.
+- Workbooks above 2,000,000 filled cells are refused by name. A cut `.xlsb` sheet is refused too.
+- The Python function `render_pdf()` writes raised and lowered digits as `m^2` and `H_2O`. Before, `m²` became `m2`.
 - When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
 
 **New**
@@ -26,15 +27,18 @@ Every version number links to its full release notes and downloads.
 - HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
 - HTML files may end in `.htm`.
 - EPUB: larger books, and books with a fixed page layout.
-- PDF: files with other bytes before the start convert. A letter that the font does not name prints as `[font-glyph:FONT:CODE]`.
+- PDF: raised and lowered text keeps its position, as in `10⁶` and `H₂O`. Fractions print as `1/2`. Arabic and Hebrew lines print in reading order.
+- PDF: files with other bytes before the start or a damaged page list convert. A letter that the font does not name prints as `[font-glyph:FONT:CODE]`.
+- Workbooks: raised and lowered text in a cell keeps its position. The report lists the comments of `.xlsb` files.
 - Mail: damaged, mislabelled and multi-part messages convert, and the receipt names what could not be read.
-- Websites: the type of a document comes from its content, page redirects are followed, and every refusal names its cause. Scripts also run on nearly empty pages, more browser functions work, and a redirect by a script is reported.
+- Websites: the type of a document comes from its content, page redirects are followed, and every refusal names its cause. Scripts also run on nearly empty pages, more browser functions work, and a redirect by a script is reported. The load of your computer no longer decides which timers run.
 - Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.
 
 **Better**
 
 - PDF files convert with less work. TODO:changelog-speed
 - BrewDoc loads only the reader of the format it converts, so small files convert faster.
+- Files with a large source report need less memory: 51 instead of 136 MiB for one of our test books, compared with 0.11.1.
 - Standalone downloads are about half as large. The Linux one runs on systems with glibc 2.28 or newer, such as RHEL 8.
 - npm works with Node.js 24.21 to 26. HTML and web pages work with Python 3.15.
 - New documentation: one short page per topic.

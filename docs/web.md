@@ -74,7 +74,7 @@ BrewDoc never solves a captcha and never logs in. It knows captcha pages only by
 - Only public addresses on the ports 80 and 443. Every name lookup, connection and redirect is checked.
 - No cookies, no passwords, no proxy settings from your system.
 - Certificates are checked with the trust store of your operating system. macOS and Windows may fetch a missing intermediate certificate themselves, outside BrewDoc's address checks.
-- No request is sent twice.
+- A failed request is not repeated.
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, and only from the same site.
 - Scripts have no access to your files or programs. The engine runs in its own process with limits for time and memory. This is no full sandbox against a flaw in the engine itself.
 
@@ -84,8 +84,8 @@ BrewDoc never solves a captcha and never logs in. It knows captcha pages only by
 
 ## Known problems
 
-- Pages that need layout, scrolling, a login or a video player stay incomplete or are refused.
-- Text loaded only after scrolling or a click is missing.
+- Pages that need layout, a login or a video player stay incomplete or are refused.
+- Text loaded only after a click is missing. An endless list loads at most five more parts.
 - The same address can give another result later, because pages change. A saved page always gives the same result.
 - A file with a wrong label can still print as unreadable text when nothing in its first bytes gives it away.
 - `--sheet` and `--artifact` do not work with `--url`. Download the file first.

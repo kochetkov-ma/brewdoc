@@ -16,7 +16,7 @@ Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .htm .epub .
 
 Always use `--out`. Line 1 of the output is JSON: `file_ok` true or false, `reason`, after a refusal `hint` with the next step, `not_carried` with the losses.
 
-The Markdown ends with `## Source summary`: macros, comments, hidden sheets and more that the text does not show. `--body-only` leaves it out.
+If the source holds more than the text shows, such as macros, comments or hidden sheets, the Markdown ends with `## Source summary`. `--body-only` leaves it out.
 
 Exit codes: 0 converted, 1 refused (read `reason` and `hint`), 2 wrong command (read standard error).
 

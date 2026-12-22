@@ -84,7 +84,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 
 ## Web addresses
 
-With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added. Useful parts:
+With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added:
 
 | Field | Meaning |
 |---|---|
@@ -95,7 +95,7 @@ With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added. Usefu
 | `final_url`, `redirect_count`, `http_status` | Where the address led |
 | `render_js`, `mode` | The chosen script mode, and what really ran |
 | `charset`, `charset_source` | The character set of the page and where it was named |
-| `refusal_stage`, `challenge` | The step that refused, and the name of a captcha service |
+| `refusal_stage`, `challenge` | The step that refused, and a captcha or login that was found |
 
 Query values in addresses are removed from the receipt.
 
@@ -118,7 +118,7 @@ The receipt lists the first three kinds, the report all keys. `inspection/report
 
 ## Source summary
 
-The Markdown ends with a short list of what the source holds besides the text. The end of [calamine-any_sheets.xlsx](../tests/fixtures/xlsx/calamine-any_sheets.xlsx), with `--sheet Visible`:
+The Markdown ends with a short list of what else the source holds. It is left out when there is nothing to list. The end of [calamine-any_sheets.xlsx](../tests/fixtures/xlsx/calamine-any_sheets.xlsx), with `--sheet Visible`:
 
 ```markdown
 ## Source summary
@@ -127,19 +127,19 @@ The Markdown ends with a short list of what the source holds besides the text. T
 - Sheets left out by --sheet: 3 (`Hidden`, `VeryHidden`, `Chart`)
 - Text outside the body: charts, document properties
 
-All details are in the report (91 entries): `--artifact inspection/report=report.json`.
+To save the full report, add `--artifact inspection/report=report.json`.
 ```
 
-- **Kinds:** macros, scripts, actions, attachments, hidden sheets, rows and text, links, form fields, formulas, pictures, comments, deleted text, and inner files that BrewDoc cannot read.
+- **Kinds:** macros, scripts, actions, attachments, hidden parts, links, form fields, formulas, pictures, comments, deleted text, and other files inside that are not converted.
 - **Links** are counted, and only addresses that the text lacks are named.
-- **Gaps** come first: `Source check incomplete:` with the part and the reason.
+- **Gaps** come first: `Source check incomplete in …:` with each reason once.
 - **Size:** at most 2 KB. Longer lists end with `and 12 more`.
 
 A program can cut the file at the comment `<!-- brewdoc-inspection/1 … -->` before it.
 
 ## Inspection report
 
-The report is a second, independent look at the original file. It lists every link, script, macro, form, formula, hidden sheet, attachment and picture with its exact place.
+The report is a second look at the original file. It lists every link, script, macro, form, formula, hidden sheet, attachment and picture with its exact place.
 
 - `coverage` says for each kind if it was read: `complete`, `partial`, `unavailable` or `not_applicable`, with the reason.
 - `findings` holds the items, `artifacts` the parts that you can save.
@@ -156,7 +156,7 @@ The report is a second, independent look at the original file. It lists every li
 | Line for each page, sheet, chapter or slide | `## Sheet 1: "Q1"`, with a link target | `# Q1`. Made-up names such as `# Page 2` only when there are several |
 | The document | Yes | Yes |
 | Headings of the document | From `###` | One level below that line, or from `#` |
-| [Source summary](#source-summary) | Yes | No |
+| [Source summary](#source-summary) | If there is something to list | No |
 
 `.md` and `.txt` files get no added parts and keep every byte.
 

@@ -26,7 +26,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The main section holds only a loading message, and a script file is linked.
 - The main section is empty, and a module or a deferred script is linked.
 - A short page writes its content with `document.write`.
-- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. BrewDoc then runs the scripts only to be sure: they can add text, but the page never loses any.
+- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. BrewDoc then runs the scripts only to be sure: they can add text, but the page never loses any. If they change nothing, the result is `static`. Known trackers are not requested.
 
 A login page or a captcha is refused before any script runs. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
 
@@ -34,9 +34,16 @@ BrewDoc can miss a page that looks complete but loads more later. Use `--render-
 
 ## When the capture ends
 
-Scripts are done when no request is open, no script is waiting and no timer is due within 500 ms. BrewDoc waits for a later timer only when it can see that the timer fills an empty or `Loading…` container. When nothing is left over and nothing failed, the capture is `settled`, otherwise `partial`.
+Scripts are done when no request is open, no script is waiting and no timer is due within 500 ms. BrewDoc waits for a later timer in two cases:
 
-After 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`.
+- It can see that the timer fills an empty or `Loading…` container. The limit is 12 seconds of page time.
+- The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`. The limit is 3 seconds of page time, or 100 timers.
+
+When nothing is left over and nothing failed, the capture is `settled`, otherwise `partial`.
+
+**Page time** is a clock of its own. It counts 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When nothing else is left to do, it jumps to the next timer. So the load of your computer does not decide which timers run. `Date` starts at the real date in the time zone of your computer, so a page that prints today's date changes every day.
+
+In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`.
 
 ## Why a capture is partial
 
@@ -85,12 +92,12 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Network | `fetch` and `XMLHttpRequest` with GET. Other sites must allow it by CORS |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL`, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` and `toLocaleString` for English and UTC. Another language or time zone is an error |
+| Language | `Intl` for English and UTC. Another language or time zone is an error. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed width of 1,024 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
 
-**Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports.
+**Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
 
 **Not supported:** clicks of a user, frames, workers, WebSockets, closed shadow roots, import maps, audio and video, logins, POST requests.
 
@@ -107,6 +114,7 @@ There is one exception for POST. On `hn.algolia.com`, with `--render-js auto` or
 | A script clears the content it should fill | The original page. `partial` |
 | The page needs more than 100 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, or breaks a safety rule | Refused |
+| The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
 | The engine crashes or cannot be stopped | Refused |
 
 A short page that was readable before its scripts ran is not refused for these reasons. It stays as loaded, as `partial`.
@@ -145,6 +153,7 @@ The numbers for requests, sizes, timers, memory and time are on the [limits page
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
 - Sites built with frameworks that need missing browser functions stay partial or are refused.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
-- On a very busy computer a page may hit the time limit and come out `partial`.
+- On a very busy or slow computer a large page may hit the time limit and come out `partial`.
+- A script that waits for a long time in a loop instead of using a timer is stopped after 0.25 seconds of work. The result is `partial`.
 
 Up: [Websites](web.md) · Next: [Limits](limits.md) · [Receipt](receipt.md)

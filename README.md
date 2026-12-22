@@ -47,7 +47,7 @@ The goods arrive within **10 working days**.[^1] See the [price list](https://ex
 [^1]: Public holidays do not count.
 ```
 
-This is the output with `--body-only`. Without it, the file also starts with a title, metadata and contents, and ends with a [short summary][summary] of what else the source holds, such as macros, comments or hidden sheets.
+This is the output with `--body-only`. Without it, the file also starts with a title, metadata and contents, and ends with a [short summary][summary] when the source holds more, such as macros, comments or hidden sheets.
 
 ## Five commands
 
@@ -78,7 +78,7 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 
 ## Results
 
-**Which tool reads PDF pages best?** 200 pages, no OCR. 1.000 is perfect.
+**Which tool reads PDF pages best?** 200 pages, no OCR, no AI models. 1.000 is perfect. We studied these pages while writing BrewDoc, so expect lower scores on new files.
 
 TODO:readme-verdict
 

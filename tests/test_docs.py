@@ -106,7 +106,7 @@ LIMITS = {
                       number(htmlurl._REQUEST_LIMIT), number(htmlurl._REDIRECT_LIMIT), size(_urlcss.MAX_CSS),
                       "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
-    "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "0.25 s", "45 s", "64 MiB",
+    "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "0.25 s", "45 s", size(htmljs.BYTE_LIMIT), "64 MiB",
                 size(htmljs.PROCESS_LIMIT), "2,000", "200", "200", "200", "64 KiB"],
     "Inspection report": [size(REPORT["source_bytes"]), size(REPORT["decoded_bytes"]), number(REPORT["records"]),
                           number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"])],
@@ -181,8 +181,7 @@ def page_five(path: Path) -> str:
 @pytest.mark.parametrize("name,convert", [
     pytest.param("README.md", body, id="readme"),
     pytest.param("../receipt.md", summary, id="source-summary"),
-    pytest.param("pdf.md", page_five, id="pdf", marks=pytest.mark.xfail(
-        raises=AssertionError, strict=True, reason="0.12.0 step open: decoded math signs of PDF text")),
+    pytest.param("pdf.md", page_five, id="pdf"),
     pytest.param("word.md", body, id="word"),
     pytest.param("slides.md", body, id="slides"),
     pytest.param("spreadsheets.md", body, id="spreadsheets"),

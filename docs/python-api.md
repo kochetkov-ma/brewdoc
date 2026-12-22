@@ -41,7 +41,7 @@ markdown, counters = brewdoc.render_book("book.xlsx", sheets=("Q1",))
 | `render_html`, `render_epub`, `render_book` | HTML, EPUB, workbooks | Unicode |
 | `render_pdf`, `render_doc`, `render_presentation` | PDF, `.docx`, `.pptx` | Plain ASCII, kept for older programs. Use `run` for Unicode |
 
-In ASCII, `render_doc` and `render_presentation` write `10⁶` as `10^6` and `H₂O` as `H_2O`. `render_pdf` drops the position: `m²` becomes `m2`.
+In ASCII, `10⁶` prints as `10^6`, `H₂O` as `H_2O` and `é` as `e`. Characters without such a form print as `?`. `render_pdf` writes some signs as words, such as `[sum]`.
 
 ## Formulas and macros
 
