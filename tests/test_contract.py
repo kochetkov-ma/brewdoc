@@ -19,6 +19,7 @@ from inspection_contract import rendering_bytes, rendering_result
 import brewdoc
 from brewdoc import common, selfcheck, service
 from brewdoc.cli import main
+from brewdoc.docx import ROUTE as DOC_ROUTE
 
 from test_fixtures import HTML_SUPPORTED, RECEIPTS, SUPPORTED, fixture_files, sources_rows
 
@@ -692,10 +693,7 @@ def test_unexpected_route_error_returns_the_full_refusal_and_preserves_output(tm
         pytest.param("growth.docx", lambda path: docx(path, GROWTH_REGULATORS), {
             "artifacts": [], "broken_ligature_words": 0, "columns_split": 0,
             "dropped": zero_tally()["dropped"], "file_ok": True,
-            "markdown_schema": "brewdoc.markdown/2", "not_carried": [
-                "images, charts and the text drawn inside them",
-                "tracked changes, comments, footnotes, headers and footers",
-                "a table's own formatting - only its cells, row by row"],
+            "markdown_schema": "brewdoc.markdown/2", "not_carried": list(DOC_ROUTE.not_carried),
             "receipt_schema": "brewdoc.receipt/1",
             "reason": "doc rendered: 1 chapters, 1 tables, 1 text regions, 0 column splits",
             "route": "doc", "source": "growth.docx", "tables": 1, "unit_kind": "chapter",
@@ -765,9 +763,7 @@ def test_cli_stdout_is_the_receipt_line_then_the_exact_out_file_bytes(tmp_path, 
             dict(NOT_APPLICABLE, name="growth.docx", suffix=".docx", route="doc",
                  unit="chapter", count=1, keys="chapter/000001", pages=0, sheets=0, chapters=1,
                  tables=1, text_regions=1,
-                 omissions="- images, charts and the text drawn inside them\n"
-                           "- tracked changes, comments, footnotes, headers and footers\n"
-                           "- a table's own formatting - only its cells, row by row",
+                 omissions="\n".join("- " + item for item in DOC_ROUTE.not_carried),
                  contents='- [Chapter 1: "Growth regulators"](#brewdoc-chapter-000001)'),
             '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Growth regulators"\n\n'
             "first line\nsecond line\n\n| Dose table |  |  |\n| --- | --- | --- |\n"
@@ -900,8 +896,14 @@ def test_a_pipe_in_a_source_filename_is_escaped_once_not_twice(tmp_path):
                      id="design-mix"),
         pytest.param('e.g. 3.5 - see "this" & that', {}, 'e.g. 3.5 - see "this" & that',
                      id="plain-prose"),
-        pytest.param("Hello, world! (see: {a} ~~x~~ = 1 + 2; 50% #1 | ok)", {},
-                     "Hello, world! (see: {a} ~~x~~ = 1 + 2; 50% #1 | ok)", id="inert-punctuation"),
+        pytest.param("Hello, world! (see: {a} ~5 ~/bin = 1 + 2; 50% #1 | ok)", {},
+                     "Hello, world! (see: {a} ~5 ~/bin = 1 + 2; 50% #1 | ok)", id="inert-punctuation"),
+        pytest.param("~~x~~ from ~5 to 10~ in REPORT~1.PDF \u00a0~6", {"preserve_unicode": True},
+                     "\\~\\~x\\~\\~ from ~5 to 10\\~ in REPORT\\~1.PDF \u00a0~6", id="tilde"),
+        # A bare address becomes a link, where a backslash would break it.
+        pytest.param("https://example.org/~rwh/ 5/~ x", {}, "https://example.org/~rwh/ 5/\\~ x", id="tilde-address"),
+        # GitHub reads `&#160;~ ` as a closing mark, because the reference ends in punctuation.
+        pytest.param("5\u00a0~ x\t~", {"literal": True}, "5&#160;\\~ x&#9;\\~", id="tilde-after-a-reference"),
         pytest.param("a `b` c", {}, "a \\`b\\` c", id="backtick"),
         pytest.param("_lead trail_ a_b 1_2 __init__ tika-testWORD_various", {},
                      "\\_lead trail\\_ a_b 1_2 \\_\\_init\\_\\_ tika-testWORD_various",
@@ -949,7 +951,7 @@ def test_the_markdown_escaper_marks_only_inline_syntax(text, options, expected):
         pytest.param("===", "\\===", id="setext-equals"),
         pytest.param("---", "\\---", id="setext-dash"),
         pytest.param("```", "\\`\\`\\`", id="backtick-fence"),
-        pytest.param("~~~ x", "\\~~~ x", id="tilde-fence"),
+        pytest.param("~~~ x", "\\~\\~\\~ x", id="tilde-fence"),
         pytest.param("| a | b |", "\\| a | b |", id="leading-pipe"),
         pytest.param(":-- | --:", "\\:-- | --:", id="delimiter-row"),
         pytest.param(":-", "\\:-", id="pipeless-left-delimiter"),
@@ -1074,8 +1076,8 @@ def test_a_docx_heading_cannot_forge_a_contents_link_or_unit_anchor(tmp_path):
 @pytest.mark.parametrize(
     ("fence", "escaped"),
     [
-        pytest.param("```", "\\```", id="backtick-fence"),
-        pytest.param("~~~~ x", "\\~~~~ x", id="tilde-fence-with-info"),
+        pytest.param("```", "\\`\\`\\`", id="backtick-fence"),
+        pytest.param("~~~~ x", "\\~\\~\\~\\~ x", id="tilde-fence-with-info"),
     ],
 )
 def test_a_docx_fence_line_cannot_swallow_the_next_chapter_heading(tmp_path, fence, escaped):
@@ -1089,7 +1091,7 @@ def test_a_docx_fence_line_cannot_swallow_the_next_chapter_heading(tmp_path, fen
     assert (code, markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):]) == (
         0, '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Intro"\n\n%s\n\nFirst\n\n'
            '<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "Next"\n\nSecond\n' % escaped,
-    ), "raw-route source text must not open a code block over later generated headings"
+    ), "source text must not open a code block over later generated headings"
 
 
 @pytest.mark.parametrize(

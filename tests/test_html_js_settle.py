@@ -331,7 +331,7 @@ def test_main_document_tls_failure_stays_a_hard_refusal(monkeypatch):
     acquisition = receipt['acquisition']
     # THEN the main-document TLS failure is never softened like a sub-request.
     assert (code, markdown, receipt['reason'], acquisition['capture_status'], acquisition['refusal_stage']) == (
-        1, '', 'URL acquisition refused during tls', 'refused', 'tls',
+        1, '', 'URL TLS certificate refused', 'refused', 'tls',
     ), 'only sub-request transport failures may become ancillary; the main document must refuse'
 
 

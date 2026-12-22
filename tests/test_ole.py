@@ -248,6 +248,33 @@ def test_shared_recognizer_preserves_all_fifteen_supported_names(suffix):
     assert result == filename, "supported source names must remain byte-for-byte unchanged"
 
 
+PDF = b"%PDF-1.4\n%%EOF\n"
+
+
+def stored(*members):
+    """Build a ZIP that stores a small PDF uncompressed under each member name."""
+    data = BytesIO()
+    with ZipFile(data, "w", ZIP_STORED) as archive:
+        for member in members:
+            archive.writestr(member, PDF)
+    return data.getvalue()
+
+
+@pytest.mark.parametrize("data,expected", [
+    (stored("report.pdf"), None),
+    (stored("word/media/report.pdf", "word/document.xml"), "Package.docx"),
+    (b"PK\x07\x08" + stored("report.pdf"), None),
+    (b"\n" + PDF, "Package.pdf"),
+], ids=["archive", "document", "spanned-archive", "bare-pdf"])
+def test_an_archive_that_stores_a_pdf_is_never_a_pdf(data, expected):
+    # GIVEN a PDF header where a bare PDF may have it, alone or inside an archive.
+    assert b"%PDF-" in data[:1024], "the PDF header must lie within the searched bytes"
+    # WHEN an embedded payload without a document suffix is recognized.
+    result = embedded_document_name("Package", data, InspectionContext(), {"kind": "compound"})
+    # THEN an archive is named by its own parts.
+    assert result == expected, "bytes that start as a ZIP must not be named after what they store"
+
+
 def test_compound_raw_pdf_stream_recurses_through_existing_pdf_inspector():
     # GIVEN an admitted Package stream containing a structurally valid PDF with a URI action.
     from brewdoc.inspection import _scan

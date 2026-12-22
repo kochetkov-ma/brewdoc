@@ -16,6 +16,7 @@ from inspection_contract import (readable_markdown, rendering_bytes, rendering_r
 
 from brewdoc import _html_encoding, cli, htmltext, render_html, service
 from brewdoc.common import BrewdocError
+from brewdoc.docx import ROUTE as DOC_ROUTE
 from test_contract import NOT_APPLICABLE, SCHEMA_TWO, docx, schema_two, zero_tally
 from test_epub import BANG_BEFORE_LINK, CODE_SPLIT_IMAGE_AND_BLANK_LINK, INLINE_BOUNDARY_WHITESPACE
 
@@ -220,7 +221,7 @@ def test_lexbor_recovers_exact_fragment_and_malformed_body(source, expected, lex
                      "Body\n", 1, "Untitled", id="landmark-table-in-nav-not-counted"),
         pytest.param('<h1>One</h1><h2>Two</h2><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>',
                      '### One\n\n#### Two\n\n##### Three\n\n###### Four\n\n'
-                     '**Heading 5: Five**\n\n**Heading 6: Six**\n', 6, "Untitled", id="heading-levels"),
+                     '###### Five\n\n###### Six\n', 6, "Untitled", id="heading-levels"),
         pytest.param('<h1>Issue #</h1><h2>##</h2><h3>C#</h3><h4>Tag ## x</h4>',
                      '### Issue \\#\n\n#### \\##\n\n##### C#\n\n###### Tag ## x\n', 4, "Untitled",
                      id="heading-atx-closing-run-escaped"),
@@ -1405,16 +1406,12 @@ def test_native_initialization_failures_preserve_package_legacy_and_html_refusal
     path.write_bytes(b'<p>Kept</p>')
     out.write_bytes(b"keep native destination\n")
     old_path = docx(tmp_path / "legacy.docx", '<w:p><w:r><w:t>Old text</w:t></w:r></w:p>')
-    old_omissions = ["images, charts and the text drawn inside them",
-                    "tracked changes, comments, footnotes, headers and footers",
-                    "a table's own formatting - only its cells, row by row"]
+    old_omissions = list(DOC_ROUTE.not_carried)
     old_body = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\nOld text\n'
     old_markdown = schema_two(old_path, old_body, **NOT_APPLICABLE, name="legacy.docx",
                               suffix=".docx", route="doc", unit="chapter", count=1,
                               keys="chapter/000001", pages=0, sheets=0, chapters=1, tables=0,
-                              text_regions=1, omissions="- images, charts and the text drawn inside them\n"
-                              "- tracked changes, comments, footnotes, headers and footers\n"
-                              "- a table's own formatting - only its cells, row by row",
+                              text_regions=1, omissions="\n".join("- " + item for item in old_omissions),
                               contents='- [Chapter 1: "Body"](#brewdoc-chapter-000001)')
     assert out.read_bytes() == b"keep native destination\n", "the native-failure sentinel must start intact"
     environment = {**os.environ, "TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path)}
@@ -1645,9 +1642,7 @@ def test_non_html_no_links_api_and_cli_return_normal_refusal_before_output(tmp_p
     out.write_bytes(b"preserved")
     assert rendering_result(service.run(path))[0] == 0, "the non-HTML source must otherwise convert successfully"
     expected = dict(expected_refusal("--no-links is an HTML-only option"), route="doc", source="sample.docx",
-                    not_carried=["images, charts and the text drawn inside them",
-                                 "tracked changes, comments, footnotes, headers and footers",
-                                 "a table's own formatting - only its cells, row by row"])
+                    not_carried=list(DOC_ROUTE.not_carried))
     # WHEN public API and CLI request --no-links for a non-HTML document
     result = rendering_result(service.run(path, out, links=False), output=out)
     code = cli.main([str(path), "--no-links", "--out", str(out)])
@@ -1673,9 +1668,9 @@ CELL_BLOCKS = [
     ('<h3>First</h3><h3>Second</h3>', 'First Second', '##### First\n\n##### Second\n', 2, "h3-siblings"),
     ('<h4>First</h4><h4>Second</h4>', 'First Second', '###### First\n\n###### Second\n', 2, "h4-siblings"),
     ('<h5>First</h5><h5>Second</h5>', 'First Second',
-     '**Heading 5: First**\n\n**Heading 5: Second**\n', 2, "h5-siblings"),
+     '###### First\n\n###### Second\n', 2, "h5-siblings"),
     ('<h6>First</h6><h6>Second</h6>', 'First Second',
-     '**Heading 6: First**\n\n**Heading 6: Second**\n', 2, "h6-siblings"),
+     '###### First\n\n###### Second\n', 2, "h6-siblings"),
     ('<ul><li><a href="/one">First</a></li><li><em>Second</em></li></ul>', '[First](/one) *Second*',
      '- [First](/one)\n- *Second*\n', 2, "linked-and-emphasized-list-items"),
     ('<ul><li>A|B &amp; &lt;C&gt;</li><li>café 東京</li></ul>', 'A\\|B & &lt;C> café 東京',

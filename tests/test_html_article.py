@@ -10,6 +10,7 @@ from inspection_contract import (rendering_bytes, rendering_result, rendering_st
 
 import brewdoc
 from brewdoc import cli, htmljs, htmltext, htmlurl, service
+from brewdoc.docx import ROUTE as DOC_ROUTE
 from test_contract import docx, zero_tally
 from test_html import HTML_OMISSIONS, expected_document, expected_receipt, supported_html
 from test_html_url import RAN_ENGINE, expected_url_success
@@ -380,9 +381,7 @@ def test_non_html_article_api_and_cli_return_normal_refusal_before_output(tmp_pa
     out.write_bytes(b"preserved")
     assert rendering_result(brewdoc.run(path))[0] == 0, "the non-HTML source must otherwise convert successfully"
     expected = dict(refused_receipt(path, "--article is an HTML-only option"), route="doc",
-                    not_carried=["images, charts and the text drawn inside them",
-                                 "tracked changes, comments, footnotes, headers and footers",
-                                 "a table's own formatting - only its cells, row by row"])
+                    not_carried=list(DOC_ROUTE.not_carried))
     # WHEN public API and CLI request article mode for a non-HTML document
     result = rendering_result(brewdoc.run(path, out, article=True), output=out)
     code = cli.main([str(path), "--article", "--out", str(out)])
@@ -531,7 +530,8 @@ def test_url_article_and_default_modes_preserve_complete_frozen_receipts_and_has
 @pytest.mark.parametrize("render_js,flags,mode", [
     (False, [], "auto"), (False, ["--no-render-js"], None), (True, ["--render-js"], "always"),
 ], ids=["default", "static", "frozen-js"])
-@pytest.mark.parametrize("source,content,regions,builders", UNSELECTABLE_OR_PEER_PAGES)
+@pytest.mark.parametrize("source,content,regions,builders", [
+    page for page in UNSELECTABLE_OR_PEER_PAGES if page.values[1]])  # an address without text refuses
 def test_url_article_cli_publishes_selected_or_fallback_output_with_complete_acquisition(
         tmp_path, monkeypatch, capsys, render_js, flags, mode, source, content, regions, builders):
     # GIVEN a frozen page without a nonempty candidate, or with peer articles, and an existing destination

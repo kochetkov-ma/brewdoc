@@ -257,15 +257,15 @@ def test_greek_and_operator_glyphs_keep_distinct_pdf_tokens(tmp_path):
     assert receipt["dropped"]["non_ascii_replaced"] == 0, "recognized symbols must not be counted as replacement loss"
 
 
-def test_pdf_notation_contract_does_not_change_shared_text_sanitising():
+def test_shared_ascii_text_keeps_a_minus_but_no_pdf_notation():
     # GIVEN the same glyphs outside the PDF-specific extraction route
     raw = "3.0e−4 β=π+∑"
     tally = common.new_tally()
     # WHEN the shared text sanitizer is used directly
     actual = common.sanitise(raw, tally)
-    # THEN the existing non-PDF normalization contract stays intact
+    # THEN the minus survives and the symbols that only the PDF route names stay counted losses
     assert (actual, tally["dropped"]["non_ascii_replaced"]) == (
-        "3.0e?4 ?=?+?", 4), "PDF notation support must not silently change shared text normalization"
+        "3.0e-4 ?=?+?", 3), "an exponent must keep its sign, and PDF notation must not leak into other routes"
 
 
 def test_displayed_fraction_keeps_its_bar_between_numerator_and_denominator(tmp_path):

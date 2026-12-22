@@ -235,7 +235,7 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
     pytest.param('<p>Before<script>secret</script>After<span hidden="hidden">hidden</span>Tail</p>',
                  "BeforeAfterTail\n", 1, 0, id="excluded-subtree-keeps-tail"),
     pytest.param('<h1>One</h1><h5>Five</h5><p><em>soft</em> <strong>bold</strong></p>',
-                 "### One\n\n**Heading 5: Five**\n\n*soft* **bold**\n", 3, 0,
+                 "### One\n\n###### Five\n\n*soft* **bold**\n", 3, 0,
                  id="headings-and-emphasis"),
     pytest.param('<hgroup><h2>I</h2><p>Subtitle</p></hgroup>',
                  "#### I\n\nSubtitle\n", 2, 0, id="hgroup-preserves-heading-and-subtitle"),
@@ -249,7 +249,7 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
     pytest.param('<p>AT&amp;T &amp;copy; snake_case *x* [y] &lt;z&gt; "q" a &gt; b # 1. C:\\d '
                  '_lead trail_ a_b ~~strike~~ (p) {c} !e C#</p>',
                  'AT&T &amp;copy; snake_case \\*x\\* \\[y\\] &lt;z> "q" a > b # 1. C:\\\\d '
-                 '\\_lead trail\\_ a_b ~~strike~~ (p) {c} !e C#\n', 1, 0,
+                 '\\_lead trail\\_ a_b \\~\\~strike\\~\\~ (p) {c} !e C#\n', 1, 0,
                  id="minimal-inline-escaping"),
     pytest.param('<p>a&amp;<span>amp;</span> c&amp;<span>co<span>p</span></span>y; '
                  'f<span>&amp;#</span>45; AT&amp;T x&amp;</p>',
@@ -264,7 +264,7 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
     pytest.param('<p>- dash</p><p>+ plus</p><p>1. one</p><p>2) two</p><p>1.5 kg</p><p>===</p>'
                  '<p>~~~ x</p><p>| a |</p><p>&gt; gt</p><blockquote><p># h</p></blockquote>',
                  '\\- dash\n\n\\+ plus\n\n1\\. one\n\n2\\) two\n\n1.5 kg\n\n\\===\n\n'
-                 '\\~~~ x\n\n\\| a |\n\n\\> gt\n\n> \\# h\n', 10, 0, id="line-start-escaping"),
+                 '\\~\\~\\~ x\n\n\\| a |\n\n\\> gt\n\n> \\# h\n', 10, 0, id="line-start-escaping"),
     pytest.param('<h1>Issue #</h1><h2>Step ##  </h2><h3>#</h3><h1>C# notes #x</h1><h1>C#</h1>'
                  '<h1># tag</h1><h2>Run<code>x</code>step #</h2>',
                  '### Issue \\#\n\n#### Step \\##\n\n##### \\#\n\n### C# notes #x\n\n### C#\n\n'

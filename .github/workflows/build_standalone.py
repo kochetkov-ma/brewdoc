@@ -105,7 +105,7 @@ def invalid_tls_probe(binary: Path, work: Path, environment: dict) -> dict:
     return tls_receipt(result)
 
 
-def zip_xml_refusal_case(work: Path) -> tuple[Path, Path, dict]:
+def zip_xml_refusal_case(work: Path, *, docx_structure: bool = True) -> tuple[Path, Path, dict]:
     """Create a valid DOCX one member beyond the approved archive-entry bound."""
     source, output = work / 'zip-member-limit.docx', work / 'zip-member-output.md'
     members = (
@@ -121,6 +121,12 @@ def zip_xml_refusal_case(work: Path) -> tuple[Path, Path, dict]:
         for ordinal in range(4095):
             package.writestr(zipfile.ZipInfo(f'ignored/{ordinal:04d}', date_time=(1980, 1, 1, 0, 0, 0)), b'')
     output.write_bytes(b'preserve existing output\n')
+    not_carried = (['images, charts, diagrams and embedded objects - only names and alternative text',
+                    'deleted and moved-away text, comments, page headers and footers',
+                    'text styling other than bold, italic, strikethrough, superscript and subscript']
+                   if docx_structure else  # Releases before 0.12.0
+                   ['images, charts and the text drawn inside them',
+                    'tracked changes, comments, footnotes, headers and footers'])
     receipt = {
         'file_ok': False, 'route': 'doc', 'reason': 'OOXML members limit exceeded: 4096',
         'source': source.name, 'out': None, 'receipt_schema': 'brewdoc.receipt/1',
@@ -129,17 +135,15 @@ def zip_xml_refusal_case(work: Path) -> tuple[Path, Path, dict]:
         'dropped': {'control_chars': 0, 'soft_hyphens': 0, 'nbsp': 0, 'pua_glyphs': 0,
                     'cid_survivors': 0, 'ligatures': 0, 'running_heads': 0, 'page_numbers': 0,
                     'non_ascii_replaced': 0},
-        'not_carried': ['images, charts and the text drawn inside them',
-                        'tracked changes, comments, footnotes, headers and footers',
-                        "a table's own formatting - only its cells, row by row"],
+        'not_carried': [*not_carried, "a table's own formatting - only its cells, row by row"],
     }
     return source, output, receipt
 
 
 def zip_xml_refusal_probe(arguments: list[str], work: Path, environment: dict, *,
-                          inspection: bool = True) -> dict:
+                          inspection: bool = True, docx_structure: bool = True) -> dict:
     """Require the real CLI to refuse excess ZIP members without changing output."""
-    source, output, expected = zip_xml_refusal_case(work)
+    source, output, expected = zip_xml_refusal_case(work, docx_structure=docx_structure)
     if not inspection:
         # Releases before 0.8.0 have no inspection artifact: exact plain refusal receipt only
         result = subprocess.run([*arguments, str(source), '--out', str(output)], cwd=work,

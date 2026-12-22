@@ -16,17 +16,18 @@ from brewdoc._inspection_html import inspect_plain_targets
 from brewdoc._inspection_mail import inspect_mail
 
 
+def package(members):
+    """Create exact in-memory ZIP bytes with uncompressed members."""
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, "w") as archive:
+        for name, data in members.items():
+            archive.writestr(zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0)), data)
+    return result.getvalue()
+
+
 def _attachment_cases():
     """Build native structure witnesses for every supported attachment MIME type."""
     from test_extraction_regressions import _image_button_pdf
-
-    def package(members):
-        """Create exact in-memory ZIP bytes with declared format members."""
-        result = io.BytesIO()
-        with zipfile.ZipFile(result, "w") as archive:
-            for name, data in members.items():
-                archive.writestr(zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0)), data)
-        return result.getvalue()
 
     return [
         ("application/pdf", ".pdf", _image_button_pdf()[0]),
@@ -87,6 +88,8 @@ def test_supported_attachment_types_recurse_without_relying_on_filename(media, s
 @pytest.mark.parametrize("media,payload", [
     ("application/pdf", b"%PDF-1.7\ntruncated"),
     ("application/pdf", b"ordinary non-PDF bytes"),
+    ("application/pdf", package({"report.pdf": b"%PDF-1.4\n%%EOF\n"})),
+    ("application/pdf", b"PK\x07\x08" + package({"report.pdf": b"%PDF-1.4\n%%EOF\n"})),
     ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\x03\x04truncated"),
     ("application/vnd.ms-excel", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
     ("message/rfc822", b"no message header or separator"),

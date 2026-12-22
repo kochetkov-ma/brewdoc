@@ -65,8 +65,6 @@ def test_instructions_do_not_override_separate_notices(monkeypatch, notice, stag
     ("<nav>Home</nav><main></main>", "defer", "settled", [URL, BOOT], "Station 9\n"),
     ("<app-root></app-root>", "type=module", "settled", [URL, BOOT], "Station 9\n"),
     (PRELOAD_MOUNT, "type=module", "settled", [URL, BOOT], "Station 9\n"),
-    (PRELOAD_MOUNT, "async type=module", "static", [URL], ""),
-    (PRELOAD_MOUNT, "type=application/json", "static", [URL], ""),
     (CATALOG + PRELOAD_MOUNT, "type=module", "static", [URL], "Pear 8 EUR\n"),
     ('<div id="catalog"></div>', "", "settled", [URL, BOOT], "Station 9\n"),
     (ARTICLE.format("Loading <!-- -->Salem<!-- -->…"), "type=module", "settled", [URL, BOOT],
@@ -76,7 +74,7 @@ def test_instructions_do_not_override_separate_notices(monkeypatch, notice, stag
     (CATALOG + '<aside id="app"></aside>', "defer", "static", [URL], "Pear 8 EUR\n"),
     (CATALOG + '<aside id="root"></aside>', "type=application/json", "static", [URL], "Pear 8 EUR\n"),
     (CATALOG + "<app-root></app-root>", "type=module", "static", [URL], "Pear 8 EUR\n"),
-], ids=["nav", "custom", "preload", "preload-async", "preload-inert", "preload-complete",
+], ids=["nav", "custom", "preload", "preload-complete",
         "identified-div", "named-external", "published", "widget", "inert", "complete"])
 def test_auto_starts_external_scripts_for_missing_primary_content(monkeypatch, body, attrs, status, requests, text):
     # GIVEN one possible startup script and no other resources
@@ -92,6 +90,23 @@ def test_auto_starts_external_scripts_for_missing_primary_content(monkeypatch, b
     assert (code, receipt["acquisition"]["capture_status"], calls, markdown) == (
         0, status, requests, text,
     ), "only a missing primary record warrants the script request"
+
+
+@pytest.mark.parametrize("attrs,reason", [
+    ("async type=module", "URL page has no readable text without its scripts"),
+    ("type=application/json", "URL page has no readable text"),
+], ids=["async-module", "inert"])
+def test_auto_refuses_an_empty_page_whose_script_is_no_startup_evidence(monkeypatch, attrs, reason):
+    # GIVEN an empty mount beside a script that Auto does not take for its startup
+    html = f'<html><body>{PRELOAD_MOUNT}<script {attrs} src="/boot.js"></script></body></html>'
+    calls = serve(htmlurl, monkeypatch, {URL: page_hop(html)})
+    assert calls == [], "script selection must start without prior requests"
+    # WHEN Auto evaluates the response
+    code, receipt, markdown = htmlurl._run_url(URL, render_js="auto")
+    # THEN no script runs and the empty page is no result
+    assert (code, receipt["reason"], receipt["acquisition"]["refusal_stage"], calls, markdown) == (
+        1, reason, "no_readable_text", [URL], "",
+    ), "an empty page must refuse and name scripts only when they could add text"
 
 
 @pytest.mark.parametrize("initial,script,status,kind,errors,text", [
@@ -271,12 +286,16 @@ def test_rendered_replacement_supersedes_original_record(monkeypatch, replacemen
     ), "never restore a superseded record"
 
 
+WITHDRAWN = (1, "refused", None, "")
+
+
 @pytest.mark.parametrize("initial,script,expected", [
-    ("Seat 8 EUR", """document.querySelector('main').innerHTML='<img alt="Sold out">'""", "![Sold out]()\n"),
-    ("Seat 8 EUR", """document.body.innerHTML='<main></main><input type="button" value="Sold out">'""", ""),
-    ("<p>Seat 8 EUR</p>", "document.querySelector('p').hidden=true", ""),
-    ("<p>Seat 8 EUR</p>", "document.querySelector('p').style.display='none'", ""),
-    ("<p>Seat 8 EUR</p>", "document.querySelector('p').setAttribute('aria-hidden','true')", ""),
+    ("Seat 8 EUR", """document.querySelector('main').innerHTML='<img alt="Sold out">'""",
+     (0, "settled", "javascript_dom", "![Sold out]()\n")),
+    ("Seat 8 EUR", """document.body.innerHTML='<main></main><input type="button" value="Sold out">'""", WITHDRAWN),
+    ("<p>Seat 8 EUR</p>", "document.querySelector('p').hidden=true", WITHDRAWN),
+    ("<p>Seat 8 EUR</p>", "document.querySelector('p').style.display='none'", WITHDRAWN),
+    ("<p>Seat 8 EUR</p>", "document.querySelector('p').setAttribute('aria-hidden','true')", WITHDRAWN),
 ], ids=["image", "button-outside-main", "hidden", "display", "aria"])
 def test_withdrawn_offer_prevents_stale_price_fallback(monkeypatch, initial, script, expected):
     # GIVEN a price that a script explicitly hides or replaces with an image
@@ -286,10 +305,9 @@ def test_withdrawn_offer_prevents_stale_price_fallback(monkeypatch, initial, scr
     # WHEN rendering removes the last text node
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="always", body_only=True))
     acquisition = receipt["acquisition"]
-    # THEN the final state supersedes the earlier price even without visible text nodes
-    assert (code, acquisition["capture_status"], acquisition["snapshot"]["kind"], markdown, calls) == (
-        0, "settled", "javascript_dom", expected, [URL],
-    ), "an explicit withdrawal must not restore a superseded offer"
+    # THEN the final state supersedes the earlier price, and a page left without text refuses
+    assert ((code, acquisition["capture_status"], acquisition["snapshot"]["kind"], markdown), calls) == (
+        expected, [URL]), "an explicit withdrawal must not restore a superseded offer"
 
 
 @pytest.mark.parametrize("mutation", ['.href="other/"', '.setAttribute("href","other/")'], ids=["property", "attribute"])
@@ -304,9 +322,8 @@ def test_changed_document_base_prevents_stale_offer_recovery(monkeypatch, mutati
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js="always", body_only=True))
     acquisition = receipt["acquisition"]
     # THEN a matching HTTP location alone cannot justify restoring the price
-    assert (code, acquisition["capture_status"], acquisition["snapshot"]["kind"], acquisition["effective_base_url"],
-            markdown, calls) == (
-        0, "settled", "javascript_dom", "https://fixture.test/other/", "", [URL],
+    assert (code, receipt["reason"], acquisition["snapshot"]["kind"], markdown, calls) == (
+        1, "URL page has no readable text", None, "", [URL],
     ), "a base change must prevent restoring a stale offer"
 
 
