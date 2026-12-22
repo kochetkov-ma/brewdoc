@@ -56,6 +56,29 @@ def compound_book(source):
     return bytes(header) + struct.pack("<128I", *allocation) + bytes(directory) + source + bytes(4096 - len(source))
 
 
+def compound_tree(*entries):
+    """Frame (name, stream bytes or None for a storage, next sibling, first child) entries as one standard CFB."""
+    start = 2 + len(entries) // 4                  # the table, then four directory entries per sector
+    directory, data, allocation = bytearray(512 * (start - 1)), b"", [0xFFFFFFFD, *range(2, start), 0xFFFFFFFE]
+    for position, (name, source, sibling, child) in enumerate((("Root Entry", None, None, 1), *entries)):
+        encoded = (name + "\0").encode("utf-16le")
+        directory[128 * position:128 * position + len(encoded)] = encoded
+        links = [0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF if child is None else child]
+        if sibling is not None:                   # a shorter name, then a smaller one, stands on the left
+            other = entries[sibling - 1][0]
+            links[(len(other), other.upper()) > (len(name), name.upper())] = sibling
+        struct.pack_into("<HBBIII", directory, 128 * position + 64, len(encoded),
+                         2 if source is not None else 1 if position else 5, 1, *links)
+        place = 0 if position else 0xFFFFFFFE
+        if source is not None:
+            place = start + len(data) // 512
+            allocation += [*range(place + 1, place + 8), 0xFFFFFFFE]
+            data += source + bytes(4096 - len(source))
+        struct.pack_into("<IQ", directory, 128 * position + 116, place, 4096 if source is not None else 0)
+    allocation += [0xFFFFFFFF] * (128 - len(allocation))
+    return compound_book(b"")[:512] + struct.pack("<128I", *allocation) + bytes(directory) + data
+
+
 def inspect_native_book(version, sheet_records, **limits):
     """Inspect a complete CFB Book with the declared native BIFF version."""
     from brewdoc._biff import inspect_biff_stream
@@ -945,7 +968,8 @@ def test_biff_headers_and_footers_keep_even_and_first_page_text():
     ], "all independent header variants must remain visible supplementary content"
 
 
-def test_biff_control_actions_resolve_names_and_retrieve_exact_ctls_range():
+@pytest.mark.parametrize("storage", ["", "MBD01/MBD02"], ids=["file", "embedded"])
+def test_biff_control_actions_resolve_names_and_retrieve_exact_ctls_range(storage):
     # GIVEN an OBJ macro name and a bounded control data reference to a CFB stream
     from brewdoc._biff import inspect_biff_stream
 
@@ -961,19 +985,21 @@ def test_biff_control_actions_resolve_names_and_retrieve_exact_ctls_range():
     body = struct.pack("<H", len(formula)) + formula + struct.pack("<II", 3, len(payload))
     obj = cmo + macro + flags + struct.pack("<HH", 9, len(body)) + body + bytes(4)
     data = stream(record(0x005D, obj), globals_records=record(0x0018, label))
-    streams = ({"name": "Ctls", "path": "Ctls", "kind": "stream", "data": b"abc" + payload + b"tail",
-                "location": {"kind": "compound", "path": "Ctls"}},)
+    paths = (storage + "/Ctls").lstrip("/"), "MBD03/Ctls"
+    streams = [{"name": "Ctls", "path": path, "kind": "stream", "data": data,
+                "location": {"kind": "compound", "path": path}}
+               for path, data in zip(paths, (b"abc" + payload + b"tail", b"bytes of another embedded workbook"))]
     assert streams[0]["data"][3:3 + len(payload)] == payload, "source range must contain exact control bytes"
     # WHEN the native object reader receives already inventoried CFB streams
     context = InspectionContext()
     document = context.document(data, "book.xls", parent=None, location={"kind": "source"})
-    inspect_biff_stream(data, "Workbook", context, document, streams=streams)
+    inspect_biff_stream(data, "Workbook", context, document, streams=streams, storage=storage)
     # THEN macro identity is resolved and control bytes remain passive retrievable evidence
     assert [item["target"] for item in context.findings if item["kind"] == "object-macro-name"] == [
         "Auto_Open",
     ], "object macro references must resolve against original defined-name ordinals"
-    finding = next(item for item in context.findings if item["kind"] == "object-data")
-    assert context.payloads[finding["artifact"]] == payload, "control source slices must be byte-identical"
+    slices = [context.payloads[item["artifact"]] for item in context.findings if item["kind"] == "object-data"]
+    assert slices == [payload], "control source slices must be byte-identical and belong to the same workbook"
 
 
 @pytest.mark.parametrize(("column", "reference"), [(2, "$C$5"), (0xC002, "R[4]C[2]")])

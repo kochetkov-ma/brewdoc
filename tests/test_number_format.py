@@ -321,9 +321,10 @@ def test_decimal_settings_of_the_calling_program_do_not_change_numbers():
 @pytest.mark.parametrize(("value", "expected"), [
     ("PT36H00M00S", "36:00:00"), ("PT255H10M10S", "255:10:10"), ("-PT06H00M00S", "-6:00:00"),
     ("PT08H20M00S", "08:20:00"), ("PT00H01M02.500000000S", "00:01:02.500000"), ("PT0S", "00:00:00"),
+    ("PT10H10M10.123456S", "10:10:10.123456"),
     ("PT08H19M59.999999997S", "08:20:00"), ("PT90M", "01:30:00"), ("P1DT2H", "26:00:00"), ("P2D", "48:00:00"),
     ("PT23H59M60S", "24:00:00"), ("P1Y2M", "P1Y2M"), ("PT", "PT"), ("P1DT", "P1DT"), ("", ""), ("8:20", "8:20"),
-    ("PT%sH" % ("9" * 5000), "PT%sH" % ("9" * 5000))], ids=range(17))
+    ("PT%sH" % ("9" * 5000), "PT%sH" % ("9" * 5000))], ids=range(18))
 def test_ods_duration_shows_clock_time_or_total_hours(value, expected):
     # GIVEN the stored text of an ODS time cell
     # WHEN it is written for a reader

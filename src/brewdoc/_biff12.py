@@ -17,6 +17,7 @@ SHARED_STRINGS_TYPE = "application/vnd.ms-excel.sharedStrings"
 OFFICE_RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 SEMANTICS = ("text", "cells", "formulas", "names", "links", "external_references",
              "hidden_structures", "macros", "forms", "attachments")
+SHORT_CELLS = range(12, 19)                        # the cell types 1 to 7 without a column number
 FRAME_RECORDS = {35, 36, 37, 38, 40, 42, 128, 129, 130, 131, 132, 133, 134,
                  135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
                  147, 151, 152, 153, 154, 155, 157, 158, 159, 160, 177, 178,
@@ -1270,6 +1271,20 @@ def _data_table(data):
                     "operation": "TABLE(" + ",".join(operands) + ")"}
 
 
+def _number_formats(parts, workbook_records):
+    """Read the format codes, the format id of each cell style and the 1904 date flag."""
+    codes, styles, active = {}, [], False
+    for _part, _ordinal, records in parts:
+        for kind, data, _location, _component in records if records and records[0][0] == 278 else ():
+            if kind == 44:
+                codes[struct.unpack_from("<H", data)[0]] = _wide(data, 2)[0]
+            elif kind in (617, 618):
+                active = kind == 617
+            elif kind == 47 and active:
+                styles.append(struct.unpack_from("<H", data, 2)[0])
+    return codes, styles, any(kind == 153 and data[0] & 1 for kind, data, _location, _component in workbook_records)
+
+
 def _sheet(records, sheet, strings, names, external, relationships, context, document,
            *, external_names=None, tables=None, metadata=None, caller_scopes=()):
     external = list(external)
@@ -1303,6 +1318,7 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
             context.problem(document, ("cells",) if kind == 176 else ("formulas",), str(exc), location)
     occupied = []
     pending_metadata = {}
+    column = -1
     for kind, data, original, component in records:
         location = {**original, "sheet": sheet["name"], "sheet_ordinal": sheet["ordinal"],
                     "workbook_scope": "unreferenced" if sheet["state"] == "unreferenced" else "workbook"}
@@ -1312,7 +1328,7 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                     context.problem(document, ("cells",),
                                     "metadata reference is not followed by a source cell in its row", location)
                     pending_metadata.clear()
-                row = _u32(data)
+                row, column = _u32(data), -1
                 _address(row, 0)
                 context.finding(document, "hidden_structures", "row", location, row=row + 1,
                                 hidden=bool(data[11] & 16), flags=data[11:13].hex())
@@ -1322,8 +1338,10 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                 if metadata is None or not 1 <= index <= len(metadata[category]):
                     raise ValueError("cell references an absent source metadata block")
                 pending_metadata[category] = {**metadata[category][index - 1], "reference_location": location}
-            elif 1 <= kind <= 11 or kind == 62:
+            elif 1 <= kind <= 18 or kind == 62:
                 cell_metadata, pending_metadata = pending_metadata, {}
+                if kind in SHORT_CELLS:            # these stand right behind the cell before
+                    kind, data = kind - 11, struct.pack("<I", column + 1) + data
                 column = _u32(data)
                 address = _address(row, column)
                 location.update(kind="workbook-cell", cell=address,
@@ -1350,18 +1368,19 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                     is_formula = True
                     table_source = {**table_source, "source_location": source_location}
                 merge = merges.find(row, column)
-                context.finding(document, "cells", "cell", location, component=component,
-                                value=value, value_type=value_type, formula=formula,
-                                cached_value_state=("blank" if value_type == "blank" else "present")
-                                if is_formula else "not_formula",
-                                error=value if value_type == "error" else None,
-                                merge_origin=merge.split(":")[0] if merge else None,
-                                merge_range=merge,
-                                style_reference=_u32(data, 4) & 0xFFFFFF,
-                                **({"metadata": cell_metadata} if cell_metadata else {}),
-                                **({"data_table": table_source} if table_source else {}),
-                                **({"shared_string_index": _u32(data, 8)} if kind == 7 else {}),
-                                **({"rich_text": rich} if rich is not None else {}))
+                style = _u32(data, 4) & 0xFFFFFF
+                context.cell(document, location, style=style, component=component,
+                             value=value, value_type=value_type, formula=formula,
+                             cached_value_state=("blank" if value_type == "blank" else "present")
+                             if is_formula else "not_formula",
+                             error=value if value_type == "error" else None,
+                             merge_origin=merge.split(":")[0] if merge else None,
+                             merge_range=merge,
+                             style_reference=style,
+                             **({"metadata": cell_metadata} if cell_metadata else {}),
+                             **({"data_table": table_source} if table_source else {}),
+                             **({"shared_string_index": _u32(data, 8)} if kind == 7 else {}),
+                             **({"rich_text": rich} if rich is not None else {}))
                 occupied.append((row, column))
             elif kind == 60:
                 first, last = _u32(data), _u32(data, 4)
@@ -1514,6 +1533,7 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
         return
     workbook_part, _ordinal, workbook_records = matching[0]
     active_strings = _active_strings(parts, native_types, relationships, workbook_part, context, document)
+    context.number_formats(lambda: _number_formats(parts, workbook_records))
     sheets = []
     names = []
     name_records = []
@@ -1690,14 +1710,15 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
             _sheet(records, sheet, (), (), (), relationships, context, document)
     understood = FRAME_RECORDS | STYLE_RECORDS | set(range(12)) | set(range(20, 33)) | {19, 39, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 62, 64, 148, 156,
                   176, 355, 357, 358, 359, 360, 362, 363, 364, 366, 367, 368, 369, 370, 371,
-                  426, 427, 428, 472, 479, 494, 550, 551, 552, 577, 578, 579, 580, 581, 582, 583,
+                  426, 427, 428, 472, 479, 494, 537, 550, 551, 552, 577, 578, 579, 580, 581, 582, 583,
                   584, 585, 586, 587, 588, 639, 644, 667, 2071, 332, 333, 334, 335, 336, 337,
                   338, 339, 340, 343, 344, 347, 348, 351, 352, 183, 184, 255, 256, 1036, 1053,
                   187, 188, 189, 190, 191, 192, 243, 244, 245, 246, 257, 258, 259, 260,
                   4096, 4097, 5002, 5003, 5099, 5108}
     for _part, _ordinal, records in parts:
+        in_sheet = any(kind == 129 for kind, *_rest in records)
         for kind, payload, location, component in records:
-            if kind not in understood:
+            if kind not in understood and not (in_sheet and kind in SHORT_CELLS):
                 context.finding(document, "inventory", "opaque-biff12-record", location,
                                 component=component, byte_size=len(payload),
                                 record_name=None, affected_capabilities=list(SEMANTICS))

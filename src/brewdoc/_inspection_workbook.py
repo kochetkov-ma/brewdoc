@@ -6,11 +6,13 @@ import contextlib
 import io
 import math
 import re
+import struct
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
 
@@ -18,6 +20,7 @@ from python_calamine import CalamineWorkbook
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit, json_bytes
 from brewdoc._merge_index import MergeIndex
+from brewdoc._number_format import BUILTIN, PLAIN, format_number, odf_duration, odf_number, parse_format
 from brewdoc.common import (BrewdocError, _ZipBudget, _local_name, _opc_main_part, _relationship_part,
                             _relationships, _resolve_ooxml_part, _xml_part, _xml_preflight, _zip_member_bytes)
 
@@ -26,19 +29,24 @@ TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 OFFICE_NS = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 CALCEXT_NS = "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0"
 STYLE_NS = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+DRAWING_TAG = "{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
 ODS_MEDIA = "application/vnd.oasis.opendocument.spreadsheet"
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
 XML_SST_RELATIONS = ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings",
                      "http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings")
-OUTSIDE_ROW = "worksheet cell outside a row"
 CELL_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)\Z")
 MAX_ROW, MAX_COLUMN = 1048576, 16384
 # The record that opens the workbook part of BIFF2, 3 and 4, or of BIFF5 and 8.
 GLOBALS_BOF = re.compile(rb"\x09(?:[\x00\x02\x04][\x04\x06]\x00|\x08[\x08\x10]\x00\x00[\x05\x06]\x05\x00)")
 # The encryption record as XOR in BIFF5, XOR in BIFF8, and RC4. UTF-16 text with a slash starts with the same bytes.
 FILEPASS = re.compile(rb"\x2F\x00(?:\x04\x00|\x06\x00\x00\x00|..\x01\x00[\x01-\x04]\x00)", re.DOTALL)
-# python-calamine allocates the whole spanned rectangle, about 40 bytes per cell.
+# Filled cells of all selected sheets. python-calamine also allocates every empty cell between them.
 MAX_GRID_CELLS = 2_000_000
+MISSING_RESULT = "[missing cached result]"
+XLSX_ESCAPE = re.compile(r"_x([0-9A-Fa-f]{4})_")
+# Record types that hold rows or cells: numbers in XLSB, text in XLS.
+CELL_RECORDS = frozenset((*range(19), 62, *("0x%04X" % kind for kind in (
+    1, 2, 3, 4, 5, 6, 7, 0x7E, 0xBD, 0xBE, 0xD6, 0xFD, 0x201, 0x203, 0x204, 0x205, 0x206, 0x207, 0x27E, 0x406))))
 # The report charges the same rectangle to the record limit it shares with every embedded document.
 MAX_REPORT_GRID_CELLS = 100_000
 ODS_BLANK_MIN = 16
@@ -298,11 +306,11 @@ def _merge(merges: MergeIndex, row: int, column: int) -> tuple[str | None, str |
 
 def _cell_record(context: InspectionContext, document: str, location: dict, *, value,
                  value_type: str, formula: str | None = None, cache: str = "not_formula",
-                 error: str | None = None, merge_origin=None, merge_range=None, note: str | None = None,
-                 **details) -> None:
-    context.finding(document, "cells", "cell", location, value=value, value_type=value_type,
-                    formula=formula, cached_value_state=cache, error=error,
-                    merge_origin=merge_origin, merge_range=merge_range, **details, **({"note": note} if note else {}))
+                 error: str | None = None, merge_origin=None, merge_range=None, style=None,
+                 note: str | None = None, **details) -> None:
+    context.cell(document, location, style=style, value=value, value_type=value_type,
+                 formula=formula, cached_value_state=cache, error=error,
+                 merge_origin=merge_origin, merge_range=merge_range, **details, **({"note": note} if note else {}))
     if formula is not None:
         context.finding(document, "formulas", "formula", location, text=formula,
                         cached_value_state=cache, **details)
@@ -417,7 +425,9 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
     seen = set()
     for source_row, row in _xlsx_rows(root):
         if source_row is None:
-            context.problem(document, ("cells", "formulas"), OUTSIDE_ROW,
+            if context.grid_only and not len(row):       # without a child it has no value to miss
+                continue
+            context.problem(document, ("cells", "formulas"), "worksheet cell outside a row",
                             _location(base, sheet, ordinal, row.attrib.get("r") or None))
             continue
         row_location = _location(base, sheet, ordinal) | {"row": source_row}
@@ -463,7 +473,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                                         target=hyperlink[1].replace('""', '"'), text=formula)
                 origin, span = _merge(merges, cell_row, column)
                 _cell_record(context, document, location, value=value, value_type=value_type,
-                             formula=formula, cache=cache, error=error,
+                             formula=formula, cache=cache, error=error, style=cell.attrib.get("s"),
                              merge_origin=origin, merge_range=span, **details)
                 if formula is not None and "macro" in sheet_type.lower():
                     context.finding(document, "macros", "xlm-formula", location, text=formula)
@@ -506,6 +516,20 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
     if "macro" in sheet_type.lower():
         context.finding(document, "macros", "xlm-sheet", _location(base, sheet, ordinal),
                         sheet_type=sheet_type, state=state)
+
+
+def _xlsx_formats(roots: list, relations: list, workbook_part: str, workbook: ET.Element) -> tuple[dict, list, bool]:
+    """Read the format codes, the format id of each cell style and the 1904 date flag."""
+    codes, styles = {}, []
+    targets = {_resolve_ooxml_part(workbook_part, relation.get("Target", "")) for relation in relations
+               if relation.get("Type", "").endswith("/styles") and relation.get("TargetMode") != "External"}
+    for _ordinal, part, root in roots:
+        if part in targets:
+            codes = {int(node.attrib["numFmtId"]): node.attrib.get("formatCode", "")
+                     for node in next(_descendants(root, "numFmts"), ())}
+            styles = [int(node.attrib.get("numFmtId", 0)) for node in next(_descendants(root, "cellXfs"), ())]
+    flag = next((node.attrib.get("date1904") for node in _descendants(workbook, "workbookPr")), None)
+    return codes, styles, flag in ("1", "true")
 
 
 def _xlsx_strings(roots: list, members: tuple, workbook_part: str, relations: list,
@@ -568,6 +592,7 @@ def _inspect_xlsx(members: tuple, data: bytes, context: InspectionContext, docum
     for workbook_ordinal, workbook_part, workbook in workbooks:
         relations = _relations(roots, workbook_part)
         strings = _xlsx_strings(roots, members, workbook_part, relations, context, document)
+        context.number_formats(lambda: _xlsx_formats(roots, relations, workbook_part, workbook))
         for ordinal, sheet in enumerate(_descendants(workbook, "sheet"), 1):
             attributes = _attrs(sheet)
             name = attributes.get("name", "[unnamed sheet]")
@@ -629,14 +654,20 @@ def _odf_attr(node: ET.Element, name: str, namespace: str = TABLE_NS, default=No
     return node.attrib.get("{%s}%s" % (namespace, name), default)
 
 
+def _odf_aside(node: ET.Element, context: InspectionContext) -> bool:
+    """Recognize comments and, in the readable grid, drawings and phonetic guides, whose text is not the cell's own."""
+    name = _local_name(node.tag)
+    return name == "annotation" or context.grid_only and (name == "ruby-text" or node.tag.startswith(DRAWING_TAG))
+
+
 def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> str:
-    """Preserve ODF paragraph boundaries and explicit repeated spaces, but leave out comments."""
+    """Preserve ODF paragraph boundaries and explicit repeated spaces, but leave out what is not the text itself."""
     pieces = []
     stack = [(node, False)]
     while stack:
         child, closing = stack.pop()
         name = _local_name(child.tag)
-        if name == "annotation" and not closing:
+        if not closing and _odf_aside(child, context):
             pieces.append(child.tail or "")
             continue
         if closing:
@@ -681,7 +712,7 @@ def _odf_value(cell: ET.Element, context: InspectionContext,
         return error, "error", error, error
     if string_value is None:
         string_value = text if any(next(_descendants(child, "p"), None) is not None for child in cell
-                                   if _local_name(child.tag) != "annotation") else None
+                                   if not _odf_aside(child, context)) else None
     if kind in ("float", "percentage", "currency"):
         return _json_value(float(raw)) if raw is not None else None, "number", None, raw
     if kind == "boolean":
@@ -750,6 +781,13 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                 formula, note = _odf_attr(cell, "formula"), _odf_note(cell, context, location)
                 metadata = (bool(set(_attrs(cell)) - {"number-columns-repeated"}) or kind != "blank"
                             or _local_name(cell.tag) == "covered-table-cell" or _child(cell, "annotation") is not None)
+                if (kind == "blank" and formula is None
+                        and not {"number-columns-spanned", "number-rows-spanned"} & _attrs(cell).keys()
+                        and context.blank_block(sheet, ordinal, (
+                            row_number, column, row_number + repeat_rows - 1, column + repeat_columns - 1),
+                            metadata and _local_name(cell.tag) == "table-cell")):
+                    column += repeat_columns
+                    continue
                 if value is None and formula is None and not metadata:
                     blank_ranges.append((column, repeat_columns, cell))
                 else:
@@ -788,7 +826,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                     _cell_record(context, document, location, value=value, value_type=kind,
                                  formula=formula, cache=cache, error=error, merge_origin=origin,
                                  merge_range=merge_range, raw_value=raw, source_attributes=cell.attrib,
-                                 source_repetition=repetition,      # repeated cells share one comment
+                                 source_repetition=repetition, style=cell,      # repeated cells share one comment
                                  note=note if (source_row, source_column) == (row_number, first_column) else None)
                 last_row, last_column = source_row, max(last_column, first_column + count - 1)
         row_number += repeat_rows
@@ -854,42 +892,88 @@ def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, p
         context.cover(document, capability, "complete", "all source ODS cells and metadata scanned")
 
 
-def _xls_streams(data: bytes, context: InspectionContext, document: str) -> tuple[tuple, list[dict]]:
-    """Return all compound streams and, of these, the BIFF workbook streams; unreadable ones have no data."""
-    from brewdoc._compound import read_compound
+def _is_book(entry: dict) -> bool:
+    return entry["kind"] == "stream" and entry["name"].casefold() in ("workbook", "book")
 
-    streams = read_compound(data, context, document)
-    return streams, [entry for entry in streams if entry["kind"] == "stream"
-                     and entry["name"].casefold() in ("workbook", "book")]
+
+def _shown_book(streams: Sequence[dict]) -> dict | None:
+    """Return the workbook stream of the file itself. A file for two Excel versions holds Book beside Workbook."""
+    own = [entry for entry in streams if _is_book(entry) and "/" not in entry["path"]]
+    return max(own, key=lambda entry: entry["name"].casefold(), default=None)
+
+
+def _xls_books(streams: Sequence[dict]) -> dict[str, list[dict]]:
+    """Group compound streams by workbook. An embedded one owns its storage, the file itself has the key ""."""
+    owners = {""}
+    for entry in streams:
+        if _is_book(entry):
+            storage = entry["path"].rpartition("/")[0]
+            owners.add(entry["path"] if storage == "@orphan" else storage)
+    groups = {owner: [] for owner in sorted(owners)}
+    for entry in streams:
+        owner = entry["path"]
+        while owner not in groups:
+            owner = owner.rpartition("/")[0]
+        groups[owner].append(entry)
+    return groups
 
 
 def _encrypted_xls(path: Path) -> bool:
     """Tell whether an XLS workbook stream is encrypted; an unreadable file is left to calamine."""
     from brewdoc._biff import find_filepass
+    from brewdoc._compound import read_compound
 
     try:
         data = path.read_bytes()
     except OSError:
         return False
-    _streams, workbooks = _xls_streams(data, _GridScan(), "document/000001")
-    if workbooks and all(entry["data"] is not None for entry in workbooks):
-        return any(find_filepass(entry["data"]) is not None for entry in workbooks)
-    # python-calamine also opens containers that the strict reader refuses, so walk the raw records behind the header.
-    found = (find_filepass(data, start.start()) for start in GLOBALS_BOF.finditer(data, 512))
-    return any(offset is not None and FILEPASS.match(data, offset) for offset in found)
+    book = _shown_book(read_compound(data, _GridScan(), "document/000001"))
+    if book is not None and book["data"] is not None:
+        return find_filepass(book["data"]) is not None
+    # python-calamine also opens containers that the strict reader refuses. Streams start at multiples of 64 bytes.
+    start = next((match.start() for match in GLOBALS_BOF.finditer(data, 512) if match.start() % 64 == 0), None)
+    offset = None if start is None else find_filepass(data, start)
+    return offset is not None and FILEPASS.match(data, offset) is not None
 
 
-def _inspect_xls(data: bytes, context: InspectionContext, document: str):
-    """Inspect every BIFF workbook stream and return the compound streams for payload readers."""
+def _inspect_xls(data: bytes, name: str, context: InspectionContext, document: str, scan_embedded) -> str | None:
+    """Inspect a compound file's workbook and, as separate documents, embedded ones. Return the shown stream."""
     from brewdoc._biff import inspect_biff_stream
+    from brewdoc._compound import read_compound
+    from brewdoc._ole import inspect_compound_payloads
+    from brewdoc._vba import inspect_vba
 
-    streams, workbooks = _xls_streams(data, context, document)
-    workbooks = [entry for entry in workbooks if entry["data"] is not None]
-    if not workbooks:
-        context.problem(document, WORKBOOK_CAPABILITIES, "CFB workbook stream missing", {"kind": "source"})
-    for entry in workbooks:
-        inspect_biff_stream(entry["data"], entry["name"], context, document, streams=streams)
-    return streams
+    documents = {}
+    entries = read_compound(data, context, document)
+    for storage, streams in _xls_books(entries).items():
+        books = [entry for entry in streams if _is_book(entry) and entry["data"] is not None]
+        parent = storage
+        while parent and (parent == storage or parent not in documents):
+            parent = parent.rpartition("/")[0]
+        owner, source = documents.get(parent, document), name
+        if storage and books:
+            location, component = books[0]["location"], books[0]["component"]
+            source = storage + ".xls"
+            try:
+                child = context.document(books[0]["data"], source, parent=owner, location=location, component=component)
+            except InspectionLimit as exc:
+                context.problem(owner, ("attachments",), str(exc), location)
+                continue
+            context.finding(owner, "attachments", "embedded-document", location,
+                            component=component, artifact=books[0]["artifact"], target=source)
+            context.cover(child, "inventory", "complete", "all streams of the embedded workbook inspected")
+            owner = child
+        elif not storage and not books:
+            context.problem(document, WORKBOOK_CAPABILITIES, "CFB workbook stream missing", {"kind": "source"})
+        documents[storage] = owner
+        for entry in books:
+            inspect_biff_stream(entry["data"], entry["name"], context, owner, streams=entries, storage=storage)
+        if any(entry["name"].casefold() in ("dir", "vba", "_vba_project", "project")
+               or "vba" in entry["path"].casefold().split("/") for entry in streams):
+            inspect_vba(data, source, context, owner, streams=streams)
+        inspect_compound_payloads(streams, source, context, owner, scan_embedded=scan_embedded)
+    shown = _shown_book(entries)
+    return shown and shown["name"]
 
 
 def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, document: str,
@@ -905,15 +989,9 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
                    or any(part in ("", ".", "..") for part in prefix[:-1].split("/"))):
         raise ValueError("invalid embedded workbook directory prefix")
     start = len(context.findings)
+    stream = None
     if suffix == ".xls":
-        from brewdoc._ole import inspect_compound_payloads
-        from brewdoc._vba import inspect_vba
-
-        streams = _inspect_xls(data, context, document)
-        if any(entry["name"].casefold() in ("dir", "vba", "_vba_project", "project")
-               or "vba" in entry["path"].casefold().split("/") for entry in streams):
-            inspect_vba(data, name, context, document, streams=streams)
-        inspect_compound_payloads(streams, name, context, document, scan_embedded=scan_embedded)
+        stream = _inspect_xls(data, name, context, document, scan_embedded)
     elif suffix == ".xlsb":
         from brewdoc._biff12 import inspect_biff12
 
@@ -932,6 +1010,8 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
                 or item["details"].get("value_type") in ("error", "blank")):
             continue
         location = item["location"]
+        if location.get("stream") != stream:         # python-calamine reads one stream of a file for two versions
+            continue
         row, column = _coordinate(location["cell"])
         key = (location["sheet"], row, column)
         if key in typed:
@@ -1066,32 +1146,41 @@ def _ods_blank_runs(findings: Sequence[dict], *, document: str, suffix: str) -> 
                  if not any(blocked[sheet, node >> n] & mask for n in range(node.bit_length())))
 
 
-def _workbook_cell_findings(report: dict) -> tuple[dict, ...]:
-    """Supply root-workbook source records from a complete report to the readable projection."""
-    root = report["documents"][0]["id"]
-    return tuple(item for item in report["findings"] if item["document"] == root
-                 and item["capability"] in ("cells", "hidden_structures"))
+@dataclass(slots=True)
+class GridSheet:
+    """What the readable grid needs from one sheet. A block is (top, left, bottom, right)."""
+
+    name: str | None
+    ordinal: int
+    display: str | None = None
+    rows: dict[int, dict[int, object]] = field(default_factory=dict)
+    blanks: list[tuple[int, int, int, int]] = field(default_factory=list)
+    merges: dict[str, tuple[int, int, int, int]] = field(default_factory=dict)
+    hidden_rows: list[tuple[int, int]] = field(default_factory=list)
+    hidden_columns: list[tuple[int, int]] = field(default_factory=list)
+    finished: bool = False
+    lost: dict[str | None, str] = field(default_factory=dict)  # reasons by address of an unread cell, None if unknown
+    gap: str | None = None
 
 
-def _cell_marker(details: dict) -> str | None:
-    """Return the readable text for a native fact that python-calamine reports as empty or zero."""
-    if details.get("error") is not None:
-        return details["error"]
-    if details.get("cached_value_state") == "missing":
-        return "[missing cached result]"
-    return "[blank]" if details.get("value_type") in ("blank", "empty") else None
+def _unescape(text: str) -> str:
+    """Decode the _xHHHH_ escapes of an XLSX string. Half of a surrogate pair cannot be written as UTF-8."""
+    text = XLSX_ESCAPE.sub(lambda match: chr(int(match[1], 16)), text)
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
 class _GridScan(InspectionContext):
-    """Collect native grid facts compactly when no complete report can supply them."""
+    """Collect values, formats and structure of the selected sheets without report records."""
 
-    def __init__(self):
-        super().__init__(limits={"source_bytes": 2**63, "records": 2 * MAX_GRID_CELLS})
-        self.markers = defaultdict(dict)
-        self.stored = defaultdict(dict)
-        self.declared, self.finished, self.lost = set(), set(), set()
-        self.unplaced = set()                      # sheets with a cell whose address nothing states
-        self.failure = None
+    grid_only = True
+
+    def __init__(self, selection: tuple[str, ...] | None = None, *, escaped: bool = False):
+        super().__init__(limits={"source_bytes": 2**63, "records": 4 * MAX_GRID_CELLS})
+        self.selection, self.escaped = selection, escaped
+        self.sheets: dict[int, GridSheet] = {}
+        self.cells = 0
+        self.styles, self.date1904 = (), False
+        self.failure = self.unformatted = None
 
     def component(self, *args, **kwargs) -> str:
         """Leave the package inventory to the inspection report."""
@@ -1102,32 +1191,115 @@ class _GridScan(InspectionContext):
         return ""
 
     def problem(self, document, capabilities, reason, location) -> None:
-        """Remember sheets with a native record that could hold an unreadable cell."""
-        if "cells" in capabilities:
-            ordinal = location.get("sheet_ordinal")
-            self.lost.add(ordinal)
-            if reason == OUTSIDE_ROW and "cell" not in location:
-                self.unplaced.add(ordinal)
+        """Mark a cell as lost until it is read after all, and keep the first reason that concerns a whole part."""
+        record = location.get("record_type")
+        if "cells" in capabilities and location.get("sheet_ordinal") is not None and (
+                "cell" in location or record is None or record in CELL_RECORDS and "chart_offset" not in location):
+            self.sheet(location).lost.setdefault(location.get("cell"), reason)
+        if "cells" in capabilities and "cell" not in location and record is None:
+            self.failure = self.failure or ": ".join(filter(None, (location.get("part"), reason)))
         super().problem(document, capabilities, reason, location)
 
-    def finding(self, document, capability, kind, location, **fields) -> str:
-        """Keep plain cells as coordinates; merges and foldable ODS repeats stay complete records."""
-        if "occupied_range" in fields:           # every ZIP reader emits this after its last cell
-            self.finished.add(fields.get("sheet_ordinal", location.get("sheet_ordinal")))
-        if kind == "sheet":
-            self.declared.add(location.get("sheet_ordinal"))
-        if kind not in ("cell", "blank-range", "sheet", "sheet-declaration"):
+    def number_formats(self, load) -> None:
+        """Load the format of every cell style. Damaged formats leave plain numbers and a visible notice."""
+        try:
+            codes, styles, self.date1904 = load()
+            self.styles = tuple(parse_format(codes.get(item, BUILTIN.get(item, ""))) for item in styles)
+        except (ValueError, LookupError, struct.error, BrewdocError) as exc:
+            self.unformatted = "native number formats are unreadable: %s" % exc
+
+    def sheet(self, location: dict) -> GridSheet:
+        """Return the sheet of a source location."""
+        ordinal = location["sheet_ordinal"]
+        if ordinal not in self.sheets:
+            self.sheets[ordinal] = GridSheet(location.get("sheet"), ordinal, location.get("display_sheet"))
+        return self.sheets[ordinal]
+
+    def _selected(self, name: str | None) -> bool:
+        return self.selection is None or name is None or name in self.selection
+
+    def cell(self, document, location, *, style=None, component=None, **fields) -> str:
+        """Keep a number as its display text, a missing result as its marker and any other value as stored."""
+        if (location.get("sheet_ordinal") is None or location.get("workbook_scope") == "unreferenced"
+                or fields.get("source") == "merge-metadata" or not self._selected(location["sheet"])):
             return ""
-        marker = _cell_marker(fields)
-        repeat = (fields.get("source_repetition") or {}).get("columns", 0)
-        if kind != "cell" or fields.get("merge_range") or marker == "[blank]" and repeat >= ODS_BLANK_MIN:
-            return super().finding(document, capability, kind, location, **fields)
         self.charge("records", 1, location)
-        key, point = (location["sheet"], location["sheet_ordinal"]), _coordinate(location["cell"])
-        if marker is None:
-            self.stored[key][point] = fields["value"]
-        else:
-            self.markers[key][point] = marker
+        row, column = _coordinate(location["cell"])
+        sheet = self.sheet(location)
+        sheet.lost.pop(location["cell"], None)
+        merge, value, kind = fields["merge_range"], fields["value"], fields["value_type"]
+        if merge:
+            self._keep_merge(sheet, merge)
+        if fields["cached_value_state"] == "missing":
+            value = MISSING_RESULT
+        elif kind == "blank":
+            if not merge and column not in sheet.rows.get(row, ()):
+                self.blank_block(sheet.name, sheet.ordinal, (row, column, row, column), True)
+            return ""
+        elif value is None or value == "":
+            return ""
+        elif kind == "number":
+            value = self._number(value, style, fields, location)
+        elif kind == "time":
+            value = odf_duration(value)
+        elif self.escaped and kind == "string" and "_x" in value:
+            value = _unescape(value)
+        self.cells += 1
+        if self.cells > MAX_GRID_CELLS:
+            self._exhaust("cells", MAX_GRID_CELLS, location)
+            raise InspectionLimit("workbook grid exceeds %d cells" % MAX_GRID_CELLS)
+        sheet.rows.setdefault(row, {})[column] = value
+        return ""
+
+    def _number(self, value, style, fields: dict, location: dict) -> str:
+        """Show a number with the unit of its cell style or, in ODS, of its value type."""
+        raw = fields.get("raw_value", value)
+        if isinstance(style, ET.Element):
+            return odf_number(raw, _odf_attr(style, "value-type", OFFICE_NS), _odf_attr(style, "currency", OFFICE_NS),
+                              _odf_text(style, self, location))
+        index = int(style or 0)
+        return format_number(raw, self.styles[index] if 0 <= index < len(self.styles) else PLAIN, self.date1904)
+
+    def _keep_merge(self, sheet: GridSheet, span: str) -> None:
+        """Keep a merged range once. A reference that is no address leaves a visible notice."""
+        if span not in sheet.merges:
+            first, _, last = span.partition(":")
+            try:
+                sheet.merges[span] = *_coordinate(first), *_coordinate(last or first)
+            except ValueError as exc:
+                sheet.gap = "merged range is unreadable: %s" % exc
+
+    def blank_block(self, sheet, ordinal, bounds, explicit) -> bool:
+        """Keep explicit blanks as blocks and join neighbours in the same rows."""
+        if explicit and ordinal is not None and self._selected(sheet):
+            blanks = self.sheet({"sheet": sheet, "sheet_ordinal": ordinal}).blanks
+            top, left, bottom, right = bounds
+            if blanks and blanks[-1][0] == top and blanks[-1][2:] == (bottom, left - 1):
+                blanks[-1] = top, blanks[-1][1], bottom, right
+            else:
+                blanks.append(bounds)
+        return True
+
+    def finding(self, document, capability, kind, location, **fields) -> str:
+        """Keep sheet identity, merged ranges and hidden parts. Every other record is for the report."""
+        ordinal = fields.get("sheet_ordinal", location.get("sheet_ordinal"))
+        if ordinal is None or capability not in ("cells", "hidden_structures"):
+            return ""
+        sheet = self.sheet({**location, "sheet": fields.get("sheet", location.get("sheet")), "sheet_ordinal": ordinal})
+        if "occupied_range" in fields:             # every ZIP reader reports it after the last cell
+            sheet.finished = True
+        if kind == "merge":
+            self._keep_merge(sheet, fields.get("merge_range") or fields.get("range") or "")
+        elif kind == "hidden-row" or kind == "row" and fields["hidden"]:
+            row = location.get("row") or fields["row"]
+            sheet.hidden_rows.append((row, row + fields.get("repeated", 1) - 1))
+        elif kind == "hidden-column" or kind in ("column", "columns") and fields["hidden"]:
+            with contextlib.suppress(KeyError, ValueError):      # the report keeps a damaged XLSX range
+                first, last = ((fields["min"], fields["max"]) if "min" in fields else
+                               (fields["first_column"], fields["last_column"]))
+                if kind == "column":               # XLS stores letters and may count one column past the last
+                    first, last = _coordinate(first + "1")[1], min(_coordinate(last + "1")[1], 256)
+                sheet.hidden_columns.append((int(first), int(last)))
         return ""
 
     def stopped(self) -> str | None:
@@ -1137,8 +1309,8 @@ class _GridScan(InspectionContext):
         return self.failure and "native reader failed: " + self.failure
 
 
-def _sheet_parts(package: zipfile.ZipFile, suffix: str, budget: _ZipBudget) -> dict[str, str]:
-    """Map worksheet names to package parts through the workbook's own relationships."""
+def _workbook_sheets(package: zipfile.ZipFile, suffix: str, budget: _ZipBudget) -> tuple[str, list, dict]:
+    """Return the workbook part, the name and relationship id of every sheet in source order, and all relationships."""
     workbook = _opc_main_part(package, budget)
     if suffix == ".xlsb":
         from brewdoc._biff12 import _wide, iter_biff12
@@ -1152,76 +1324,59 @@ def _sheet_parts(package: zipfile.ZipFile, suffix: str, budget: _ZipBudget) -> d
     else:
         nodes = _descendants(_xml_part(package, workbook, budget), "sheet")
         sheets = [(attributes.get("name"), attributes.get("id")) for attributes in map(_attrs, nodes)]
-    targets = _relationships(package, _relationship_part(workbook), budget)
-    return {name: _resolve_ooxml_part(workbook, targets[relation].attrib.get("Target", ""))
-            for name, relation in sheets if relation in targets}
+    return workbook, sheets, _relationships(package, _relationship_part(workbook), budget)
 
 
-def _calamine_points(path: Path, sheet: str) -> set[tuple[int, int]]:
-    """List every cell python-calamine fills in one XLSX or XLSB sheet; their rectangle is its allocation."""
-    suffix, budget, points = path.suffix.lower(), _ZipBudget(), set()
-    with zipfile.ZipFile(path) as package:
-        # python-calamine matches part names in any letter case and with either separator.
-        members = {info.filename.replace("\\", "/").lower(): info for info in package.infolist()}
-        info = members.get(_sheet_parts(package, suffix, budget).get(sheet, "").lower())
-        if info is None:
-            return points
-        part = info.filename
-        if suffix != ".xlsb":
-            data = _zip_member_bytes(package, info, budget)
-            try:
-                _xml_preflight(data, part, budget)
-                root = ET.fromstring(data)
-            except ET.ParseError:                 # python-calamine names the damage itself
-                return points
-            for address, cell in _xlsx_cells(root):
-                point = _coordinate(address)
-                if any(_local_name(child.tag) == "is" or _local_name(child.tag) == "v" and (
-                        child.text or cell.attrib.get("t") in ("d", "e", "str")) for child in cell):
-                    points.add(point)
-            return points
-        from brewdoc._biff12 import _u32, iter_biff12
-
-        # Styled blanks can fill more than one member allowance; only the operation total bounds this pass.
-        budget.limits["member_bytes"] = budget.limits["consumed_bytes"]
-        row = column = 0
-        for kind, payload, _where, _component in iter_biff12(
-                _zip_member_bytes(package, info, budget), _GridScan(), "", {}):
-            if kind == 146:                       # the reader stops with the sheet data
-                break
-            if kind == 0:
-                row, column = _u32(payload) + 1, 0
-            elif 1 <= kind <= 18:                 # 12 to 18 repeat 1 to 7 without a stored column
-                column = _u32(payload) + 1 if kind < 12 else column + 1
-                if kind not in (1, 12):
-                    points.add((row, column))
-    return points
+def _grid_parts(package: zipfile.ZipFile, suffix: str, sheets: tuple[str, ...] | None) -> dict[str, str] | None:
+    """Map archive names to the parts that hold the selected cells, their strings and formats; None keeps all."""
+    if suffix == ".ods":
+        return {"content.xml": "content.xml", "styles.xml": "styles.xml"}
+    try:
+        workbook, entries, relations = _workbook_sheets(package, suffix, _ZipBudget())
+        names = {relation: name for name, relation in entries}
+        if sheets is None or not set(sheets) <= set(names.values()):   # a generated name selects no known part
+            sheets = tuple(names.values())
+        parts = ["[Content_Types].xml", "_rels/.rels", workbook, _relationship_part(workbook)]
+        parts += [_resolve_ooxml_part(workbook, item.attrib.get("Target", "")) for key, item in relations.items()
+                  if item.attrib.get("TargetMode") != "External" and (
+                      names.get(key) in sheets if key in names else
+                      item.attrib.get("Type", "").endswith(("/sharedStrings", "/styles")))]
+    except (BrewdocError, ValueError, struct.error):
+        return None                                # the scan names the damage
+    # Part names match in any letter case and with either separator, but an exact name wins.
+    spelled = {part.replace("\\", "/").lower(): part for part in parts}
+    stored = set(package.namelist())
+    found = {name: spelled.get(name.replace("\\", "/").lower()) for name in stored}
+    return {name: part for name, part in found.items() if part and (name == part or part not in stored)}
 
 
 def _scan_grid(path: Path, sheets: tuple[str, ...] | None = None) -> _GridScan:
-    """Read native grid facts of the selected sheets without report serialization or typed-value overlays."""
-    scan, location = _GridScan(), {"kind": "source"}
+    """Read the grid of the selected sheets from the source, independently of the inspection report."""
     suffix = path.suffix.lower()
+    scan, location = _GridScan(sheets, escaped=suffix in (".xlsm", ".xlsx")), {"kind": "source"}
     document = scan.document(b"", path.name, parent=None, location=location)
     try:
         if suffix == ".xls":
-            _inspect_xls(path.read_bytes(), scan, document)
+            from brewdoc._biff import inspect_biff_stream
+            from brewdoc._compound import read_compound
+
+            book = _shown_book(read_compound(path.read_bytes(), scan, document))
+            if book is not None and book["data"] is not None:
+                inspect_biff_stream(book["data"], book["name"], scan, document)
             return scan
         members = []
         with zipfile.ZipFile(path) as package:
-            skipped = set()
-            if sheets is not None and suffix != ".ods":
-                parts = _sheet_parts(package, suffix, _ZipBudget())
-                if parts.keys() >= set(sheets):     # a generated display name cannot be matched to its part
-                    skipped = set(parts.values()) - {parts[name] for name in sheets}
+            parts = _grid_parts(package, suffix, sheets)
             for ordinal, info in enumerate(package.infolist(), 1):
-                if not info.filename.endswith((".xml", ".rels", ".bin")) or info.filename in skipped:
+                part = info.filename if parts is None else parts.get(info.filename)
+                if part is None or not part.endswith((".xml", ".rels", ".bin")):
                     continue
                 try:
                     payload = _zip_member_bytes(package, info, scan.zip_budget)
-                except (BrewdocError, zipfile.BadZipFile, RuntimeError, OSError, EOFError, zlib.error):
+                except (BrewdocError, zipfile.BadZipFile, RuntimeError, OSError, EOFError, zlib.error) as exc:
                     payload = None
-                members.append((ordinal, info.filename, payload))
+                    scan.failure = scan.failure or "%s: %s" % (part, exc)
+                members.append((ordinal, part, payload))
         if suffix == ".xlsb":
             from brewdoc._biff12 import inspect_biff12
 

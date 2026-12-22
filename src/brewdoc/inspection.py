@@ -9,6 +9,7 @@ from pathlib import Path
 
 from brewdoc._inspection_common import (CAPABILITIES, INSPECTION_SCHEMA, ODF_MEDIA_SUFFIXES, REPORT_KEY,
                                          InspectionContext, InspectionLimit, json_bytes)
+from brewdoc._ole import ZIP_STARTS
 from brewdoc.common import ArtifactRef, BrewdocError
 
 SUPPORTED_SUFFIXES = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
@@ -140,7 +141,7 @@ def _scan(data: bytes, name: str, context: InspectionContext, *, parent: str | N
         if suffix not in SUPPORTED_SUFFIXES:
             context.problem(document, CAPABILITIES, "unsupported embedded suffix: " + suffix, location)
             return document
-        if suffix in PACKAGE_SUFFIXES and not data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+        if suffix in PACKAGE_SUFFIXES and not data.startswith(ZIP_STARTS):
             raise BrewdocError("package signature does not match " + suffix)
         if suffix == ".pdf" and b"%PDF-" not in data[:1024]:
             raise BrewdocError("PDF signature is missing")

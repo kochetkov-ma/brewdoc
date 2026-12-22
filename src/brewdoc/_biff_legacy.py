@@ -470,8 +470,10 @@ def parse_legacy_cell(kind: int, payload: bytes, version: int, codepage: str) ->
         if not math.isfinite(value):
             raise ValueError("non-finite legacy BIFF number")
         result.update(value=value, value_type="number")
-    elif kind in (0x0004, 0x0204):
+    elif kind in (0x0004, 0x0204) or kind == 0x00D6 and version == 5:
         result.update(value=source.text(codepage, short=version == 2), value_type="string")
+        if kind == 0x00D6:                         # font runs of two bytes
+            source.take(2 * source.number("B"))
     elif kind in (0x0005, 0x0205):
         value, error = source.number("B"), source.number("B")
         if error not in (0, 1) or error and value not in ERRORS or not error and value not in (0, 1):

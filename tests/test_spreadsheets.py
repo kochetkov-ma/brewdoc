@@ -3,7 +3,6 @@ import json
 import re
 import struct
 import zipfile
-from copy import deepcopy
 from dataclasses import FrozenInstanceError
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -13,9 +12,9 @@ import pytest
 import brewdoc
 from brewdoc import common
 from brewdoc.cli import main
-from brewdoc.sheets import _sheet_grid
+from brewdoc.sheets import _sheet_cell_text
 from inspection_contract import readable_markdown, rendering_receipt, rendering_result
-from test_biff import compound_book, record, stream
+from test_biff import compound_book, compound_tree, record, stream
 from test_contract import schema_two
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -27,44 +26,36 @@ DROPPED = dict.fromkeys(("control_chars", "soft_hyphens", "nbsp", "pua_glyphs", 
 SHEET_RECEIPT = {
     "broken_ligature_words": 0, "columns_split": 0, "dropped": DROPPED,
     "not_carried": ["cell formulas in Markdown content - only cached values are rendered",
-                    "formatting, colours, comments and data validation",
+                    "formatting, colours, comments, link targets and data validation",
                     "charts and embedded images", "readable VBA source modules"],
     "receipt_schema": "brewdoc.receipt/1", "route": "sheet", "source": "book.xlsx",
     "text_regions": 0, "unit_kind": "sheet",
 }
 INPUTS = ('<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Inputs"\n\nSource range: A1:A3\n\n'
-          '| Row | A |\n| --- | --- |\n| 1 | A1: 1.0 |\n| 2 | A2: 2.0 |\n| 3 | A3: 3.0 |\n')
+          '| Row | A |\n| --- | --- |\n| 1 | 1 |\n| 2 | 2 |\n| 3 | 3 |\n')
 CALC_TABLE = ('Source range: A1:C3\n\n| Row | A | B | C |\n| --- | --- | --- | --- |\n'
-              '| 1 | A1: 3.0 | B1: 2.0 |  |\n| 2 |  | B2: 4.0 |  |\n| 3 |  |  | C3: 1.0 |\n')
+              '| 1 | 3 | 2 |  |\n| 2 |  | 4 |  |\n| 3 |  |  | 1 |\n')
 CALC = '<a id="brewdoc-sheet-000002"></a>\n## Sheet 2: "Calc"\n\n' + CALC_TABLE
-EMPTY = '<a id="brewdoc-sheet-000003"></a>\n## Sheet 3: "Empty"\n'
+EMPTY = '<a id="brewdoc-sheet-000003"></a>\n## Sheet 3: "Empty"\n\nEmpty sheet.\n'
 
 
-@pytest.mark.parametrize("rows,expected,losses", [
-    pytest.param([[None, True, False, 42, 1.25, -0.0, date(2024, 2, 29),
-                   datetime(2024, 2, 29, 23, 45), time(1, 2, 3), timedelta(days=1, seconds=2),
-                   "café\n東京|\x01", "(cid:2)"]],
-                 [["", "true", "false", "42", "1.25", "-0.0", "2024-02-29", "2024-02-29T23:45:00",
-                   "01:02:03", "1 day, 0:00:02", "café 東京|"]],
-                 {"control_chars": 1, "cid_survivors": 1}, id="typed-cells"),
-    pytest.param([["left", None, ""], [], [7], ["", "right", "\x01"]],
-                 [["left", ""], [], ["7"], ["", "right"]],
-                 {"control_chars": 1}, id="ragged-interior-blanks-and-sanitized-width"),
-    pytest.param([[None, "", "(cid:7)", "\x01", "\u00ad"]], [],
-                 {"cid_survivors": 1, "control_chars": 1, "soft_hyphens": 1}, id="all-sanitized-empty"),
+@pytest.mark.parametrize(("cell", "text", "losses"), [
+    (None, "", {}), (True, "true", {}), (False, "false", {}), (42, "42", {}), (1.25, "1.25", {}), (-0.0, "0", {}),
+    (date(2024, 2, 29), "2024-02-29", {}), (datetime(2024, 2, 29), "2024-02-29T00:00:00", {}),
+    (datetime(2024, 2, 29, 23, 45, 6, 123456), "2024-02-29T23:45:06.123456", {}),
+    (time(1, 2, 3, 123456), "01:02:03.123456", {}), (timedelta(days=1, seconds=2), "24:00:02", {}),
+    ("café 東京 ‘a’ – ½", "café 東京 ‘a’ – ½", {}), (" two\r\nlines\rthree ", "two\nlines\nthree", {}),
+    ("A\u00a0B", "A B", {"nbsp": 1}), ("co\u00adoperate", "cooperate", {"soft_hyphens": 1}),
+    ("\x01", "", {"control_chars": 1}), ("(cid:7)", "", {"cid_survivors": 1}), ("ﬃ", "ffi", {"ligatures": 1}),
+    ("\ue001", "-", {"pua_glyphs": 1}),
 ])
-def test_sheet_projection_preserves_typed_cells_losses_and_caller_rows(rows, expected, losses):
-    # GIVEN caller-owned rows and a fresh complete loss tally
-    rows = deepcopy(rows)
-    original = deepcopy(rows)
+def test_cell_text_keeps_exact_values_lines_and_unicode_and_counts_named_losses(cell, text, losses):
+    # GIVEN one stored value and a fresh complete loss tally
     counts = common.new_tally()
-    expected_tally = {**tally(0, 0), "dropped": {**DROPPED, **losses}}
-    assert counts == tally(0, 0), "projection must start with every counter at zero"
-    # WHEN cached values are normalized and trailing empty columns are trimmed
-    actual = _sheet_grid(rows, counts)
-    # THEN full cell values, ragged lengths, losses and raw input remain exact
-    assert (actual, counts, rows) == (expected, expected_tally, original), (
-        "projection must count even discarded cells and leave every caller row unchanged")
+    # WHEN it becomes readable cell text
+    actual = _sheet_cell_text(cell, counts)
+    # THEN precision, line breaks and Unicode survive and every named loss is counted
+    assert (actual, counts) == (text, {**tally(0, 0), "dropped": {**DROPPED, **losses}}), "text of one cell"
 
 
 def exact(message: str) -> str:
@@ -325,7 +316,8 @@ def test_invalid_sheet_selection_fails_before_any_sheet_read(tmp_path, selection
     # GIVEN a workbook whose Calc sheet cannot be read
     path = formula_book(tmp_path / "book.xlsx", malformed_sheet=True)
     with pytest.raises(brewdoc.BrewdocError,
-                       match=exact("spreadsheet unreadable: %s: sheetData" % path)):
+                       match=exact("sheet 'Calc' cannot be rendered completely: native reader failed: "
+                                   "xl/worksheets/sheet2.xml: no element found: line 1, column 22")):
         brewdoc.render_book(path, sheets=("Calc",))
     # WHEN the caller requests an invalid selection
     # THEN the selection error wins over the broken sheet read
@@ -609,11 +601,13 @@ def test_formulas_without_a_cell_address_take_it_from_their_position(tmp_path):
     # WHEN the formula artifact, the inventory and the readable cells are produced
     artifact, = brewdoc.read_formulas(path, sheets=("Calc",))
     references = brewdoc.list_book_artifacts(path, sheets=("Calc",))
-    shown = re.findall(r"\| ([A-Z]\d): ", brewdoc.render_book(path, sheets=("Calc",))[0])
+    table = brewdoc.render_book(path, sheets=("Calc",))[0].split("\n\n")[-1]
     # THEN each formula carries the address under which its value is shown
-    assert ([(item.cell, item.formula) for item in artifact.formulas], references, shown) == (
+    assert ([(item.cell, item.formula) for item in artifact.formulas], references, table) == (
         [("B1", "A1"), ("D5", "C5"), ("F5", "E5"), ("A6", "D5"), ("H6", "A6")], (formula_ref(2, 5),),
-        ["A1", "B1", "C5", "D5", "E5", "F5", "A6", "H6"]), (
+        "| Row | A | B | C | D | E | F | G | H |\n" + "| --- " * 9 + "|\n| 1 | 1 | 1 |  |  |  |  |  |  |\n"
+        + "".join("| %d |%s\n" % (row, "  |" * 8) for row in (2, 3, 4))
+        + "| 5 |  |  | 2 | 2 | 3 | 3 |  |  |\n| 6 | 2 |  |  |  |  |  |  | 2 |\n"), (
         "an address that the source leaves out must follow from the row and the previous cell")
 
 
@@ -735,7 +729,8 @@ def test_encrypted_xls_is_refused_as_password_protected(tmp_path, leading, reaso
 
 @pytest.mark.parametrize("damage", [
     lambda data: data + bytes(100), lambda data: data[:34] + b"\x01" + data[35:],
-], ids=["trailing-bytes", "reserved-header-byte"])
+    lambda data: data + stream(b"", globals_records=FILEPASS_XOR),
+], ids=["trailing-bytes", "reserved-header-byte", "older-protected-workbook-behind"])
 @pytest.mark.parametrize("leading, outcome", [
     (FILEPASS_XOR, (1, "Workbook is password protected")), (record(0x0086) + FILEPASS_XOR, (1, "Workbook is password protected")),
     (record(0x005C, stream(b"")[:20] + "/wiki".encode("utf-16-le")), (0, "0 column splits")),
@@ -749,6 +744,28 @@ def test_encryption_is_found_in_containers_that_only_calamine_opens(tmp_path, da
     code, receipt, _markdown = brewdoc.run(path)
     # THEN ciphertext never passes as cell text, and a healthy workbook is still read
     assert (code, re.split("[:,] ", receipt["reason"])[-1]) == outcome, "encryption must not depend on the container"
+
+
+NUMBER = record(0x0203, struct.pack("<HHHd", 0, 0, 0, 42.0))
+HEALTHY, PROTECTED = stream(NUMBER), stream(NUMBER, globals_records=FILEPASS_XOR)
+
+
+@pytest.mark.parametrize("source, outcome", [
+    (compound_tree(("MBD01", None, 3, 2), ("Workbook", PROTECTED, None, None), ("Workbook", HEALTHY, None, None)),
+     (0, "0 column splits")),
+    (compound_tree(("MBD01", None, 3, 2), ("Workbook", HEALTHY, None, None), ("Workbook", PROTECTED, None, None)),
+     (1, "Workbook is password protected")),
+    (compound_tree(("Data", b"x" + HEALTHY, 2, None), ("Workbook", PROTECTED, None, None)) + bytes(100),
+     (1, "Workbook is password protected")),
+], ids=["protected-inside", "protected-host", "similar-bytes-before-a-protected-host-in-a-damaged-container"])
+def test_only_the_protection_of_the_file_itself_refuses_a_conversion(tmp_path, source, outcome):
+    # GIVEN a workbook beside other streams, and one of them is protected
+    path = tmp_path / "book.xls"
+    path.write_bytes(source)
+    # WHEN it is converted
+    code, receipt, _markdown = brewdoc.run(path)
+    # THEN only its own workbook stream decides
+    assert (code, re.split("[:,] ", receipt["reason"])[-1]) == outcome, "a healthy file must convert"
 
 
 def source_identity_rows(path: Path) -> str:
@@ -1120,7 +1137,7 @@ def test_a_pipe_in_a_workbook_cell_is_escaped_once_not_twice(tmp_path):
     assert markdown[markdown.index('<a id="brewdoc-sheet-'):] == (
         '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Inputs"\n\n'
         "Source range: A1:A3\n\n| Row | A |\n| --- | --- |\n"
-        "| 1 | A1: a\\|b |\n| 2 | A2: 2.0 |\n| 3 | A3: 3.0 |\n"
+        "| 1 | a\\|b |\n| 2 | 2 |\n| 3 | 3 |\n"
     ), "a workbook cell's pipe must be escaped once, not twice"
 
 

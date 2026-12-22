@@ -145,7 +145,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         render_error = None
         try:
             if route.name == "sheet":
-                rendered = route.render(path, sheets, _zip_budget=zip_budget, _inspection_report=report)
+                rendered = route.render(path, sheets, _zip_budget=zip_budget)
             elif route.name == "eml":
                 rendered = route.render(path, sheets, _html_content=_html_content)
             elif route.name == "html":

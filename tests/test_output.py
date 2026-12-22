@@ -484,8 +484,8 @@ def test_body_only_helper_removes_the_envelope_and_unit_lines_by_number(body, un
                      id="xlsx-one-selected-sheet"),
         pytest.param("book.xlsx", formula_book, {},
                      '## Sheet 1: "Inputs"\n\nSource range: A1:A3\n\n'
-                     '| Row | A |\n| --- | --- |\n| 1 | A1: 1.0 |\n| 2 | A2: 2.0 |\n| 3 | A3: 3.0 |\n\n'
-                     '## Sheet 2: "Calc"\n\n' + CALC_TABLE + '\n## Sheet 3: "Empty"\n',
+                     '| Row | A |\n| --- | --- |\n| 1 | 1 |\n| 2 | 2 |\n| 3 | 3 |\n\n'
+                     '## Sheet 2: "Calc"\n\n' + CALC_TABLE + '\n## Sheet 3: "Empty"\n\nEmpty sheet.\n',
                      id="xlsx-three-sheets"),
         pytest.param("empty.xlsm", zero_sheet_book, {}, "", id="xlsm-no-sheets"),
         pytest.param("page.html", lambda path: written(path, HTML_PAGE), {},

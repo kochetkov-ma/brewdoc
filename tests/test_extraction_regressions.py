@@ -161,9 +161,9 @@ def test_normal_eml_output_inspects_html_despite_plain_text_alternative(tmp_path
 
 
 @pytest.mark.parametrize("address,value,expected", [
-    ("C5", '<c r="C5" t="inlineStr"><is><t>offset value</t></is></c>', "C5: offset value"),
-    ("AA100", '<c r="AA100"><v>42</v></c>', "AA100: 42.0"),
-    ("D5", '<c r="D5" t="e"><v>#DIV/0!</v></c>', "D5: #DIV/0!"),
+    ("C5", '<c r="C5" t="inlineStr"><is><t>offset value</t></is></c>', "| Row | C |\n| --- | --- |\n| 5 | offset value |"),
+    ("AA100", '<c r="AA100"><v>42</v></c>', "| Row | AA |\n| --- | --- |\n| 100 | 42 |"),
+    ("D5", '<c r="D5" t="e"><v>#DIV/0!</v></c>', "| Row | D |\n| --- | --- |\n| 5 | #DIV/0! |"),
 ], ids=["offset-C5-first-row-is-data", "column-AA-row-100", "error-token"])
 def test_normal_workbook_output_preserves_original_cell_addresses(tmp_path, address, value, expected):
     # GIVEN one populated offset cell whose original location is explicit in XML
@@ -175,7 +175,7 @@ def test_normal_workbook_output_preserves_original_cell_addresses(tmp_path, addr
     assert re.findall(re.escape(value), original) == [value], "the exact addressed source cell must be present"
     # WHEN normal workbook conversion emits the first occupied row as data
     code, receipt, markdown = run(path)
-    # THEN cell addresses and errors appear beside their original values
+    # THEN the column letter and the row number of the source lead to the original value or error
     assert (code, receipt["file_ok"], sorted(set(re.findall(re.escape(expected), markdown)))) == (
         0, True, [expected],
     ), "workbook Markdown must preserve source addresses and error tokens without treating data as headers"

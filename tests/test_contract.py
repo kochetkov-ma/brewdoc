@@ -683,7 +683,7 @@ def test_unexpected_route_error_returns_the_full_refusal_and_preserves_output(tm
             "dropped": zero_tally()["dropped"], "file_ok": True,
             "markdown_schema": "brewdoc.markdown/2", "not_carried": [
                 "cell formulas in Markdown content - only cached values are rendered",
-                "formatting, colours, comments and data validation",
+                "formatting, colours, comments, link targets and data validation",
                 "charts and embedded images", "readable VBA source modules"],
             "receipt_schema": "brewdoc.receipt/1",
             "reason": "sheet rendered: 1 sheets, 1 tables, 0 text regions, 0 column splits",
@@ -750,14 +750,14 @@ def test_cli_stdout_is_the_receipt_line_then_the_exact_out_file_bytes(tmp_path, 
                  keys="sheet/000001", pages=0, sheets=1, chapters=0, tables=1, text_regions=0,
                  formula="available", formula_count="0", vba="unavailable", vba_count="unknown",
                  omissions="- cell formulas in Markdown content - only cached values are "
-                           "rendered\n- formatting, colours, comments and data validation\n"
+                           "rendered\n- formatting, colours, comments, link targets and data validation\n"
                            "- charts and embedded images\n- readable VBA source modules",
                  contents='- [Sheet 1: "Zones"](#brewdoc-sheet-000001)'),
             '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Zones"\n\n'
             "Source range: A1:C3\n\n| Row | A | B | C |\n| --- | --- | --- | --- |\n"
-            "| 1 | A1: Zone | B1: Area | C1: Sown |\n"
-            "| 2 | A2: North | B2: 12.5 | C2: 2026-07-18 |\n"
-            "| 3 | A3: South | B3: 9.0 |  |\n", id="xlsx-date-and-empty-cell"),
+            "| 1 | Zone | Area | Sown |\n"
+            "| 2 | North | 12.5 | 2026-07-18 |\n"
+            "| 3 | South | 9 |  |\n", id="xlsx-date-and-empty-cell"),
         pytest.param(
             "growth.docx", lambda path: docx(path, GROWTH_REGULATORS),
             dict(NOT_APPLICABLE, name="growth.docx", suffix=".docx", route="doc",
@@ -1111,9 +1111,9 @@ def test_a_docx_fence_line_cannot_swallow_the_next_chapter_heading(tmp_path, fen
                                                 ENTITY_XML),
             '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Zones"\n\n'
             "Source range: A1:C3\n\n| Row | A | B | C |\n| --- | --- | --- | --- |\n"
-            "| 1 | A1: Zone | B1: Area | C1: Sown |\n"
-            "| 2 | A2: %s | B2: 12.5 | C2: 2026-07-18 |\n"
-            "| 3 | A3: South | B3: 9.0 |  |\n" % ENTITY_SAFE, id="xlsx-cell"),
+            "| 1 | Zone | Area | Sown |\n"
+            "| 2 | %s | 12.5 | 2026-07-18 |\n"
+            "| 3 | South | 9 |  |\n" % ENTITY_SAFE, id="xlsx-cell"),
         pytest.param(
             "one.pptx", lambda path: rezipped(path, selfcheck.synthetic_pptx(), "North field",
                                               ENTITY_XML),
