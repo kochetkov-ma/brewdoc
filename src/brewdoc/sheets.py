@@ -82,7 +82,7 @@ def _sheet_cell_text(cell, tally: dict) -> str:
         return format_number(cell / timedelta(days=1), NumberFormat("elapsed"))
     text = cell.isoformat() if isinstance(cell, datetime) else str(cell)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    return sanitise(text, tally, preserve_unicode=True).strip(" \t\n")
+    return sanitise(text, tally, preserve_unicode=True, glyphs=False).strip(" \t\n")
 
 
 def _span(top: int, left: int, bottom: int, right: int) -> str:

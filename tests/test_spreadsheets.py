@@ -46,8 +46,9 @@ EMPTY = '<a id="brewdoc-sheet-000003"></a>\n## Sheet 3: "Empty"\n\nEmpty sheet.\
     (time(1, 2, 3, 123456), "01:02:03.123456", {}), (timedelta(days=1, seconds=2), "24:00:02", {}),
     ("café 東京 ‘a’ – ½", "café 東京 ‘a’ – ½", {}), (" two\r\nlines\rthree ", "two\nlines\nthree", {}),
     ("A\u00a0B", "A B", {"nbsp": 1}), ("co\u00adoperate", "cooperate", {"soft_hyphens": 1}),
-    ("\x01", "", {"control_chars": 1}), ("(cid:7)", "", {"cid_survivors": 1}), ("ﬃ", "ffi", {"ligatures": 1}),
-    ("\ue001", "-", {"pua_glyphs": 1}),
+    ("\x01", "", {"control_chars": 1}), ("ﬃ", "ffi", {"ligatures": 1}),
+    ("(cid:7)", "(cid:7)", {}), ("\ue001", "\ue001", {}), ("\U000f0001", "\U000f0001", {}), ("šest", "šest", {}),
+    ("a\u00ad (cid:7)\u00a0\ue001", "a (cid:7) \ue001", {"soft_hyphens": 1, "nbsp": 1}),
 ])
 def test_cell_text_keeps_exact_values_lines_and_unicode_and_counts_named_losses(cell, text, losses):
     # GIVEN one stored value and a fresh complete loss tally

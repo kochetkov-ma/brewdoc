@@ -342,6 +342,21 @@ def test_xlsb_without_content_types_reads_as_the_intact_workbook(tmp_path):
     assert (actual, actual[:len(first)]) == (expected, first), "an XLSB must not lose its strings, dates or errors"
 
 
+def test_text_that_only_looks_like_a_lost_pdf_glyph_stays_in_cells_and_sheet_names(tmp_path):
+    # GIVEN a hidden sheet whose name and cells hold a glyph marker, a private-use character and a Czech word
+    name = "Font (cid:12) \ue001"
+    path = fidelity_book(tmp_path / "glyphs.xlsx", '<row r="1"><c r="A1" t="str"><v>see (cid:12)\u00a0here</v></c>'
+                         '<c r="B1" t="str"><v>\ue001 šest</v></c></row>', name)
+    edited(path, path, [("xl/workbook.xml", b'sheetId="1"', b'sheetId="1" state="hidden"')])
+    # WHEN it is converted
+    code, receipt, markdown = brewdoc.run(path)
+    # THEN all of it is printed as stored, the summary has the name that --sheet accepts, and only real losses count
+    assert (code, body(markdown), [line for line in markdown.split("\n") if line.startswith("- Hidden sheets")],
+            receipt["broken_ligature_words"], {key: count for key, count in receipt["dropped"].items() if count}) == (
+        0, sheet_body(name, ("Hidden sheet.", "Source range: A1:B1"), "AB", "| 1 | see (cid:12) here | \ue001 šest |\n"),
+        ["- Hidden sheets: 1 (`%s`)" % name], 0, {"nbsp": 1}), "a workbook has characters, no glyphs without a name"
+
+
 def test_unselected_sheets_do_not_spend_the_budget_of_a_selected_sheet(tmp_path, monkeypatch):
     # GIVEN a workbook whose sheets together exceed the element limit that the selected sheet fits
     path = formula_book(tmp_path / "book.xlsx")

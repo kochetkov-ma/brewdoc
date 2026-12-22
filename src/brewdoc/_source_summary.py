@@ -169,7 +169,7 @@ def _hidden(kind: str, target: str | None, details: dict, place: dict) -> tuple[
 
 def _name(text: str, longest: int = 120) -> str:
     """Show a name from the file as inert code on one line, cut to a readable length."""
-    text = " ".join(sanitise(text, new_tally(), preserve_unicode=True).split()) or "?"
+    text = " ".join(sanitise(text, new_tally(), preserve_unicode=True, glyphs=False).split()) or "?"
     return _code_span(text if len(text) <= longest else text[:longest] + "…")
 
 

@@ -356,13 +356,13 @@ def _joins(character: str) -> bool:
     return bool(character) and unicodedata.category(character)[0] in "LMS"
 
 
-def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
-    """Count named cleanup losses and keep every space; fold to ASCII unless Unicode is preserved.
-    Unicode line separators become line feeds, and joiners inside words and emoji stay."""
+def _clean_characters(text: str, tally: dict, preserve_unicode: bool, glyphs: bool = True) -> str:
+    """Count named losses, keep spaces and joiners in words, end lines at Unicode separators and fold to ASCII if asked.
+    Without `glyphs`, for text that no PDF font produced, `(cid:12)` and private-use characters stay."""
     drop = tally["dropped"]
-    survivors = CID_RE.findall(text)              # raises for anything but text before a count changes
+    survivors = CID_RE.findall(text) if glyphs else ()     # raises for anything but text before a count changes
     # Most text needs no change; plain tests see that far faster than a pattern or the loop below.
-    tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text)) if BROKEN_LIGATURE in text else 0
+    tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text)) if glyphs and BROKEN_LIGATURE in text else 0
     drop["cid_survivors"] += len(survivors)
     text = CID_RE.sub("", text) if survivors else text
     if ((text.isascii() or preserve_unicode and LIGATURES.keys().isdisjoint(text))
@@ -396,7 +396,7 @@ def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
                 out.append(ch)
                 continue
         category = unicodedata.category(ch)
-        if category == "Co":                       # Symbol/Wingdings bullets live in the PUA
+        if glyphs and category == "Co":            # Symbol/Wingdings bullets live in the PUA
             drop["pua_glyphs"] += 1
             out.append("-")
             continue
@@ -417,9 +417,9 @@ def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
 
 
 def sanitise(text: str, tally: dict, keep_layout: bool = False, *,
-             preserve_unicode: bool = False) -> str:
+             preserve_unicode: bool = False, glyphs: bool = True) -> str:
     """Clean characters, trim line ends and collapse repeated blanks unless the layout is kept."""
-    text = _clean_characters(text, tally, preserve_unicode)
+    text = _clean_characters(text, tally, preserve_unicode, glyphs)
     if not keep_layout and ("  " in text or "\t" in text):
         text = re.sub(r"[ \t]{2,}", " ", text)
     return "\n".join(line.rstrip() for line in text.split("\n"))
