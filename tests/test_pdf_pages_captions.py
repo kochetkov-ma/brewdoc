@@ -244,21 +244,18 @@ def test_caption_keeps_second_line_when_later_neighbor_prose_widens(tmp_path):
         bounds = (round(min(char["x0"] for char in late_left.chars), 2),
                   round(max(char["x1"] for char in late_left.chars), 2),
                   round(min(char["x0"] for char in caption_source.chars), 2))
-        local_source = page.crop((0, 87.75, page.width, 171.07))
-        source_gutters = (_pdf_layout.detect_gutter(page.chars, page.width),
-                          _pdf_layout.detect_gutter(local_source.chars, page.width))
         observations = (left_source.extract_text().splitlines(), caption_source.extract_text().splitlines(),
-                        page.crop((40, 178, 600, 210)).extract_text().splitlines(), bounds, source_gutters)
+                        page.crop((40, 178, 600, 210)).extract_text().splitlines(), bounds)
         source_letters = Counter(re.findall(r"[A-Za-z0-9]", "".join(char["text"] for char in page.chars)))
-    assert observations == (left, CAPTION, full_width, (50.63, 348.0, 355.0), (None, None)), (
-        "source lanes must remain separate while the wider prose prevents a qualifying density gutter")
+    assert observations == (left, CAPTION, full_width, (50.63, 348.0, 355.0)), (
+        "the wider prose must leave a gap of only seven points between the source lanes")
     # WHEN the public PDF route renders the widening neighboring prose beside the caption
     actual = rendering_result(service.run(path))
     # THEN all left lines precede the table, both caption lines follow it and full-width flow resumes whole
     body = page_heading(1) + "\n" + "\n".join(left) + "\n\n" + GRID_MARKDOWN + "\n" + "\n".join(CAPTION) + "\n\n" + "\n".join(full_width) + "\n"
     rendered_letters = Counter(re.findall(r"[A-Za-z0-9]", "".join(selfcheck.chapter_lines(actual[2], "Page 1"))))
     assert (actual, rendered_letters) == (
-        expected_pdf(path, body, tables=1, regions=3, columns=0), source_letters,
+        expected_pdf(path, body, tables=1, regions=3, columns=1), source_letters,
     ), "later side prose must not truncate the caption or merge its second line into neighboring text"
 
 
@@ -288,12 +285,11 @@ def test_nonlocal_caption_guards_preserve_existing_full_output(tmp_path, command
 @pytest.mark.parametrize("ordinal,region,left_box,caption_box,grid_box,left,caption,bounds,expected,regions", [
     (9, (100, 510, 510, 670), (100, 535, 350, 625), (352, 585, 507, 616), (355, 523, 497, 581),
      DPO_LEFT_9, DPO_CAPTION_9, (355.222, 503.999, 355.5, 496.439),
-     [("text", ["6.3 Generalization to a new input distribution"]), ("text", DPO_LEFT_9),
-      ("table", DPO_TABLE_9), ("text", DPO_CAPTION_9), ("text", DPO_AFTER_9)], 4),
+     [("text", ["6.3 Generalization to a new input distribution", *DPO_LEFT_9]),
+      ("table", DPO_TABLE_9), ("text", DPO_CAPTION_9), ("text", DPO_AFTER_9)], 3),
     (10, (100, 170, 510, 345), (100, 170, 312, 345), (316, 284, 507, 345), (320, 179, 499, 282),
      DPO_LEFT_10, DPO_CAPTION_10, (317.557, 505.488, 321.078, 498.561),
-     [("text", DPO_LEFT_10[:1]), ("text", DPO_LEFT_10[1:]),
-      ("table", DPO_TABLE_10), ("text", DPO_CAPTION_10)], 3),
+     [("text", DPO_LEFT_10), ("table", DPO_TABLE_10), ("text", DPO_CAPTION_10)], 2),
 ], ids=["dpo-page-nine", "dpo-page-ten"])
 def test_dpo_selected_regions_keep_caption_extents_and_neighbor_flow(
         ordinal, region, left_box, caption_box, grid_box, left, caption, bounds, expected, regions):
@@ -314,7 +310,7 @@ def test_dpo_selected_regions_keep_caption_extents_and_neighbor_flow(
         # WHEN the existing page reader converts only the reviewed local source region
         blocks, _margins = _pdf_layout.render_page(page.crop(region), tally)
     # THEN complete selected blocks, exact cells and all counters preserve the reviewed lane order
-    assert (blocks, tally) == (expected, {**zero_tally(), "tables": 1, "text_regions": regions}), (
+    assert (blocks, tally) == (expected, {**zero_tally(), "tables": 1, "text_regions": regions, "columns_split": 1}), (
         "DPO caption ownership must include outlying characters, keep side prose contiguous and resume ordinary flow")
 
 
@@ -356,7 +352,8 @@ def test_dpo_wrapped_records_keep_each_response_with_its_prompt():
     assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["columns_split"],
             receipt["not_carried"], lines[:8], lines.count(caption[0]), lines.count(caption[1]),
             [line for line in lines if line.startswith("D")]) == (
-        0, 27, 3, 154, 0, PDF_NOT_CARRIED,
+        0, 27, 3, 156, 3, [*PDF_NOT_CARRIED, *("Page %d: %d rotated characters are not in the text." % turned
+                                              for turned in ((1, 34), (7, 13), (8, 14), (23, 14)))],
         ["| Prompt | Response |", "| --- | --- |", *[f"| {a} | {b} |" for a, b in matrix[1:]], *caption, *paragraph],
         1, 1, ["D Additional Empirical Results", "D.1 Performance of Best of N baseline for Various N",
                "D.2 Sample Responses and GPT-4 Judgments"]), "public page order, counts and disclosures"

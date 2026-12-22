@@ -751,9 +751,10 @@ def test_rotated_margin_stamp_stays_out_of_upright_prose(tmp_path):
     assert upright_runs(path) == [(True, "Body text"), (False, "arXiv:0000.00000v1")], "the source must hold one upright and one rotated run"
     # WHEN the page is rendered
     code, receipt, markdown = rendering_result(service.run(path))
-    # THEN only upright prose remains and the dropped stamp adds no tally or table
-    assert (code, receipt, selfcheck.chapter_lines(markdown, "Page 1")) == (
-        0, page_receipt("rotated-stamp.pdf", 0, 1), ["Body text"]), "rotated text must not enter prose"
+    # THEN only upright prose remains and the receipt names the stamp
+    expected = page_receipt("rotated-stamp.pdf", 0, 1)
+    expected["not_carried"] = [*expected["not_carried"], "Page 1: 18 rotated characters are not in the text."]
+    assert (code, receipt, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected, ["Body text"]), "rotated text must not enter prose"
 
 
 def test_rotated_header_inside_a_ruled_table_stays_in_its_cell(tmp_path):

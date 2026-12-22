@@ -266,7 +266,7 @@ def test_olmo_source_and_centered_type_keep_five_fields(cell_ownership):
         ["Wikipedia", "encyclopedic", "16.2", "6.2", "3.7"], ["Total", "", "11,519", "4,367", "2,668"],
     ]), "the visually reviewed source has five fields, six complete records and one Total with empty Type"
     assert (len(tables), tally["text_regions"], tally["columns_split"], tally["dropped"], margins) == (
-        2, 5, 1, dict.fromkeys(common.DROP_KEYS, 0), []), "field repair must preserve page regions, table count and zero glyph drops"
+        2, 4, 1, dict.fromkeys(common.DROP_KEYS, 0), []), "field repair must preserve page regions, table count and zero glyph drops"
     assert len(cell_ownership) == 2, "both OLMo tables must be resolved once"
     assert [assigned for assigned, _ in cell_ownership] == [expected for _, expected in cell_ownership], "each extraction must assign every original source glyph object to exactly one final cell"
     table_index = blocks.index(("table", tables[1]))

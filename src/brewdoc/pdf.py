@@ -27,7 +27,8 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         import pdfplumber
         from pdfminer.pdftypes import resolve1
         from brewdoc._pdf_filters import page_limit
-        from brewdoc._pdf_layout import _inline_layout, _late_trailers, _named_codes, furniture, render_page
+        from brewdoc._pdf_layout import (PAGE_NUMBER_RE, _inline_layout, _late_trailers, _named_codes, _turned, furniture,
+                                         kept_lines, render_page)
     except ImportError as exc:
         raise BrewdocError("BrewDoc installation is incomplete: %s" % exc, "Reinstall BrewDoc.") from exc
 
@@ -39,6 +40,7 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         for page in pdf.pages:
             unpacked.turn(page.page_obj.contents)
             _inline_layout(page, found)
+            page = _turned(page, found)
             if all(char.get("form") == "alone" for char in page.chars):     # the page prints nothing itself
                 empty += all(char["text"] == "\u2610" for char in page.chars)
                 image = bool(page.images)
@@ -60,12 +62,19 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
         raise BrewdocError(
             "no text layer: %d of %d pages carry zero characters in %s - this reader does no OCR"
             % (empty, len(pages), path))
-    heads, numbers = furniture(margins)
+    repeated = furniture(margins)
+    for blocks in pages:
+        for index, (kind, lines) in enumerate(blocks):
+            if kind == "text":
+                for line in lines:
+                    if id(line) in repeated:
+                        tally["dropped"]["page_numbers" if PAGE_NUMBER_RE.match(line) else "running_heads"] += 1
+                blocks[index] = kind, kept_lines(lines, repeated)
+        blocks[:] = [block for block in blocks if block[1]]
     units = [(number, "Page %d" % number, blocks)
              for number, blocks in enumerate(pages, 1)]
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(pages), units, tally,
                      not_carried=(*ROUTE.not_carried, *notes), found=found,
-                     heads=heads, numbers=numbers,
                      preserve_unicode=preserve_unicode)
 
 
