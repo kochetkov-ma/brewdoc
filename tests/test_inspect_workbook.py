@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import re
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
@@ -15,7 +16,7 @@ import brewdoc
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_workbook import _inspect_ods, _shift_formula, inspect_workbook
-from brewdoc.inspection import inspection_markdown, readable_projection
+from brewdoc.inspection import _inspect_document, inspection_markdown, readable_projection
 from test_workbook_fidelity import fidelity_book
 
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
@@ -454,6 +455,72 @@ def test_ods_repeated_populated_cells_share_the_operation_record_limit():
     with pytest.raises(InspectionLimit, match="records limit exceeded"):
         _inspect(data, "source.ods", limits={"records": 100})
     # THEN expansion is refused before materializing thousands of findings
+
+
+def test_distant_cell_does_not_spend_the_shared_record_limit_on_empty_cells(tmp_path):
+    # GIVEN two cells whose rectangle holds 900,000 cells
+    path = fidelity_book(tmp_path / "far.xlsx", rows=(
+        '<row r="1"><c r="A1"><v>1</v></c></row><row r="90000"><c r="J90000"><v>2</v></c></row>'))
+    # WHEN the source is inspected
+    report = brewdoc.inspect_document(path)
+    # THEN the skipped overlay is named and embedded documents keep their share of the records
+    assert ([item["details"]["reason"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"],
+            report["limits"]["consumed"]["records"] < 1000) == (
+        ["dense native sheet range exceeds 100000 cells"], True), (
+        "empty cells of one sheet must not exhaust the limit shared by every nested document")
+
+
+@pytest.mark.parametrize("cell, value, shown", [
+    ("<table:table-cell>%s</table:table-cell>", None, "[blank]"),
+    ('<table:table-cell office:value-type="string">%s<text:p>Rent</text:p></table:table-cell>', "Rent", "Rent"),
+], ids=["comment-only", "comment-and-text"])
+@pytest.mark.parametrize("after", ['<table:table-cell office:value-type="float" office:value="7"/>', ""],
+                         ids=["inside", "at-the-edge"])
+def test_ods_comment_is_reported_beside_the_cell_and_never_as_its_value(tmp_path, cell, value, shown, after):
+    # GIVEN a cell with a comment, followed by another value or by nothing
+    comment = "<office:annotation><text:p>Ask Bob about Q3</text:p></office:annotation>"
+    path = tmp_path / "comment.ods"
+    path.write_bytes(_ods('<table:table-row><table:table-cell office:value-type="float" office:value="1"/>'
+                          + cell % comment + after + "</table:table-row>"))
+    # WHEN the workbook is converted and inspected
+    markdown, _tally = brewdoc.render_book(path)
+    findings = brewdoc.inspect_document(path)["findings"]
+    # THEN the comment stays in the report as its own text while the cell keeps only its content
+    assert (re.search(r"B1: ([^|]*) \|", markdown)[1],
+            [item["details"]["value"] for item in findings
+             if item["kind"] == "cell" and item["location"]["cell"] == "B1"],
+            [item["text"] for item in findings if item["kind"] == "xml-text"]) == (
+        shown, [value], ["Ask Bob about Q3"]), "a comment must not be presented as a cell value or lost"
+
+
+def test_typed_values_never_push_the_native_inventory_out_of_the_report(tmp_path):
+    # GIVEN a report limit that admits every native record but not a second copy of its long texts
+    path = fidelity_book(tmp_path / "texts.xlsx", rows="".join(
+        '<row r="%d"><c r="A%d" t="str"><v>%s</v></c></row>' % (row, row, "x" * 120) for row in range(1, 1001)))
+    used = _inspect_document(path)[0]["limits"]["consumed"]["report_bytes"]
+    # WHEN the same source is inspected within that limit
+    report, _payloads = _inspect_document(path, _limits={"report_bytes": used + 66_000})
+    # THEN all source cells stay in the report and the skipped overlay is named
+    assert (sum(item["kind"] == "cell" for item in report["findings"]),
+            [item["details"]["reason"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"],
+            [row["status"] for row in report["coverage"] if row["capability"] == "cells"]) == (
+        1000, ["typed values exceed the remaining report allowance"], ["complete"]), (
+        "an optional overlay must not evict recorded source evidence")
+
+
+@pytest.mark.parametrize("cell, shown", [
+    ('<c r="A1"><f>1+2</f><v/></c>', "A1: [missing cached result]"),
+    ('<c r="A1"><f>1+2</f></c>', "A1: [missing cached result]"),
+    ('<c r="A1" t="str"><f>""</f><v/></c>', "A1:"), ('<c r="A1" s="1"><v/></c>', "A1: [blank]"),
+], ids=["empty-value", "no-value", "empty-string-result", "no-formula"])
+def test_formula_with_an_empty_value_element_is_a_missing_result(tmp_path, cell, shown):
+    # GIVEN a formula whose writer stored an empty value element, beside the neighbouring forms
+    path = fidelity_book(tmp_path / "formula.xlsx", rows='<row r="1">%s<c r="B1"><v>1</v></c></row>' % cell)
+    # WHEN the sheet is rendered
+    markdown, _tally = brewdoc.render_book(path)
+    # THEN only a formula without any stored result is reported as missing
+    assert markdown.splitlines()[-1] == "| 1 | %s | B1: 1.0 |" % shown, (
+        "an uncalculated formula must not look like an empty cell")
 
 
 @pytest.mark.parametrize("formula,origin,destination,expected", [

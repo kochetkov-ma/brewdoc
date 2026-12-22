@@ -16,7 +16,8 @@ from pathlib import Path
 
 from python_calamine import CalamineWorkbook
 
-from brewdoc._inspection_workbook import (ODS_BLANK_MIN, _address, _calamine_panic_types, _coordinate, _ods_blank_runs,
+from brewdoc._inspection_workbook import (MAX_GRID_CELLS, ODS_BLANK_MIN, _address, _calamine_panic_types,
+                                         _calamine_points, _cell_marker, _coordinate, _ods_blank_runs, _scan_grid,
                                          _workbook_cell_findings, column_letters)
 from brewdoc.common import (CAPABILITY_FIELDS, ArtifactRef, BrewdocError, Rendered, Route,
                             _ZipBudget, _assemble, _check_zip_members, _local_name, _opc_main_part,
@@ -28,7 +29,12 @@ from brewdoc.common import (CAPABILITY_FIELDS, ArtifactRef, BrewdocError, Render
 FORMULA_SCHEMA = "brewdoc.formulas/1"
 FORMULA_SUFFIXES = (".xlsm", ".xlsx")
 VBA_SUFFIXES = (".xlsb", ".xlsm")
+# Larger ranges omit empty rows and columns from the table; no value depends on this.
 MAX_DENSE_CELLS = 100_000
+STORED_NUMBERS = "Stored numbers shown; date formats were not applied."
+UNMARKED_FACTS = ("All stored values are shown, but formula errors, missing cached results, merged ranges and explicit "
+                  "blanks may be unmarked and appear empty or as 0: %s.")
+UNREAD = "native reader could not fully read this sheet"
 
 VBA_PROJECT_KEY = "vba/project/000001"
 VBA_RELATIONSHIP_TYPE = "http://schemas.microsoft.com/office/2006/relationships/vbaProject"
@@ -90,22 +96,40 @@ def _blank_tail(cut: int, ends: list[tuple[int, int]]) -> tuple[int, list[str]]:
     ]
 
 
+def _span(points) -> int:
+    """Count the cells of the rectangle that contains every given point."""
+    rows, columns = [row for row, _column in points], [column for _row, column in points]
+    return (max(rows) - min(rows) + 1) * (max(columns) - min(columns) + 1) if points else 0
+
+
 def _addressed_grid(sheet, records: list[dict], points: Iterator[tuple[int, int]], tally: dict,
-                    runs: tuple[range, ...]) -> tuple[list[list[str]], str | None, bool, list[str]]:
+                    runs: tuple[range, ...], stored: dict, markers: dict
+                    ) -> tuple[list[list[str]], str | None, bool, bool, list[str]]:
     """Add generated axes and literal source addresses without expanding distant empty areas."""
     values = {}
-    calamine_nonempty = {}
     merge_bounds = []
+    numbers = set()
+    top, left, bottom, right = 0, 0, -1, -1
+    if sheet is not None and sheet.start is not None:
+        (top, left), (bottom, right) = sheet.start, sheet.end
+
+    def keep_stored(point: tuple[int, int], value) -> None:
+        """Fill a cell outside calamine's range; inside it, a cell calamine read as empty stays empty."""
+        if point not in values:
+            inside = top < point[0] <= bottom + 1 and left < point[1] <= right + 1
+            values[point] = "" if inside else _sheet_cell_text(value, tally)
+            if type(value) in (int, float) and not inside:
+                numbers.add(point)         # a stored number carries no date format
+
     if sheet is not None:
-        top, left = sheet.start or (0, 0)
-        bottom, right = sheet.end or (top, left)
-        rows = sheet.to_python() if (bottom - top + 1) * (right - left + 1) <= MAX_DENSE_CELLS else ()
-        for row, cells in enumerate(rows, top + 1):
+        for row, cells in enumerate(sheet.to_python(), top + 1):
             for column, value in enumerate(cells, left + 1):
-                text = _sheet_cell_text(value, tally)
-                calamine_nonempty[(row, column)] = value not in (None, "")
-                if text:
-                    values[(row, column)] = text
+                if value not in (None, ""):
+                    values[(row, column)] = _sheet_cell_text(value, tally)
+    for point, value in stored.items():
+        keep_stored(point, value)
+    values.update(markers)
+    numbers.difference_update(markers)
     cut = max((column for _, column in values), default=0) if runs else 0
     starts = {run.start: run for run in runs}
     ends = []
@@ -119,21 +143,19 @@ def _addressed_grid(sheet, records: list[dict], points: Iterator[tuple[int, int]
             row, column = point
             cut = max(cut, column)
             run = starts.get(index)
-            if run and not any(calamine_nonempty.get((row, c)) for c in range(column, column + len(run))):
+            if run and not any((row, c) in values for c in range(column, column + len(run))):
                 ends.append((row, column + len(run) - 1))
                 stop = run.stop
         if details.get("merge_range"):
             merge_bounds.extend(_coordinate(address) for address in details["merge_range"].split(":"))
-        if details.get("error") is not None:
-            values[point] = details["error"]
-        elif details.get("cached_value_state") == "missing":
-            values[point] = "[missing cached result]"
-        elif details.get("value_type") in ("blank", "empty"):
-            values[point] = "[blank]"
-        elif point not in values:
-            values[point] = "" if point in calamine_nonempty else _sheet_cell_text(details.get("value"), tally)
+        marker = _cell_marker(details)
+        if marker is None:
+            keep_stored(point, details.get("value"))
+        else:
+            values[point] = marker
+            numbers.discard(point)
     if not values:
-        return [], None, False, []
+        return [], None, False, False, []
     row_indices, columns = set(), set()
     for row, column in chain(values, merge_bounds):
         row_indices.add(row)
@@ -152,13 +174,16 @@ def _addressed_grid(sheet, records: list[dict], points: Iterator[tuple[int, int]
         cut = last_column
     if sparse:
         column_numbers = sorted(column for column in columns if column <= cut)
+        sparse = (len(row_numbers), len(column_numbers)) != (last_row - first_row + 1, cut - first_column + 1)
     else:
         row_numbers = range(first_row, last_row + 1)
         column_numbers = range(first_column, cut + 1)
-    if len(row_numbers) * len(column_numbers) > MAX_DENSE_CELLS:
+    # One line per cell is shorter than a large table that is mostly empty.
+    if len(row_numbers) * len(column_numbers) > max(MAX_DENSE_CELLS, 4 * len(values)):
         return ([["Row", "Column", "Cell"], *[
             [str(row), column_letters(column), "%s: %s" % (_address(row, column), values[row, column])]
-            for row, column in sorted(point for point in values if point[1] <= cut)]], occupied, True, notes)
+            for row, column in sorted(point for point in values if point[1] <= cut)]],
+                occupied, True, bool(numbers), notes)
     grid = [["Row", *(column_letters(column) for column in column_numbers)]]
     for row in row_numbers:
         cells = [str(row)]
@@ -167,7 +192,7 @@ def _addressed_grid(sheet, records: list[dict], points: Iterator[tuple[int, int]
             cells.append("%s: %s" % (_address(row, column), values[point])
                          if point in values else "")
         grid.append(cells)
-    return grid, occupied, sparse, notes
+    return grid, occupied, sparse, bool(numbers), notes
 
 
 def _sheet_selection(sheets) -> tuple | None:
@@ -203,6 +228,43 @@ def _select_sheets(available, sheets) -> tuple[tuple[int, str], ...]:
     return tuple((ordinals[name], name) for name in requested)
 
 
+def _complete_cells(report: dict | None) -> bool:
+    """Accept report cells only when no limit or reader failure could have cut them."""
+    return (report is not None and not report["limits"]["exhausted"]
+            and any(row["document"] == report["documents"][0]["id"] and row["capability"] == "cells"
+                    and row["status"] == "complete" for row in report["coverage"]))
+
+
+def _sheet_values(book, path: Path, name: str, alias: str | None, cells: list, blanks: set, scan, ordinal: int):
+    """Load calamine values, or refuse a sheet whose cells could be lost; None means complete stored values."""
+    limit = None if scan is None or ordinal in scan.finished else scan.stopped()
+    suffix = path.suffix.lower()
+    # Every ZIP reader marks a sheet as finished; a native error can end one early or skip a cell without any limit.
+    unread = scan is not None and (ordinal in scan.lost or suffix != ".xls" and ordinal not in scan.finished)
+    gap = limit or (UNREAD if unread and suffix != ".xls" else None)
+    lost = bool(limit or unread)
+    if alias is not None:
+        try:
+            if suffix in (".ods", ".xls"):
+                allocated = [point for point in cells if point not in blanks]
+            elif lost or scan is not None and None in scan.lost or _span(cells) > MAX_GRID_CELLS:
+                allocated = _calamine_points(path, alias)
+                lost = not allocated.issubset(cells)
+            else:
+                allocated = cells
+        except BrewdocError as exc:
+            raise BrewdocError("sheet '%s' cannot be rendered completely: %s" % (name, exc)) from exc
+        if _span(allocated) <= MAX_GRID_CELLS:
+            sheet = book.get_sheet_by_name(alias)
+            if sheet.start is None or _span([sheet.start, sheet.end]) <= MAX_GRID_CELLS:
+                return sheet, gap
+            lost = True                          # calamine found distant cells that the native scan did not
+    if lost:
+        raise BrewdocError("sheet '%s' cannot be rendered completely: %s" % (
+            name, limit or "unreadable cells in a range above %d cells" % MAX_GRID_CELLS))
+    return None, gap
+
+
 @contextlib.contextmanager
 def _workbook(path: Path):
     """Open a workbook with calamine; its own error types become one BrewdocError."""
@@ -219,17 +281,22 @@ def _render_book(path: Path, sheets, *, _zip_budget: _ZipBudget | None = None,
     """Render addressed selected values while inspection retains the complete source workbook."""
     budget = _ZipBudget() if _zip_budget is None else _zip_budget
     tally = new_tally()
+    suffix = path.suffix.lower()
     with _workbook(path) as book:
         book_names = tuple(book.sheet_names)
         if sheets is not None:
             _select_sheets(sheets, sheets)
-        findings = _workbook_cell_findings(path, _inspection_report)
+        scan = None if _complete_cells(_inspection_report) else _scan_grid(path, sheets)
+        findings = _workbook_cell_findings(_inspection_report) if scan is None else scan.findings
         source_locations = {}
+        native_ordinals = {}
         by_sheet = defaultdict(list)
         for item in findings:
             location = item["location"]
             ordinal = location.get("sheet_ordinal")
             if ordinal is None:
+                if item["details"].get("sheet_ordinal"):   # XLSB counts VBA modules that calamine leaves out
+                    native_ordinals[item["details"]["sheet"]] = item["details"]["sheet_ordinal"]
                 continue
             by_sheet[location.get("sheet"), ordinal].append(item)
             if item["kind"] in ("sheet", "sheet-declaration"):
@@ -253,34 +320,42 @@ def _render_book(path: Path, sheets, *, _zip_budget: _ZipBudget | None = None,
         for ordinal, name in selected:
             ordinal = source_ordinals.get(name, ordinal)
             original = original_names.get(name, name)
-            records = by_sheet[original, ordinal]
+            native = original, native_ordinals.get(original, ordinal)
+            records = by_sheet[native]
             points = [_coordinate(item["location"]["cell"]) for item in records if item["kind"] == "cell"]
-            span = ((max(row for row, _column in points) - min(row for row, _column in points) + 1)
-                    * (max(column for _row, column in points) - min(column for _row, column in points) + 1)
-                    if points else 0)
+            stored = {} if scan is None else scan.stored[native]
+            markers = {} if scan is None else scan.markers[native]
+            details = (item["details"] for item in records if item["kind"] == "cell")
+            blanks = {point for point, item in zip(points, details) if _cell_marker(item) == "[blank]"}
+            blanks.update(point for point, text in markers.items() if text == "[blank]")
             alias = aliases.get(name, name)
-            sheet = book.get_sheet_by_name(alias) if alias in book_names and span <= MAX_DENSE_CELLS else None
+            sheet, gap = _sheet_values(book, path, name, alias if alias in book_names else None,
+                                       [*points, *stored, *markers], blanks, scan, native[1])
             runs = ()
-            if records and path.suffix.lower() == ".ods":
-                root = (_inspection_report["documents"][0]["id"] if _inspection_report is not None
-                        else records[0]["document"])
-                runs = _ods_blank_runs(records, document=root, suffix=path.suffix.lower())
-            rows, occupied, sparse, notes = _addressed_grid(sheet, records, iter(points), tally, runs)
+            if records and suffix == ".ods":
+                root = records[0]["document"]
+                runs = _ods_blank_runs(records, document=root, suffix=suffix)
+            rows, occupied, sparse, numbers, notes = _addressed_grid(
+                sheet, records, iter(points), tally, runs, stored, markers)
             blocks = []
             if original is None:
                 blocks.append(("text", ["Source sheet name: not stored. The heading is a generated display label."]))
+            if gap:
+                blocks.append(("text", [UNMARKED_FACTS % gap]))
             if rows:
                 tally["tables"] += 1
                 blocks.append(("text", ["Source range: " + occupied]))
                 if sparse:
                     blocks.append(("text", ["Empty row and column gaps are omitted; source addresses are preserved."]))
+                if numbers and suffix != ".ods":         # ODS stores dates as text, never as serial numbers
+                    blocks.append(("text", [STORED_NUMBERS]))
                 blocks.append(("table", rows))
                 blocks.extend(("text", [note]) for note in notes)
             units.append((ordinal, name, blocks))
     artifacts = _book_artifacts(path, sheets, budget)
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, source_units, units, tally,
                      not_carried=ROUTE.not_carried, artifacts=artifacts,
-                     capabilities=_book_capabilities(path.suffix.lower(), artifacts),
+                     capabilities=_book_capabilities(suffix, artifacts),
                      preserve_unicode=True)
 
 
@@ -340,7 +415,7 @@ def _read_formula_artifacts(path: Path, sheets, references=False,
         raise BrewdocError("formula artifacts unavailable for '%s'; supported suffixes: %s"
                            % (suffix, " ".join(FORMULA_SUFFIXES)))
     budget = _ZipBudget() if _zip_budget is None else _zip_budget
-    try:
+    with reading(path, "formula artifact"):
         digest = None if references else hashlib.sha256(path.read_bytes()).hexdigest()
         with zipfile.ZipFile(path) as package:
             _check_zip_members(package, budget)
@@ -383,10 +458,6 @@ def _read_formula_artifacts(path: Path, sheets, references=False,
                         artifacts.append(FormulaArtifact(
                             key, path.name, digest, ordinal, name, formulas))
             return tuple(artifacts)
-    except BrewdocError:
-        raise
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise BrewdocError("formula artifact unreadable: %s: %s" % (path, exc)) from exc
 
 
 def read_formulas(path, *, sheets=None) -> tuple[FormulaArtifact, ...]:
@@ -433,15 +504,10 @@ def _vba_member(package: zipfile.ZipFile, package_part: str,
 def _vba_project(path: Path, _zip_budget: _ZipBudget | None = None) -> bytes | None:
     """Read the related opaque VBA project as exact bytes without parsing its streams."""
     budget = _ZipBudget() if _zip_budget is None else _zip_budget
-    try:
-        with zipfile.ZipFile(path) as package:
-            _check_zip_members(package, budget)
-            package_part = _vba_relationship(package, _opc_main_part(package, budget), budget)
-            return None if package_part is None else _vba_member(package, package_part, budget)
-    except BrewdocError:
-        raise
-    except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
-        raise BrewdocError("VBA artifact unreadable: %s: %s" % (path, exc)) from exc
+    with reading(path, "VBA artifact"), zipfile.ZipFile(path) as package:
+        _check_zip_members(package, budget)
+        package_part = _vba_relationship(package, _opc_main_part(package, budget), budget)
+        return None if package_part is None else _vba_member(package, package_part, budget)
 
 
 def _workbook_suffix(path: Path) -> str:

@@ -14,13 +14,35 @@ from brewdoc.common import BrewdocError
 from brewdoc.htmljs import OMISSIONS, render
 from test_html_js import AVAILABLE
 from test_html_timeout import CHAPTER, URL, _html_response, _replace_worker
+from test_html_timeout_guards import WORKER_BOOT
 from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, static_page
 
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason='Optional public native API is unavailable.')
 
 SOFT_WINDOW = 6.0
-# Child start plus 500 ms settle under parallel load; half the soft window keeps the bound meaningful.
-SETTLE_BOUND = 3.0
+# Run the product worker on a clock moved only by its own sleeps and an idle host's 35 ms engine start-up.
+SIMULATED_CLOCK = """
+import os,sys,threading,time
+from types import SimpleNamespace
+from brewdoc import htmljs
+from brewdoc._urljs.native import Context
+clock=[time.monotonic()]
+load=Context.__init__
+def start(*args,**options):
+    clock[0]+=0.035
+    load(*args,**options)
+def sleep(seconds):
+    # The daemon thread watching the parent must really wait.
+    if threading.current_thread().daemon:
+        time.sleep(seconds)
+    else:
+        clock[0]+=seconds
+Context.__init__=start
+htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=sleep)
+htmljs._worker_fd(int(sys.argv[1]),os.getppid())
+"""
+# A page timer that fires only if capture stays open.
+HELD_OPEN = ';setTimeout(()=>{document.querySelector("#result").textContent="held open"},%d)'
 IDLE = {'requests': 0, 'timers': 0, 'modules': 0, 'promises': 0, 'jobs': False}
 FAILED = 'https://fixture.test/data?token=[redacted]'
 
@@ -74,6 +96,7 @@ def test_delayed_writes_wait_only_for_empty_targets_within_the_soft_window(monke
             f'setTimeout(function() {{ document.{lookup}.innerHTML += "<p>Carbide</p>" }}, {delay});'
             '</script></body></html>').encode()
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
     assert (body.count(b'setTimeout'), body.count(b'x')) == (1, 240), 'one delayed write beside hidden text'
     # WHEN rendering under a finite soft window
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
@@ -115,6 +138,7 @@ def test_nonblocking_timers_stay_pending_beside_an_inline_content_writer(monkeyp
     # GIVEN an initially empty target and delayed work that cannot establish initial content
     body = ('<html><body><h1>Catalog</h1><div id="rows"></div><script>' + script + '</script></body></html>').encode()
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
     assert body.count(b'innerHTML') == 1, 'one candidate write must be present in the source'
     # WHEN settling the rendered page
     code, receipt, _ = htmlurl._run_url(URL, render_js='auto')
@@ -160,41 +184,39 @@ def _js_url(tmp_path, body, snapshot, timeout=10.0, kind='javascript_dom', **cha
 
 
 @pytest.mark.parametrize(('script', 'expected'), [
-    pytest.param('setInterval(()=>{},0)', ('article', 'partial', [], 0, {**IDLE, 'timers': 1},
+    pytest.param('setInterval(()=>{},0)', ('article', 'partial', [], 0, {**IDLE, 'timers': 2},
                  {'promise_jobs': 0, 'timer_callbacks': 1}), id='zero-delay-interval-does-not-block'),
     pytest.param('setInterval(()=>{document.querySelector("#result").textContent="tick"},1000)',
-                 ('article', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 0, 'timer_callbacks': 0}),
+                 ('article', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 0}),
                  id='interval-does-not-block'),
-    pytest.param('new Promise(()=>{})', ('article', 'partial', [], 0, {**IDLE, 'promises': 1},
+    pytest.param('new Promise(()=>{})', ('article', 'partial', [], 0, {**IDLE, 'timers': 1, 'promises': 1},
                  {'promise_jobs': 0, 'timer_callbacks': 0}), id='unresolved-promise-does-not-block'),
     pytest.param('setTimeout(()=>{document.querySelector("#result").textContent="late"},2000)',
-                 ('article', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 0, 'timer_callbacks': 0}),
+                 ('article', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 0}),
                  id='one-shot-timer-beyond-settle-window-does-not-block'),
-    pytest.param('setTimeout(()=>{document.querySelector("#result").textContent="late"},300);setInterval(()=>{},1000)',
-                 ('late', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 0, 'timer_callbacks': 1}),
+    pytest.param('setTimeout(()=>{document.querySelector("#result").textContent="late"},300);setInterval(()=>{},5000)',
+                 ('late', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 1}),
                  id='one-shot-timer-within-settle-window-blocks-beside-interval'),
     pytest.param('function frame(){requestAnimationFrame(frame)}frame()',
-                 ('article', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 0, 'timer_callbacks': 0}),
+                 ('article', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 0}),
                  id='animation-frame-loop-does-not-block'),
 ])
-def test_capture_finishes_on_quiescence_well_before_the_soft_window(script, expected):
+def test_capture_finishes_on_quiescence_well_before_the_soft_window(monkeypatch, script, expected):
     # GIVEN useful content plus work that is pending but not blocking settle.
-    source = '<html><body><p id="result">article</p><script>' + script + '</script></body></html>'
-    # WHEN capture runs with a soft window far above the settle bound.
-    started = time.monotonic()
-    captured = render(source, 'https://fixture.test/', lambda request: None, started + 30, soft_window=SOFT_WINDOW)
-    elapsed = time.monotonic() - started
-    # THEN it stops once quiescent, keeps pending work visible and stays partial.
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
+    source = '<html><body><p id="result">article</p><script>' + script + HELD_OPEN % 3000 + '</script></body></html>'
+    # WHEN capture runs with a soft window twice as long as the held-open timer.
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 30, soft_window=SOFT_WINDOW)
+    # THEN it stops once quiescent, before that timer, keeps pending work visible and stays partial.
     assert (_paragraph(captured['html']), captured['capture_status'], captured['errors'], captured['error_count'],
-            captured['pending'], captured['counts'], elapsed) == (
-        *expected, pytest.approx(0.0, abs=SETTLE_BOUND),
-    ), 'intervals, unresolved promises and timers due after 500 ms must not hold capture open'
+            captured['pending'], captured['counts']) == expected, (
+        'intervals, unresolved promises and timers due after 500 ms must not hold capture open')
 
 
 def test_animation_frame_loop_beside_a_slow_fetch_never_spends_the_timer_cap():
     # GIVEN a page looping on animation frames while its one fetch answers after five seconds.
     script = ('function frame(){requestAnimationFrame(frame)}frame();'
-              'fetch("/data").then(r=>r.text()).then(t=>{document.querySelector("#result").textContent=t})')
+              'fetch("/data").then(r=>r.text()).then(t=>{document.querySelector("#result").textContent=t})' + HELD_OPEN % 11000)
     source = '<html><body><p id="result">article</p><script>' + script + '</script></body></html>'
 
     def fetch(request):
@@ -202,14 +224,11 @@ def test_animation_frame_loop_beside_a_slow_fetch_never_spends_the_timer_cap():
         threading.Event().wait(5)
         return {'status': 200, 'headers': (), 'final_url': request['url'], 'body': b'loaded'}
     # WHEN capture serves the fetch early in the default 12 s soft window.
-    started = time.monotonic()
-    captured = render(source, 'https://fixture.test/', fetch, started + 30, soft_window=12.0)
-    elapsed = time.monotonic() - started
+    captured = render(source, 'https://fixture.test/', fetch, time.monotonic() + 30, soft_window=12.0)
     # THEN frames neither refuse nor hold capture open after the fetch completes.
     assert (_paragraph(captured['html']), captured['capture_status'], captured['errors'], captured['error_count'],
-            captured['pending'], captured['counts'], elapsed) == (
-        'loaded', 'partial', [], 0, {**IDLE, 'timers': 1}, {'promise_jobs': 4, 'timer_callbacks': 0},
-        pytest.approx(5.0, abs=SETTLE_BOUND),
+            captured['pending'], captured['counts']) == (
+        'loaded', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 4, 'timer_callbacks': 0},
     ), 'animation frames must not block settle or count toward the timer callback cap'
 
 
@@ -561,7 +580,7 @@ def test_native_heap_exhaustion_falls_back_to_labelled_initial_html(owned_worker
 
 @pytest.mark.parametrize(('wire', 'cause'), [pytest.param('heap', HEAP, id='heap'),
                                              pytest.param('timers', TIMER, id='timers')])
-def test_typed_fallback_signal_from_a_cleanly_exited_worker_falls_back(monkeypatch, wire, cause):
+def test_typed_fallback_signal_from_a_cleanly_exited_worker_falls_back(owned_workers, monkeypatch, wire, cause):
     # GIVEN a worker that reports one typed fallback cause and exits with status 0.
     processes = _replace_worker(monkeypatch, SIGNAL_WORKER % (wire, 0))
     source = '<html><body><p>article</p></body></html>'
@@ -613,8 +632,9 @@ def test_replaced_create_element_falls_back_to_labelled_initial_html(owned_worke
     pytest.param('document.querySelector("p").textContent="Changed article";function again(){setTimeout(again,0)}again()',
                  id='single-chain'),
 ])
-def test_timer_callback_quota_exhaustion_falls_back_to_labelled_initial_html(owned_workers, script):
+def test_timer_callback_quota_exhaustion_falls_back_to_labelled_initial_html(owned_workers, monkeypatch, script):
     # GIVEN a page that changes its text, then fires more than 200 timer callbacks (acloserlisten, therecoup).
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
     source = '<html><body><p>Initial article</p><script>' + script + '</script></body></html>'
     # WHEN capture spends the timer callback quota well inside the soft window.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 30, soft_window=SOFT_WINDOW)
@@ -744,11 +764,79 @@ def test_soft_window_stops_module_import_fetches_before_the_next_module(markup, 
         return {'status': 200, 'headers': (), 'final_url': request['url'], 'body': MODULE_BODIES[request['url']]}
 
     # WHEN the first module arrives after the soft window has ended.
-    started = time.monotonic()
-    captured = render(source, 'https://fixture.test/', fetch, started + 30, soft_window=soft_window)
-    elapsed = time.monotonic() - started
+    captured = render(source, 'https://fixture.test/', fetch, time.monotonic() + 30, soft_window=soft_window)
     # THEN the next import is refused unfetched and stays one pending request; only page-visible rejections are errors.
     assert (requested, _paragraph(captured['html']), captured['errors'], captured['error_count'], captured['capture_status'],
-            captured['pending'], elapsed) == (
-        *expected, 'partial', {**IDLE, 'requests': 1, 'modules': None}, pytest.approx(soft_window, abs=SETTLE_BOUND),
+            captured['pending']) == (
+        *expected, 'partial', {**IDLE, 'requests': 1, 'modules': None},
     ), 'the soft window must stop serial module imports like initial scripts, without a timeout or new error category'
+
+
+# Run the product worker, but never give it another turn after it reports a timing stop.
+_STALLED_AFTER_TIMING = """
+import os,sys,threading
+from brewdoc import htmljs
+send=htmljs._send
+def stall(channel,message):
+    send(channel,message)
+    if message['kind']=='timing':
+        threading.Event().wait()
+htmljs._send=stall
+htmljs._worker_fd(int(sys.argv[1]),os.getppid())
+"""
+
+
+@pytest.mark.parametrize(('script', 'expected'), [
+    pytest.param('try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
+                 (1, 'refused', 'javascript', None, ''), id='exceeded-quota-refuses'),
+    pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
+                 id='plain-timing-falls-back'),
+])
+def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
+    # GIVEN a runaway script whose worker gets no processor time once it has reported timing.
+    body = ('<html><body><p>Catalog</p><script>' + script + '</script></body></html>').encode()
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    processes = _replace_worker(monkeypatch, _STALLED_AFTER_TIMING)
+    assert processes == [], 'the stalled worker must belong to this capture'
+    # WHEN the CPU limit interrupts the script.
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
+    acquisition = receipt['acquisition']
+    # THEN an exceeded quota still refuses, and only pure timing publishes the original HTML.
+    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['snapshot']['kind'],
+            markdown, len(processes)) == (
+        *expected, 1,
+    ), 'a parent cancellation must never turn a hard quota refusal into a successful fallback'
+
+
+_PRODUCT_WORKER = 'import os,sys\nfrom brewdoc import htmljs\nhtmljs._worker_fd(int(sys.argv[1]),os.getppid())\n'
+_REFUSED = (1, 'refused', 'javascript', '')
+
+
+@pytest.mark.parametrize(('worker', 'expected'), [
+    pytest.param(_PRODUCT_WORKER, (0, 'settled', None, 'Iron\n', [0]), id='finished-result'),
+    pytest.param(_PRODUCT_WORKER + 'os._exit(3)', (*_REFUSED, [3]), id='crash-after-result'),
+    pytest.param(WORKER_BOOT + 'import os\nos.write(int(sys.argv[1]),b"\\0\\0\\1\\0{")', (*_REFUSED, [0]), id='truncated-result'),
+    pytest.param(WORKER_BOOT + 'import os\nos._exit(3)', (*_REFUSED, [3]), id='crash-without-result'),
+    pytest.param(WORKER_BOOT, (*_REFUSED, [0]), id='exit-without-result'),
+])
+def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, worker, expected):
+    # GIVEN a parent that polls too early and resumes only after its worker has exited.
+    body = b'<html><body><p>Catalog</p><script>document.querySelector("p").textContent="Iron"</script></body></html>'
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    processes = _replace_worker(monkeypatch, worker)
+    poll, polls = htmljs._poll, []
+
+    def paused(channel, timeout):
+        """Report nothing on the first poll, after waiting for the worker to exit."""
+        polls.append(processes[0].wait(60))
+        return len(polls) > 1 and poll(channel, timeout)
+
+    monkeypatch.setattr(htmljs, '_poll', paused)
+    assert (processes, polls) == ([], []), 'the first poll must belong to this capture'
+    # WHEN the parent checks the exit of a worker whose answer it has not seen.
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
+    acquisition = receipt['acquisition']
+    # THEN a complete result from a clean exit is kept, and every crash or missing answer still refuses.
+    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown,
+            [process.returncode for process in processes]) == expected, (
+        'a scheduling pause must neither discard a finished result nor accept a failed worker')

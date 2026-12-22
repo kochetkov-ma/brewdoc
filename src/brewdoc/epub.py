@@ -15,8 +15,8 @@ from xml.parsers import expat
 
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble,
                             _close_list_item, _emphasis, _escape_markdown_text, _join_escaped,
-                            _merge_list, _ordered_marker, _source_lines, _url_target, new_tally,
-                            reading)
+                            _merge_list, _ordered_marker, _source_lines, _superscript, _url_target,
+                            new_tally, reading)
 
 CONTAINER = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -465,7 +465,19 @@ def _body(root: ET.Element, name: str) -> ET.Element:
     if len(bodies) != 1:
         raise BrewdocError("EPUB reading document requires one qualified body: %s" % name)
     _xml_ids(root, name)
+    _raise_superscripts(root)
     return bodies[0]
+
+
+def _raise_superscripts(node: ET.Element) -> None:
+    """Rewrite each childless `sup` outside literal code by the HTML rule, before any text is read."""
+    name = _name(node)
+    if name in {"pre", "code"}:
+        return
+    if name == "sup" and not len(node):
+        node.text = _superscript(node.text or "")
+    for child in node:
+        _raise_superscripts(child)
 
 
 def _included_text(node: ET.Element) -> str:
@@ -1027,7 +1039,8 @@ def _render_epub(path: Path, _sheets=None) -> Rendered:
     """Index available destinations, then render each declared spine occurrence atomically."""
     tally, budget = new_tally(), _Budget()
     try:
-        _limit("source_bytes", path.stat().st_size)
+        with reading(path, "EPUB"):
+            _limit("source_bytes", path.stat().st_size)
         with reading(path, "EPUB"), zipfile.ZipFile(path) as package:
             members = _archive_members(package)
             publication = _package(package, members, budget)

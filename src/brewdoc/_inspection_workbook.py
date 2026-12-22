@@ -7,15 +7,17 @@ import math
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
 
 from python_calamine import CalamineWorkbook
 
-from brewdoc._inspection_common import InspectionContext, InspectionLimit
-from brewdoc.common import (BrewdocError, _local_name, _relationship_part,
-                            _resolve_ooxml_part, _xml_preflight, _zip_member_bytes)
+from brewdoc._inspection_common import InspectionContext, InspectionLimit, json_bytes
+from brewdoc.common import (BrewdocError, _ZipBudget, _local_name, _opc_main_part, _relationship_part,
+                            _relationships, _resolve_ooxml_part, _xml_part, _xml_preflight, _zip_member_bytes)
 
 WORKBOOK_CAPABILITIES = ("cells", "formulas", "names", "hidden_structures", "text")
 TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
@@ -28,6 +30,10 @@ XML_SST_RELATIONS = ("http://schemas.openxmlformats.org/officeDocument/2006/rela
                      "http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings")
 CELL_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)\Z")
 MAX_ROW, MAX_COLUMN = 1048576, 16384
+# python-calamine allocates the whole spanned rectangle, about 40 bytes per cell.
+MAX_GRID_CELLS = 2_000_000
+# The report charges the same rectangle to the record limit it shares with every embedded document.
+MAX_REPORT_GRID_CELLS = 100_000
 ODS_BLANK_MIN = 16
 FORMULA_TOKEN = re.compile(r'"(?:""|[^"])*"|' + r"'(?:''|[^'])*'|[\w.$?\\\u0080-\U0010ffff]+|\s+|.", re.DOTALL)
 FORMULA_COLUMN = re.compile(r"\$?[A-Za-z]{1,3}\Z")
@@ -138,9 +144,9 @@ def _cached_values(data: bytes, context: InspectionContext, document: str) -> di
                     continue
                 top, left, bottom, right = bounds[sheet_name]
                 location = {"kind": "workbook-sheet", "sheet": sheet_name}
-                if (bottom - top + 1) * (right - left + 1) > 100_000:
+                if (bottom - top + 1) * (right - left + 1) > MAX_REPORT_GRID_CELLS:
                     context.finding(document, "inventory", "typed-cache-unavailable", location,
-                                    reason="dense native sheet range exceeds 100000 cells")
+                                    reason="dense native sheet range exceeds %d cells" % MAX_REPORT_GRID_CELLS)
                     continue
                 sheet = book.get_sheet_by_name(sheet_name)
                 if sheet.start is None or sheet.end is None:
@@ -337,7 +343,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
             shared[key] = (cell.attrib.get("r", ""), "".join(formula.itertext()), dict(formula.attrib))
     occupied = []
     seen = set()
-    last_row = 0
+    last_row = visited = 0
     for row in _descendants(root, "row"):
         source_row = int(row.attrib.get("r", last_row + 1))
         last_row = source_row
@@ -346,6 +352,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
             context.finding(document, "hidden_structures", "hidden-row", row_location, **row.attrib)
         column = 0
         for cell in (node for node in row if _local_name(node.tag) == "c"):
+            visited += 1
             address = cell.attrib.get("r", _address(source_row, column + 1)).replace("$", "").upper()
             location = _location(base, sheet, ordinal, address)
             try:
@@ -363,8 +370,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                     formula = "".join(formula_node.itertext())
                     details["formula_attributes"] = dict(formula_node.attrib)
                     details["source_formula"] = formula
-                    cache = ("missing" if _child(cell, "v") is None else
-                             "blank" if raw == "" and value_type == "blank" else "present")
+                    cache = "missing" if raw is None or raw == "" and value_type == "blank" else "present"
                     if formula_node.attrib.get("t") == "shared":
                         definition = shared.get(formula_node.attrib.get("si"))
                         if definition is None:
@@ -389,6 +395,8 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                     context.finding(document, "macros", "xlm-formula", location, text=formula)
             except (ValueError, IndexError) as exc:
                 context.problem(document, ("cells", "formulas"), str(exc), location)
+    if visited != count:
+        context.problem(document, ("cells", "formulas"), "worksheet cell outside a row", _location(base, sheet, ordinal))
     for span in ranges:
         first = span.split(":", 1)[0]
         location = _location(base, sheet, ordinal, first)
@@ -548,12 +556,15 @@ def _odf_attr(node: ET.Element, name: str, namespace: str = TABLE_NS, default=No
 
 
 def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> str:
-    """Preserve ODF paragraph boundaries and explicit repeated spaces."""
+    """Preserve ODF paragraph boundaries and explicit repeated spaces, leaving comments to the package reader."""
     pieces = []
     stack = [(node, False)]
     while stack:
         child, closing = stack.pop()
         name = _local_name(child.tag)
+        if name == "annotation" and not closing:
+            pieces.append(child.tail or "")
+            continue
         if closing:
             if name in ("p", "h"):
                 pieces.append("\n")
@@ -589,7 +600,8 @@ def _odf_value(cell: ET.Element, context: InspectionContext,
         error = string_value or text or None
         return error, "error", error, error
     if string_value is None:
-        string_value = text if next(_descendants(cell, "p"), None) is not None else None
+        string_value = text if any(next(_descendants(child, "p"), None) is not None for child in cell
+                                   if _local_name(child.tag) != "annotation") else None
     if kind in ("float", "percentage", "currency"):
         return _json_value(float(raw)) if raw is not None else None, "number", None, raw
     if kind == "boolean":
@@ -626,7 +638,8 @@ def _odf_rows(table: ET.Element, hidden: bool = False):
 
 
 def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
-               context: InspectionContext, document: str, styles: dict) -> None:
+               context: InspectionContext, document: str, styles: dict, *,
+               names: tuple[str, ...] | None = None) -> None:
     sheet = _odf_attr(table, "name", default="[unnamed sheet]")
     row_number, last_row, last_column = 1, 0, 0
     ranges = []
@@ -634,7 +647,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
     context.finding(document, "hidden_structures", "sheet", _location(base, sheet, ordinal),
                     state="hidden" if style.get("display") == "false" else "visible",
                     source_attributes=dict(table.attrib))
-    for row, hidden in _odf_rows(table):
+    for row, hidden in _odf_rows(table) if names is None or sheet in names else ():
         repeat_rows = int(_odf_attr(row, "number-rows-repeated", default="1"))
         if repeat_rows < 1:
             raise ValueError("invalid ODS repeated row count")
@@ -656,7 +669,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                 value, kind, error, raw = _odf_value(cell, context, location)
                 formula = _odf_attr(cell, "formula")
                 metadata = (bool(set(_attrs(cell)) - {"number-columns-repeated"}) or kind != "blank"
-                            or _local_name(cell.tag) == "covered-table-cell")
+                            or _local_name(cell.tag) == "covered-table-cell" or _child(cell, "annotation") is not None)
                 if value is None and formula is None and not metadata:
                     blank_ranges.append((column, repeat_columns, cell))
                 else:
@@ -712,8 +725,9 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
                     occupied_range="A1:" + _address(last_row, last_column) if last_row else None)
 
 
-def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, prefix: str = "") -> None:
-    """Inspect native ODS members in one exact original directory scope."""
+def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, prefix: str = "",
+                 names: tuple[str, ...] | None = None) -> None:
+    """Inspect native ODS members in one exact original directory scope; `names` limits the cell rows read."""
     roots = []
     styles = {}
     selected = {prefix + "content.xml", prefix + "styles.xml"}
@@ -738,7 +752,7 @@ def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, p
                                                    if _local_name(node.tag) == "table"), 1):
                 try:
                     _odf_sheet(table, {"part": part, "member_ordinal": ordinal}, sheet_ordinal,
-                               context, document, styles)
+                               context, document, styles, names=names)
                 except ValueError as exc:
                     context.problem(document, WORKBOOK_CAPABILITIES, str(exc),
                                     {"kind": "package", "part": part, "member_ordinal": ordinal})
@@ -759,6 +773,21 @@ def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, p
         context.cover(document, capability, "complete", "all source ODS cells and metadata scanned")
 
 
+def _inspect_xls(data: bytes, context: InspectionContext, document: str):
+    """Inspect every BIFF workbook stream and return the compound streams for payload readers."""
+    from brewdoc._biff import inspect_biff_stream
+    from brewdoc._compound import read_compound
+
+    streams = read_compound(data, context, document)
+    workbooks = [entry for entry in streams if entry["kind"] == "stream"
+                 and entry["name"].casefold() in ("workbook", "book") and entry["data"] is not None]
+    if not workbooks:
+        context.problem(document, WORKBOOK_CAPABILITIES, "CFB workbook stream missing", {"kind": "source"})
+    for entry in workbooks:
+        inspect_biff_stream(entry["data"], entry["name"], context, document, streams=streams)
+    return streams
+
+
 def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, document: str,
                      *, members=(), prefix: str = "", contiguous_source: bool = True,
                      media_type: str | None = None, scan_embedded=None) -> None:
@@ -773,18 +802,10 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
         raise ValueError("invalid embedded workbook directory prefix")
     start = len(context.findings)
     if suffix == ".xls":
-        from brewdoc._biff import inspect_biff_stream
-        from brewdoc._compound import read_compound
         from brewdoc._ole import inspect_compound_payloads
         from brewdoc._vba import inspect_vba
 
-        streams = read_compound(data, context, document)
-        workbooks = [entry for entry in streams if entry["kind"] == "stream"
-                     and entry["name"].casefold() in ("workbook", "book") and entry["data"] is not None]
-        if not workbooks:
-            context.problem(document, WORKBOOK_CAPABILITIES, "CFB workbook stream missing", {"kind": "source"})
-        for entry in workbooks:
-            inspect_biff_stream(entry["data"], entry["name"], context, document, streams=streams)
+        streams = _inspect_xls(data, context, document)
         if any(entry["name"].casefold() in ("dir", "vba", "_vba_project", "project")
                or "vba" in entry["path"].casefold().split("/") for entry in streams):
             inspect_vba(data, name, context, document, streams=streams)
@@ -800,6 +821,7 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
     else:
         raise ValueError("unsupported workbook inspection suffix: %s" % suffix)
     typed = _cached_values(data, context, document) if contiguous_source else {}
+    overlays = []
     for index in range(start, len(context.findings)):
         item = context.findings[index]
         if (item["document"] != document or item["kind"] != "cell"
@@ -809,8 +831,16 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
         row, column = _coordinate(location["cell"])
         key = (location["sheet"], row, column)
         if key in typed:
-            item["details"]["source_cached_value"] = item["details"].get("value")
-            item["details"]["value"] = typed[key]
+            overlays.append((item["details"], typed[key]))
+    # Each record was charged 63 bytes above its size; a larger overlay would evict the whole inventory.
+    growth = sum(22 + len(json_bytes(value)) for _details, value in overlays)
+    if growth > context.remaining("report_bytes") + 63 * len(context.findings):
+        context.finding(document, "inventory", "typed-cache-unavailable", {"kind": "source"},
+                        reason="typed values exceed the remaining report allowance")
+        return
+    for details, value in overlays:
+        details["source_cached_value"] = details.get("value")
+        details["value"] = value
 
 
 def _ods_blank_width(findings: Sequence[dict], start: int, row: int, column: int) -> int:
@@ -932,26 +962,171 @@ def _ods_blank_runs(findings: Sequence[dict], *, document: str, suffix: str) -> 
                  if not any(blocked[sheet, node >> n] & mask for n in range(node.bit_length())))
 
 
-def _workbook_cell_findings(path: Path, report: dict | None = None) -> tuple[dict, ...]:
-    """Supply root-workbook source records to the readable projection without generic inspection."""
-    if report is not None:
-        if not report["documents"]:
-            return ()
-        root = report["documents"][0]["id"]
-        return tuple(item for item in report["findings"] if item["document"] == root
-                     and item["capability"] in ("cells", "hidden_structures"))
-    context = InspectionContext()
-    location = {"kind": "source"}
-    context.check("source_bytes", path.stat().st_size, location)
-    data = path.read_bytes()
-    context.charge("decoded_bytes", len(data), location)
-    document = context.document(data, path.name, parent=None, location=location)
-    members = ()
-    if path.suffix.lower() != ".xls":
-        with zipfile.ZipFile(io.BytesIO(data)) as package:
-            members = tuple((ordinal, info.filename, _zip_member_bytes(package, info, context.zip_budget))
-                            for ordinal, info in enumerate(package.infolist(), 1)
-                            if info.filename.endswith((".xml", ".rels", ".bin")))
-    inspect_workbook(data, path.name, context, document, members=members)
-    return tuple(item for item in context.findings
-                 if item["capability"] in ("cells", "hidden_structures"))
+def _workbook_cell_findings(report: dict) -> tuple[dict, ...]:
+    """Supply root-workbook source records from a complete report to the readable projection."""
+    root = report["documents"][0]["id"]
+    return tuple(item for item in report["findings"] if item["document"] == root
+                 and item["capability"] in ("cells", "hidden_structures"))
+
+
+def _cell_marker(details: dict) -> str | None:
+    """Return the readable text for a native fact that python-calamine reports as empty or zero."""
+    if details.get("error") is not None:
+        return details["error"]
+    if details.get("cached_value_state") == "missing":
+        return "[missing cached result]"
+    return "[blank]" if details.get("value_type") in ("blank", "empty") else None
+
+
+class _GridScan(InspectionContext):
+    """Collect native grid facts compactly when no complete report can supply them."""
+
+    def __init__(self):
+        super().__init__(limits={"source_bytes": 2**63, "records": 2 * MAX_GRID_CELLS})
+        self.markers = defaultdict(dict)
+        self.stored = defaultdict(dict)
+        self.finished, self.lost = set(), set()
+        self.failure = None
+
+    def component(self, *args, **kwargs) -> str:
+        """Leave the package inventory to the inspection report."""
+        return ""
+
+    def payload(self, *args, **kwargs) -> str:
+        """Leave retained source bytes to the inspection report."""
+        return ""
+
+    def problem(self, document, capabilities, reason, location) -> None:
+        """Remember sheets with a native record that could hold an unreadable cell."""
+        if "cells" in capabilities:
+            self.lost.add(location.get("sheet_ordinal"))
+        super().problem(document, capabilities, reason, location)
+
+    def finding(self, document, capability, kind, location, **fields) -> str:
+        """Keep plain cells as coordinates; merges and foldable ODS repeats stay complete records."""
+        if "occupied_range" in fields:           # every ZIP reader emits this after its last cell
+            self.finished.add(fields.get("sheet_ordinal", location.get("sheet_ordinal")))
+        if kind not in ("cell", "blank-range", "sheet", "sheet-declaration"):
+            return ""
+        marker = _cell_marker(fields)
+        repeat = (fields.get("source_repetition") or {}).get("columns", 0)
+        if kind != "cell" or fields.get("merge_range") or marker == "[blank]" and repeat >= ODS_BLANK_MIN:
+            return super().finding(document, capability, kind, location, **fields)
+        self.charge("records", 1, location)
+        key, point = (location["sheet"], location["sheet_ordinal"]), _coordinate(location["cell"])
+        if marker is None:
+            self.stored[key][point] = fields["value"]
+        else:
+            self.markers[key][point] = marker
+        return ""
+
+    def stopped(self) -> str | None:
+        """Name the reader failure or last limit that stopped the native scan."""
+        if self.exhausted:
+            return "native %(limit)s limit %(maximum)d reached" % self.exhausted[-1]
+        return self.failure and "native reader failed: " + self.failure
+
+
+def _sheet_parts(package: zipfile.ZipFile, suffix: str, budget: _ZipBudget) -> dict[str, str]:
+    """Map worksheet names to package parts through the workbook's own relationships."""
+    workbook = _opc_main_part(package, budget)
+    if suffix == ".xlsb":
+        from brewdoc._biff12 import _wide, iter_biff12
+
+        sheets = []
+        for kind, payload, _where, _component in iter_biff12(
+                _zip_member_bytes(package, workbook, budget), _GridScan(), "", {}):
+            if kind == 156:
+                relation, end = _wide(payload, 8, nullable=True)
+                sheets.append((_wide(payload, end)[0], relation))
+    else:
+        nodes = _descendants(_xml_part(package, workbook, budget), "sheet")
+        sheets = [(attributes.get("name"), attributes.get("id")) for attributes in map(_attrs, nodes)]
+    targets = _relationships(package, _relationship_part(workbook), budget)
+    return {name: _resolve_ooxml_part(workbook, targets[relation].attrib.get("Target", ""))
+            for name, relation in sheets if relation in targets}
+
+
+def _calamine_points(path: Path, sheet: str) -> set[tuple[int, int]]:
+    """List every cell python-calamine fills in one XLSX or XLSB sheet; their rectangle is its allocation."""
+    suffix, budget, points = path.suffix.lower(), _ZipBudget(), set()
+    with zipfile.ZipFile(path) as package:
+        # python-calamine matches part names in any letter case and with either separator.
+        members = {info.filename.replace("\\", "/").lower(): info for info in package.infolist()}
+        info = members.get(_sheet_parts(package, suffix, budget).get(sheet, "").lower())
+        if info is None:
+            return points
+        part = info.filename
+        row = column = 0
+        if suffix != ".xlsb":
+            data = _zip_member_bytes(package, info, budget)
+            try:
+                _xml_preflight(data, part, budget)
+                root = ET.fromstring(data)
+            except ET.ParseError:                 # python-calamine names the damage itself
+                return points
+            for node in root.iter():
+                name = _local_name(node.tag)
+                if name == "row":
+                    row, column = int(node.attrib.get("r", row + 1)), 0
+                elif name == "c":
+                    point = _coordinate(node.attrib.get("r") or _address(row, column + 1))
+                    column = point[1]
+                    if any(_local_name(child.tag) == "is" or _local_name(child.tag) == "v" and (
+                            child.text or node.attrib.get("t") in ("d", "e", "str")) for child in node):
+                        points.add(point)
+            return points
+        from brewdoc._biff12 import _u32, iter_biff12
+
+        # Styled blanks can fill more than one member allowance; only the operation total bounds this pass.
+        budget.limits["member_bytes"] = budget.limits["consumed_bytes"]
+        for kind, payload, _where, _component in iter_biff12(
+                _zip_member_bytes(package, info, budget), _GridScan(), "", {}):
+            if kind == 146:                       # the reader stops with the sheet data
+                break
+            if kind == 0:
+                row, column = _u32(payload) + 1, 0
+            elif 1 <= kind <= 18:                 # 12 to 18 repeat 1 to 7 without a stored column
+                column = _u32(payload) + 1 if kind < 12 else column + 1
+                if kind not in (1, 12):
+                    points.add((row, column))
+    return points
+
+
+def _scan_grid(path: Path, sheets: tuple[str, ...] | None = None) -> _GridScan:
+    """Read native grid facts of the selected sheets without report serialization or typed-value overlays."""
+    scan, location = _GridScan(), {"kind": "source"}
+    suffix = path.suffix.lower()
+    document = scan.document(b"", path.name, parent=None, location=location)
+    try:
+        if suffix == ".xls":
+            _inspect_xls(path.read_bytes(), scan, document)
+            return scan
+        members = []
+        with zipfile.ZipFile(path) as package:
+            skipped = set()
+            if sheets is not None and suffix != ".ods":
+                parts = _sheet_parts(package, suffix, _ZipBudget())
+                if parts.keys() >= set(sheets):     # a generated display name cannot be matched to its part
+                    skipped = set(parts.values()) - {parts[name] for name in sheets}
+            for ordinal, info in enumerate(package.infolist(), 1):
+                if not info.filename.endswith((".xml", ".rels", ".bin")) or info.filename in skipped:
+                    continue
+                try:
+                    payload = _zip_member_bytes(package, info, scan.zip_budget)
+                except (BrewdocError, zipfile.BadZipFile, RuntimeError, OSError, EOFError, zlib.error):
+                    payload = None
+                members.append((ordinal, info.filename, payload))
+        if suffix == ".xlsb":
+            from brewdoc._biff12 import inspect_biff12
+
+            inspect_biff12(b"", path.name, scan, document, members=members)
+        elif suffix == ".ods":
+            _inspect_ods(tuple(members), scan, document, names=sheets)
+        else:
+            _inspect_xlsx(tuple(members), b"", scan, document)
+    except InspectionLimit:
+        pass                                      # `exhausted` already names the limit
+    except Exception as exc:                      # the report path also records a reader failure and goes on
+        scan.failure = "%s: %s" % (type(exc).__name__, exc)
+    return scan

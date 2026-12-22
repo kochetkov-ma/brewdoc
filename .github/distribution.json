@@ -51,16 +51,19 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_features": [
-    "Plain `--url` now uses Auto to run bounded JavaScript when the page appears incomplete. This default uses GET only and may fetch additional resources. Use `--no-render-js` or `--render-js never` for static capture.",
-    "The Windows x64 standalone bundle now supports JavaScript. Python installations also support JavaScript on Windows x64 and Alpine Linux x64 and ARM64."
-  ],
+  "release_features": [],
   "release_fixes": [
-    "If the JavaScript engine is unavailable, the default mode keeps usable initial content or an embedded summary and marks the capture as partial. An empty shell without enough content still fails."
+    "Large workbooks, typically above 100,000 cells in total: sheets of any size could lose rows, errors or missing-result markers, show dates as numbers or come out empty. This is fixed within the reader limits. Very large XLSX files, for example with one sheet near one million cells, can still exceed them. Conversion then fails and names the limit with the sheet or its file part. In Excel formats, a sheet spanning more than 2,000,000 cells still shows dates as stored numbers and says so. Complete large workbooks need more time and memory than in 0.11.0, which dropped rows.",
+    "Workbooks: when the reader detects that errors, missing results, merged ranges or blanks could not be checked, the sheet keeps the values it could read and says so. In XLS this notice appears only when the reader stops early. If a sheet's values cannot be loaded within the limits, conversion fails and names the sheet or its file part.",
+    "ODS: the text of a cell comment no longer appears as the value of an otherwise empty cell, in Markdown or in the inspection report. The report still lists the comment separately.",
+    "XLSX and XLSM: a formula saved without a result (empty `<v/>`) shows `[missing cached result]` instead of `[blank]`. The inspection report also marks the result as missing.",
+    "EPUB: numeric superscripts are kept. A power written as `10<sup>6</sup>` becomes `10⁶` instead of `106`.",
+    "Command line: closing the output early, for example with `brewdoc report.pdf | head -n 1`, no longer prints a Python traceback. An interrupted write exits with code 1.",
+    "`--url`: a page that breaks a quota requiring refusal, such as the limit of 200 pending timers, is now refused even if its scripts also time out. Before, the timeout could hide this and return a partial capture.",
+    "`--url`: in rare cases a finished capture was reported as a JavaScript crash. It is now kept.",
+    "Python API: `read_formulas`, `list_book_artifacts` and `read_book_artifact` raise `BrewdocError` for damaged or encrypted sheets, and `render_epub` does so for a missing file."
   ],
-  "release_examples": [
-    "brewdoc --url https://quotes.toscrape.com/js-delayed/ --out quotes.md"
-  ],
+  "release_examples": [],
   "releases": {
     "0.2.0": {
       "source_sha": "dc1f0c7fdedeec024840127ed989e1f58416762a",

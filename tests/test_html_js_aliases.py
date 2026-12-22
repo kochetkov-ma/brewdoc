@@ -3,7 +3,8 @@ import pytest
 from brewdoc import htmlurl
 from inspection_contract import rendering_result
 from test_html_js_content import native_supported
-from test_html_timeout import URL, _html_response
+from test_html_js_settle import SIMULATED_CLOCK
+from test_html_timeout import URL, _html_response, _replace_worker
 
 
 pytestmark = native_supported
@@ -65,6 +66,8 @@ _IRON = ("settled", 1, 0, "Catalog\n\nIron\n")
                  _PENDING, id="same-id-replacement"),
     pytest.param("always", _EMPTY, _BIND + 'setInterval(()=>rows.textContent="Iron",850)',
                  _PENDING, id="interval"),
+    pytest.param("always", _EMPTY, _BIND + 'const timer=setInterval(()=>{clearInterval(timer);rows.textContent="Iron"},10)',
+                 _IRON, id="interval-due-after-start-up"),
     pytest.param("always", _EMPTY, _BIND + 'setTimeout(()=>rows.textContent="Iron",15000)',
                  _PENDING, id="beyond-window"),
 ])
@@ -72,6 +75,7 @@ def test_stored_reference_writes_respect_script_and_target_identity(monkeypatch,
     # GIVEN one catalog target and a literal selector in an inline script
     body = f'<html><body><p>Catalog</p>{markup}<script>{script}</script></body></html>'.encode()
     monkeypatch.setattr(htmlurl, "_fetch", lambda url, **options: _html_response(body, **options))
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
     assert body.count(b'id="rows"') == 1, "the selector must initially identify one element"
     # WHEN rendering with the normal settling window
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))

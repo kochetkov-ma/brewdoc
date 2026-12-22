@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -92,7 +95,29 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    """Command-line entry: prints the JSON receipt, then the Markdown unless `--out` was given."""
+    """Command-line entry: a reader that closes stdout early ends the run quietly with exit 1."""
+    try:
+        try:
+            return _run_command(argv)
+        finally:
+            print(end="", flush=True)
+    except OSError as exc:
+        try:
+            descriptor = sys.stdout.fileno()
+            piped = stat.S_ISFIFO(os.fstat(descriptor).st_mode)
+        except (AttributeError, OSError, ValueError):  # a replaced stdout may have no descriptor
+            descriptor, piped = None, False
+        # Windows reports a closed pipe as EINVAL; from a file or a path operation EINVAL is a real failure.
+        if not (isinstance(exc, BrokenPipeError) or piped and exc.errno == errno.EINVAL and exc.filename is None):
+            raise
+    if descriptor is not None:
+        with open(os.devnull, "wb") as devnull:  # the interpreter flushes stdout again at exit
+            os.dup2(devnull.fileno(), descriptor)
+    return EXIT_FAIL
+
+
+def _run_command(argv) -> int:
+    """Print the JSON receipt, then the Markdown unless `--out` was given."""
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.url is not None and (args.document is not None or args.self_check):

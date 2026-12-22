@@ -1,5 +1,6 @@
 """Own a bounded QuickJS runtime through its pinned public 64-bit ABI."""
 
+import contextlib
 import ctypes
 import importlib.metadata
 import importlib.util
@@ -99,6 +100,12 @@ def process_memory() -> int:
         from .windows import process_memory as windows_memory
         return windows_memory()
     import resource
+    if sys.platform == 'linux':
+        # ru_maxrss outlives exec and can hold the caller's peak. Without /proc it still bounds this process.
+        with contextlib.suppress(OSError), open('/proc/self/status', 'rb') as status:
+            for line in status:
+                if line.startswith(b'VmHWM:'):
+                    return int(line.split()[1]) * 1024
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return rss if sys.platform == 'darwin' else rss * 1024
 

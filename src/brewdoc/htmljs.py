@@ -638,6 +638,9 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             timing_stop = timing_stop or now >= deadline
             if not _poll(parent, max(0, min(recovery_deadline - now, 0.05))):
                 if process.poll() is not None:
+                    # The worker may have answered and exited after the empty poll. Read until its pipe is spent.
+                    if _poll(parent, 0):
+                        continue
                     if cancelled:
                         fallback = True
                         return _initial_capture(source, soft_window, parent_errors, parent_error_count)
@@ -1085,11 +1088,14 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     except (NativeError, URLTimeoutError) as exc:
         if isinstance(exc, NativeError) and not exc.timing:
             raise
-        native.recovery_deadline = min(time.monotonic() + 1, deadline + 1) if deadline is not None else time.monotonic() + 1
+        # Refuse an exceeded quota here: once told about timing, the parent may cancel this worker within one second.
+        native.recovery_deadline = deadline + 1 if deadline is not None else time.monotonic() + 1
+        if booted:
+            call('AbortScript')
+        native.recovery_deadline = min(time.monotonic() + 1, native.recovery_deadline)
         _send(channel, {'kind': 'timing', 'recovery_deadline': native.recovery_deadline})
         if not booted:
             raise URLTimeoutError('JS initialization timing stop') from exc
-        call('AbortScript')
         return finish(inspect_pending(), timed=True)
     finally:
         native.close()

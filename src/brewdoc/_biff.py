@@ -912,8 +912,10 @@ def _emit_cells(cells, merges, shared, tables, sheet, name, state, context, docu
     """Emit addressed source cells and check native data-table membership."""
     table_cells = {anchor: set() for anchor in tables}
     shared_cells = {anchor: set() for anchor in shared}
-    positions = Counter((cell["row"], cell["column"]) for cell, _location, _component in cells)
-    for cell, location, component in cells:
+    positions = Counter((cell["row"], cell["column"]) for cell, _location, _component in cells) if shared else {}
+    cells.reverse()
+    while cells:                              # release each cell once emitted
+        cell, location, component = cells.pop()
         row, column, tokens = cell.pop("row"), cell.pop("column"), cell.pop("tokens")
         extra = cell.pop("extra")
         address = _address(row, column)
