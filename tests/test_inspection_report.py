@@ -35,11 +35,14 @@ def test_recorded_evidence_equals_its_json_round_trip():
 
 
 @pytest.mark.parametrize(("findings", "listed", "limits", "keys", "kept"), [
-    pytest.param(0, 0, None, None, [PAYLOAD, REPORT], id="all-by-default"),
-    pytest.param(64, 64, None, (), [], id="one-full-slice-and-nothing-asked"),
-    pytest.param(65, 65, None, (REPORT,), [REPORT], id="a-second-slice-and-the-report-asked"),
-    pytest.param(200, 200, None, (PAYLOAD, "unknown"), [PAYLOAD], id="only-the-payload-asked"),
-    pytest.param(1, 0, {"report_bytes": 8192}, None, [REPORT], id="over-the-limit"),
+    pytest.param(0, 0, lambda size: None, None, [PAYLOAD, REPORT], id="all-by-default"),
+    pytest.param(64, 64, lambda size: None, (), [], id="one-full-slice-and-nothing-asked"),
+    pytest.param(65, 65, lambda size: None, (REPORT,), [REPORT], id="a-second-slice-and-the-report-asked"),
+    pytest.param(200, 200, lambda size: None, (PAYLOAD, "unknown"), [PAYLOAD], id="only-the-payload-asked"),
+    pytest.param(1, 1, lambda size: {"report_bytes": size + 1}, None, [PAYLOAD, REPORT], id="one-byte-below-the-limit"),
+    pytest.param(1, 1, lambda size: {"report_bytes": size}, None, [PAYLOAD, REPORT], id="exactly-at-the-limit"),
+    pytest.param(1, 0, lambda size: {"report_bytes": size - 1}, None, [REPORT], id="one-byte-above-the-limit"),
+    pytest.param(1, 0, lambda size: {"report_bytes": 8192}, None, [REPORT], id="far-above-the-limit"),
 ])
 def test_report_reference_describes_the_bytes_that_are_kept_only_on_request(
         tmp_path, monkeypatch, findings, listed, limits, keys, kept):
@@ -54,8 +57,10 @@ def test_report_reference_describes_the_bytes_that_are_kept_only_on_request(
         context.problem(document, ("links",), "x" * 1024, {"kind": "boundary", "detail": "y" * 7000})
 
     monkeypatch.setattr(inspection, "_dispatch", scan)
+    # A report names its own limit, so it is measured under a limit with as many digits as the tested ones.
+    size = len(json_bytes(inspection._inspect_document(source, _limits={"report_bytes": 99_999})[0]))
     # WHEN the caller asks for all, some or none of the artifact bytes
-    report, payloads = inspection._inspect_document(source, keys=keys, _limits=limits)
+    report, payloads = inspection._inspect_document(source, keys=keys, _limits=limits(size))
     # THEN the reference always has size and hash of the same bytes, and only requested bytes are there
     body = json_bytes(report)
     reference = inspection.inspection_artifacts(report, payloads)[0]
