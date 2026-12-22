@@ -12,8 +12,8 @@ from dataclasses import replace
 from difflib import get_close_matches
 from pathlib import Path
 
-from brewdoc.common import (MARKDOWN_SCHEMA, RECEIPT_SCHEMA, ArtifactRef, BrewdocError, Rendered, Route,
-                            _body_only, _ZipBudget, new_tally)
+from brewdoc.common import (RECEIPT_SCHEMA, ArtifactRef, BrewdocError, Rendered, Route, _body_only, _ZipBudget,
+                            new_tally)
 from brewdoc.docx import ROUTE as DOC_ROUTE
 from brewdoc.eml import ROUTE as EML_ROUTE
 from brewdoc.epub import ROUTE as EPUB_ROUTE
@@ -50,6 +50,8 @@ NO_ROUTE = Route("none", "none", (), None, ())
 HTML_ONLY = "--article is an HTML-only option"
 LINKS_HTML_ONLY = "--no-links is an HTML-only option"
 SHEETS_ONLY = "--sheet works only with workbooks"
+_REFUSED_OPTIONS = {"article": (HTML_ONLY, "Leave out --article."), "links": (LINKS_HTML_ONLY, "Leave out --no-links."),
+                    "sheets": (SHEETS_ONLY, "Leave out --sheet.")}
 LOCAL_ONLY = "--sheet and --artifact are for local files only"
 # An output with one of these endings would replace or imitate a source document.
 INPUT_FORMATS = frozenset(ROUTES) - frozenset(TEXT_ROUTE.suffixes)
@@ -169,7 +171,7 @@ def _is_empty(route: Route, rendered: Rendered) -> bool:
     """Whether the result has no table, title, text or object line; sheet names and mail headers are content."""
     if route.name in ("sheet", "eml"):
         return False
-    if route.name == "text":
+    if route.passthrough:
         return not rendered[0].removeprefix("\ufeff").strip()
     tally = rendered[1]
     return not (tally["tables"] or tally["text_regions"] or any(title for _line, _depth, title in rendered.outline))
@@ -239,14 +241,11 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
     written: dict[str, str] = {}
     try:
         _check_input(path, asked)
-        if route.name != "html" and article:
-            raise BrewdocError(HTML_ONLY, "Leave out --article.")
-        if route.name != "html" and not links:
-            raise BrewdocError(LINKS_HTML_ONLY, "Leave out --no-links.")
+        for option, given in (("article", article), ("links", not links), ("sheets", sheets is not None)):
+            if given and option not in route.options:
+                raise BrewdocError(*_REFUSED_OPTIONS[option])
         sheets = _sheet_selection(sheets)
         pairs = _artifact_output_pairs(artifact_outputs)
-        if route.name != "sheet" and sheets is not None:
-            raise BrewdocError(SHEETS_ONLY, "Leave out --sheet.")
         # A URL snapshot has a temporary name that must not reach a hint.
         targets = _output_targets(path, out, pairs, INPUT_FORMATS, path.stem if _inspection_source is None else "page")
         shown = {key: text for key, _target, text in pairs}
@@ -254,25 +253,19 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         references = inspection_artifacts(report, inspected_payloads)
         inspection = inspection_summary(report)
         report["components"] = []                 # already serialized and counted; not read again
-        zip_budget = _ZipBudget() if route.name == "sheet" else None
+        zip_budget = _ZipBudget()
+        keywords = {"article": article, "links": links, "_html_content": _html_content, "_zip_budget": zip_budget}
         rendered_references: tuple[ArtifactRef, ...] = ()
         render_error = None
         try:
-            if route.name == "sheet":
-                rendered = route.render(path, sheets, _zip_budget=zip_budget)
-            elif route.name == "eml":
-                rendered = route.render(path, sheets, _html_content=_html_content)
-            elif route.name == "html":
-                rendered = route.render(path, sheets, article=article, links=links)
-            else:
-                rendered = route.render(path, sheets)
+            rendered = route.render(path, sheets, **{key: keywords[key] for key in route.options if key in keywords})
             markdown, tally, unit_keys, rendered_references = rendered
             if _is_empty(route, rendered):
-                missing = "readable text" if unit_keys or route.name == "text" else route.unit_kind + "s"
+                missing = "readable text" if unit_keys or route.passthrough else route.unit_kind + "s"
                 raise BrewdocError("no %s: %s" % (missing, path))
             if "article_fallback" in tally:
                 route = _html_receipt_route(False, links)
-            if route.markdown_schema == MARKDOWN_SCHEMA:                     # not a text file, which stays as it is
+            if not route.passthrough:
                 markdown = (_body_only(markdown, unit_keys, rendered.outline) if body_only else
                             _append_summary(markdown, source_summary(report, markdown, sheets=sheets, links=links)))
         except BrewdocError as exc:
@@ -313,7 +306,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         return _refusal(route, path, exc, references, written, inspection)
     except Exception as exc:                      # a third-party parser raises its own types
         return _refusal(route, path, _reader_refusal(route, path, exc), references, written, inspection)
-    reason = ("text passed through without normalization" if route.name == "text" else
+    reason = ("text passed through without normalization" if route.passthrough else
               "%s rendered: %d %ss, %d tables, %d text regions, %d column splits" % (
                   route.name, len(unit_keys), route.unit_kind, tally["tables"],
                   tally["text_regions"], tally["columns_split"]))

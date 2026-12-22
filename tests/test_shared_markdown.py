@@ -391,7 +391,7 @@ def test_omissions_found_in_a_document_reach_its_file_and_receipt(tmp_path, monk
     path = tmp_path / "mail.eml"
     path.write_bytes(b"Subject: x\n\ny\n")
     monkeypatch.setitem(service.ROUTES, ".eml", common.Route(
-        "eml", "chapter", (".eml",), lambda source, _sheets, _html_content: common._assemble(
+        "eml", "chapter", (".eml",), lambda source, _sheets: common._assemble(
             source, "eml", "chapter", 1, [(1, "x", [("text", ["y"])])], common.new_tally(),
             not_carried=("attachments",), escaped=True, found=("unreadable part 2",)), ("attachments",)))
     # WHEN the public API converts it

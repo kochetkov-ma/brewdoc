@@ -1323,6 +1323,12 @@ class Route:
     render: Callable[..., Rendered] | None
     not_carried: tuple[str, ...]
     markdown_schema: str = MARKDOWN_SCHEMA
+    options: tuple[str, ...] = ()                 # `sheets` and the keywords that `render` accepts
+
+    @property
+    def passthrough(self) -> bool:
+        """Whether the source is its own Markdown and stays as it is."""
+        return self.markdown_schema != MARKDOWN_SCHEMA
 
 
 CAPABILITY_FIELDS = ("Formula capability", "Selected formula count", "VBA project capability",

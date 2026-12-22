@@ -302,7 +302,7 @@ ROUTE = Route("sheet", "sheet", (".ods", ".xls", ".xlsb", ".xlsm", ".xlsx"), _re
               ("cell formulas in Markdown content - only cached values are rendered",
                "formatting, colours, comments, link targets and data validation",
                "charts and embedded images",
-               "readable VBA source modules"))
+               "readable VBA source modules"), options=("sheets", "_zip_budget"))
 
 
 def render_book(path, *, sheets=None) -> tuple[str, dict]:

@@ -1011,7 +1011,8 @@ ROUTE = Route("html", "chapter", (".html", ".htm"), _render_html,
                "inline code monospace inside table cells",
                "form controls and values except contextual button labels",
                "images without alt text",
-               "navigation, header, footer and aside landmarks outside main or article content"))
+               "navigation, header, footer and aside landmarks outside main or article content"),
+              options=("article", "links"))
 
 
 def render_html(path, *, article: bool = False, links: bool = True) -> tuple[str, dict]:

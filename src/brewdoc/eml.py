@@ -390,4 +390,4 @@ def _render_eml(path: Path, _sheets=None, *, _html_content=None) -> Rendered:
 ROUTE = Route("eml", "chapter", (".eml",), _render_eml,
               ("unlisted headers, including Bcc, routing and signature fields",
                "attachment payloads and nested message bodies",
-               "unselected body alternatives and non-body inline resources"))
+               "unselected body alternatives and non-body inline resources"), options=("_html_content",))

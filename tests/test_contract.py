@@ -364,6 +364,19 @@ def test_two_routes_claiming_one_suffix_are_refused_when_the_suffix_map_is_folde
     )
 
 
+def test_each_route_names_only_options_that_its_renderer_accepts():
+    # GIVEN the options on every live route record
+    declared = {route.name: route.options for route in service.ROUTES.values()}
+    # WHEN they are compared with the signature of the renderer
+    accepted = {route.name: tuple(name for name in route.options if name in inspect.signature(route.render).parameters)
+                for route in service.ROUTES.values()}
+    # THEN every option can be passed on, and only web pages and workbooks have public ones
+    public = {name: options for name, options in declared.items() if any(not item.startswith("_") for item in options)}
+    assert (accepted, public) == (declared, {
+        "html": ("article", "links"), "sheet": ("sheets", "_zip_budget")}), (
+        "a wrong option on a record would refuse or crash a conversion")
+
+
 def test_every_supported_suffix_has_a_fixture_a_receipt_row_and_a_provenance_row():
     # GIVEN the supported suffixes taken from the live route table and the fixture listing
     fixtures = fixture_files(SUPPORTED)
