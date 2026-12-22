@@ -45,6 +45,7 @@ Every version number links to its full release notes and downloads.
 **Faster, smaller and easier to use**
 
 - PDF files convert with less work. TODO:changelog-speed
+- A saved web page takes about 30% less processor work than in 0.11.1. We measured 50 real pages, and each needs at least 23% less. Pages whose scripts only now give a result can take longer.
 - BrewDoc loads only the reader of the format it converts, so small files convert faster.
 - Files with a large source report need less memory: about 60 instead of 135 MiB for one of our test books, compared with 0.11.1.
 - A Python install needs about 36 instead of 57 MB on a Mac with Apple silicon. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. BrewDoc's own package grew from 0.87 to 1.04 MB, because it now holds these parts and larger readers for almost every format.
