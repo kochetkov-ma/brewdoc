@@ -1186,11 +1186,13 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
                 found: list[str] | None = None) -> tuple[list[tuple], list[Line]]:
     """Render qualified table boxes and preserve the text beside them in column order.
     Omissions seen on this page are added to `found`."""
-    page = _structural_page(_pdf_page(page, preserve_unicode=preserve_unicode))
+    given, page = page, _structural_page(_pdf_page(page, preserve_unicode=preserve_unicode))
     physical = components(page, found)
     ruled = {i for table in physical for i in table.eligible}
-    mathematics = _math_regions(page.filter(lambda obj: obj["object_type"] != "char"
-                                            or obj["_source_index"] not in ruled) if ruled else page)
+    unruled = page.filter(lambda obj: obj["object_type"] != "char" or obj["_source_index"] not in ruled) if ruled else page
+    mathematics = _math_regions(unruled)
+    if ruled:
+        unruled.close()
     math_chars = {char["_source_index"] for _, chars, _ in mathematics for char in chars}
     math_bars = [bar for _, _, bars in mathematics for bar in bars]
 
@@ -1335,7 +1337,9 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
                  box[0] <= edge["x1"] and edge["x0"] <= box[2] and box[1] - 1 <= edge["top"] <= box[3] + 1 for box, _, _ in regions)]
     boxes = page_boxes(free, objects, rules)
     leaves, cuts = reading_order(charts(boxes, em), em)
-    tally["columns_split"] += cuts
+    tally["columns_split"] += cuts or 0
+    if cuts is None and found is not None:
+        found.append("Page %d: too many pieces of text to look for columns; its lines are read across the page." % page.page_number)
     blocks = []
     for leaf in leaves:
         items = [box.item for box in leaf if box.item is not None]
@@ -1355,6 +1359,10 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
                  for char in page.chars)
     if turned and found is not None:
         found.append("Page %d: %d rotated characters are not in the text." % (page.page_number, turned))
+    render_region = None                # it holds itself, as every derived page does through its text cache
+    while page is not given:
+        page.close()                    # else copies of the glyphs of several pages wait for the garbage collector
+        page = page.parent_page
     return [block for block in blocks if block[1]], margins
 
 
@@ -1375,7 +1383,7 @@ def furniture(margins: list[list[Line]]) -> tuple[set[int], set[int]]:
     They share place and size and are equal but for one number that counts the pages."""
     rows = [sorted(row, key=attrgetter("x0")) for page in margins for row in _near(page, "bottom", 2)]
     alone = {id(row[0]) for row in rows if len(row) == 1}
-    # What stands behind another text may be its value, so only a line that starts a row can prove a page number.
+    # What stands behind another text may be its value: a page number starts the row once, or is not above its page.
     leading = {id(row[0]) for row in rows}
     found, first, groups = set(), set(), defaultdict(list)
     for line in (line for page in margins for line in page):
@@ -1395,7 +1403,7 @@ def furniture(margins: list[list[Line]]) -> tuple[set[int], set[int]]:
             pages = {line.page for line in near}
             least = 2 if text == "#" and all(id(line) in alone for line in near) else REPEATS_AS_HEAD
             if (len(pages) >= least and len(pages) * 3 > max(pages) - min(pages)
-                    and (named or any(id(line) in leading for line in near))):
+                    and (named or offset <= 0 or any(id(line) in leading for line in near))):
                 # Text above a table repeats like a running head, so its first line stays.
                 for line in near:
                     (first if letters and line.page == min(pages) else found).add(id(line))
