@@ -202,6 +202,9 @@ def test_canonically_equivalent_artifact_paths_collide_before_any_write(tmp_path
         pytest.param(("parent",), (), (), "parent/book.md", ((FORMULA_KEYS[0], "calc.json"),),
                      "output parent is not a directory: {out.parent}",
                      id="markdown-parent-is-file"),
+        pytest.param((), (), (("symlink_to", "loop.docx", "loop.docx"),), "loop.docx/book.md",
+                     ((FORMULA_KEYS[0], "calc.json"),),
+                     "output parent is not a directory: {out.parent}", id="markdown-parent-is-link-loop"),
     ],
 )
 def test_invalid_output_plans_are_refused_before_any_write(

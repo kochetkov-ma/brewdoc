@@ -65,6 +65,10 @@ KEY_HINT = "Give a key and a file, for example --artifact inspection/report=repo
 _SAVE_AGAIN = "The file is damaged or has the wrong ending. Open it in its own program and save it again."
 # Next step for the reasons of the readers; the first pattern found wins.
 _HINTS = tuple((re.compile(pattern), hint) for pattern, hint in (
+    # These reasons name a sheet or a part before any colon, so no later pattern may read them.
+    (r"(?s)^sheet '.*' has a formula outside a row and without an address\Z", _SAVE_AGAIN),
+    ("^sheet '", "The sheet is too large or too complex. Split it, or choose other sheets with --sheet."),
+    ("^cannot parse |^[^:]*(relationships?|shape tree|charset) ", _SAVE_AGAIN),
     ("^no text layer:", "The pages are images. Run an OCR program first, then convert its PDF."),
     ("^no readable text", "The document is empty or holds only images, drawings or hidden parts."),
     ("^no (page|slide|chapter)s:", "The document is empty. Open it in its own program to check it."),
@@ -72,14 +76,12 @@ _HINTS = tuple((re.compile(pattern), hint) for pattern, hint in (
                                                 "count."),
     # Only the words of a reader count, never a name from the document that follows its colon.
     ("^[^:]*(password-protected|DRM or encryption|encrypted ZIP|is encrypted)"
-     "|: (Workbook is password protected|PDFPasswordIncorrect)$",
+     "|^(spreadsheet|pdf) unreadable:.*: (Workbook is password protected|PDFPasswordIncorrect)$",
      "The file is protected. Convert a copy without protection."),
     ("^[^:]*unsupported", "The file uses a feature that BrewDoc does not support. Save it in another format."),
-    ("cannot be rendered completely", "The sheet is too large or too complex. Split it, or choose other sheets with "
-                                      "--sheet."),
-    ("limit exceeded", "The document is too large or too complex. Split it."),
-    ("codec can't decode", "Save it as UTF-8 in a text editor."),
-    ("HTML parser unavailable|requires CPython", "Reinstall BrewDoc with CPython 3.12 to 3.15."),
+    ("^[^:]*limit exceeded", "The document is too large or too complex. Split it."),
+    ("^(text unreadable|HTML UTF-8 decoding failed):.*codec can't decode", "Save it as UTF-8 in a text editor."),
+    ("^HTML (parser unavailable|requires CPython)", "Reinstall BrewDoc with CPython 3.12 to 3.15."),
     ("^cannot read:", "Check the path and its permissions."),
 ))
 
@@ -281,13 +283,14 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
             render_error = exc
         except Exception as exc:                  # a third-party parser raises its own types
             render_error = _reader_refusal(route, path, exc)
-        references = rendered_references + references
-        listed = {item.key for item in references}
+        available = rendered_references + references
+        listed = {item.key for item in available}
         unknown = [key for key in shown if key not in listed]
         if unknown:
             # A reader that failed lists no formulas or macros, so its own cause explains their absence.
             if render_error is not None and not any(key.startswith("inspection") for key in unknown):
                 raise render_error
+            references = available                 # the hint sends the reader to these keys
             raise BrewdocError("unknown artifact key: %s" % ", ".join(unknown),
                                "The receipt lists the formula/ and vba/ keys. All others are in the report: "
                                "--artifact inspection/report=report.json")
@@ -296,6 +299,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
             path, sheets, rendered_references, legacy_keys, zip_budget))) if legacy_keys else {})
         payloads = tuple(inspected_payloads[key] if key in inspected_payloads
                          else legacy_payloads[key] for key in shown)
+        references = available                    # not earlier: a refused read must not offer its artifact
         if out is not None:
             if render_error is None:
                 payloads = (markdown.encode("utf-8"), *payloads)
