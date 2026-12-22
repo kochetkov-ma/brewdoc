@@ -356,7 +356,7 @@ def test_dpo_wrapped_records_keep_each_response_with_its_prompt():
     assert (code, receipt["units"], receipt["tables"], receipt["text_regions"], receipt["columns_split"],
             receipt["not_carried"], lines[:8], lines.count(caption[0]), lines.count(caption[1]),
             [line for line in lines if line.startswith("D")]) == (
-        0, 27, 3, 170, 2, PDF_NOT_CARRIED,
+        0, 27, 3, 154, 0, PDF_NOT_CARRIED,
         ["| Prompt | Response |", "| --- | --- |", *[f"| {a} | {b} |" for a, b in matrix[1:]], *caption, *paragraph],
         1, 1, ["D Additional Empirical Results", "D.1 Performance of Best of N baseline for Various N",
                "D.2 Sample Responses and GPT-4 Judgments"]), "public page order, counts and disclosures"

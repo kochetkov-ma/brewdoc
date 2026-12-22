@@ -9,7 +9,7 @@ import pytest
 
 import brewdoc
 from test_biff import compound_book, record, stream
-from test_biff12 import _cell, _record, _row, _wide
+from test_biff12 import _record, _row, _wide
 from test_inspect_workbook import _ods
 from test_workbook_addresses import body, edited, sheet_body
 from test_workbook_fidelity import FIXTURES, fidelity_book

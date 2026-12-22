@@ -4,7 +4,7 @@ import zlib
 
 import pytest
 
-from brewdoc import _inspection_pdf
+from brewdoc import _inspection_pdf, _pdf_filters
 from brewdoc._pdf_xref import PDFSource
 from brewdoc.inspection import _inspect_document
 from test_inspect_pdf import _pdf, _stream, _table_revision, _xref_stream_entry
@@ -107,8 +107,8 @@ def test_reused_object_stream_cannot_lend_its_old_font_to_a_later_revision(tmp_p
 
 
 @pytest.mark.parametrize(("counter", "missing", "decoded"), [
-    pytest.param("records", 322, (5, 141), id="records-in-text-after-storing-stopped"),
-    pytest.param("decoded_bytes", 200, (3, 142), id="decoded-bytes-in-text"),
+    pytest.param("records", 1500, (3, 107), id="records-in-text"),
+    pytest.param("decoded_bytes", 1700, (4, 151), id="decoded-bytes-in-text"),
     pytest.param("records", 1000, (4, 102), id="records-in-unstored-program"),
     pytest.param("decoded_bytes", 1000, (4, 102), id="decoded-bytes-in-program"),
     pytest.param("retained_bytes", 63500, (4, 102), id="retained-bytes-in-program"),
@@ -171,12 +171,12 @@ def test_changed_object_moves_no_occurrence_of_an_older_revision(tmp_path):
 ])
 def test_unreadable_stream_is_unpacked_once_for_all_revisions(tmp_path, monkeypatch, body, limits, reason):
     # GIVEN three revisions beside one stream that cannot be unpacked
-    source, unpacked, unpack = _pdf(_objects(o12=_stream(body, b"/Filter /FlateDecode"), o13=b"null")), [], _inspection_pdf._filtered
+    source, unpacked, unpack = _pdf(_objects(o12=_stream(body, b"/Filter /FlateDecode"), o13=b"null")), [], _pdf_filters._filtered
     for number in (1, 2):
         source, _metadata = _table_revision(source, [(13, 0, b"%d" % number)])
     path = tmp_path / "refused.pdf"
     path.write_bytes(source)
-    monkeypatch.setattr(_inspection_pdf, "_filtered", lambda *a: unpacked.append(1) or unpack(*a))
+    monkeypatch.setattr(_pdf_filters, "_filtered", lambda *a: unpacked.append(1) or unpack(*a))
     # WHEN every revision asks for it
     report, _payloads = _inspect_document(path, _limits=limits)
     text = next(item for item in report["coverage"] if item["capability"] == "text")

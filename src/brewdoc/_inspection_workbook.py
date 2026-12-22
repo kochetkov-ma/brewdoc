@@ -56,7 +56,6 @@ CELL_RECORDS = frozenset((*range(19), 62, *("0x%04X" % kind for kind in (
     1, 2, 3, 4, 5, 6, 7, 0x7E, 0xBD, 0xBE, 0xD6, 0xFD, 0x201, 0x203, 0x204, 0x205, 0x206, 0x207, 0x27E, 0x406))))
 # The report charges the same rectangle to the record limit it shares with every embedded document.
 MAX_REPORT_GRID_CELLS = 100_000
-ODS_BLANK_MIN = 16
 FORMULA_TOKEN = re.compile(r'"(?:""|[^"])*"|' + r"'(?:''|[^'])*'|[^\x00-#%-\-/:->@[\]^`{-\x7f]+|\s+|.", re.DOTALL)
 FORMULA_COLUMN = re.compile(r"\$?[A-Za-z]{1,3}\Z")
 FORMULA_ROW = re.compile(r"\$?[1-9][0-9]*\Z")
@@ -1074,125 +1073,6 @@ def inspect_workbook(data: bytes | None, name: str, context: InspectionContext, 
     for details, value in overlays:
         details["source_cached_value"] = details.get("value")
         details["value"] = value
-
-
-def _ods_blank_width(findings: Sequence[dict], start: int, row: int, column: int) -> int:
-    """Prove a complete horizontal XML repeat from consecutive original records."""
-    first = findings[start]
-    location, details = first["location"], first["details"]
-    repeat = details.get("source_repetition")
-    attrs = details.get("source_attributes")
-    if (not isinstance(repeat, dict) or repeat.keys() != {"column", "columns", "row", "rows"}
-            or not all(type(n) is int and n > 0 for n in repeat.values()) or not isinstance(attrs, dict)):
-        return 0
-    width = repeat["columns"]
-    if (column != repeat["column"] or width < ODS_BLANK_MIN or start + width > len(findings)
-            or column + width - 1 > MAX_COLUMN
-            or not repeat["row"] <= row < repeat["row"] + repeat["rows"] <= MAX_ROW + 1):
-        return 0
-    style = attrs.get(f"{{{TABLE_NS}}}style-name")
-    if (not isinstance(style, str) or not style.strip()
-            or attrs != {f"{{{TABLE_NS}}}style-name": style, f"{{{TABLE_NS}}}number-columns-repeated": str(width)}):
-        return 0
-    sheet, ordinal = location.get("sheet"), location.get("sheet_ordinal")
-    member = location.get("member_ordinal")
-    identity = re.fullmatch(r"finding/([0-9]{6,7})", first.get("id") or "")
-    if (not identity or int(identity[1]) < 1 or not isinstance(sheet, str)
-            or type(ordinal) is not int or ordinal < 1 or type(member) is not int or member < 1):
-        return 0
-    base = {"part": "content.xml", "member_ordinal": member}
-    number = int(identity[1])
-    expected = {"document": first["document"], "capability": "cells", "kind": "cell",
-                "component": None, "artifact": None, "text": None, "target": None,
-                "details": {"value_type": "blank", "value": None, "raw_value": "",
-                            "cached_value_state": "not_formula", "formula": None, "error": None,
-                            "merge_origin": None, "merge_range": None,
-                            "source_attributes": attrs, "source_repetition": repeat}}
-    for offset in range(width):
-        item = findings[start + offset]
-        expected["id"] = "finding/%06d" % (number + offset)
-        expected["location"] = _location(base, sheet, ordinal, _address(row, column + offset))
-        if (item != expected or type(item["location"]["sheet_ordinal"]) is not int
-                or type(item["location"]["member_ordinal"]) is not int
-                or any(type(n) is not int for n in item["details"]["source_repetition"].values())):
-            return 0
-    return width
-
-
-def _column_mask(left: int, width: int) -> int:
-    return ((1 << width) - 1) << (left - 1)
-
-
-def _ods_block_span(blocked: dict, sheet: tuple, span: str) -> None:
-    """Mark overlapping column bits on at most two row subtrees per level."""
-    if not isinstance(span, str):
-        raise TypeError("invalid ODS range")
-    first, _, last = span.partition(":")
-    top, left = _coordinate(first)
-    if not last:
-        key = sheet, top + MAX_ROW - 1
-        if key in blocked:
-            blocked[key] |= 1 << (left - 1)
-        return
-    bottom, right = _coordinate(last)
-    if top > bottom or left > right:
-        raise ValueError("invalid ODS range")
-    mask = _column_mask(left, right - left + 1)
-    top, bottom = top + MAX_ROW - 1, bottom + MAX_ROW - 1
-    while top <= bottom:
-        if top % 2 and (sheet, top) in blocked:
-            blocked[sheet, top] |= mask
-        if not bottom % 2 and (sheet, bottom) in blocked:
-            blocked[sheet, bottom] |= mask
-        top, bottom = (top + 1) // 2, (bottom - 1) // 2
-
-
-def _ods_blank_runs(findings: Sequence[dict], *, document: str, suffix: str) -> tuple[range, ...]:
-    """Return source index ranges for unambiguous repeats in the root ODS only."""
-    if suffix != ".ods":
-        return ()
-    candidates, spans = [], []
-    seen, blocked = {}, {}
-    index = 0
-    try:
-        while index < len(findings):
-            start = index
-            item = findings[index]
-            index += 1
-            if (item["document"] != document or item["capability"] != "cells"
-                    or item["kind"] not in ("cell", "blank-range")):
-                continue
-            location, details = item["location"], item["details"]
-            sheet = location["sheet"], location["sheet_ordinal"]
-            if item["kind"] == "blank-range":
-                spans.append((sheet, details["range"]))
-                continue
-            if details.get("merge_range"):
-                spans.append((sheet, details["merge_range"]))
-            width = 0
-            if details.get("value_type") == "blank":
-                row, column = _coordinate(location["cell"])
-                width = _ods_blank_width(findings, start, row, column)
-            if not width:
-                spans.append((sheet, location["cell"]))
-                continue
-            index = start + width
-            # Sparse row tree stores only paths to candidates, even for whole-sheet blank ranges.
-            node = MAX_ROW + row - 1
-            mask = _column_mask(column, width)
-            for shift in range(node.bit_length()):
-                blocked.setdefault((sheet, node >> shift), 0)
-            previous = seen.get((sheet, node), 0)
-            blocked[sheet, node] |= previous & mask
-            seen[sheet, node] = previous | mask
-            candidates.append((range(start, index), sheet, node, mask))
-        if candidates:
-            for sheet, span in spans:
-                _ods_block_span(blocked, sheet, span)
-    except (KeyError, TypeError, ValueError):
-        return ()
-    return tuple(run for run, sheet, node, mask in candidates
-                 if not any(blocked[sheet, node >> n] & mask for n in range(node.bit_length())))
 
 
 @dataclass(slots=True)

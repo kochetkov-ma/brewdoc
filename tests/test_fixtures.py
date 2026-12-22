@@ -64,13 +64,13 @@ HTML_FIXTURES = fixture_files((".html",))
 EPUB_FIXTURES = fixture_files((".epub",))
 PDF_FIXTURES = [rel for rel in fixture_files((".pdf",)) if rel != SCAN]
 PDF_READABLE_SHA256 = {
-    "pdf/arxiv-2302.13971v1.pdf": "d732f87eef012cc5ab9260e62eb9db2b8791e1288e9bde634e90e02b18432a0d",
-    "pdf/arxiv-2305.18290v3.pdf": "9b049bf83be4d6ae2e1f3ece86d2f2e2905ade0c7a372107fcc2303a30250dc5",
-    "pdf/arxiv-2402.00838v4.pdf": "6524c96ff593c3f7201383ac2875648e117c974c015bcbd032bad3c3b55c94c8",
+    "pdf/arxiv-2302.13971v1.pdf": "e6c9e0cbcc351f60e20c596f0a3bba4052377c2be3b13aade63fe4ca58cefedd",
+    "pdf/arxiv-2305.18290v3.pdf": "673b070cf378a17b5aa57bcf791b8ebb1342f21c0594ca94677ed34ae27962de",
+    "pdf/arxiv-2402.00838v4.pdf": "34a840cb2a36b3e63ddd7915c1e7dacc4b9a464ddbf6199cd51c0bef9fcc8c00",
     "pdf/eia-steo-table1.pdf": "c07b05b448b8d515bbbc521554d602b6344ab5b8d192579cd02a14f12f8dd638",
     "pdf/fbi-nics-background-checks-2015-11.pdf": "c6c62350979ddc5dfd87ac3b22c4fc8570e63d60e5113c055a80f940c4d7a8b5",
-    "pdf/federal-register-2020-17221.pdf": "f2bccdaa11889e36c79692f6f9ab519aaa5cd0048f66c067ee94de0cfd94b495",
-    "pdf/nist-sp800-145.pdf": "63f0be26558f11656a39ec8cee1aadc4bbc6a22f23b4c50693030c4688407759",
+    "pdf/federal-register-2020-17221.pdf": "228cc13c0507bce1b676de96a1bce97585821d39ee3276a6dd96a0e966ca9d93",
+    "pdf/nist-sp800-145.pdf": "fb9cd3fb2c3ef5b29d11cec06987456fa34060cc1e3386de57ac64b3532d9196",
     "pdf/us-senate-expenditures.pdf": "2588869407a72264e388fb2ba70837e4cf56d440dc1bd2a983a96d9e5506925d",
 }
 

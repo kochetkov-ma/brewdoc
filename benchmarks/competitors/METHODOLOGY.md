@@ -2,7 +2,8 @@
 
 How well do BrewDoc and twelve other tools turn documents, saved web pages and live web pages into
 Markdown? Every table of `docs/benchmarks.md` about other tools comes from these scripts. This is not
-part of the test suite or CI. It runs on macOS with Apple silicon only.
+part of the test suite or CI. It runs on macOS with Apple silicon only. [Two computers](#two-computers) says
+which part of the 0.12.0 run used which one.
 
 | Part | Inputs | Maker of the test set |
 |---|---|---|
@@ -67,7 +68,7 @@ and `--pages` are for trying the runner. Their results start with **DO NOT PUBLI
 
 | Value | Source |
 |---|---|
-| Processor time, instructions, memory | Kernel counters of the finished process, the same as in `/usr/bin/time -l` |
+| Processor time, instructions, memory | Kernel counters of the finished process, the same as in `/usr/bin/time -l`. A virtual machine can hide the instruction counter. The tables then leave that column out |
 | Child processes | Sampled every 50 ms. A child that lives shorter can be missed |
 | Memory of several processes | Largest sum of physical footprints at one moment |
 | Installed size | All files of the environment without compiled bytecode. Models and OCR data are listed apart |
@@ -82,6 +83,29 @@ A time limit that was hit while the load was above the number of cores says litt
 runner marks it, and the same command repeats it. A live page is never visited a third time, so the live
 run stops before a page while the load is above the number of cores. Start it again later. Only a capture
 that was cut off because the runner was stopped is repeated in every part.
+
+## Two computers
+
+| Part | Computer |
+|---|---|
+| `documents`, `saved` | GitHub's hosted `macos-15` runners: virtual machines with 3 cores of an Apple M1 and 7 GB of memory |
+| `live`, `sealed` | One Mac with an M4 Max, 16 cores and 48 GB of memory |
+| Speed of BrewDoc against 0.11.1 | The same Mac, in instructions and peak memory |
+
+- **All tools of one table ran on the same kind of computer.** `documents` was split by tool into two jobs, never by
+  file: Docling's default setting ran in one, everything else in the other. Both were joined before scoring, after a
+  check that computer, system, scripts, inputs and versions were equal. `saved` ran in one job.
+  The scripts that split and join are not in this repository.
+- **Never compare cost or time limits between tables of different computers.** The 60 seconds are the same everywhere,
+  but an M1 does less in them.
+- **The hosted computers count no instructions**, so their tables show processor time and memory only.
+- **Processor time is less exact than instructions.** In a trial there, BrewDoc 0.11.0 and 0.11.1 wrote the same bytes, but
+  their times for one file differed by up to 18%. Right after the start one took up to 1.8 times as long, because
+  nothing was in memory yet. We therefore claim no difference in processor time below 20%.
+- **A tool with many threads can push the load above 3 cores by itself.** A time limit marked for that reason is repeated
+  alone, after the load has fallen. `run.py` decides by its normal rule whether the result counts.
+- **Live pages were loaded from one Mac at a normal internet connection.** A site can answer a data centre differently:
+  in the trial `robots.txt` of `www.who.int` returned 406 to GitHub and 200 to the Mac.
 
 ## Live pages
 
@@ -179,7 +203,10 @@ sealed file is refused. `pdftotext` has to be installed.
   table, because BrewDoc 0.11.0 does badly on them: 13 pages with tables would remain, and it reaches 0.772.
 - We used `irs-w9` of AgentDocBench while writing the PDF rules.
 - We chose the sealed PDFs. They are compared with Poppler and not with correct answers.
-- One machine and one operating system. The dates of the tools stand beside every version.
+- Two kinds of computer, see [Two computers](#two-computers), and macOS only, 15.8 on GitHub and 27.3 on the Mac. The
+  dates of the tools stand beside every version.
+- Crawl4AI writes the path of the saved page into its output. In a trial on three pages, another folder name changed
+  its F1 by up to 0.008 on one page.
 - The PDF scorer finds headings but not their level. A missed table also lowers the text order.
 - WCXB counts words. It does not see lost links, code marks or tables.
 - We chose the live pages. An independent reader checked all facts and replaced 17 of them.

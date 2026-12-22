@@ -26,19 +26,21 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
     try:
         import pdfplumber
         from pdfminer.pdftypes import resolve1
+        from brewdoc._pdf_filters import page_limit
         from brewdoc._pdf_layout import _inline_layout, _late_trailers, _named_codes, furniture, render_page
     except ImportError as exc:
         raise BrewdocError("BrewDoc installation is incomplete: %s" % exc, "Reinstall BrewDoc.") from exc
 
     tally = new_tally()
     pages, margins, notes, found, empty = [], [], [], [], 0
-    with reading(path, "pdf"), pdfplumber.open(_from_header(path)) as pdf:
+    with reading(path, "pdf"), page_limit() as unpacked, pdfplumber.open(_from_header(path)) as pdf:
         _late_trailers(pdf.doc)
         _named_codes(pdf.rsrcmgr)
         for page in pdf.pages:
+            unpacked.turn(page.page_obj.contents)
             _inline_layout(page, found)
-            if not page.chars:
-                empty += 1
+            if all(char.get("form") == "alone" for char in page.chars):     # the page prints nothing itself
+                empty += all(char["text"] == "\u2610" for char in page.chars)
                 image = bool(page.images)
                 vector = bool(page.lines or page.rects or page.curves)
                 content = ("image and vector drawing content present" if image and vector else

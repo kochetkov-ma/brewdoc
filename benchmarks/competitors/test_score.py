@@ -31,7 +31,7 @@ def write(path: Path, content) -> None:
     path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
 
 
-def scored(folder: Path, part: str, inputs: list[tuple], captures: dict, load: float = 1.0) -> dict:
+def scored(folder: Path, part: str, inputs: list[tuple], captures: dict, load: float = 1.0, uncounted: tuple = ()) -> dict:
     """Score made-up captures {(attempt, setting, input): (exit, output, message)} and return results.json."""
     work, out = folder / "work", folder / "out"
     names = {setting for _attempt, setting, _input in captures}
@@ -48,7 +48,7 @@ def scored(folder: Path, part: str, inputs: list[tuple], captures: dict, load: f
         write(target / "load.json", {"busy_limit": False})
         write(target / "stderr.bin", message)
         write(target / "stdout.bin", "")
-        write(target / "artifacts/limit.json", COST | {"limit": None})
+        write(target / "artifacts/limit.json", COST | {"limit": None} | ({"instructions": 0} if setting in uncounted else {}))
         write(target / "artifacts/out.md", output)
     argv, sys.argv = sys.argv, ["score.py", str(work), str(out)]
     try:
@@ -58,7 +58,7 @@ def scored(folder: Path, part: str, inputs: list[tuple], captures: dict, load: f
     return json.loads((out / "results.json").read_text()) | {"rows.md": (out / "rows.md").read_text()}
 
 
-def saved(folder: Path, load: float = 1.0) -> dict:
+def saved(folder: Path, load: float = 1.0, uncounted: tuple = ()) -> dict:
     """Score two saved pages: BrewDoc keeps a menu on one, anydoc fails on one, webclaw crashes on both."""
     shutil.copytree(
         REAL / "wcxb", folder / "work/data/wcxb", ignore=lambda _folder, names: set(names) - {"evaluate.py"}
@@ -77,7 +77,7 @@ def saved(folder: Path, load: float = 1.0) -> dict:
         (1, "webclaw", "1"): (-11, "a b c d", ""),
         (1, "webclaw", "2"): (-11, "", ""),
     }
-    return scored(folder, "saved", [("test", "1", "html"), ("test", "2", "html")], outputs, load)
+    return scored(folder, "saved", [("test", "1", "html"), ("test", "2", "html")], outputs, load, uncounted)
 
 
 def saved_scores(folder: Path) -> dict:
@@ -86,13 +86,14 @@ def saved_scores(folder: Path) -> dict:
     return {"mean": result["mean"], "by_type": result["by_type"]}
 
 
-def saved_cost(load: float):
+def saved_cost(load: float, uncounted: tuple = ()):
     """Return a case that shows the cost, load problems, cost columns, busy note and scores of a run at this load."""
 
     def case(folder: Path) -> tuple:
-        result = saved(folder, load)
+        result = saved(folder, load, uncounted)
         told = [text for text in result["problems"] if "load" in text]
-        words = ("Processor seconds", "busy with other programs before 1 of 1 groups", "**0.944**")
+        busy = "busy with other programs before 1 of 1 groups"
+        words = ("Instructions, billions", "not counted", "Processor seconds", busy, "**0.944**")
         return result["cost"]["brewdoc@2"]["all"], told, [word in result["rows.md"] for word in words]
 
     return case
@@ -229,8 +230,16 @@ CASES = {
             },
         },
     ),
-    "cost of a quiet run": (saved_cost(1.5), (SIZES | SPENT | {"max_peak_megabytes": 70.0}, [], [True, False, True])),
-    "cost of a loaded run": (saved_cost(1.6), (SIZES, [], [False, True, True])),
+    "cost of a quiet run": (saved_cost(1.5), (SIZES | SPENT | {"max_peak_megabytes": 70.0}, [], [True, False, True, False, True])),
+    "cost of a quiet run without an instruction counter": (
+        saved_cost(1.5, tuple(SETTINGS)),
+        (SIZES | SPENT | {"median_instructions": 0, "max_peak_megabytes": 70.0}, [], [False, False, True, False, True]),
+    ),
+    "cost of a quiet run with one uncounted tool": (
+        saved_cost(1.5, ("anydoc",)),
+        (SIZES | SPENT | {"max_peak_megabytes": 70.0}, [], [True, True, True, False, True]),
+    ),
+    "cost of a loaded run": (saved_cost(1.6), (SIZES, [], [False, False, False, True, True])),
     "bold on the lowest unwanted text": (unwanted, ["Unwanted text", "**0.500**", "**0.500**", "1.000"]),
     "BrewDoc leads": (
         verdict(new=0.9484, old=0.9, other=0.8),
