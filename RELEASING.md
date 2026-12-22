@@ -46,7 +46,8 @@ Emit these explicit anchors and level-two headings once, in this order:
 
 Under Release notes, use short Added and Fixed groups for major user-visible
 changes. Omit empty groups, minor cleanups, internal work and repeated product
-descriptions. Preserve material compatibility and limitation notes. Put a useful
+descriptions. Preserve material compatibility and limitation notes: put them first
+under Added and start them with `**Changed:**` or `**Removed:**`. Put a useful
 minimal example or new command beside the relevant feature when it needs one;
 use commands supported by the release source. Link a real relevant PR only when
 known; otherwise omit it. Do not invent PR numbers or add live/latest badges.
@@ -116,8 +117,11 @@ Keep credential values out of source, packages, logs and evidence.
    branch. Plain uv lock must preserve third-party pins unless separately changed.
    In CHANGELOG.md replace `(draft, not released)`: the heading becomes
    `## [X.Y.Z](https://github.com/kochetkov-ma/brewdoc/releases/tag/vX.Y.Z) (YYYY-MM-DD)`.
-   Replace every `TODO:` in README.md, CHANGELOG.md and `docs/`, then run
-   `release_guide.py check --release`. The tag workflow repeats this check before it publishes.
+   Replace every `TODO:` in README.md, CHANGELOG.md and `docs/`.
+   Write the release notes in `.github/distribution.json`: replace the entries of `release_features` (Added)
+   and `release_fixes` (Fixed), check `release_examples` and `release_pr`, then set `release_notes_version` to X.Y.Z.
+   Run `release_guide.py check --release`. It refuses open places and notes of another version. The tag workflow
+   repeats this check before it publishes.
 2. Complete final local checks, reviewed PR smoke/native proof, squash merge and
    exact merged-main CI. Review its complete successful producer artifacts and
    publisher readiness before tagging. The tag equals v plus project.version.
