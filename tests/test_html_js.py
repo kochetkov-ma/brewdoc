@@ -16,6 +16,7 @@ import pytest
 
 from brewdoc.htmljs import OMISSIONS, render
 from brewdoc.common import BrewdocError
+from test_html_timeout import _replace_worker
 
 try:
     importlib.metadata.version('quickjs-ng')
@@ -63,6 +64,26 @@ def test_runaway_script_timing_preserves_valid_available_dom():
     ), 'Timing alone must preserve available DOM without claiming completed JS.'
 
 
+# Processor time stands still, so no step stops for time, except for one named step that has none left.
+CLOCKED_WORKER = """
+import os,sys,time
+from types import SimpleNamespace
+from brewdoc import htmljs
+from brewdoc._urljs import native
+spent,slow,invoke=[0],[False],native.Context._invoke
+def step(self,name,arguments,**options):
+    slow[0]=name==%r
+    return invoke(self,name,arguments,**options)
+def used():
+    spent[0]+=slow[0]
+    return spent[0]
+native.Context._invoke=step
+native.time=SimpleNamespace(monotonic=time.monotonic,thread_time=used)
+htmljs._worker_fd(int(sys.argv[1]),os.getppid())
+"""
+SLOW_WRITER = CLOCKED_WORKER % '__smallSnapshot'
+
+
 @pytest.mark.parametrize('script', [
     pytest.param('try{function f(){f()}f()}catch(e){}', marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
     pytest.param('try{const code="function f(){let "+Array.from({length:2000},(_,i)=>"v"+i+"=0").join(",")+";f()}f()";eval(code)}catch(e){}', marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
@@ -70,13 +91,40 @@ def test_runaway_script_timing_preserves_valid_available_dom():
     'try{document.write("x".repeat(8*1024*1024+1))}catch(e){}',
     'document.body.textContent="x".repeat(8*1024*1024+1)',
 ])
-def test_caught_or_runaway_resource_exhaustion_still_refuses(script):
-    # GIVEN script work that exhausts one hard structural or execution bound.
+def test_caught_or_runaway_resource_exhaustion_still_refuses(monkeypatch, script):
+    # GIVEN script work that exhausts one hard structural or execution bound, on a computer of any speed.
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
+    _replace_worker(monkeypatch, CLOCKED_WORKER % None)
     # WHEN the page tries to catch errors or retain useful initial text.
     with pytest.raises(BrewdocError, match='resource|crash'):
         render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=12)
     # THEN exhaustion still prevents publication of a partial snapshot.
+
+
+@pytest.mark.parametrize('script', [
+    'document.body.textContent="x".repeat(8*1024*1024+1)',
+    'const half="\u00e9".repeat(3*1024*1024);document.body.append(half,half)',
+    'for(let n=0;n<9;n++)document.body.append("x".repeat(1024*1024))', 'document.body.title="x".repeat(8*1024*1024+1)',
+], ids=['one-text', 'two-byte-letters', 'many-texts', 'attribute'])
+def test_output_limit_refuses_a_page_even_if_the_computer_is_too_slow_to_write_it(monkeypatch, script):
+    # GIVEN a page above the limit and a computer that cannot write it in time
+    source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
+    _replace_worker(monkeypatch, SLOW_WRITER)
+    # WHEN the page is captured
+    # THEN the size limit holds as on a fast computer
+    with pytest.raises(BrewdocError, match='^JS resource execution refused$'):
+        render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+
+
+def test_page_that_a_slow_computer_cannot_write_keeps_its_original_text_as_partial(monkeypatch):
+    # GIVEN a page below the limit and a computer that cannot write it in time
+    source = '<html><body><p>article</p><script>document.body.append("x".repeat(4*1024*1024))</script></body></html>'
+    _replace_worker(monkeypatch, SLOW_WRITER)
+    # WHEN the page is captured
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
+    # THEN the text is whole and nothing claims that the scripts ran to the end
+    assert (captured['html'], captured['capture_status'], captured['snapshot_kind']) == (
+        source, 'partial', 'initial_html_timeout_fallback'), 'slowness must never publish cut text'
 
 
 @pytest.mark.parametrize(('script', 'cause'), [
