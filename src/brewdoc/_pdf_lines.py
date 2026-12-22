@@ -46,21 +46,26 @@ def _lines(chars, bars=()):
         body.append((base, char))
         ink[base, round(char["size"], 1)] += char["size"]
     anchors = []
+
+    def shared(base, size, anchor):
+        """Small print beside a large figure shares its line only on the same baseline."""
+        low, high = min(size, anchor[1]), max(size, anchor[1])
+        return abs(base - anchor[0]) <= low * (0.4 if low > 0.6 * high else 0.15)
+
     for base, size in sorted(ink, key=lambda k: (-ink[k], k)):
         spot = bisect_left(anchors, (base, 0))
-        # Small print beside a large figure shares its line only on the same baseline.
-        if all(abs(base - a) > min(size, s) * (0.4 if min(size, s) > 0.6 * max(size, s) else 0.15)
-               for a, s in anchors[max(0, spot - 1):spot + 1]):
+        if not any(shared(base, size, anchor) for anchor in anchors[max(0, spot - 1):spot + 1]):
             anchors.insert(spot, (base, size))
-    anchors = [base for base, _ in anchors]
     lines, home = [[] for _ in anchors], {}
     for base, char in body:
-        line = home.get(base)
+        size = round(char["size"], 1)
+        line = home.get((base, size))
         if line is None:
-            spot = bisect_left(anchors, base)
-            line = home[base] = lines[min(range(max(0, spot - 1), min(len(anchors), spot + 1)),
-                                          key=lambda i: abs(anchors[i] - base))]
+            spot = bisect_left(anchors, (base, 0))
+            line = home[base, size] = lines[min(range(max(0, spot - 1), min(len(anchors), spot + 1)), key=lambda i: (
+                not shared(base, size, anchors[i]), abs(anchors[i][0] - base)))]
         line.append(char)
+    anchors = [base for base, _ in anchors]
     lines = [part for line, base in zip(lines, anchors) for part in _overprinted(sorted(line, key=_left), base)]
     anchors, lost = [base for base, _ in lines], defaultdict(list)
     lines = [line for _, line in lines]
@@ -225,9 +230,19 @@ def _pair(a, b, host):
 def _crowded(run, host, near):
     """A script needs free space on the line it joins; delimiters, points under it and the opposite script leave it."""
     numbers = [d["x0"] for d in near if d["text"].isdigit()] if run[0]["text"].isdigit() else ()
-    return any(min(c["x1"], d["x1"]) - max(c["x0"], d["x0"]) > min(0.2 * d["size"], 0.5 * min(c["x1"] - c["x0"], d["x1"] - d["x0"]))
-               and not _pair(c, d, host) for c in run if not _accent(c) for d in near if "CMEX" not in d["fontname"] and (
-                   d["text"] not in ",.;:" or any(abs(x - d["x1"]) <= 0.15 * d["size"] for x in numbers)))
+    near = [d for d in near if "CMEX" not in d["fontname"] and (
+        d["text"] not in ",.;:" or any(abs(x - d["x1"]) <= 0.15 * d["size"] for x in numbers))]
+
+    def over(c, at):
+        """A script may start under the end of its letter when the next letter leaves it room."""
+        d, width = near[at], c["x1"] - c["x0"]
+        overlap = min(c["x1"], d["x1"]) - max(c["x0"], d["x0"])
+        if overlap <= min(0.2 * d["size"], 0.5 * min(width, d["x1"] - d["x0"])) or _pair(c, d, host):
+            return False
+        return (c["x0"] < d["x1"] - 0.2 * d["size"] or c["x0"] <= d["x0"] or c["x1"] - d["x1"] < 0.3 * width
+                or at + 1 < len(near) and near[at + 1]["x0"] < c["x1"] - 0.1 * width)
+
+    return any(over(c, at) for c in run if not _accent(c) for at in range(len(near)))
 
 
 def _split_runs(line):

@@ -152,6 +152,8 @@ def at(x, y, text, size=12):
                  "one line of text\nby b⁰ or", id="no-room-on-the-line-above"),
     pytest.param(at(80, 700, "90.6") + at(86, 698, "9"), "90.6\n9", id="number-printed-over-another"),
     pytest.param(at(80, 700, "Agencia") + at(93.5, 703, "ˆ", 8), "Ageˆncia", id="separate-accent"),
+    pytest.param(at(80, 700, "P") + at(86, 696.4, "2", 7) + at(90, 700, "O") + at(93.7, 696.4, "5", 7), "P₂O₅", id="last-script-of-a-line-reaches-under-its-letter"),
+    pytest.param(at(80, 700, "P") + at(86, 696.4, "2", 7) + at(90, 700, "O") + at(93.7, 696.4, "5", 7) + at(98, 700, "\\)"), "P₂O₅)", id="script-before-a-bracket-reaches-under-its-letter"),
     pytest.param(at(80, 700, "region") + at(236, 702, "117", 7), "region\n117", id="small-number-far-from-any-text"),
     pytest.param(at(80, 700, "log") + at(103, 706, "1", 7) + rule(101.5, 703.5, 20) + at(103, 696, "234", 7), "log 1/234",
                  id="fraction-behind-a-thin-space"),
@@ -164,6 +166,19 @@ def test_scripts_and_fractions_join_only_the_text_they_touch(tmp_path, commands,
     code, _receipt, markdown = service.run(path)
     # THEN their roles are visible in the text and no glyph starts a line of its own
     assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected.split("\n")), "no digit joins another number"
+
+
+def test_the_last_script_of_a_table_cell_reaches_under_its_letter(tmp_path):
+    # GIVEN a ruled table whose first cell ends with a lowered digit that overlaps its letter by 0.19 em
+    commands = grid((78, 128, 178), (712, 690, 668)) + at(80, 696, "Oxide") + at(134, 696, "Share") + at(134, 674, "10")
+    commands += at(80, 674, "P") + at(86, 670.4, "2", 7) + at(90, 674, "O") + at(93.7, 670.4, "5", 7)
+    path = tmp_path / "cell.pdf"
+    path.write_bytes(multilingual_pdf(commands))
+    # WHEN the page is converted
+    _code, _receipt, markdown = service.run(path)
+    # THEN the digit stays in its formula
+    assert selfcheck.chapter_lines(markdown, "Page 1") == [
+        "| Oxide | Share |", "| --- | --- |", "| P₂O₅ | 10 |"], "a script may reach under the letter it stands on"
 
 
 @pytest.mark.parametrize(("commands", "expected"), [
