@@ -1,6 +1,7 @@
 """Exercise capture behavior with synthetic inputs and isolated child commands."""
 
 import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -119,6 +120,41 @@ def test_timeout_kills_the_command_and_its_child(capture_args, tmp_path):
     assert (run.returncode, result["status"], result["returncode"], result["signal"], result["timeout_seconds"]) == (
         1, "timeout", -signal.SIGKILL, signal.SIGKILL, 0.5), "timeout must retain the forced termination status"
     assert (tmp_path / "captured run" / "stdout.bin").read_bytes() == b"started", "output preceding timeout must survive"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX alarm and wait4")
+@pytest.mark.parametrize("code,timeout,expected", [
+    ("pass", "60", (0, "success", 0)),
+    ("import os, signal; os.kill(os.getpid(), signal.SIGKILL)", "60", (1, "signal", -9)),
+    ("import signal; signal.alarm(20); signal.pause()", "0.2", (1, "timeout", -9)),
+], ids=["exit", "own-signal", "deadline"])
+def test_deadline_blocks_without_polling(capture_args, tmp_path, monkeypatch, code, timeout, expected):
+    # GIVEN a caller that forbids sleeping, which would lengthen short measurements
+    monkeypatch.syspath_prepend(SCRIPT.parent)
+    capture_results = importlib.import_module("capture_results")
+    monkeypatch.setattr(time, "sleep", lambda _: pytest.fail("the wait must not poll"))
+    handler = signal.getsignal(signal.SIGALRM)
+    # WHEN one command runs under a deadline
+    status = capture_results.main([*capture_args[2:], "--timeout", timeout, "--", sys.executable, "-c", code])
+    # THEN the outcome names its cause and the caller's alarm is as before
+    result = read_result(tmp_path)
+    assert (status, result["status"], result["returncode"], signal.getitimer(signal.ITIMER_REAL),
+            signal.getsignal(signal.SIGALRM)) == (*expected, (0.0, 0.0), handler), "only the deadline may end a wait early"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX wait4")
+def test_error_while_waiting_leaves_no_child(capture_args, monkeypatch):
+    # GIVEN a wait that fails with an error the helper does not expect
+    monkeypatch.syspath_prepend(SCRIPT.parent)
+    capture_results = importlib.import_module("capture_results")
+    processes, spawn = [], subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda *args, **options: processes.append(spawn(*args, **options)) or processes[-1])
+    monkeypatch.setattr(os, "wait4", lambda *_: pytest.fail("wait broke"))
+    # WHEN a command that would run for 20 seconds is captured
+    with pytest.raises(pytest.fail.Exception, match="^wait broke$"):
+        capture_results.main([*capture_args[2:], "--", sys.executable, "-c", "import signal; signal.alarm(20); signal.pause()"])
+    # THEN the error passes through and the command is stopped and reaped
+    assert [process.returncode for process in processes] == [-9], "no error may leave the command running"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX signal return codes")
