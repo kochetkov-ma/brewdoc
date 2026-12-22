@@ -472,6 +472,33 @@ def test_biff12_controls_objects_and_drawing_relationships_retain_payload_artifa
         "the original automatic object-load action must be visible without running it")
 
 
+@pytest.mark.parametrize("copies, expected", [
+    (1, (b"<drawing/>", [])), (2, (None, ["binary object package target is ambiguous"]))],
+    ids=["one-part", "two-parts"])
+def test_biff12_drawing_part_read_as_xml_is_one_target(copies, expected):
+    # GIVEN a sheet drawing whose package part is kept as bytes and as an XML tree, once or under a repeated name
+    members = _members(_record(550, _wide("drawing")), extra=tuple(
+        (5 + index, "xl/drawings/drawing1.xml", b"<drawing/>") for index in range(copies)))
+    relations = members[3][2].replace(
+        b"</Relationships>", b'<Relationship Id="drawing" Target="../drawings/drawing1.xml"/></Relationships>')
+    context = InspectionContext()
+    document = context.document(b"synthetic", "sample.xlsb", parent=None, location={"kind": "source"})
+    for index in range(copies):
+        location = {"kind": "package", "part": "xl/drawings/drawing1.xml", "member_ordinal": 5 + index}
+        artifact = context.payload(document, "xml", location, b"<drawing/>", "application/xml")
+        raw = context.component(document, "xml", location, data=b"<drawing/>", artifact=artifact)
+        context.component(document, "xml-tree", location, artifact=artifact, parent_component=raw)
+    # WHEN the sheet names its drawing
+    inspect_biff12(b"synthetic", "sample.xlsb", context, document,
+                   members=(*members[:3], (4, members[3][1], relations), *members[4:]))
+    # THEN one part is one target and only a repeated name is ambiguous
+    drawing = [item["artifact"] for item in context.findings if item["kind"] == "drawing"]
+    assert len(drawing) == 1, "the sheet must name exactly one drawing"
+    reasons = context.coverage[document, "links"]["reason"].split("; ")
+    assert (context.payloads.get(drawing[0]), [reason for reason in reasons if "ambiguous" in reason]) == expected, (
+        "two views of a part are no two parts")
+
+
 def test_biff12_recovers_dde_item_cache_arrays_with_values_errors_blanks_and_source_names():
     # GIVEN a DDE source caches five distinct native value types for one item
     source = (_record(360, struct.pack("<H", 1) + _wide("server") + _wide("topic"))

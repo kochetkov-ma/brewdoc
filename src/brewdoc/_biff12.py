@@ -596,11 +596,14 @@ def _related_occurrences(relationships, owner, relation, context, document, loca
         if resolved is None:
             context.problem(document, capabilities,
                             "binary control/drawing/object requires an internal package relationship", location)
-        components = [item for item in context.components if item["document"] == document
-                      and item["location"].get("part") == resolved and item["artifact"] is not None]
-        if resolved is not None and len(components) > 1:
+        artifacts = {}                # one per package member: its XML tree is a second component of the same bytes
+        for item in context.components:
+            if (item["document"] == document and item["location"].get("part") == resolved
+                    and item["artifact"] is not None):
+                artifacts.setdefault(item["location"].get("member_ordinal"), item["artifact"])
+        if resolved is not None and len(artifacts) > 1:
             context.problem(document, capabilities, "binary object package target is ambiguous", location)
-        yield (target, resolved, components[0]["artifact"] if len(components) == 1 else None,
+        yield (target, resolved, next(iter(artifacts.values())) if len(artifacts) == 1 else None,
                match["inspection_location"])
 
 

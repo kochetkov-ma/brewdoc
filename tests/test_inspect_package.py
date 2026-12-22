@@ -31,6 +31,7 @@ STRICT_DRAWING = "http://purl.oclc.org/ooxml/drawingml/main"
 SHEET = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 STRICT_SHEET = "http://purl.oclc.org/ooxml/spreadsheetml/main"
 THREADED = "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"
+APPLE_DOUBLE = bytes.fromhex("0005160700020000") + b"Mac OS X        " + bytes(26)
 
 
 def _package(entries):
@@ -228,6 +229,60 @@ def test_malformed_xml_retains_exact_bytes_and_cannot_claim_complete_text(payloa
             expected in context.coverage[document, "text"]["reason"]) == (
         (2, "unused.xml", payload), payload, "partial", True,
     ), "an unreadable unreferenced XML part cannot disappear into an empty complete report"
+
+
+@pytest.mark.parametrize("link, gap", [
+    ('<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/>', False),
+    ('<a:hlinkMouseOver r:id="" action="ppaction://macro?name=Run"/>', False),
+    ('<a:hlinkClick r:id="" action="ppaction://media"/>', False),
+    ('<a:hlinkClick r:id="" action="ppaction://hlinksldjump"/>', True),
+    ('<a:hlinkClick r:id="" action="ppaction://unknown"/>', True),
+    ('<a:hlinkClick r:id=""/>', True),
+    ('<a:hlinkClick r:id="rId9" action="ppaction://media"/>', True),
+    ('<a:blip r:embed="" action="ppaction://media"/>', True),
+], ids=["jump", "macro", "media", "slide-without-target", "unknown-action", "no-action", "missing-id", "no-link"])
+def test_slide_action_without_a_target_is_no_missing_relationship(link, gap):
+    # GIVEN a slide link whose relationship identifier names nothing
+    slide = '<p:sld xmlns:p="urn:p" xmlns:a="%s" xmlns:r="%s">%s</p:sld>' % (DRAWING, OFFICE, link)
+    # WHEN the package is inspected
+    context, document, _members, _nested = _inspect(_package([("ppt/slides/slide1.xml", slide)]), "a.pptx")
+    # THEN only an action that needs no target leaves the links complete, and the reference stays listed
+    assert (sum(item["kind"] == "relationship-reference" for item in context.findings),
+            context.coverage[document, "links"]["status"], context.coverage[document, "links"]["reason"]) == (
+        1, *(("partial", "relationship reference is missing or ambiguous") if gap else
+             ("complete", "all package member occurrences scanned"))), "a jump inside the show has no target to miss"
+
+
+@pytest.mark.parametrize("part", ["__MACOSX/word/._document.xml", "__MACOSX/_rels/._.rels", "__MACOSX/word/._a.html",
+                                  "__MACOSX/word/media/._a.png", "__MACOSX/word/._vbaProject.bin",
+                                  "__MACOSX/word/embeddings/._a.xlsx", "__MACOSX/word/._a.js"])
+def test_apple_double_member_is_another_file_and_no_unreadable_part(part):
+    # GIVEN the attributes that macOS stores beside a member, under the suffix of that member
+    data = _package([("word/document.xml", b"<root>body</root>"), (part, APPLE_DOUBLE)])
+    # WHEN the package is inspected
+    context, document, members, nested = _inspect(data)
+    # THEN its bytes are listed once, no capability has a gap and no workbook reader gets them
+    assert ([(item["kind"], item["disposition"], context.payloads[item["artifact"]]) for item in context.components
+             if item["location"].get("part") == part],
+            [(item["capability"], item["kind"]) for item in context.findings if item["location"].get("part") == part],
+            members, nested, {context.coverage[document, capability]["status"]
+                              for capability in package_inspection.PACKAGE_CAPABILITIES}) == (
+        [("package-member", "opaque", APPLE_DOUBLE)], [("attachments", "opaque-package-resource")],
+        ((1, "word/document.xml", b"<root>body</root>"),), [], {"complete"}), (
+        "file attributes of macOS are neither markup nor a macro project")
+
+
+@pytest.mark.parametrize("part, payload", [
+    ("__MACOSX/._a.xml", b"<root><broken></root>"), ("word/a.xml", APPLE_DOUBLE)], ids=["no-signature", "no-prefix"])
+def test_damaged_xml_that_only_resembles_apple_double_stays_a_gap(part, payload):
+    # GIVEN an unreadable XML member with only the name or only the signature of AppleDouble
+    data = _package([("word/document.xml", b"<root>body</root>"), (part, payload)])
+    # WHEN the package is inspected
+    context, document, _members, _nested = _inspect(data)
+    # THEN the text stays incompletely checked
+    row = context.coverage[document, "text"]
+    assert (row["status"], row["reason"].partition(":")[0], [place.get("part") for place in row["locations"]]) == (
+        "partial", "XML unreadable", [part]), "a damaged part must not pass as a file of macOS"
 
 
 def test_encrypted_zip_member_is_inventoried_without_claiming_inspection():
