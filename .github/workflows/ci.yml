@@ -33,7 +33,7 @@ jobs:
           BREWDOC_BASE: ${{ github.event.pull_request.base.sha }}
           BREWDOC_HEAD: ${{ github.event.pull_request.head.sha }}
         run: uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py ci-scope --checkout "${{ github.workspace }}" --base "$BREWDOC_BASE" --head "$BREWDOC_HEAD" --github-output "$GITHUB_OUTPUT"
-      - name: Check the versions in README, INSTALL and llms.txt
+      - name: Check the versions in the guides
         run: uv run --no-project --python 3.12.16 python .github/workflows/release_guide.py check
 
   standalone:
