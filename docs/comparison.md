@@ -9,7 +9,7 @@ Facts on this page were checked on 2026-12-21 and 2026-12-22 in each project's o
 | Your job | Take | Why |
 |---|---|---|
 | Scanned pages, photos of text | [Docling](https://github.com/docling-project/docling), [LiteParse](https://github.com/run-llama/liteparse) | Both have OCR. BrewDoc has none and refuses such files |
-| PDF files with difficult tables and headings | TODO:best-pdf-tool | [Measured](benchmarks.md#which-tool-reads-pdf-pages-best) |
+| PDF files with difficult tables | [Docling](https://github.com/docling-project/docling) with its AI models, or [anydoc](https://github.com/firecrawl/anydoc) and [LiteParse](https://github.com/run-llama/liteparse) without | [Measured](benchmarks.md#which-tool-reads-pdf-pages-best) at 0.930, 0.814 and 0.780. BrewDoc has 0.623 |
 | Thousands of PDF files in little time | [LiteParse](https://github.com/run-llama/liteparse), [anydoc](https://github.com/firecrawl/anydoc) | Compiled Rust programs. BrewDoc is written in Python and slower |
 | Web apps that need a real browser | [Crawl4AI](https://github.com/unclecode/crawl4ai) | Runs a full Chromium browser |
 | Turn a document into LaTeX, EPUB or other formats | [Pandoc](https://pandoc.org/) | Writes many formats. BrewDoc writes only Markdown |

@@ -80,14 +80,14 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 
 **Which tool reads PDF pages best?** 200 pages, no OCR, no AI models. 1.000 is perfect. We studied these pages while writing BrewDoc, so expect lower scores on new files. The table shows four of the seven tools we measured.
 
-TODO:readme-verdict
+**anydoc and LiteParse are clearly better at tables.** In text order and headings BrewDoc and LiteParse are about equal. BrewDoc ran with `--body-only`.
 
 | Tool | Text order | Tables | Headings |
 |---|---:|---:|---:|
-| BrewDoc 0.12.0 | TODO:readme-brewdoc-order | TODO:readme-brewdoc-tables | TODO:readme-brewdoc-headings |
-| LiteParse 2.26.0 | TODO:readme-lite-order | TODO:readme-lite-tables | TODO:readme-lite-headings |
-| anydoc 0.2.5 | TODO:readme-anydoc-order | TODO:readme-anydoc-tables | TODO:readme-anydoc-headings |
-| MarkItDown 0.1.10 | TODO:readme-mid-order | TODO:readme-mid-tables | TODO:readme-mid-headings |
+| BrewDoc 0.12.0 | 0.926 | 0.623 | 0.831 |
+| LiteParse 2.26.0 | 0.916 | 0.780 | 0.838 |
+| anydoc 0.2.5 | 0.906 | 0.814 | 0.772 |
+| MarkItDown 0.1.10 | 0.844 | 0.273 | 0.000 |
 
 [All results and how we measured][results] · [When another tool is the better choice][comparison]
 

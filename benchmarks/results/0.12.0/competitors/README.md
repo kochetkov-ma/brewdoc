@@ -1,0 +1,16 @@
+# BrewDoc 0.12.0 and other tools
+
+The numbers behind [Results](../../../../docs/benchmarks.md). [How we measured](../../../competitors/METHODOLOGY.md)
+
+| Part | Tables | All values |
+|---|---|---|
+| PDF pages, whole documents, readable files | [rows.md](documents/rows.md) | [results.json](documents/results.json) |
+| Saved web pages | [rows.md](saved/rows.md) | [results.json](saved/results.json) |
+| 30 unknown PDF files | [rows.md](sealed/rows.md) | [results.json](sealed/results.json) |
+
+- Measured on 2026-12-22 with commit `039778e`, the release candidate. One fault was fixed after it: BrewDoc failed on
+  the unknown PDF file `report-2`.
+- **`sealed` calls that failure "refused with a reason"**, because BrewDoc ended with a message. We count it as failed.
+- `brewdoc_minus` in `results.json` is BrewDoc minus the other tool: mean, then the lower and upper end of the 95% interval.
+- The files hold scores, counts, costs, versions and commands, but no text of a page or document.
+- In `rows.md` only the links were changed after the run, and one note was added to `sealed`.

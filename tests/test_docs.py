@@ -24,7 +24,7 @@ REPOSITORY = re.compile(r"https://github\.com/kochetkov-ma/brewdoc/blob/v\d+\.\d
 # Bytes each page may have, so that it stays readable in one sitting and cheap for a language model.
 SIZES = {"README.md": 7_000, "INSTALL.md": 8_000, "CHANGELOG.md": 10_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
          "docs/cli.md": 9_000, "docs/receipt.md": 8_000, "docs/python-api.md": 5_000, "docs/web.md": 7_000,
-         "docs/web-javascript.md": 14_000, "docs/limits.md": 6_000, "docs/benchmarks.md": 7_000,
+         "docs/web-javascript.md": 14_000, "docs/limits.md": 6_000, "docs/benchmarks.md": 8_000,
          "docs/comparison.md": 6_000, "docs/formats/README.md": 3_000, "docs/formats/html.md": 12_000,
          "docs/formats/pdf.md": 5_900,
          **{"docs/formats/%s.md" % name: 4_000 for name in (

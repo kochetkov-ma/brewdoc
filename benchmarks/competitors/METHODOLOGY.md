@@ -96,6 +96,10 @@ that was cut off because the runner was stopped is repeated in every part.
   file: Docling's default setting ran in one, everything else in the other. Both were joined before scoring, after a
   check that computer, system, scripts, inputs and versions were equal. `saved` and `live` ran in one job each.
   The scripts that split and join are not in this repository.
+- **`sealed` ran on the Mac**, because two of its files could not be downloaded on GitHub. That attempt stopped before
+  any tool was installed. The Mac was busy with other programs, so this part has no cost numbers. Ten captures reached
+  the time limit while the load was above the number of cores, seven of them BrewDoc 0.12.0. The same command repeated
+  them later, as for every tool.
 - **Never compare cost or time limits between tables of different computers.** The 60 seconds are the same everywhere,
   but an M1 does less in them.
 - **The hosted computers count no instructions**, so their tables show processor time and memory only.
@@ -154,6 +158,11 @@ a trial on a known Arabic file had shown BrewDoc at 0.049 in word order, Docling
 rule that helps BrewDoc and was written after BrewDoc did badly may not stand, however good its reason is. The Arabic
 file counts in the averages again and is also shown alone. No tool under test had read a sealed file at either time.
 
+**BrewDoc 0.12.0 failed on `report-2`** with an internal error, `max() iterable argument is empty`. BrewDoc 0.11.0 reads
+this file. The runner counts it as refused with a reason, because BrewDoc ended with a message and exit code 1. We count
+it as a failure. The fault was fixed before the release. The set was not measured again, so all numbers include the
+failure with the worst values.
+
 The files have no reference answers, so the comparison uses the text of Poppler's `pdftotext`:
 
 | Value | Meaning |
@@ -193,6 +202,9 @@ sealed file is refused. `pdftotext` has to be installed.
 
 `score.py WORK OUT` rebuilds the last four without running a tool. Only these four are for publication:
 `captures` and `context` hold local paths. Copy tables from `rows.md`, never retype a number.
+
+`results.json` and `rows.md` of each release are in `benchmarks/results/<version>/competitors/<part>/`, for example
+[0.12.0](../results/0.12.0/competitors/README.md). They hold no text of a page or document.
 
 ## Limits
 
