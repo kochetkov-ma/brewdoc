@@ -189,9 +189,33 @@ def test_numbers_behind_labels_of_their_line_are_a_list_and_no_axis(shifts, char
     assert len(found) == charts, "a number without its label has no meaning"
 
 
-def test_ranking_prints_every_number_beside_its_label(tmp_path):
+@pytest.mark.parametrize(("count", "below", "charts"), [
+    pytest.param(5, [], 0, id="columns-of-a-table"),
+    pytest.param(5, [(60, "Total"), (300, "350")], 0, id="total-below-the-columns"),
+    pytest.param(5, [(120, "North"), (200, "South")], 1, id="labels-of-a-horizontal-axis"),
+    pytest.param(4, [(120, "North"), (200, "South")], 1, id="second-axis-ends-higher"),
+])
+def test_two_level_axes_are_a_chart_only_above_a_horizontal_axis(count, below, charts):
+    # GIVEN two columns of numbers that fall in equal steps on the same lines, and texts under them
+    boxes = boxes_of(*((x, 20 * row, str(first - step * row)) for x, first, step, rows in ((60, 2024, 2, 5), (300, 90, 10, count)) for row in range(rows)),
+                     *((x, 100, text) for x, text in below))
+    # WHEN charts are looked for
+    found = [box for box in _pdf_columns.charts(boxes, 10) if box.item is not None]
+    # THEN years stay beside their amounts, and a chart with two axes stays a chart
+    assert len(found) == charts, "a table must not lose its rows to a chart with two axes"
+
+
+@pytest.mark.parametrize("labels", [
+    pytest.param(("Alder team", "Birch team", "Cedar team", "Willow team", "Aspen team"), id="names"),
+    pytest.param(("2020", "2021", "2022", "2023", "2024"), id="rising-years"),
+    pytest.param(("2024", "2023", "2022", "2021", "2020"), id="falling-years"),
+    pytest.param(("2024", "2022", "2020", "2018", "2016"), id="every-second-year"),
+    pytest.param(("01.03.2024", "02.03.2024", "03.03.2024", "04.03.2024", "05.03.2024"), id="dates"),
+    pytest.param(("18-25", "26-35", "36-50", "51-65", "66-99"), id="ranges"),
+])
+def test_ranking_prints_every_number_beside_its_label(tmp_path, labels):
     # GIVEN a list without rules whose numbers fall in equal steps
-    lines = [["Alder team", "90", "A"], ["Birch team", "80", "B"], ["Cedar team", "70", "C"], ["Willow team", "60", "D"], ["Aspen team", "50", "F"]]
+    lines = [[label, *rest] for label, rest in zip(labels, (("90", "A"), ("80", "B"), ("70", "C"), ("60", "D"), ("50", "F")), strict=True)]
     path = tmp_path / "ranking.pdf"
     path.write_bytes(selfcheck.synthetic_pdf([rows(lines, (72, 250, 330))]))
     # WHEN the page is converted
@@ -205,7 +229,7 @@ def test_dense_page_is_ordered_with_bounded_work(monkeypatch):
     # GIVEN a page of numbers in many columns, whose rows are joined column by column
     boxes = boxes_of(*((30 + 60 * column, 12 * row, "%d.%d" % (row + 10, column)) for row in range(30) for column in range(8)))
     passes, strips = [], _pdf_columns._strips
-    monkeypatch.setattr(_pdf_columns, "_strips", lambda region, width: passes.append(len(region)) or strips(region, width))
+    monkeypatch.setattr(_pdf_columns, "_strips", lambda region, *rest: passes.append(len(region)) or strips(region, *rest))
     # WHEN the page is ordered, then ordered again with a work limit below its size
     first = _pdf_columns.reading_order(boxes, 10)
     count = len(passes)
@@ -213,6 +237,28 @@ def test_dense_page_is_ordered_with_bounded_work(monkeypatch):
     second = _pdf_columns.reading_order(boxes, 10)
     # THEN all columns join in one step, and above the limit the lines stay as printed
     assert (count, first, second) == (2, ([boxes], 0), ([boxes], None)), "work must not grow with every joined column"
+
+
+class Edge(float):
+    """The right edge of a box, which counts how often a strip is compared with it."""
+    seen = 0
+
+    def __le__(self, other):
+        Edge.seen += 1
+        return float(self) <= other
+
+
+def test_open_strips_count_as_work(monkeypatch):
+    # GIVEN 200 letters on a diagonal, where every gap stays open as a strip down to the end of the page
+    boxes = boxes_of(*((10 * at, 12 * at, "a") for at in range(200)))
+    for box in boxes:
+        box.x1 = Edge(box.x1)
+    monkeypatch.setattr(Edge, "seen", 0)
+    monkeypatch.setattr(_pdf_columns, "MAX_WORK", 1000)
+    # WHEN the page is ordered with a limit that one look at each letter does not reach
+    ordered = _pdf_columns.reading_order(boxes, 10)
+    # THEN the comparisons end at the limit and the lines stay as printed
+    assert (Edge.seen, ordered) == (3249, ([boxes], None)), "strips that stay open must not cost more than the limit"
 
 
 def test_sideways_page_reads_like_an_upright_page(tmp_path):

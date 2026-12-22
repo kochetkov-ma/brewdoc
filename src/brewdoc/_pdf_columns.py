@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 import statistics
-from itertools import pairwise
+from itertools import pairwise, takewhile
 from operator import attrgetter
 
 from brewdoc._pdf_lines import _baseline, _lines, _split_runs
@@ -30,6 +30,7 @@ READABLE = 2         # one line in this many must be readable text on each side 
 MAX_BOXES = 3000     # more runs than a printed page holds; beyond them lines stay as printed
 MAX_LOOK = 12_000    # boxes along the longest strips that decide; a dense table has thousands of short strips between its fields
 MAX_WORK = 500_000  # boxes looked at on one page, repeated looks counted; beyond them lines stay as printed too
+OPEN = 4             # open strips compared with a box for the cost of one box looked at
 RULE = 10            # a drawn line longer than this ends a column run
 LEADER = 2.5         # dots closer than this lead from a label to its number
 FULL = 0.7           # share of the column width that a line of running text fills before it goes on below
@@ -131,18 +132,40 @@ def _axes(boxes):
             start = stop
 
 
+def _named(ticks, labels):
+    """Most of these numbers have a label before them on the very same baseline; `labels` gives its right edge."""
+    named = sum(any(labels.get(round(10 * tick.base) + shift, math.inf) <= tick.x0 for shift in range(-5, 6)) for tick in ticks)
+    return named * 2 > len(ticks)
+
+
+def _listed(axes, boxes):
+    """Numbers of axes that are columns of one table: level with each other, and no horizontal axis between them."""
+    listed = set()
+    for ticks, pitch in axes:
+        other = max((other for other, _ in axes if other[0].x1 <= ticks[0].x0 and other[0].top < ticks[-1].bottom
+                     and other[-1].bottom > ticks[0].top), key=lambda other: other[0].x1, default=None)
+        if not other or not _named(ticks, {round(10 * box.base): box.x1 for box in other}):
+            continue
+        last = max(ticks[-1], other[-1], key=attrgetter("bottom"))
+        if not any(not box.rule and box.x0 >= other[0].x1 and box.x1 <= ticks[0].x0
+                   and last.bottom - 1 <= box.top <= last.top + 1.5 * pitch for box in boxes):
+            listed.update(other, ticks)
+    return listed
+
+
 def charts(boxes, em) -> list[Box]:
     """Join the labels of every chart to one item, because its numbers mean nothing without their place."""
     prose = [b for b in boxes if b.item is not None or len(b.chars) > 30 and any(c["text"].isalpha() for c in b.chars)]
-    found, labels = [], {}
+    found, labels, axes = [], {}, list(_axes(boxes))
+    listed = _listed(axes, boxes)
+    numbers = {box for ticks, _ in axes for box in ticks}
     for box in boxes:
-        if box.item is None and not box.rule and any(c["text"].isalpha() for c in box.chars):
+        if box.item is None and not box.rule and box not in numbers:
             place = round(10 * box.base)
             labels[place] = min(box.x1, labels.get(place, math.inf))
-    for ticks, pitch in _axes(boxes):
-        # Numbers with a label before them on the very same baseline are a list; text beside an axis stands at other heights.
-        named = sum(any(labels.get(round(10 * tick.base) + shift, math.inf) <= tick.x0 for shift in range(-5, 6)) for tick in ticks)
-        if named * 2 > len(ticks):
+    for ticks, pitch in axes:
+        # Numbers with a label before them are a list; text beside an axis stands at other heights.
+        if ticks[0] in listed or _named(ticks, labels):
             continue
         top, bottom, left = ticks[0].top, ticks[-1].bottom, min(b.x0 for b in ticks) - 3 * em
         right = min((b.x0 for b in prose if b.top < bottom and b.bottom > top and b.x0 > ticks[0].x1), default=math.inf)
@@ -161,8 +184,9 @@ def charts(boxes, em) -> list[Box]:
             if not rows or box.base - rows[-1][-1].base > 3:
                 rows.append([])
             rows[-1].append(box)
-        if len(part) == len(ticks) or any(a.base != b.base and a.x0 < b.x1 and b.x0 < a.x1
-                                          for row in rows for i, a in enumerate(row) for b in row[i + 1:]):
+        rows = [sorted(row, key=attrgetter("x0")) for row in rows]
+        if len(part) == len(ticks) or any(a.base != b.base and a.x0 < b.x1 for row in rows for i, a in enumerate(row)
+                                          for b in takewhile(lambda b, end=a.x1: b.x0 < end, row[i + 1:])):
             continue
         for other in [other for other in found if part & other]:
             found.remove(other)
@@ -179,10 +203,14 @@ def charts(boxes, em) -> list[Box]:
     return sorted([b for b in boxes if b not in taken] + items, key=lambda box: (box.top, box.x0))
 
 
-def _strips(boxes, width):
-    """Every maximal clear strip with boxes on both sides, as (left, right, start, stop)."""
+def _strips(boxes, width, work):
+    """Every maximal clear strip with boxes on both sides, as (left, right, start, stop).
+    Comparing a box with OPEN open strips takes one step of `work`; without steps left there are no strips."""
     active, found = [(-math.inf, math.inf, 0)], []
     for index, box in enumerate(boxes):
+        work[0] -= len(active) // OPEN
+        if work[0] < 0:
+            return []
         kept, before, behind = [], [], []
         for strip in active:
             left, right, start = strip
@@ -363,9 +391,9 @@ def _cut(boxes, em, clear, work):
     while True:
         best, bound, gutter, plain = None, None, None, all(box.item is None for box in boxes)
         work[0] -= len(boxes)
+        strips = _strips(boxes, (NARROW if plain else BESIDE) * em, work)
         least = work[0] - MAX_LOOK
-        for left, right, start, stop in sorted(_strips(boxes, (NARROW if plain else BESIDE) * em),
-                                               key=lambda strip: (strip[2] - strip[3], strip)):
+        for left, right, start, stop in sorted(strips, key=lambda strip: (strip[2] - strip[3], strip)):
             if work[0] < 0:
                 return None
             if best is not None and plain and stop - start <= 2 * best[0]:

@@ -48,9 +48,10 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 **Order**
 
 - Side-by-side blocks of only two lines are read across. An invoice without table lines can be read by column.
+- A label slightly higher or lower than its number can print apart from it.
 - A caption beside a picture can stand inside a paragraph.
 - A label or unit that repeats at the page edge can print only on the first page: `Account: No. 7`, then only `No. 8`.
-- A number behind a label at the page edge is dropped when it counts up with the pages, as in `Total 1`, `Total 2`, `Total 3`.
+- A number behind a label at the page edge is dropped when it counts up with the pages, as in `Total 1`, `Total 2`.
 - A footer prints on every page when its number stands right behind a word, as in `Annual report 1`, or stands apart from the text and is higher than the page's place in the file.
 
 **Headings and paragraphs**
