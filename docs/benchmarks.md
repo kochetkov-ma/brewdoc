@@ -10,13 +10,13 @@ TODO:pdf-verdict
 
 | Tool | Text order | Tables | Headings | Pages read |
 |---|---:|---:|---:|---:|
-| BrewDoc 0.12.0 | TODO:pdf-brew1 | TODO:pdf-brew2 | TODO:pdf-brew3 | TODO:pdf-brew4 |
-| LiteParse 2.26.0 | TODO:pdf-lp1 | TODO:pdf-lp2 | TODO:pdf-lp3 | TODO:pdf-lp4 |
-| anydoc 0.2.5 | TODO:pdf-ad1 | TODO:pdf-ad2 | TODO:pdf-ad3 | TODO:pdf-ad4 |
-| PyMuPDF4LLM 2.3 | TODO:pdf-mu1 | TODO:pdf-mu2 | TODO:pdf-mu3 | TODO:pdf-mu4 |
-| MarkItDown 0.1.10 | TODO:pdf-mid1 | TODO:pdf-mid2 | TODO:pdf-mid3 | TODO:pdf-mid4 |
-| Xberg 1.5.5 | TODO:pdf-xb1 | TODO:pdf-xb2 | TODO:pdf-xb3 | TODO:pdf-xb4 |
-| Docling 2.159.1 | TODO:pdf-dl1 | TODO:pdf-dl2 | TODO:pdf-dl3 | TODO:pdf-dl4 |
+| BrewDoc 0.12.0 | TODO:pdf | TODO:pdf | TODO:pdf | TODO:pdf |
+| LiteParse 2.26.0 | TODO:pdf | TODO:pdf | TODO:pdf | TODO:pdf |
+| anydoc 0.2.5 | TODO:pdf | TODO:pdf | TODO:pdf | TODO:pdf |
+| PyMuPDF4LLM 2.3 | TODO:pdf | TODO:pdf | TODO:pdf | TODO:pdf |
+| MarkItDown 0.1.10 | TODO:pdf | TODO:pdf | TODO:pdf | TODO:pdf |
+| Xberg 1.5.5 | TODO:pdf | TODO:pdf | TODO:pdf | TODO:pdf |
+| Docling 2.159.1 | TODO:pdf | TODO:pdf | TODO:pdf | TODO:pdf |
 
 200 pages of [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), whose maker also makes a PDF tool. No OCR, no AI models. With its models Docling reaches TODO:pdf-models.
 
@@ -33,13 +33,13 @@ Tables are on 15 and 27 pages, headings on 18 and 89. Our table goal was 0.60. *
 
 | Tool | Word order | Missing words | Added words | Files read |
 |---|---:|---:|---:|---:|
-| BrewDoc 0.12.0 | TODO:sealed-brew1 | TODO:sealed-brew2 | TODO:sealed-brew3 | TODO:sealed-brew4 |
-| LiteParse 2.26.0 | TODO:sealed-lp1 | TODO:sealed-lp2 | TODO:sealed-lp3 | TODO:sealed-lp4 |
-| anydoc 0.2.5 | TODO:sealed-ad1 | TODO:sealed-ad2 | TODO:sealed-ad3 | TODO:sealed-ad4 |
-| PyMuPDF4LLM 2.3 | TODO:sealed-mu1 | TODO:sealed-mu2 | TODO:sealed-mu3 | TODO:sealed-mu4 |
-| MarkItDown 0.1.10 | TODO:sealed-mid1 | TODO:sealed-mid2 | TODO:sealed-mid3 | TODO:sealed-mid4 |
-| Xberg 1.5.5 | TODO:sealed-xb1 | TODO:sealed-xb2 | TODO:sealed-xb3 | TODO:sealed-xb4 |
-| Docling 2.159.1 | TODO:sealed-dl1 | TODO:sealed-dl2 | TODO:sealed-dl3 | TODO:sealed-dl4 |
+| BrewDoc 0.12.0 | TODO:sealed | TODO:sealed | TODO:sealed | TODO:sealed |
+| LiteParse 2.26.0 | TODO:sealed | TODO:sealed | TODO:sealed | TODO:sealed |
+| anydoc 0.2.5 | TODO:sealed | TODO:sealed | TODO:sealed | TODO:sealed |
+| PyMuPDF4LLM 2.3 | TODO:sealed | TODO:sealed | TODO:sealed | TODO:sealed |
+| MarkItDown 0.1.10 | TODO:sealed | TODO:sealed | TODO:sealed | TODO:sealed |
+| Xberg 1.5.5 | TODO:sealed | TODO:sealed | TODO:sealed | TODO:sealed |
+| Docling 2.159.1 | TODO:sealed | TODO:sealed | TODO:sealed | TODO:sealed |
 
 30 public files that nobody at BrewDoc opened before the measurement. Two do not count in the averages, by a rule added after the download: Poppler finds no readable text in them. **This is no ranking:** Poppler's text is not the correct answer, and a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
 
@@ -49,12 +49,12 @@ TODO:files-verdict
 
 | Tool | Converted | Refused with a reason | Not supported | Failed |
 |---|---:|---:|---:|---:|
-| BrewDoc 0.12.0 | TODO:files-brew1 | TODO:files-brew2 | TODO:files-brew3 | TODO:files-brew4 |
-| Xberg 1.5.5 | TODO:files-xb1 | TODO:files-xb2 | TODO:files-xb3 | TODO:files-xb4 |
-| Docling 2.159.1 | TODO:files-dl1 | TODO:files-dl2 | TODO:files-dl3 | TODO:files-dl4 |
-| MarkItDown 0.1.10 | TODO:files-mid1 | TODO:files-mid2 | TODO:files-mid3 | TODO:files-mid4 |
-| anydoc 0.2.5 | TODO:files-ad1 | TODO:files-ad2 | TODO:files-ad3 | TODO:files-ad4 |
-| Pandoc 3.15 | TODO:files-pd1 | TODO:files-pd2 | TODO:files-pd3 | TODO:files-pd4 |
+| BrewDoc 0.12.0 | TODO:files | TODO:files | TODO:files | TODO:files |
+| Xberg 1.5.5 | TODO:files | TODO:files | TODO:files | TODO:files |
+| Docling 2.159.1 | TODO:files | TODO:files | TODO:files | TODO:files |
+| MarkItDown 0.1.10 | TODO:files | TODO:files | TODO:files | TODO:files |
+| anydoc 0.2.5 | TODO:files | TODO:files | TODO:files | TODO:files |
+| Pandoc 3.15 | TODO:files | TODO:files | TODO:files | TODO:files |
 
 56 test files of BrewDoc in 15 formats, which favors BrewDoc. Failed means crashed, stopped at a limit, or empty but reported as success. Whole documents of [AgentDocBench](https://github.com/SylphxAI/anymd/tree/main/bench), 33 files: TODO:files-agentdocbench.
 
@@ -64,11 +64,11 @@ TODO:web-verdict
 
 | Tool | F1 | Precision | Recall |
 |---|---:|---:|---:|
-| BrewDoc 0.12.0 with `--article` | TODO:web-brew1 | TODO:web-brew2 | TODO:web-brew3 |
-| Trafilatura 2.4.0 | TODO:web-tf1 | TODO:web-tf2 | TODO:web-tf3 |
-| Defuddle 0.19.13 | TODO:web-df1 | TODO:web-df2 | TODO:web-df3 |
-| webclaw 0.7.11 | TODO:web-wc1 | TODO:web-wc2 | TODO:web-wc3 |
-| Crawl4AI 0.9.6 | TODO:web-c41 | TODO:web-c42 | TODO:web-c43 |
+| BrewDoc 0.12.0 with `--article` | TODO:web | TODO:web | TODO:web |
+| Trafilatura 2.4.0 | TODO:web | TODO:web | TODO:web |
+| Defuddle 0.19.13 | TODO:web | TODO:web | TODO:web |
+| webclaw 0.7.11 | TODO:web | TODO:web | TODO:web |
+| Crawl4AI 0.9.6 | TODO:web | TODO:web | TODO:web |
 
 372 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. 139 are also in its development part. The author also wrote rs-trafilatura.
 
@@ -78,14 +78,14 @@ TODO:live-verdict
 
 | Tool | Static pages | Mixed pages | Script pages |
 |---|---:|---:|---:|
-| BrewDoc 0.12.0 | TODO:live-brew1 | TODO:live-brew2 | TODO:live-brew3 |
-| Crawl4AI 0.9.6, a full browser | TODO:live-c41 | TODO:live-c42 | TODO:live-c43 |
-| Lightpanda 1.0.10 | TODO:live-lt1 | TODO:live-lt2 | TODO:live-lt3 |
-| webclaw 0.7.11 | TODO:live-wc1 | TODO:live-wc2 | TODO:live-wc3 |
-| Trafilatura 2.4.0 | TODO:live-tf1 | TODO:live-tf2 | TODO:live-tf3 |
-| Defuddle 0.19.13 | TODO:live-df1 | TODO:live-df2 | TODO:live-df3 |
+| BrewDoc 0.12.0 | TODO:live | TODO:live | TODO:live |
+| Crawl4AI 0.9.6, a full browser | TODO:live | TODO:live | TODO:live |
+| Lightpanda 1.0.10 | TODO:live | TODO:live | TODO:live |
+| webclaw 0.7.11 | TODO:live | TODO:live | TODO:live |
+| Trafilatura 2.4.0 | TODO:live | TODO:live | TODO:live |
+| Defuddle 0.19.13 | TODO:live | TODO:live | TODO:live |
 
-60 public pages, 20 of each kind. We chose them. The facts were written down in a browser before any tool ran, and the better of two attempts counts.
+60 public pages, 20 of each kind, loaded from GitHub's data centre, which some sites treat differently. We chose them. The facts were written down in a browser before any tool ran, and the better of two attempts counts.
 
 ## Can a small language model work with it?
 
@@ -93,24 +93,27 @@ TODO:model-verdict
 
 | Task | Correct | Wrong | Not found |
 |---|---:|---:|---:|
-| Choose the right command, 40 tasks | TODO:model-cmd1 | TODO:model-cmd2 | TODO:model-cmd3 |
-| Continue after a refusal, 24 cases | TODO:model-ref1 | TODO:model-ref2 | TODO:model-ref3 |
-| Answer from BrewDoc's Markdown, 120 questions | TODO:model-brew1 | TODO:model-brew2 | TODO:model-brew3 |
-| Answer from MarkItDown's Markdown, same questions | TODO:model-mid1 | TODO:model-mid2 | TODO:model-mid3 |
+| Choose the right command, 40 tasks | TODO:model | TODO:model | TODO:model |
+| Continue after a refusal, 24 cases | TODO:model | TODO:model | TODO:model |
+| Answer from BrewDoc's Markdown, 120 questions | TODO:model | TODO:model | TODO:model |
+| Answer from MarkItDown's Markdown, same questions | TODO:model | TODO:model | TODO:model |
 
 Model: `claude-haiku-5-5`. Our own test files favor BrewDoc. [Method](../benchmarks/models/METHODOLOGY.md)
 
 ## Speed and memory
 
-TODO:speed-verdict
+Most files need less work and memory than in 0.11.1. Two long PDF files need 22% more work: their inspection report used to stop at an error and now reads further.
 
 | 0.11.1 → 0.12.0 | Processor instructions | Peak memory |
 |---|---:|---:|
-| Ten PDF files | TODO:speed-pdf1 | TODO:speed-pdf2 |
-| One ODS, one EPUB, one PPTX | TODO:speed-doc1 | TODO:speed-doc2 |
-| HTML table, 90,000 cells | TODO:speed-web1 | TODO:speed-web2 |
-| XLSB, 2 million cells | TODO:speed-xlsb1 | TODO:speed-xlsb2 |
-| XLSX, 2 million cells | TODO:speed-xlsx1 | TODO:speed-xlsx2 |
+| Seven PDF files | -20 to -58% | -13 to -58% |
+| `sp800-88.pdf` | +22% | -44% |
+| `steo.pdf` | +22% | +21% |
+| A scan, refused by both | +5% | -3% |
+| One ODS, one EPUB, one PPTX | -22 to -29% | -32 to -72% |
+| HTML table, 90,000 cells | -14% | -60% |
+| XLSB, 2 million cells | -16% | -69% |
+| XLSX, 2 million cells | -26% | -11% |
 
 The last three are generated. LiteParse and anydoc are compiled and much faster on PDF files: TODO:speed-others.
 
@@ -119,7 +122,7 @@ The last three are generated. LiteParse and anydoc are compiled and much faster 
 - All tools of a table get the same files, kind of computer and limits: 60 seconds and 2,000 MB. Docling with models and Crawl4AI with its browser get 4,000 MB.
 - The tables use equal settings, live pages each tool's default. A file that a tool does not convert gets the worst score.
 - The scorers of the test sets are unmodified. No number comes from a tool's own maker.
-- [Two kinds of Mac](../benchmarks/competitors/METHODOLOGY.md#two-computers). Raw results: TODO:raw-results.
+- [Which computer ran which table](../benchmarks/competitors/METHODOLOGY.md#two-computers). Raw results: TODO:raw-results.
 
 Methods: [other tools](../benchmarks/competitors/METHODOLOGY.md), [BrewDoc's speed](../benchmarks/METHODOLOGY.md). [Earlier results](../benchmarks/results/README.md)
 

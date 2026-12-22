@@ -23,7 +23,7 @@ Every version number links to its full release notes and downloads.
 - PDF text looks different: headings and lists are Markdown, lines of a paragraph are joined, tables have other rows and headers, and form values are part of the text.
 - `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code imports one of them, install it yourself.
 - A PDF with a page that unpacks to more than 64 MiB is refused.
-- Some PDF files take longer than in 0.11.1: their inspection report used to stop at an error and now reads further.
+- Some PDF files need more work, because their inspection report used to stop at an error and now reads further.
 - When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
 - A web page opened by `https` no longer loads scripts and data from `http` addresses, as in a browser.
 
@@ -47,12 +47,12 @@ Every version number links to its full release notes and downloads.
 
 **Faster, smaller and easier to use**
 
-- PDF files convert with less work. TODO:changelog-speed
+- Seven of ten test PDFs need 20 to 58% less processor work than in 0.11.1. Two long ones need 22% more, and a refused scan 5%. [Measured](docs/benchmarks.md#speed-and-memory)
 - A saved web page takes about 30% less processor work than in 0.11.1. We measured 50 real pages, and each needs at least 23% less. Pages whose scripts only now give a result can take longer.
-- BrewDoc loads only the reader of the format it converts, so small files convert faster.
-- Files with a large source report need less memory: about 60 instead of 135 MiB for one of our test books, compared with 0.11.1.
-- A Python install needs about 36 instead of 57 MB on a Mac with Apple silicon. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. BrewDoc's own package grew from 0.87 to 1.04 MB, because it now holds these parts and larger readers for almost every format.
-- Standalone downloads are about half as large. The Linux one runs on systems with glibc 2.28 or newer, such as RHEL 8.
+- BrewDoc loads only the reader of the format it converts, so small files need less work.
+- Files with a large source report need less memory: about 60 instead of 135 MiB for one test book.
+- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. The package itself grew from 0.87 to 1.05 MB, because it holds these parts and larger readers.
+- Standalone downloads are about half as large. The Linux one needs glibc 2.28 or newer, as in RHEL 8.
 - Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.
 - npm works with Node.js 24.21 to 26. HTML and web pages work with Python 3.15.
 - New documentation: one short page per topic.

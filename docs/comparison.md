@@ -25,7 +25,7 @@ Facts on this page were checked on 2026-12-21 and 2026-12-22 in each project's o
 
 | Tool | Formats | OCR or AI models | License, language | Download |
 |---|---|---|---|---|
-| BrewDoc 0.12.0 | 15 | None | MIT, Python | TODO:brewdoc-size |
+| BrewDoc 0.12.0 | 15 | None | MIT, Python | 1.05 MB, plus packages. Complete: 18 to 19 MB |
 | [Xberg](https://github.com/xberg-io/xberg) 1.5.5 | 15 | Optional | MIT, Rust | 46 to 87 MB |
 | [Docling](https://github.com/docling-project/docling) 2.159.1 | 14, no `.xlsb`. `.xls` needs LibreOffice, OpenDocument files an extra package | Layout, table and OCR models by default | MIT, Python | 1.5 MB, plus packages and models |
 | [MarkItDown](https://github.com/microsoft/markitdown) 0.1.10 | 11, no `.odt` `.odp` `.ods` `.xlsb` | A small model finds the file type | MIT, Python | 0.1 MB, plus packages |
@@ -38,7 +38,7 @@ Facts on this page were checked on 2026-12-21 and 2026-12-22 in each project's o
 
 | Tool | Scripts on the page | License, language | Download |
 |---|---|---|---|
-| BrewDoc 0.12.0 | Small built-in engine, no browser | MIT, Python | TODO:brewdoc-size |
+| BrewDoc 0.12.0 | Small built-in engine, no browser | MIT, Python | 1.05 MB, plus packages. Complete: 18 to 19 MB |
 | [Crawl4AI](https://github.com/unclecode/crawl4ai) 0.9.6 | Full Chromium | Apache-2.0 with an attribution clause, Python | 0.5 MB, plus a browser |
 | [Lightpanda](https://github.com/lightpanda-io/browser) 1.0.10 | Own browser engine | AGPL-3.0, Zig | 28 to 31 MB |
 | [webclaw](https://github.com/0xMassi/webclaw) 0.7.11 | Inline scripts for up to 0.25 s, to collect data. Built from source it can render pages in your Chrome | AGPL-3.0, Rust | 30 to 36 MB |

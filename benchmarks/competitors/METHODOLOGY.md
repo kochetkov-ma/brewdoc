@@ -88,13 +88,13 @@ that was cut off because the runner was stopped is repeated in every part.
 
 | Part | Computer |
 |---|---|
-| `documents`, `saved` | GitHub's hosted `macos-15` runners: virtual machines with 3 cores of an Apple M1 and 7 GB of memory |
-| `live`, `sealed` | One Mac with an M4 Max, 16 cores and 48 GB of memory |
+| `documents`, `saved`, `live` | GitHub's hosted `macos-15` runners: virtual machines with 3 cores of an Apple M1 and 7 GB of memory |
+| `sealed` | One Mac with an M4 Max, 16 cores and 48 GB of memory |
 | Speed of BrewDoc against 0.11.1 | The same Mac, in instructions and peak memory |
 
 - **All tools of one table ran on the same kind of computer.** `documents` was split by tool into two jobs, never by
   file: Docling's default setting ran in one, everything else in the other. Both were joined before scoring, after a
-  check that computer, system, scripts, inputs and versions were equal. `saved` ran in one job.
+  check that computer, system, scripts, inputs and versions were equal. `saved` and `live` ran in one job each.
   The scripts that split and join are not in this repository.
 - **Never compare cost or time limits between tables of different computers.** The 60 seconds are the same everywhere,
   but an M1 does less in them.
@@ -104,8 +104,11 @@ that was cut off because the runner was stopped is repeated in every part.
   nothing was in memory yet. We therefore claim no difference in processor time below 20%.
 - **A tool with many threads can push the load above 3 cores by itself.** A time limit marked for that reason is repeated
   alone, after the load has fallen. `run.py` decides by its normal rule whether the result counts.
-- **Live pages were loaded from one Mac at a normal internet connection.** A site can answer a data centre differently:
-  in the trial `robots.txt` of `www.who.int` returned 406 to GitHub and 200 to the Mac.
+- **Live pages were loaded from GitHub's data centre.** All tools used the same computer and connection. A site can answer
+  a data centre differently from a home: in the trial `robots.txt` of `www.who.int` returned 406 to GitHub and 200 to
+  the Mac. A page that refuses the computer counts as facts not found, for every tool alike.
+- **One live page was also loaded on the Mac**, once by each tool, before this part moved to GitHub: `static-001`, a
+  page of man.openbsd.org. That run was stopped, and its results are not used.
 
 ## Live pages
 
@@ -126,7 +129,7 @@ facts that only scripts show. Every tool gets two attempts and the better one co
 a page one after another with three seconds between them, or more if robots.txt asks for it. Each page
 starts with another tool, and the second attempt runs in the opposite order.
 
-No tool was run on these pages before the release run. Replace a page that has disappeared or changed
+No tool was run on these pages before the release run, apart from [one page](#two-computers). Replace a page that has disappeared or changed
 only before a run, never after it.
 
 ## Sealed PDFs
