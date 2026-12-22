@@ -61,6 +61,9 @@ REASONS = {
     "URL content type refused: %s": "BrewDoc reads web pages, Markdown, plain text and the supported documents.",
     "URL %s content type refused": _NO_SCRIPTS,
     "URL %s content does not match its media type": "The server names another format than it sends. " + _DOWNLOAD,
+    "URL document does not match its media type: labelled %s, holds %s":
+        "The server names the wrong format. Download the file, give its name the ending of what it holds and convert "
+        "it from disk.",
     "URL document format not recognized": "The content is no web page or supported document. Check the address.",
     "URL document format refused: old Office file": "BrewDoc does not read .doc, .ppt or .msg. Save the file as .docx "
                                                     "or .pptx.",

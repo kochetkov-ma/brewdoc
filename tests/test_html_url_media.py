@@ -12,11 +12,12 @@ from brewdoc import htmlurl
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_contract import zones_book
-from test_html_url import (DOCX_TYPE, HTML_TYPE, MALFORMED_DISPOSITION, OCTET, Connection, Response, converted, docx_bytes, moved,
+from test_html_url import (DOCX_TYPE, XLSX_TYPE, HTML_TYPE, MALFORMED_DISPOSITION, OCTET, Connection, Response, converted, docx_bytes, moved,
                            ok, pdf_bytes, record_snapshots, serve)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HOST = "https://example.com"
+MISMATCH = "URL document does not match its media type: labelled %s, holds %s"
 LATIN = "text/%s; charset=windows-1252"
 KOREAN = "요금 리스본 포르투 안내"
 MAIL = b"From: a@x.test\r\nSubject: Fares\r\nMIME-Version: 1.0\r\nContent-Type: %s\r\n\r\n%s"
@@ -177,6 +178,7 @@ def test_page_with_an_ordinary_wrong_label_converts_with_all_its_text(monkeypatc
     ("/report", (HTML_TYPE,), pdf_bytes, ".pdf"),
     ("/report", (typed(LATIN % "plain"),), pdf_bytes, ".pdf"),
     ("/report", (typed(LATIN % "html"),), docx_bytes, ".docx"),
+    ("/a", (typed(XLSX_TYPE),), macro_book, ".xlsx"),
     ("/a", (OCTET, named("r.docx")), fixture("xlsx/calamine-date.xlsx"), ".xlsx"),
     ("/a", (OCTET, named("r.pptx")), macro_book, ".xlsm"),
     ("/r.xlsb", (OCTET,), fixture("xlsx/calamine-date.xlsx"), ".xlsx"),
@@ -187,7 +189,7 @@ def test_page_with_an_ordinary_wrong_label_converts_with_all_its_text(monkeypatc
         "xlsx-as-xls", "xlsm-without-suffix", "odt-without-suffix", "epub-without-suffix", "epub-mimetype-last",
         "epub-mimetype-last-right-label", "odt-mimetype-last-right-label", "xls-by-stream", "xls-as-binary",
         "x-markdown", "page-with-the-short-suffix", "xls-as-html", "xls-as-text", "pdf-as-html", "pdf-as-text",
-        "docx-as-html", "xlsx-named-docx", "xlsm-named-pptx", "xlsx-named-xlsb-by-url", "odt-named-ods",
+        "docx-as-html", "xlsm-as-xlsx", "xlsx-named-docx", "xlsm-named-pptx", "xlsx-named-xlsb-by-url", "odt-named-ods",
         "pdf-with-a-broken-name"])
 def test_document_with_an_ordinary_wrong_label_takes_the_route_its_bytes_prove(
         monkeypatch, tmp_path, target, headers, build, suffix):
@@ -232,7 +234,20 @@ def test_text_with_control_characters_stays_text(monkeypatch, label, body):
 
 
 @pytest.mark.parametrize("target,headers,build,stage,reason,route", [
-    ("/a", (typed("application/pdf"),), docx_bytes, "media", "URL .pdf content does not match its media type", "pdf"),
+    ("/a", (typed("application/pdf"),), docx_bytes, "media",
+     MISMATCH % ("a PDF (.pdf)", "a Word document (.docx)"), "pdf"),
+    ("/a.docx", (typed(DOCX_TYPE),), fixture("xlsx/calamine-date.xlsx"), "media",
+     MISMATCH % ("a Word document (.docx)", "a workbook (.xlsx)"), "doc"),
+    ("/a", (typed(DOCX_TYPE),), fixture("xls/calamine-date.xls"), "media",
+     MISMATCH % ("a Word document (.docx)", "a workbook (.xls)"), "doc"),
+    ("/a", (typed("application/vnd.ms-excel.sheet.binary.macroenabled.12"),), macro_book, "media",
+     MISMATCH % ("a workbook (.xlsb)", "a workbook (.xlsm)"), "sheet"),
+    ("/a", (typed("application/epub+zip"),), fixture("odt/tika-testODTStyles2.odt"), "media",
+     MISMATCH % ("a book (.epub)", "a text document (.odt)"), "epub"),
+    ("/a", (typed("message/rfc822"),), pdf_bytes, "media",
+     MISMATCH % ("a mail message (.eml)", "a PDF (.pdf)"), "eml"),
+    ("/a", (typed("application/pdf"),), lambda path: HTML, "media",
+     MISMATCH % ("a PDF (.pdf)", "a web page (.html)"), "pdf"),
     ("/a", (typed("application/pdf"),), lambda path: b"junk" + pdf_bytes(path), "media",
      "URL .pdf content does not match its media type", "pdf"),
     ("/a", (OCTET,), lambda path: zones_book(path).read_bytes(), "media", "URL document format not recognized", "html"),
@@ -292,7 +307,8 @@ def test_text_with_control_characters_stays_text(monkeypatch, label, body):
     ("/a", (), lambda path: b"plain words", "media", "URL document format not recognized", "html"),
     ("/a", (OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), pdf_bytes, "media",
      "URL content disposition refused", "html"),
-], ids=["pdf-claims-docx", "pdf-behind-junk", "xlsx-without-type-list", "conflicting-types",
+], ids=["pdf-claims-docx", "docx-claims-xlsx", "docx-claims-xls", "xlsb-claims-xlsm", "epub-claims-odt",
+        "mail-claims-pdf", "pdf-claims-page", "pdf-behind-junk", "xlsx-without-type-list", "conflicting-types",
         "conflicting-lengths", "gzip-twice", "chunked-twice", "brotli", "gzip-trailing-junk", "gzip-truncated",
         "deflate-padding", "doc", "msg-as-xls", "ppt", "doc-named-xls", "unknown-ole", "truncated-xls",
         "protected-docx", "protected-xlsx", "protected-named-xls", "doc-as-html", "protected-as-text",

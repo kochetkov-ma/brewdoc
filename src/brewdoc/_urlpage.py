@@ -33,6 +33,17 @@ _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
 _SHELL_TEXT_LIMIT = 200
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
 _APP_ROOTS = "#root, #app, #__next, #__nuxt"
+# A visible notice after this many characters is a footer line, unless other shell evidence stands beside it.
+_NOTICE_TEXT_LIMIT = 300
+# Below this many characters, a main area with an empty named container may wait for an outside script.
+_SPARSE_TEXT_LIMIT = 300
+_CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
+_TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
+                       r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
+# What a page shows instead of its content when it finds the engine too old.
+_OLD_BROWSER = re.compile(r"browser (?:is |version is )?(?:unsupported|not supported|no longer supported|out of date|"
+                          r"outdated)|(?:unsupported|outdated) browser|(?:update|upgrade) your browser|"
+                          r"(?:not|n't) support your browser|браузер (?:не поддерживается|устарел)|обновите браузер", re.I)
 # A shell converts its JSON-LD and noscript text only from this many characters.
 _EMBEDDED_TEXT_LIMIT = 200
 _SITE_TYPES = frozenset({"WebSite", "Organization", "BreadcrumbList", "ListItem", "SearchAction"})
@@ -61,19 +72,51 @@ class PageCheck:
     shell_text: tuple | None = None  # JavaScript notice, visible size and its unique mount.
     primary_empty: bool | None = None  # None unless one primary section holds all visible text.
     linked_view: tuple | None = None  # Sparse page state beside a labelled noscript link.
+    sparse: bool = False  # A readable short page that an outside script may still fill.
+    old_browser: bool = False  # A short page that tells the reader to change the browser.
+
+
+def _page_nodes(area) -> Iterator:
+    """Yield elements and text nodes in source order, without hidden parts, controls, comments and page chrome."""
+    pending, landmarks = [area], {}
+    while pending:
+        node = pending.pop()
+        if node.tag == "-text":
+            yield node
+        elif node.tag != "-comment" and not htmltext._dropped(node) and not htmltext._page_landmark(node, landmarks):
+            yield node
+            pending.extend(reversed(htmltext._children(node)))
 
 
 def _has_page_text(body) -> bool:
     """Navigation alone cannot replace the only readable content on a consent page."""
-    pending, landmarks = [body], {}
-    while pending:
-        node = pending.pop()
-        if node.tag == "-text":
-            if node.text().strip():
-                return True
-        elif node.tag != "-comment" and not htmltext._dropped(node) and not htmltext._page_landmark(node, landmarks):
-            pending.extend(htmltext._children(node))
-    return False
+    return any(node.tag == "-text" and node.text().strip() for node in _page_nodes(body))
+
+
+def _page_words(snapshot: bytes) -> list[str]:
+    """Return the readable words of a snapshot in order; loading labels and noscript text stand for something else."""
+    parser = htmltext.LexborHTMLParser(snapshot)
+    parser.strip_tags(["script", "style", "template", "noscript"])
+    texts = (node.text() for node in (_page_nodes(parser.body) if parser.body is not None else ()) if node.tag == "-text")
+    return [word for text in texts if not re.fullmatch(r"\s*loading(?:\s*|\b.{0,100}(?:…|\.\.\.)\s*)", text, re.I)
+            for word in re.findall(r"\w+", text)]
+
+
+def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool | None:
+    """Tell what scripts did to the readable words: True kept them all, None changed nothing, False lost some.
+    A scripted page hides closed details, so it is compared with both views of the static page."""
+    def words(html: str, sheets, scripting: bool, route: str | None = None) -> list[str]:
+        """Return the words that conversion of this page would read."""
+        return _page_words(_snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=scripting,
+                                     route_url=route)[0])
+    try:
+        after = words(scripted, styles, True, route_url)
+    except BrewdocError:
+        return False
+    if after == words(static, before_styles, True):
+        return None
+    rest = iter(after)
+    return all(word in rest for word in words(static, before_styles, False))
 
 
 def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: str | None = None) -> str:
@@ -261,6 +304,13 @@ def _record_partial(acquisition: dict, category: str, resource_url: str | None =
         acquisition["errors"].append({"category": category, "resource_url": resource_url})
 
 
+def _quiet(acquisition: dict) -> bool:
+    """Tell whether scripts ended by themselves; notes about style, storage or policy leave nothing open."""
+    notes = {"csp_policy_unsupported", "ephemeral_storage_only", "inline_style_only"}
+    return (all(type(count) in (int, bool) and not count for count in acquisition["pending"].values())
+            and all(error["category"] in notes for error in acquisition["errors"]))
+
+
 def _loading_text(node) -> bool:
     """Recognize an exact loading label, corroborating a named subject with its section heading."""
     label = " ".join(node.text().split())
@@ -323,6 +373,33 @@ def _content_writes(parser, scripts):
     eligible = [selector for selector in sorted(targets) if (node := parser.css_first(selector)) is not None
                 and node.tag in containers and empty(node, loading=True)]
     return writes, eligible, deferred
+
+
+def _empty_container(node) -> bool:
+    """Find a place that a script may fill: no content, and a name on itself or its parent."""
+    return (node.tag in _CONTAINERS and all(child.tag == "-comment" or child.tag == "-text" and not child.text().strip()
+                                            for child in htmltext._children(node))
+            and any(owner.attributes.get(name) for owner in (node, node.parent) for name in ("id", "class")))
+
+
+def _sparse_area(area) -> bool:
+    """Report a main area with little text and an empty named container, leaving out page chrome."""
+    size, empty = 0, False
+    for node in _page_nodes(area):
+        if node.tag == "-text":
+            size += len(" ".join(node.text().split()))
+            if size >= _SPARSE_TEXT_LIMIT:
+                return False
+        else:
+            empty = empty or _empty_container(node)
+    return empty
+
+
+def _footer_notice(body, text: str, elsewhere: str) -> bool:
+    """Take JavaScript notices for a footer line only when they come late, alone and beside no empty container."""
+    found = [at for message in _NO_JAVASCRIPT if (at := text.find(message)) >= 0]
+    return (min(found, default=0) >= _NOTICE_TEXT_LIMIT and "javascript" not in elsewhere
+            and not any(map(_empty_container, body.css(", ".join(_CONTAINERS)))))
 
 
 def _module_preload(node) -> bool:
@@ -518,14 +595,17 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
                    if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
+    sparse = old_browser = False
 
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
-        return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view)
+        return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, old_browser)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
     external, mount = _external_startup(scripts) if auto else (False, False)
+    filler = external and any((source := (script.attributes.get("src") or "").strip()) and not _TRACKERS.search(source)
+                              for script in scripts)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
         for node in reversed(parser.css("[hidden], [aria-hidden], [style]")):
@@ -565,6 +645,9 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         notices = "\n".join((title, text, fallback)).lower()
         notice = next((message for message in _NO_JAVASCRIPT if message in notices
                        and not (message == "enable javascript" and shown and _javascript_guide(body, notices))), None)
+        if notice and shown and _footer_notice(body, text.lower(), (title + "\n" + fallback).lower()):
+            notice = None
+        old_browser = _OLD_BROWSER.search(text) is not None
         # Additional startup hints must never exempt a page from challenge checks.
         shell = scripts and (notice or empty_root)
         found = (name for name, markers in _WEAK_CHALLENGES.items()
@@ -575,6 +658,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if require_content and (not primary_text or re.fullmatch(r"loading\s*(?:…|\.\.\.)", primary_text, re.I)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
+    if before is not None and old_browser and not before.old_browser:
+        return decided("shell")  # The scripts put a notice in place of the content.
     if not scripts:
         return decided(None)
     if len(primary_text) >= _SHELL_TEXT_LIMIT:
@@ -593,7 +678,11 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return decided("shell")
     if visible < _SHELL_TEXT_LIMIT and (writes or external and "javascript must be enabled" in fallback.lower()):
         return decided("shell")
-    return decided("shell" if loading and primary is not None and _loading_section(primary, primary_text) else None)
+    if loading and primary is not None and _loading_section(primary, primary_text):
+        return decided("shell")
+    area = primary or next((node for node in body.css("[role]") if htmltext._role(node) == "main"), body)
+    sparse = filler and _sparse_area(area)
+    return decided(None)
 
 
 def _plain(text: str) -> str:
