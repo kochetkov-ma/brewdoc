@@ -170,6 +170,11 @@ def wide(x, y, text):
                  "法⁸⁰（2", id="mark-inside-the-box-of-a-full-width-bracket"),
     pytest.param(at(80, 700, "1", 18) + at(91, 700, "2 cups", 9), "1 2 cups", id="small-text-beside-a-large-number"),
     pytest.param(at(80, 700, "24", 24) + at(106, 700, "2026", 8), "24 2026", id="small-number-beside-a-large-number"),
+    pytest.param(at(80, 700, "$19", 28) + at(122, 700, "99", 12), "$19 99", id="touching-numbers-of-two-sizes"),
+    pytest.param(at(80, 700, "$19.", 28) + at(136, 700, "99", 12), "$19.99", id="small-decimals-behind-their-point"),
+    pytest.param(at(80, 700, "10", 18) + at(98, 700, "th", 9), "10th", id="small-ordinal-ending"),
+    pytest.param(wide(80, 700, "、") + at(92, 705, "11", 7) + at(100.5, 700, " ") + wide(96, 700, "（") + wide(108, 700, "小"),
+                 "、¹¹ （小", id="blank-printed-inside-the-box-of-a-bracket"),
 ])
 def test_scripts_and_fractions_join_only_the_text_they_touch(tmp_path, commands, expected):
     # GIVEN glyphs of different size and height around one baseline
@@ -185,6 +190,9 @@ def test_scripts_and_fractions_join_only_the_text_they_touch(tmp_path, commands,
     pytest.param(at(80, 674, "P") + at(86, 670.4, "2", 7) + at(90, 674, "O") + at(93.7, 670.4, "5", 7), "P₂O₅",
                  id="last-script-reaches-under-its-letter"),
     pytest.param(at(80, 674, "1", 18) + at(91, 674, "10", 9) + at(102, 674, "20", 9), "1 10 20", id="small-numbers-beside-a-large-one"),
+    pytest.param(at(80, 674, "19", 18) + at(98, 674, "99", 9), "19 99", id="touching-numbers-of-two-sizes"),
+    pytest.param(at(80, 674, "A", 12) + "BT /F1 7 Tf 1.5 Tc 87.5 674 Td (CTIVE) Tj 0 Tc ET " + at(118, 674, "2", 7) + at(123, 674, "0", 7), "ACTIVE 20",
+                 id="letterspaced-small-print"),
 ])
 def test_small_print_of_a_table_cell_keeps_its_role(tmp_path, cell, expected):
     # GIVEN a ruled table whose first cell holds glyphs of two sizes

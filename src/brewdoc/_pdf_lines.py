@@ -351,17 +351,31 @@ def _spaced(line, spaces):
     for a, b in pairwise(line):
         start, stop = a["_source_index"] + 1, b["_source_index"]
         if start < stop and all(i in spaces for i in range(start, stop)):
-            markers.append(spaces[start])
+            space, text = spaces[start], b["text"][0]
+            # A blank printed inside the empty half of a full-width opening bracket stands before it.
+            inside = space["x0"] >= b["x0"] and unicodedata.category(text) == "Ps" and unicodedata.east_asian_width(text) in "WF"
+            markers.append(dict(space, x0=(a["x0"] + b["x0"]) / 2) if inside else space)
     return line + markers
 
 
 def _size_gaps(line, marks, tolerance):
-    """Blanks where the gap is wide for the smaller print beside larger text, as in a large `1` before `2 cups`."""
+    """Blanks beside larger text: between digits of two sizes, and where a gap is wide for the smaller print."""
     largest = max(c["size"] for c in line)
-    ratio = tolerance.get("x_tolerance_ratio") or tolerance["x_tolerance"] / largest
-    return [dict(b, text=" ", x0=(a["x1"] + b["x0"]) / 2, x1=b["x0"]) for a, b in pairwise(line)
-            if min(a["size"], b["size"]) < largest and b["x0"] - a["x1"] > ratio * min(a["size"], b["size"])
-            and a["_source_index"] not in marks and b["_source_index"] not in marks]
+    if min(c["size"] for c in line) == largest:
+        return []
+    ratio, tracking, blanks = tolerance.get("x_tolerance_ratio") or tolerance["x_tolerance"] / largest, defaultdict(list), []
+    for a, b in pairwise(line):
+        if a["size"] == b["size"] and a["text"].isalpha() and b["text"].isalpha():
+            tracking[a["size"]].append(b["x0"] - a["x1"])
+    # Letterspaced print has wide gaps inside its words; only a clearly wider one ends a word.
+    usual = {size: 1.5 * statistics.median_low(gaps) for size, gaps in tracking.items()}
+    for a, b in pairwise(line):
+        small, large = sorted((a["size"], b["size"]))
+        if small < largest and a["_source_index"] not in marks and b["_source_index"] not in marks and (
+                b["x0"] - a["x1"] > max(ratio * small, usual.get(small, 0))
+                or small < SUBSCRIPT * large and a["text"].isdigit() and b["text"].isdigit()):
+            blanks.append(dict(b, text=" ", x0=(a["x0"] + b["x0"]) / 2, x1=b["x0"]))
+    return blanks
 
 
 def _script_order(chars, marks):
