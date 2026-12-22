@@ -653,7 +653,7 @@ def test_expected_runtime_rejects_wrong_interpreter_platform_or_abi(change):
 
 @pytest.mark.parametrize("version,target,system,machine,libc,soabi,os_name,os_version", [
     ("3.13.15", "linux-x64", "Linux", "x86_64", ["glibc", "2.35"], "cpython-313-x86_64-linux-gnu", "ubuntu", "22.04"),
-    ("3.14.7", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-314-darwin", "Darwin", "15.8.1"),
+    ("3.15.3", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-315-darwin", "Darwin", "15.8.1"),
     ("3.14.7", "windows-x64", "Windows", "AMD64", ["", ""], "cp314-win_amd64", "Windows Server 2025 Datacenter", "10.0.26100"),
 ])
 def test_expected_runtime_accepts_the_exact_selected_cells(version, target, system, machine, libc, soabi, os_name, os_version):
@@ -811,6 +811,17 @@ def test_url_runtime_counts_the_real_engine_package_and_the_bundled_scripts(monk
         "the size limit must cover every file that --url needs")
 
 
+def test_vendored_script_library_is_the_file_that_its_recipe_and_notice_name():
+    # GIVEN the rebuild recipe and the notice that ships beside the library
+    recipe = pack_script("build_linkedom")
+    notice = recipe.WORKER.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    # WHEN the vendored file is identified
+    actual = verification.digest(recipe.WORKER)
+    # THEN both name exactly this file and its upstream archive
+    assert (actual, f"Included worker SHA256: {actual}\n" in notice, f"Archive SHA256: {recipe.LINKEDOM[1]}\n" in notice) == (
+        recipe.WORKER_SHA256, True, True), "an unreviewed library must not ship under the old notice"
+
+
 @pytest.mark.parametrize("change", [{"bytes": 678_913}, {"sha256": "0" * 64}, {"path": "other/quickjs-windows-x64.dll"}])
 def test_url_runtime_rejects_an_altered_or_missing_windows_engine(change):
     # GIVEN a complete inventory of the two pinned files
@@ -847,7 +858,8 @@ def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch, system,
     ("linux", "aarch64", "CPython", (3, 14), True),
     ("darwin", "x86_64", "CPython", (3, 14), False),
     ("win32", "AMD64", "CPython", (3, 13), False),
-    ("linux", "x86_64", "CPython", (3, 15), False),
+    ("linux", "x86_64", "CPython", (3, 15), True),
+    ("linux", "x86_64", "CPython", (3, 16), False),
     ("linux", "aarch64", "PyPy", (3, 12), False),
 ])
 def test_default_and_compatibility_extra_require_the_same_engine(monkeypatch, system, machine, implementation,
@@ -1276,4 +1288,4 @@ def test_epub_probe_accepts_the_real_wrapper_full_tally_and_reviewed_bytes(tmp_p
     actual = verification.probe_epub(path, brewdoc.run(path), accepted, console)
     # THEN the verifier accepts the complete tally and all three console output modes
     assert (actual["wrapper_tally"], len(actual["cli"]), actual["markdown_utf8_bytes"]) == (
-        expected_tally, 3, 1949), "strict package verification must accept the real wrapper without dropping slides"
+        expected_tally, 3, 1910), "strict package verification must accept the real wrapper without dropping slides"

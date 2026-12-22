@@ -3,7 +3,7 @@
 import platform
 import sys
 
-_SUPPORTED_RUNTIME = platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 15)
+_SUPPORTED_RUNTIME = platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 16)
 _PARSER_ERROR = ""
 LexborHTMLParser = None
 if _SUPPORTED_RUNTIME:

@@ -1594,11 +1594,7 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory):
             decoded = source.decode(value, pdf, location)
             if decoded != raw:
                 decoded_key = "decoded-payload", value._source_span, hashlib.sha256(decoded).hexdigest()
-                if decoded_key not in inventory:
-                    context.charge("records", len(source.decoded), location)
-                    inventory[decoded_key] = next(artifact for key, artifact in source.decoded.items()
-                                                  if key[1] == value._source_span and context.payloads[artifact] is decoded)
-                result["decoded_artifact"] = inventory[decoded_key]
+                result["decoded_artifact"] = inventory.setdefault(decoded_key, value.decoded_artifact)
             if decoded != raw and ("decoded", row["id"]) not in inventory:
                 inventory["decoded", row["id"]] = context.component(
                     document, "decoded-stream", location | {"encoding": "decoded"}, data=decoded,
@@ -1612,30 +1608,31 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory):
 
 
 def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embedded, replays):
-    """Inspect effective rows through one checked resolver and discard all native maps afterward."""
+    """Inspect effective rows through one checked resolver, pausing between graph findings and page content."""
     objects, sources, alternate = {}, {}, []
     pdf._inspection_id = document
     pdf._inspection_retain = source.retain
     pdf.inspection_version = pdf.version()
     pdf._inspection_page_key = "page" if pdf.revision["ordinal"] == 0 else "revision_page"
-    for section in source.chain(pdf.revision["section"]):
-        for row in section["rows"]:
-            object_id = row["object_id"]
-            if object_id == 0 or object_id in objects or source.lookup(pdf.revision["section"], object_id) is not row:
-                continue
-            if row["type"] not in (1, 2):
-                continue
-            try:
-                value, entry = _admit_pdf_object(source, pdf, row, context, document, inventory)
-                objects[object_id], sources[object_id] = value, entry
-            except InspectionLimit:
-                raise
-            except Exception as exc:
-                location = source.row_location(row) | {"dictionary_path": "Object"}
-                if row["id"] not in inventory:
-                    inventory[row["id"]] = context.component(document, "pdf-object", location,
-                                                              disposition="unreadable", reason=str(exc))
-                context.problem(document, CAPABILITIES, "PDF object unreadable: %s" % exc, location)
+    rows = chain.from_iterable(section["rows"] for section in source.chain(pdf.revision["section"]))
+    # Rows new to the report come first, so a limit cuts only repeats of what another revision showed.
+    for row in sorted(rows, key=lambda row: row["id"] in inventory):
+        object_id = row["object_id"]
+        if object_id == 0 or object_id in objects or source.lookup(pdf.revision["section"], object_id) is not row:
+            continue
+        if row["type"] not in (1, 2):
+            continue
+        try:
+            value, entry = _admit_pdf_object(source, pdf, row, context, document, inventory)
+            objects[object_id], sources[object_id] = value, entry
+        except InspectionLimit:
+            raise
+        except Exception as exc:
+            location = source.row_location(row) | {"dictionary_path": "Object"}
+            if row["id"] not in inventory:
+                inventory[row["id"]] = context.component(document, "pdf-object", location,
+                                                          disposition="unreadable", reason=str(exc))
+            context.problem(document, CAPABILITIES, "PDF object unreadable: %s" % exc, location)
     for row in source.rows:
         if row["revision_id"] != pdf.revision["id"] or row["type"] not in (1, 2) or row["object_id"] == 0:
             continue
@@ -1657,6 +1654,10 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
     components = {key: entry["component"] for key, entry in sources.items()}
     streams = {key: entry["decoded_artifact"] for key, entry in sources.items() if isinstance(objects[key], PDFStream)}
     pages = _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded)
+    roots = [(value, entry["location"] | {"source_component": entry["component"],
+               "source_selection": "nonselected-xref-row"}, ()) for _object_id, value, entry in alternate]
+    _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded, roots=roots, pages=[])
+    yield 0
     page_rows = [(object_id, attributes, {pdf._inspection_page_key: ordinal})
                  for ordinal, (object_id, attributes) in enumerate(pages, 1) if object_id in sources]
     version = tuple(map(int, pdf.inspection_version["effective"].split("."))) if pdf.inspection_version["supported"] else (0, 0)
@@ -1670,11 +1671,17 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
     if context.exhausted:
         exhausted = context.exhausted[-1]
         raise InspectionLimit("inspection %s limit exceeded: %d" % (exhausted["limit"], exhausted["maximum"]))
-    named_glyphs = _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
-    roots = [(value, entry["location"] | {"source_component": entry["component"],
-               "source_selection": "nonselected-xref-row"}, ()) for _object_id, value, entry in alternate]
-    _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded, roots=roots, pages=[])
-    return named_glyphs
+    return _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
+
+
+def _passes(source, view):
+    """Order work so that a limit cuts source accounting first, then page content, and findings of a revision last."""
+    linked = [(revision, view(revision)) for revision in source.revisions]
+    yield from linked * 2
+    # Accounting also runs without a linked revision, because it finds the sections a damaged file ends on.
+    source.account_regions()
+    if not source.accounting_stopped:
+        yield from [(revision, view(revision)) for revision in source.revisions[len(linked):]] * 2
 
 
 def _pdf_source_evidence(source, context, document, inventory):
@@ -1741,11 +1748,10 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
     context.component(document, "pdf-source", location, data=data, artifact=artifact,
                       disposition="opaque", reason="Original admitted PDF container")
     source = read_pdf_source(data, context, document, _decode_stream)
-    source.account_regions()
     if context.exhausted:
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
-    named_glyphs, replays = 0, {} if len(source.revisions) > 1 else None
+    named_glyphs, replays = 0, {}
 
     def embedded(payload, filename, _context, **metadata):
         """Inspect each physical attachment once while retaining every trigger finding."""
@@ -1755,11 +1761,17 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
             embedded_seen.add(identity)
             scan_embedded(payload, filename, context, **metadata)
 
-    for revision in source.revisions:
+    def view(revision):
+        """Yield after the findings of a revision and again after its page content, when its graph is dropped."""
+        with source.view(revision["id"]) as pdf:
+            named = yield from _pdf_view(source, pdf, context, document, inventory, image_cache,
+                                         embedded if scan_embedded is not None else None,
+                                         replays if len(source.revisions) > 1 else None)
+        yield named
+
+    for revision, steps in _passes(source, view):
         try:
-            with source.view(revision["id"]) as pdf:
-                named_glyphs += _pdf_view(source, pdf, context, document, inventory, image_cache,
-                                           embedded if scan_embedded is not None else None, replays)
+            named_glyphs += next(steps, 0)
         except InspectionLimit as exc:
             location = context.exhausted[-1]["location"] if context.exhausted else {"kind": "pdf"}
             context.problem(document, CAPABILITIES, str(exc), location)
@@ -1767,6 +1779,8 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
         except Exception as exc:
             context.problem(document, CAPABILITIES, "PDF revision unreadable: %s: %s" % (type(exc).__name__, exc),
                             getattr(exc, "location", {"kind": "pdf", "revision_id": revision["id"]}))
+    if source.accounting_stopped:
+        return
     _pdf_source_evidence(source, context, document, inventory)
     for capability in CAPABILITIES:
         reason = ("All source text recovered as Unicode or named glyph identities; Unicode unavailable for %d occurrences"

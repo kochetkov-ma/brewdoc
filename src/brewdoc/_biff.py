@@ -442,9 +442,9 @@ def _object(payload, location, state, context, document):
                             target=state["names"][index - 1], name_index=index)
         elif finding["kind"] == "object-data-source":
             target = finding["target"]
+            path = (state["storage"] + target).casefold()        # objects stand beside the workbook stream
             streams = [item for item in state.get("streams", ()) if item["kind"] == "stream"
-                       and (item["name"].casefold() == target.casefold() or
-                            item["path"].casefold().startswith(target.casefold() + "/"))]
+                       and (item["path"].casefold() + "/").startswith(path + "/")]
             if not streams:
                 context.problem(document, "attachments", "linked BIFF object stream is missing: " + target,
                                 finding["location"])
@@ -466,7 +466,7 @@ def _object(payload, location, state, context, document):
 def _text_object(records, index, state, location, context, document):
     """Decode TxO character records separately from raw formatting continuations."""
     cursor = _Cursor(records[index][2])
-    flags = cursor.number("H")
+    cursor.number("H")                             # flags
     cursor.take(8)
     count, run_bytes = cursor.number("H"), cursor.number("H")
     cursor.take(2)
@@ -867,22 +867,45 @@ def _hyperlink(payload):
     return _office_hyperlink(payload[8:])[0]
 
 
+def _number_formats(records, state):
+    """Read the format codes, the format id of each cell style and the 1904 date flag."""
+    codes, styles, date1904 = {}, [], False
+    for _offset, kind, payload, _component in records:
+        if kind == 0x0022:
+            date1904 = _Cursor(payload).number("H") == 1
+        elif kind == 0x00E0:
+            styles.append(struct.unpack_from("<H", payload, 2)[0])
+        elif kind == 0x041E:
+            cursor = _Cursor(payload)
+            identifier = cursor.number("H")
+            codes[identifier] = (_unicode(cursor) if state["version"] == 8 else
+                                 _legacy_string(cursor, state["codepage"], short=True))
+    return codes, styles, date1904
+
+
 def _cell_record(kind, payload, state):
+    """Recover one addressed cell with its number format reference, which BIFF2 to BIFF4 do not use."""
+    cell = _cell_value(kind, payload, state)
+    cell["style"] = struct.unpack_from("<H", payload, 4)[0] if state["version"] >= 5 else None
+    return cell
+
+
+def _cell_value(kind, payload, state):
     """Recover addressed native values before the binding loses errors and blanks."""
-    if state["version"] < 8 and kind not in (0x027E,):
+    if state["version"] == 2 or state["version"] < 8 and kind != 0x027E:
         return parse_legacy_cell(kind, payload, state["version"], state["codepage"])
     cursor = _Cursor(payload)
     row, column = cursor.number("H"), cursor.number("H")
-    cursor.take(3 if state["version"] == 2 else 2)
+    cursor.take(2)
     basic = {"row": row, "column": column, "value": None, "value_type": "blank", "formula": None,
              "cached_value_state": "not_formula", "error": None, "tokens": None, "extra": b""}
-    if kind in (0x0201, 0x0001):
+    if kind == 0x0201:
         basic["cached_value_state"] = "blank"
-    elif kind in (0x0203, 0x0003):
+    elif kind == 0x0203:
         basic.update(value=cursor.number("d"), value_type="number")
     elif kind == 0x027E:
         basic.update(value=_rk(cursor.number("I")), value_type="number")
-    elif kind in (0x0205, 0x0005):
+    elif kind == 0x0205:
         value, error = cursor.number("B"), cursor.number("B")
         if error and value not in ERRORS:
             raise ValueError("unknown BIFF cell error 0x%02X" % value)
@@ -893,20 +916,34 @@ def _cell_record(kind, payload, state):
         if index >= len(state["strings"]):
             raise ValueError("unresolved BIFF shared string %d" % index)
         basic.update(value=state["strings"][index], value_type="string")
-    elif kind in (0x0204, 0x0004):
-        value = (_unicode(cursor) if state["version"] == 8 else
-                 _legacy_string(cursor, state["codepage"], short=state["version"] == 2))
-        basic.update(value=value, value_type="string")
+    elif kind in (0x0204, 0x00D6):                 # rich text only adds font runs behind the same text
+        basic.update(value=_unicode(cursor), value_type="string")
     elif kind == 0x0006:
         value, value_type, cache, error = _cache(cursor.take(8))
-        cursor.take(1 if state["version"] == 2 else 2)
-        if state["version"] >= 5:
-            cursor.take(4)
-        length = cursor.number("B" if state["version"] == 2 else "H")
+        cursor.take(6)
+        length = cursor.number("H")
         basic.update(value=value, value_type=value_type, cached_value_state=cache, error=error,
                      tokens=cursor.take(length))
         basic["extra"] = cursor.take(len(payload) - cursor.offset)
+    else:
+        raise ValueError("unsupported BIFF cell record 0x%04X" % kind)
     return basic
+
+
+def _grid_cells(cells, keep, index, sheet, document, context):
+    """Hand cells to the grid scan at once; `keep` holds back a formula that still waits for its text."""
+    while len(cells) > keep:
+        cell, _location, _component = cells.pop(0)
+        row, column, value = cell["row"], cell["column"], cell["value"]
+        location = {"kind": "workbook-cell", "sheet": sheet["name"], "sheet_ordinal": sheet["ordinal"],
+                    "cell": _address(row, column)}
+        if cell["value_type"] == "number" and not math.isfinite(value):
+            context.problem(document, "cells", "non-finite BIFF numeric value", location)
+            continue
+        merge = index.find(row, column)
+        context.cell(document, location, style=cell["style"], value=value, value_type=cell["value_type"],
+                     error=cell["error"], cached_value_state=cell["cached_value_state"],
+                     merge_range=_address(merge[0], merge[2]) + ":" + _address(merge[1], merge[3]) if merge else None)
 
 
 def _emit_cells(cells, merges, shared, tables, sheet, name, state, context, document):
@@ -921,7 +958,7 @@ def _emit_cells(cells, merges, shared, tables, sheet, name, state, context, docu
     while cells:                              # release each cell once emitted
         cell, location, component = cells.pop()
         row, column, tokens = cell.pop("row"), cell.pop("column"), cell.pop("tokens")
-        extra = cell.pop("extra")
+        extra, style = cell.pop("extra"), cell.pop("style")
         address = _address(row, column)
         qualified = "'" + sheet["name"].replace("'", "''") + "'!" + address if sheet["name"] is not None else None
         location = {**location, "kind": "workbook-cell", "sheet": sheet["name"],
@@ -979,7 +1016,7 @@ def _emit_cells(cells, merges, shared, tables, sheet, name, state, context, docu
             if hyperlink:
                 context.finding(document, "links", "formula-hyperlink", location,
                                 target=hyperlink.group(1).replace('""', '"'), artifact=artifact)
-        context.finding(document, "cells", "cell", location, component=component, **cell)
+        context.cell(document, location, style=style, component=component, **cell)
     for anchor, definition in tables.items():
         first_row, last_row, first_col, last_col = definition["bounds"]
         if len(table_cells[anchor]) != (last_row - first_row + 1) * (last_col - first_col + 1):
@@ -1020,7 +1057,14 @@ def _sheet(records, sheet, name, state, context, document):
     if sheet["type"] in (1, 6):
         context.finding(document, "macros", "xlm-sheet" if sheet["type"] == 1 else "vba-sheet", location,
                         sheet=sheet["name"], sheet_ordinal=sheet["ordinal"], sheet_type=sheet["type"])
+    known = MergeIndex()
+    for _offset, kind, payload, _component in records if context.grid_only else ():
+        if kind == 0x00E5 and len(payload) % 8 == 2:
+            for bounds in struct.iter_unpack("<4H", payload[2:]):
+                known.add(*bounds, bounds)
     for index, (offset, kind, payload, component) in enumerate(records):
+        if context.grid_only:
+            _grid_cells(cells, 1, known, sheet, document, context)
         location = {**_location(name, offset, kind), "sheet": sheet["name"], "sheet_ordinal": sheet["ordinal"]}
         if offset in state["wrapper_offsets"]:
             location["wrapper_offset"] = state["wrapper_offsets"][offset]
@@ -1077,15 +1121,15 @@ def _sheet(records, sheet, name, state, context, document):
                                 text=objects[identifier], author=author, object_id=identifier, flags=flags)
             elif kind in (0x007F, 0x00E9):
                 _legacy_image(records, index, state, location, context, document)
-            elif kind in (0x0201, 0x0203, 0x0204, 0x0205, 0x00FD, 0x027E, 0x0006,
-                        0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0206, 0x0406):
+            elif kind in (0x0201, 0x0203, 0x0204, 0x0205, 0x00FD, 0x027E, 0x0006, 0x00D6, 0x007E,
+                          0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0206, 0x0406):
                 value = _cell_record(kind, payload, state)
                 if chart is not None:
                     if kind not in (0x0201, 0x0203, 0x0204, 0x0205):
                         raise ValueError("unsupported BIFF chart cache cell record")
                     row, column = value.pop("row"), value.pop("column")
-                    value.pop("tokens")
-                    value.pop("extra")
+                    for unused in ("tokens", "extra", "style"):
+                        value.pop(unused)
                     context.finding(document, "cells", "chart-cache", location, component=component,
                                     cache_index=cache_index, point_index=row, series_index=column, **value)
                 else:
@@ -1209,22 +1253,25 @@ def _sheet(records, sheet, name, state, context, document):
                     raise ValueError("unvisited BIFF header/footer bytes")
         except (ValueError, UnicodeError, LookupError, struct.error, BrewdocError, zlib.error) as exc:
             context.problem(document, CAPABILITIES, str(exc), location)
-    _emit_cells(cells, merges, shared, tables, sheet, name, state, context, document)
+    if context.grid_only:
+        _grid_cells(cells, 0, known, sheet, document, context)
+        context.sheet(location).finished = True
+    else:
+        _emit_cells(cells, merges, shared, tables, sheet, name, state, context, document)
 
 
-def is_encrypted(data: bytes) -> bool:
-    """Tell whether FILEPASS stands in the workbook globals, before any record is decoded."""
-    offset = 0
+def find_filepass(data: bytes, offset: int = 0) -> int | None:
+    """Return the offset of FILEPASS in the workbook globals, before any record is decoded."""
     while offset + 4 <= len(data):
         kind, size = struct.unpack_from("<HH", data, offset)
         if kind in (0x002F, 0x000A):
-            return kind == 0x002F
+            return offset if kind == 0x002F else None
         offset += 4 + size
-    return False
+    return None
 
 
-def inspect_biff_stream(data: bytes, name: str, context, document: str, *, streams=()) -> None:
-    """Inspect Workbook/Book bytes with exact offsets and explicit unsupported evidence."""
+def inspect_biff_stream(data: bytes, name: str, context, document: str, *, streams=(), storage="") -> None:
+    """Inspect Workbook/Book bytes with exact offsets. `storage` holds the workbook among all `streams`."""
     root = {"kind": "biff-stream", "stream": name}
     try:
         context.charge("decoded_bytes", len(data), root)
@@ -1247,7 +1294,8 @@ def inspect_biff_stream(data: bytes, name: str, context, document: str, *, strea
         if unsupported:
             return
         state = _globals(records, name, context, document)
-        state["streams"] = streams
+        state["streams"], state["storage"] = streams, storage and storage + "/"
+        context.number_formats(lambda: _number_formats(records, state))
         state["continued_offsets"].update(_drawing(records, 0x00EB, name, context, document))
         if not records or records[0][1] not in (0x0009, 0x0209, 0x0409, 0x0809):
             context.problem(document, CAPABILITIES, "BIFF stream has no opening BOF", root)

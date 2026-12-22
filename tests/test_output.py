@@ -367,7 +367,7 @@ def test_parent_symlink_retarget_cannot_redirect_publish_or_leak_stage(tmp_path,
     ), "publish must use the real parent captured before staging"
 
 
-HTML_ONLY = pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+HTML_ONLY = pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 PARAGRAPH = "<w:p><w:r><w:t>%s</w:t></w:r></w:p>"
 ENVELOPE = ('# "doc.pdf"\n\n<a id="brewdoc-contents"></a>\n## Contents\n\n'
             "- [Page 1](#brewdoc-page-000001)\n- [Page 2](#brewdoc-page-000002)\n\n")
@@ -400,7 +400,8 @@ ARTICLE_MARKDOWN = (
     "- inline code styling in headings and inline layout of fenced examples\n- inline code monospace inside table cells\n"
     "- form controls and values except contextual button labels\n- images without alt text\n"
     "- navigation, header, footer and aside landmarks outside main or article content\n"
-    "- body content outside the selected article or main subtree; complete page coverage is not claimed\n\n"
+    "- body content outside the selected article or main subtree and navigation inside it; "
+    "complete page coverage is not claimed\n\n"
     '<a id="brewdoc-contents"></a>\n## Contents\n\n- [Chapter 1: "Page"](#brewdoc-chapter-000001)\n\n'
     '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Page"\n\nKept\n'
 )
@@ -477,8 +478,8 @@ def test_body_only_helper_removes_the_envelope_and_unit_lines_by_number(body, un
                      id="xlsx-one-selected-sheet"),
         pytest.param("book.xlsx", formula_book, {},
                      '## Sheet 1: "Inputs"\n\nSource range: A1:A3\n\n'
-                     '| Row | A |\n| --- | --- |\n| 1 | A1: 1.0 |\n| 2 | A2: 2.0 |\n| 3 | A3: 3.0 |\n\n'
-                     '## Sheet 2: "Calc"\n\n' + CALC_TABLE + '\n## Sheet 3: "Empty"\n',
+                     '| Row | A |\n| --- | --- |\n| 1 | 1 |\n| 2 | 2 |\n| 3 | 3 |\n\n'
+                     '## Sheet 2: "Calc"\n\n' + CALC_TABLE + '\n## Sheet 3: "Empty"\n\nEmpty sheet.\n',
                      id="xlsx-three-sheets"),
         pytest.param("empty.xlsm", zero_sheet_book, {}, "", id="xlsm-no-sheets"),
         pytest.param("page.html", lambda path: written(path, HTML_PAGE), {},

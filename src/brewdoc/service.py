@@ -79,7 +79,7 @@ _HINTS = tuple((re.compile(pattern), hint) for pattern, hint in (
                                       "--sheet."),
     ("limit exceeded", "The document is too large or too complex. Split it."),
     ("codec can't decode", "Save it as UTF-8 in a text editor."),
-    ("HTML parser unavailable|requires CPython", "Reinstall BrewDoc with CPython 3.12 to 3.14."),
+    ("HTML parser unavailable|requires CPython", "Reinstall BrewDoc with CPython 3.12 to 3.15."),
     ("^cannot read:", "Check the path and its permissions."),
 ))
 
@@ -258,7 +258,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         render_error = None
         try:
             if route.name == "sheet":
-                rendered = route.render(path, sheets, _zip_budget=zip_budget, _inspection_report=report)
+                rendered = route.render(path, sheets, _zip_budget=zip_budget)
             elif route.name == "eml":
                 rendered = route.render(path, sheets, _html_content=_html_content)
             elif route.name == "html":

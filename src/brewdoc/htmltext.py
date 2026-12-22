@@ -3,46 +3,36 @@
 from __future__ import annotations
 
 import re
+from itertools import count
 from pathlib import Path
+from urllib.parse import unquote, urljoin
 
+from brewdoc._formula import formula_tex, linear_formula
 from brewdoc._html_encoding import _decode_html
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
+from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _HEADINGS, _LANDMARK_ROLES,
+                               _PREFORMATTED, _SPACE, _ancestors, _children, _code_language, _code_script,
+                               _display_state, _dropped, _hidden, _holds, _page_landmark, _role, _visibility)
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
-                            _emphasis, _escape_markdown_text, _link_target as _target, _link_tokens,
-                            _merge_list, _ordered_marker, _source_lines, _superscript, _url_target,
+                            _emphasis, _escape_markdown_text, _last_character, _link_target as _target,
+                            _link_tokens, _merge_list, _ordered_marker, _script_text, _source_lines, _url_target,
                             new_tally, reading)
 
-_EXCLUDED = frozenset({"head", "script", "style", "template", "object", "embed", "iframe",
-                       "audio", "video", "applet"})
-_BLOCKS = frozenset({"body", "address", "article", "aside", "div", "footer", "header", "main",
-                    "nav", "p", "section", "figure", "figcaption", "dl", "dt", "dd", "hr",
-                    "legend", "summary", "form", "fieldset", "label", "details", "td", "th"})
-_CONTROLS = frozenset({"button", "input", "select", "option", "optgroup", "datalist", "textarea",
-                       "output", "progress", "meter"})
 ARTICLE_OMISSION = (
-    "body content outside the selected article or main subtree; complete page coverage is not claimed"
+    "body content outside the selected article or main subtree and navigation inside it; "
+    "complete page coverage is not claimed"
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
-_EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**"}
-_HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+_EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
+_SCRIPTS = {"sup": "super", "sub": "sub"}
+# A script holding one of these is not one power, unit or index.
+_NOT_SCRIPT = _BREAKS | _PREFORMATTED | {"br", "button", "code", "img", "math", "table"}
 _BUTTON_SCOPES = _HEADINGS | {"article", "main", "section", "li", "p", "figure", "dt", "dd",
                               "td", "th", "caption"}
-_BREAKS = _BLOCKS | _HEADINGS | {"ul", "ol", "li", "blockquote"}
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
 _LAYOUT_BLOCKS = _HEADINGS | {"p", "div", "ul", "ol", "table", "blockquote", "pre"}
-_SPACE = re.compile(r"[ \t\r\n\f]+")
-_LANDMARKS = frozenset({"nav", "header", "footer", "aside"})
-_LANDMARK_ROLES = frozenset({"navigation", "banner", "contentinfo", "complementary"})
-# Concrete WAI-ARIA 1.2 roles; abstract roles are invalid in `role` and are skipped like unknown tokens.
-_ARIA_ROLES = frozenset("""
-    alert alertdialog application article banner blockquote button caption cell checkbox code columnheader
-    combobox complementary contentinfo definition deletion dialog directory document emphasis feed figure form
-    generic grid gridcell group heading img insertion link list listbox listitem log main marquee math menu
-    menubar menuitem menuitemcheckbox menuitemradio meter navigation none note option paragraph presentation
-    progressbar radio radiogroup region row rowgroup rowheader scrollbar search searchbox separator slider
-    spinbutton status strong subscript superscript switch tab table tablist tabpanel term textbox time timer
-    toolbar tooltip tree treegrid treeitem""".split())
-_INPUT_BYTE_LIMIT = 8 * 1048576
+_NOT_DATA = _HEADINGS | _PREFORMATTED | {"table", "blockquote"}
+_INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
 _ELEMENT_LIMIT = 200_000
 _ATTRIBUTE_BYTE_LIMIT = 1048576
@@ -51,70 +41,122 @@ _TABLE_CELL_LIMIT = 100_000
 _MARKDOWN_BYTE_LIMIT = 64 * 1048576
 
 
-def _node_text(node) -> str:
-    """Escape one text node with collapsed whitespace, keeping meaningful Unicode."""
-    text = _SPACE.sub(" ", node.text())
-    if node.parent.tag == "sup" and node.prev is None and node.next is None:
-        text = _superscript(text)
-    return _escape_markdown_text(text, preserve_unicode=True)
+def _is_script(node) -> bool:
+    """Tell a `sup` or `sub` of short text from one that holds links, images, code or blocks."""
+    seen = count()
+    return not _holds(node, lambda child: next(seen) > 100 or child.tag in _NOT_SCRIPT
+                      or child.tag == "a" and child.attributes.get("href"))
 
 
-def _display_state(node) -> tuple[str, str]:
-    """Resolve visibility and inline display together so table positions and label boundaries agree."""
-    attributes = node.attributes
-    if node.tag in _EXCLUDED or "hidden" in attributes:
-        return "removed", ""
-    state = "hidden" if (attributes.get("aria-hidden") or "").strip().lower() == "true" else "visible"
-    style = attributes.get("style")
-    if not style:
-        return state, ""
-    effective = {}
-    for declaration in style.split(";"):
-        name, separator, value = declaration.partition(":")
-        name, value = name.strip().lower(), value.strip().lower()
-        if not separator or name not in ("display", "visibility"):
-            continue
-        important = re.search(r"!\s*important\s*$", value) is not None
-        value = re.sub(r"!\s*important\s*$", "", value).strip()
-        supported = ({"none", "block", "inline", "inline-block", "flex", "grid", "table",
-                      "table-row", "table-cell", "list-item"} if name == "display"
-                     else {"hidden", "visible", "collapse"})
-        if value not in supported:
-            continue
-        if name not in effective or important or not effective[name][1]:
-            effective[name] = (value, important)
-    display = effective.get("display", ("", False))[0]
-    if display == "none":
-        state = "removed"
-    elif effective.get("visibility", ("", False))[0] in ("hidden", "collapse"):
-        state = "hidden"
-    return state, display
+def _script(node, before: str) -> str:
+    """Write a `sup` or `sub` and the scripts inside it as plain text."""
+    levels, pending = [[before]], [(node, False)]
+    while pending:
+        current, leaving = pending.pop()
+        if leaving:
+            text = "".join(levels.pop())
+            # `[1]` is a reference mark, not an exponent.
+            mark = text.strip().startswith("[") and text.strip().endswith("]")
+            levels[-1].append(text if mark else _script_text(text, _SCRIPTS[current.tag], "".join(levels[-1])[-1:]))
+        elif current.tag == "-text":
+            levels[-1].append(_SPACE.sub(" ", current.text()))
+        elif current.tag != "-comment" and not _dropped(current):
+            if current.tag in _SCRIPTS:
+                levels.append([])
+                pending.append((current, True))
+            pending.extend((child, False) for child in reversed(_children(current)))
+    return "".join(levels[0][1:])
 
 
-def _visibility(node) -> str:
-    return _display_state(node)[0]
+def _formula(node) -> str | tuple[str, str]:
+    """Write a `math` element as its own TeX, else as plain linear text."""
+    root, pending = [], [(node, None)]
+    while pending:
+        current, siblings = pending.pop()
+        siblings = root if siblings is None else siblings
+        children = [child for child in _children(current) if child.tag != "-comment" and (
+            child.tag == "-text" or _visibility(child) != "removed")]
+        if current.tag == "-text":
+            siblings.append(("", current.text(), [], {}))
+        elif all(child.tag == "-text" for child in children):
+            siblings.append((current.tag, "".join(child.text() for child in children), [], current.attributes))
+        else:
+            siblings.append((current.tag, "", nested := [], current.attributes))
+            pending.extend((child, nested) for child in reversed(children))
+    tex = formula_tex(root[0])
+    return ("$", tex) if tex else linear_formula(root[0])
 
 
-def _hidden(node) -> bool:
-    return _display_state(node)[0] != "visible"
+def _is_fenced(node) -> bool:
+    """Tell whether code keeps its lines: preformatted text, or code holding line breaks or blocks."""
+    return node.tag in _PREFORMATTED or node.tag == "code" and _holds(node, lambda child: (
+        child.tag == "br" or child.tag in _BREAKS or child.tag in _PREFORMATTED
+        or _display_state(child)[1] in _BLOCK_DISPLAYS))
 
 
-def _dropped(node) -> bool:
-    """Keep control internals out of traversal, including URL startup detection."""
-    return node.tag in _CONTROLS or _hidden(node)
+def _code(node) -> list:
+    """Write inline code as spans split around its links and images; blanks at an edge stay outside."""
+    parts, texts, pending = [], [], [(node, None)]
+
+    def close_span() -> None:
+        """End the span before a link boundary or an image."""
+        text = re.sub(r"(?<![ \t\r\f])[ \t\r\f]*+\n\s*", " ", "".join(texts))
+        texts.clear()
+        if code := text.strip():
+            parts.extend((" " * text[0].isspace(), ("`", code), " " * text[-1].isspace()))
+        elif text:
+            parts.append(" ")
+
+    while pending:
+        current, closing = pending.pop()
+        if closing:
+            close_span()
+            parts.append(closing)
+        elif current.tag == "-text":
+            texts.append(current.text())
+        elif current.tag in _SCRIPTS and _is_script(current) and not _dropped(current):
+            texts.append(_code_script(_literal_text(current), _SCRIPTS[current.tag]))
+        elif current.tag != "-comment" and not _dropped(current):
+            if current.tag in _SCRIPTS and (current.text().strip() or current.css_first("img")):
+                texts.append("^" if current.tag == "sup" else "_")         # a link or an image inside follows it
+            if current.tag == "img" and (image := _image(current)):
+                close_span()
+                parts.append(" %s " % image)
+            link = _link_tokens(current.attributes.get("href")) if current.tag == "a" else None
+            if link and _literal_text(current).strip():
+                close_span()
+                parts.append(link[0])
+                pending.append((None, link[1]))
+            pending.extend((child, None) for child in reversed(_children(current)))
+    close_span()
+    return parts
 
 
-def _children(node) -> list:
-    """Read direct children in recovered source order, including text nodes."""
-    children, child = [], node.child
-    while child is not None:
-        children.append(child)
-        child = child.next
-    return children
+def _inline(node, contexts: list[dict], parts: list) -> bool:
+    """Write text, a script, a formula or inline code; False means the walk must enter the element."""
+    if node.tag == "-text":
+        content = _SPACE.sub(" ", node.text())
+    elif node.tag in _SCRIPTS and _is_script(node):
+        content = _script(node, _last_character(parts))
+    elif node.tag == "math":
+        content = _formula(node)
+    elif node.tag == "code" and not _is_fenced(node):
+        content = _code(node)
+    else:
+        content = None
+    if content is None:
+        return False
+    tokens = content if isinstance(content, list) else [content]
+    if any(not isinstance(token, str) or token.strip() for token in tokens):
+        _open(contexts, parts)
+    if isinstance(content, str):
+        tokens = [_escape_markdown_text(content, before=_last_character(parts), preserve_unicode=True)]
+    parts.extend(tokens)
+    return True
 
 
 def _validate_html(parser) -> None:
-    """Check recovered structure and decoded text iteratively, including excluded elements."""
+    """Check recovered structure and decoded text iteratively, including excluded elements; drop server code."""
     elements = visible_bytes = 0
     pending = [(parser.root, 0, False)]
     while pending:
@@ -126,13 +168,18 @@ def _validate_html(parser) -> None:
                 if visible_bytes > _VISIBLE_TEXT_BYTE_LIMIT:
                     raise BrewdocError("HTML visible text byte limit exceeded: %d" % _VISIBLE_TEXT_BYTE_LIMIT)
             continue
+        if tag is None:
+            node.decompose()                           # a processing instruction holds no text
+            continue
         if tag.startswith("-"):
             continue
         elements += 1
         if elements > _ELEMENT_LIMIT:
             raise BrewdocError("HTML element limit exceeded: %d" % _ELEMENT_LIMIT)
         attributes = node.attributes
-        if any(len((value or "").encode("utf-8")) > _ATTRIBUTE_BYTE_LIMIT for value in attributes.values()):
+        # An embedded file is neither parsed nor written; any other long value is scanned again and again.
+        if any(len(value.encode("utf-8")) > _ATTRIBUTE_BYTE_LIMIT and not value.startswith("data:")
+               for value in attributes.values() if value):
             raise BrewdocError("HTML attribute byte limit exceeded: %d" % _ATTRIBUTE_BYTE_LIMIT)
         if tag == "body":
             depth = 1
@@ -144,10 +191,10 @@ def _validate_html(parser) -> None:
         pending.extend((child, depth, excluded) for child in reversed(_children(node)))
 
 
-def _literal_text(node) -> str:
-    """Keep literal whitespace and separate visible block lines in preformatted examples."""
+def _literal_text(node, images: bool = True) -> str:
+    """Keep literal whitespace, scripts and the text of `images`; separate block lines in preformatted examples."""
     parts, pending = [], [(node, 0)]
-    preformatted = node.tag == "pre"
+    preformatted = node.tag == "code" or node.tag in _PREFORMATTED
     breaks = 0
     while pending:
         current, closing = pending.pop()
@@ -160,19 +207,21 @@ def _literal_text(node) -> str:
         state, display = ("visible", "") if tag == "-text" else _display_state(current)
         if state != "visible":
             continue
-        if tag in ("-text", "br"):
+        if tag in ("-text", "br") or tag == "img" and images or tag in _SCRIPTS and current is not node:
             if breaks and parts:
                 parts.append("\n" * breaks)
-            parts.append("\n" if tag == "br" else current.text())
+            parts.append("\n" if tag == "br" else current.text() if tag == "-text"
+                         else current.attributes.get("alt") or "" if tag == "img"
+                         else _code_script(_literal_text(current), _SCRIPTS[tag]))
             breaks = 0
             continue
         if preformatted:
             # Adjacent block edges share a break. Explicit newlines and br remain separate.
             separate = display not in ("inline", "inline-block") if display else tag in _BREAKS and tag != "label"
             if separate:
-                count = 2 if tag == "p" else 1
-                breaks = max(breaks, count)
-                pending.append((current, count))
+                edge = 2 if tag == "p" else 1
+                breaks = max(breaks, edge)
+                pending.append((current, edge))
         pending.extend((child, 0) for child in reversed(_children(current)))
     return "".join(parts)
 
@@ -184,6 +233,14 @@ def _link_line(anchor) -> str | None:
         return None
     label = _SPACE.sub(" ", literal).strip() or target
     return "[%s](%s)" % (_escape_markdown_text(label, preserve_unicode=True), _url_target(target))
+
+
+def _language(node) -> str:
+    """Read the language that a highlighter names on code, on its `pre` or on up to two wrappers."""
+    inner = [child for child in _children(node) if child.tag != "-text" or child.text().strip()]
+    wrappers = [parent for _step, parent in zip(range(2), _ancestors(node)) if parent.tag in ("div", "figure")]
+    code = inner if len(inner) == 1 and inner[0].tag == "code" else []
+    return _code_language(current.attributes.get("class") for current in (*code, node, *wrappers))
 
 
 def _literal_links(node) -> list[str]:
@@ -200,90 +257,27 @@ def _literal_links(node) -> list[str]:
 
 
 def _image(node) -> str:
-    """Render an image with alt text and an inert destination; without alt text, nothing."""
-    alt = _SPACE.sub(" ", node.attributes.get("alt") or "").strip()
-    if not alt:
-        return ""
+    """Write an image as its alt text, linked when it has a usable source; without alt text, nothing."""
+    alt = _escape_markdown_text(_SPACE.sub(" ", node.attributes.get("alt") or "").strip(), preserve_unicode=True)
     target = _target(node.attributes.get("src"))[1]
-    return "![%s](%s)" % (_escape_markdown_text(alt, preserve_unicode=True),
-                          "" if target is None else _url_target(target))
-
-
-def _ancestors(node):
-    """Read declared ancestors without inferring browser state."""
-    parent = node.parent
-    while parent is not None:
-        yield parent
-        parent = parent.parent
-
-
-def _role(node) -> str:
-    """Return the first ARIA role token, case-folded; a role attribute with no known token is "other"."""
-    tokens = _SPACE.split((node.attributes.get("role") or "").lower())
-    return next((token for token in tokens if token in _ARIA_ROLES), "other" if any(tokens) else "")
-
-
-def _holds(node, match) -> bool:
-    """Report whether an included descendant element satisfies `match`."""
-    pending = _children(node)
-    while pending:
-        current = pending.pop()
-        if current.tag in ("-text", "-comment") or _dropped(current):
-            continue
-        if match(current):
-            return True
-        pending.extend(_children(current))
-    return False
-
-
-def _landmark_contents(node, memo: dict) -> int:
-    """Flag included descendants (1: a main, 2: an `h1`); `memo` keeps visited subtrees by node `mem_id`.
-    Node keys would compare serialized HTML on every hit."""
-    pending = [(node, None)]
-    while pending:
-        current, children = pending.pop()
-        if children is not None:
-            flags = 0
-            for child in children:
-                flags |= (memo[child.mem_id] | (child.tag == "main" or _role(child) == "main")
-                          | (child.tag == "h1") << 1)
-            memo[current.mem_id] = flags
-        elif current.mem_id not in memo:
-            children = [child for child in _children(current)
-                        if child.tag not in ("-text", "-comment") and not _dropped(child)]
-            pending.append((current, children))
-            pending.extend((child, None) for child in children)
-    return memo[node.mem_id]
-
-
-def _page_landmark(node, memo: dict) -> bool:
-    """Recognize page chrome: a landmark outside sectioning or main content that holds no main.
-    `header`/`footer` are scoped by any sectioning ancestor; a banner holding an `h1` is kept."""
-    role = _role(node)
-    if role not in ("", *_LANDMARK_ROLES) or not role and node.tag not in _LANDMARKS:
-        return False
-    scopes = ("article", "aside", "main", "nav", "section") if node.tag in ("header", "footer") else (
-        "article", "main")
-    if any(parent.tag in scopes or _role(parent) == "main" for parent in _ancestors(node)):
-        return False
-    banner = role == "banner" or not role and node.tag == "header"
-    return not _landmark_contents(node, memo) & (3 if banner else 1)
+    return "![%s](%s)" % (alt, _url_target(target)) if alt and target else alt
 
 
 def _span(node, name: str, remaining_rows: int) -> int:
-    """Read declared positive spans; zero rowspan covers the rest of its row group."""
+    """Read a declared span as browsers do: up to 1000 columns, or rows of its own row group, all of them for zero."""
     source = (node.attributes.get(name) or "").strip()
     if re.fullmatch(r"\+?[0-9]+", source) is None:
         return 1
-    digits = source.lstrip("+0") or "0"
-    if len(digits) > len(str(_TABLE_CELL_LIMIT)) or int(digits) > _TABLE_CELL_LIMIT:
-        raise BrewdocError("HTML table cells limit exceeded: %d" % _TABLE_CELL_LIMIT)
-    value = int(digits)
-    return value or (remaining_rows if name == "rowspan" else 1)
+    limit = remaining_rows if name == "rowspan" else 1000
+    digits = source.lstrip("+0")
+    if not digits:
+        return limit if name == "rowspan" else 1
+    return limit if len(digits) > 6 else min(int(digits), limit)
 
 
 def _table_layout(table) -> tuple[int, int, list[tuple], list]:
-    """Plan origin coordinates and spans without allocating an expanded cell grid."""
+    """Plan origin coordinates and spans without allocating an expanded cell grid.
+    Only columns in which a cell starts count, so `colspan="100"` adds none."""
     groups, captions = [], []
     for child in _children(table):
         if child.tag == "-text" or (state := _visibility(child)) == "removed":
@@ -298,8 +292,8 @@ def _table_layout(table) -> tuple[int, int, list[tuple], list]:
                 if row.tag == "tr" and (row_state := _visibility(row)) != "removed":
                     rows.append((row, state == row_state == "visible"))
             groups.append(rows)
-    origins, active = [], []
-    row_index, height, width = 0, sum(map(len, groups)), 0
+    origins, active, starts = [], [], set()
+    row_index, height = 0, sum(map(len, groups))
     for group in groups:
         for group_row, (row, visible) in enumerate(group):
             active = [span for span in active if span[0] > row_index]
@@ -317,8 +311,8 @@ def _table_layout(table) -> tuple[int, int, list[tuple], list]:
                     if column < end:
                         column = end
                     occupied_index += 1
-                height, width = max(height, row_index + rowspan), max(width, column + colspan)
-                if height * width > _TABLE_CELL_LIMIT:
+                starts.add(column)
+                if height * len(starts) > _TABLE_CELL_LIMIT:
                     raise BrewdocError("HTML table cells limit exceeded: %d" % _TABLE_CELL_LIMIT)
                 if visible and state == "visible":
                     origins.append((cell, row_index, column, rowspan, colspan))
@@ -326,7 +320,9 @@ def _table_layout(table) -> tuple[int, int, list[tuple], list]:
                     active.append((row_index + rowspan, column, column + colspan))
                 column += colspan
             row_index += 1
-    return height, width, origins, captions
+    columns = {column: index for index, column in enumerate(sorted(starts))}
+    return height, len(columns), [(cell, row, columns[column], rowspan, colspan)
+                                  for cell, row, column, rowspan, colspan in origins], captions
 
 
 def _context(node) -> dict:
@@ -348,6 +344,14 @@ def _open(contexts: list[dict], parts: list) -> None:
             parts.append(context["opening"])
             context["active"] = True
         context["text"] = True
+
+
+def _name_link(node, context: dict, parts: list) -> None:
+    """Give a link without text or image the name it declares for screen readers."""
+    name = _SPACE.sub(" ", node.attributes.get("aria-label") or "").strip()
+    if context["target"] and not context["text"] and not context["fallback"] and name:
+        _open([context], parts)
+        parts.append(" %s " % _escape_markdown_text(name, preserve_unicode=True))
 
 
 def _contextual_button(node, landmarks: dict) -> bool:
@@ -384,7 +388,7 @@ def _repeats_link(node, label: str) -> bool:
         if previous is not None:
             if previous.tag != "a":
                 return False
-            text = _SPACE.sub(" ", _literal_text(previous)).strip()
+            text = _SPACE.sub(" ", _literal_text(previous, images=False)).strip()
             return _escape_markdown_text(text, preserve_unicode=True) == label
     return False
 
@@ -400,13 +404,10 @@ def _button_label(node, landmarks: dict) -> tuple[str, bool]:
             parts.append("\n")
             continue
         tag = child.tag
-        if tag == "-text":
-            parts.append(_node_text(child))
-            continue
         if tag in ("-comment", "svg", "table") or tag in _CONTROLS:
             continue
-        state, display = _display_state(child)
-        if state != "visible":
+        state, display = ("visible", "") if tag == "-text" else _display_state(child)
+        if state != "visible" or _inline(child, [], parts):
             continue
         if tag == "img":
             images.append((len(parts), child))
@@ -417,7 +418,7 @@ def _button_label(node, landmarks: dict) -> tuple[str, bool]:
             parts.append("\n")
             pending.append(None)
         pending.extend(reversed(_children(child)))
-    text = "".join(parts)
+    text = _emphasis(parts)
     label = _SPACE.sub(" ", text).strip()
     if label and node.attributes.get("aria-controls") and _repeats_link(node, label):
         return "", False
@@ -429,52 +430,135 @@ def _button_label(node, landmarks: dict) -> tuple[str, bool]:
             alt = _SPACE.sub(" ", image.attributes.get("alt") or "").strip()
             if alt and _escape_markdown_text(alt, preserve_unicode=True) not in fields:
                 parts[index] = " " + _image(image) + " "
-        text = "".join(parts)
+        text = _emphasis(parts)
         label = _SPACE.sub(" ", text).strip()
     # Keep adjacent records distinct without separating inline actions or split words.
     text = text.strip(" ")
     return label, text.startswith("\n") and text.endswith("\n") and "\n" in text.strip()
 
 
+def _open_list(node, landmarks: dict) -> dict:
+    """Read a list's first number, None for bullets, and its counting step; `width` is that of its last marker."""
+    step = -1 if "reversed" in node.attributes else 1
+    items = 1 if step == 1 else sum(child.tag == "li" and not (_dropped(child) or _page_landmark(child, landmarks))
+                                    for child in _children(node))
+    number = _ascii_integer(node.attributes.get("start"), items) if node.tag == "ol" else None
+    return {"number": number, "step": step, "width": 0}
+
+
+def _task_box(item):
+    """Find the checkbox that opens a list item, also inside its first label or paragraph."""
+    pending = list(reversed(_children(item)))
+    while pending:
+        node = pending.pop()
+        if node.tag == "input" and not _hidden(node):
+            return node if (node.attributes.get("type") or "").lower() == "checkbox" else None
+        if node.tag == "-text" and node.text().strip() or node.tag in ("img", "table", "ul", "ol", "li"):
+            return None
+        if node.tag not in ("-text", "-comment") and not _dropped(node):
+            pending.extend(reversed(_children(node)))
+    return None
+
+
+def _box_mark(box) -> str:
+    """Write a checkbox as a task list mark."""
+    return "[x] " if "checked" in box.attributes else "[ ] "
+
+
+def _item_marker(item, lists: list[dict]) -> str:
+    """Return the marker of the next item of the innermost list and count it."""
+    if not lists or lists[-1]["number"] is None:
+        return "- "
+    number = _ascii_integer(item.attributes.get("value"), lists[-1]["number"])
+    lists[-1]["number"] = number + lists[-1]["step"]
+    return _ordered_marker(number)
+
+
+def _single_breaks(parts: list) -> list:
+    """Drop blank lines of a cell, which would end emphasis that spans its paragraphs."""
+    kept, fresh = [], True
+    for part in parts:
+        if isinstance(part, str) and not part.strip():
+            if fresh:
+                continue
+            fresh = "\n" in part
+        elif isinstance(part, str) or part[0] in ("`", "$"):
+            fresh = False
+        kept.append(part)
+    return kept
+
+
 def _cell_text(cell, tables: dict, landmarks: dict) -> str:
-    """Render included cell data iteratively, keeping nested tables at their source position."""
-    parts, contexts, pending = [], [], [(cell, False)]
+    """Render included cell data iteratively, one line per declared break, paragraph or list item.
+    Nested tables stay at their source position; numbered items keep their number as text."""
+    parts, contexts, lists, boxes, pending = [], [], [], set(), [(cell, False)]
     while pending:
         node, leaving = pending.pop()
         tag = node.tag
-        if tag == "-text":
-            inline = [_node_text(node)]
-        elif tag == "button":
-            label, _ = _button_label(node, landmarks)
-            inline = [f" {label} "] if label else []
-        elif tag == "-comment" or (not leaving and (_dropped(node) or _page_landmark(node, landmarks))):
+        if tag == "button":
+            inline = " %s " % label if (label := _button_label(node, landmarks)[0]) else ""
+        elif tag == "input" and node.mem_id in boxes:
+            inline = _box_mark(node)
+        elif tag == "-comment" or tag != "-text" and not leaving and (
+                _dropped(node) or _page_landmark(node, landmarks)):
+            continue
+        elif not leaving and _inline(node, contexts, parts):
             continue
         elif tag == "table":
-            inline = [" %s " % tables[node.mem_id].pop("nested")]
-        elif tag in ("code", "pre"):
-            inline = ['Code: text="%s"' % _escape_markdown_text(_literal_text(node), preserve_unicode=True,
-                                                               literal=True),
-                      *(" " + record for record in _literal_links(node))]
+            inline = " %s " % tables[node.mem_id].pop("nested")
+        elif _is_fenced(node):
+            literal = _literal_text(node).rstrip("\n")
+            inline = ("`", literal) if "\n" not in literal else 'Code: text="%s"' % _escape_markdown_text(
+                literal, preserve_unicode=True, literal=True)
+            inline = [inline, *(" " + record for record in _literal_links(node))]
         elif tag == "img":
-            inline = [" %s " % image] if (image := _image(node)) else []
+            inline = " %s " % image if (image := _image(node)) else ""
         else:
             inline = None
         if inline is not None:
-            if "".join(inline).strip():
+            if not isinstance(inline, str) or inline.strip():
                 _open(contexts, parts)
-            parts.extend(inline)
+            parts.extend([inline] if isinstance(inline, str) else inline)
             continue
-        if tag == "br" or tag in _BREAKS:
-            parts.append(" ")
+        if tag == "br" or tag in _BREAKS or _display_state(node)[1] in _BLOCK_DISPLAYS:
+            parts.append("\n")
+        if tag in ("ul", "ol"):
+            lists.pop() if leaving else lists.append(_open_list(node, landmarks))
+        elif tag == "li" and not leaving:
+            if (marker := _item_marker(node, lists)) != "- ":
+                parts.append(marker)
+            if box := _task_box(node):
+                boxes.add(box.mem_id)
         if tag in _EMPHASIS or tag == "a":
             if not leaving:
                 contexts.append(_context(node))
-            elif (context := contexts.pop())["active"]:
-                parts.append(context["closing"])
+            else:
+                if tag == "a":
+                    _name_link(node, contexts[-1], parts)
+                if (context := contexts.pop())["active"]:
+                    parts.append(context["closing"])
         if not leaving:
             pending.append((node, True))
             pending.extend((child, False) for child in reversed(_children(node)))
-    return _emphasis(parts).strip()
+    return _emphasis(_single_breaks(parts)).strip()
+
+
+def _is_data(table, origins: list[tuple]) -> bool:
+    """Read a table with paragraphs or lists in its cells as data unless its markup or shape shows page layout."""
+    attributes = {name: (value or "").strip() for name, value in table.attributes.items()}
+    bordered = attributes.get("border", "0") != "0"
+    if (_role(table) in ("presentation", "none") or attributes.get("border") == "0"
+            or not bordered and attributes.get("cellpadding") == attributes.get("cellspacing") == "0"):
+        return False
+    filled, first = {}, origins[0][1]
+    for cell, row, *_ in origins:
+        if _holds(cell, lambda child: child.tag in _NOT_DATA or not bordered and child.tag in ("ul", "ol")):
+            return False
+        filled[row] = filled.get(row, 0) + bool(_literal_text(cell, images=False).strip())
+        paragraphs = [node for node in cell.css("p") if node.text().strip()] if row == first else ()
+        if not bordered and len(paragraphs) > 1:
+            return False
+    return sum(cells > 1 for cells in filled.values()) > 1
 
 
 def _table_layouts(body, starts: set) -> dict:
@@ -495,7 +579,8 @@ def _table_layouts(body, starts: set) -> dict:
             if not origins:
                 height = width = 0
             layout = not captions and all(cell.tag == "td" for cell, *_ in origins) and any(
-                _holds(cell, lambda child: child.tag in _LAYOUT_BLOCKS) for cell, *_ in origins)
+                _holds(cell, lambda child: child.tag in _LAYOUT_BLOCKS) for cell, *_ in origins) and not _is_data(
+                node, origins)
             layouts[node] = (height, width, origins, captions, outer, layout, reached)
             outer, reached = node.mem_id, reached and layout
         pending.extend((child, outer, reached) for child in reversed(_children(node)))
@@ -513,7 +598,8 @@ def _prepare_tables(layouts: dict, landmarks: dict) -> dict:
         tables[table.mem_id] = record = {"layout": layout}
         if table.mem_id not in used:
             continue
-        captions = [caption for node in caption_nodes if (caption := _cell_text(node, tables, landmarks))]
+        captions = [caption.replace("\n", " ") for node in caption_nodes
+                    if (caption := _cell_text(node, tables, landmarks))]
         cells = [(row, column, rowspan, colspan, _cell_text(cell, tables, landmarks))
                  for cell, row, column, rowspan, colspan in origins]
         if reached and not layout:
@@ -537,18 +623,23 @@ def _table_rows(table: dict) -> list[list[str]]:
 
 def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_article=None) -> list[tuple]:
     """Walk the recovered body in DOM order without recursive Python calls."""
-    blocks, fragments, lists, scopes, contexts = [], [], [], [], []
-    heading, prefix = "", ""
+    blocks, fragments, pictures, lists, scopes, contexts = [], [], [], [], [], []
+    heading, prefix, boxes = "", "", set()
+    boxed = object()                                   # marks the end of an element that a style makes a block
 
     def flush() -> None:
-        """Emit one semantic region under the current quote and list item prefix."""
+        """Emit one semantic region, or each image of a region without text, under the current prefix."""
         for context in reversed(contexts):
             if context["active"]:
                 fragments.append(context["closing"])
                 context["active"] = False
-        text = _emphasis(fragments).strip()
+        shown = [part for part in fragments if (
+            part.strip() if isinstance(part, str) else part[0] not in _EMPHASIS.values())] if pictures else []
+        alone = pictures and not heading and len(shown) == len(pictures)
+        texts = pictures[:] if alone else [_emphasis(fragments).strip()]
         fragments.clear()
-        if text:
+        pictures.clear()
+        for text in filter(None, texts):
             tally["text_regions"] += 1
             blocks.append(("text", _source_lines(text, int(heading[1]) if heading else None), prefix))
 
@@ -560,10 +651,10 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
             pending.append((aside_article, False))
             continue
         if tag == "-text":
-            text = _node_text(node)
-            if text.strip():
-                _open(contexts, fragments)
-            fragments.append(text)
+            _inline(node, contexts, fragments)
+            continue
+        if tag == "input" and node.mem_id in boxes:
+            fragments.append(_box_mark(node))
             continue
         if tag == "button":
             label, separate = _button_label(node, landmarks)
@@ -579,6 +670,8 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
             continue
         if leaving:
             if tag in _EMPHASIS or tag == "a":
+                if tag == "a":
+                    _name_link(node, contexts[-1], fragments)
                 context = contexts.pop()
                 if context["active"]:
                     fragments.append(context["closing"])
@@ -589,18 +682,37 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
             elif tag in ("li", "blockquote"):
                 flush()
                 prefix, marker, first = scopes.pop()
-                if tag == "li":
-                    _close_list_item(blocks, marker, first, prefix)
-                else:
+                if tag == "blockquote":
                     blocks.append(("end", None, prefix))
+                elif any(kind != "end" for kind, *_ in blocks[first:]):
+                    _close_list_item(blocks, marker, first, prefix)
+                    if lists:
+                        lists[-1]["width"] = len(marker)
             elif tag in ("ul", "ol"):
                 flush()
-                _merge_list(blocks, lists.pop()[3], scopes[-1][2] if scopes else 0)
+                closed = lists.pop()
+                prefix = closed["prefix"]
+                _merge_list(blocks, closed["first"], scopes[-1][2] if scopes else 0)
             elif tag in _HEADINGS:
                 flush()
                 heading = ""
             elif tag in _BLOCKS:
                 flush()
+            elif leaving is boxed:
+                fragments.append("\n") if heading else flush()
+            continue
+        # A display formula is a paragraph of its own.
+        displayed = tag == "math" and node.attributes.get("display") == "block" and not heading
+        if displayed:
+            flush()
+        if _inline(node, contexts, fragments):
+            if displayed:
+                flush()
+            continue
+        if tag == "hr":
+            flush()
+            if not heading:
+                blocks.append(("text", ["***"], prefix))
             continue
         if tag == "table" and not (table := tables[node.mem_id])["layout"]:
             flush()
@@ -611,14 +723,13 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
                 blocks.append(("table", _table_rows(table), prefix))
                 tally["tables"] += 1
             continue
-        if tag in ("pre", "code"):
-            literal = _literal_text(node)
-            if tag == "code" and heading and literal == _SPACE.sub(" ", literal).strip():
-                pending.extend((child, False) for child in reversed(_children(node)))
-                continue
+        if _is_fenced(node):
+            lines = _literal_text(node).split("\n")
+            while lines and not lines[-1].strip():
+                lines.pop()
             flush()
-            if literal:
-                blocks.append(("block", ["```", *literal.split("\n"), "```"], prefix))
+            if lines:
+                blocks.append(("block", ["```" + _language(node), *lines, "```"], prefix))
                 tally["text_regions"] += 1
                 for context in contexts:
                     context["fallback"] = True
@@ -627,35 +738,32 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
                     tally["text_regions"] += 1
             continue
         if tag == "img":
-            # An image opening a safe link is its content; after link text it stays a block, as in EPUB.
-            if (image := _image(node)) and any(context["target"] and not context["text"] for context in contexts):
+            if image := _image(node):
+                linked = [context["text"] for context in contexts if context["target"]]
+                # Alternative text without an image to show would join the words around it.
+                apart = not all(linked) or not _target(node.attributes.get("src"))[1]
                 _open(contexts, fragments)
-                fragments.append(" %s " % image)
-            elif image:
-                flush()
-                blocks.append(("text", [image], prefix))
-                tally["text_regions"] += 1
-                for context in contexts:
-                    context["fallback"] = True
+                fragments.append(" %s " % image if apart else image)
+                if not linked:
+                    pictures.append(image)
             continue
         if tag == "br":
             fragments.append("\n")
             continue
-        if tag in _BREAKS:
+        separate = tag not in _BREAKS and _display_state(node)[1] in _BLOCK_DISPLAYS
+        if tag in _BREAKS or separate and not heading:
             flush()
+        elif separate:
+            fragments.append("\n")
         if tag in ("ul", "ol"):
-            step = -1 if "reversed" in node.attributes else 1
-            items = 1 if step == 1 else sum(
-                child.tag == "li" and not (_dropped(child) or _page_landmark(child, landmarks))
-                for child in _children(node))
-            lists.append([tag, _ascii_integer(node.attributes.get("start"), items), step, len(blocks)])
+            # A list placed directly inside a list belongs to the item before it.
+            indent = lists[-1]["width"] if lists and node.parent.tag in ("ul", "ol") else 0
+            lists.append(_open_list(node, landmarks) | {"first": len(blocks), "prefix": prefix})
+            prefix += " " * indent
         elif tag == "li":
-            ordered = lists and lists[-1][0] == "ol"
-            if ordered:
-                lists[-1][1] = _ascii_integer(node.attributes.get("value"), lists[-1][1])
-            marker = _ordered_marker(lists[-1][1]) if ordered else "- "
-            if lists:
-                lists[-1][1] += lists[-1][2]
+            marker = _item_marker(node, lists)
+            if box := _task_box(node):
+                boxes.add(box.mem_id)
             scopes.append((prefix, marker, len(blocks)))
             prefix += " " * len(marker)
         elif tag == "blockquote":
@@ -665,14 +773,15 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
             heading = tag
         elif tag in _EMPHASIS or tag == "a":
             contexts.append(_context(node))
-        pending.append((node, True))
+        pending.append((node, boxed if separate else True))
         pending.extend((child, False) for child in reversed(_children(node)))
     flush()
     return blocks
 
 
-def _article_roots(body, landmarks: dict) -> list:
-    """Select visible top-level mains outside articles, else visible top-level articles."""
+def _article_roots(body, landmarks: dict) -> tuple[list, list]:
+    """Select visible top-level mains outside articles, else visible top-level articles.
+    Return a page heading that stands alone before them, if any, and the selection."""
     mains, articles, pending = [], [], [body]
     while pending:
         node = pending.pop()
@@ -684,7 +793,68 @@ def _article_roots(body, landmarks: dict) -> list:
             articles.append(node)
         else:
             pending.extend(reversed(_children(node)))
-    return mains or articles
+    roots = mains or articles
+    heading = _page_heading(body, roots, landmarks) if roots else None
+    if heading is None:
+        return [], roots
+    if len(roots) > 1 and not mains and not any(parent.tag == "header" or _role(parent) == "banner"
+                                                for parent in _ancestors(heading)):
+        around = {parent.mem_id for parent in _ancestors(heading)}
+        page = next(parent for parent in _ancestors(roots[-1]) if parent.mem_id in around)
+        sizes = [_text_size(root, landmarks) for root in roots]
+        # Articles with little of the page's text are cards: the element around them is the content.
+        if 2 * sum(sizes) < _text_size(page, landmarks):
+            return [], [] if page.mem_id == body.mem_id else [page]
+    return [heading], roots
+
+
+def _text_size(node, landmarks: dict) -> int:
+    """Count the visible characters of a subtree without repeated blanks and page chrome."""
+    size, pending = 0, [node]
+    while pending:
+        current = pending.pop()
+        if current.tag == "-text":
+            size += len(_SPACE.sub(" ", current.text()).strip())
+        elif current.tag != "-comment" and not _dropped(current) and not _page_landmark(current, landmarks):
+            pending.extend(_children(current))
+    return size
+
+
+def _page_heading(body, roots: list, landmarks: dict):
+    """Find the only visible `h1` of a page if it stands outside page chrome before `roots`, which hold none."""
+    selected, headings, reached, pending = {root.mem_id for root in roots}, [], False, [body]
+    while pending:
+        node = pending.pop()
+        if node.tag in ("-text", "-comment") or _hidden(node) or _page_landmark(node, landmarks):
+            continue
+        if node.mem_id in selected:
+            reached = True
+            if _holds(node, lambda child: child.tag == "h1"):
+                return None
+        elif node.tag == "h1":
+            headings.append((node, reached))
+        else:
+            pending.extend(reversed(_children(node)))
+    return headings[0][0] if len(headings) == 1 and not headings[0][1] else None
+
+
+def _skip_navigation(root, landmarks: dict) -> None:
+    """Leave out each `nav` of a selected root unless it holds an `h1` or no link, or only headings would remain."""
+    skipped, content, pending = [], False, [root]
+    while pending:
+        node = pending.pop()
+        if node.tag == "-text":
+            content = content or bool(node.text().strip())
+        elif node.tag == "-comment" or _dropped(node) or _page_landmark(node, landmarks):
+            continue
+        elif (node.tag == "nav" and _role(node) in ("", "navigation") and _holds(node, lambda child: child.tag == "a")
+              and not _holds(node, lambda child: child.tag == "h1")):
+            skipped.append(node.mem_id)
+        elif node.tag not in _HEADINGS:
+            content = content or node.tag == "img" and bool(_image(node))
+            pending.extend(_children(node))
+    if content:
+        landmarks.setdefault("skipped", set()).update(skipped)
 
 
 def _aside_table_article(body, tables: dict):
@@ -704,24 +874,95 @@ def _aside_table_article(body, tables: dict):
     return None
 
 
+def _labels(link) -> list[str]:
+    """Return the distinct element names a link uses as its own name."""
+    return list(dict.fromkeys((link.attributes.get("aria-labelledby") or "").split()))[:10]
+
+
+def _is_permalink(link, source: str) -> bool:
+    """Tell a sign that links to its own place, by a bare `#`, in a heading or inside its target, from a note mark."""
+    fragment = unquote(source.partition("#")[2])
+    return source == "#" or any(parent.tag in _HEADINGS or fragment and parent.id == fragment
+                                for parent in _ancestors(link))
+
+
+def _bracket_readings(parser) -> None:
+    """Put a ruby reading that no `rp` encloses into brackets, which keep it apart from its base text."""
+    for reading in parser.css("rt"):
+        before = reading.prev
+        if before is not None and before.tag == "-text" and not before.text().strip():
+            before = before.prev
+        if reading.text().strip() and (before is None or before.tag != "rp"):
+            reading.child.insert_before("(")
+            reading.insert_child(")")
+
+
+def _prepare_destinations(parser, links: bool) -> None:
+    """Trim link and image addresses, resolve them against `<base href>`, use the first `srcset` URL, name icon links
+    by `aria-labelledby` and hide permalinks of a sign or an icon. Without `links`, every href goes."""
+    base = next((href for node in parser.css("base[href]") if (href := (node.attributes["href"] or "").strip())), "")
+    base = base if len(base) <= 2048 and _target(base)[0] in ("relative", "external") else ""
+    wanted = {label for node in parser.css("a[aria-labelledby]") for label in _labels(node)}
+    names = {}
+    for node in parser.css("[id]") if wanted else ():
+        # A longer text is no name, and many links may repeat it.
+        if (label := node.attributes["id"]) in wanted and label not in names and len(node.text()) <= 200:
+            names[label] = node.text().strip()
+    spoken, silent, size = set(), [], 0
+    for node in parser.css("a[href], img"):
+        attributes, name = node.attributes, "href" if node.tag == "a" else "src"
+        source = (attributes.get(name) or "").strip()
+        if node.tag == "a":
+            text = node.text().strip()
+            if "#" in source and text in ("#", "\u00b6", "\u00a7") and _is_permalink(node, source) or (
+                    not text and source.startswith("#") and node.css_first("img") is None):
+                node.attrs["hidden"] = ""
+                continue
+            if not links:
+                del node.attrs["href"]
+                continue
+            if name_text := " ".join(filter(None, map(names.get, _labels(node)))):
+                node.attrs["aria-label"] = name_text
+                size += len(name_text)
+        elif _target(source)[1] is None:
+            source = next(iter((attributes.get("srcset") or "").split()), "").rstrip(",")
+        if base and source:
+            try:
+                source = urljoin(base, source)
+            except ValueError:
+                pass                                   # the malformed address stays as written
+        # A base address or a name that many links repeat must not fill the memory first.
+        size += len(source)
+        if size > _MARKDOWN_BYTE_LIMIT:
+            raise BrewdocError("HTML Markdown byte limit exceeded: %d" % _MARKDOWN_BYTE_LIMIT)
+        if source != attributes.get(name):
+            node.attrs[name] = source
+        if node.tag == "a":
+            spoken.add(source) if text else silent.append((node, source))
+    for node, target in silent:
+        if target in spoken and "aria-label" in node.attributes:
+            del node.attrs["aria-label"]
+
+
 def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
                   links: bool = True) -> tuple[str, list]:
     """Render bounded decoded HTML without applying source charset declarations; no links drops each href."""
     if not _SUPPORTED_RUNTIME:
-        raise BrewdocError("HTML requires CPython 3.12-3.14")
+        raise BrewdocError("HTML requires CPython 3.12-3.15")
     if LexborHTMLParser is None:
         raise BrewdocError("HTML parser unavailable: selectolax 1.0.2: %s" % _PARSER_ERROR)
     if len(decoded_text.encode("utf-8")) > _INPUT_BYTE_LIMIT:
         raise BrewdocError("HTML input byte limit exceeded: %d" % _INPUT_BYTE_LIMIT)
     parser = LexborHTMLParser(decoded_text)
     _validate_html(parser)
-    if not links:
-        for anchor in parser.css("a[href]"):
-            del anchor.attrs["href"]
+    _bracket_readings(parser)
+    _prepare_destinations(parser, links)
     body = parser.body
     landmarks = {}
     visible = not any(_hidden(parent) for parent in _ancestors(body))
-    roots = _article_roots(body, landmarks) if article and visible else []
+    heading, roots = _article_roots(body, landmarks) if article and visible else ([], [])
+    for root in roots:
+        _skip_navigation(root, landmarks)
     tables = _prepare_tables(_table_layouts(body, {root.mem_id for root in roots}), landmarks)
     aside_article = _aside_table_article(body, tables) if visible and tables and not roots else None
     if article and aside_article is not None:
@@ -730,8 +971,11 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
                   if (label := _SPACE.sub(" ", node.text()).strip())), "Untitled")
     counts = tally["text_regions"], tally["tables"]
     blocks = [block for root in roots for block in _html_blocks(root, tally, tables, landmarks)]
-    if article and counts == (tally["text_regions"], tally["tables"]):
+    if counts != (tally["text_regions"], tally["tables"]):
+        blocks = [block for root in heading for block in _html_blocks(root, tally, tables, landmarks)] + blocks
+    elif article:
         tally["article_fallback"] = True
+        landmarks.pop("skipped", None)
         blocks = []
     if visible and not blocks:
         blocks = _html_blocks(body, tally, tables, landmarks, aside_article=aside_article)
@@ -759,7 +1003,7 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
     return rendered
 
 
-ROUTE = Route("html", "chapter", (".html",), _render_html,
+ROUTE = Route("html", "chapter", (".html", ".htm"), _render_html,
               ("dynamic browser content, scripts and stylesheets",
                "graphical SVG content, canvas pixels and MathML semantics",
                "active media and embeds",

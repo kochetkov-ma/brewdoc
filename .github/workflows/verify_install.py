@@ -618,7 +618,7 @@ def seal_inspection_packet(checkout: Path, cases: list[dict], *, version: str, s
     """Seal trusted source-runtime observations only after origin/version/module checks."""
     if (not isinstance(cases, list) or [case.get("id") for case in cases] != sorted(SUFFIXES)
             or any(set(case) != {"id", "path", "source"} or case["path"] != "passive" + case["id"] for case in cases)
-            or sys.version_info[:3] != (3, 12, 14)):
+            or sys.version_info[:3] != (3, 12, 16)):
         raise ValueError("Inspection source runtime inputs or interpreter differ")
     if module_sources(checkout) != modules:
         raise ValueError("Inspection source runtime module map differs")
@@ -1151,7 +1151,7 @@ def probe_js(render_js: bool) -> dict:
     if render_js and "render-js" not in importlib.metadata.metadata("brewdoc").get_all("Provides-Extra", ()):
         raise ValueError("Installed distribution lacks the render-js compatibility extra")
     machine = platform.machine()
-    enabled = (platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 15)
+    enabled = (platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 16)
                and ((sys.platform == "darwin" and machine == "arm64")
                     or (sys.platform == "linux" and machine in {"x86_64", "aarch64"})))
     return _probe_installed_js(enabled)
@@ -1164,7 +1164,7 @@ def _probe_installed_js(enabled: bool) -> dict:
     from brewdoc.htmljs import _check_runtime
 
     windows = (sys.platform == "win32" and sys.maxsize > 2**32 and platform.machine().lower() in {"amd64", "x86_64"}
-               and sys.implementation.name == "cpython" and (3, 12) <= sys.version_info < (3, 15)
+               and sys.implementation.name == "cpython" and (3, 12) <= sys.version_info < (3, 16)
                and not sysconfig.get_config_var("Py_GIL_DISABLED"))
     musl = getattr(sys.implementation, "_multiarch", "") in {"x86_64-linux-musl", "aarch64-linux-musl"}
     supported = windows or (enabled and (sys.platform == "darwin" or (
@@ -1242,7 +1242,7 @@ def probe_article(console: str) -> dict:
     default = brewdoc.run(source)
     actual = brewdoc.run(source, article=True)
     code, receipt, markdown = actual
-    omission = "body content outside the selected article or main subtree; complete page coverage is not claimed"
+    omission = "body content outside the selected article or main subtree and navigation inside it; complete page coverage is not claimed"
     chapter = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Document title"\n\n'
     body = "### Selected heading\n\nRetained café fact.\n"
     readable = checked_projection(source, actual)[2]

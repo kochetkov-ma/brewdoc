@@ -3,7 +3,6 @@
 import hashlib
 import io
 import json
-import re
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
@@ -391,7 +390,7 @@ def test_ods_note_stays_beside_the_value_of_its_cell(tmp_path):
         "A1": ("value", "value", "value", "string", "see\nbelow"), "B1": (None, None, "", "blank", "see\nbelow"),
         "C1": ("ab", "ab", "ab", "string", "see\nbelow"), "D1": (None, "#DIV/0!", "#DIV/0!", "error", "see\nbelow"),
         "E1": ("plain", "plain", "plain", "string", None)}, "values and notes"
-    assert "| 1 | A1: value | B1: [blank] | C1: ab | D1: #DIV/0! | E1: plain |" in markdown.split("\n"), "readable row"
+    assert markdown.endswith("| 1 | value |  | ab | #DIV/0! | plain |\n\nExplicit blanks: B1.\n"), "readable row"
 
 
 def test_xlsx_phonetic_guide_is_no_part_of_the_cell_text(tmp_path):
@@ -511,13 +510,16 @@ def test_distant_cell_does_not_spend_the_shared_record_limit_on_empty_cells(tmp_
         "empty cells of one sheet must not exhaust the limit shared by every nested document")
 
 
-@pytest.mark.parametrize("cell, value, shown", [
-    ("<table:table-cell>%s</table:table-cell>", None, "[blank]"),
-    ('<table:table-cell office:value-type="string">%s<text:p>Rent</text:p></table:table-cell>', "Rent", "Rent"),
-], ids=["comment-only", "comment-and-text"])
-@pytest.mark.parametrize("after", ['<table:table-cell office:value-type="float" office:value="7"/>', ""],
-                         ids=["inside", "at-the-edge"])
-def test_ods_comment_is_reported_beside_the_cell_and_never_as_its_value(tmp_path, cell, value, shown, after):
+ODS_SEVEN = '<table:table-cell office:value-type="float" office:value="7"/>'
+ODS_RENT = '<table:table-cell office:value-type="string">%s<text:p>Rent</text:p></table:table-cell>'
+
+
+@pytest.mark.parametrize("cell, after, value, shown", [
+    ("<table:table-cell>%s</table:table-cell>", ODS_SEVEN, None, "| 1 | 1 |  | 7 |\n\nExplicit blanks: B1.\n"),
+    ("<table:table-cell>%s</table:table-cell>", "", None, "| 1 | 1 |\n\nExplicit blanks: B1.\n"),
+    (ODS_RENT, ODS_SEVEN, "Rent", "| 1 | 1 | Rent | 7 |\n"), (ODS_RENT, "", "Rent", "| 1 | 1 | Rent |\n"),
+], ids=["comment-only-inside", "comment-only-at-the-edge", "comment-and-text-inside", "comment-and-text-at-the-edge"])
+def test_ods_comment_is_reported_beside_the_cell_and_never_as_its_value(tmp_path, cell, after, value, shown):
     # GIVEN a cell with a comment, followed by another value or by nothing
     comment = "<office:annotation><text:p>Ask Bob about Q3</text:p></office:annotation>"
     path = tmp_path / "comment.ods"
@@ -527,11 +529,52 @@ def test_ods_comment_is_reported_beside_the_cell_and_never_as_its_value(tmp_path
     markdown, _tally = brewdoc.render_book(path)
     findings = brewdoc.inspect_document(path)["findings"]
     # THEN the comment stays in the report as its own text while the cell keeps only its content
-    assert (re.search(r"B1: ([^|]*) \|", markdown)[1],
+    assert (markdown.rpartition("--- |\n")[2],
             [item["details"]["value"] for item in findings
              if item["kind"] == "cell" and item["location"]["cell"] == "B1"],
             [item["text"] for item in findings if item["kind"] == "xml-text"]) == (
         shown, [value], ["Ask Bob about Q3"]), "a comment must not be presented as a cell value or lost"
+
+
+def test_ods_comment_of_repeated_cells_is_recorded_once_and_not_with_the_formula(tmp_path):
+    # GIVEN one commented formula cell that the source repeats over two rows and two columns
+    path = tmp_path / "repeated.ods"
+    path.write_bytes(_ods(
+        '<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="2" '
+        'table:formula="of:=1+1" office:value-type="float" office:value="2"><office:annotation><text:p>Ask Bob</text:p>'
+        '</office:annotation><text:p>2</text:p></table:table-cell></table:table-row>'))
+    # WHEN the workbook is inspected
+    findings = brewdoc.inspect_document(path)["findings"]
+    # THEN the first cell carries the comment and no other record repeats it
+    assert [(item["kind"], item["location"]["cell"], item["details"].get("note")) for item in findings
+            if item["kind"] in ("cell", "formula")] == [
+        ("cell", "A1", "Ask Bob"), ("formula", "A1", None), ("cell", "B1", None), ("formula", "B1", None),
+        ("cell", "A2", None), ("formula", "A2", None), ("cell", "B2", None), ("formula", "B2", None)], (
+        "a repeated comment multiplies the report without adding evidence")
+
+
+def test_hyperlinks_find_every_relationship_with_their_identifier(tmp_path):
+    # GIVEN links to a unique, a repeated and a missing relationship
+    path = fidelity_book(tmp_path / "links.xlsx", rows='<row r="1"><c r="A1"><v>1</v></c></row>')
+    with zipfile.ZipFile(path) as archive:
+        members = [(info.filename, archive.read(info)) for info in archive.infolist()]
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    links = '<hyperlinks xmlns:r="%s">%s</hyperlinks>' % (office, "".join(
+        '<hyperlink ref="A1" r:id="%s"/>' % key for key in ("one", "two", "none")))
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in members:
+            archive.writestr(name, data.replace(b"</worksheet>", links.encode() + b"</worksheet>"))
+        archive.writestr("xl/worksheets/_rels/sheet1.xml.rels", (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">%s</Relationships>' % "".join(
+                '<Relationship Id="%s" Type="%s/hyperlink" Target="https://a.invalid/%d" TargetMode="External"/>' % (key, office, index)
+                for index, key in enumerate(("one", "two", "two")))))
+    # WHEN the workbook is inspected
+    report = brewdoc.inspect_document(path)
+    # THEN each match is a link and the missing one is named
+    assert ([item["target"] for item in report["findings"] if item["kind"] == "cell-hyperlink"],
+            [row["reason"] for row in report["coverage"] if row["capability"] == "links"]) == (
+        ["https://a.invalid/0", "https://a.invalid/1", "https://a.invalid/2"],
+        ["relationship reference is missing or ambiguous; cell hyperlink relationship missing"]), "an index must keep repeated identifiers"
 
 
 def test_typed_values_never_push_the_native_inventory_out_of_the_report(tmp_path):
@@ -550,9 +593,10 @@ def test_typed_values_never_push_the_native_inventory_out_of_the_report(tmp_path
 
 
 @pytest.mark.parametrize("cell, shown", [
-    ('<c r="A1"><f>1+2</f><v/></c>', "A1: [missing cached result]"),
-    ('<c r="A1"><f>1+2</f></c>', "A1: [missing cached result]"),
-    ('<c r="A1" t="str"><f>""</f><v/></c>', "A1:"), ('<c r="A1" s="1"><v/></c>', "A1: [blank]"),
+    ('<c r="A1"><f>1+2</f><v/></c>', "| 1 | [missing cached result] | 1 |\n"),
+    ('<c r="A1"><f>1+2</f></c>', "| 1 | [missing cached result] | 1 |\n"),
+    ('<c r="A1" t="str"><f>""</f><v/></c>', "| 1 | 1 |\n"),
+    ('<c r="A1" s="1"><v/></c>', "| 1 | 1 |\n\nExplicit blanks: A1.\n"),
 ], ids=["empty-value", "no-value", "empty-string-result", "no-formula"])
 def test_formula_with_an_empty_value_element_is_a_missing_result(tmp_path, cell, shown):
     # GIVEN a formula whose writer stored an empty value element, beside the neighbouring forms
@@ -560,7 +604,7 @@ def test_formula_with_an_empty_value_element_is_a_missing_result(tmp_path, cell,
     # WHEN the sheet is rendered
     markdown, _tally = brewdoc.render_book(path)
     # THEN only a formula without any stored result is reported as missing
-    assert markdown.splitlines()[-1] == "| 1 | %s | B1: 1.0 |" % shown, (
+    assert markdown.rpartition("--- |\n")[2] == shown, (
         "an uncalculated formula must not look like an empty cell")
 
 
@@ -805,7 +849,7 @@ def test_public_ods_string_cache_never_uses_formula_syntax_to_guess_error_type(t
     code, receipt, markdown = brewdoc.run(path)
     # THEN formula text cannot change the source cache type or make its string token a proven error
     assert (details["value"], details["value_type"], details["formula"], details["error"],
-            details["cached_value_state"], code, receipt["file_ok"], "A1: #N/A" in markdown) == (
+            details["cached_value_state"], code, receipt["file_ok"], "--- |\n| 1 | #N/A |\n\n" in markdown) == (
         "#N/A", "string", formula, None, "present", 0, True, True,
     ), "standard ODF strings and formula source must survive without formula evaluation or error inference"
     assert brewdoc.inspect_document(path) == report, "repeated reports must preserve all string-cache fields exactly"
@@ -845,7 +889,7 @@ def test_public_ods_missing_and_empty_string_or_error_caches_stay_distinct(tmp_p
     ('office:value-type="string"', "Err: sample text", "Err: sample text", "string", None, "not_formula"),
     ('office:value-type="string"', "#N/A", "#N/A", "string", None, "not_formula"),
     ('office:value-type="string" table:formula="of:=&quot;#N/A&quot;"', "#N/A", "#N/A", "string", None, "present"),
-    ('office:value-type="float" office:value="42"', "#N/A is formatted text", 42.0, "number", None, "not_formula"),
+    ('office:value-type="float" office:value="42.5"', "#N/A is formatted text", 42.5, "number", None, "not_formula"),
     ('office:value-type="string" calcext:value-type="error" table:formula="of:=1/0"',
      "#DIV/0!", "#DIV/0!", "error", "#DIV/0!", "present"),
     ('office:value-type="string" calcext:value-type="error" office:string-value="#N/A" table:formula="of:=NA()"',
@@ -871,7 +915,7 @@ def test_public_ods_error_tokens_require_explicit_native_error_type(
     code, receipt, markdown = brewdoc.run(path)
     # THEN ordinary strings remain strings while actual computed error caches preserve their exact tokens
     assert (details["value"], details["value_type"], details["error"], details["cached_value_state"],
-            code, receipt["file_ok"], "A1: " + str(expected_value) in markdown) == (
+            code, receipt["file_ok"], "--- |\n| 1 | %s |\n\n" % expected_value in markdown) == (
         expected_value, expected_type, expected_error, expected_cache, 0, True, True,
     ), "error-looking source text must not override native string or numeric cache semantics"
 
@@ -896,9 +940,10 @@ def test_public_ods_deep_row_groups_preserve_cells_order_and_inherited_hidden_st
              if item["kind"] == "cell"],
             [(item["details"]["row"], item["details"]["repeated"]) for item in report["findings"]
              if item["kind"] == "hidden-row"],
-            code, receipt["file_ok"], "A1: deep source" in markdown, "A2: visible sibling" in markdown,
+            code, receipt["file_ok"], "\n\nHidden sheet.\n\nSource range: A1:A2\n\nHidden rows: 1.\n\n| Row | A |\n| --- | --- |\n"
+            "| 1 | deep source |\n| 2 | visible sibling |\n\n" in markdown,
             report["limits"]["exhausted"]) == (
-        [("A1", "deep source"), ("A2", "visible sibling")], [(1, 1)], 0, True, True, True, [],
+        [("A1", "deep source"), ("A2", "visible sibling")], [(1, 1)], 0, True, True, [],
     ), "valid admitted ODS row groups must preserve all source cells and exact inherited hidden state"
 
 

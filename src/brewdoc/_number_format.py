@@ -182,9 +182,9 @@ def _temporal_text(value: float, kind: str, date1904: bool) -> str | None:
     milliseconds = round(value * DAY_MS)
     days = milliseconds // DAY_MS
     if kind == "elapsed":
-        return _hours(milliseconds)
+        return _hours(milliseconds * 1000)
     if kind == "time" and days < 366 or kind == "datetime" and days == 0 and value % 1 and not date1904:
-        return _clock(milliseconds)
+        return _clock(milliseconds * 1000)
     if not (0 if date1904 else 1) <= days < (END_1904 if date1904 else END_1900):
         return None
     # Serial 60 is the 1900-02-29 that never existed. Like calamine, show the day before.
@@ -193,16 +193,16 @@ def _temporal_text(value: float, kind: str, date1904: bool) -> str | None:
     return (moment if value % 1 else moment.date()).isoformat()
 
 
-def _clock(milliseconds: int) -> str:
+def _clock(microseconds: int) -> str:
     """Write a clock time below 24 hours and total hours for anything else."""
-    return _hours(milliseconds, 2 if 0 <= milliseconds < DAY_MS else 1)
+    return _hours(microseconds, 2 if 0 <= microseconds < DAY_MS * 1000 else 1)
 
 
-def _hours(milliseconds: int, width: int = 1) -> str:
+def _hours(microseconds: int, width: int = 1) -> str:
     """Write total hours, minutes and seconds, with six decimals only for a fraction."""
-    seconds, rest = divmod(abs(milliseconds), 1000)
-    return "%s%0*d:%02d:%02d%s" % ("-" if milliseconds < 0 else "", width, seconds // 3600, seconds // 60 % 60,
-                                   seconds % 60, ".%03d000" % rest if rest else "")
+    seconds, rest = divmod(abs(microseconds), 1_000_000)
+    return "%s%0*d:%02d:%02d%s" % ("-" if microseconds < 0 else "", width, seconds // 3600, seconds // 60 % 60,
+                                   seconds % 60, ".%06d" % rest if rest else "")
 
 
 def odf_duration(value: str) -> str:
@@ -211,8 +211,8 @@ def odf_duration(value: str) -> str:
     if match is None or value.endswith(("P", "T")):
         return value
     days, hours, minutes = (int(part or 0) for part in match.group(2, 3, 4))
-    milliseconds = ((days * 24 + hours) * 60 + minutes) * 60_000 + round(float(match[5] or 0) * 1000)
-    return _clock(-milliseconds if match[1] else milliseconds)
+    microseconds = ((days * 24 + hours) * 60 + minutes) * 60_000_000 + round(float(match[5] or 0) * 1_000_000)
+    return _clock(-microseconds if match[1] else microseconds)
 
 
 def odf_number(raw: str, value_type: str, currency: str | None, shown: str) -> str:

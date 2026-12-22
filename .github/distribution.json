@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "python": "3.12.14",
+  "python": "3.12.16",
   "uv": "0.14.0",
   "bundle": "one-folder",
   "targets": {

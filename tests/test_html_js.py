@@ -434,7 +434,7 @@ def _worker_exited(pid):
     if sys.platform == 'linux':
         try:
             status = Path(f'/proc/{pid}/stat').read_bytes()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             return True
         return status.rsplit(b') ', 1)[1].split()[0] == b'Z'
     probe = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True)

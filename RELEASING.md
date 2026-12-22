@@ -144,8 +144,11 @@ Changes limited to `docs/` and the [listed release files](.github/workflows/rele
 run only scope and status checks. Tag a fully verified producer commit.
 
 The `scope` job of every CI run executes `release_guide.py check`. It compares the package
-versions, download names and guide links in README.md, INSTALL.md and llms.txt with
-`pyproject.toml`, but not versions in plain text or links to release pages.
+versions, download names and `/blob/vX.Y.Z/` links in README.md, INSTALL.md, llms.txt and
+`docs/` with `pyproject.toml`, but not versions in plain text, links to release pages or to saved
+benchmark results.
+It also refuses `brewdoc==0.11.0` in a correct sentence about an older version: write "BrewDoc 0.11.0".
+A PyPI-only patch needs its own exception in `check_document`, like the one for 0.10.1.
 
 The guide helper validates version, targets, asset hashes and availability before
 rendering concise notes. Keep public byte/consumer gates when shortening text.
@@ -182,7 +185,7 @@ is the release workflow run and `<work>` a new directory outside the checkout:
 ```sh
 gh release download vX.Y.Z -R kochetkov-ma/brewdoc -D <work>/assets
 gh run download <run> -R kochetkov-ma/brewdoc -n release-public-acceptance -D <work>/acceptance
-uv run --no-project --python 3.12.14 python .github/workflows/release_guide.py homebrew \
+uv run --no-project --python 3.12.16 python .github/workflows/release_guide.py homebrew \
   --phase public --native-manifest <work>/assets/binaries.json \
   --npm-manifest <work>/assets/npm-manifest.json \
   --availability <work>/acceptance/public-acceptance.json --output <work>/brewdoc.rb

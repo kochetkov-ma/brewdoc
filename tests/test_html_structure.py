@@ -1,6 +1,6 @@
 import pytest
 
-from brewdoc import render_html, run
+from brewdoc import htmltext, render_html, run
 from inspection_contract import rendering_result
 from test_contract import zero_tally
 from test_html import (ARTICLE_OMISSION, LINKS_OMISSION, disclosed_document, expected_refusal,
@@ -19,7 +19,7 @@ pytestmark = supported_html
                  '| Pepper |  | €17 |\n| Basil | €34 | €28 |\n', id="reserved-vs-removed-price"),
     pytest.param('<tr><td>June</td><td rowspan="2" colspan="2" aria-hidden="true"><p>Private</p></td>'
                  '<td>6</td></tr><tr><td>July</td><td>24</td></tr>',
-                 '| June |  |  | 6 |\n| --- | --- | --- | --- |\n| July |  |  | 24 |\n',
+                 '| June |  | 6 |\n| --- | --- | --- |\n| July |  | 24 |\n',
                  id="excluded-span-keeps-grid"),
     pytest.param('<tr><th rowspan="2">Zone</th><th>Sales</th></tr>'
                  '<tr style="visibility:hidden"><td>Draft</td></tr><tr><td>North</td><td>7</td></tr>',
@@ -51,17 +51,18 @@ def test_fully_excluded_table_does_not_emit_an_empty_grid(tmp_path):
                       dict(zero_tally(), chapters=1, text_regions=1)), "excluded rows must not create a grid"
 
 
-def test_reserved_span_counts_toward_table_limit(tmp_path):
-    # GIVEN an excluded span that would exceed the expanded grid limit
+def test_reserved_cells_count_toward_table_limit(tmp_path, monkeypatch):
+    # GIVEN two excluded cells that push the visible one over a scaled grid limit
+    monkeypatch.setattr(htmltext, "_TABLE_CELL_LIMIT", 2)
     path, out = tmp_path / "sample.html", tmp_path / "table.md"
-    path.write_bytes(b'<table><tr><td aria-hidden="true" colspan="100000">X</td><td>1</td></tr></table>')
+    path.write_bytes(b'<table><tr>' + b'<td aria-hidden="true">X</td>' * 2 + b'<td>1</td></tr></table>')
     out.write_bytes(b"prior")
     assert out.read_bytes() == b"prior", "destination must exist before refusal"
-    # WHEN the adjacent cell requires position 100001
+    # WHEN the visible cell needs a third position
     result = rendering_result(run(path, out), output=out)
     # THEN expansion fails before publishing any output
     assert (result, out.read_bytes()) == (
-        (1, expected_refusal("HTML table cells limit exceeded: 100000"), ""), b"prior",
+        (1, expected_refusal("HTML table cells limit exceeded: 2"), ""), b"prior",
     ), "reserved positions must obey the same table limit as visible cells"
 
 
@@ -73,11 +74,11 @@ def test_reserved_span_counts_toward_table_limit(tmp_path):
                  '```\n// foo\nrun()\n```\n', id="block-spans"),
     pytest.param('<pre><div style="display:inline">ru</div><div style="display:inline">n()</div></pre>',
                  '```\nrun()\n```\n', id="inline-divs"),
-    pytest.param('<h3>Call <code>emit()</code> once</h3>', '##### Call emit() once\n', id="mixed-heading"),
-    pytest.param('<h3><code>emit()</code></h3>', '##### emit()\n', id="signature-heading"),
-    pytest.param('<h3><code>f("x  y")</code></h3>', '```\nf("x  y")\n```\n', id="literal-spaces"),
+    pytest.param('<h3>Call <code>emit()</code> once</h3>', '##### Call `emit()` once\n', id="mixed-heading"),
+    pytest.param('<h3><code>emit()</code></h3>', '##### `emit()`\n', id="signature-heading"),
+    pytest.param('<h3><code>f("x  y")</code></h3>', '##### `f("x  y")`\n', id="literal-spaces"),
     pytest.param('<h3><code style="white-space:pre">f("x\ty")</code></h3>',
-                 '```\nf("x\ty")\n```\n', id="literal-tab"),
+                 '##### `f("x\ty")`\n', id="literal-tab"),
 ])
 def test_code_keeps_its_lines_and_heading_context(tmp_path, source, content):
     # GIVEN a technical example or API heading with inline markup
@@ -144,7 +145,7 @@ def test_visible_button_labels_stay_with_their_card_and_row(tmp_path, links, omi
                  'The report 17:29\n', 1, id="repeated-image-title"),
     pytest.param('<button><img src="p" alt="The report"></button>',
                  '![The report](p)\n', 1, id="standalone-image"),
-    pytest.param('<button style="visibility:collapse">draft</button>', '', 0, id="collapsed-button"),
+    pytest.param('<button style="visibility:collapse">draft</button>Kept', 'Kept\n', 1, id="collapsed-button"),
     pytest.param('<button><span style="visibility:collapse">draft</span>Send</button>',
                  'Send\n', 1, id="collapsed-child"),
     pytest.param('<button style="visibility:collapse;visibility:visible">Send</button>',

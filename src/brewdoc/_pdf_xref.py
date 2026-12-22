@@ -16,6 +16,7 @@ from brewdoc._inspection_common import InspectionLimit
 
 CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms",
                 "attachments", "images", "external_references", "hidden_structures")
+WHITE_SPACE = b"\x00\t\n\x0c\r "
 
 
 class PDFSourceError(BrewdocError):
@@ -157,8 +158,9 @@ class _Parser(PDFParser):
             value._source_span = self.fp.start + start, self.fp.start + start + length
             self.source.claim(*value._source_span, "stream-payload")
             self.push((pos, value))
-        elif self.stream_mode and token in (self.KEYWORD_OBJ, self.KEYWORD_ENDOBJ):
-            raise PDFSourceError("PDF ObjStm body contains indirect-object keywords", self.location)
+        elif self.stream_mode and token is not self.KEYWORD_NULL:
+            # Native dispatch would drop the value before `xref` or keep an unknown word as a value.
+            raise PDFSourceError("PDF ObjStm body or trailer contains a keyword that is not an object", self.location)
         else:
             super().do_keyword(pos, token)
 
@@ -390,7 +392,7 @@ class PDFSource:
         self.row_indexes = {}
         self._offsets, self._offset_index = set(), None
         self._problem_keys, self._claim_keys = set(), set()
-        self._accounting_stopped = False
+        self.accounting_stopped = False
         self.validated_rows = set()
         self.conflicts = []
         context.check("source_bytes", len(data), {"kind": "pdf"})
@@ -486,7 +488,7 @@ class PDFSource:
                 fields = line.strip().split()
                 if not fields:
                     continue
-                if fields[0] == b"trailer":
+                if fields[0].startswith(b"trailer"):
                     parser.seek(position)
                     _position, keyword = parser.nexttoken()
                     parser.stream_mode = True
@@ -615,17 +617,20 @@ class PDFSource:
             if self.data[main["offset"]:main["offset"] + 4] == b"xref":
                 entry_start = rows[0]["row_start"] if rows else 0
                 if (not rows or rows[0]["type"] != 0 or target + 1 != entry_start
-                        or self.data[target] not in (0, 9, 10, 12, 13, 32)
+                        or self.data[target] not in WHITE_SPACE
                         or [row["object_id"] for row in rows] != list(range(len(rows)))
                         or any(row["type"] != 1 for row in rows[1:])):
                     raise PDFSourceError("PDF linearized main table does not match T or consecutive rows", location)
-            elif target != main["offset"]:
+            elif target != main["offset"] and not (target + 1 == main["offset"] and self.data[target] in WHITE_SPACE):
                 raise PDFSourceError("PDF linearized main stream does not match T", location)
             first_rows = self.row_indexes[first["offset"]]
             all_ids = set(first_rows) | set(self.row_indexes[main["offset"]])
-            linear = first_rows.get(object_id)
+            linear, page = first_rows.get(object_id), first_rows.get(first_page)
+            # Xref streams also list free rows and objects compressed in a first-page container.
+            containers = [first_rows.get(row["target"]) for row in first_rows.values() if row["type"] == 2]
             if (linear is None or linear["type"] != 1 or linear["target"] != offset
-                    or first_page not in first_rows or any(row["type"] != 1 for row in first_rows.values())
+                    or page is None or page["type"] == 0 or any(row["type"] not in (0, 1, 2) for row in first_rows.values())
+                    or any(row is None or row["type"] != 1 for row in containers)
                     or set(first_rows) & set(self.row_indexes[main["offset"]])
                     or first["trailer"].get("Size") != max(all_ids) + 1):
                 raise PDFSourceError("PDF linearized first-page rows do not match the base inventory", location)
@@ -767,7 +772,8 @@ class PDFSource:
         span = getattr(stream, "_source_span", (location.get("xref_offset"), stream.objid))
         identity = ("decoded-stream", span, repr(metadata), view.revision["id"] if getattr(view, "decipher", None) else "plain")
         if identity in self.decoded:
-            stream.data = self.context.payloads[self.decoded[identity]]
+            stream.decoded_artifact = self.decoded[identity]
+            stream.data = self.context.payloads[stream.decoded_artifact]
             return stream.data
         self.retain(("raw-stream", span), "pdf-stream", location, stream.rawdata or b"")
         stream.attrs = original | metadata
@@ -776,17 +782,17 @@ class PDFSource:
         finally:
             stream.attrs = original
         artifact = self.retain(identity, "pdf-decoded-stream", location | {"encoding": "decoded"}, decoded)
-        self.decoded[identity] = artifact
+        self.decoded[identity] = stream.decoded_artifact = artifact
         return decoded
 
     def account_regions(self):
         """Retain unknown source spans and discover disconnected sections without stream-body searches."""
-        if self._accounting_stopped:
+        if self.accounting_stopped:
             return tuple(self.regions)
         try:
             return self._account_regions()
         except InspectionLimit as exc:
-            self._accounting_stopped = True
+            self.accounting_stopped = True
             location = self.context.exhausted[-1]["location"] if self.context.exhausted else {"kind": "pdf"}
             self.problem(str(exc), location)
             return tuple(self.regions)
