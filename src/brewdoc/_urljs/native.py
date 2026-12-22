@@ -199,6 +199,7 @@ class Context:
         self.fetch_module = fetch_module
         self.job_count = 0
         self.deadline = 0
+        self.steps = 0  # The engine calls back after a fixed amount of work, equal on every computer.
         self.loading_deadline = loading_deadline
         self.recovery_deadline = None
         self._active_deadline = None
@@ -279,6 +280,7 @@ class Context:
 
     def _interrupt(self, context, opaque):
         """Interrupt on owning-thread CPU budget or wall-clock loading/recovery deadline."""
+        self.steps += 1
         self.interrupted = time.thread_time() >= self.deadline or (
             self._active_deadline is not None and time.monotonic() >= self._active_deadline)
         return int(self.interrupted)
@@ -399,7 +401,8 @@ class Context:
         encoded = value.encode('utf-8')
         return self.lib.JS_NewStringLen(self.context, encoded, len(encoded))
 
-    def _text(self, value):
+    def _text(self, value, *, read=True):
+        """Return one string, or only its UTF-8 bytes; nothing here runs page code or stops for time."""
         size = _SIZE()
         pointer = self.lib.JS_ToCStringLen2(self.context, ctypes.byref(size), value, False)
         if not pointer:
@@ -410,7 +413,7 @@ class Context:
         try:
             if size.value > 8 * 1024 * 1024:
                 raise NativeError('native string bytes exceeded', resource=True)
-            return ctypes.string_at(pointer, size.value).decode('utf-8')
+            return ctypes.string_at(pointer, size.value).decode('utf-8') if read else size.value
         finally:
             self.lib.JS_FreeCString(self.context, pointer)
 
@@ -739,10 +742,17 @@ class Context:
                 checked_constructors.add(token)
             assignable(data(row, '1'), fields)
 
+        written = 0
+
         def string(value):
-            """Require a native string tag without converting the value."""
+            """Require a native string tag and count its bytes, all of which the serializer writes.
+            Writing takes longest, so counting first keeps a time limit from hiding the size limit."""
+            nonlocal written
             if value.tag not in (-7, -6):
                 self._refuse_snapshot()
+            written += self._text(value, read=False)
+            if written > 8 * 1024 * 1024:
+                raise NativeError('native string bytes exceeded', resource=True)
 
         try:
             key_map = {name: raw('RawKey', index) for index, name in enumerate(keys)}

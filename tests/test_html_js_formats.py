@@ -32,6 +32,11 @@ pytestmark = native_supported
     ("[{weekday:'long'},{month:'long',day:'numeric'},{hour:'numeric'}]"
      ".map(o=>new Intl.DateTimeFormat('en-US',{...o,timeZoneName:'short'}).format(Date.UTC(2026,11,2,0,5,9)))",
      ["Wednesday, UTC", "December 2 at UTC", "12 AM UTC"]),
+    ("[{hour:'numeric',minute:'2-digit'},{hour:'numeric'},{hour:'2-digit',minute:'2-digit',hour12:false},"
+     "{hour:'numeric',hourCycle:'h23'},{hour:'numeric',minute:'numeric',timeZoneName:'short'},"
+     "{month:'short',day:'numeric',hour:'numeric'}]"
+     ".map(o=>new Intl.DateTimeFormat('en-US',{weekday:'short',...o}).format(Date.UTC(2026,11,2,0,5,9)))",
+     ["Wed 12:05 AM", "Wed 12 AM", "Wed 00:05", "Wed, 00", "Wed, 12:05 AM UTC", "Wed, Dec 2, 12 AM"]),
     ("[{second:'numeric'},{hour:'numeric',second:'numeric'},{dateStyle:'short',second:'2-digit'},{minute:'2-digit',second:'2-digit'},"
      "{weekday:'short',year:'numeric'},{weekday:'long',month:'long'}]"
      ".map(o=>{try{return new Intl.DateTimeFormat('en-US',o).format(0)}catch(e){return e.name}})", ["RangeError"] * 6),
@@ -43,7 +48,7 @@ pytestmark = native_supported
      "()=>new Intl.NumberFormat('en',{style:'currency',currency:'EUR'}),()=>new Intl.DateTimeFormat('en',{timeZone:'Europe/Lisbon'}),"
      "()=>new Intl.Collator('sv'),()=>new Intl.DateTimeFormat().format(NaN)].map(f=>{try{return f()}catch(e){return e.name}})",
      ["RangeError"] * 7),
-], ids=["numbers", "tiny", "whole", "one-digit", "to-locale-string", "dates", "zone-name", "date-parts-refused", "order", "refused"])
+], ids=["numbers", "tiny", "whole", "one-digit", "to-locale-string", "dates", "zone-name", "weekday-and-time", "date-parts-refused", "order", "refused"])
 def test_english_formats_equal_a_full_implementation(code, expected):
     # GIVEN a page that formats values for its reader
     # WHEN the engine runs it

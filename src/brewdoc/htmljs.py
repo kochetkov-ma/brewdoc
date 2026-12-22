@@ -31,6 +31,10 @@ BYTE_LIMIT = 8 * 1048576
 IPC_LIMIT = 18 * 1048576
 PROCESS_LIMIT = 256 * 1048576
 SETTLE_MS = 500
+# Page time in milliseconds: a start-up and a request take a fixed time, and a jump is at least one pass or frame.
+START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16
+# How far page time may jump in total: for a page without its main content, and for all others.
+WAITING_MS, IDLE_MS = 3000, 12000
 STACK_LIMIT = 1048576
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
@@ -355,6 +359,9 @@ def _page_url(base_url, value):
         return _validate_url(url) if urlsplit(url).scheme in ('http', 'https') else None
     except (ValueError, URLSyntaxError):
         return None
+    except URLPolicyError as exc:
+        exc.acquisition_stage, exc.resource_url = 'url', url
+        raise
 
 
 def _validated_route(value: str, document_url: str) -> str:
@@ -792,8 +799,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     unknown_modules = False
     unfetched = 0
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
+    requested = 0
     def request(record):
         """Ask the authoritative parent for one bounded resource."""
+        nonlocal requested
+        requested += 1
         _send(channel, {'kind': 'request', 'request': record})
         response = _receive(channel)
         if response.get('timing') is True:
@@ -824,7 +834,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         glue = Path(__file__).with_name('_urljs').joinpath('glue.js').read_text(encoding='utf-8')
         native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap')
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
-                 'RunTimer', 'Clock', 'Errors', 'Ready', 'Shadow',
+                 'RunTimer', 'Clock', 'Waiting', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript', 'TrackModule', 'Modules',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation')
         names += ('RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')
@@ -972,11 +982,13 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         drain()
         call('Loaded')
         drain()
+        jump, spent, idle = START_MS, 0, 0
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise URLTimeoutError('JS loading deadline exceeded')
-            now = (time.monotonic() - started) * 1000
-            call('Clock', int(now))
+            work = native.steps + REQUEST_MS * requested
+            now = float(call('Clock', jump + work - spent))
+            jump, spent = 0, work
             queue = json.loads(call('Requests'))
             for queued in queue:
                 # Unserved requests and their promises stay pending in the receipt.
@@ -993,7 +1005,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 counts['timer_callbacks'] += not timer['frame']
                 if counts['timer_callbacks'] > 200:
                     raise NativeError('timer callback limit exceeded', resource=True, fallback='timers')
-                call('RunTimer', timer['id'], int(now))
+                call('RunTimer', timer['id'])
                 drain()
             timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))
             pending = inspect_pending(timers)
@@ -1002,16 +1014,16 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 return finish(pending, timed=bool(added) and not any(pending.values()))
             # Look once more before settling: the last callback may have inserted a script or a style.
             if not (pending['requests'] or queue or added or pending['jobs'] or discover()):
-                one_shots = [t for t in timers if not t['repeat'] and not t['frame']]
-                due = min((t['due'] for t in one_shots), default=math.inf)
-                if due > now + SETTLE_MS:
-                    if not any(t['content'] and started + t['due'] / 1000 < soft_end for t in one_shots):
-                        return finish(pending)
-                    # Wake for the next one-shot without spinning through idle frames and intervals.
-                    time.sleep(max(0, started + due / 1000 - time.monotonic()))
-                    if time.monotonic() >= soft_end:
-                        return finish(pending)
-                    continue
+                # Nothing else can happen now, so page time jumps to the next timer.
+                step = min((0 if t['frame'] else t['due'] - now for t in timers), default=math.inf)
+                near = any(t['due'] <= now + SETTLE_MS or t['content'] and idle + t['due'] - now <= IDLE_MS
+                           for t in timers if not t['repeat'] and not t['frame'])
+                if idle + step > (IDLE_MS if near else WAITING_MS) or not near and (
+                        counts['timer_callbacks'] >= 100 or call('Waiting') != '1'):
+                    return finish(pending)
+                jump = max(PASS_MS if near else FRAME_MS, math.ceil(step))
+                idle += jump
+                continue
             if not queue and not added:
                 time.sleep(0.005)
     except (NativeError, URLTimeoutError) as exc:
