@@ -23,6 +23,19 @@ PAGE = "https://fixture.test/catalog"
 PRICE = "https://fixture.test/items/price"
 # A refused worker exits by itself or, on a busy host, through the parent's own cancellation.
 STOPPED = (0, 0x42524443 if sys.platform == "win32" else -signal.SIGKILL)
+# Freed at once: only the peak of the process that runs it stays above the worker limit.
+PEAK = 'b"x" * htmljs.PROCESS_LIMIT'
+HEAVY_WORKER = f"""command = htmljs.child_command
+source = 'import sys; from brewdoc import htmljs; {PEAK}; htmljs._worker_fd(int(sys.argv[1]), int(sys.argv[2]))'
+htmljs.child_command = lambda operation, *operands: (
+    [sys.executable, "-I", "-c", source, *operands] if operation == "js" else command(operation, *operands))"""
+CAPTURE = """
+body = b'<html><body><p id="offer">Loading...</p><script>document.getElementById("offer").textContent="30 EUR"</script></body></html>'
+page = {"status": 200, "headers": (("Content-Type", "text/html"),), "body": body, "entity": body}
+htmlurl._request = lambda *args, **options: page
+code, receipt, markdown = htmlurl._run_url("https://fixture.test/", render_js="always", body_only=True)
+print(json.dumps([code, receipt["acquisition"]["capture_status"], markdown]))
+"""
 ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
           "dom_name": "linkedom", "dom_version": "0.18.14"}
 
@@ -92,3 +105,18 @@ def test_native_worker_reaps_a_runaway_script_after_a_hard_quota_refusal(monkeyp
             destination.read_bytes(), [child.returncode in STOPPED for child in processes]) == (
         1, "refused", "javascript", [PAGE], "", b"previous", [True],
     ), "The parent must reap its only worker without a crash and withhold the interrupted result."
+
+
+@pytest.mark.parametrize("peak,expected", [
+    (PEAK, [0, "settled", "30 EUR\n"]),
+    (HEAVY_WORKER, [1, "refused", ""]),
+], ids=["caller", "worker"])
+def test_memory_limit_counts_the_worker_and_not_its_caller(peak, expected):
+    # GIVEN a separate process where either the caller or its worker has once held more than the worker limit
+    script = "import json, sys\nfrom brewdoc import htmljs, htmlurl\n" + peak + CAPTURE
+    # WHEN that process renders a small page
+    child = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)
+    code, status, markdown = json.loads(child.stdout)
+    # THEN the caller's own memory never refuses the page, while the worker's always does
+    assert ([code, status, readable_projection(markdown)], child.stderr) == (expected, ""), (
+        "Only memory used by the worker itself may count against its limit.")

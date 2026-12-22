@@ -35,7 +35,7 @@ MAX_DENSE_CELLS = 100_000
 STORED_NUMBERS = "Stored numbers shown; date formats were not applied."
 UNMARKED_FACTS = ("All stored values are shown, but formula errors, missing cached results, merged ranges and explicit "
                   "blanks may be unmarked and appear empty or as 0: %s.")
-UNFINISHED = "native reader did not finish this sheet"
+UNREAD = "native reader could not fully read this sheet"
 
 VBA_PROJECT_KEY = "vba/project/000001"
 VBA_RELATIONSHIP_TYPE = "http://schemas.microsoft.com/office/2006/relationships/vbaProject"
@@ -240,10 +240,10 @@ def _sheet_values(book, path: Path, name: str, alias: str | None, cells: list, b
     """Load calamine values, or refuse a sheet whose cells could be lost; None means complete stored values."""
     limit = None if scan is None or ordinal in scan.finished else scan.stopped()
     suffix = path.suffix.lower()
-    # Every ZIP reader marks a sheet as finished; a native error can end one early without any limit.
-    early = scan is not None and suffix != ".xls" and ordinal not in scan.finished
-    gap = limit or (UNFINISHED if early else None)
-    lost = scan is not None and bool(gap or ordinal in scan.lost)
+    # Every ZIP reader marks a sheet as finished; a native error can end one early or skip a cell without any limit.
+    unread = scan is not None and (ordinal in scan.lost or suffix != ".xls" and ordinal not in scan.finished)
+    gap = limit or (UNREAD if unread and suffix != ".xls" else None)
+    lost = bool(limit or unread)
     if alias is not None:
         try:
             if suffix in (".ods", ".xls"):

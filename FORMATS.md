@@ -973,9 +973,10 @@ EPUB images with alt text become Markdown image links; DOCX images remain omitte
 Since 0.4.1, these inclusive limits apply to Brewdoc-owned DOCX/PPTX reads and
 workbook relationship, formula and VBA reads. PPTX embedded picture reads are
 included. The cell rescan for [large workbooks](#workbook-projection-and-artifacts) has the
-same maxima with separate counters. It reads only the selected sheets, except in XLS, where
-one stream holds them all. BrewDoc can check a sheet's size again before loading its values.
-That check has its own counters and accepts an XLSB sheet part up to 256 MiB.
+same maxima with separate counters. It reads only the selected sheets. XLS and ODS keep
+all sheets in one part, so unselected sheets count toward the limits. BrewDoc can check a
+sheet's size again before loading its values. That check has its own counters and accepts an
+XLSB sheet part up to 256 MiB.
 Native python-calamine value parsing is outside this envelope.
 
 | Budget | Maximum |
@@ -1026,8 +1027,10 @@ are unchanged. A file below these limits can still require substantial memory/ti
 Readable grids use generated `Row` and spreadsheet-letter column headers, with source
 row numbers and literal A1 addresses. The first source row remains data. Source sheet
 ordinals and occupied ranges survive selection; sparse distant cells do not imply a filled
-rectangle. Source error values, missing cached results and explicit blanks remain distinct,
-except in a sheet with the `All stored values are shown` notice described below.
+rectangle. Source error values, missing cached results and explicit blanks remain distinct
+with three exceptions: a sheet with the `All stored values are shown` notice and an unreadable XLS
+record, both described below, and an error in an XLSB short cell record (types 12-18), which
+appears empty without that notice.
 Merge ranges are retained without inventing values for covered cells. `--sheet` selects
 only the readable projection and legacy artifacts; inspection still reads all source sheets,
 including hidden structures.
@@ -1038,10 +1041,16 @@ BrewDoc reads for sheets whose filled cells span at most 2,000,000 cells, counti
 cells between them. Beyond that, XLSX, XLSM, XLSB and XLS dates appear as stored numbers and
 the sheet says `Stored numbers shown; date formats were not applied.`
 
-If the scan cannot finish but all values are available, the sheet has a notice that starts
-with `All stored values are shown, but` and gives the reason. Formula errors and missing
-results can then appear empty or as 0. If cells could be missing,
-conversion refuses with `sheet '<name>' cannot be rendered completely: <reason>`.
+Complete large workbooks need more time and memory than in 0.11.0, which dropped rows. On
+macOS ARM64, the measured peak for one sheet with 2 million cells was about 2.3 GiB for XLS
+and 1.9 GiB for XLSB.
+
+If the scan cannot finish or cannot read a cell but the values can be loaded, the sheet has
+a notice that starts with `All stored values are shown, but` and gives the reason. Formula
+errors and missing results can then appear empty or as 0. In XLS the notice appears only when
+the scan stops early. Other unreadable XLS records leave the `cells` coverage in the
+inspection report `partial`. If the values cannot be loaded within the limits, conversion
+refuses with `sheet '<name>' cannot be rendered completely: <reason>`.
 
 For root `.ods` workbooks, complete horizontal repeats of at least 16 identical styled explicit
 blank cells can be summarized. Eligibility uses consecutive, matching native `content.xml`
@@ -1077,6 +1086,8 @@ within the span limit above, dates use ISO days and exposed datetime values reta
 `isoformat()` precision.
 No timezone or unexposed time is inferred from source formatting. Workbook cells and labels
 preserve ordinary Unicode, with the existing named control/ligature cleanup and whitespace handling.
+ODS text without a value type and XLSB rich text can come out as empty cells without a notice,
+as in 0.11.0. The inspection report keeps that text.
 Formula Markdown contains cached values, not recalculated results.
 
 ## OpenDocument text and presentations
