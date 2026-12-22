@@ -83,6 +83,7 @@ jobs:
               sys.exit("Unexpected Python version or architecture")'
           "$1" -I -m pip install --disable-pip-version-check ./brewdoc-*.whl pytest==9.2.0
           "$1" -I -m pip check
+          "$1" -I -m brewdoc --self-check
           "$1" -I -c 'import sys
           sys.path.insert(0, "")
           import verify_install

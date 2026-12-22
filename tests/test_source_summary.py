@@ -12,7 +12,7 @@ from brewdoc import _source_summary, inspection, service
 from test_contract import OFFICE, PACKAGE, docx
 from test_extraction_regressions import _image_button_pdf
 from test_inspect_pdf import _pdf
-from test_presentations import A, P, base_parts, pptx, slide
+from test_presentations import base_parts, pptx, slide
 from test_spreadsheets import ZERO_SHEET_PROJECT, formula_book, rewrite_member, vba_book, vba_relationship
 
 REPORT = "To save the full report, %sadd `--artifact inspection/report=report.json`."

@@ -7,7 +7,7 @@ import time
 import pytest
 
 from brewdoc.htmljs import render
-from test_html_js_content import IDLE, native_supported
+from test_html_js_content import native_supported
 from test_html_js_settle import SIMULATED_CLOCK
 from test_html_timeout import _replace_worker
 

@@ -267,7 +267,7 @@ def test_sheet_selection_keeps_unselected_hidden_values_and_formulas_in_the_repo
 def test_nested_zip_limits_are_reported_with_shared_consumption_and_exhaustion():
     # GIVEN separate nested archives sharing one physical-read allowance
     context = InspectionContext()
-    document = context.document(b"source", "source.docx", parent=None, location={"kind": "source"})
+    context.document(b"source", "source.docx", parent=None, location={"kind": "source"})
     context.zip_budget.limits["consumed_bytes"] = 3
     first, second = io.BytesIO(), io.BytesIO()
     with zipfile.ZipFile(first, "w") as archive:

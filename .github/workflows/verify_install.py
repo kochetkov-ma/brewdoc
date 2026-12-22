@@ -1159,7 +1159,6 @@ def probe_js(render_js: bool) -> dict:
 
 def _probe_installed_js(enabled: bool) -> dict:
     """Check bounded capture or the exact refusal before HTTP."""
-    import brewdoc
     from brewdoc import BrewdocError
     from brewdoc.htmljs import _check_runtime
 
