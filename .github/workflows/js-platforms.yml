@@ -64,7 +64,7 @@ jobs:
         shell: bash
         run: |
           uv build --wheel --no-sources --out-dir "$RUNNER_TEMP/probe"
-          cp tests/test_html_js_platforms.py "$RUNNER_TEMP/probe/"
+          cp tests/test_html_js_platforms.py .github/workflows/verify_install.py "$RUNNER_TEMP/probe/"
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp tests/test_html_js_windows.py "$RUNNER_TEMP/probe/"
           fi
@@ -83,6 +83,11 @@ jobs:
               sys.exit("Unexpected Python version or architecture")'
           "$1" -I -m pip install --disable-pip-version-check ./brewdoc-*.whl pytest==9.2.0
           "$1" -I -m pip check
+          "$1" -I -c 'import sys
+          sys.path.insert(0, "")
+          import verify_install
+          size = verify_install.installed_url_runtime(sys.platform != "win32")["added_installed_bytes"]
+          print("JavaScript support:", size, "of", verify_install.URL_RUNTIME_LIMIT, "bytes")'
           "$1" -I -m pytest -q -rs --junitxml=results.xml test_html_js_*.py
           "$1" -I -c 'import sys, xml.etree.ElementTree as ET
           root = ET.parse("results.xml")

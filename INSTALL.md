@@ -248,7 +248,7 @@ No Node/browser/driver/engine downloads occur during conversion. Explicit --url
 fetches the requested page or document and page resources under the [URL policy](FORMATS.md#url-acquisition).
 Explicit `--render-js auto` and `--render-js always` check the engine before HTTP and
 allow the HN Algolia search POST exception.
-From source, run `uv sync --locked` and `uv run --locked brewdoc --url URL`.
+From a repository checkout, run `uv sync --locked` and `uv run --locked brewdoc --url URL`.
 
 ## npm and npx
 
@@ -256,7 +256,7 @@ The npm channel targets Linux x64/glibc and macOS ARM64 only. Windows uses the
 GitHub native archive or Python installation above; there is no Windows npm package.
 
 Use npm/npx only when listed as available in [the release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.0).
-The launcher tests use Node 24.24.0 and npm 12.2.3.
+The launcher needs Node 24.21 to 26. CI tests Node 24.24.0 and 26.13.0 with npm 12.2.3.
 Keep optional platform packages enabled. Missing packages/unsupported targets refuse.
 
 ```sh

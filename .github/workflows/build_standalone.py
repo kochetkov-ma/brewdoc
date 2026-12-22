@@ -438,6 +438,16 @@ def archive_bundle(root: Path, destination: Path, archive_format: str) -> dict:
     return records
 
 
+def pack_bundle(root: Path, asset: Path, target: str, archive_format: str) -> dict:
+    """Archive a finished bundle; refuse unused files and a download above its reviewed limit."""
+    records = archive_bundle(root, asset, archive_format)
+    unused = [name for name in records if UNUSED_FILES.match(name.removeprefix('brewdoc/_internal/'))]
+    if unused:
+        raise ValueError('Unused files entered the standalone bundle: ' + ', '.join(unused[:5]))
+    verifier().check_size(asset.name, asset.stat().st_size, SIZE_BUDGET[target])
+    return records
+
+
 def extract_archive(archive_path: Path, destination: Path, expected: dict) -> Path:
     """Validate headers and bytes against accepted build evidence before extraction."""
     destination.mkdir(parents=True, exist_ok=False)
@@ -946,12 +956,6 @@ def check_freeze(log: str, report: str) -> None:
         raise ValueError('Review the importers of excluded modules: ' + ', '.join(changed))
 
 
-def check_size(name: str, size: int, limit: int) -> None:
-    """Stop a build whose download outgrew its reviewed budget."""
-    if size > limit:
-        raise ValueError(f'{name} exceeds its size budget: {size} > {limit} bytes')
-
-
 def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: bool = False) -> None:
     """Freeze the accepted wheel in an isolated managed interpreter and seal its oracle."""
     data = facts(checkout, target)
@@ -1064,11 +1068,7 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
                                       'python': data['python'], 'target': target})
     archive_format = data['targets'][target]['archive']
     asset = output / f'brewdoc-{version}-{target}.{archive_format}'
-    records = archive_bundle(root, asset, archive_format)
-    unused = [name for name in records if UNUSED_FILES.match(name.removeprefix('brewdoc/_internal/'))]
-    if unused:
-        raise ValueError('Unused files entered the standalone bundle: ' + ', '.join(unused[:5]))
-    check_size(asset.name, asset.stat().st_size, SIZE_BUDGET[target])
+    records = pack_bundle(root, asset, target, archive_format)
     executable = 'brewdoc/brewdoc' + ('.exe' if target == 'windows-x64' else '')
     manifest = {'schema': 1, 'source_sha': producer['checkout_sha'], 'version': version,
                 'verification_scope': 'smoke' if smoke else 'full',

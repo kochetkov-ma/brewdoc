@@ -129,15 +129,6 @@ def test_freeze_admits_only_reviewed_imports_of_excluded_modules_and_stripped_li
         assert BUILDER.check_freeze(log, FREEZE_REPORT.replace(*changed, 1)) is None, 'the reviewed report must pass'
 
 
-def test_download_budget_admits_its_exact_limit_and_names_any_excess():
-    # GIVEN a download at its reviewed limit
-    assert BUILDER.check_size('bundle.tar.gz', 10, 10) is None, 'the exact budget is still allowed'
-    # WHEN the archive grows by one byte
-    # THEN the build stops and names the file, its size and its budget
-    with pytest.raises(ValueError, match=r'^bundle\.tar\.gz exceeds its size budget: 11 > 10 bytes$'):
-        BUILDER.check_size('bundle.tar.gz', 11, 10)
-
-
 def native_record(tmp_path, target='linux-x64'):
     """Create a bounded real archive and its sealed admission record."""
     directory = tmp_path / target

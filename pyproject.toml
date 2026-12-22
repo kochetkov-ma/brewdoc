@@ -54,26 +54,13 @@ packages = ["src/brewdoc"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "/.gitattributes",
-    "/.github/dependabot.yml",
-    "/.github/distribution.json",
-    "/.github/npm-diagnostic-public.pem",
-    "/.github/standalone-licenses",
-    "/.github/workflows",
-    "/.gitignore",
-    "/.python-version",
     "/FORMATS.md",
     "/INSTALL.md",
     "/LICENSE",
     "/README.md",
-    "/RELEASING.md",
-    "/benchmarks",
     "/llms.txt",
-    "/npm",
     "/pyproject.toml",
     "/src",
-    "/tests",
-    "/uv.lock",
 ]
 
 [tool.uv]
