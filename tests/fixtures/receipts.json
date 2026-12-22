@@ -854,7 +854,7 @@
   "receipt_schema": "brewdoc.receipt/1",
   "route": "presentation",
   "tables": 1,
-  "text_regions": 30,
+  "text_regions": 14,
   "unit_keys": [
    "slide/000001",
    "slide/000002",

@@ -14,6 +14,7 @@ from inspection_contract import rendering_result, rendering_stdout
 import brewdoc
 from brewdoc import common
 from brewdoc.cli import main
+from brewdoc.pptx import ROUTE as PRESENTATION_ROUTE
 from test_contract import zero_tally
 from test_documents import docx
 from test_output import tree_state
@@ -454,8 +455,7 @@ def presentation_refusal(path, reason):
     """Pin the complete existing zero-slide presentation refusal."""
     return {
         **doc_refusal(path, reason), "route": "presentation", "unit_kind": "slide",
-        "not_carried": ["charts, SmartArt and embedded objects", "image pixels, audio and video",
-                        "animations, transitions, layout and master text, styling and visual positioning"],
+        "not_carried": list(PRESENTATION_ROUTE.not_carried),
     }
 
 

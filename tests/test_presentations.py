@@ -11,7 +11,7 @@ import brewdoc
 from inspection_contract import rendering_bytes, rendering_result
 from brewdoc import common
 from brewdoc.cli import main
-from brewdoc.pptx import render_presentation
+from brewdoc.pptx import ROUTE, render_presentation
 from test_contract import NOT_APPLICABLE, schema_two
 
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -31,8 +31,7 @@ def test_empty_presentation_keeps_exact_zero_unit_document_and_success_receipt(t
     parts["deck/presentation.xml"] = main_xml
     path = pptx(tmp_path / "empty.pptx", parts)
     out = tmp_path / "empty.md"
-    omissions = ["charts, SmartArt and embedded objects", "image pixels, audio and video",
-                 "animations, transitions, layout and master text, styling and visual positioning"]
+    omissions = list(ROUTE.not_carried)
     expected = schema_two(path, "\n", **NOT_APPLICABLE, name="empty.pptx", suffix=".pptx",
                           route="presentation", unit="slide", count=0, keys="none", pages=0,
                           sheets=0, chapters=0, tables=0, text_regions=0,
@@ -241,7 +240,7 @@ def test_grouped_text_preserves_paragraph_run_tab_break_order_and_sanitises(tmp_
 
     # THEN XML order and line boundaries are retained through the shared ASCII sanitizer
     assert body(markdown) == (
-        '<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Cafe"\n\nA B\nCafe\n?D\n'
+        '<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Cafe"\n\nA B\nCafe\n\n?D\n'
     ), "group recursion, paragraph order, tabs, breaks and Unicode folding must be exact"
     assert tally == {
         **zero_tally(slides=1, text_regions=1),
@@ -274,7 +273,7 @@ def test_presentation_service_preserves_unicode_across_slide_and_notes(tmp_path)
         '<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Café"\n\nПривет 東京\n\n'
         '| Имя | 東京 |\n| --- | --- |\n\n'
         'Image: name="Фото"; size=120x80 EMU; alt="夜"; caption="Тест"; '
-        'source=external; bytes=unknown\n\nSpeaker notes:\nПока\n'
+        'source=external; bytes=unknown\n\nSpeaker notes:\n\nПока\n'
     ), "slide fields and notes must retain their exact Unicode text in UTF-8 output"
 
 
@@ -324,7 +323,7 @@ def test_notes_append_only_body_placeholder_text_after_slide_content(tmp_path):
     # THEN the one body placeholder follows slide content and notes furniture is absent
     assert body(markdown) == (
         '<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Untitled"\n\n'
-        'Slide text\n\nSpeaker notes:\nFirst note\nSecond note\n'
+        'Slide text\n\nSpeaker notes:\n\nFirst note\n\nSecond note\n'
     ), "speaker notes must follow content and contain only body-placeholder text"
     assert tally == zero_tally(slides=1, text_regions=2), (
         "slide content and the combined notes block must be two text regions"
@@ -423,8 +422,11 @@ def test_api_cli_receipt_out_and_workbook_option_contracts_are_exact(tmp_path, c
         "dropped": zero_tally()["dropped"], "file_ok": True,
         "markdown_schema": "brewdoc.markdown/2",
         "not_carried": [
-            "charts, SmartArt and embedded objects", "image pixels, audio and video",
-            "animations, transitions, layout and master text, styling and visual positioning",
+            "images, charts, diagrams and embedded objects - only names and alternative text",
+            "audio and video, comments, links of whole pictures and shapes",
+            "date, footer and slide number placeholders", "notes pages apart from the notes",
+            "text styling other than bold, italic, strikethrough, superscript and subscript",
+            "animations, transitions, visual positioning, layout and master text",
         ],
         "out": None, "reason": "presentation rendered: 1 slides, 0 tables, 1 text regions, 0 column splits",
         "receipt_schema": "brewdoc.receipt/1", "route": "presentation",
@@ -593,9 +595,6 @@ def test_required_opc_and_slide_boundaries_refuse_exactly(tmp_path, mutate, reas
             "rPic", "chart", "../media/image.bin")), {},
                      "picture relationship rPic has the wrong type in deck/slides/one.xml",
                      id="wrong-picture-type"),
-        pytest.param(slide(picture("rPic")), relationships(relationship(
-            "rPic", "image", "../media/missing.bin")), {},
-                     "OOXML part is missing: deck/media/missing.bin", id="missing-picture-part"),
     ],
 )
 def test_referenced_optional_parts_refuse_at_their_actual_boundary(
@@ -624,9 +623,6 @@ def test_referenced_optional_parts_refuse_at_their_actual_boundary(
 @pytest.mark.parametrize(
     ("relations", "reason"),
     [
-        pytest.param(relationships(),
-                     "picture relationship rPic is missing in deck/slides/one.xml",
-                     id="missing-picture-relationship"),
         pytest.param(relationships(
             relationship("rPic", "image", "../media/one.bin"),
             relationship("rPic", "image", "../media/two.bin")),
@@ -639,7 +635,7 @@ def test_referenced_optional_parts_refuse_at_their_actual_boundary(
     ],
 )
 def test_picture_relationship_defects_refuse_without_partial_output(tmp_path, relations, reason):
-    # GIVEN a picture whose required relationship is missing, duplicated or package-escaping
+    # GIVEN a picture whose relationship is duplicated or package-escaping
     parts = base_parts([("rId1", "slides/one.xml", False)])
     parts["deck/slides/one.xml"] = slide(picture("rPic"))
     parts["deck/slides/_rels/one.xml.rels"] = relations
@@ -653,7 +649,7 @@ def test_picture_relationship_defects_refuse_without_partial_output(tmp_path, re
     assert (code, receipt["file_ok"], receipt["route"], receipt["unit_kind"],
             receipt["units"], receipt["out"], receipt["reason"], markdown) == (
         1, False, "presentation", "slide", 0, None, reason, "",
-    ), "a referenced picture must never be omitted when its relationship is invalid"
+    ), "an ambiguous or escaping picture relationship must refuse the presentation"
     assert not out.exists(), "an invalid picture relationship must not create output"
 
 

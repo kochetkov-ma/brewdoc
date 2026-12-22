@@ -1,16 +1,27 @@
-"""PPTX adapter: declared slides, DrawingML text, tables, notes and image facts."""
+"""PPTX adapter: declared slides with their text, lists, tables, notes and the facts of pictures and objects."""
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 import zipfile
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
+from functools import partial
+from itertools import groupby
 from pathlib import Path
+from typing import NamedTuple
 
-from brewdoc.common import (BrewdocError, Rendered, Route, _ZipBudget, _assemble,
-                            _check_zip_members, _local_name, _relationship_part,
-                            _resolve_ooxml_part, _xml_part, _zip_member_size, new_tally,
-                            reading, sanitise)
+from brewdoc._formula import linear_formula, office_formula
+from brewdoc._pptx_layouts import (BULLET, FURNITURE, LEVELS, TITLES, Layouts, Levels, Paragraph, Placeholder,
+                                   child, declared_bullet, declared_levels, labelled, placeholder, related_part)
+from brewdoc._symbols import symbol_text
+from brewdoc.common import (BrewdocError, Rendered, Route, TextRun, _alternate_branches, _ascii_integer,
+                            _assemble, _check_zip_members, _escape_markdown_text, _flat_list,
+                            _link_target, _list_marker, _local_name, _object_line, _relationship_part,
+                            _resolve_ooxml_part, _run_label, _run_text, _source_lines, _xml_part,
+                            _zip_member_size, _ZipBudget, new_tally, reading, sanitise)
 
 TRANSITIONAL_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 STRICT_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships"
@@ -22,34 +33,45 @@ IMAGE_TYPES = {TRANSITIONAL_REL + "/image", STRICT_REL + "/image"}
 RELATIONSHIP_NAMESPACES = {TRANSITIONAL_REL, STRICT_REL}
 
 TRUE_VALUES = {"1", "on", "true"}
-TITLE_PLACEHOLDERS = {"title", "ctrTitle"}
-SHAPE_NAMES = {"sp", "grpSp", "graphicFrame", "pic"}
+FALSE_VALUES = {"0", "off", "false"}
+SHAPE_NAMES = {"sp", "graphicFrame", "pic", "cxnSp", "contentPart", "grpSp"}
+# Frames by the last part of their graphicData URI; anything else is an embedded object.
+FRAME_KINDS = {"chart": "Chart", "chartex": "Chart", "diagram": "Diagram"}
+# What the receipt counts in one document.
+UNPRINTED = "alternative text of shapes with text"
+UNNAMED = "shapes without text or alternative text"
+# The marker of a top-level item; every other line of a list block is indented.
+ITEM_RE = re.compile(r"\A(?:[-*]|[0-9]+[.)])")
+OTHER_MARKER = str.maketrans("-*.)", "*-).")
+
+type Branches = dict[ET.Element, ET.Element | None]
+type Targets = dict[str | None, str | None]
+type Writer = Callable[[list[TextRun]], str]
+# A finished block, text that waits for its layout, or an optional picture measured after all required parts.
+type Pending = tuple | _Text | Callable[[], str]
 
 
-def _child(node: ET.Element, name: str) -> ET.Element | None:
-    return next((child for child in node if _local_name(child.tag) == name), None)
+class _Text(NamedTuple):
+    """Text of one shape, or of the notes in `part`. It waits for the layout, read after all required parts."""
+
+    paragraphs: list[Paragraph]
+    levels: Levels
+    placeholder: Placeholder | None = None
+    part: str = ""
+
+
+def _required_member(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> str:
+    """Return the name of one required member after rejecting ambiguous duplicates."""
+    _check_zip_members(package, budget)
+    count = package.namelist().count(part)
+    if count != 1:
+        raise BrewdocError("OOXML part %s: %s" % ("occurs more than once" if count else "is missing", part))
+    return part
 
 
 def _required_xml(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> ET.Element:
-    """Read one required XML part and reject ambiguous duplicate archive members."""
-    _check_zip_members(package, budget)
-    matches = [item for item in package.infolist() if item.filename == part]
-    if not matches:
-        raise BrewdocError("OOXML part is missing: %s" % part)
-    if len(matches) > 1:
-        raise BrewdocError("OOXML part occurs more than once: %s" % part)
-    return _xml_part(package, part, budget)
-
-
-def _required_size(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> int:
-    """Count required binary bytes after rejecting ambiguous duplicate archive members."""
-    _check_zip_members(package, budget)
-    matches = [item for item in package.infolist() if item.filename == part]
-    if not matches:
-        raise BrewdocError("OOXML part is missing: %s" % part)
-    if len(matches) > 1:
-        raise BrewdocError("OOXML part occurs more than once: %s" % part)
-    return _zip_member_size(package, matches[0], budget)
+    """Read one required XML part."""
+    return _xml_part(package, _required_member(package, part, budget), budget)
 
 
 def _required_relationships(package: zipfile.ZipFile, part: str,
@@ -102,9 +124,9 @@ def _presentation_part(package: zipfile.ZipFile, budget: _ZipBudget) -> str:
     return _resolve_ooxml_part("", relationship.attrib.get("Target", ""))
 
 
-def _related_part(relationships: tuple[ET.Element, ...], relation_id: str,
-                  allowed_types: set[str], source_part: str, noun: str,
-                  *, external: bool = False) -> tuple[str, ET.Element]:
+def _required_target(relationships: tuple[ET.Element, ...], relation_id: str,
+                     allowed_types: set[str], source_part: str, noun: str,
+                     *, external: bool = False) -> tuple[str, ET.Element]:
     """Resolve one exact typed relationship after rejecting ambiguity and unsafe targets."""
     matches = [item for item in relationships if item.attrib.get("Id") == relation_id]
     if not matches:
@@ -128,80 +150,138 @@ def _related_part(relationships: tuple[ET.Element, ...], relation_id: str,
 
 def _shape_tree(root: ET.Element, noun: str, part: str) -> ET.Element:
     """Return a required common-slide shape tree from its named part."""
-    common_slide = _child(root, "cSld")
-    tree = _child(common_slide, "spTree") if common_slide is not None else None
+    tree = child(child(root, "cSld"), "spTree")
     if tree is None:
         raise BrewdocError("%s shape tree is missing in %s" % (noun, part))
     return tree
 
 
-def _shape_nodes(tree: ET.Element):
-    """Yield renderable shape-tree children in XML order, descending into groups in place."""
-    for child in tree:
-        name = _local_name(child.tag)
-        if name == "grpSp":
-            yield from _shape_nodes(child)
-        elif name == "AlternateContent":
-            fallback = _child(child, "Fallback")
-            if fallback is not None:
-                yield from _shape_nodes(fallback)
-        elif name in SHAPE_NAMES:
-            yield child
+def _link_targets(relationships: Iterable[ET.Element]) -> Targets:
+    """Map relationship ids to safe external links; an ambiguous id or a bookmark keeps only its label."""
+    targets = {}
+    for item in relationships:
+        key, target = item.get("Id"), item.get("Target", "")
+        external = (key not in targets and item.get("Type", "").endswith("/hyperlink")
+                    and item.get("TargetMode") == "External" and not target.startswith("#"))
+        targets[key] = _link_target(target)[1] if external else None
+    return targets
 
 
-def _text_body(node: ET.Element) -> ET.Element | None:
-    """Return a node's direct text body without inheriting layout or nested content."""
-    return next((child for child in node if _local_name(child.tag) == "txBody"), None)
+def _linked(runs: Iterable[TextRun], targets: Targets) -> list[TextRun]:
+    """Replace the relationship ids that `_text_run` left in `target` with safe targets."""
+    return [replace(run, target=targets.get(run.target)) if run.target else run for run in runs]
 
 
-def _paragraph_lines(paragraph: ET.Element, clean: Callable[[str], str]) -> list[str]:
-    """Preserve run order while turning DrawingML tabs and breaks into plain lines."""
-    lines, current = [], []
-    for element in paragraph.iter():
-        name = _local_name(element.tag)
-        if name == "t":
-            current.append(element.text or "")
-        elif name == "tab":
-            current.append(" ")
-        elif name == "br":
-            lines.append("".join(current))
-            current = []
-    lines.append("".join(current))
-    return [text for line in lines if (text := clean(line).strip())]
+def _shape_nodes(tree: ET.Element, branches: Branches) -> Iterator[tuple[ET.Element, bool]]:
+    """Yield shapes and groups in XML order, descending in place into groups and chosen alternatives.
+    The flag marks shapes of an `mc:Choice`, which readers may leave out, so their damage never refuses."""
+    pending = [(node, False) for node in reversed(tree)]
+    while pending:
+        node, offered = pending.pop()
+        if _local_name(node.tag) in SHAPE_NAMES:
+            yield node, offered
+        if _local_name(node.tag) == "grpSp" or branches.get(node) is not None:
+            inside = branches.get(node, node)
+            offered = offered or _local_name(inside.tag) == "Choice"
+            pending.extend((item, offered) for item in reversed(inside))
 
 
-def _shape_lines(shape: ET.Element, clean: Callable[[str], str]) -> list[str]:
-    """Read direct text-body paragraphs in document order."""
-    body = _text_body(shape)
-    if body is None:
-        return []
-    lines = []
-    for paragraph in body:
-        if _local_name(paragraph.tag) == "p":
-            lines.extend(_paragraph_lines(paragraph, clean))
-    return lines
+def _text_run(run: ET.Element) -> TextRun:
+    """Read one run or field with its direct formatting; `target` holds a relationship id until it is written."""
+    text = "".join(item.text or "" for item in run if _local_name(item.tag) == "t")
+    properties = child(run, "rPr")
+    if properties is None:
+        return TextRun(text)
+    for name in ("sym", "latin"):
+        font = child(properties, name)
+        text = text if font is None else symbol_text(text, font.get("typeface"))
+    link = child(properties, "hlinkClick")
+    raised = re.match("(-?)[1-9]", properties.get("baseline", ""))          # 30000 or, in Strict files, 30%
+    return TextRun(text, bold=properties.get("b") in TRUE_VALUES, italic=properties.get("i") in TRUE_VALUES,
+                   strike=properties.get("strike") in ("sngStrike", "dblStrike"),
+                   position={"": "super", "-": "sub"}[raised[1]] if raised else "",
+                   target=None if link is None else _relationship_attribute(link, "id"))
 
 
-def _placeholder_type(shape: ET.Element) -> str | None:
-    """Return a shape's declared placeholder type without layout inheritance."""
-    non_visual = _child(shape, "nvSpPr")
-    properties = _child(non_visual, "nvPr") if non_visual is not None else None
-    placeholder = _child(properties, "ph") if properties is not None else None
-    return placeholder.attrib.get("type") if placeholder is not None else None
+def _paragraph_runs(paragraph: ET.Element, branches: Branches) -> list[TextRun]:
+    """Read text, breaks, fields and formulas of one paragraph in source order."""
+    runs, pending = [], list(reversed(paragraph))
+    while pending:
+        node = pending.pop()
+        name = _local_name(node.tag)
+        if name in ("r", "fld"):
+            runs.append(_text_run(node))
+        elif name == "t":
+            runs.append(TextRun(node.text or ""))
+        elif name in ("br", "tab"):
+            runs.append(TextRun("\n" if name == "br" else " "))
+        elif name == "oMath":
+            runs.append(TextRun(linear_formula(office_formula(node))))
+        elif name == "oMathPara":                 # each display formula is a paragraph of its own
+            for formula in (item for item in node if _local_name(item.tag) == "oMath"):
+                runs += [TextRun("\n\n"), TextRun(linear_formula(office_formula(formula)))]
+            runs.append(TextRun("\n\n"))
+        elif name not in ("pPr", "endParaRPr") and (chosen := branches.get(node, node)) is not None:
+            pending.extend(reversed(chosen))
+    return runs
 
 
-def _title_shape(tree: ET.Element, clean: Callable[[str], str]) -> tuple[ET.Element | None, str]:
-    """Select the first non-empty title placeholder and its sanitized label."""
-    for shape in _shape_nodes(tree):
-        if _local_name(shape.tag) != "sp" or _placeholder_type(shape) not in TITLE_PLACEHOLDERS:
+def _text(shape: ET.Element, branches: Branches, key: Placeholder | None = None, part: str = "") -> _Text:
+    """Read the paragraphs of a shape or cell; PowerPoint neither shows nor counts one without characters."""
+    body, paragraphs = child(shape, "txBody"), []
+    for paragraph in () if body is None else body:
+        runs = _paragraph_runs(paragraph, branches) if _local_name(paragraph.tag) == "p" else ()
+        if any(run.text for run in runs):
+            properties = child(paragraph, "pPr")
+            level = _ascii_integer(None if properties is None else properties.get("lvl"), 0)
+            paragraphs.append((min(max(level, 0), LEVELS - 1), declared_bullet(properties), runs))
+    return _Text(paragraphs, declared_levels(child(body, "lstStyle")), key, part)
+
+
+def _label(text: _Text) -> str:
+    """Return the visible text of a shape or cell on one line."""
+    return " ".join(filter(None, (_run_label(runs) for _level, _bullet, runs in text.paragraphs)))
+
+
+def _written(text: _Text, inherited: list[Levels], write: Writer,
+             *, cell: bool = False) -> Iterator[tuple[int, str, str]]:
+    """Yield level, list marker and Markdown of each visible paragraph; a cell keeps numbers as text."""
+    for level, label, runs in labelled(text.paragraphs, [text.levels, *inherited]):
+        marker, prefix = _list_marker(label) if label else ("", "")
+        if cell:
+            marker, prefix = "", "" if label in ("", BULLET) else label + " "
+        line = write([TextRun(prefix), *runs])
+        if _run_label(runs) if prefix else line:
+            yield level, marker, line
+
+
+def _add_text(blocks: list[tuple], text: _Text, inherited: list[Levels], write: Writer) -> None:
+    """Append paragraphs as blocks and unbroken bullets and numbers as lists, apart from a list before them."""
+    for listed, group in groupby(_written(text, inherited, write), key=lambda item: bool(item[1])):
+        if not listed:
+            blocks += [("text", _source_lines(line), "") for _level, _marker, line in group]
             continue
-        lines = _shape_lines(shape, clean)
-        if lines:
-            return shape, " ".join(lines)
-    return None, "Untitled"
+        new = _flat_list((level, marker, [("text", _source_lines(line))]) for level, marker, line in group)
+        last = ITEM_RE.match(blocks[-1][1][0]) if blocks and blocks[-1][0] == "list" else None
+        if last and last[0][-1] == ITEM_RE.match(new[0][1][0])[0][-1]:
+            # The first list would continue the one before it. Swapping all keeps the new ones apart as well.
+            new = [(kind, [ITEM_RE.sub(lambda marker: marker[0].translate(OTHER_MARKER), line) for line in lines], "")
+                   for kind, lines, _prefix in new]
+        blocks += new
 
 
-def _table_rows(table: ET.Element, clean: Callable[[str], str]) -> list[list[str]]:
+def _title(tree: ET.Element, branches: Branches) -> tuple[ET.Element | None, list[TextRun]]:
+    """Select the first visible title placeholder; a heading is bold by style, so its runs are not."""
+    for shape, _offered in _shape_nodes(tree, branches):
+        if _local_name(shape.tag) == "sp" and (placeholder(shape) or ("",))[0] in TITLES:
+            runs = [replace(run, bold=False, italic=False)
+                    for _level, _bullet, line in _text(shape, branches).paragraphs for run in (*line, TextRun("\n"))]
+            if _run_label(runs):
+                return shape, runs
+    return None, []
+
+
+def _table_rows(table: ET.Element, branches: Branches, found: Counter[str], write: Writer) -> list[list[str]]:
     """Keep DrawingML row and cell order while blanking merge continuations."""
     rows = []
     for row in table:
@@ -211,113 +291,145 @@ def _table_rows(table: ET.Element, clean: Callable[[str], str]) -> list[list[str
         for cell in row:
             if _local_name(cell.tag) != "tc":
                 continue
-            if (cell.attrib.get("hMerge", "").lower() in TRUE_VALUES
-                    or cell.attrib.get("vMerge", "").lower() in TRUE_VALUES):
+            text = _text(cell, branches)
+            if {cell.get("hMerge", "").lower(), cell.get("vMerge", "").lower()} & TRUE_VALUES:
+                found["merged-away cells with text"] += bool(_label(text))
                 cells.append("")
-                continue
-            lines = _shape_lines(cell, clean)
-            cells.append(" ".join(lines).replace("\n", " "))
+            else:
+                cells.append("\n".join(line for _level, _marker, line in _written(text, [], write, cell=True)))
         rows.append(cells)
     return rows
 
 
-def _clean_attribute(value: str | None, clean: Callable[[str], str], default: str) -> str:
-    """Normalize emitted XML metadata to one line."""
-    text = default if value is None or value == "" else value
-    return clean(text).replace("\n", " ").strip()
+def _attributes(node: ET.Element, clean: Callable[[str], str] = str) -> dict[str, str]:
+    """Return the name, alternative text and caption of a shape, each on one line."""
+    properties = next((found for item in node if (found := child(item, "cNvPr")) is not None), {})
+    return {field: " ".join(clean(properties.get(source, "")).split())
+            for field, source in (("name", "name"), ("alt", "descr"), ("caption", "title"))}
 
 
-def _picture_line(picture: ET.Element, package: zipfile.ZipFile,
-                  slide_part: str, relationships: tuple[ET.Element, ...], clean: Callable[[str], str],
-                  budget: _ZipBudget) -> str:
-    """Describe one picture from OOXML metadata without decoding or fetching pixels."""
-    properties = next((item for item in picture.iter() if _local_name(item.tag) == "cNvPr"), None)
+def _described(shape: ET.Element, text: str = "") -> bool:
+    """Tell whether a shape has alternative text other than its own text."""
+    attributes = _attributes(shape)
+    return not {attributes["alt"], attributes["caption"]} <= {"", text}
+
+
+def _picture_source(picture: ET.Element, package: zipfile.ZipFile, slide_part: str,
+                    relationships: tuple[ET.Element, ...], budget: _ZipBudget) -> tuple[str, str]:
+    """Say where the data of a picture is and count its bytes; an ambiguous, mistyped or escaping link refuses."""
     blip = next((item for item in picture.iter() if _local_name(item.tag) == "blip"), None)
     relation_id = None
     if blip is not None:
         relation_id = (_relationship_attribute(blip, "embed")
                        or _relationship_attribute(blip, "link"))
-    if not relation_id:
-        raise BrewdocError("picture relationship is missing in %s" % slide_part)
-    target, relationship = _related_part(relationships, relation_id, IMAGE_TYPES, slide_part,
-                                         "picture relationship", external=True)
-    if relationship.attrib.get("TargetMode") == "External":
-        source, byte_count = "external", "unknown"
-    else:
-        source, byte_count = "embedded", str(_required_size(package, target, budget))
-
-    shape_properties = _child(picture, "spPr")
-    transform = _child(shape_properties, "xfrm") if shape_properties is not None else None
-    extent = _child(transform, "ext") if transform is not None else None
-    cx = _clean_attribute(extent.attrib.get("cx") if extent is not None else None,
-                          clean, "unknown")
-    cy = _clean_attribute(extent.attrib.get("cy") if extent is not None else None,
-                          clean, "unknown")
-    name = _clean_attribute(properties.attrib.get("name") if properties is not None else None,
-                            clean, "none")
-    alt = _clean_attribute(properties.attrib.get("descr") if properties is not None else None,
-                           clean, "none")
-    caption = _clean_attribute(properties.attrib.get("title") if properties is not None else None,
-                               clean, "none")
-    return ('Image: name="%s"; size=%sx%s EMU; alt="%s"; caption="%s"; '
-            'source=%s; bytes=%s' % (name, cx, cy, alt, caption, source, byte_count))
+    if relation_id and any(item.get("Id") == relation_id and item.get("Target") for item in relationships):
+        target, relationship = _required_target(relationships, relation_id, IMAGE_TYPES, slide_part,
+                                                "picture relationship", external=True)
+        if relationship.get("TargetMode") == "External":
+            return "external", "unknown"
+        if target in package.namelist():
+            return "embedded", str(_zip_member_size(package, _required_member(package, target, budget), budget))
+    return "missing", "unknown"
 
 
-def _notes_block(package: zipfile.ZipFile, slide_part: str,
-                 relationships: tuple[ET.Element, ...], tally: dict,
-                 budget: _ZipBudget, clean: Callable[[str], str]) -> tuple | None:
+def _picture_line(package: zipfile.ZipFile, slide_part: str, relationships: tuple[ET.Element, ...],
+                  budget: _ZipBudget, clean: Callable[[str], str], picture: ET.Element,
+                  *, offered: bool = False) -> str:
+    """Describe one picture from OOXML metadata without decoding or fetching pixels."""
+    try:
+        source, byte_count = _picture_source(picture, package, slide_part, relationships, budget)
+    except Exception:                             # ZIP and inflate readers raise their own types
+        if not offered:
+            raise
+        source, byte_count = "missing", "unknown"
+    extent = child(child(child(picture, "spPr"), "xfrm"), "ext")
+    size = [" ".join(clean("" if extent is None else extent.get(side, "")).split()) or "unknown"
+            for side in ("cx", "cy")]
+    name, alt, caption = (value or "none" for value in _attributes(picture, clean).values())
+    return 'Image: name="%s"; size=%sx%s EMU; alt="%s"; caption="%s"; source=%s; bytes=%s' % (
+        *(_escape_markdown_text(value, preserve_unicode=True, quoted=True)
+          for value in (name, *size, alt, caption)), source, byte_count)
+
+
+def _notes_text(package: zipfile.ZipFile, slide_part: str, relationships: tuple[ET.Element, ...],
+                budget: _ZipBudget) -> Iterator[_Text]:
     """Read one optional notes part and retain only body-placeholder text."""
     notes = [item for item in relationships if item.attrib.get("Type") in NOTES_TYPES]
     if not notes:
-        return None
+        return
     if len(notes) > 1:
         raise BrewdocError("multiple notes relationships in %s" % slide_part)
     relation_id = notes[0].attrib.get("Id")
     if not relation_id:
         raise BrewdocError("notes relationship id is missing in %s" % slide_part)
-    notes_part, _relationship = _related_part(
+    notes_part, _relationship = _required_target(
         relationships, relation_id, NOTES_TYPES, slide_part, "notes relationship")
     root = _required_xml(package, notes_part, budget)
     if _local_name(root.tag) != "notes":
         raise BrewdocError("OOXML notes part has unexpected root: %s" % notes_part)
-    tree = _shape_tree(root, "notes", notes_part)
-    lines = []
-    for shape in _shape_nodes(tree):
-        if _local_name(shape.tag) == "sp" and _placeholder_type(shape) == "body":
-            lines.extend(_shape_lines(shape, clean))
-    if not lines:
-        return None
-    tally["text_regions"] += 1
-    return "text", ["Speaker notes:", *lines]
+    branches = _alternate_branches(root)
+    for shape, _offered in _shape_nodes(_shape_tree(root, "notes", notes_part), branches):
+        if _local_name(shape.tag) == "sp" and (placeholder(shape) or ("",))[0] == "body":
+            yield _text(shape, branches, part=notes_part)
 
 
-def _slide_blocks(tree: ET.Element, title_shape: ET.Element | None,
-                  package: zipfile.ZipFile, slide_part: str,
-                  relationships: tuple[ET.Element, ...], tally: dict,
-                  budget: _ZipBudget, clean: Callable[[str], str]) -> list[tuple]:
-    """Render supported shape-tree children in XML order, then append speaker notes."""
-    blocks = []
-    for shape in _shape_nodes(tree):
-        if shape is title_shape:
-            continue
-        name = _local_name(shape.tag)
+def _slide_blocks(shapes: Iterable[tuple[ET.Element, bool]], branches: Branches, picture: Callable[..., str],
+                  tally: dict, found: Counter[str], clean: Callable[[str], str], write: Writer) -> Iterator[Pending]:
+    """Yield text, tables, pictures and other drawings in XML order. What needs optional parts waits."""
+    for shape, offered in shapes:
+        name, key = _local_name(shape.tag), placeholder(shape)
         if name == "sp":
-            lines = _shape_lines(shape, clean)
-            if lines:
+            kind = key[0] if key else ""
+            text = _text(shape, branches, None if kind in TITLES else key)
+            label = _label(text)
+            if kind in FURNITURE:
+                tally["dropped"][FURNITURE[kind]] += bool(label)
+                continue
+            found["picture fills"] += child(child(shape, "spPr"), "blipFill") is not None
+            if label:
+                found[UNPRINTED] += _described(shape, label)
                 tally["text_regions"] += 1
-                blocks.append(("text", lines))
-        elif name == "pic":
-            tally["text_regions"] += 1
-            blocks.append(("text", [_picture_line(
-                shape, package, slide_part, relationships, clean, budget)]))
+                yield text
+                continue
+        if name == "pic":
+            line = "" if offered else picture(shape)
         elif name == "graphicFrame":
-            table = next((item for item in shape.iter() if _local_name(item.tag) == "tbl"), None)
-            if table is not None:
+            content = {_local_name(item.tag): item for item in reversed(list(shape.iter()))}     # first of each name
+            if "tbl" in content:
                 tally["tables"] += 1
-                blocks.append(("table", _table_rows(table, clean)))
-    notes = _notes_block(package, slide_part, relationships, tally, budget, clean)
-    if notes is not None:
-        blocks.append(notes)
+                found[UNPRINTED] += _described(shape)
+                yield "table", _table_rows(content["tbl"], branches, found, write), ""
+                continue
+            uri = content.get("graphicData", {}).get("uri", "")
+            line = _object_line(FRAME_KINDS.get(uri.rpartition("/")[2], "Object"), **_attributes(shape, clean))
+        elif _described(shape):
+            line = _object_line("Shape", **_attributes(shape, clean))
+        else:                                     # a group shows only its shapes, an empty placeholder nothing
+            found[UNNAMED] += name != "grpSp" and key is None
+            continue
+        tally["text_regions"] += 1
+        yield ("text", [line], "") if line else partial(picture, shape, offered=True)
+
+
+def _finished_blocks(pending: list[Pending], layout: str | None, layouts: Layouts,
+                     write: Callable[[Targets, list[TextRun]], str], targets: Targets, tally: dict) -> list[tuple]:
+    """Write the text shapes of one slide with the bullets of its layout, and its notes at the end."""
+    blocks, notes = [], []
+    for block in pending:
+        if callable(block):
+            blocks.append(("text", [block()], ""))
+        elif not isinstance(block, _Text):
+            blocks.append(block)
+        elif block.part:
+            linked = any(run.target for _level, _bullet, runs in block.paragraphs for run in runs)
+            links = layouts.optional(_relationship_part(block.part), "Relationships", _link_targets) if linked else None
+            _add_text(notes, block, [], partial(write, links or {}))
+        else:
+            _add_text(blocks, block, layouts.inherited(layout, block.placeholder) if block.placeholder else [],
+                      partial(write, targets))
+    if notes:
+        tally["text_regions"] += 1
+        blocks += [("text", ["Speaker notes:"], ""), *notes]
     return blocks
 
 
@@ -328,8 +440,11 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
     def clean(text: str) -> str:
         return sanitise(text, tally, preserve_unicode=preserve_unicode)
 
+    def write(targets: Targets, runs: list[TextRun]) -> str:
+        return _run_text(_linked(runs, targets), tally, preserve_unicode=preserve_unicode)
+
     budget = _ZipBudget()
-    units = []
+    slides, found = [], Counter()
     with reading(path, "presentation"), zipfile.ZipFile(path) as package:
         _check_zip_members(package, budget)
         presentation_part = _presentation_part(package, budget)
@@ -339,7 +454,7 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
                                % presentation_part)
         relationships = _required_relationships(
             package, _relationship_part(presentation_part), budget)
-        slide_list = _child(presentation, "sldIdLst")
+        slide_list = child(presentation, "sldIdLst")
         declarations = [] if slide_list is None else [
             item for item in slide_list if _local_name(item.tag) == "sldId"]
         used_relationships = set()
@@ -351,7 +466,7 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
                 raise BrewdocError("slide relationship %s is declared more than once"
                                    % relation_id)
             used_relationships.add(relation_id)
-            slide_part, _relationship = _related_part(
+            slide_part, _relationship = _required_target(
                 relationships, relation_id, SLIDE_TYPES, presentation_part,
                 "slide relationship")
             slide = _required_xml(package, slide_part, budget)
@@ -359,19 +474,38 @@ def _render_presentation(path: Path, _sheets=None, *, preserve_unicode: bool = T
                 raise BrewdocError("OOXML slide part has unexpected root: %s" % slide_part)
             slide_relationships = _optional_relationships(
                 package, _relationship_part(slide_part), budget)
-            tree = _shape_tree(slide, "slide", slide_part)
-            title_shape, title = _title_shape(tree, clean)
-            blocks = _slide_blocks(tree, title_shape, package, slide_part,
-                                   slide_relationships, tally, budget, clean)
-            units.append((ordinal, title, blocks))
+            tree, branches = _shape_tree(slide, "slide", slide_part), _alternate_branches(slide)
+            targets = _link_targets(slide_relationships)
+            title_shape, title = _title(tree, branches)
+            hidden = " (hidden)" if slide.get("show") in FALSE_VALUES else ""
+            label, heading = "Untitled", []
+            if title_shape is not None:
+                title = _linked(title, targets)
+                label = sanitise(_run_label(title), new_tally(), preserve_unicode=preserve_unicode)
+                found[UNPRINTED] += _described(title_shape, _run_label(title))
+                heading = [("title", _run_text(title, tally, preserve_unicode=preserve_unicode) + hidden,
+                            any((run.strike or run.target) and run.text.strip() for run in title))]
+            shapes = (item for item in _shape_nodes(tree, branches) if item[0] is not title_shape)
+            picture = partial(_picture_line, package, slide_part, slide_relationships, budget, clean)
+            blocks = [*_slide_blocks(shapes, branches, picture, tally, found, clean, partial(write, targets)),
+                      *_notes_text(package, slide_part, slide_relationships, budget)]
+            slides.append((ordinal, label + hidden, heading, blocks, targets,
+                           related_part(slide_relationships, slide_part, "slideLayout")))
+        layouts = Layouts(package, budget)
+        units = [(ordinal, label, heading + _finished_blocks(blocks, layout, layouts, write, targets, tally))
+                 for ordinal, label, heading, blocks, targets, layout in slides]
     return _assemble(path, ROUTE.name, ROUTE.unit_kind, len(declarations), units, tally,
-                     not_carried=ROUTE.not_carried, preserve_unicode=preserve_unicode)
+                     not_carried=ROUTE.not_carried, preserve_unicode=preserve_unicode, escaped=True,
+                     found=["unreadable part: " + part for part in layouts.unreadable]
+                     + ["%s: %d" % item for item in found.items() if item[1]])
 
 
 ROUTE = Route("presentation", "slide", (".pptx",), _render_presentation,
-              ("charts, SmartArt and embedded objects",
-               "image pixels, audio and video",
-               "animations, transitions, layout and master text, styling and visual positioning"))
+              ("images, charts, diagrams and embedded objects - only names and alternative text",
+               "audio and video, comments, links of whole pictures and shapes",
+               "date, footer and slide number placeholders", "notes pages apart from the notes",
+               "text styling other than bold, italic, strikethrough, superscript and subscript",
+               "animations, transitions, visual positioning, layout and master text"))
 
 
 def render_presentation(path) -> tuple[str, dict]:
