@@ -811,6 +811,17 @@ def test_url_runtime_counts_the_real_engine_package_and_the_bundled_scripts(monk
         "the size limit must cover every file that --url needs")
 
 
+def test_vendored_script_library_is_the_file_that_its_recipe_and_notice_name():
+    # GIVEN the rebuild recipe and the notice that ships beside the library
+    recipe = pack_script("build_linkedom")
+    notice = recipe.WORKER.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    # WHEN the vendored file is identified
+    actual = verification.digest(recipe.WORKER)
+    # THEN both name exactly this file and its upstream archive
+    assert (actual, f"Included worker SHA256: {actual}\n" in notice, f"Archive SHA256: {recipe.LINKEDOM[1]}\n" in notice) == (
+        recipe.WORKER_SHA256, True, True), "an unreviewed library must not ship under the old notice"
+
+
 @pytest.mark.parametrize("change", [{"bytes": 678_913}, {"sha256": "0" * 64}, {"path": "other/quickjs-windows-x64.dll"}])
 def test_url_runtime_rejects_an_altered_or_missing_windows_engine(change):
     # GIVEN a complete inventory of the two pinned files
