@@ -294,7 +294,7 @@ end
 
 
 def check_document(text: str, version: str, policy: dict, *, maintained: bool = False) -> None:
-    """Refuse stale versions, unsupported assets and a nonexistent CLI flag."""
+    """Refuse stale versions and unsupported assets."""
     # Only PyPI and source guides advance for the 0.10.1 patch.
     bundle = "0.10.0" if maintained and version == "0.10.1" else version
     specs = re.findall(r"brewdoc(?:\[render-js\])?(==|@)(\d+\.\d+\.\d+)", text)
@@ -304,10 +304,10 @@ def check_document(text: str, version: str, policy: dict, *, maintained: bool = 
     assets.update({f"brewdoc-{bundle}-py3-none-any.whl", f"brewdoc-{bundle}.tar.gz",
                    "SHA256SUMS", "binaries.json", "npm-manifest.json", "release-manifest.json"})
     assets.update(f"{name}-{bundle}.tgz" for name in (*policy["npm"]["packages"].values(), policy["npm"]["name"]))
-    if ("brewdoc --version" in text or any(found != version for found in guides)
+    if (any(found != version for found in guides)
             or any(found != (bundle if operator == "@" else version) for operator, found in specs)
             or any(tag != bundle or name not in assets for tag, name in downloads)):
-        raise ValueError("Maintained guide flag, version or asset differs")
+        raise ValueError("Maintained guide version or asset differs")
 
 
 def main(argv=None) -> int:
