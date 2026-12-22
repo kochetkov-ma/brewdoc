@@ -24,7 +24,7 @@ Every version number links to its full release notes and downloads.
 - Some PDF files take longer than in 0.11.1: their inspection report used to stop at an error and now reads further.
 - When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
 
-**New**
+**More complete**
 
 - Word: heading levels, automatic numbers, lists, links, notes, emphasis, formulas, text boxes as paragraphs of their own and descriptions of pictures.
 - PowerPoint and OpenDocument: lists, tables with merged cells, links, notes, formulas and descriptions of pictures.
@@ -37,19 +37,20 @@ Every version number links to its full release notes and downloads.
 - PDF: more tables come out complete. Missing edges are completed, and labels of several lines stay with their row. [Known problems](docs/formats/pdf.md#known-problems)
 - PDF: raised and lowered text keeps its position, as in `10⁶` and `H₂O`. Fractions print as `1/2`. Arabic and Hebrew lines print in reading order.
 - PDF: files with other bytes before the start or a damaged page list convert. A letter that the font does not name prints as `[font-glyph:FONT:CODE]`.
+- PDF: the inspection report goes on when a picture is too large, and names it.
 - Workbooks: raised and lowered text in a cell keeps its position. The report lists the comments of `.xlsb` files.
 - Mail: damaged, mislabelled and multi-part messages convert, and the receipt names what could not be read.
 - Websites: the type of a document comes from its content, page redirects are followed, and every refusal names its cause. Scripts also run on nearly empty pages, more browser functions work, and a redirect by a script is reported. The load of your computer no longer decides which timers run.
-- Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.
 
-**Better**
+**Faster, smaller and easier to use**
 
 - PDF files convert with less work. TODO:changelog-speed
+- A saved web page takes about 30% less processor work than in 0.11.1. We measured 50 real pages, and each needs at least 23% less. Pages whose scripts only now give a result can take longer.
 - BrewDoc loads only the reader of the format it converts, so small files convert faster.
 - Files with a large source report need less memory: about 60 instead of 135 MiB for one of our test books, compared with 0.11.1.
-- The report of a PDF goes on when a picture is too large, and names it.
-- A Python install needs about 36 instead of 57 MB on a Mac with Apple silicon. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses.
+- A Python install needs about 36 instead of 57 MB on a Mac with Apple silicon. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. BrewDoc's own package grew from 0.87 to 1.04 MB, because it now holds these parts and larger readers for almost every format.
 - Standalone downloads are about half as large. The Linux one runs on systems with glibc 2.28 or newer, such as RHEL 8.
+- Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.
 - npm works with Node.js 24.21 to 26. HTML and web pages work with Python 3.15.
 - New documentation: one short page per topic.
 

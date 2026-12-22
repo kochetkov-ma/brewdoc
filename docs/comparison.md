@@ -49,6 +49,8 @@ Facts on this page were checked on 2026-12-21 and 2026-12-22 in each project's o
 
 - A row that favors another tool stays. Results where BrewDoc loses are published too.
 - Every fact has a date and a link. Download sizes are the published package without what it installs later.
+- We chose document tools that are widely used, share many formats with BrewDoc or do well in public PDF tests.
+- Not in the table: Apache Tika and OpenDataLoader PDF need Java. Unstructured needs large system packages. Marker and MinerU need an AI model in every mode, a class that Docling already stands for.
 - Cloud services are left out. They are paid, need an upload and cannot be tested at a fixed version.
 - Is something wrong or outdated? Please open an [issue](https://github.com/kochetkov-ma/brewdoc/issues).
 
