@@ -96,7 +96,7 @@ Tables in `.odt` and `.odp`:
 |---|---:|
 | Parts of a message | 1,024 |
 | Levels of nested parts | 64 |
-| Characters of one header that describes a part, such as `Content-Type`. The rest is left out and named | 4,096 |
+| Characters of one header that describes a part, such as `Content-Type`. The rest is left out and named. A message whose parts cannot be found without the rest is refused | 4,096 |
 | Characters of one address list that the inspection report checks. The Markdown shows longer lists too | 65,536 |
 
 ## Web addresses

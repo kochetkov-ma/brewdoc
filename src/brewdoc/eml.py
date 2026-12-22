@@ -90,6 +90,9 @@ def _parse_message(path: Path) -> EmailMessage:
 def _check_defects(part: EmailMessage, context: str) -> None:
     """Refuse consumed structure or body defects, except those that leave the text readable."""
     names = ", ".join(type(defect).__name__ for defect in part.defects if not isinstance(defect, _READABLE_DEFECTS))
+    if names and part.shortened:
+        raise BrewdocError("EML MIME header character limit exceeded: %d" % MAX_MIME_HEADER,
+                           "Save the message again in a mail program and convert that copy.")
     if names:
         detail = "boundary" if "Boundary" in names or "MultipartInvariant" in names else context
         raise BrewdocError("EML %s malformed: %s" % (detail, names))

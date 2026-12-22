@@ -351,7 +351,7 @@ def _read_response(response, deadline: float, limit: int | None = None) -> tuple
     encoding = (_header(headers, "content-encoding") or "").lower()
     length = _header(headers, "content-length")
     transfer = _header(headers, "transfer-encoding")
-    if transfer and (transfer.lower() != "chunked" or length is not None):
+    if transfer and (not response.chunked or length is not None):
         raise _error("URL response framing refused", "bytes", URLPolicyError)
     if encoding not in _CODINGS:
         raise _error("URL content encoding refused", "encoding")

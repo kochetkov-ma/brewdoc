@@ -196,6 +196,19 @@ def test_chunk_size_is_hexadecimal_digits_only(monkeypatch, size, result):
     assert (results, server.finished()) == ([result, "ok"], True), "http.client reads a negative size without a limit"
 
 
+@pytest.mark.parametrize("header", [
+    "chunked ", "chunked\t", "gzip, chunked", "identity"], ids=["blank", "tab", "two-codings", "not-chunked"])
+def test_transfer_encoding_that_python_does_not_decode_is_refused(monkeypatch, header):
+    # GIVEN a chunked answer whose header http.client does not take for chunked
+    chunked = answer(b"2\r\nok\r\n0\r\n\r\n", "Transfer-Encoding: " + header, length=False)
+    server = Server(monkeypatch, {A + "/1": chunked})
+    assert server.seen == [], "nothing is requested yet"
+    # WHEN the answer is read
+    results = asked(server, [A + "/1"])
+    # THEN no chunk size passes for text
+    assert results == ["URL response framing refused"], "framing must never become content"
+
+
 def test_chunk_size_check_is_not_the_only_limit(monkeypatch):
     # GIVEN a Python version that no longer calls the chunk size check, and a negative size before a long body
     monkeypatch.delattr(htmlurl._Response, "_read_next_chunk_size")

@@ -99,7 +99,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 
 **Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
 
-A page opened by `https` gets no scripts and no data from `http` addresses, as in a browser, and the capture is then `partial`.
+A page opened by `https` gets no scripts and no data from `http` addresses, as in a browser, and the capture is then `partial`. A redirect from `https` to `http` refuses the page.
 
 **Not supported:** clicks of a user, frames, workers, WebSockets, closed shadow roots, import maps, audio and video, logins, POST requests.
 

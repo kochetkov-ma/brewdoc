@@ -1163,3 +1163,19 @@ def test_eml_ignored_attachment_content_type_defect_keeps_valid_primary_body(tmp
     assert conversion == (0, _receipt(source, 2), _markdown(source, content, 2)), (
         "MIME header validation must stop at consumed structure and preserve opaque attachments"
     )
+
+
+def test_eml_boundary_beyond_the_header_limit_names_the_limit(tmp_path):
+    # GIVEN an intact message whose boundary stands after the part of the header that is read
+    source = tmp_path / "source.eml"
+    raw = _multipart(b"mixed", [PLAIN]).replace(b"boundary=", b'x="' + b"a" * 5000 + b'"; boundary=', 1)
+    source.write_bytes(raw)
+    assert BytesParser(policy=policy.default).parsebytes(raw).get_boundary() == "outer", "the boundary must be valid"
+
+    # WHEN the public route converts it
+    code, receipt, markdown = run(source)
+
+    # THEN the refusal names the limit instead of calling the message damaged
+    assert (code, receipt["reason"], receipt["hint"], markdown) == (
+        1, "EML MIME header character limit exceeded: 4096",
+        "Save the message again in a mail program and convert that copy.", ""), "the message itself is not damaged"
