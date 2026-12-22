@@ -9,7 +9,7 @@ from itertools import batched, cycle
 from xml.etree.ElementTree import Element
 
 from ._symbols import symbol_text
-from .common import _TYPED_FRACTION, _TYPED_SCRIPT, FOLD
+from .common import _MIXED_NUMBER, _TYPED_SCRIPT, FOLD
 
 # (name, text, children, attributes) with MathML local names; text between children is a nameless node.
 type Node = tuple[str, str, list[Node], dict[str, str | None]]
@@ -163,12 +163,12 @@ def _tokens(name: str, source: str, preserve_unicode: bool) -> list[_Piece]:
     pieces = []
     parts = re.split("([\u2061-\u2064])", source.translate(_ITALIC).replace("\u200b", ""))
     if not preserve_unicode:
-        parts = [item for part in parts for item in re.split("(%s)" % _TYPED_FRACTION.pattern, part)]
+        parts = [item for part in parts for item in _MIXED_NUMBER.split(part) if item]
     for part in parts:
         if part in _INVISIBLE:
             pieces.append(_INVISIBLE[part])
             continue
-        if not preserve_unicode and _TYPED_FRACTION.fullmatch(part):
+        if not preserve_unicode and _MIXED_NUMBER.fullmatch(part):
             numerator, denominator = unicodedata.normalize("NFKD", part).split("⁄")
             pieces.append(_fraction(_token("mn", numerator), _token("mn", denominator)))
             continue

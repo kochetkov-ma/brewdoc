@@ -253,6 +253,8 @@ def test_office_formula_matches_the_mathml_notation(source, expected):
     pytest.param("<sSup><e>«x»</e><sup>«½»</sup></sSup>", "x^(1/2)", id="typed-fraction-as-exponent"),
     pytest.param("«√½=2^½ + √2½»", "sqrt(1/2)=2^(1/2) + sqrt(2 1/2)", id="typed-fractions-behind-a-typed-root-or-caret"),
     pytest.param("«¾^2=3/−½»", "(3/4)^2=3/(-1/2)", id="typed-fractions-before-a-caret-and-behind-a-signed-slash"),
+    pytest.param("<r><rPr><nor/></rPr><t>at 2½ h, 3+2¹⁄₂</t></r>", "at (2 1/2) h, 3+2 1/2",
+                 id="mixed-numbers-in-plain-text"),
     pytest.param("«abẋ+abc»<acc><accPr><chr val='&#x308;'/></accPr><e>«x»</e></acc>", "ab dot(x)+abc ddot(x)",
                  id="accents-behind-more-letters"),
     pytest.param("<nary><naryPr><chr val='∑'/></naryPr><sub>«i=1»</sub><sup>«n»</sup><e>«α»<sSub><e>«x»</e><sub>«i»</sub></sSub></e></nary>",
