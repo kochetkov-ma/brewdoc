@@ -116,6 +116,20 @@ def test_homebrew_command_renders_exact_public_unix_bundle_formula(release):
         "the formula must retain whole bundles, precise platform floors, preservation flags and offline probes")
 
 
+@pytest.mark.parametrize("tested,lines", [
+    ("Ubuntu 22.04, glibc 2.35", ["<=> [2, 35]) >= 0", 'glibc 2.35 or newer"']),
+    ("AlmaLinux 8, glibc 2.28", ["<=> [2, 28]) >= 0", 'glibc 2.28 or newer"']),
+], ids=["published", "current"])
+def test_formula_requires_the_glibc_that_its_own_release_was_tested_on(release, homebrew, tested, lines):
+    # GIVEN one release whose sealed manifest names its oldest tested system
+    facts = admit(release, "public")
+    facts["targets"]["linux-x64"]["minimum_tested"] = tested
+    # WHEN its formula is rendered, for a new release or again for a published one
+    formula = homebrew.guide.render_homebrew(facts)
+    # THEN the check and its message use that version
+    assert [line in formula for line in lines] == [True, True], "a published formula must stay reproducible"
+
+
 @pytest.mark.skipif(shutil.which("ruby") is None, reason="Executing the emitted Homebrew install selection requires Ruby.")
 def test_emitted_homebrew_install_excludes_staging_home_and_retains_hidden_payload(tmp_path, release, homebrew):
     # GIVEN a real staging tree containing bundle payload and Homebrew's unrelated staging home

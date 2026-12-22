@@ -232,6 +232,10 @@ def render_homebrew(facts: dict) -> str:
                 or not re.fullmatch(r"[0-9a-f]{64}", record["archive"]["sha256"])):
             raise ValueError("Homebrew native archive identity differs")
         hashes[target] = record["archive"]["sha256"]
+    # Each release keeps the glibc that its own archive was tested on.
+    floor = re.search(r"glibc (\d+)\.(\d+)$", facts["targets"]["linux-x64"]["minimum_tested"])
+    if floor is None:
+        raise ValueError("Homebrew native archive names no glibc")
     return rf'''# Source: {source}
 require "json"
 
@@ -268,8 +272,8 @@ class Brewdoc < Formula
     if OS.linux?
       glibc = Utils.safe_popen_read("/usr/bin/getconf", "GNU_LIBC_VERSION").strip
       parsed = /\Aglibc (\d+)\.(\d+)\z/.match(glibc)
-      glibc_ok = parsed && (parsed.captures.map(&:to_i) <=> [2, 35]) >= 0
-      odie "Brewdoc requires system glibc 2.35 or newer" unless glibc_ok
+      glibc_ok = parsed && (parsed.captures.map(&:to_i) <=> [{floor[1]}, {floor[2]}]) >= 0
+      odie "Brewdoc requires system glibc {floor[1]}.{floor[2]} or newer" unless glibc_ok
     end
     layout_ok = File.executable?("brewdoc") && File.directory?("_internal") &&
                 File.directory?("licenses") && File.file?("version.json")

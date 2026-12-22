@@ -102,6 +102,9 @@ jobs:
             ${{ runner.temp }}/ci-native-${{ matrix.target }}/verification.json
           if-no-files-found: warn
           retention-days: 7
+      - name: Verify the same Linux archive on RHEL 8 and 9, Amazon Linux 2023, Debian 12 and Ubuntu 26.04
+        if: matrix.target == 'linux-x64'
+        run: bash .github/workflows/test_linux_systems.sh "$RUNNER_TEMP/ci-dist" "$RUNNER_TEMP/ci-native-linux-x64" --smoke
       - name: Preserve sealed npm platform tarball and admission record
         if: always()
         uses: actions/upload-artifact@v7.0.2

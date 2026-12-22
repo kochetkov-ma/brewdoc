@@ -87,10 +87,14 @@ rendered anchor behavior or consumer availability.
 | PyPI | Declared Python compatibility | Wheel/sdist bytes, fresh registry installs, API/CLI/self-check |
 | GitHub native | Linux x64/glibc, Windows x64, macOS ARM64 | Three exact public archives/checksums and native consumers |
 | npm | Linux x64/glibc, macOS ARM64 | Platform packages before main, exact bytes/integrity and npm/npx consumers on both hosts |
-| Homebrew | Linux x64/system glibc 2.35+, macOS 15+ ARM64 | Public formula commits and installed lifecycle/bundle parity on both hosts |
+| Homebrew | Linux x64/system glibc 2.28+, macOS 15+ ARM64 | Public formula commits and installed lifecycle/bundle parity on both hosts |
 
 Do not publish Windows npm. Windows uses GitHub native or Python. Homebrew is
 unavailable until its public formula and consumer acceptance pass.
+
+The Linux archive promises `minimum_glibc` in `distribution.json`. The build takes wheels for that glibc,
+copies no library of the build machine and refuses a file that needs a newer glibc. CI verifies the same
+archive on five more Linux systems with `test_linux_systems.sh`.
 
 PyPI uses OIDC with trusted publisher owner kochetkov-ma, repository brewdoc,
 workflow release.yml and environment pypi. npm requires authorized creation/write

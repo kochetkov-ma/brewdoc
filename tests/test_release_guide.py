@@ -23,7 +23,7 @@ def release(tmp_path):
     (tmp_path / "src/brewdoc").mkdir(parents=True)
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n', encoding="utf-8")
     (tmp_path / "src/brewdoc/__init__.py").write_text('__version__ = "1.2.3"\n', encoding="utf-8")
-    targets = {"linux-x64": {"archive": "tar.gz", "render_js": True, "verification_floor": "Linux"},
+    targets = {"linux-x64": {"archive": "tar.gz", "render_js": True, "verification_floor": "Ubuntu 22.04, glibc 2.35"},
                "windows-x64": {"archive": "zip", "render_js": False, "verification_floor": "Windows"},
                "macos-arm64": {"archive": "tar.gz", "render_js": True, "verification_floor": "macOS"}}
     policy = {"schema": 1, "python": "3.12.16", "targets": targets,

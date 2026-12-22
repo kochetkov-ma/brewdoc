@@ -640,7 +640,7 @@ def test_package_versions_and_platform_filters_are_exact(npm_builder):
     }, "Platform dependencies must share one exact version"
     assert main["brewdocTargets"] == {
         "linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc", "executable": "binary/brewdoc",
-                      "package": "brewdoc-linux-x64-glibc", "minimumLibc": "2.35"},
+                      "package": "brewdoc-linux-x64-glibc", "minimumLibc": "2.28"},
         "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc", "package": "brewdoc-darwin-arm64"},
     }, "The main package must advertise exactly the two admitted npm platforms"
     assert {key: linux[key] for key in ("name", "version", "os", "cpu", "libc")} == {
