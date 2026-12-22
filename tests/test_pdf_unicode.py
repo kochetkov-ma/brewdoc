@@ -6,13 +6,13 @@ import re
 
 import pytest
 
-from brewdoc import pdf, selfcheck, service
+from brewdoc import _pdf_lines, pdf, selfcheck, service
 from brewdoc.cli import main
 from brewdoc.inspection import readable_projection
 from test_inspect_pdf import _pdf
 from test_pdf_cells import grid, line
 from test_pdf_pages_captions import page_heading
-from test_pdf_regressions import source_lines, symbol_pdf, text_op
+from test_pdf_regressions import rule, source_lines, symbol_pdf, text_op
 
 
 def multilingual_pdf(commands):
@@ -57,9 +57,9 @@ def test_ordinary_greek_and_math_font_share_a_line_without_aliasing_prose(tmp_pa
     assert source_lines(path) == ["β και π β=π+∑"], "both fonts must decode Greek"
     # WHEN the registered route classifies the symbols
     code, receipt, markdown = service.run(path)
-    # THEN only mathematical glyphs use their existing tokens
+    # THEN every sign prints as the page shows it
     assert (code, receipt["dropped"]["non_ascii_replaced"], selfcheck.chapter_lines(markdown, "Page 1")) == (
-        0, 0, ["β και π [beta]=[pi]+[sum]"]), "prose must remain independent of adjacent math"
+        0, 0, ["β και π β=π+∑"]), "prose must remain independent of adjacent math"
 
 
 @pytest.mark.parametrize("data,source,expected", [
@@ -71,7 +71,7 @@ def test_ordinary_greek_and_math_font_share_a_line_without_aliasing_prose(tmp_pa
     pytest.param(multilingual_pdf(text_op(80, 690, "Αθήνα και βήτα")).replace(b"CatalogSans", b"SymbolaBook"),
                  ["Αθήνα και βήτα"], ["Αθήνα και βήτα"], id="ordinary-font-prefix"),
     pytest.param(symbol_pdf("BT /F2 10 Tf 80 690 Td (b) Tj ET\n" + text_op(150, 670, "Phone")),
-                 ["β", "Phone"], ["[beta]", "Phone"], id="single-symbol"),
+                 ["β", "Phone"], ["β", "Phone"], id="single-symbol"),
 ])
 def test_symbols_do_not_turn_ordinary_rows_into_displayed_math(tmp_path, data, source, expected):
     # GIVEN Unicode text and isolated symbols without a display equation
@@ -80,7 +80,7 @@ def test_symbols_do_not_turn_ordinary_rows_into_displayed_math(tmp_path, data, s
     assert source_lines(path) == source, "the font mappings must expose the authored characters"
     # WHEN classifying the complete page
     code, receipt, markdown = service.run(path)
-    # THEN only actual mathematical fonts supply aliases, and ordinary rows retain their structure
+    # THEN signs print as they are, and ordinary rows retain their structure
     assert (code, receipt["dropped"]["non_ascii_replaced"], selfcheck.chapter_lines(markdown, "Page 1")) == (
         0, 0, expected,
     ), "standalone symbols must not capture neighboring labels or records"
@@ -116,6 +116,82 @@ def test_pdf_utf8_table_layout_metadata_and_inspection_match_cli_bytes(tmp_path,
     fields = re.findall(r"^(?:# .*|\| (?:Source name|Rendered body [^|]+) \| .*\|)$", readable, re.M)
     assert (receipt["dropped"]["non_ascii_replaced"], fields, readable[readable.index(page_heading(1)):]) == (
         0, expected, body), "body bytes, headings and cells must preserve Unicode"
-    boundary = f"<!-- brewdoc-inspection/1 readable-bytes={len(readable.encode())} sha256={hashlib.sha256(readable.encode()).hexdigest()} -->"
-    assert markdown[len(readable):].splitlines()[:3] == ["", boundary, "## Source summary"], (
-        "the marker must bind the UTF-8 prefix")
+    assert markdown == readable, "a page that holds nothing else ends without a summary"
+
+
+def at(x, y, text, size=12):
+    """Print fixed-width text; every glyph is half an em wide."""
+    return selfcheck._text_op(x, y, text, size)
+
+
+@pytest.mark.parametrize(("commands", "expected"), [
+    pytest.param(at(80, 700, "note") + at(104, 704, "7", 10), "note⁷", id="note-mark-almost-as-large-as-the-text"),
+    pytest.param(at(80, 700, "GF\\(2") + at(104, 705, "8", 7) + at(108, 700, "\\)"), "GF(2⁸)", id="exponent"),
+    pytest.param(at(80, 700, "let x") + at(110, 705, "(i)", 7), "let x^(i)", id="raised-text-in-brackets"),
+    pytest.param(at(80, 700, "H") + at(86, 697, "2", 7) + at(90, 700, "O"), "H₂O", id="lowered-number"),
+    pytest.param(at(80, 700, "1") + at(90, 705, "1", 7) + at(94, 700, "/") + at(100, 700, "2", 7), "1 1/2", id="slash-fraction"),
+    pytest.param(at(82, 706, "1", 7) + rule(80, 703.5, 8) + at(82, 696, "2", 7) + at(94, 700, "of"), "1/2 of", id="barred-fraction"),
+    pytest.param(at(80, 700, "word") + at(104, 704, "[2][3]", 8), "word[2][3]", id="reference-marks-stay"),
+    pytest.param(at(80, 700, "L") + at(83, 703, "A", 8) + at(85, 700, "TEX"), "LATEX", id="logo-is-no-script"),
+    pytest.param(at(80, 700, "•") + at(88, 702, "text", 8), "• text", id="bullet-carries-no-script"),
+    pytest.param(at(80, 700, "ab ") + at(93, 700, "cd"), "ab cd", id="narrow-printed-space"),
+    pytest.param(at(80, 700, "abcd") + at(86, 700, " "), "abcd", id="space-printed-elsewhere"),
+])
+def test_scripts_fractions_and_spaces_print_as_one_line(tmp_path, commands, expected):
+    # GIVEN glyphs of different size and height around one baseline
+    path = tmp_path / "line.pdf"
+    path.write_bytes(multilingual_pdf(commands))
+    # WHEN the page is converted
+    code, _receipt, markdown = service.run(path)
+    # THEN their roles are visible in the text and no glyph starts a line of its own
+    assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, [expected]), "one printed line stays one line"
+
+
+@pytest.mark.parametrize(("commands", "expected"), [
+    pytest.param(at(80, 700, "255,390") + at(122, 705, "7", 7), "255,390^7", id="note-mark"),
+    pytest.param(at(80, 700, "-") + at(86, 705, "7", 7), "-^7", id="note-behind-a-dash"),
+    pytest.param(at(80, 700, "10") + at(92, 705, "-6", 7), "10^(-6)", id="exponent"),
+    pytest.param(at(80, 700, "H") + at(86, 697, "2", 7) + at(90, 700, "O"), "H_2O", id="lowered-number"),
+    pytest.param(at(80, 700, "-7"), "-7", id="negative-number"),
+])
+def test_ascii_output_keeps_raised_digits_apart_from_numbers(tmp_path, commands, expected):
+    # GIVEN raised or lowered digits beside a value
+    path = tmp_path / "ascii.pdf"
+    path.write_bytes(multilingual_pdf(commands))
+    # WHEN the page is converted to ASCII
+    markdown, _tally = pdf.render_pdf(path)
+    # THEN folding makes no other value of them
+    assert selfcheck.chapter_lines(markdown, "Page 1") == [expected], "`255,390` with note 7 is not `255,3907`"
+
+
+@pytest.mark.parametrize(("text", "forward"), [
+    ("בשעה 16:00, 8 שעות", ["16:00", "8"]), ("עמודים 1, 2, 3 בלבד", ["1", "2", "3"]),
+    ("בשנים 1948 1967 2023", ["1948", "1967", "2023"]), ("סך 1,250 ועוד 30%", ["1,250", "30%"]),
+    ("טלפון 03-5551234 בבוקר", ["03-5551234"]), ("גרסה Windows 11 חדשה", ["Windows 11"]),
+    ("דגם AB-12 ירוק", ["AB-12"]), ("(מס 5) סעיף", ["5"]),
+])
+def test_right_to_left_lines_read_in_logical_order(text, forward):
+    # GIVEN a line as a page shows it: letters from right to left, `forward` parts from left to right
+    parts = re.findall("|".join(map(re.escape, sorted(forward, key=len, reverse=True))) + "|.", text)
+    drawn = "".join(part if part in forward else part.translate(str.maketrans("()", ")(")) for part in reversed(parts))
+    assert drawn != text, "the drawn order must differ from the reading order"
+    # WHEN its glyphs arrive sorted by position
+    actual = "".join(_pdf_lines._logical(list(drawn)))
+    # THEN words, numbers and brackets read in order
+    assert actual == text, "separate numbers follow the line and one number stays whole"
+
+
+@pytest.mark.parametrize(("gaps", "expected"), [
+    pytest.param([7, 7, 8, 7, 8, 7], False, id="typewriter-prose"),
+    pytest.param([7, 7, 7, 14, 7, 14], True, id="fields-between-wide-word-gaps"),
+    pytest.param([3, 40, 40, 40, 40, 45], True, id="row-of-numbers"),
+])
+def test_wide_gaps_are_measured_against_the_usual_word_gap(gaps, expected):
+    # GIVEN words of 10 point type at these distances
+    chars, x = [{"text": "a", "x0": 0, "x1": 5, "size": 10}], 5
+    for gap in gaps:
+        chars.append({"text": "a", "x0": x + gap, "x1": x + gap + 5, "size": 10})
+        x += gap + 5
+    # WHEN the line is tested for fields
+    # THEN only gaps wider than the ones between its words separate them
+    assert _pdf_lines.is_tabular({"chars": chars}, 2.5) is expected, "prose has no fields"

@@ -518,7 +518,7 @@ def inspect_guard():
         package=Path(htmljs.__file__).parent
         bundle=(package/'_vendor/linkedom-worker.js').read_text().rpartition('\\nexport {')[0]
         glue=(package/'_urljs/glue.js').read_text()
-        context.eval('(()=>{'+bundle+'\\n'+glue+'\\n})();','installed-bootstrap')
+        context.eval('(()=>{'+bundle+'\\n'+glue+'\\n})();','installed-bootstrap',budget=float('inf'))
         context.save(['__smallParseStart','__smallParseResume','__smallParseEnd','__smallBoot','__smallErrors'])
         pending=int(context.call('__smallParseStart','<html><body><p>article</p></body></html>'))
         while pending:

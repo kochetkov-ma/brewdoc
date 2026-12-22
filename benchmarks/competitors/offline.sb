@@ -1,0 +1,7 @@
+(version 1)
+(allow default)
+(deny network-outbound (remote ip))
+(allow network-outbound (remote ip "localhost:*"))
+(deny process-exec (subpath "/opt/homebrew"))
+(deny process-exec (subpath "/usr/local"))
+(deny process-exec (subpath "/Applications"))

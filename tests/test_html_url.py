@@ -35,6 +35,8 @@ def htmlurl():
 class Response:
     """Expose bounded response reads without real sockets or ambient credentials."""
 
+    will_close = True
+
     def __init__(self, body, headers=()):
         self.stream = io.BytesIO(body)
         self.headers = tuple(headers)

@@ -356,13 +356,15 @@ def _joins(character: str) -> bool:
     return bool(character) and unicodedata.category(character)[0] in "LMS"
 
 
-def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
-    """Count named cleanup losses and keep every space; fold to ASCII unless Unicode is preserved.
-    Unicode line separators become line feeds, and joiners inside words and emoji stay."""
+def _clean_characters(text: str, tally: dict, preserve_unicode: bool, glyphs: bool = True,
+                      codes: bool = True) -> str:
+    """Count named losses, keep spaces and joiners in words, end lines at Unicode separators and fold to ASCII if asked.
+    Without `codes`, for text of no PDF font, `(cid:12)` and words with `š` stay; without `glyphs` private use too."""
+    codes = codes and glyphs
     drop = tally["dropped"]
-    survivors = CID_RE.findall(text)              # raises for anything but text before a count changes
+    survivors = CID_RE.findall(text) if codes else ()      # raises for anything but text before a count changes
     # Most text needs no change; plain tests see that far faster than a pattern or the loop below.
-    tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text)) if BROKEN_LIGATURE in text else 0
+    tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text)) if codes and BROKEN_LIGATURE in text else 0
     drop["cid_survivors"] += len(survivors)
     text = CID_RE.sub("", text) if survivors else text
     if ((text.isascii() or preserve_unicode and LIGATURES.keys().isdisjoint(text))
@@ -396,7 +398,7 @@ def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
                 out.append(ch)
                 continue
         category = unicodedata.category(ch)
-        if category == "Co":                       # Symbol/Wingdings bullets live in the PUA
+        if glyphs and category == "Co":            # Symbol/Wingdings bullets live in the PUA
             drop["pua_glyphs"] += 1
             out.append("-")
             continue
@@ -417,9 +419,9 @@ def _clean_characters(text: str, tally: dict, preserve_unicode: bool) -> str:
 
 
 def sanitise(text: str, tally: dict, keep_layout: bool = False, *,
-             preserve_unicode: bool = False) -> str:
+             preserve_unicode: bool = False, glyphs: bool = True, codes: bool = True) -> str:
     """Clean characters, trim line ends and collapse repeated blanks unless the layout is kept."""
-    text = _clean_characters(text, tally, preserve_unicode)
+    text = _clean_characters(text, tally, preserve_unicode, glyphs, codes)
     if not keep_layout and ("  " in text or "\t" in text):
         text = re.sub(r"[ \t]{2,}", " ", text)
     return "\n".join(line.rstrip() for line in text.split("\n"))
@@ -600,15 +602,17 @@ def _source_lines(text: str, depth: int | None = None) -> list[str]:
 _SUPERSCRIPT = str.maketrans("0123456789+-−", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
 _SUBSCRIPT = str.maketrans("0123456789+-−", "₀₁₂₃₄₅₆₇₈₉₊₋₋")
 _SCRIPT_INTEGER = re.compile(r"[+−-]?[0-9]+")
+_SCRIPT_NUMBERS = re.compile(r"[0-9]+(?:[,;]\s+[0-9]+)+")
 # Ordinal and abbreviation endings read as part of their word, as do letters ending in a dot.
 _WORD_ENDINGS = frozenset("st nd rd th er re ème ère eme ere tm sm rs lle me mme os".split())
 
 
 def _script_text(text: str, position: str, before: str = "") -> str:
-    """Write a `super` or `sub` script as plain text: `⁶`, `^x`, `_max`, `^(n+1)`. Without a base `before` it, or as
-    `th`, `rs.` or `[1]`, it stays. Resolve nested scripts from the inside; text that holds a link is not a script."""
+    """Write a `super` or `sub` script as plain text: `⁶`, `^x`, `_max`, `^(n+1)`. `th`, `rs.` and `[1]` stay, as does all
+    but numbers without a base `before` it. Resolve nested scripts from the inside; text with a link is not a script."""
     script, raised = text.strip(), position == "super"
-    if _SCRIPT_INTEGER.fullmatch(script):
+    # `_ascii_notation` keeps each number of such a list only behind a blank, so `20,21` stays.
+    if _SCRIPT_INTEGER.fullmatch(script) or not before.strip() and _SCRIPT_NUMBERS.fullmatch(script):
         return text.translate(_SUPERSCRIPT if raised else _SUBSCRIPT)
     if (not before.strip() or not any(map(str.isalnum, script))
             or raised and (script.casefold() in _WORD_ENDINGS or re.fullmatch(r"[^\W\d_]+\.|(?:\[[^][]+\])+", script))):
@@ -622,11 +626,28 @@ def _script_text(text: str, position: str, before: str = "") -> str:
 # Raised or lowered characters that a document holds as such, or that `_script_text` wrote.
 _TYPED_SCRIPT = re.compile("([⁰-ⁿ²³¹ʰ-ʸˠ-ˤᴬ-ᵡᶛ-ᶿⱽ]+)|[₀-ₜᵢ-ᵪⱼ]+")
 _TYPED_FRACTION = re.compile("[¼-¾⅐-⅞↉]")
+# With `1,250½` whole and `2¹⁄₂`, but not the square of `mv²⁄₂` or `(a+b)²⁄₂`.
+_MIXED_NUMBER = re.compile(r"(?<![0-9])(?<![0-9][.,](?=[0-9]))((?:[0-9]+[.,])*[0-9]+|)"
+                           r"(%s|(?<![^\W\d_])(?<![])}|])[⁰¹²³⁴-⁹]+⁄[₀-₉]+)" % _TYPED_FRACTION.pattern)
+# Characters that would take only the numerator of a fraction behind them, or multiply it.
+_BEFORE_FRACTION = tuple("^_/÷⁄)")
 
 
-def _ascii_notation(text: str, before: str = "") -> str:
+def _ascii_notation(text: str, before: str = "", after: str = "") -> str:
     """Write what folding to ASCII would turn into another value: `10^6`, `H_2O`, `10^(-6)`, `2 1/2`, `2*3`.
-    `before` is the character in front; a script without one keeps its place on the line."""
+    `before` and `after` are the characters around it; a script without one before it keeps its place on the line."""
+    def fraction(match: re.Match[str]) -> str:
+        plain = unicodedata.normalize("NFKD", match[2]).replace("⁄", "/")
+        plain = match[1] + " " + plain if match[1] else plain
+        base = text[match.start() - 1] if match.start() else before
+        following = text[match.end():match.end() + 1] or after
+        # `2 1/2kg` stays whole where the run before holds the `2`.
+        multiplied = not base.isdecimal() and (following.isalpha() or following == "(")
+        if (base.isalpha() or base in _BEFORE_FRACTION or multiplied or following == "^" or following.isdigit()
+                or _TYPED_SCRIPT.match(following)):
+            return "(%s)" % plain
+        return " " + plain if base.isnumeric() else plain
+
     def written(match: re.Match[str]) -> str:
         plain = unicodedata.normalize("NFKD", match.group()).replace("−", "-")
         base = text[match.start() - 1] if match.start() else before
@@ -636,7 +657,8 @@ def _ascii_notation(text: str, before: str = "") -> str:
 
     if text.isascii():
         return text
-    text = re.sub("(?<=[0-9])(?=%s)" % _TYPED_FRACTION.pattern, " ", before + text)[len(before):]
+    if "⁄" in text or _TYPED_FRACTION.search(text):
+        text = _MIXED_NUMBER.sub(fraction, text).replace("⁄", "/")
     return _TYPED_SCRIPT.sub(written, text).replace("·", "*").replace("⋅", "*")
 
 
@@ -986,17 +1008,37 @@ def _resolved_runs(runs: Iterable[TextRun]) -> Iterator[TextRun]:
         yield run
 
 
+def _join_fractions(runs: Iterable[TextRun]) -> list[TextRun]:
+    """Join written runs such as `³`, `/` and `₁₆` where they are a fraction, which the square of `mv²/₂` is not."""
+    joined: list[TextRun] = []
+    for run in runs:
+        if run.position == "sub" and len(joined) > 1 and joined[-1].text in ("/", "⁄", "∕"):
+            raised, slash = joined[-2:]
+            base = joined[-3].text[-1] if len(joined) > 2 else ""
+            text = raised.text + "⁄" + run.text
+            if (raised.strike == slash.strike == run.strike and not (slash.target or slash.literal)
+                    and _MIXED_NUMBER.fullmatch(base + text, 0 if base.isdecimal() else len(base))):
+                joined[-2:] = [TextRun(text, raised.bold and slash.bold and run.bold,
+                                       raised.italic and slash.italic and run.italic, run.strike)]
+                continue
+        joined.append(run)
+    return joined
+
+
 def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = True) -> str:
     """Clean, count and escape one paragraph of runs as inline Markdown; breaks stay, repeated spaces collapse.
     Pass the result to `_source_lines`, or join paragraphs with line feeds for a table cell."""
     parts, resolved = [], list(_resolved_runs(runs))
     if not preserve_unicode:
-        ends = ["", *(run.text[-1] for run in resolved)]
-        resolved = [replace(run, text=_ascii_notation(run.text, before)) for run, before in zip(resolved, ends)]
+        resolved = _join_fractions(resolved) if len(resolved) > 2 else resolved
+        texts = ["", *(run.text for run in resolved), ""]
+        resolved = [replace(run, text=_ascii_notation(run.text, before[-1:], after[:1]))
+                    for run, before, after in zip(resolved, texts, texts[2:])]
     if len(resolved) == 1 and resolved[0] == TextRun(resolved[0].text):
         # Most paragraphs are one plain run, which needs no tokens.
+        text = _clean_characters(resolved[0].text, tally, preserve_unicode, codes=False)
         text = "\n".join(_escape_markdown_text(line, preserve_unicode=preserve_unicode).lstrip(" ")
-                         for line in _clean_characters(resolved[0].text, tally, preserve_unicode).split("\n"))
+                         for line in text.split("\n"))
         return (re.sub(" {2,}", " ", text) if "  " in text else text).strip()
     for target, group in groupby(resolved, attrgetter("target")):
         link, start = _link_tokens(target), len(parts)
@@ -1004,7 +1046,7 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
         for run in group:
             markers = [marker for marker, on in (("~~", run.strike), ("**", run.bold), ("*", run.italic)) if on]
             parts += [(marker, True) for marker in markers]
-            text = run.text if run.literal else _clean_characters(run.text, tally, preserve_unicode)
+            text = run.text if run.literal else _clean_characters(run.text, tally, preserve_unicode, codes=False)
             for index, line in enumerate(text.split("\n")):
                 parts += ["\n"] if index else []
                 parts.append(line if run.literal else _escape_markdown_text(
@@ -1020,13 +1062,13 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
 def _run_label(runs: Iterable[TextRun]) -> str:
     """Plain one-line label of the same runs, scripts written; it counts nothing."""
     text = "".join(run.text for run in _resolved_runs(runs))
-    return " ".join(_clean_characters(text, new_tally(), True).split())
+    return " ".join(_clean_characters(text, new_tally(), True, codes=False).split())
 
 
 def _plain_line(text: str, tally: dict, preserve_unicode: bool) -> str:
     """Sanitise a label or description of an Office file on one line; ASCII keeps values as `_run_text` does."""
     text = text if preserve_unicode else _ascii_notation(text)
-    return " ".join(sanitise(text, tally, preserve_unicode=preserve_unicode).split())
+    return " ".join(sanitise(text, tally, preserve_unicode=preserve_unicode, codes=False).split())
 
 
 # Word, PowerPoint and OpenDocument name the same content alike; OOXML drawings by the last part of their URI.

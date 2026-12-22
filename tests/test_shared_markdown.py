@@ -12,6 +12,10 @@ import pytest
 import brewdoc
 from brewdoc import common, service
 from brewdoc.common import TextRun
+from inspection_contract import rendering_result
+import test_docx_structure as word
+import test_odf_structure as odf
+import test_pptx_structure as slides
 
 STRONG, STRUCK = (("**", True), ("**", False)), (("~~", True), ("~~", False))
 SITE = "https://example.org/policy"
@@ -61,6 +65,10 @@ def test_last_character_looks_past_empty_text(parts, expected):
     pytest.param("-6", "super", "0", "⁻⁶", id="signed-integer"),
     pytest.param(" 1 ", "super", "", " ¹ ", id="integer-needs-no-base-and-keeps-spaces"),
     pytest.param("2", "sub", "g", "₂", id="integer-below"),
+    pytest.param("20, 21", "super", " ", "²⁰, ²¹", id="note-numbers-after-a-blank"),
+    pytest.param("1; 3 ", "sub", "", "₁; ₃ ", id="numbers-at-the-start"),
+    pytest.param("20, 21", "super", "x", "^(20, 21)", id="numbers-after-a-base"),
+    pytest.param("20, x", "super", " ", "20, x", id="mixed-list-without-a-base"),
     pytest.param("x", "super", "2", "^x", id="one-character"),
     pytest.param("n+1", "super", "2", "^(n+1)", id="group"),
     pytest.param("2^n", "super", "2", "^(2^n)", id="nested-from-the-inside"),
@@ -243,14 +251,40 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
                  id="split-word"),
     pytest.param([TextRun(" one  two\n"), TextRun("three ")], {}, "one two\nthree", "one two three", id="break"),
     pytest.param([TextRun("all bold", bold=True)], {}, "**all bold**", "all bold", id="one-bold-run"),
+    pytest.param([TextRun("(cid:12) \ue001 šest")], {}, "(cid:12) - šest", "(cid:12) - šest", id="font-code"),
     pytest.param([TextRun("one\n  \ufb01ve \u20ac")], {}, "one\nfive \u20ac", "one five \u20ac", id="one-plain-run"),
     pytest.param([TextRun("caf\u00e9 so\u00adft x"), TextRun("2", position="super"), TextRun("\u00b73\u22c5y")],
                  {"preserve_unicode": False}, "cafe soft x^2\\*3\\*y", "caf\u00e9 soft x²\u00b73\u22c5y", id="ascii"),
-    pytest.param([TextRun("10"), TextRun("-6", position="super"), TextRun(" H"), TextRun("2", position="sub"), TextRun("O"),
-                  TextRun("4", position="super", bold=True), TextRun(" 10⁶ m² Ca²⁺ Na⁺ x₁² xᵢ 1ᵉʳ 2½")], {"preserve_unicode": False},
-                 "10^(-6) H_2O^4 10^6 m^2 Ca^(2+) Na+ x_1^2 x_i 1er 2 1/2", "10⁻⁶ H₂O⁴ 10⁶ m² Ca²⁺ Na⁺ x₁² xᵢ 1ᵉʳ 2½",
-                 id="scripts-in-ascii"),
-    pytest.param([TextRun("1", position="super"), TextRun(" Note ² ")], {"preserve_unicode": False}, "1 Note 2", "¹ Note ²",
+    pytest.param([TextRun("10"), TextRun("-6", position="super"), TextRun(" H"), TextRun("2", position="sub"),
+                  TextRun("O"), TextRun("4", position="super", bold=True), TextRun(" 10⁶ m² Ca²⁺ Na⁺ x₁² xᵢ 1ᵉʳ 2½")],
+                 {"preserve_unicode": False}, "10^(-6) H_2O^4 10^6 m^2 Ca^(2+) Na+ x_1^2 x_i 1er 2 1/2",
+                 "10⁻⁶ H₂O⁴ 10⁶ m² Ca²⁺ Na⁺ x₁² xᵢ 1ᵉʳ 2½", id="scripts-in-ascii"),
+    pytest.param([TextRun("x"), TextRun("½", position="super"), TextRun("y x"), TextRun("½", position="sub"),
+                  TextRun(" ¾"), TextRun("2", position="super"), TextRun(" 2½² x²½ ¼½ ½2 ⅓")],
+                 {"preserve_unicode": False}, "x^(1/2)y x\\_(1/2) (3/4)^2 (2 1/2)^2 x^2 1/2 1/4 1/2 (1/2)2 1/3",
+                 "x^½y x_½ ¾² 2½² x²½ ¼½ ½2 ⅓", id="fractions-in-ascii"),
+    pytest.param([TextRun("x½ ½x a/½ a÷½ ¾^2 (a)½ ½(a) 2½kg 2"), TextRun("½", bold=True),
+                  TextRun("kg (½) 3-½, ½-inch")], {"preserve_unicode": False},
+                 "x(1/2) (1/2)x a/(1/2) a/(1/2) (3/4)^2 (a)(1/2) (1/2)(a) (2 1/2)kg 2 **1/2**kg (1/2) 3-1/2, 1/2-inch",
+                 "x½ ½x a/½ a÷½ ¾^2 (a)½ ½(a) 2½kg 2½kg (½) 3-½, ½-inch", id="fractions-beside-operands-in-ascii"),
+    pytest.param([TextRun("1⁄2 2¹⁄₂ ¹⁄₂² mv²⁄₂ 10²⁄3")], {"preserve_unicode": False},
+                 "1/2 2 1/2 (1/2)^2 mv^2/\\_2 10^2/3", "1⁄2 2¹⁄₂ ¹⁄₂² mv²⁄₂ 10²⁄3", id="fraction-slashes-in-ascii"),
+    pytest.param([TextRun("1,250½kg 1.250½ 3.5.2½ 1,½ 12.05.2024 1,250¹⁄₂kg (a+b)²⁄₂ [a]²⁄₂")],
+                 {"preserve_unicode": False}, "(1,250 1/2)kg 1.250 1/2 3.5.2 1/2 1,1/2 12.05.2024 (1,250 1/2)kg"
+                 " (a+b)^2/\\_2 \\[a\\]^2/\\_2", "1,250½kg 1.250½ 3.5.2½ 1,½ 12.05.2024 1,250¹⁄₂kg (a+b)²⁄₂ [a]²⁄₂",
+                 id="whole-numbers-and-squares-in-ascii"),
+    *(pytest.param([TextRun(before), TextRun("3", position="super"), TextRun("/"), TextRun("16", position="sub"),
+                    TextRun("-inch")], {"preserve_unicode": unicode}, text, label, id=name)
+      for name, before, unicode, text, label in [
+          ("raised-and-lowered-fraction-in-ascii", "", False, "3/16-inch", "³/₁₆-inch"),
+          ("raised-and-lowered-mixed-number-in-ascii", "2", False, "2 3/16-inch", "2³/₁₆-inch"),
+          ("cube-over-a-lowered-number-in-ascii", "x", False, "x^3/\\_(16)-inch", "x³/₁₆-inch"),
+          ("raised-and-lowered-fraction", "2 ", True, "2 ³/₁₆-inch", "2 ³/₁₆-inch")]),
+    pytest.param([TextRun("é 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2")],
+                 {"preserve_unicode": False}, "e 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2",
+                 "é 7/8/2024 a/1 1.2/3 snake_case C:/a/1 1/2x x1/2 2^1/2 (a)1/2", id="ordinary-slashes-in-ascii"),
+    pytest.param([TextRun("1", position="super"), TextRun(" Note ² in 1974 "), TextRun("20, 21", position="super")],
+                 {"preserve_unicode": False}, "1 Note 2 in 1974 20, 21", "¹ Note ² in 1974 ²⁰, ²¹",
                  id="scripts-without-a-base-in-ascii"),
 ])
 def test_office_runs_become_inline_markdown_and_a_plain_label(runs, options, text, label):
@@ -261,6 +295,45 @@ def test_office_runs_become_inline_markdown_and_a_plain_label(runs, options, tex
     # THEN split words, formats, scripts and links join, and only the text counts losses
     hyphens = sum(run.text.count("\u00ad") for run in runs)
     assert actual == (text, label, hyphens), "run boundaries must not show in the text, the label or the counters"
+
+
+@pytest.mark.parametrize(("write", "expected"), [
+    pytest.param(lambda text, tally: common._run_text([TextRun(text)], tally), "a (cid:12) - šest", id="one-run"),
+    pytest.param(lambda text, tally: common._run_text([TextRun(text, bold=True)], tally), "**a (cid:12) - šest**",
+                 id="formatted-run"),
+    pytest.param(lambda text, tally: common._run_text([TextRun(text)], tally, preserve_unicode=False),
+                 "a (cid:12) - sest", id="ascii"),
+    pytest.param(lambda text, tally: common._plain_line(text, tally, True), "a (cid:12) - šest", id="description"),
+])
+def test_office_text_keeps_font_codes_and_real_words(write, expected):
+    # GIVEN a typed `(cid:12)`, a private-use character and a Czech word
+    tally = common.new_tally()
+    # WHEN an Office helper writes them
+    actual = write("a (cid:12) \ue001 šest", tally)
+    # THEN only the private-use character, whose font is gone, is replaced and counted
+    counted = common.new_tally()
+    counted["dropped"]["pua_glyphs"] = 1
+    assert (actual, tally) == (expected, counted), "damage of PDF fonts must not be looked for in typed text"
+
+
+@pytest.mark.parametrize("write", [
+    pytest.param(lambda folder, text: word.word(folder / "a.docx", word.par(text) + word.par(
+        word.drawing("wordprocessingShape", 'descr="%s"' % text))), id="docx"),
+    pytest.param(lambda folder, text: slides.deck(folder, slides.shape("N", slides.par(text)), slides.drawing(
+        "cxnSp", 'descr="%s"' % text)), id="pptx"),
+    pytest.param(lambda folder, text: odf.source(folder / "a.odt", odf.p(text) + "<draw:rect>%s</draw:rect>"
+                                                 % odf.alt("", text)), id="odt"),
+])
+def test_office_files_keep_font_codes_and_real_words(tmp_path, write):
+    # GIVEN a paragraph and a shape description with the same typed text
+    path = write(tmp_path, "a (cid:12) \ue001 šest")
+    # WHEN the public service renders the file
+    code, receipt, markdown = rendering_result(brewdoc.run(path))
+    # THEN both keep the code and the word, and only the private-use characters are counted
+    lines = [line for line in markdown.split("\n") if "(cid:" in line]
+    dropped = {**common.new_tally()["dropped"], "pua_glyphs": 2}
+    assert (code, lines, receipt["dropped"], receipt["broken_ligature_words"]) == (
+        0, ["a (cid:12) - šest", 'Shape: alt="a (cid:12) - šest"'], dropped, 0), "typed text is not a damaged PDF font"
 
 
 @pytest.mark.parametrize(("label", "expected"), [

@@ -6,7 +6,7 @@ from pathlib import Path
 import pdfplumber
 import pytest
 
-from brewdoc import _pdf_layout, pdf, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_tables, pdf, selfcheck, service
 from inspection_contract import rendering_result
 from test_contract import PDF_NOT_CARRIED, zero_tally
 from test_inspect_pdf import _pdf
@@ -337,7 +337,7 @@ def test_long_formula_crossing_two_symbol_tiers_stays_in_one_display(tmp_path):
     # THEN the final parentheses stay on the middle tier
     rows = [line.replace(" ", "") for line in selfcheck.chapter_lines(markdown, "Page 1")]
     assert (code, receipt["text_regions"], rows) == (
-        0, 1, ["```", "[beta]=[pi]+", "exp(f(x))exp(r(x,y))[beta]", "[beta]+[pi]", "```"],
+        0, 1, ["```", "β=π+", "exp(f(x))exp(r(x,y))β", "β+π", "```"],
     ), "one display must contain each tier in order"
 
 
@@ -398,16 +398,16 @@ def test_open_corner_excludes_prose_glyphs_from_cell_ownership(tmp_path, monkeyp
     with pdfplumber.open(path) as document:
         source = "".join(char["text"] for char in document.pages[0].chars)
     assert source == "TrayCountShelfBlue23Keep dry.", "operator order must establish independent source identities"
-    assigned, fold = [], _pdf_layout._fold_subscripts
+    assigned, cell_text = [], _pdf_tables._cell_text
 
-    def observe(page, bbox, text, chars):
+    def observe(chars, spaces):
         assigned.append(tuple(char["_source_index"] for char in chars))
-        return fold(page, bbox, text, chars)
+        return cell_text(chars, spaces)
 
     # WHEN final typography receives the original cell glyphs
-    monkeypatch.setattr(_pdf_layout, "_fold_subscripts", observe)
+    monkeypatch.setattr(_pdf_tables, "_cell_text", observe)
     code, _, _ = service.run(path)
-    # THEN only the five source cells are folded, exactly once each
+    # THEN only the five source cells are printed, exactly once each
     assert (code, sorted(assigned)) == (
         0, [(0, 1, 2, 3), (4, 5, 6, 7, 8), (9, 10, 11, 12, 13), (14, 15, 16, 17), (18, 19)],
     ), "unruled corner glyphs must never enter a table cell"

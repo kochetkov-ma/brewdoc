@@ -9,7 +9,7 @@ from itertools import batched, cycle
 from xml.etree.ElementTree import Element
 
 from ._symbols import symbol_text
-from .common import _TYPED_FRACTION, _TYPED_SCRIPT, FOLD
+from .common import _MIXED_NUMBER, _TYPED_SCRIPT, FOLD
 
 # (name, text, children, attributes) with MathML local names; text between children is a nameless node.
 type Node = tuple[str, str, list[Node], dict[str, str | None]]
@@ -81,6 +81,8 @@ _INVISIBLE = {"\u2061": _Piece(shape="apply"), "\u2062": _Piece(shape="times"),
               "\u2063": _Piece(",", "stop", "separator", "character"), "\u2064": _Piece()}
 # Right edges that multiply a fraction, and left edges that a fraction would take into its denominator.
 _FACTORS = {"fraction", "leading", "mixed", "script", "slash", "value", "word"}
+# Typed characters that would take only the numerator of a fraction behind them.
+_PREFIXES = ("√", "∛", "∜", "^", "_")
 _OPERANDS = {"big", "fraction", "leading", "letter", "loose", "number", "open", "postfix", "root", "word"}
 
 
@@ -161,12 +163,12 @@ def _tokens(name: str, source: str, preserve_unicode: bool) -> list[_Piece]:
     pieces = []
     parts = re.split("([\u2061-\u2064])", source.translate(_ITALIC).replace("\u200b", ""))
     if not preserve_unicode:
-        parts = [item for part in parts for item in re.split("(%s)" % _TYPED_FRACTION.pattern, part)]
+        parts = [item for part in parts for item in _MIXED_NUMBER.split(part) if item]
     for part in parts:
         if part in _INVISIBLE:
             pieces.append(_INVISIBLE[part])
             continue
-        if not preserve_unicode and _TYPED_FRACTION.fullmatch(part):
+        if not preserve_unicode and _MIXED_NUMBER.fullmatch(part):
             numerator, denominator = unicodedata.normalize("NFKD", part).split("⁄")
             pieces.append(_fraction(_token("mn", numerator), _token("mn", denominator)))
             continue
@@ -257,8 +259,14 @@ def _group(pieces: list[_Piece], links: list[tuple[str, str]], pairs: dict[int, 
             end = "value" if index and closing[index - 1] else before.end
             joint = links[index][1] if index else ""
             absorbed = joint and end != "big" or end in _FACTORS or end == "number" and not _is_number(before)
-            if (piece.start == "fraction" and absorbed
-                    or piece.end == "fraction" and followed and pieces[index + 1].start in _OPERANDS):
+            raised = index < last and pieces[index + 1].text[:1] == "^"
+            # 2^(−1/2), but 2^−(1/2)^2; after an invisible times the sign already has its brackets
+            signed = index > 1 and before.text in _SIGNS and links[index - 1][1] != "times" and not raised
+            prefix = pieces[index - 1 - signed] if index else before
+            if piece.start == "fraction" and (prefix.end == "slash" or prefix.text[-1:] in _PREFIXES):
+                surround(index - signed, index)
+            elif (piece.start == "fraction" and absorbed
+                    or piece.end == "fraction" and followed and (raised or pieces[index + 1].start in _OPERANDS)):
                 surround(index, index)
         elif "loose" in (piece.start, piece.end):
             enclosed = before.start == "open" and not before.end
@@ -299,7 +307,8 @@ def _line(pieces: list[_Piece]) -> _Piece:
     parts, end = [], ""
     for index, piece in enumerate(pieces):
         start = "open" if index in opening else piece.start
-        signed = index in opening and piece.text in _SIGNS  # 2·(−3), where the times sign was invisible
+        # 2·(−3), where the times sign was invisible
+        signed = index in opening and piece.text in _SIGNS and links[index][1] == "times"
         gap = "·" if signed else _gap(end, start, *links[index]) if index else ""
         parts += [gap, "(" if index in opening else "", piece.text, ")" * closing[index]]
         end = "value" if closing[index] else piece.end

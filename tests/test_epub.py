@@ -40,7 +40,9 @@ NCX = ('<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
        '<navPoint id="nav-b" playOrder="1"><navLabel><text>βeta</text></navLabel>'
        '<content src="b.xhtml"/></navPoint></navMap></ncx>')
 EPUB_OMISSIONS = [
-    "CSS, layout, pagination and font rendering", "scripts, forms and active media",
+    "CSS, layout, pagination and font rendering",
+    "scripts, form controls except task list checkboxes, and active media",
+    "text styling and layout inside code and formulas",
     "image pixels, images without alt text and graphical SVG content",
     "navigation semantics beyond declared TOC hierarchy",
 ]
@@ -183,6 +185,15 @@ SHARED_BODIES = [
                  '<p id="m">%s<a href="https://x.test/" aria-labelledby="m"></a></p>' % ("x" * 201),
                  '**Read more** [Read more](https://x.test/)\n\n%s\n' % ("x" * 201),
                  id="link-named-by-another-element"),
+    pytest.param('<h2 id="s">Shoes <a href="#s">¶</a></h2><p id="h" hidden="hidden">Close</p>'
+                 '<p><a href="https://x.test/" aria-labelledby="s"></a> <a href="https://x.test/c" aria-labelledby="h">'
+                 '</a></p>', '# Shoes\n\n[Shoes](https://x.test/) [Close](https://x.test/c)\n',
+                 id="link-named-by-a-heading-or-by-hidden-text"),
+    pytest.param('<p><ruby>漢<rp>(</rp><!-- c --><rt>kan</rt><rp>)</rp></ruby></p>', '漢(kan)\n',
+                 id="comment-between-ruby-brackets"),
+    pytest.param('<div class="lang-en-US"><pre class="language-switcher">a</pre></div><pre class="lang-FR">b</pre>'
+                 '<pre class="lang-pl">c</pre>', '```\na\n```\n\n```\nb\n```\n\n```pl\nc\n```\n',
+                 id="class-names-of-page-parts-and-natural-languages"),
     pytest.param('<h2>On ' + MATHML % (' display="block"', "<msup><mi>x</mi><mn>2</mn></msup>") + ' now</h2>',
                  '# On x^2 now\n', id="display-formula-in-a-heading"),
     pytest.param('<img alt="S" srcset="a.png 1x, b.png 2x"/><img alt="Chart"/>',

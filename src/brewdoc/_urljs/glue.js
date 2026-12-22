@@ -1,7 +1,7 @@
 (function () {
   const hostGlobal = globalThis;
   let nextId = 1;
-  let clock = 0;
+  let clock = 0;  // Page time in milliseconds. It is counted, never measured, so load cannot change the text.
   let frameTime;
   let baseURL = '';
   let baseElement, baseValue = '', originalURL, initialOrigin, hasBase = false;
@@ -29,6 +29,9 @@
   const isArray = Array.isArray.bind(Array);
   const asObject = Object;
   const asDate = Date;
+  const born = asDate.now();
+  // Each look at a clock takes a moment, at most as long as on a fast computer (15 ns on an Apple M4 Max).
+  const readClock = () => clock += 0.00001;
   const timeOf = Function.call.bind(Date.prototype.getTime);
   const asString = String;
   const functionSource = Function.call.bind(Function.prototype.toString);
@@ -640,6 +643,12 @@
     }
     return raw;
   }
+  function foreignOrigin(value) {
+    try {
+      const { protocol, host } = anchorURL(value, pageDocument.baseURI);
+      return protocol + '//' + host !== initialOrigin;
+    } catch { return false; }
+  }
   function requestBase() {
     const raw = readBase();
     return baseURL ? { base_href: raw } : { route_url: route.href };
@@ -938,8 +947,13 @@
     const id = nextId++;
     return new NativePromise((resolve, reject) => {
       if (options.signal?.aborted) { reject(options.signal.reason); return; }
+      const hidden = options.mode === 'no-cors';
+      // No script may read such an answer from another site, so no text depends on it and nothing is sent.
+      if (hidden && foreignOrigin(input)) {
+        resolve(new Response({ status: 0, url: '', headers: {}, body: '', redirected: false })); return;
+      }
       const request = { id, ...base, url: asString(input), method: String(options.method || 'GET').toUpperCase(),
-        headers: Object.fromEntries(new Headers(options.headers)), mode: options.mode || 'cors',
+        headers: Object.fromEntries(new Headers(options.headers)), mode: hidden ? 'same-origin' : options.mode || 'cors',
         credentials: options.credentials || 'same-origin', redirect: options.redirect || 'follow' };
       request.body_present = options.body !== undefined && options.body !== null;
       if (request.method === 'POST') {
@@ -1244,7 +1258,7 @@
     const two = value => asString(value).padStart(2, '0');
     const sized = (name, value) => fields[name] && (fields[name] === '2-digit' ? two(value % 100) : asString(value));
     const cut = (name, text) => fields[name] === 'short' ? text.slice(0, 3) : text;
-    own.format = (value = new asDate()) => {
+    own.format = (value = born + readClock()) => {
       const date = new asDate(value);
       const [hour, words] = [date.getUTCHours(), ['short', 'long'].includes(fields.month)];
       if (Number.isNaN(hour)) throw new RangeError('invalid date');
@@ -1259,8 +1273,9 @@
         fields.minute && two(date.getUTCMinutes()), fields.second && two(date.getUTCSeconds())].filter(Boolean).join(':') +
         (half ? hour < 12 ? ' AM' : ' PM' : '');
       const time = [clockTime, fields.timeZoneName && 'UTC'].filter(Boolean).join(' ');
+      const close = !calendar && !fields.timeZoneName && (half || fields.minute);  // `Wed 12:05 AM`, but `Wed, 00`
       return [[weekday, calendar].filter(Boolean).join(', '), time].filter(Boolean)
-        .join(fields.month === 'long' ? ' at ' : ', ');
+        .join(fields.month === 'long' ? ' at ' : close ? ' ' : ', ');
     };
   });
   const Collator = formatKind('Collator', { numeric: [true, false], sensitivity: ['base', 'variant'], usage: ['sort', 'search'] },
@@ -1459,7 +1474,8 @@
         }, set() { return false; }
       });
     };
-    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false };
+    // A beacon has no answer, so none is sent and the page goes on.
+    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, sendBeacon: () => true };
     globalThis.innerWidth = 1024;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });
@@ -1493,12 +1509,21 @@
     // Frames are due at once so one always runs on the next pump pass, which never waits for them.
     globalThis.requestAnimationFrame = callback => setTimer(callback, 0, false, [clock], true);
     globalThis.cancelAnimationFrame = globalThis.clearTimeout;
-    const now = Date.now.bind(Date);
+    const pageDate = function Date(...args) {
+      const given = args.length ? args : [born + readClock()];
+      return new.target ? construct(asDate, given, new.target) : asString(new asDate(born + readClock()));
+    };
+    defineProperty(pageDate, 'prototype', { value: asDate.prototype });
+    defineProperty(asDate.prototype, 'constructor', { value: pageDate });
+    for (const [name, value] of entries({ now: () => truncate(born + readClock()), parse: asDate.parse, UTC: asDate.UTC }))
+      defineProperty(pageDate, name, { configurable: true, writable: true, value });
+    defineProperty(hostGlobal, 'Date', { configurable: true, writable: true, value: pageDate });
+    defineProperty(hostGlobal, 'performance', { configurable: true, writable: true, value: { now: readClock, timeOrigin: born } });
     globalThis.requestIdleCallback = callback => {
       if (typeof callback !== 'function') throw new NativeTypeError('idle callback required');
       return setTimer(() => {
-        const end = now() + 50;
-        callback({ didTimeout: false, timeRemaining: () => Math.max(0, end - now()) });
+        const end = clock + 50;
+        callback({ didTimeout: false, timeRemaining: () => Math.max(0, end - readClock()) });
       });
     };
     globalThis.cancelIdleCallback = globalThis.clearTimeout;
@@ -1675,23 +1700,42 @@
       if (parent.getAttribute('aria-hidden')?.trim().toLowerCase() === 'true') return false;
     return !concealed(node);
   }
+  // The main area shows only headings, buttons and a loading label, or an empty block that waits to be filled.
+  globalThis.__smallWaiting = () => {
+    const areas = queryAll('main,article');
+    const area = areas.length === 1 ? areas[0] : pageDocument.body;
+    const around = area === pageDocument.body ? /^(?:aside|footer|header|nav)$/ : /^nav$/;
+    let waiting = false;
+    for (let node = area?.[NEXT]; node && node !== area[END]; node = node[NEXT]) {
+      if (node.nodeType === 1) {
+        const name = lowerCase(node.localName);
+        if (/^(?:button|h[1-6]|noscript|script|style|template)$/.test(name) || around.test(name) ||
+            rawAttribute(node, 'hidden') !== null || hiddenByStyle(rawAttribute(node, 'style'))) node = node[END];
+        else if (/^(?:article|div|dl|ol|p|section|table|tbody|ul)$|-/.test(name) && !childrenOf(node).length &&
+          (rawAttribute(node, 'id') || rawAttribute(node, 'class'))) waiting = true;
+      } else if (node.nodeType === 3 && trimText(node[VALUE])) {
+        if (!/^(?:loading|please wait)(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?$/i.test(trimText(node[VALUE]))) return 0;
+        waiting = true;
+      }
+    }
+    return +(waiting && !concealed(area));
+  };
   globalThis.__smallTimers = checkContent => {
     const waiting = create(null);
     return controlJSON([...timers].map(([id, { due, repeat, frame, targets }]) => ({
       id, due, repeat, frame, content: !!checkContent && targets.some(key => waiting[key] ??= needsContent(key))
     })));
   };
-  globalThis.__smallRunTimer = (id, now) => {
-    clock = now;
+  globalThis.__smallRunTimer = id => {
     const timer = timers.get(id);
     if (!timer) return;
-    if (timer.repeat) timer.due = now + Math.max(1, timer.delay);
+    if (timer.repeat) timer.due = clock + Math.max(1, timer.delay);
     else timers.delete(id);
     // One pump pass is one frame: its frames share the earliest request time, keeping output deterministic.
     const args = timer.frame ? [frameTime ??= timer.args[0]] : timer.args;
     try { timer.callback(...args); } catch (reason) { errors.push(String(reason)); }
   };
-  globalThis.__smallClock = now => { clock = now; frameTime = undefined; };
+  globalThis.__smallClock = microseconds => { frameTime = undefined; return clock += microseconds / 1000; };
   globalThis.__smallErrors = () => {
     const descriptor = ownDescriptor(hostGlobal, 'Promise');
     if (!descriptor || descriptor.get !== promiseGetter || descriptor.set !== promiseSetter ||

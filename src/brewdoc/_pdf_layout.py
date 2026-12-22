@@ -11,9 +11,10 @@ from itertools import groupby, pairwise
 
 from pdfminer.encodingdb import name2unicode
 from pdfminer.layout import LTChar
+from pdfminer.pdfexceptions import PDFException
 from pdfminer.pdfinterp import PDFPageInterpreter
-from pdfminer.pdftypes import list_value, resolve1, stream_value
-from pdfminer.psparser import PSLiteral
+from pdfminer.pdftypes import PDFStream, dict_value, list_value, resolve1, stream_value
+from pdfminer.psparser import KWD, LIT, PSException, PSLiteral
 from pdfminer.utils import apply_matrix_pt, get_bound
 from pdfplumber.page import PDFPageAggregatorWithMarkedContent
 from pdfplumber.utils import extract_text, extract_words, get_bbox_overlap, resolve_and_decode
@@ -22,10 +23,11 @@ from pdfplumber.utils.exceptions import PdfminerException
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
-from brewdoc._pdf_lines import MARGIN_BAND, WIDE_GAP, WORD_GAP, _gaps, _line_chars, _tabular_run, _text_lines, is_tabular, space_unit
+from brewdoc._pdf_lines import (MARGIN_BAND, SUBSCRIPT, WIDE_GAP, WORD_GAP, _baseline_lines, _clean, _gaps, _line_chars,
+                                _tabular_run, _text_lines, is_tabular, space_unit)
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
-from brewdoc._pdf_tables import SUBSCRIPT, Component, Resolved, components, paired_component, resolve
-from brewdoc.common import CID_RE, head_key, sanitise
+from brewdoc._pdf_tables import Component, Resolved, components, paired_component, resolve
+from brewdoc.common import CID_RE, head_key
 
 # Layout thresholds, measured on real documents.
 HIST_BINS = 60           # char x-histogram resolution for the gutter search
@@ -49,6 +51,7 @@ REPEATS_AS_HEAD = 3      # a first/last line this many pages share is furniture,
 
 TEXT_TABLE = {"vertical_strategy": "text", "horizontal_strategy": "text"}
 
+TEX_SIGNS = (162, 163, 165, 167)         # cent, pound, yen and section, where TeX sign fonts agree with the standard
 PDF_GLYPHS = {"−": "-", "α": "[alpha]", "β": "[beta]", "θ": "[theta]", "π": "[pi]",
               "ϕ": "[phi-symbol]", "σ": "[sigma]", "τ": "[tau]", "∇": "[nabla]",
               "∈": "[in]", "≻": "[succeeds]", "∑": "[sum]", "∏": "[product]",
@@ -148,6 +151,14 @@ def _crop(page, x0, top, x1, bottom, *, narrow=False):
     return page.crop(box)
 
 
+def _line_crop(page, rows):
+    """Crop to the glyphs of these lines alone; a script may reach beyond the first or the last line."""
+    ids = {char["_source_index"] for line in rows for char in line["chars"]}
+    part = page.filter(lambda obj: obj["object_type"] != "char" or obj["_source_index"] in ids or obj["text"].isspace())
+    return _crop(part, min(line["x0"] for line in rows) - 1, min(line["top"] for line in rows) - 1,
+                 max(line["x1"] for line in rows) + 1, max(line["bottom"] for line in rows) + 1)
+
+
 def _bands(lines) -> list[list]:
     if not lines:
         return []
@@ -162,25 +173,23 @@ def _bands(lines) -> list[list]:
 
 
 def _layout_block(page, band, tally: dict, *, preserve_unicode: bool = True) -> list[str]:
-    crop = _crop(page, min(line["x0"] for line in band) - 1, band[0]["top"] - 1,
-                 max(line["x1"] for line in band) + 1, band[-1]["bottom"] + 1)
-    text = sanitise((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
-                    keep_layout=True, preserve_unicode=preserve_unicode)
+    crop = _line_crop(page, band)
+    text = _clean((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
+                  keep_layout=True, preserve_unicode=preserve_unicode)
     rows = [row for row in text.split("\n") if row.strip()]
     return ["```", *rows, "```"] if rows else []
 
 
 def _clean_rows(grid, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
     """Clean every cell and join its wrapped lines with spaces, because no source break separates them."""
-    return [[sanitise(cell or "", tally, preserve_unicode=preserve_unicode).strip().replace("\n", " ")
+    return [[_clean(cell or "", tally, preserve_unicode=preserve_unicode).strip().replace("\n", " ")
              for cell in row] for row in grid]
 
 
 def _caption_table(page, band, start: int, end: int, tally: dict, *,
                    preserve_unicode: bool = True) -> list[list] | None:
     rows = band[start:end]
-    crop = _crop(page, min(line["x0"] for line in rows) - 1, rows[0]["top"] - 1,
-                 max(line["x1"] for line in rows) + 1, rows[-1]["bottom"] + 1)
+    crop = _line_crop(page, rows)
     if crop is None:
         return None
     tables = crop.extract_tables(TEXT_TABLE)
@@ -311,11 +320,11 @@ def _table_title(band, box, width):
 
 def _column_crops(crop, rows, cuts):
     bounds = [crop.bbox[0], *cuts, crop.bbox[2]]
-    top, bottom = rows[0]["top"] - 1, max(line["bottom"] for line in rows) + 1
+    top, bottom = min(line["top"] for line in rows) - 1, max(line["bottom"] for line in rows) + 1
     ids = {c["_source_index"] for line in rows for c in line["chars"]}
     for left, right in pairwise(bounds):
         part = crop.filter(lambda obj: obj["object_type"] != "char" or (
-            obj["_source_index"] in ids and left <= (obj["x0"] + obj["x1"]) / 2 < right))
+            (obj["_source_index"] in ids or obj["text"].isspace()) and left <= (obj["x0"] + obj["x1"]) / 2 < right))
         column = _crop(part, left, top, right, bottom, narrow=True)
         if column is not None and column.chars:
             yield column
@@ -343,7 +352,8 @@ def _text_region(page, crop, tally: dict, margins: list[str],
     """Render bands in column order while preserving the prepared crop's object exclusions."""
     # Bands first, then a gutter search inside each: a two-column half usually sits under a
     # full-width abstract or table, and a whole-page histogram sees the two mixed.
-    lines = sorted(crop.extract_text_lines(**WORD_GAP), key=lambda line: (line["top"], line["x0"]))
+    bars = [bar for bar in crop.lines + crop.rects if 2 < bar["width"] < 60 and bar["height"] <= 1]
+    lines = _baseline_lines(crop.chars, bars)
     if not lines:
         return []
     unit, blocks = space_unit(lines), []
@@ -426,7 +436,7 @@ def _page_tables(page, physical=None, math_boxes=()) -> list:
     for table in _paired_tables(page, paired, reserved):
         if not table.eligible.isdisjoint(claimed):
             continue
-        result = resolve(page, table, _fold_subscripts, one_per_band=True)
+        result = resolve(table, one_per_band=True)
         if not result.ambiguous:
             kept.append((table.bbox, table.eligible, result))
             claimed.update(table.eligible)
@@ -683,7 +693,7 @@ def _pdf_page(page, *, preserve_unicode: bool = True):
         elif len(text) == 1 and unicodedata.category(text) == "Co":
             char["text"] = "[font-glyph:%s:U+%04X]" % (font, ord(text))
             char["_unresolved"] = "pua_glyphs"
-        elif not preserve_unicode or _math_font(font):
+        elif not preserve_unicode:
             char["text"] = "".join(PDF_GLYPHS.get(glyph, glyph) for glyph in text)
         chars.append(char)
     prepared.objects["char"] = chars
@@ -698,13 +708,16 @@ def _math_regions(page) -> list:
         ordinary = sum(char["_source_text"].isalpha() and not _math_font(char["fontname"]) for char in ink)
         if ordinary >= 35 and ordinary >= len(ink) * 0.6:
             prose.append((line["x0"], line["top"], line["x1"], line["bottom"] + 2))
-    chars = []
+    chars, levels = [], {}
     for char in page.chars:
         if not char["upright"] or not char["text"].strip():
             continue
         x = (char["x0"] + char["x1"]) / 2
         y = (char["top"] + char["bottom"]) / 2
-        if not any(top <= y <= bottom and left <= x <= right for left, top, right, bottom in prose):
+        level = levels.get(y)
+        if level is None:
+            level = levels[y] = [(box[0], box[2]) for box in prose if box[1] <= y <= box[3]]
+        if not any(left <= x <= right for left, right in level):
             chars.append(char)
     if not chars:
         return []
@@ -815,7 +828,7 @@ def _math_block(chars, bars, tally: dict, *, preserve_unicode: bool = True) -> l
         text = ""
         for anchor, token in sorted(tokens, key=lambda item: item[0]):
             text += " " * max(0, positions[anchor] - len(text)) + token
-        out.append((y, sanitise(text, tally, keep_layout=True, preserve_unicode=preserve_unicode)))
+        out.append((y, _clean(text, tally, keep_layout=True, preserve_unicode=preserve_unicode)))
     for bar in bars:
         start, stop = (positions[round((x - left) / unit)] for x in (bar["x0"], bar["x1"]))
         out.append((bar["top"], " " * start + "-" * max(3, stop - start)))
@@ -916,7 +929,7 @@ def _trim(grid: list[list[str]]) -> list[list[str]]:
 def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
     """Separate data baselines and attach only compatible wrapped cell continuations."""
     if isinstance(table, Component):
-        table.resolved = resolve(page, table, _fold_subscripts)
+        table.resolved = resolve(table)
         return table.resolved.matrix
     crop = page.filter(lambda obj: obj["object_type"] != "char" or _inside(obj, bbox))
     # pdfplumber reads rotated glyphs top to bottom; a header set upward reads bottom to top.
@@ -1163,7 +1176,7 @@ def _rule_table(page, band, columns: tuple[list[float], float, float]):
     inner = [x for x in grid if left + RULE_SNAP < x < right - RULE_SNAP]
     if len(inner) < MIN_RULE_COLUMNS - 2:
         return None
-    crop = _crop(page, left - 1, rows[0]["top"] - 1, right + 1, rows[-1]["bottom"] + 1)
+    crop = _line_crop(page, rows)
     words = crop.extract_words() if crop is not None else []
     if not words:
         return None
@@ -1394,8 +1407,8 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
     if remaining:
         count_chars(remaining)
         tally["text_regions"] += 1
-        blocks.append(("text", sanitise(extract_text(remaining, **WORD_GAP), tally,
-                                        preserve_unicode=preserve_unicode).splitlines()))
+        blocks.append(("text", _clean(extract_text(remaining, **WORD_GAP), tally,
+                                      preserve_unicode=preserve_unicode).splitlines()))
     return [block for block in blocks if block[1]], margins
 
 
@@ -1455,6 +1468,30 @@ def _clipped_layout(page, contents):
             char["_clip"] = clip
 
 
+def _late_trailers(document):
+    """Read the tables again when an object follows a trailer at once, which pdfminer takes for no trailer."""
+    parser = document._parser
+    if parser.fallback or all(table.get_trailer() for table in document.xrefs):
+        return
+    handle, tables = parser.do_keyword, []
+
+    def do_keyword(position, word):
+        """Hand out a trailer that waits below `N G obj`."""
+        if word is KWD(b"obj") and len(parser.curstack) == 3 and isinstance(parser.curstack[0][1], dict):
+            parser.add_results(parser.pop(3)[0])
+        else:
+            handle(position, word)
+
+    parser.do_keyword = do_keyword
+    try:
+        document.read_xref_from(parser, document.find_xref(parser), tables)
+    except (PSException, RecursionError):
+        return                      # the tables behind the trailer are damaged; the ones before it stay
+    finally:
+        parser.do_keyword = handle
+    document.xrefs[:] = tables
+
+
 def _named_codes(manager):
     """Correct each loaded font by the glyph names of its encoding, where pdfminer guesses or gives U+FFFD."""
     load, done = manager.get_font, set()
@@ -1468,22 +1505,25 @@ def _named_codes(manager):
         encoding, letters = resolve1(spec.get("Encoding")), getattr(font, "cid2unicode", None)
         if letters is None or not isinstance(encoding, dict):
             return font
-        mapped = getattr(font.unicode_map, "cid2unichr", {})
-        code = 0
+        mapped, names, code = getattr(font.unicode_map, "cid2unichr", {}), {}, 0
         for item in list_value(encoding.get("Differences", [])):
             if isinstance(item, int):
                 code = item
             elif isinstance(item, PSLiteral):
-                try:
-                    letter = name2unicode(item.name)
-                except (KeyError, ValueError):
-                    # pdfminer keeps the letter of the base encoding; old TeX fonts name ASCII codes `a49` for `1`.
-                    if code > 127 and item.name != ".notdef":
-                        letters.pop(code, None)
-                else:
-                    if mapped.get(code) in ("", "\ufffd"):
-                        mapped[code] = letter
+                names[code] = item.name
                 code += 1
+        # A TeX font without letters holds signs, and these stand at the codes of the base encoding.
+        kept = () if any(code < 128 and chr(code).isalpha() for code in names) else TEX_SIGNS
+        for code, name in names.items():
+            try:
+                letter = name2unicode(name)
+            except (KeyError, ValueError):
+                # pdfminer keeps the letter of the base encoding; old TeX fonts name ASCII codes `a49` for `1`.
+                if code > 127 and name != ".notdef" and code not in kept:
+                    letters.pop(code, None)
+            else:
+                if mapped.get(code) in ("", "\0", "\ufffd"):
+                    mapped[code] = letter
         return font
 
     manager.get_font = get_font
@@ -1523,12 +1563,29 @@ def _low_octal(data: bytes) -> bytes:
                   lambda escape: b"\\%d" % (int(escape[1]) - 4) if escape[1] else escape[0], data)
 
 
+def _repair_forms(resources):
+    """Repair the octal escapes of every form that these resources reach, once for each form."""
+    waiting = [resources]
+    while waiting:
+        for item in dict_value(dict_value(waiting.pop()).get("XObject", {})).values():
+            form = resolve1(item)
+            if not isinstance(form, PDFStream) or form.attrs.get("Subtype") is not LIT("Form") or hasattr(form, "_repaired"):
+                continue
+            form._repaired = True
+            waiting.append(form.attrs.get("Resources", {}))
+            try:
+                form.data = _low_octal(form.get_data())
+            except PDFException:
+                continue            # only a form that is drawn may refuse the page, and pdfminer does that
+
+
 def _inline_layout(page, found):
     """Recover text clips and repair page contents for pdfminer layout only: octal escapes, false JPEG terminators."""
     _char_objects(page)
+    _repair_forms(page.page_obj.resources)
     original = page.page_obj.contents
     contents = list(original)
-    clipped = False
+    clipped, notice = False, "Page %d: inline image data may stand in the text." % page.page_number
     for index, item in enumerate(original):
         stream = stream_value(item)
         data = stream.get_data()
@@ -1554,7 +1611,7 @@ def _inline_layout(page, found):
                         layout = bytearray(data)
                     layout[start + match.start()] = 0
         except (ContentError, InspectionLimit, UnicodeDecodeError):
-            found.append("Page %d: inline image data may stand in the text." % page.page_number)
+            found += [notice] * (notice not in found)
             continue
         if layout is not None:
             contents[index] = copy(stream)

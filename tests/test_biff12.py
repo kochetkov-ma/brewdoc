@@ -69,7 +69,7 @@ def _members(sheet_records, *, names=b"", supporting=b"", references=b"", extra=
     for _ordinal, part, _source in extra:
         kind = next((value for prefix, value in (("xl/externalLinks/", "externalLink"), ("xl/tables/", "table"),
                     ("xl/pivotCache/", "pivotCacheDefinition"), ("xl/metadata.bin", "sheetMetadata"),
-                    ("xl/sharedStrings.bin", "sharedStrings"))
+                    ("xl/sharedStrings.bin", "sharedStrings"), ("xl/comments", "comments"))
                      if part.startswith(prefix) and part.endswith(".bin")), None)
         if kind:
             types += '<Override PartName="/' + part + '" ContentType="application/vnd.ms-excel.' + kind + '"/>'
@@ -88,6 +88,103 @@ def _inspect(members, *, limits=None):
     document = context.document(b"synthetic-xlsb", "sample.xlsb", parent=None, location={"kind": "source"})
     inspect_biff12(b"synthetic-xlsb", "sample.xlsb", context, document, members=members)
     return context
+
+
+@pytest.mark.parametrize("sheet, expected", [
+    (b"", ("unavailable", "XLSB sheet part stops before the end of its cells")),
+    (_record(129) + _record(145) + _row(0) + _record(130), (
+        "unavailable", "XLSB sheet part stops before the end of its cells")),
+    (_record(129) + _record(130), ("complete", "all admitted BIFF12 source records inspected")),
+], ids=["empty-part", "end-of-cells-lost", "chart-sheet"])
+def test_xlsb_sheet_part_without_the_end_of_its_cells_is_no_complete_sheet(sheet, expected):
+    # GIVEN a sheet part that is empty, loses the end of its cell table, or never had a cell table
+    members = list(_members(b""))
+    members[2] = (*members[2][:2], sheet)
+    # WHEN the workbook is inspected
+    coverage = _inspect(members).coverage[("document/000001", "cells")]
+    # THEN only the last one counts as read completely
+    assert (coverage["status"], coverage["reason"]) == expected, "coverage of a cut sheet"
+
+
+def _comment(author, row, column, text, more=0):
+    """Frame one comment as Excel writes it, with its cell or `more` rows and columns, an empty identifier and a run."""
+    return (_record(635, struct.pack("<IIIII", author, row, row + more, column, column + more) + bytes(16))
+            + _record(637, b"\1" + _wide(text) + struct.pack("<IHH", 1, 1, 2)) + _record(636))
+
+
+ANN = _record(630) + _record(632, _wide("Ann")) + _record(632, _wide("Bob")) + _record(631)
+CALL = {"coordinate_unit": "utf16-code-units", "flags": 1, "runs": [{"character": 1, "font_index": 2}], "phonetic": None, "phonetic_runs": []}
+END = _record(629)
+OWNED = ("comments", "../comments1.bin")
+SHEET_1 = {"sheet": "Bob's input", "sheet_ordinal": 2}
+
+
+@pytest.mark.parametrize("records, relation, expected, status, reason", [
+    pytest.param(ANN + _record(633) + _comment(1, 4, 2, "Call") + _comment(0, 0, 0, "Total\nchecked") + _record(634) + END,
+                 OWNED, [("Call", "Bob", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"}),
+                              ("Total\nchecked", "Ann", {**SHEET_1, "cell": "A1", "qualified_cell": "'Bob''s input'!A1"})],
+                 "complete", "all admitted BIFF12 source records inspected", id="authors-and-cells"),
+    pytest.param(ANN + _comment(1, 4, 2, "Call", 3) + END, OWNED,
+                 [("Call", "Bob", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
+                 "complete", "all admitted BIFF12 source records inspected", id="merged-cells"),
+    pytest.param(ANN + _comment(0, 4, 2, "Call") + END, ("other", "../comments1.bin"), [("Call", "Ann", {"cell": "C5"})],
+                 "partial", "comment part does not belong to exactly one sheet", id="no-sheet"),
+    pytest.param(ANN + _comment(2, 4, 2, "Call") + END, OWNED,
+                 [("Call", None, {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
+                 "partial", "BIFF12 comment names an absent author", id="absent-author"),
+    pytest.param(ANN + _comment(0, 4, 2, "Call") + END, ("comments", "../../../out.bin"), [("Call", "Ann", {"cell": "C5"})],
+                 "partial", "OOXML relationship target leaves the package: ../../../out.bin; "
+                 "comment part does not belong to exactly one sheet", id="link-out-of-the-package"),
+    pytest.param(_record(637, b"\0" + _wide("Lost")) + _record(635, bytes(36)) + _record(636) + END, OWNED, [],
+                 "unavailable", "BIFF12 comment text has no cell; BIFF12 comment has no readable text", id="text-and-cell-apart"),
+    pytest.param(ANN + _comment(0, 4, 2, "Call"), OWNED,
+                 [("Call", "Ann", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
+                 "partial", "BIFF12 source part has a missing or duplicate container boundary", id="cut-part"),
+    pytest.param(ANN + _record(900) + END, OWNED, [],
+                 "unavailable", "unsupported BIFF12 record 0x0384 may contain required metadata", id="unknown-record"),
+])
+def test_xlsb_comments_name_their_cell_and_author(records, relation, expected, status, reason):
+    # GIVEN a comments part that the relationships of one sheet name
+    members = list(_members(_record(145) + _record(146), extra=((5, "xl/comments1.bin", _record(628) + records),)))
+    link = ('<Relationship Id="c" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" '
+            'Target="%s"/></Relationships>' % relation).encode()
+    members[3] = (*members[3][:2], members[3][2].replace(b"</Relationships>", link))
+    # WHEN the workbook is inspected
+    context = _inspect(members)
+    # THEN each comment is a finding like in XLS, and only damaged ones leave the text incomplete
+    coverage = context.coverage[("document/000001", "text")]
+    actual = [(item["text"], item["details"]["author"], {key: value for key, value in item["location"].items()
+               if key in ("sheet", "sheet_ordinal", "cell", "qualified_cell")}, item["details"]["rich_text"])
+              for item in context.findings if item["kind"] == "comment"]
+    assert (actual, coverage["status"], coverage["reason"]) == ([(*item, CALL) for item in expected], status, reason), (
+        "comments of one XLSB sheet")
+
+
+def test_xlsb_comments_part_of_two_sheets_keeps_its_text_but_claims_no_sheet():
+    # GIVEN two sheets whose relationships name one comments part
+    link = (b'<Relationship Id="c" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" '
+            b'Target="../comments1.bin"/></Relationships>')
+    cells = _record(145) + _record(146)
+    members = list(_members(cells, supporting=_record(156, struct.pack("<II", 0, 3) + _wide("r2") + _wide("Second")), extra=(
+        (5, "xl/comments1.bin", _record(628) + ANN + _comment(1, 4, 2, "Call") + END),
+        (6, "xl/worksheets/sheet2.bin", _record(129) + cells + _record(130)))))
+    links = members[3][2].replace(b"</Relationships>", link)
+    for index, old, new in ((1, b"</Relationships>", b'<Relationship Id="r2" Type="worksheet" '
+                             b'Target="worksheets/sheet2.bin"/></Relationships>'),
+                            (3, b"</Relationships>", link),
+                            (6, b"</Types>", b'<Override PartName="/xl/worksheets/sheet2.bin" '
+                             b'ContentType="application/vnd.ms-excel.worksheet"/></Types>')):
+        assert members[index][2].count(old) == 1, "each part must hold its end tag once"
+        members[index] = (*members[index][:2], members[index][2].replace(old, new))
+    members.append((9, "xl/worksheets/_rels/sheet2.bin.rels", links))
+    # WHEN the workbook is inspected
+    context = _inspect(members)
+    # THEN the text is there without a guessed sheet, and the gap is named
+    coverage = context.coverage[("document/000001", "text")]
+    assert ([(item["text"], item["details"]["author"], item["location"]["cell"], item["location"].get("sheet"))
+             for item in context.findings if item["kind"] == "comment"], coverage["status"], coverage["reason"]) == (
+        [("Call", "Bob", "C5", None)], "partial", "comment part does not belong to exactly one sheet"), (
+        "a shared comment must not be given to one of its sheets")
 
 
 def test_biff12_preserves_offset_error_blank_cells_hidden_metadata_names_and_exact_targets():

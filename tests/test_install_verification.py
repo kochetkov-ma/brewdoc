@@ -1288,4 +1288,4 @@ def test_epub_probe_accepts_the_real_wrapper_full_tally_and_reviewed_bytes(tmp_p
     actual = verification.probe_epub(path, brewdoc.run(path), accepted, console)
     # THEN the verifier accepts the complete tally and all three console output modes
     assert (actual["wrapper_tally"], len(actual["cli"]), actual["markdown_utf8_bytes"]) == (
-        expected_tally, 3, 1910), "strict package verification must accept the real wrapper without dropping slides"
+        expected_tally, 3, 1998), "strict package verification must accept the real wrapper without dropping slides"

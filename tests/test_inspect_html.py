@@ -1,6 +1,7 @@
 """Original HTML and pass-through text inspection regressions."""
 
 import socket
+import codecs
 import html
 import base64
 import hashlib
@@ -564,6 +565,35 @@ def test_html_whatwg_aliases_preserve_semantic_euro_and_actual_source_spans(labe
         "WHATWG alias decoding must recover euro while retaining original script bytes")
     assert [(item["target"], source[item["location"]["byte_start"]:item["location"]["byte_end"]])
             for item in links] == [("/€", b"/\x80")], "semantic URL values must retain measured original spans"
+
+
+MIXED = '<a href="/a\u00e9\u6771\U0001f600">x</a><a href="/z">y</a>'
+# As many characters of three UTF-8 bytes as ASCII ones: the page then has one size in UTF-8 and in UTF-16.
+EVEN = MIXED + "\u6771" * (sum(map(str.isascii, MIXED)) - 1)
+
+
+@pytest.mark.parametrize("bom,codec,page,targets", [
+    pytest.param(codecs.BOM_UTF8, "utf-8", MIXED, ["/a\u00e9\u6771\U0001f600", "/z"], id="utf-8-with-mark"),
+    pytest.param(b"", "utf-8", MIXED, ["/a\u00e9\u6771\U0001f600", "/z"], id="utf-8"),
+    pytest.param(codecs.BOM_UTF16_LE, "utf-16-le", EVEN, ["/a\u00e9\u6771\U0001f600", "/z"], id="utf-16-le"),
+    pytest.param(codecs.BOM_UTF16_BE, "utf-16-be", EVEN, ["/a\u00e9\u6771\U0001f600", "/z"], id="utf-16-be"),
+    pytest.param(b"", "cp932", '<meta charset="shift_jis"><a href="/a\uff71\u6771">x</a><a href="/z">y</a>',
+                 ["/a\uff71\u6771", "/z"], id="shift-jis"),
+    pytest.param(b"", "cp1251", '<meta charset="windows-1251"><a href="/\u0446">x</a>', ["/\u0446"], id="windows-1251"),
+    pytest.param(b"", "utf-8", "", [], id="empty"),
+])
+def test_byte_spans_count_each_character_in_the_charset_of_the_page(bom, codec, page, targets):
+    # GIVEN links between characters of one to four bytes
+    source = bom + page.encode(codec)
+    assert source[len(bom):].decode(codec) == page, "the page must be exact in its charset"
+    context = InspectionContext()
+    document = context.document(source, "page.html", parent=None, location={"kind": "source"})
+    # WHEN the original bytes are inspected
+    inspect_html(source, "page.html", context, document)
+    # THEN every span cuts exactly its target out of the original bytes
+    assert [(item["target"], source[item["location"]["byte_start"]:item["location"]["byte_end"]])
+            for item in context.findings if item["kind"] == "url_attribute"] == [
+        (target, target.encode(codec)) for target in targets], "a span must be usable on the file itself"
 
 
 def test_html_charset_meta_inside_script_never_changes_source_decoding():

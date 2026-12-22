@@ -257,7 +257,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         # A URL snapshot has a temporary name that must not reach a hint.
         targets = _output_targets(path, out, pairs, INPUT_FORMATS, path.stem if _inspection_source is None else "page")
         shown = {key: text for key, _target, text in pairs}
-        report, inspected_payloads = _inspect_document(path, source_provenance=_inspection_source)
+        report, inspected_payloads = _inspect_document(path, source_provenance=_inspection_source, keys=tuple(shown))
         references = inspection_artifacts(report, inspected_payloads)
         inspection = inspection_summary(report)
         report["components"] = []                 # already serialized and counted; not read again

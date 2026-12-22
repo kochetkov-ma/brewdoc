@@ -124,6 +124,31 @@ threading.Event().wait(60)
     assert (acquired, [process.returncode for process in processes]) == ([], [-9]), "forged search IPC must refuse hard and reap its own child"
 
 
+# One clock stands still until the page script has looped for a while, so the start of the worker costs no time.
+LOOPING_PAGE = """
+import os,sys,time
+from types import SimpleNamespace
+from brewdoc import htmljs
+from brewdoc._urljs import native
+clock,looks,evaluate=%r,[None],native.Context.eval
+def run(self,source,name,*arguments,**options):
+    looks[0]=0 if '#inline-' in name else None
+    try:
+        return evaluate(self,source,name,*arguments,**options)
+    finally:
+        looks[0]=None
+def late(name):
+    return 3600*(clock==name and looks[0] is not None and looks[0]>100)
+def used():
+    if looks[0] is not None:
+        looks[0]+=1
+    return late('processor')
+native.Context.eval=run
+native.time=SimpleNamespace(monotonic=lambda:time.monotonic()+late('total'),thread_time=used)
+htmljs._worker_fd(int(sys.argv[1]),os.getppid())
+"""
+
+
 @pytest.mark.parametrize("body", [
     pytest.param(sized_body(16385), id="body-overflow"),
     pytest.param(search_body(tagFilters=[[[["story"]]]]), id="depth-overflow"),
@@ -133,6 +158,7 @@ def test_caught_search_resource_excess_cannot_publish_committed_dom_or_timeout_f
     # GIVEN committed source, prior output and page code catching a resource failure.
     from brewdoc import htmlurl
     from test_html_timeout import _html_response
+    _replace_worker(monkeypatch, LOOPING_PAGE % "processor")
     script = "const x=new XMLHttpRequest();x.open('POST'," + json.dumps(SEARCH) + ");x.setRequestHeader('content-type'," + json.dumps(FORM) + ");"
     script += "try{x.send(" + json.dumps(body) + ")}catch(error){};while(true){}"
     source = ("<html><body><p>Committed article</p><script>" + script + "</script></body></html>").encode()
@@ -148,7 +174,7 @@ def test_caught_search_resource_excess_cannot_publish_committed_dom_or_timeout_f
     monkeypatch.setattr(htmlurl, "_fetch", fetch)
     assert output.read_bytes() == b"previous output\n", "hard resource checks start with exact prior output"
     # WHEN the real worker queues a caught excess then reaches native timing stop.
-    code, receipt, markdown = htmlurl._run_url(DOCUMENT, output, render_js=True, timeout=1)
+    code, receipt, markdown = htmlurl._run_url(DOCUMENT, output, render_js=True)
     # THEN sticky resource refusal takes precedence and preserves the output transaction.
     assert (code, markdown, receipt["acquisition"]["capture_status"], output.read_bytes(), requests) == (
         1, "", "refused", b"previous output\n", [DOCUMENT],
@@ -206,6 +232,10 @@ _send(channel,{'kind':'error','cause':'timing'})
     calls = []
     budgets = []
 
+    def counters(budget):
+        """Keep the two counted limits of the shared budget."""
+        return {name: budget[name] for name in ("accepted_requests", "decoded_bytes")}
+
     def fetch(url, **options):
         """Record only source acquisition and expose a known exhausted shared budget."""
         calls.append(url)
@@ -214,7 +244,7 @@ _send(channel,{'kind':'error','cause':'timing'})
         response["final_url"] = url
         budget.update(accepted_requests=100, decoded_bytes=32 * 1048576)
         budgets.append(budget)
-        assert (response["final_url"], budget) == (
+        assert (response["final_url"], counters(budget)) == (
             DOCUMENT, {"accepted_requests": 100, "decoded_bytes": 32 * 1048576},
         ), "source acquisition must establish the trusted document origin before exhausted-budget recovery"
         return response
@@ -236,15 +266,17 @@ _send(channel,{'kind':'error','cause':'timing'})
     code, receipt, markdown = htmlurl._run_url(DOCUMENT, render_js=True)
     # THEN a never-admitted search remains timing partial with unchanged counters; a slow exit ends by SIGKILL.
     assert (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["snapshot"]["kind"],
-            calls, budgets, [process.returncode in (0, -9) for process in processes]) == (
+            calls, [counters(budget) for budget in budgets], [process.returncode in (0, -9) for process in processes]) == (
         0, "partial", "initial_html_timeout_fallback", [DOCUMENT],
         [{"accepted_requests": 100, "decoded_bytes": 32 * 1048576}], [True],
     ), "recovery-blocked POST must make zero new acquisitions or quota charges rather than invent a resource admission"
 
 
-def test_deep_valid_search_json_under_the_byte_limit_remains_hard_when_caught(trusted_search_key, monkeypatch, tmp_path):
-    # GIVEN syntactically valid array nesting below the byte cap and prior output.
+@pytest.mark.parametrize("clock", ["processor", "total"])
+def test_deep_valid_search_json_under_the_byte_limit_remains_hard_when_caught(trusted_search_key, monkeypatch, tmp_path, clock):
+    # GIVEN syntactically valid array nesting below the byte cap, prior output and a loop that one clock ends.
     from brewdoc import htmlurl
+    _replace_worker(monkeypatch, LOOPING_PAGE % clock)
     from test_html_timeout import _html_response
     body = search_body(tagFilters=[]).replace('"tagFilters":[]', '"tagFilters":' + '[' * 2000 + '"story"' + ']' * 2000)
     output = tmp_path / "article.md"
@@ -264,7 +296,7 @@ def test_deep_valid_search_json_under_the_byte_limit_remains_hard_when_caught(tr
         2003, 2003, True,
     ), "balanced two-thousand-deep arrays must remain valid syntax below the original body byte cap"
     # WHEN page code catches send failure then loops within the same callback.
-    code, receipt, markdown = htmlurl._run_url(DOCUMENT, output, render_js=True, timeout=1)
+    code, receipt, markdown = htmlurl._run_url(DOCUMENT, output, render_js=True)
     # THEN native/depth/resource refusal remains hard with no API or output mutation.
     assert (code, markdown, receipt["acquisition"]["capture_status"], requests, output.read_bytes()) == (
         1, "", "refused", [DOCUMENT], b"previous output\n",

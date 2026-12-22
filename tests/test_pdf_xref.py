@@ -9,7 +9,7 @@ import pytest
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_pdf import _decode_stream
 from brewdoc.inspection import inspect_document
-from brewdoc._pdf_xref import PDFReference, PDFRevision, PDFSourceError, read_pdf_source
+from brewdoc._pdf_xref import PDFReference, PDFRevision, PDFSourceError, header_base, read_pdf_source
 from test_inspect_pdf import (_compressed_revisions, _last_xref, _pdf, _revision_base,
                               _revision_catalog, _stream, _table_revision, _xref_stream_entry)
 
@@ -601,3 +601,15 @@ def test_offsets_that_count_from_a_late_header_name_the_same_bytes(before, build
     assert (moved.base, plain.problems, moved.problems, spans[1] - spans[0], spans[0] - spans[1], len(moved.rows), regions[1][0]["data"]) == (
         len(before), [], [], {(-len(before), 0, "pdf-unclaimed-source")}, set(), len(plain.rows), before), (
         "a late header must not hide sections, rows or objects")
+
+
+@pytest.mark.parametrize(("offset", "base"), [
+    (11, 0), (9, 2), (10, 0), (10 ** 19, 2),
+], ids=["from-file-start", "from-header", "line-break-before", "far-outside"])
+def test_an_object_number_is_matched_from_its_first_digit(offset, base):
+    # GIVEN two foreign bytes before a file whose cross-reference stream is object 12
+    data = b"xx%%PDF-1.7\n12 0 obj\n<< >>\nendobj\nstartxref\n%d\n" % offset
+    assert data.index(b"12 0 obj") == 11, "the section must start at byte 11 of the file"
+    # WHEN the reader decides where offsets count from
+    # THEN `2 0 obj`, two bytes behind the line break, is no section
+    assert header_base(data) == base, "half a number must not move every offset"

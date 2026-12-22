@@ -55,6 +55,7 @@ WORD_FORM_PROPERTIES = {
     "checkbox": frozenset(("checked", "checkedState", "uncheckedState")),
 }
 TABLE_NAMESPACE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+DRAWING_NAMESPACE = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
 SPREADSHEET_NAMESPACES = frozenset(("http://schemas.openxmlformats.org/spreadsheetml/2006/main",
                                     "http://purl.oclc.org/ooxml/spreadsheetml/main"))
 COMMENT_TAGS = frozenset("{%s}comment" % namespace for namespace in SPREADSHEET_NAMESPACES) | {
@@ -303,7 +304,9 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
         if workbook and ((namespace in SPREADSHEET_NAMESPACES and local == "c")
                          or (namespace == TABLE_NAMESPACE and local in ("table-cell", "covered-table-cell"))):
             cell_depth = depth
-        if cell_depth is not None and local in ("annotation", "comment"):
+        # The workbook reader leaves this text out of the cell value. A nested drawing must not end the outer one.
+        if cell_depth is not None and annotation_depth is None and (
+                local in ("annotation", "comment", "ruby-text") or namespace == DRAWING_NAMESPACE):
             annotation_depth = depth
         cell_text = cell_depth is not None and annotation_depth is None
         attributes = dict(node.attrib)
@@ -363,7 +366,7 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
             if node.text and node.text.strip():
                 context.finding(document, "text", "xml-text", location,
                                 component=component, text=node.text)
-            if node.tail and node.tail.strip():
+            if node.tail and node.tail.strip() and depth != annotation_depth:     # that tail is cell text
                 context.finding(document, "text", "xml-tail", {**tail_location, "text_position": "tail"},
                                 component=component, text=node.tail)
         for attribute, value in attributes.items():

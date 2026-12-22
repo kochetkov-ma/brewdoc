@@ -20,6 +20,7 @@ import runpy
 import shutil
 import signal
 import socket
+import ssl
 import stat
 import struct
 import subprocess
@@ -29,6 +30,7 @@ import tempfile
 import time
 import tomllib
 import unicodedata
+import urllib.request
 import zipfile
 import zlib
 from email.message import EmailMessage
@@ -50,6 +52,7 @@ UNUSED_IMPORTERS = {'PIL': ['pdfminer.image'], 'PIL.Image': ['pdfplumber.display
 # Paths inside _internal; Windows 10 brings the C runtime, every glibc system libgcc, pdfminer.six and quickjs-ng read their version.
 UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
                           r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
+PUBLIC_PAGE = 'https://example.org/'
 # Script families of pdfminer's Adobe map names; every other name is Japanese.
 MAP_FAMILIES = {'chinese-simplified': 'GB', 'chinese-traditional': 'CNS|B5', 'korean': 'KSC|UniKS|Korea'}
 # Reviewed source of the private pdfminer class that brewdoc._standalone extends.
@@ -103,6 +106,31 @@ def invalid_tls_probe(binary: Path, work: Path, environment: dict) -> dict:
         logging.getLogger(__name__).warning('Frozen TLS probe could not reach TLS: refusal_stage=%s; trying backup', stage)
         result = probe('https://expired.rootca1.demo.amazontrust.com/')
     return tls_receipt(result)
+
+
+def https_probe(binary: Path, work: Path, environment: dict) -> dict:
+    """Fetch one public page with the certificates of this system."""
+    public = command([str(binary), '--url', PUBLIC_PAGE, '--timeout', '30'], cwd=work, env=environment, timeout=35)
+    receipt = json.loads(public.stdout.splitlines()[0])
+    if not receipt['file_ok'] or receipt['acquisition']['capture_status'] != 'static':
+        raise ValueError('Frozen valid HTTPS acquisition failed')
+    return receipt
+
+
+def extra_system_probe(binary: Path, work: Path, environment: dict) -> None:
+    """Prove HTTPS on one more system, but only warn if the website fails for a plain request too."""
+    try:
+        https_probe(binary, work, environment)
+    except ValueError as failure:
+        try:
+            urllib.request.urlopen(PUBLIC_PAGE, timeout=20, context=ssl._create_unverified_context()).close()
+        except OSError as outage:
+            # A refusal is an answer too: this website sends 403 to Python.
+            if getattr(outage, 'code', 500) < 500:
+                raise failure from None
+            logging.getLogger(__name__).warning('%s is down, HTTPS is not verified here: %s', PUBLIC_PAGE, outage)
+        else:
+            raise
 
 
 def zip_xml_refusal_case(work: Path, *, current: bool = True) -> tuple[Path, Path, dict]:
@@ -923,7 +951,7 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     minimum = selected.get('minimum_glibc')
     # Without this uv takes wheels for the newer glibc of the build machine.
     wheels = ['--python-platform', f"{selected['machine']}-manylinux_{minimum.replace('.', '_')}"] if minimum else []
-    command(['uv', 'pip', 'install', '--python', str(python), *wheels, '--require-hashes', '-r', str(runtime)])
+    command(['uv', 'pip', 'install', '--python', str(python), *wheels, '--no-build', '--require-hashes', '-r', str(runtime)])
     command(['uv', 'pip', 'install', '--python', str(python), '--no-deps', str(wheel)])
     names = json.loads(command([str(python), '-I', '-c',
         'import importlib.metadata,json;print(json.dumps([d.metadata["Name"] for d in importlib.metadata.distributions()]))']).stdout)
@@ -931,7 +959,7 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     tools = output / 'standalone-requirements.txt'
     command(['uv', 'export', '--locked', '--only-group', 'standalone', '--no-emit-project',
              '--output-file', str(tools)], cwd=checkout)
-    command(['uv', 'pip', 'install', '--python', str(python), '--require-hashes', '-r', str(tools)])
+    command(['uv', 'pip', 'install', '--python', str(python), '--no-build', '--require-hashes', '-r', str(tools)])
     runtime_info = json.loads(command([str(python), '-I', '-c', RUNTIME_CODE, json.dumps(names)]).stdout)
     if runtime_info['python'] != data['python']:
         raise ValueError('Embedded interpreter patch differs from the target policy')
@@ -1156,9 +1184,9 @@ def child_checks(binary: Path, work: Path, environment: dict, javascript: bool) 
             raise ValueError('Frozen native signal guard failed')
         result['signal'] = probe.returncode
     source = ('<html><body><p id="result">pending</p><script type="module">'
-              'document.querySelector("#result").textContent=String(await Promise.resolve(42))'
+              'document.querySelector("#result").textContent=String(await new Promise(done=>setTimeout(done,50,42)))'
               '</script></body></html>')
-    record = {'source': source, 'url': 'https://example.org/', 'soft_window': 0.02, 'deadline': time.monotonic() + 10}
+    record = {'source': source, 'url': PUBLIC_PAGE, 'soft_window': 5, 'deadline': time.monotonic() + 10}
     reply = _worker_reply(binary, work, environment, record)
     expected_html = source.replace('>pending</p>', '>42</p>')
     if (reply.get('kind'), reply.get('result', {}).get('html'),
@@ -1205,7 +1233,7 @@ def _worker_reply(binary: Path, work: Path, environment: dict, record: dict) -> 
 
 
 def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Path | None = None,
-           *, smoke: bool = False) -> None:
+           *, smoke: bool = False, extra_system: bool = False) -> None:
     """Launch a relocated extracted asset outside checkout with no Python on its PATH."""
     data = facts(checkout, target)
     manifest = json.loads((output / 'manifest.json').read_text(encoding='utf-8'))
@@ -1294,13 +1322,12 @@ def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Pat
         east_asian_probe([str(binary)], work, environment)
         inspection = probe_inspection_cli([str(binary)], work, environment, packet) if packet is not None else None
         children = child_checks(binary, work, environment, data['targets'][target]['render_js'])
-        public = command([str(binary), '--url', 'https://example.org/', '--timeout', '30'],
-                         cwd=work, env=environment, timeout=35)
-        public_receipt = json.loads(public.stdout.splitlines()[0])
-        if not public_receipt['file_ok'] or public_receipt['acquisition']['capture_status'] != 'static':
-            raise ValueError('Frozen valid HTTPS acquisition failed')
+        if extra_system:
+            # The build machine writes the report and makes the other public requests.
+            return extra_system_probe(binary, work, environment)
+        public_receipt = https_probe(binary, work, environment)
         invalid_receipt = invalid_tls_probe(binary, work, environment)
-        js = subprocess.run([str(binary), '--url', 'https://example.org/', '--render-js', '--timeout', '5'],
+        js = subprocess.run([str(binary), '--url', PUBLIC_PAGE, '--render-js', '--timeout', '5'],
                             cwd=work, env=environment, capture_output=True, timeout=10)
         js_receipt = json.loads(js.stdout.splitlines()[0])
         if data['targets'][target]['render_js']:
@@ -1368,6 +1395,8 @@ def main(argv: list[str] | None = None) -> int:
         subparser.add_argument('--smoke', action='store_true', help='Use only the two synthetic CI probes')
         if operation == 'verify':
             subparser.add_argument('--archive', type=Path)
+            subparser.add_argument('--extra-system', action='store_true',
+                                   help='Check an archive that passed on its build machine; no website outage fails it')
     subparser = subparsers.add_parser('aggregate')
     subparser.add_argument('--input', type=Path, required=True)
     subparser.add_argument('--output', type=Path, required=True)
@@ -1377,7 +1406,8 @@ def main(argv: list[str] | None = None) -> int:
               smoke=arguments.smoke)
     elif arguments.operation == 'verify':
         verify(arguments.checkout.resolve(), arguments.bundle.resolve(), arguments.output.resolve(),
-               arguments.target, arguments.archive.resolve() if arguments.archive else None, smoke=arguments.smoke)
+               arguments.target, arguments.archive.resolve() if arguments.archive else None, smoke=arguments.smoke,
+               extra_system=arguments.extra_system)
     else:
         aggregate(arguments.input.resolve(), arguments.output.resolve())
     return 0

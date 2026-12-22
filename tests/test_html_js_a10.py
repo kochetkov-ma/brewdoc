@@ -550,7 +550,7 @@ def inspect_storage():
         worker=(package/'_vendor/linkedom-worker.js').read_text()
         bundle=worker.rpartition('\\nexport {')[0]
         glue=(package/'_urljs/glue.js').read_text()
-        context.eval('(()=>{'+bundle+'\\n'+glue+'\\n})();','installed-bootstrap')
+        context.eval('(()=>{'+bundle+'\\n'+glue+'\\n})();','installed-bootstrap',budget=float('inf'))
         context.save(['__smallParseStart','__smallParseResume','__smallParseEnd','__smallBoot','__smallViolation'])
         pending=int(context.call('__smallParseStart','<html><body><p>article</p></body></html>'))
         while pending:

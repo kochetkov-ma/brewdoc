@@ -12,6 +12,7 @@ from array import array
 from bisect import bisect_right
 from collections import Counter
 from html.parser import HTMLParser
+from itertools import accumulate
 from typing import TYPE_CHECKING
 from urllib.parse import unquote_to_bytes
 
@@ -176,9 +177,9 @@ class _SourceParser(HTMLParser):
             bom_size = next((len(bom) for bom in (codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
                              if data.startswith(bom)), 0)
             if codec != "iso2022_jp" and prefix in (0, bom_size) and data[prefix:] == encoded:
-                offsets = array("Q", [prefix])
-                for character in source:
-                    offsets.append(offsets[-1] + len(character.encode(codec)))
+                # `str.encode` is the fast path of UTF-8 and wrong for any other codec.
+                characters = map(str.encode, source) if codec == "utf-8" else (part.encode(codec) for part in source)
+                offsets = array("Q", accumulate(map(len, characters), initial=prefix))
                 if offsets[-1] == len(data):
                     self.offsets, self.exact_offsets = offsets, True
         except UnicodeEncodeError:

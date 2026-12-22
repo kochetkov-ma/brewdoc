@@ -35,8 +35,10 @@ _ARIA_ROLES = frozenset("""
     toolbar tooltip tree treegrid treeitem""".split())
 
 _LANGUAGE = re.compile(r"(lang(?:uage)?-|(?:mw-)?highlight-(?:source-|lang-)?)?([\w+#.-]{1,32})(?![\w+#.-])", re.ASCII)
-_NO_LANGUAGES = frozenset({"auto", "block", "box", "code", "container", "default", "none", "numberLines",
-                           "numberSource", "source", "sourceCode", "wrapper"})
+# First words of class names that name no code language: parts of a page, and natural languages without `pl` (Perl).
+_NO_LANGUAGES = frozenset("""
+    auto block box code container default height line menu none numberlines numbersource option select selection
+    selector source sourcecode switcher toggle wrapper ar de en es fr it ja ko nl pt ru tr uk zh""".split())
 
 
 def _code_language(classes: Iterable[str | None]) -> str:
@@ -46,7 +48,8 @@ def _code_language(classes: Iterable[str | None]) -> str:
         words = re.sub(r"\bbrush:\s*", "language-", (value or "")[:1000]).split()
         words = [word for word in words if word != "numberSource"]
         for before, match in zip(["", *words], map(_LANGUAGE.match, words)):
-            if match and (match[1] or before == "sourceCode") and match[2] not in _NO_LANGUAGES:
+            named = match and (match[1] or before == "sourceCode")
+            if named and re.split("[-_]", match[2].lower())[0] not in _NO_LANGUAGES:
                 return match[2]
     return ""
 

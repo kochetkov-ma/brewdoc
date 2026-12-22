@@ -25,13 +25,12 @@ HTML_SUPPORTED = platform.python_implementation() == "CPython" and (3, 12) <= sy
 supported_html = pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 HTML_OMISSIONS = [
     "dynamic browser content, scripts and stylesheets",
-    "graphical SVG content, canvas pixels and MathML semantics",
+    "graphical SVG content and canvas pixels",
     "active media and embeds",
-    "inline code styling in headings and inline layout of fenced examples",
-    "inline code monospace inside table cells",
-    "form controls and values except contextual button labels",
+    "text styling and layout inside code and formulas",
+    "form controls and values except contextual button labels and task list checkboxes",
     "images without alt text",
-    "navigation, header, footer and aside landmarks outside main or article content",
+    "navigation, footer and aside landmarks and headers without a page title, outside main or article content",
 ]
 
 

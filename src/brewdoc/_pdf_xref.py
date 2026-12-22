@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import zlib
 from bisect import bisect_right
 
 from pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
@@ -380,12 +381,16 @@ class PDFRevision(PDFDocument):
 
 def header_base(data: bytes) -> int:
     """Return where the document starts behind other bytes when its offsets count from its header, else 0."""
-    start = data[:1024].find(b"%PDF-")
-    if start <= 0:
+    starts = [match.start() for match in re.finditer(rb"%PDF-", data[:1024])]
+    if not starts or not starts[0]:
         return 0
     declared = re.findall(rb"startxref\s+(\d{1,20})", data)
-    at = int(declared[-1]) if declared else 0
-    return 0 if re.match(rb"\s*(?:xref|\d+\s+\d+\s+obj)", data[at:at + 64]) else start
+    at, section = min(int(declared[-1]), len(data)) if declared else 0, re.compile(rb"(?<!\d)(?:xref|\d+\s+\d+\s+obj)")
+    # An exact hit decides: blanks before a section also stand there when the offset misses it by a few bytes.
+    for start in (0, *starts):
+        if section.match(data, start + at):
+            return start
+    return 0 if section.match(data[at:at + 64].lstrip()) else starts[0]
 
 
 class PDFSource:
@@ -398,7 +403,7 @@ class PDFSource:
         self.source, self.base = self, header_base(data)
         self.sections, self.rows, self.revisions = [], [], []
         self.claims, self.orphans, self.regions, self.problems = [], [], [], []
-        self.by_offset, self.payloads, self.decoded = {}, {}, {}
+        self.by_offset, self.payloads, self.decoded, self.refused = {}, {}, {}, {}
         self.row_indexes = {}
         self._offsets, self._offset_index = set(), None
         self._problem_keys, self._claim_keys = set(), set()
@@ -793,10 +798,17 @@ class PDFSource:
             stream.decoded_artifact = self.decoded[identity]
             stream.data = self.context.payloads[stream.decoded_artifact]
             return stream.data
+        if identity in self.refused:
+            # Unpacking it again for every revision would cost time that no counter sees.
+            kind, stream._inspection_decode_error = self.refused[identity]
+            raise kind(stream._inspection_decode_error)
         self.retain(("raw-stream", span), "pdf-stream", location, stream.rawdata or b"")
         stream.attrs = original | metadata
         try:
             decoded = self.decoder(stream, self.context, location)
+        except (BrewdocError, ValueError, zlib.error) as exc:
+            self.refused[identity] = InspectionLimit if isinstance(exc, InspectionLimit) else BrewdocError, str(exc)
+            raise
         finally:
             stream.attrs = original
         artifact = self.retain(identity, "pdf-decoded-stream", location | {"encoding": "decoded"}, decoded)

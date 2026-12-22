@@ -1795,9 +1795,10 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
         try:
             named_glyphs += next(steps, 0)
         except InspectionLimit as exc:
-            context.problem(document, CAPABILITIES, str(exc), context.exhausted[-1]["location"])
+            last = next((item for item in reversed(context.exhausted) if " %s " % item["limit"] in str(exc)), context.exhausted[-1])
+            context.problem(document, CAPABILITIES, str(exc), last["location"])
             # One oversized payload ends one pass; a full counter leaves nothing for the next ones.
-            if context.exhausted[-1]["limit"] != "payload_bytes":
+            if last["limit"] != "payload_bytes":
                 return
         except Exception as exc:
             context.problem(document, CAPABILITIES, "PDF revision unreadable: %s: %s" % (type(exc).__name__, exc),

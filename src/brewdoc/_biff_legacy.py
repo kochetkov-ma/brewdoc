@@ -6,6 +6,7 @@ import codecs
 import math
 import struct
 
+from brewdoc._biff_strings import split_runs
 from brewdoc._excel_formula import decode_formula
 
 ERRORS = {0: "#NULL!", 7: "#DIV/0!", 15: "#VALUE!", 23: "#REF!",
@@ -450,7 +451,8 @@ def legacy_formula(tokens: bytes, extra: bytes = b"", *, version: int, codepage:
                           max_characters=max_characters)
 
 
-def parse_legacy_cell(kind: int, payload: bytes, version: int, codepage: str) -> dict:
+def parse_legacy_cell(kind: int, payload: bytes, version: int, codepage: str,
+                      fonts: dict[int, str] | None = None) -> dict:
     """Retain native addressed values and separate cached errors, blanks and formula bytes."""
     _version(version)
     source = _Fields(payload)
@@ -471,9 +473,13 @@ def parse_legacy_cell(kind: int, payload: bytes, version: int, codepage: str) ->
             raise ValueError("non-finite legacy BIFF number")
         result.update(value=value, value_type="number")
     elif kind in (0x0004, 0x0204) or kind == 0x00D6 and version == 5:
+        start = source.offset + (1 if version == 2 else 2)
         result.update(value=source.text(codepage, short=version == 2), value_type="string")
         if kind == 0x00D6:                         # font runs of two bytes
-            source.take(2 * source.number("B"))
+            text = payload[start:source.offset]
+            runs = struct.iter_unpack("<BB", source.take(2 * source.number("B")))
+            if fonts:
+                result["value"] = split_runs(text, runs, fonts, codepage, 1)
     elif kind in (0x0005, 0x0205):
         value, error = source.number("B"), source.number("B")
         if error not in (0, 1) or error and value not in ERRORS or not error and value not in (0, 1):

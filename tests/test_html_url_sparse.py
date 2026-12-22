@@ -1,16 +1,19 @@
 """Short pages run their scripts only when something could be missing, and never end up worse than without them."""
 
+import time
+
 import pytest
 
-from brewdoc import htmljs, htmlurl
-from brewdoc._urlpolicy import URLTimeoutError
+from brewdoc import _urlpage, htmljs, htmltext, htmlurl
+from brewdoc._urlpolicy import URLTimeoutError, _error
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
-from test_html_url import HTML_TYPE, ok, serve
+from test_html_url import HTML_TYPE, moved, ok, serve
 
 PAGE = "https://site.test/"
 JS = (("Content-Type", "text/javascript"),)
+API = {"status": 200, "headers": (("Content-Type", "application/json"),), "entity": b"{}", "body": b"{}"}
 CONTACT = '<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class="list"></div></main>'
 CONTACT_TEXT = "# Contact\n\nRua Augusta 12, Lisbon."
 ANSWER = ('<main><h1>Returns</h1><details><summary>How long?</summary><p>30 days.</p></details>'
@@ -20,21 +23,27 @@ FILL = "document.querySelector('div').innerHTML='<p>Kettle 25 EUR</p>';"
 UNSURE = "content_not_confirmed"
 LONG = "Lisbon to Porto costs 25 EUR. " * 12
 MENU = '<div class="top">%s</div>' % " ".join("Menu item number %d" % index for index in range(30))
+MENU_BAR = "<nav>%s</nav>" % " ".join("<a href=/%d>Menu item number %d</a>" % (index, index) for index in range(30))
 NOTICE = "Best viewed with JavaScript enabled"
+FOOTER = "<footer><p>%s</p></footer>" % NOTICE
 OUTDATED = "<h1>Your browser is unsupported, sorry.</h1><p>Use a recent version of Firefox.</p>"
 
 
-def read(monkeypatch, body, script=b"", mode="implicit", **options):
-    """Convert one page with its script and return code, state, error categories, text and requested scripts."""
+def convert(monkeypatch, body, script="", mode="implicit", **answers):
+    """Convert one page with its script; return code, receipt, Markdown and every further request."""
     page = "<!doctype html><html><head><title>T</title></head><body>%s</body></html>" % body
     calls = serve(htmlurl, monkeypatch, {
-        PAGE: ok((HTML_TYPE,), page.encode()), PAGE + "app.js": ok(JS, script),
-        "https://www.google-analytics.com/a.js": ok(JS, script)} | options)
-    code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode, body_only=True)
+        PAGE: ok((HTML_TYPE,), page.encode()), PAGE + "app.js": ok(JS, script.encode())} | answers)
+    return *htmlurl._run_url(PAGE, render_js=mode, body_only=True), calls[1:]
+
+
+def read(monkeypatch, body, script="", mode="implicit", **answers):
+    """Convert one page with its script and return code, state, error categories, text and requested scripts."""
+    code, receipt, markdown, calls = convert(monkeypatch, body, script, mode, **answers)
     acquisition = receipt["acquisition"]
     return (code, acquisition["capture_status"], acquisition["snapshot"]["kind"],
             [error["category"] for error in acquisition["errors"]],
-            readable_markdown(markdown).strip() if code == 0 else receipt["reason"]), calls[1:]
+            readable_markdown(markdown).strip() if code == 0 else receipt["reason"]), calls
 
 
 @native_supported
@@ -60,25 +69,231 @@ def read(monkeypatch, body, script=b"", mode="implicit", **options):
     (CONTACT, "setInterval(()=>{},50)", ("partial", "static_html", [UNSURE], CONTACT_TEXT)),
     (CONTACT, "try{localStorage.setItem('k','x'.repeat(70000))}catch(e){}",
      ("partial", "static_html", ["initial_html_storage_fallback", UNSURE], CONTACT_TEXT)),
-    (CONTACT, "document.body.innerHTML='<iframe src=https://hcaptcha.com/x></iframe>'",
-     ("partial", "static_html", [UNSURE], CONTACT_TEXT)),
+    ("<main><p>Map:</p><img src=/map.png alt='Map of Porto'><div class=list></div></main>",
+     "document.querySelector('img').remove();" + FILL,
+     ("partial", "static_html", [UNSURE], "Map:\n\n![Map of Porto](https://site.test/map.png)")),
+    ("<main><p>See <a href=/fares.pdf>the fares</a>.</p><div class=list></div></main>",
+     "document.querySelector('a').setAttribute('href','javascript:void(0)');" + FILL,
+     ("partial", "static_html", [UNSURE], "See [the fares](https://site.test/fares.pdf).")),
+    ("<main><table><tr><th>Zone<th>Fare<tr><td>1<td>2</table><div class=list></div></main>",
+     "document.querySelector('table').outerHTML='<p>Zone Fare 1 2</p>';" + FILL,
+     ("partial", "static_html", [UNSURE], "| Zone | Fare |\n| --- | --- |\n| 1 | 2 |")),
+    ("<main><p>Oslo \u22125 degrees</p><div class=list></div></main>",
+     "document.querySelector('p').textContent='Oslo 5 degrees';" + FILL, ("partial", "static_html", [UNSURE], "Oslo \u22125 degrees")),
+    ("<main><p>Fare 25 \u20ac</p><div class=list></div></main>",
+     "document.querySelector('p').textContent='Fare 25 $';" + FILL, ("partial", "static_html", [UNSURE], "Fare 25 \u20ac")),
+    ("<main><p>Fare: -</p><div class=list></div></main>",
+     "document.querySelector('p').textContent='Fare: 25 \u20ac';" + FILL,
+     ("settled", "javascript_dom", [], "Fare: 25 \u20ac\n\nKettle 25 EUR")),
 ], ids=["filled", "nothing-added", "closed-answer", "storage-read", "closed-answer-and-more", "opened-answer",
         "replaced",
         "sentence-about-loading", "loading-label", "failed",
-        "failed-after-filling", "endless-interval", "page-limit", "captcha"])
+        "failed-after-filling", "endless-interval", "page-limit", "picture-removed", "link-lost", "table-flattened",
+        "sign-lost", "currency-changed", "dash-filled"])
 def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch, mode, body, script, expected):
     # GIVEN a short page with an empty container and an outside script
     assert "<div class=" in body, "only an empty container makes a short page doubtful"
     # WHEN Auto converts it
-    result, scripts = read(monkeypatch, body + "<script src=/app.js></script>", script.encode(), mode)
+    result, scripts = read(monkeypatch, body + "<script src=/app.js></script>", script, mode)
     # THEN scripts may add text, but every static line stays, and doubt is named
     assert (result, scripts) == ((0, *expected), [PAGE + "app.js"]), "a short page must keep the text it had"
 
 
 @native_supported
-@pytest.mark.parametrize("target", ["http://127.0.0.1/x", "http://169.254.169.254/latest/"])
-def test_refused_destination_keeps_the_short_page_and_is_named(monkeypatch, target):
-    # GIVEN a complete short page whose script asks for a private address
+@pytest.mark.parametrize("script,expected,asked", [
+    ("document.querySelector('div').textContent='Loading...'", ("partial", "static_html", [UNSURE], CONTACT_TEXT), []),
+    ("document.querySelector('div').innerHTML='<p>Prices</p><p>Loading...</p>'",
+     ("partial", "javascript_dom", [UNSURE], CONTACT_TEXT + "\n\nPrices\n\nLoading..."), []),
+    ("fetch('/closed').then(r=>r.json()).catch(()=>{})", ("partial", "static_html", [UNSURE], CONTACT_TEXT), ["closed"]),
+    ("fetch('/broken').then(r=>document.querySelector('div').append('Error '+r.status))",
+     ("partial", "javascript_dom", [UNSURE], CONTACT_TEXT + "\n\nError 500"), ["broken"]),
+    ("fetch('/open').then(r=>r.json())", ("static", "static_html", [], CONTACT_TEXT), ["open"]),
+], ids=["label", "label-under-a-text", "refused-answer", "failed-answer-shown", "answered"])
+def test_label_or_failed_answer_leaves_the_content_in_doubt(monkeypatch, script, expected, asked):
+    # GIVEN a complete short page and a service that answers one of three requests
+    answers = {PAGE + "closed": API | {"status": 403}, PAGE + "broken": API | {"status": 500}, PAGE + "open": API}
+    # WHEN the page asks for its data
+    result, requests = read(monkeypatch, CONTACT + "<script src=/app.js></script>", script, **answers)
+    # THEN a page that still loads or got no data says so
+    assert (result, requests) == ((0, *expected), [PAGE + "app.js", *(PAGE + name for name in asked)]), \
+        "missing data must never look like a complete page"
+
+
+@native_supported
+@pytest.mark.parametrize("script,challenge", [
+    ("document.querySelector('div').innerHTML='<iframe src=https://hcaptcha.com/x></iframe>'", "hcaptcha"),
+    ("document.title='Login';document.querySelector('div').innerHTML='<form><input type=password></form>'", "login"),
+    ("document.querySelector('p').remove()", None),
+    ("document.body.innerHTML='<p>Please upgrade your browser.</p>'", None),
+], ids=["captcha", "login", "neither", "old-browser"])
+def test_challenge_that_scripts_reveal_is_named_beside_the_static_text(monkeypatch, script, challenge):
+    # GIVEN a short page whose script puts something in place of the content
+    # WHEN Auto runs it to be sure
+    code, receipt, markdown, _calls = convert(monkeypatch, CONTACT + "<script src=/app.js></script>", script)
+    acquisition = receipt["acquisition"]
+    # THEN the static text stays and the receipt names the challenge
+    assert (code, acquisition["capture_status"], [error["category"] for error in acquisition["errors"]],
+            acquisition["challenge"], readable_markdown(markdown).strip()) == (0, "partial", [UNSURE], challenge, CONTACT_TEXT), \
+        "exit 0 must tell that a challenge stood behind the page"
+
+
+@native_supported
+def test_doubt_stays_in_a_receipt_full_of_script_errors(monkeypatch):
+    # GIVEN a short page whose twenty outside scripts all fail
+    names = [PAGE + "s%d.js" % index for index in range(20)]
+    body = CONTACT + "".join("<script src=%s></script>" % name for name in names)
+    # WHEN Auto runs them
+    _code, receipt, _markdown, calls = convert(monkeypatch, body, **dict.fromkeys(names, API | {"status": 404}))
+    acquisition = receipt["acquisition"]
+    # THEN the shortened list still ends with the doubt about the page
+    assert ([error["category"] for error in acquisition["errors"]], acquisition["error_count"], calls) == (
+        ["script_resource_failed"] * 15 + [UNSURE], 21, names), "the first script errors must not hide the result"
+
+
+def test_full_receipt_keeps_every_entry_about_the_whole_page():
+    # GIVEN a full list of script errors that ends with the reason why the capture stopped
+    script, stopped = ({"category": name, "resource_url": None} for name in ("script_resource_failed", "capture_timeout"))
+    acquisition = {"capture_status": "partial", "error_count": 30, "errors": [script] * 15 + [stopped]}
+    assert len(acquisition["errors"]) == _urlpage._RECEIPT_ERROR_LIMIT, "the list must be full"
+    # WHEN two entries about the whole page follow
+    for category in ("csp_policy_unsupported", UNSURE):
+        _urlpage._record_partial(acquisition, category)
+    # THEN they replace entries about single scripts, never the reason
+    assert ([error["category"] for error in acquisition["errors"]], acquisition["error_count"]) == (
+        ["script_resource_failed"] * 13 + ["capture_timeout", "csp_policy_unsupported", UNSURE], 32), \
+        "a reader must see why the page is in doubt"
+
+
+@native_supported
+@pytest.mark.parametrize("script,asked", [
+    ("let s=document.createElement('script');s.src='https://www.googletagmanager.com/gtm.js?id=1';document.head.append(s)", []),
+    ("fetch('https://region1.google-analytics.com/g/collect').catch(()=>{})", []),
+    ("navigator.sendBeacon('https://stats.test/hit','a')", []),
+    ("new Image(1,1).src='https://stats.test/hit'", []),
+    ("fetch('https://stats.test/hit',{method:'POST',mode:'no-cors',keepalive:true,body:'a'})", []),
+    ("fetch('/matomo/news.json')", ["matomo/news.json"]),
+    ("fetch('/matomo/news.json',{mode:'no-cors'}).then(r=>r.json())", ["matomo/news.json"]),
+], ids=["tag-manager", "known-tracker", "beacon", "picture", "unreadable-answer", "own-file-with-a-tracker-name",
+        "own-file-without-cors"])
+def test_tracker_call_is_not_made_and_leaves_no_doubt(monkeypatch, script, asked):
+    # GIVEN a complete short page that counts its visitors
+    # WHEN Auto runs its script
+    result, requests = read(monkeypatch, CONTACT + "<script src=/app.js></script>", script, **{PAGE + "matomo/news.json": API})
+    # THEN only the site itself is asked and the page counts as complete
+    assert (result, requests) == ((0, "static", "static_html", [], CONTACT_TEXT),
+                                  [PAGE + "app.js", *(PAGE + name for name in asked)]), \
+        "a call whose answer cannot change the text must cost neither a request nor the certainty"
+
+
+@native_supported
+@pytest.mark.parametrize("asked,page,source", [
+    ("https://plausible.io/", "https://plausible.io/", "/app.js"),
+    ("https://help.hotjar.com/", "https://help.hotjar.com/", "https://help.hotjar.com/app.js"),
+    ("https://matomo.site.test/", "https://matomo.site.test/", "//MATOMO.site.test/app.js"),
+    ("https://go.test/", "https://matomo.org/", "https://matomo.org/app.js"),
+    ("https://matomo.org/", "https://www.matomo.org/", "https://matomo.org/app.js"),
+], ids=["own-path", "own-address", "own-host-in-other-letters", "after-a-redirect", "before-a-redirect"])
+def test_site_of_a_tracker_service_gets_its_own_files(monkeypatch, asked, page, source):
+    # GIVEN a short page of a service whose name is on the tracker list, with a foreign tracker beside its own script
+    body = "<html><body>%s<script src=https://www.googletagmanager.com/gtm.js></script><script src=%s></script></body></html>"
+    own = "https://" + page.split("/")[2] + "/app.js" if source == "/app.js" else "https:" + source.lower().removeprefix("https:")
+    calls = serve(htmlurl, monkeypatch, {asked: moved(page)} | {
+        page: ok((HTML_TYPE,), (body % (CONTACT, source)).encode()), own: ok(JS, FILL.encode())})
+    # WHEN the default mode converts it
+    code, receipt, markdown = htmlurl._run_url(asked, render_js="implicit", body_only=True)
+    # THEN its own script fills the page and the foreign tracker is still not asked
+    assert (code, receipt["acquisition"]["capture_status"], readable_markdown(markdown).strip(), calls) == (
+        0, "settled", CONTACT_TEXT + "\n\nKettle 25 EUR", [*dict.fromkeys((asked, page)), own]), \
+        "a site must not lose its content because of its name"
+
+
+@pytest.mark.parametrize("html", [
+    "<main>%s</main><p>%s</p>" % ("<h1><div>" * 20000 + "Fares" + "</div></h1>" * 20000, LONG),
+    "<noscript>" * 20000 + "Fares" + "</noscript>" * 20000,
+    '<div id="root">' * 20000 + "Fares" + "</div>" * 20000,
+], ids=["headings", "noscript", "app-roots"])
+def test_nested_elements_do_not_hold_the_page_check(html):
+    # GIVEN 20,000 nested elements of a kind whose text the check reads
+    page = "<html><body>%s<script src=/app.js></script></body></html>" % html
+    parser = htmltext.LexborHTMLParser(page)
+    started = time.thread_time()
+    # WHEN the page is checked, which no deadline can interrupt
+    check = _urlpage._page_check(page, PAGE, (), render_js="auto", parser=parser)
+    # THEN the time grows with the page, not with its square
+    assert (check.kind, time.thread_time() - started < 1) == (None, True), "a page must not outlast its deadline in the check"
+
+
+@native_supported
+@pytest.mark.parametrize("timeout,wait", [(30, 12), (6, 3)], ids=["default", "short"])
+@pytest.mark.parametrize("script,expected", [
+    ("", ("partial", "static_html", CONTACT_TEXT)), (FILL, ("partial", "javascript_dom", CONTACT_TEXT + "\n\nKettle 25 EUR")),
+], ids=["nothing-added", "filled-by-the-next-script"])
+def test_hanging_script_holds_a_short_page_no_longer_than_scripts_may_run(monkeypatch, timeout, wait, script, expected):
+    # GIVEN a complete short page whose first script never arrives
+    limits = {}
+    page = "<html><body>%s<script src=/slow.js></script><script src=/app.js></script></body></html>" % CONTACT
+
+    def request(url, deadline, *args, **options):
+        """Record each limit and let the slow script use up its own."""
+        limits[url] = deadline
+        if url == PAGE + "slow.js":
+            raise _error("URL deadline exceeded", "timeout", URLTimeoutError)
+        return ok(JS, script.encode()) if url == PAGE + "app.js" else ok((HTML_TYPE,), page.encode())
+
+    monkeypatch.setattr(htmlurl, "_request", request)
+    # WHEN the default mode converts it
+    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True, timeout=timeout)
+    acquisition = receipt["acquisition"]
+    # THEN scripts got their share of the time, the other script ran and the hanging one is named
+    assert (code, acquisition["capture_status"], acquisition["snapshot"]["kind"], readable_markdown(markdown).strip(),
+            acquisition["errors"][0], round(limits[PAGE + "slow.js"] - limits[PAGE] + timeout, 6), list(limits)) == (
+        0, *expected, {"category": "ancillary_transport_failed", "resource_url": PAGE + "slow.js"}, wait,
+        [PAGE, PAGE + "slow.js", PAGE + "app.js"]), "one hanging script must not hold a complete page for the whole time"
+
+
+@native_supported
+def test_page_that_needs_its_scripts_gets_all_of_them_and_the_whole_time(monkeypatch):
+    # GIVEN an empty page whose content comes with its tag manager
+    tags = "https://www.googletagmanager.com/gtm.js"
+    page = "<html><body><div id=app></div><script src=/app.js></script><script src=%s></script></body></html>" % tags
+    answers = {PAGE: ok((HTML_TYPE,), page.encode()), PAGE + "app.js": ok(JS, b""),
+               tags: ok(JS, b"document.querySelector('div').innerHTML='<p>Kettle 25 EUR</p>'")}
+    limits = {}
+    monkeypatch.setattr(htmlurl, "_request", lambda url, deadline, *args, **options: (
+        limits.setdefault(url, deadline), dict(answers[url]))[1])
+    # WHEN the default mode converts it
+    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True)
+    # THEN no shortcut for complete pages applies
+    assert (code, receipt["acquisition"]["capture_status"], readable_markdown(markdown).strip(), list(limits),
+            len(set(limits.values()))) == (0, "settled", "Kettle 25 EUR", list(answers), 1), \
+        "only a page that is readable already may leave out a request or shorten its time"
+
+
+@native_supported
+def test_static_text_comes_back_with_its_own_styles(monkeypatch):
+    # GIVEN a short page whose style sheet hides an old price, and a script that loses text and adds another sheet
+    css = {"status": 200, "headers": (("Content-Type", "text/css"),), "entity": b"", "body": b".old{display:none}"}
+    page = ("<html><head><link rel=stylesheet href=/a.css></head><body>%s<p class=old>Old price 19 EUR</p>"
+            "<script src=/app.js></script></body></html>" % CONTACT)
+    script = "document.head.insertAdjacentHTML('beforeend','<link rel=stylesheet href=/b.css>');document.querySelector('h1').remove()"
+    calls = serve(htmlurl, monkeypatch, {
+        PAGE: ok((HTML_TYPE,), page.encode()), PAGE + "a.css": css, PAGE + "app.js": ok(JS, script.encode())})
+    # WHEN the page is converted with its styles
+    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit", body_only=True, fetch_css=True)
+    # THEN the static page looks as it does without scripts
+    assert (code, receipt["acquisition"]["capture_status"], readable_markdown(markdown).strip(), calls) == (
+        0, "partial", CONTACT_TEXT, [PAGE, PAGE + "a.css", PAGE + "app.js"]), "a hidden price must stay hidden"
+
+
+@native_supported
+@pytest.mark.parametrize("target,category,shown,sent", [
+    ("http://127.0.0.1/x", "dns", "http://127.0.0.1/x", True),
+    ("http://169.254.169.254/latest/", "dns", "http://169.254.169.254/latest/", True),
+    ("http://localhost:8080/x", "url", "http://localhost:8080/x", False),
+    ("https://user:secret@site.test/x", "url", "https://site.test/x", False),
+], ids=["loopback", "metadata", "port", "credentials"])
+def test_refused_destination_keeps_the_short_page_and_is_named(monkeypatch, target, category, shown, sent):
+    # GIVEN a complete short page whose script asks for an address that no page may reach
     request, asked = htmlurl._request, []
     page = "<html><body>%s<script src=/app.js></script></body></html>" % CONTACT
     answers = {PAGE: ok((HTML_TYPE,), page.encode()),
@@ -95,8 +310,8 @@ def test_refused_destination_keeps_the_short_page_and_is_named(monkeypatch, targ
     acquisition = receipt["acquisition"]
     # THEN the refusal stands, the receipt names it and the text is the static one
     assert (code, acquisition["capture_status"], acquisition["errors"], readable_markdown(markdown).strip(), asked) == (
-        0, "partial", [{"category": "dns", "resource_url": target}, {"category": UNSURE, "resource_url": PAGE}],
-        CONTACT_TEXT, [PAGE, PAGE + "app.js", target]), "a script run for certainty must not cost the page"
+        0, "partial", [{"category": category, "resource_url": shown}, {"category": UNSURE, "resource_url": PAGE}],
+        CONTACT_TEXT, [PAGE, PAGE + "app.js", target][:2 + sent]), "a script run for certainty must not cost the page"
 
 
 @pytest.mark.parametrize("body", [
@@ -157,21 +372,28 @@ def test_engine_failure_never_costs_a_short_page(monkeypatch, failure, category)
 
 
 @native_supported
-@pytest.mark.parametrize("body,code,status", [
-    ("<main>%s<p>%s</p></main><script src=/app.js></script>" % (LONG, NOTICE), 0, "static"),
-    ("<main><p>%s</p>%s</main><script src=/app.js></script>" % (NOTICE, LONG), 1, "refused"),
-    (MENU + '<div id=view></div><noscript>%s</noscript><script src=/app.js></script>' % NOTICE, 1, "refused"),
-    (MENU + '<div id=view></div><p>%s</p><script src=/app.js></script>' % NOTICE, 1, "refused"),
-    ("<main>%s<p>%s</p></main><noscript>%s</noscript><script src=/app.js></script>" % (LONG, NOTICE, NOTICE), 1, "refused"),
-], ids=["footer", "top", "shell-with-noscript", "shell-with-visible-notice", "footer-and-noscript"])
-def test_notice_in_the_footer_of_a_complete_page_is_no_shell(monkeypatch, body, code, status):
+@pytest.mark.parametrize("body,script,expected", [
+    ("<main>%s</main>%s" % (LONG, FOOTER), None, (0, "static")),
+    ("<div role=main>%s</div>%s" % (LONG, FOOTER), None, (0, "static")),
+    ("<main>%s<p>%s</p></main>" % (LONG, NOTICE), "", (1, "refused")),
+    ("<main>%s</main>%s<noscript>%s</noscript>" % (LONG, FOOTER, NOTICE), "", (1, "refused")),
+    (MENU + "<div id=view></div><noscript>%s</noscript>" % NOTICE, "", (1, "refused")),
+    (MENU_BAR + "<div id=app>%s</div>" % NOTICE, "document.querySelector('#app').innerHTML='<p>Kettle 25 EUR</p>'",
+     (0, "settled", "javascript_dom", [], "Kettle 25 EUR")),
+    *((part + FOOTER, "", (1, "refused")) for part in (
+        MENU + "<main id=app></main>", "<main>%s</main><article></article>" % LONG, MENU, "<main>Fares</main>",
+        "<main>%s</main><app-root></app-root>" % LONG, "<main>%s<p>Loading...</p></main>" % LONG,
+        "<main>%s<div><img src=wait.gif></div></main>" % LONG)),
+], ids=["footer", "main-by-role", "inside-the-main-area", "footer-and-noscript", "shell-with-noscript", "menu-and-shell",
+        "empty-main", "empty-article", "no-main-area", "short-main-area", "empty-element", "loading-label", "waiting-picture"])
+def test_notice_in_the_footer_of_a_complete_page_is_no_shell(monkeypatch, body, script, expected):
     # GIVEN a page below 1,000 characters that mentions JavaScript
     assert "JavaScript enabled" in body, "the page must hold the notice"
     # WHEN the default mode converts it
-    result, scripts = read(monkeypatch, body)
-    # THEN only a late, visible notice without an empty container is ignored
-    assert (result[0], result[1], scripts) == (code, status, [PAGE + "app.js"] * code), \
-        "a complete forum must convert and a real shell must refuse"
+    result, scripts = read(monkeypatch, body + "<script src=/app.js></script>", script or "")
+    # THEN the notice counts for nothing only beside a filled main area with no place left to fill
+    assert (result[:len(expected)], scripts) == (expected, [PAGE + "app.js"] * (script is not None)), \
+        "a complete forum must convert and a page of menus must run its scripts or refuse"
 
 
 @native_supported
@@ -185,10 +407,15 @@ def test_notice_in_the_footer_of_a_complete_page_is_no_shell(monkeypatch, body, 
     ("always", "<main><p>Update your browser: how to do it.</p><p id=a></p></main>", "document.querySelector('#a').textContent='Step 1'",
      (0, "settled", "javascript_dom", [], "Update your browser: how to do it.\n\nStep 1")),
     ("always", "<main id=app></main>", "document.querySelector('main').innerHTML='<p>%s</p>%s'" % (LONG * 3, OUTDATED), (0, "settled")),
-], ids=["shell", "shell-always", "complete-page", "page-about-browsers", "long-page"])
+    ("implicit", "<div id=app></div>", "document.body.innerHTML='<h1>Fares</h1><p>%s</p><p>Please upgrade your browser.</p>'" % LONG,
+     (0, "settled")),
+    ("implicit", "<div id=app></div>", "document.body.innerHTML='<p>Please upgrade your browser.</p>'", (1, "refused")),
+    ("implicit", "<div id=app></div>", "document.body.innerHTML='%s<p>%s</p>'" % (OUTDATED, LONG), (1, "refused")),
+], ids=["shell", "shell-always", "complete-page", "page-about-browsers", "long-page", "content-with-a-banner",
+        "banner-alone", "notice-with-a-long-help-text"])
 def test_notice_for_old_browsers_is_no_content(monkeypatch, mode, body, script, expected):
     # GIVEN a page whose script finds the engine too old
     # WHEN its scripts run
-    result, scripts = read(monkeypatch, body + "<script src=/app.js></script>", script.encode(), mode)
+    result, scripts = read(monkeypatch, body + "<script src=/app.js></script>", script, mode)
     # THEN the notice never stands for the page
     assert (result[:len(expected)], scripts) == (expected, [PAGE + "app.js"]), "exit 0 must mean that the page was read"

@@ -25,13 +25,15 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
     # Imported per call so other routes and JavaScript workers never load pdfplumber.
     try:
         import pdfplumber
-        from brewdoc._pdf_layout import _inline_layout, _named_codes, furniture, render_page
+        from pdfminer.pdftypes import resolve1
+        from brewdoc._pdf_layout import _inline_layout, _late_trailers, _named_codes, furniture, render_page
     except ImportError as exc:
         raise BrewdocError("BrewDoc installation is incomplete: %s" % exc, "Reinstall BrewDoc.") from exc
 
     tally = new_tally()
     pages, margins, notes, found, empty = [], [], [], [], 0
     with reading(path, "pdf"), pdfplumber.open(_from_header(path)) as pdf:
+        _late_trailers(pdf.doc)
         _named_codes(pdf.rsrcmgr)
         for page in pdf.pages:
             _inline_layout(page, found)
@@ -47,6 +49,9 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
             pages.append(blocks)
             margins.append(page_margins)
             page.flush_cache()          # a long book otherwise holds every char object
+        tree = resolve1(pdf.doc.catalog.get("Pages"))
+        if not isinstance(tree, dict) or isinstance(tree.get("Count"), int) and tree["Count"] > len(pages):
+            found.append("The page tree is damaged: pages may be missing.")
     if not pages:
         raise BrewdocError("no pages: %s" % path)
     if empty == len(pages):
@@ -70,5 +75,5 @@ ROUTE = Route("pdf", "page", (".pdf",), _render_pdf,
 
 def render_pdf(path) -> tuple[str, dict]:
     """(Markdown, tally) for a PDF; refuses a document with no text layer, by name.
-    Text folds to ASCII: `m²` prints as `m2`, some signs as `[sum]` and the rest as `?`; `run()` keeps Unicode."""
+    Text folds to ASCII: `m²` prints as `m^2`, some signs as `[sum]` and the rest as `?`; `run()` keeps Unicode."""
     return _render_pdf(Path(path), preserve_unicode=False)[:2]
