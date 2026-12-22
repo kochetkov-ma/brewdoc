@@ -973,7 +973,10 @@ EPUB images with alt text become Markdown image links; DOCX images remain omitte
 Since 0.4.1, these inclusive limits apply to Brewdoc-owned DOCX/PPTX reads and
 workbook relationship, formula and VBA reads. PPTX embedded picture reads are
 included. The cell rescan for [large workbooks](#workbook-projection-and-artifacts) has the
-same maxima with separate counters. Native python-calamine value parsing is outside this envelope.
+same maxima with separate counters. It reads only the selected sheets, except in XLS, where
+one stream holds them all. BrewDoc can check a sheet's size again before loading its values.
+That check has its own counters and accepts an XLSB sheet part up to 256 MiB.
+Native python-calamine value parsing is outside this envelope.
 
 | Budget | Maximum |
 |---|---:|
@@ -1003,7 +1006,9 @@ elements and expanded characters are checked before ElementTree construction.
 Bounded inert doctypes/internal entities retain OOXML behavior; EPUB's stricter
 entity and encoding rules do not apply here. No external entities are fetched.
 Limit/compression failures name the member and budget where applicable. If the rescan
-stops at a limit, a refusal names the sheet and that limit. `run`
+stops at a limit, the sheet normally keeps all its values and says so. It is refused by name
+only if python-calamine's values cannot be loaded, for example when an XLSX sheet part itself
+exceeds a limit above. For a refusal, `run`
 returns exit 1, zero units and empty Markdown; requested available inspection artifacts
 follow the independent contract above. Raising readable APIs
 raise `BrewdocError`. Complete successful output is preserved, with no truncation.
