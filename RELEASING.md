@@ -137,12 +137,18 @@ Node launcher suite locally before finishing the PR:
 uv sync --locked --group dev --extra render-js
 uv run --locked --extra render-js pytest -q
 node --test npm/test/launcher.test.cjs
+bash .github/workflows/test_debian.sh
 ```
 
-Use Python 3.12.14 (`.python-version`) and Node 24.24.0 ([tool pins](.github/distribution.json)). Verify final wheel and
+The last command needs Docker. It runs the Python suite of the committed state on Debian with four
+workers and finds defects that macOS hides, for example in the memory limits of the JavaScript worker.
+The native job `JS (ubuntu-24.04, Debian)` runs it on every pull request and push to main.
+It stops after 15 minutes and lists the failures at the end of the log.
+
+Use Python 3.12.16 (`.python-version`) and Node 24.24.0 ([tool pins](.github/distribution.json)). Verify final wheel and
 sdist installations outside the source checkout; source tests do not prove installability.
 CI runs small API/CLI/install/native/npm smoke checks plus four actual Windows
-source DNS lifecycle cases. Full Python/corpus/Node suites remain local. Native
+source DNS lifecycle cases. The Node suite remains local. Native
 proof covers three hosts; npm proof covers Linux/macOS. At most two heavy jobs run.
 Changes limited to `docs/` and the [listed release files](.github/workflows/release_assets.py)
 run only scope and status checks. Tag a fully verified producer commit.
