@@ -1,160 +1,35 @@
-# brewdoc
+# BrewDoc
 
-> Fast, deterministic document-to-Markdown conversion for agent systems. Easy to install. No model weights, OCR or external services.
+> Converts one document or web page to Markdown and reports what is missing. Command line program and Python library. Offline for local files. No OCR, no AI model, no cloud service.
 
-Local conversion after installation is offline and downloads no runtime components.
-Supported formats and readable-file constraints are defined in FORMATS.md.
-Version 0.4.1 added [selected ZIP/XML reader budgets](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#zipxml-reader-limits)
-for DOCX/PPTX and workbook metadata/artifacts, with refusal before output writes.
-Native workbook values and total process memory are outside those bounds.
+Install: `python -m pip install "brewdoc==0.12.0"`
 
-Version 0.5.0 added ODT/ODP text and tables, selected MIME email bodies and exact UTF-8
-MD/TXT pass-through. It preserved workbook Unicode and exposed datetime precision and used
-qualified DOCX Fallback-only selection. Selected PDF caption/table/math-spacing fixes and
-textless-page facts were included.
-Version 0.6.0 writes cleaner Markdown with minimal escaping, adds --body-only, accepts
-documents through --url, decodes legacy HTML charsets and falls back to the whole page in
-article mode. Version 0.7.0 added --render-js auto and HTML --no-links, refuses captcha,
-login and JavaScript shell pages with a plain reason, reports HTTP status, redirects and
-charset in URL receipts, decodes mislabelled HTML charsets by fallback and writes code and
-image links as standard Markdown links. Version 0.7.1 checks --url TLS against the
-operating system trust store, converts embedded title, description, JSON-LD and noscript
-text of some JavaScript shell pages as a partial result and names AWS WAF challenges.
-Version 0.8.0 added independent static inspection and exact artifact retrieval.
-Version 0.9.0 preserves decoded PDF Unicode in the CLI and run(), separates ruled tables
-and reports ambiguous grids preserved as layout text in not_carried. Direct render_pdf()
-retains ASCII output.
-Version 0.9.1 preserves DOCX and PPTX Unicode through the CLI and run().
-Direct render_doc() and render_presentation() retain ASCII output.
-Version 0.9.2 improves PDF column order and wrapped table fields. In DOCX, BrewDoc keeps
-empty table rows and inserts spaces between text blocks, including text boxes, paragraphs
-and nested cells. It summarizes repeated styled blanks in ODS without losing inspection
-findings. MIME inspection keeps body text and link offsets across mixed line endings at
-the header boundary.
-Version 0.10.0 improves Auto detection, delayed content, same-page routing and HTML
-table and code rendering. Partial URL captures now warn in the first JSON line.
-PyPI 0.10.1 includes the JavaScript engine in plain installs on supported platforms.
-Version 0.11.0 makes Auto the default for --url and adds JavaScript to Windows x64 standalone.
-FORMATS.md owns the limits.
+Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .epub .eml .md .txt
 
-- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.
-- [CLI/API and receipts](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/README.md): deterministic Markdown and machine-readable results, including article mode introduced in 0.4.0.
-- [Format limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md): supported/refused inputs, omissions, resource budgets and package compatibility evidence.
-- [Latest release](https://github.com/kochetkov-ma/brewdoc/releases/latest): concise features, actual assets and channel availability.
-- Use `python -m pip install "brewdoc==0.11.0"` in a virtual environment.
-- For native downloads, npm and Homebrew check the [0.11.0 release](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.0). npm targets Linux x64/glibc and macOS ARM64. Windows uses GitHub native or Python.
-- When listed as available in the release, `kochetkov-ma/brew/brewdoc` installs the complete bundle on macOS 15+ ARM64 or Linux x64/system glibc 2.35+; see installation for lifecycle commands.
+## Commands
 
-## CLI and API
+- `brewdoc report.pdf --out report.md` converts one file
+- `brewdoc report.pdf --body-only --out report.md` writes only the text of the document
+- `brewdoc book.xlsx --sheet Q1 --sheet Q2 --out q.md` converts chosen sheets
+- `brewdoc --url https://example.com/ --out page.md` converts a web page or online file
+- `brewdoc page.html --article --out page.md` keeps the main article
 
-```sh
-brewdoc file.pdf --out file.md
-brewdoc --body-only paper.pdf --out paper.md
-brewdoc book.xlsx --sheet Calc --sheet Inputs --out book.md
-brewdoc --self-check
-```
+Always use `--out`. Line 1 of the output is JSON: `file_ok` true or false, `reason`, after a refusal `hint` with the next step, `not_carried` with the losses.
 
-Conversion prints a JSON receipt first; without --out, Markdown follows on stdout.
-Paths resolve against the caller's directory; --out creates parents. Repeat --sheet
-for workbook sheets and --artifact for listed artifacts on supported local routes.
-Parsed documents use brewdoc.markdown/2.
-UTF-8 MD/TXT use brewdoc.markdown/passthrough/1 with exact bytes, no envelope and zero units.
---body-only (API body_only=True) drops the title, metadata, omissions, contents and unit
-anchors; unit headings stay only for several units and the receipt is unchanged.
-Local receipts are brewdoc.receipt/1, URL receipts brewdoc.receipt/2.
-Exit 0 means conversion, 1 refusal and 2 invalid usage. Success does not prove fidelity.
+Exit codes: 0 converted, 1 refused (read `reason` and `hint`), 2 wrong command (read standard error).
 
-```python
-import brewdoc
-code, receipt, markdown = brewdoc.run("book.epub", out="book.md")
-markdown, tally = brewdoc.render_html("page.html")
-```
+Web pages: `acquisition.capture_status` is `partial` when something may be missing.
 
-Local run/render APIs and self-check never acquire URLs.
+One input per run. No folders, no standard input.
 
-## Deliberate HTTP acquisition
+## Pages
 
-In 0.11.0, --url defaults to Auto. Use --no-render-js or --render-js never
-to disable scripts.
-For releases through 0.10.1, request Auto explicitly with --render-js auto.
-Use Python package 0.11.0
-with standard 64-bit CPython 3.12-3.14 on Windows x64, macOS ARM64 or Linux x86_64
-or aarch64 with glibc (Debian, Ubuntu) or musl (Alpine). The `[render-js]` extra
-remains a compatibility alias. Windows x64 standalone includes the engine. Standalone and npm
-0.11.0 include the engine on Linux x64 with glibc and macOS ARM64.
-
-```sh
-brewdoc --url https://quotes.toscrape.com/js-delayed/ --out quotes.md
-brewdoc --url https://example.com --render-js --timeout 30 --out page.md
-brewdoc --url https://books.toscrape.com/ --fetch-css --out catalog.md
-brewdoc --url https://arxiv.org/pdf/1706.03762 --out attention.md
-brewdoc --url https://example.com --render-js auto --no-links --out page.md
-```
-
---url deliberately fetches a public HTTP(S) page or supported document; Content-Type and
-magic bytes pick the route. DNS, destinations, redirects,
-TLS, requests and byte budgets are validated. The default waiting budget is 30
-seconds. JS uses installed/bundled components and may preserve valid partial
-content on timing-only expiry; hard failures refuse. Plain --url uses GET only.
-Explicit --render-js auto and --render-js always check the engine before HTTP
-and allow the narrow credential-free HN Algolia XHR POST exception.
---fetch-css opts into same-origin stylesheets for URL HTML without requiring JS or a browser.
-Auto runs JS on signs of missing content. Plain --url checks
-the engine only when needed. Releases through 0.10.1 default to static capture.
-Bare --render-js means always and can hit an engine quota even on a static page.
-An unresolved shell can yield a partial summary with at least 200 usable body characters
-from JSON-LD or noscript. Otherwise it refuses at javascript_required or, if
-the default mode needs an unavailable engine, at prerequisites. Detected
-challenges and login pages refuse at challenge.
-
-For partial captures, exit 0 still applies. Read the first stdout line as JSON even
-with --out. Check `acquisition.capture_status` for `partial`. The top-level `reason`
-ends with `. Partial page capture. Some content may be missing.` Markdown is unchanged
-by the warning. Increasing --timeout may help a slow download. JS waiting remains
-capped at 12 seconds from request start. Extra time cannot add missing browser features.
-
---no-links (HTML only) keeps link text and discloses omitted destinations in the receipt.
-See the format limits for supported JS runtimes and prerequisite refusals.
-
-## Article mode
-
-Introduced in 0.4.0. Use a channel listed as available in the release.
-
-```sh
-brewdoc page.html --article --out article.md
-brewdoc --url https://example.com/article --article --out article.md
-brewdoc --url https://example.com/article --render-js --article --out article.md
-```
-
-Python: `run(path, article=True)` or `render_html(path, article=True)`. Local APIs stay offline.
-Roots are visible main elements or role=main, or outer article elements when no main exists;
-articles outside a main are dropped when one exists. role=article and class names do not select.
-Hidden and page-chrome landmark subtrees are skipped; a header inside an article or a nav inside
-main stays.
-Peer articles and multiple mains render in DOM order; nested articles stay inside their outer
-article. With no rendered candidate, the whole clean page renders and the receipt adds
-`article_fallback: true`; selection never refuses for page structure. No text scoring, title
-replacement or inferred author/date metadata. When content is selected, receipt `not_carried`
-and Markdown Known omissions include
-`body content outside the selected article or main subtree; complete page coverage is not claimed`.
-See [the article contract](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#article-selection).
-
-[Earlier source-package CI](https://github.com/kochetkov-ma/brewdoc/actions/runs/38431645006) passed on
-Ubuntu 22.04 x64/glibc with CPython 3.13.15, macOS 15 ARM64 and Windows Server 2025 x64
-with CPython 3.14.7. Each passed four independent wheel/sdist base/optional installs;
-optional JS executed on Unix and refused before requests on Windows. These are selected
-tested patches. CPython 3.12.14 retains local macOS full-suite and existing CI smoke evidence.
-These results predate the 0.5.0 changes.
-Source-package checks are separate from standalone binaries; other OS/minor combinations,
-free-threaded CPython and other architectures remain untested here.
-See [package compatibility](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.0/FORMATS.md#python-package-compatibility).
-
-## Related projects
-
-- [BrewPage](https://brewpage.app): free hosting for HTML, Markdown, JSON and files; each upload returns a shareable HTTPS link.
-- [BrewPage MCP server](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server): npm package brewpage-mcp for publishing to BrewPage from MCP clients.
-- [claude-brewcode](https://github.com/kochetkov-ma/claude-brewcode): plugin suite for Claude Code. Its brewdoc plugin is a different tool from this brewdoc CLI.
-- [claude-brewcode documentation](https://doc-claude.brewcode.app): installation and skill reference for that suite.
-- [brewcode.app](https://brewcode.app): home site of the Brew projects.
-
-This is a readable entry point, without a promise of automatic client discovery.
+- [Command line](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/cli.md): help text, exit codes, common mistakes
+- [Receipt](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/receipt.md): every JSON field, extra files, layout of the Markdown
+- [Formats](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/README.md): what each format keeps and loses
+- [Websites](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/web.md): `--url`, scripts, partial results, refusals
+- [Python API](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/python-api.md): `brewdoc.run` and the other functions
+- [Limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/limits.md): sizes, counts and times
+- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/INSTALL.md): pip, uv, pipx, npm, Homebrew, downloads
+- [Comparison](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/comparison.md): when another tool is better
+- [Changes](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/CHANGELOG.md): by version

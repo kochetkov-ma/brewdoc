@@ -1,0 +1,114 @@
+# Changes
+
+What changed for users in each version of BrewDoc, newest first.
+
+Every version number links to its full release notes and downloads.
+
+## 0.12.0 (draft, not released)
+
+**Look at these first, they can change your results**
+
+- The Markdown file holds only the document and a short summary of the source. The full source data moved to a separate file: `--artifact inspection/report=report.json`.
+- `--body-only` writes no summary, and its headings start at `#`.
+- Workbook cells show units, dates and whole numbers as people write them: `12.34%`, `2024-03-15`, `50` instead of `50.0`. The cell address no longer stands in the cell. Empty formatted cells are listed below the table.
+- Word and OpenDocument chapters start only at Title and Heading 1, so `unit_keys` in the receipt changes.
+- Text of Word, PowerPoint and OpenDocument files is escaped, so a typed `#` or `*` stays text.
+- The receipt lists fewer `artifacts` and gains `artifacts_total` and `hint`. The text of `reason` changed for many refusals.
+- A document or web page without any readable text is refused.
+- Some wrong commands end with exit code 2 instead of 1. `--out` and `--artifact` refuse file names of other input formats, such as `a.docx`.
+- Workbooks above 2,000,000 filled cells are refused by name.
+- When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
+
+**New**
+
+- Word: heading levels, automatic numbers, lists, links, notes, emphasis, formulas, text boxes and descriptions of pictures.
+- PowerPoint and OpenDocument: lists, tables with merged cells, links, notes, formulas and descriptions of pictures.
+- HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
+- EPUB: larger books, and books with a fixed page layout.
+- Mail: damaged, mislabelled and multi-part messages convert, and the receipt names what could not be read.
+- Websites: the type of a document comes from its content, page redirects are followed, and every refusal names its cause.
+- Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.
+
+**Better**
+
+- PDF files convert with less work. TODO:changelog-speed
+- Standalone downloads are about half as large. The Python package no longer installs Pillow and pypdfium2.
+- npm works with Node.js 24.21 to 26. HTML works with Python 3.15.
+- New documentation: one short page per topic.
+
+## [0.11.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1) (2026-12-22)
+
+- Large workbooks no longer lose rows, errors or dates. A sheet that is too large is refused by name.
+- ODS comments no longer appear as cell values. A formula saved without a result shows `[missing cached result]`.
+- EPUB keeps powers: `10⁶` instead of `106`.
+- `brewdoc report.pdf | head -n 1` ends without a Python error.
+- A web page that breaks a hard limit is refused even when its scripts also time out.
+
+## [0.11.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.0) (2026-12-19)
+
+- `--url` runs the scripts of a page by itself when content is missing. `--no-render-js` switches this off.
+- Scripts also work in the Windows download and, as a Python package, on Windows x64 and Alpine Linux.
+
+## [0.10.1](https://github.com/kochetkov-ma/brewdoc/tree/v0.10.1) (2026-12-19)
+
+- The Python package includes the engine for scripts. Only published on PyPI.
+
+## [0.10.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.10.0) (2026-12-19)
+
+- `--render-js auto` finds empty and loading sections and waits for late content.
+- The receipt says when a page was captured only in part.
+- Table values stay under their header when a page hides cells.
+
+## [0.9.2](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.2) (2026-12-19)
+
+- PDF: uneven columns are read in order, and wrapped fields of two-column tables stay together.
+- Word: empty table rows stay, and text boxes, paragraphs and nested cells no longer run together.
+
+## [0.9.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.1) (2026-12-15)
+
+- Word and PowerPoint keep all characters, such as Japanese or Arabic text.
+- HTML keeps powers such as `10²⁴`. In PDF tables a raised note number is no longer read as a negative value.
+
+## [0.9.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.0) (2026-12-15)
+
+- `--fetch-css` leaves out text that a page's style sheets hide.
+- PDF: all characters are kept, and tables keep empty fields, merged labels and header rows.
+- More single-page web apps convert.
+
+## [0.8.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.8.0) (2026-10-27)
+
+- A source report for all 15 formats lists links, scripts, macros and attachments, and lets you save each part.
+- Workbook cells keep their real position.
+
+## [0.7.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.1) (2026-10-19)
+
+- Pages that need a browser convert at least their built-in summary.
+- `--url` uses the certificates of the operating system.
+
+## [0.7.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.0) (2026-10-19)
+
+- `--render-js auto` runs scripts only where they are needed.
+- Captcha, login and empty script pages are refused by name.
+- `--no-links` drops link addresses. Mislabelled character sets are repaired.
+
+## [0.6.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.6.0) (2026-10-18)
+
+- Cleaner Markdown with few escapes, and `--body-only`.
+- `--url` also reads PDF, Office and other documents.
+- `--article` keeps the whole page when it finds no article.
+
+## [0.5.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.5.0) (2026-10-14)
+
+- New formats: ODT, ODP, EML, Markdown and text.
+
+## 0.4.1 and earlier
+
+- [0.4.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.4.1) (2026-10-13): limits for Office packages.
+- [0.4.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.4.0) (2026-10-13): `--article`.
+- [0.3.3](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.3.3) (2026-10-13): package description only.
+- [0.3.2](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.3.2) (2026-10-12): npm packages, installation guide.
+- [0.3.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.3.1) (2026-10-11): downloads for Windows, macOS and Linux.
+- [0.3.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.3.0) (2026-10-11): EPUB and `--url`.
+- [0.2.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.2.0) (2026-10-11): PDF, Word, PowerPoint, workbooks and HTML.
+
+Up: [BrewDoc](README.md) · Next: [Installation](INSTALL.md)

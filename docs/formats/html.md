@@ -1,0 +1,111 @@
+# HTML files
+
+BrewDoc reads a saved `.html` page without a browser and keeps its content while leaving out menus, forms and scripts.
+
+For a page on the web use `--url`, see [Websites](../web.md). The rules on this page apply to both.
+
+## What you get
+
+The output for [mdn-timetable-caption.html](../../tests/fixtures/html/mdn-timetable-caption.html), written with `--body-only`:
+
+```markdown
+# School timetable
+
+Caption: Florence's weekly lesson timetable
+
+|  | Mon | Tues | Wed | Thurs | Fri | Sat | Sun |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1st period | English |  |  | German | Dutch |  |  |
+| 2nd period | English | English |  | German | Dutch |  |  |
+| 3rd period |  | German |  | German | Dutch |  |  |
+| 4th period |  | English |  | English | Dutch |  |  |
+```
+
+| In the page | In the Markdown |
+|---|---|
+| `<h1>` to `<h6>` | `###` to `######`. With `--body-only` the top heading is `#` |
+| `2<sup>n+1</sup>`, `log<sub>2</sub>8` | `2^(n+1)`, `log₂8` |
+| Formula in MathML | `1/2`, or `` $`\frac{1}{2}`$ `` when the page holds TeX |
+| `<del>shall</del>` | `~~shall~~` |
+| `<code>`, `<pre>` | `` `code` ``, a fenced block with its language |
+| Task list | `- [x] done`, `- [ ] open` |
+| List or line break in a table cell | `red<br>green` |
+| `<hr>` | `***` |
+| Picture with a description | `![Chart](chart.png)`, or the description alone without a usable address |
+| Icon link with a label for screen readers | `[Search](/s)` |
+
+## Options
+
+**`--article`** keeps the main content only.
+
+1. It takes every visible `<main>`. If there is none, it takes the outer `<article>` elements.
+2. A single `<h1>` before the content stays as the title. Menus with links inside the content are left out.
+3. When the articles are only small cards of a larger page, the part of the page around them is kept.
+4. When nothing fits, the whole page is printed and the receipt says `"article_fallback": true`.
+
+There is no scoring of text. The receipt adds this line to `not_carried`:
+
+```text
+body content outside the selected article or main subtree and navigation inside it; complete page coverage is not claimed
+```
+
+**`--no-links`** keeps the text of links and drops their addresses. The receipt adds `link destinations: omitted by --no-links`.
+
+## What is lost
+
+- Scripts and everything they would add. BrewDoc never runs scripts of a local file.
+- Style sheets. Only styles written on an element itself count, such as `display:none`.
+- Page menus, headers, footers and side columns outside the main content. A header with the page's `<h1>` stays.
+- Form fields and their values. Labels and useful button texts stay.
+- Drawings (SVG) apart from their text, canvas, audio, video and embedded pages.
+- Pictures without a description.
+- Content that the page itself hides, for example with `hidden` or `aria-hidden="true"`.
+
+## Limits
+
+- 32 MiB per file, 200,000 elements, 256 levels, 100,000 table cells. All numbers: [HTML limits](../limits.md#html).
+- HTML needs CPython 3.12 to 3.15. Other Python versions refuse HTML and read all other formats.
+- A page without readable text is refused.
+
+## Known problems
+
+- A page that builds its content with scripts is almost empty as a local file. Convert its address with `--url`.
+- A table used for page layout prints as normal text, and the choice between data and layout can be wrong.
+- Repeated buttons and "read more" links can remain.
+- Pages without `<main>` and `<article>` gain nothing from `--article`.
+
+## Exact rules
+
+### Character set
+
+The first rule that fits decides:
+
+1. A byte order mark at the start of the file.
+2. With `--url`, the character set in the server's `Content-Type`.
+3. The first `<meta>` in the first 1,024 bytes that names one.
+4. UTF-8.
+
+A label for a single-byte character set gives way when the text is valid UTF-8. When UTF-8 does not fit either, BrewDoc looks for a later `<meta>` and then guesses between Windows-1252, Windows-1251 and KOI8-R from the bytes. A guess stands in the receipt as `charset_fallback`. Text that fits no rule is refused.
+
+### Escaping
+
+- `\`, `` ` ``, `*`, `[` and `]` get a backslash, `<` becomes `&lt;`.
+- `_` and `~` are escaped only where they could start or end emphasis.
+- At the start of a line, `#`, `>`, `+`, `-`, `|` and numbers such as `1.` are escaped.
+- `|` is escaped in table cells.
+
+### Tables
+
+- The first row becomes the header, also when the page marks none.
+- A cell over several rows or columns prints once, the other places stay empty.
+- Hidden cells keep their place when `aria-hidden` or `visibility` hides them, so that values stay under their header. `hidden` and `display:none` remove the place.
+- A table inside a table prints as labelled records in the outer cell.
+
+### Links
+
+- Only `http`, `https`, `mailto` and relative addresses become links. Others keep their text.
+- `<base href>` completes relative addresses.
+- The sign behind a heading that links to the heading itself is dropped.
+- BrewDoc never opens a link or a picture. A Markdown viewer may load pictures.
+
+Up: [All formats](README.md) · Next: [EPUB](epub.md) · [Websites](../web.md) · [Receipt](../receipt.md)

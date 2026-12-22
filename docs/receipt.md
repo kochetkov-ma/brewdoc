@@ -1,0 +1,176 @@
+# Receipt
+
+For every document BrewDoc prints one line of JSON that says whether the conversion worked, what was found and what is missing.
+
+It is always line 1 of the output, also with `--out`. Only a wrong command (exit code 2) prints no receipt.
+
+## Read it in this order
+
+1. `file_ok`: `true` means converted, `false` means refused.
+2. After a refusal: `reason` is the cause, `hint` the next step.
+3. After a conversion: `not_carried` names what the Markdown leaves out.
+4. For a web page: `acquisition.capture_status` is `partial` when something may be missing.
+
+```sh
+brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
+```
+
+## Fields
+
+| Field | Meaning |
+|---|---|
+| `file_ok` | Converted or refused |
+| `reason` | One sentence about the result, or the cause of the refusal |
+| `hint` | The next step. Only after a refusal |
+| `source`, `out` | Name of the document, path of the Markdown file or `null` |
+| `route` | The reader: `pdf`, `doc`, `presentation`, `sheet`, `html`, `epub`, `text`, `eml`, `odt`, `odp` or `none` |
+| `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and their keys such as `page/000001` |
+| `tables`, `text_regions`, `columns_split` | Counters of the content |
+| `not_carried` | What the Markdown leaves out |
+| `dropped`, `broken_ligature_words` | Counters of removed or repaired characters |
+| `artifacts`, `artifacts_total` | Files you can save with `--artifact`, and the number of all of them |
+| `inspection` | Summary of the [inspection report](#inspection-report) |
+| `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout |
+| `selected_sheets` | The chosen sheets. Only with `--sheet` |
+| `article_fallback` | `true` when `--article` found no article and the whole page was kept |
+| `charset_fallback` | The guessed character set of an HTML file. Only after a guess |
+| `acquisition` | How a web page was loaded. Only with `--url` |
+
+## Example
+
+The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-inventory-table.xlsx), with line breaks added:
+
+```json
+{
+  "artifacts": [
+    {
+      "availability": "available",
+      "byte_size": 45670,
+      "count": 1,
+      "key": "inspection/report",
+      "kind": "inspection-report",
+      "location": "source",
+      "media_type": "application/json",
+      "out": null,
+      "sha256": "d3e48bc7995ac058ea2e264be407d8cad6b95d28216bcad99c4dde9a6cff4df3"
+    }
+  ],
+  "artifacts_total": 13,
+  "broken_ligature_words": 0,
+  "columns_split": 0,
+  "dropped": {
+    "cid_survivors": 0,
+    "control_chars": 0,
+    "ligatures": 0,
+    "nbsp": 0,
+    "non_ascii_replaced": 0,
+    "page_numbers": 0,
+    "pua_glyphs": 0,
+    "running_heads": 0,
+    "soft_hyphens": 0
+  },
+  "file_ok": true,
+  "inspection": {
+    "artifact": "inspection/report",
+    "components": 23,
+    "coverage": {
+      "complete": 14,
+      "not_applicable": 0,
+      "partial": 0,
+      "unavailable": 0
+    },
+    "documents": 1,
+    "findings": 57,
+    "not_carried_scope": "readable_projection",
+    "schema": "brewdoc.inspection/1",
+    "source": {
+      "byte_size": 8347,
+      "kind": "local",
+      "name": "calamine-inventory-table.xlsx",
+      "sha256": "d63fa89e938aad9635cd556f683b901cc1c118bf11b494b1156c4711e5329631",
+      "suffix": ".xlsx"
+    },
+    "source_sha256": "d63fa89e938aad9635cd556f683b901cc1c118bf11b494b1156c4711e5329631",
+    "supplement_scope": "original_source_findings"
+  },
+  "markdown_schema": "brewdoc.markdown/2",
+  "not_carried": [
+    "cell formulas in Markdown content - only cached values are rendered",
+    "formatting, colours, comments and data validation",
+    "charts and embedded images",
+    "readable VBA source modules"
+  ],
+  "out": "inventory.md",
+  "reason": "sheet rendered: 1 sheets, 1 tables, 0 text regions, 0 column splits",
+  "receipt_schema": "brewdoc.receipt/1",
+  "route": "sheet",
+  "source": "calamine-inventory-table.xlsx",
+  "tables": 1,
+  "text_regions": 0,
+  "unit_keys": [
+    "sheet/000001"
+  ],
+  "unit_kind": "sheet",
+  "units": 1
+}
+```
+
+## Web addresses
+
+With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added. The useful parts:
+
+| Field | Meaning |
+|---|---|
+| `capture_status` | `static`, `settled`, `partial`, or `not_applied` for a document loaded with `--render-js always` |
+| `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
+| `errors`, `error_count` | Up to 16 problems, each with its kind and address |
+| `pending` | Requests, timers and promises that were still open |
+| `final_url`, `redirect_count`, `http_status` | Where the address led |
+| `render_js`, `mode` | The chosen script mode, and what really ran |
+| `charset`, `charset_source` | The character set of the page and where it was named |
+| `refusal_stage`, `challenge` | The step that refused, and the name of a captcha service |
+
+Query values in addresses are removed from the receipt.
+
+## Artifacts
+
+An artifact is an extra file that BrewDoc can save beside the Markdown:
+
+```sh
+brewdoc book.xlsx --out book.md --artifact inspection/report=report.json
+```
+
+| Key | Content | Files |
+|---|---|---|
+| `inspection/report` | The full source report | All |
+| `formula/sheet/000001` | Formulas of a sheet as JSON | `.xlsx` `.xlsm` |
+| `vba/project/000001` | The macro project, unchanged | `.xlsm` `.xlsb` |
+| `inspection/payload/000001` | One embedded part, such as a picture or an attached file, unchanged | All |
+
+The receipt lists the first three kinds. The report lists all keys. `inspection/report` can be saved even when the conversion is refused.
+
+## Inspection report
+
+The report is a second, independent look at the original file. It lists what the Markdown cannot show: every link, script, macro, form, formula, hidden sheet, attachment and picture, each with its exact place.
+
+- `coverage` says for each kind whether it was read `complete`, `partial` or `unavailable`, or is `not_applicable`, with the reason.
+- `findings` holds the items, `artifacts` the parts that you can save.
+- Nothing in the document is executed, calculated or opened.
+- A limit never hides a gap. It appears in `limits` and `coverage`. The numbers are on the [limits page](limits.md#inspection-report).
+
+## Layout of the Markdown file
+
+| Part | Default | `--body-only` |
+|---|---|---|
+| Title with the file name | Yes | No |
+| `Metadata`: hashes, counters, author data of books | Yes | No |
+| `Artifacts`, `Known omissions`, `Contents` with links | Yes | No |
+| Line for each page, sheet, chapter or slide, with a link target | Yes | Only with several units, without the target |
+| The document | Yes | Yes |
+| Short summary of the source: links, macros, attachments, hidden parts, at most 2 KB | Yes | No |
+
+`.md` and `.txt` files have no added parts. Their bytes stay unchanged.
+
+The same file and options always give the same bytes. The Markdown holds no path, date or user name.
+
+Up: [BrewDoc](../README.md) · Next: [Python API](python-api.md) · [Command line](cli.md)
