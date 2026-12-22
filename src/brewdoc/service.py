@@ -142,7 +142,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         inspection = inspection_summary(report)
         inspected_references = inspection_artifacts(report, inspected_payloads)
         receipt_artifacts = tuple(item.to_dict() for item in inspected_references)
-        report["components"] = []                 # already serialized; rendering reads only findings
+        report["components"] = []                 # already serialized and counted; not read again
         zip_budget = _ZipBudget() if route.name == "sheet" else None
         render_error = None
         try:

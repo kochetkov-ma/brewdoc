@@ -313,19 +313,29 @@ def early_book(path):
     return path
 
 
+def outside_book(path):
+    """Write an XLSX error, a missing result and a number after the only row element."""
+    return fidelity_book(path, label="Inputs", rows=(
+        '<row r="1"><c r="A1"><v>1</v></c></row><c r="A2" t="e"><v>#DIV/0!</v></c>'
+        '<c r="A3"><f>1+2</f></c><c r="A4"><v>5</v></c>'))
+
+
 @pytest.mark.corpus
 @pytest.mark.parametrize("build, name, expected", [
     (recased_book, "case.xlsb", ("Sheet1", "A1:B5", "AB",
                                  DATE_ROWS % ((".0",) * 3) + "| 4 |  |  |\n| 5 | A5: 7.0 |  |\n")),
     (early_book, "early.ods", ("Inputs", "A1:A3", "A", "| 1 | A1: 7.0 |\n| 2 |  |\n| 3 | A3: 0.0 |\n")),
-], ids=["part-in-another-letter-case", "invalid-repeat-count"])
-def test_sheet_that_native_reading_leaves_early_keeps_values_with_a_notice(tmp_path, build, name, expected):
-    # GIVEN a sheet that calamine loads although the native reader stops early or cannot find its part
+    (outside_book, "outside.xlsx", ("Inputs", "A1:A4", "A",
+                                    "| 1 | A1: 1.0 |\n| 2 |  |\n| 3 |  |\n| 4 | A4: 5.0 |\n")),
+], ids=["part-in-another-letter-case", "invalid-repeat-count", "cells-outside-a-row"])
+def test_sheet_that_the_native_reader_cannot_fully_read_keeps_values_with_a_notice(tmp_path, build, name, expected):
+    # GIVEN a sheet that calamine loads although the native reader misses its part, some rows or some cells
     path = build(tmp_path / name)
     # WHEN it is converted
     code, _receipt, markdown = brewdoc.run(path)
     # THEN the sheet is complete, and its notice names no limit because none was reached
-    assert (code, body(markdown)) == (0, sheet_body(*expected, note=UNMARKED % "reader did not finish this sheet")), (
+    assert (code, body(markdown)) == (0, sheet_body(
+        *expected, note=UNMARKED % "reader could not fully read this sheet")), (
         "an error or a blank must not disappear without the notice")
 
 
