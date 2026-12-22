@@ -1,0 +1,1272 @@
+{
+ "schema_version": 1,
+ "documents": [
+  {
+   "id": "docx-tika-testword",
+   "format": "docx",
+   "sha256": "67797f5691cb5346201f1c40000a959f9f08d05d0b4493b4291e8d5f16e81e65",
+   "split": "development",
+   "source_read": "word/document.xml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Text in the first row of the outer table. Copy it exactly.",
+     "accept": [
+      "This is a table"
+     ],
+     "at": "w:tbl 1, w:tr 1, w:tc 1"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Text in the last row of the outer table. Copy it exactly.",
+     "accept": [
+      "The table has things in it"
+     ],
+     "at": "w:tbl 1, w:tr 3, w:tc 1"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "One paragraph says that it is in a style other than the default. Which style does it name? Name only.",
+     "accept": [
+      "Signature",
+      "Signature style",
+      "the Signature style"
+     ],
+     "at": "body paragraph with w:pStyle Signature"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "One table lies inside another. Which text stands in the inner table besides \"Nested table\"? Copy it exactly.",
+     "accept": [
+      "More of our nested table"
+     ],
+     "at": "w:tbl 1, w:tr 2, w:tc 2, inner w:tbl, w:tr 2, w:tc 2"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "In which year was Apache Tika first released? Year only.",
+     "accept": [],
+     "at": "word/document.xml, header1.xml and footer1.xml name no year"
+    }
+   ]
+  },
+  {
+   "id": "docx-tika-testword-various",
+   "format": "docx",
+   "sha256": "f7761e3893d795ed09f12f89a16d3265c3919da549adf00127b0f7094bccd0ee",
+   "split": "held-out",
+   "source_read": "word/document.xml, footnotes.xml and document.xml.rels",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Text in the second row, third column of the first table. Copy it exactly.",
+     "accept": [
+      "Row 2 Col 3"
+     ],
+     "at": "w:tbl 1, w:tr 2, w:tc 3"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Which web address does the text \"This is a hyperlink\" link to? Address only.",
+     "accept": [
+      "http://tika.apache.org/",
+      "http://tika.apache.org"
+     ],
+     "at": "w:hyperlink rId2, target in word/_rels/document.xml.rels"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Which name stands in the citation? Name only.",
+     "accept": [
+      "Kramer"
+     ],
+     "at": "paragraph after Here is a citation:"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which line comes directly after \"Bullet 3\"? Copy it exactly.",
+     "accept": [
+      "Here is a numbered list:",
+      "Here is a numbered list"
+     ],
+     "at": "body paragraph after the third w:numId 1 item"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Text in row 3, column 1 of the first table. Copy it exactly.",
+     "accept": [],
+     "at": "w:tbl 1 has two w:tr"
+    }
+   ]
+  },
+  {
+   "id": "eml-tika-rfc822-dkim",
+   "format": "eml",
+   "sha256": "728f516e5dcdb6813f80ba9b8650b39c343e766aca58cb34eba81947f82f74a8",
+   "split": "held-out",
+   "source_read": "message source",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Subject of the message. Copy it exactly.",
+     "accept": [
+      "Is dinner ready?",
+      "Is dinner ready"
+     ],
+     "at": "header Subject"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Date in the Date header. Format YYYY-MM-DD.",
+     "accept": [
+      "2003-07-11"
+     ],
+     "at": "header Date"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "What happened in the game? Copy the sentence exactly.",
+     "accept": [
+      "We lost the game"
+     ],
+     "at": "body, second paragraph, first sentence"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which question comes directly after the sentence about the game? Copy it exactly.",
+     "accept": [
+      "Are you hungry yet?",
+      "Are you hungry yet"
+     ],
+     "at": "body, second paragraph, second sentence"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Name of the attached file. Name only.",
+     "accept": [],
+     "at": "message is a single text part"
+    }
+   ]
+  },
+  {
+   "id": "epub-standardebooks-herland",
+   "format": "epub",
+   "sha256": "b830ce4d1d20e79387462b90c5a1e7c6b47dbb22d6c710d1ab488fe21d4747d7",
+   "split": "held-out",
+   "source_read": "epub/text and epub/toc.xhtml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "On which revision is this edition of the ebook based? Revision code only.",
+     "accept": [
+      "1411e85"
+     ],
+     "at": "colophon.xhtml, paragraph This edition was released on"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "In which year was the transcription for Project Gutenberg produced? Year only.",
+     "accept": [
+      "2008"
+     ],
+     "at": "colophon.xhtml, second paragraph"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "In the chapter \"A Peculiar Imprisonment\", by how many inches is the bed sheet turned down? Number only.",
+     "accept": [
+      "15",
+      "fifteen"
+     ],
+     "at": "chapter-3.xhtml, paragraph The most prominent sensation"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Title of the chapter that comes directly after \"Comparisons Are Odious\". Title only.",
+     "accept": [
+      "Our Growing Modesty",
+      "VII: Our Growing Modesty"
+     ],
+     "at": "toc.xhtml, entry VII"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "ISBN of this edition. Number only.",
+     "accept": [],
+     "at": "no member of the package contains ISBN"
+    }
+   ]
+  },
+  {
+   "id": "html-apache-httpd-allowmethods",
+   "format": "html",
+   "sha256": "3f12805108439e0008b6e1918416da2da7381ae04ec9c68f19a56e4b55ebcb56",
+   "split": "development",
+   "source_read": "HTML source",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Source file of the module according to the module table. File name only.",
+     "accept": [
+      "mod_allowmethods.c"
+     ],
+     "at": "table class module, row Source File"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Context of the directive AllowMethods according to the directive table. Copy it exactly.",
+     "accept": [
+      "directory"
+     ],
+     "at": "table class directive, row Context"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Which HTTP method cannot be denied by this module? Method name only.",
+     "accept": [
+      "TRACE",
+      "TRACE method",
+      "The TRACE method"
+     ],
+     "at": "div class note, Caution"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "In the navigation path at the top, which entry comes directly after \"HTTP Server\"? Copy it exactly.",
+     "accept": [
+      "Documentation"
+     ],
+     "at": "div id path, third link"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "In which year was the module first released? Year only.",
+     "accept": [],
+     "at": "the only year is 2026 in the footer copyright line"
+    }
+   ]
+  },
+  {
+   "id": "html-mdn-items-sold-headers",
+   "format": "html",
+   "sha256": "596e16d053290d570f90078a7776bee55a1e87a011ed369b1d46f3336823f677",
+   "split": "held-out",
+   "source_read": "HTML source",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Number of skirts sold in Amsterdam. Number only.",
+     "accept": [
+      "34"
+     ],
+     "at": "td with headers amsterdam netherlands clothes skirts"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Number of rings sold in Brussels. Number only.",
+     "accept": [
+      "28"
+     ],
+     "at": "td with headers brussels belgium accessories rings"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Which month and year does the table cover? Format: Month YYYY.",
+     "accept": [
+      "August 2016"
+     ],
+     "at": "caption"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "How many cities are grouped under Belgium? Number only.",
+     "accept": [
+      "3",
+      "three"
+     ],
+     "at": "th id belgium, rowspan 3"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Number of dresses sold in Rotterdam. Number only.",
+     "accept": [],
+     "at": "row headers are Antwerp, Ghent, Brussels, Amsterdam and Utrecht"
+    }
+   ]
+  },
+  {
+   "id": "html-mdn-timetable-caption",
+   "format": "html",
+   "sha256": "4bd40caabd196b48506000f053e59836409fa97961e6c9a3939961c2e2fd7db7",
+   "split": "development",
+   "source_read": "HTML source",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Lesson on Thursday in the 2nd period. Name only.",
+     "accept": [
+      "German"
+     ],
+     "at": "table, row 2nd period, column Thurs"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Lesson on Tuesday in the 4th period. Name only.",
+     "accept": [
+      "English"
+     ],
+     "at": "table, row 4th period, column Tues"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Whose timetable is it? First name only.",
+     "accept": [
+      "Florence",
+      "Florence's"
+     ],
+     "at": "caption"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "On which weekday is the same lesson taught in all four periods? Name only.",
+     "accept": [
+      "Fri",
+      "Friday"
+     ],
+     "at": "table, column Fri, four cells Dutch"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Lesson on Monday in the 5th period. Name only.",
+     "accept": [],
+     "at": "table ends with the row 4th period"
+    }
+   ]
+  },
+  {
+   "id": "md-calamine-readme",
+   "format": "md",
+   "sha256": "97340d41949b5f9f813cae99027b5fdfb47cb9d8c918c2e455f54f7d31e0cbf0",
+   "split": "development",
+   "source_read": "Markdown source",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Mean time of openpyxl in the benchmark, in seconds. Number only.",
+     "accept": [
+      "238.554"
+     ],
+     "at": "line 345"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Cells per second reached by ClosedXML. Number only.",
+     "accept": [
+      "157320"
+     ],
+     "at": "line 357"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "On which processor did the benchmark run? Copy its name.",
+     "accept": [
+      "AMD RYZEN 9 5900X",
+      "AMD RYZEN 9 5900X @ 4.0GHz"
+     ],
+     "at": "line 329"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which tool is listed last in the list under Disk Read? Name only.",
+     "accept": [
+      "excelize"
+     ],
+     "at": "line 371"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "How much RAM did the benchmark machine have, in GB? Number only.",
+     "accept": [],
+     "at": "lines 327 to 398, the GB and TB figures are disk traffic and virtual memory"
+    }
+   ]
+  },
+  {
+   "id": "odp-tika-master-footer",
+   "format": "odp",
+   "sha256": "c786aecfc72a2ff55ede5a21c4dfda14af298cebf1e788da685262da7025c833",
+   "split": "development",
+   "source_read": "content.xml and styles.xml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Full text of the footer. Copy it exactly.",
+     "accept": [
+      "Master footer is here"
+     ],
+     "at": "styles.xml, master page Default, frame of class footer"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "First word of the footer. Word only.",
+     "accept": [
+      "Master"
+     ],
+     "at": "styles.xml, master page Default, frame of class footer"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Last word of the footer. Word only.",
+     "accept": [
+      "here"
+     ],
+     "at": "styles.xml, master page Default, frame of class footer"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "How many slides does the presentation have? Number only.",
+     "accept": [
+      "1",
+      "one"
+     ],
+     "at": "content.xml, one draw:page"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "In which city was this presentation given? Name only.",
+     "accept": [],
+     "at": "content.xml, styles.xml and meta.xml name no place"
+    }
+   ]
+  },
+  {
+   "id": "ods-calamine-date",
+   "format": "ods",
+   "sha256": "d65f3198bc73f2fad356e1b097215fc2f9a833fb802638217e5adc27fbba0466",
+   "split": "development",
+   "source_read": "content.xml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Date in the first row. Format YYYY-MM-DD.",
+     "accept": [
+      "2021-01-01"
+     ],
+     "at": "Sheet1, cell A1, office:date-value"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Which number stands beside the date in the first row? Number only.",
+     "accept": [
+      "15"
+     ],
+     "at": "Sheet1, cell B1"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Which number stands beside the first entry that is a time without a date? Number only.",
+     "accept": [
+      "17"
+     ],
+     "at": "Sheet1, cell B3, beside the time in A3"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which number stands in the second column of the last filled row? Number only.",
+     "accept": [
+      "18"
+     ],
+     "at": "Sheet1, cell B4"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Which currency do the amounts have? Name only.",
+     "accept": [],
+     "at": "Sheet1, cells A1:B4 have no currency type"
+    }
+   ]
+  },
+  {
+   "id": "odt-tika-openoffice2",
+   "format": "odt",
+   "sha256": "daee7b62602780f2599c19b3593a1e455a21e041959416304c112bdb136640bb",
+   "split": "development",
+   "source_read": "content.xml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Version number of the program that the document was written in. Number only.",
+     "accept": [
+      "2.2.1"
+     ],
+     "at": "office:text, text:p 1"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Name of the program that the document was written in, without the version.",
+     "accept": [
+      "NeoOffice"
+     ],
+     "at": "office:text, text:p 1"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "For which computer platform was that program made? Name only.",
+     "accept": [
+      "Mac",
+      "the Mac"
+     ],
+     "at": "office:text, text:p 1, last words"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which office product does the text name first? Copy the name exactly.",
+     "accept": [
+      "Open Office"
+     ],
+     "at": "office:text, text:p 1, first product name"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Name of the person who wrote the document. Name only.",
+     "accept": [],
+     "at": "content.xml and meta.xml name no person"
+    }
+   ]
+  },
+  {
+   "id": "pdf-arxiv-2402.00838v4",
+   "format": "pdf",
+   "sha256": "121e82248da601e8e4d4da5fa9b4486660ecf0f5a0fae5292b7af3c656c2385d",
+   "split": "development",
+   "source_read": "rendered pages 1 to 21",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "boolq score of MPT-7B in the zero-shot evaluation on 8 core tasks. Number only.",
+     "accept": [
+      "74.2"
+     ],
+     "at": "page 6, table 3, row MPT-7B, column boolq"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "GPU power consumption of OPT-175B in MWh. Number only.",
+     "accept": [
+      "324"
+     ],
+     "at": "page 18, table 6, row OPT-175B, column GPU Power Consumption"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Up to how many nodes were used on the LUMI cluster? Number only.",
+     "accept": [
+      "256"
+     ],
+     "at": "page 5, second column, first bullet of section 3.4"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which data source is listed directly after Reddit in the table on the composition of Dolma? Name only.",
+     "accept": [
+      "Semantic Scholar"
+     ],
+     "at": "page 3, table 2, column Source"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Cost of training OLMo-7B in US dollars. Number only.",
+     "accept": [],
+     "at": "pages 1 to 21, no amount of money occurs"
+    }
+   ]
+  },
+  {
+   "id": "pdf-eia-steo-table1",
+   "format": "pdf",
+   "sha256": "c83236d12a071cc75b5717429ed52f93b3c9b9d78c4d2cc08a666db261a00dbf",
+   "split": "development",
+   "source_read": "rendered page 1",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Dry natural gas production in the fourth quarter of 2026, in billion cubic feet per day. Number only.",
+     "accept": [
+      "113.2"
+     ],
+     "at": "page 1, row Dry Natural Gas Production, column 2026 Q4"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Natural gas Henry Hub spot price in the second quarter of 2025, in dollars per million Btu. Number only.",
+     "accept": [
+      "3.19"
+     ],
+     "at": "page 1, row Natural Gas Henry Hub Spot, column 2025 Q2"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "What does crude oil production include according to note (a)? Give only the two words that name it.",
+     "accept": [
+      "lease condensate"
+     ],
+     "at": "page 1, note (a) below the table"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Under which bold group heading does the Manufacturing Production Index stand? Heading only.",
+     "accept": [
+      "Macroeconomic"
+     ],
+     "at": "page 1, bold headings in the first column"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Retail price of gasoline in 2026, in dollars per gallon. Number only.",
+     "accept": [],
+     "at": "page 1, group Energy Prices lists only WTI, Henry Hub and coal"
+    }
+   ]
+  },
+  {
+   "id": "pdf-fbi-nics-background-checks-2015-11",
+   "format": "pdf",
+   "sha256": "4f0ae6e017b0e97de211da8fd97316e55bd927af5740d6ce95e1b7b1539f9407",
+   "split": "held-out",
+   "source_read": "rendered page 1",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Number of Redemption checks for long guns in Kentucky. Number only.",
+     "accept": [
+      "2315"
+     ],
+     "at": "page 1, row Kentucky, group Redemption, column Long Gun"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Number of Private Sale checks for handguns in Washington. Number only.",
+     "accept": [
+      "444"
+     ],
+     "at": "page 1, row Washington, group Private Sale, column Handgun"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "What does **Multiple mean according to the notes? Copy only the words in the brackets.",
+     "accept": [
+      "multiple types of firearms selected"
+     ],
+     "at": "page 1, NOTES, second line"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which state or territory is listed directly after Maine? Name only.",
+     "accept": [
+      "Mariana Islands"
+     ],
+     "at": "page 1, first column, row below Maine"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Total number of checks in Texas in October 2015. Number only.",
+     "accept": [],
+     "at": "page 1, title names November 2015 only"
+    }
+   ]
+  },
+  {
+   "id": "pdf-federal-register-2020-17221",
+   "format": "pdf",
+   "sha256": "ac419e4e084ea7a7a33a7be3f129dd07bc705b1a9e45ad751e33357f17d60f5c",
+   "split": "development",
+   "source_read": "rendered pages 1 to 15",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Highest estimated parts cost of the stabilizer wiring change, in dollars. Number only.",
+     "accept": [
+      "3790"
+     ],
+     "at": "page 6, table Estimated Costs, row Stabilizer wiring change, column Parts cost"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Estimated cost on U.S. operators of the AOA sensor system test, in dollars. Number only.",
+     "accept": [
+      "248200"
+     ],
+     "at": "page 6, table Estimated Costs, row AOA sensor system test, column Cost on U.S. operators"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "How many airplanes of U.S. registry does the proposed directive for Boeing airplanes affect? Number only.",
+     "accept": [
+      "73"
+     ],
+     "at": "page 5, third column, section Costs of Compliance"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which section heading comes directly after the section Flightcrew Training? Copy the full heading.",
+     "accept": [
+      "Explanation of Certain Provisions for Alternative Methods of Compliance (AMOCs)",
+      "Explanation of Certain Provisions for Alternative Methods of Compliance"
+     ],
+     "at": "page 5, second column continued at the top of the third column"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "List price of a new Boeing 737-8 airplane in dollars. Number only.",
+     "accept": [],
+     "at": "pages 1 to 15, dollar amounts occur only in the cost table and the MEL estimate"
+    }
+   ]
+  },
+  {
+   "id": "pdf-us-senate-expenditures",
+   "format": "pdf",
+   "sha256": "16921f0fc9b2c6039b23b694e0317917118ad7dd2b3a95a88518b7e144df527c",
+   "split": "held-out",
+   "source_read": "rendered page 1",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Amount in dollars of document DHAW20190029. Number only.",
+     "accept": [
+      "477.60"
+     ],
+     "at": "page 1, row DHAW20190029, column AMOUNT ($)"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Date posted of document DHAW20190047. Format MM/DD/YYYY.",
+     "accept": [
+      "07/12/2019"
+     ],
+     "at": "page 1, row DHAW20190047, column DATE POSTED"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "To which city and state did the trip in document DHAW20190031 go? Copy both as printed.",
+     "accept": [
+      "NEW YORK NY",
+      "NEW YORK, NY"
+     ],
+     "at": "page 1, row DHAW20190031, column DESCRIPTION, second line"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which document number is listed directly after DHAW20190034?",
+     "accept": [
+      "DHAW20190040"
+     ],
+     "at": "page 1, column DOCUMENT NO."
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Amount in dollars of document DHAW20190050. Number only.",
+     "accept": [],
+     "at": "page 1, numbers go from DHAW20190049 to DHAW20190067"
+    }
+   ]
+  },
+  {
+   "id": "pptx-poi-testppt",
+   "format": "pptx",
+   "sha256": "730a6ade20208eaad375160949db37b2ffb52af4d3704b51976ff45564bff83b",
+   "split": "development",
+   "source_read": "ppt/slides/slide1.xml to slide3.xml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Title of the first slide. Copy it exactly.",
+     "accept": [
+      "Attachment Test"
+     ],
+     "at": "slide1.xml, ctrTitle placeholder"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Subtitle of the first slide. Copy it exactly.",
+     "accept": [
+      "Rajiv"
+     ],
+     "at": "slide1.xml, subTitle placeholder"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Which line of text opens the content of the last slide? Copy it exactly.",
+     "accept": [
+      "Different words to test against"
+     ],
+     "at": "slide3.xml, content placeholder, a:p 1"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which entry is listed directly after Avalanche on the last slide? Copy it exactly.",
+     "accept": [
+      "Black Panther"
+     ],
+     "at": "slide3.xml, content placeholder, a:p 7"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Which date is printed on the second slide? Format YYYY-MM-DD.",
+     "accept": [],
+     "at": "slide2.xml has no date placeholder and no date text"
+    }
+   ]
+  },
+  {
+   "id": "pptx-tika-testppt-various2",
+   "format": "pptx",
+   "sha256": "24f56e909a0597264ca77e340c291382530f08b17bf03ead33e8c17b389a7938",
+   "split": "development",
+   "source_read": "ppt/slides, slide relationships and notesSlides",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Text in the second row, third column of the table on slide 2. Copy it exactly.",
+     "accept": [
+      "lucene_hyperlink"
+     ],
+     "at": "slide2.xml, a:tbl, a:tr 2, a:tc 3"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Which web address does the text in the second row, third column of the table on slide 2 link to? Address only.",
+     "accept": [
+      "http://lucene.apache.org/",
+      "http://lucene.apache.org"
+     ],
+     "at": "slide2.xml, a:hlinkClick rId5, target in slide2.xml.rels"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "What do the speaker notes of slide 3 say? Copy the note only.",
+     "accept": [
+      "Notes for slide3"
+     ],
+     "at": "notesSlide2.xml, body placeholder"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which line comes directly after \"SecondBullet\"? Copy it exactly.",
+     "accept": [
+      "tika_hyperlink"
+     ],
+     "at": "slide2.xml, content placeholder, a:p 3"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "In which city was this presentation given? Name only.",
+     "accept": [],
+     "at": "slide1.xml to slide10.xml name no place"
+    }
+   ]
+  },
+  {
+   "id": "txt-nasa-giss-global-temperature-index",
+   "format": "txt",
+   "sha256": "f2cda52e1dce11e0c94915ac67159f4f02ec5de0d754a548145d2854f8383418",
+   "split": "held-out",
+   "source_read": "text source",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Table value for February 2016. Number only.",
+     "accept": [
+      "137"
+     ],
+     "at": "row 2016, column Feb"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Annual mean J-D for 1917 as printed in the table. Number only.",
+     "accept": [
+      "-46"
+     ],
+     "at": "row 1917, column J-D"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Up to which month do the data sources GHCN-v4 and ERSST v5 reach? Format MM/YYYY.",
+     "accept": [
+      "08/2026"
+     ],
+     "at": "third line, sources"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which column comes directly after D-N? Column name only.",
+     "accept": [
+      "DJF"
+     ],
+     "at": "column header line"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Table value for January 1879. Number only.",
+     "accept": [],
+     "at": "first row is 1880"
+    }
+   ]
+  },
+  {
+   "id": "xls-census-st-est00int-01",
+   "format": "xls",
+   "sha256": "4a4c056771eb4abd82900b13bc3b9173571ca43e52ad67b3b170a034dce874ee",
+   "split": "held-out",
+   "source_read": "BIFF8 records of the Workbook stream",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Population estimate for Louisiana as of July 1, 2006. Number only.",
+     "accept": [
+      "4302665"
+     ],
+     "at": "sheet ST-EST00INT-01.xls, cell I28"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "April 1, 2010 population of Utah. Number only.",
+     "accept": [
+      "2763885"
+     ],
+     "at": "sheet ST-EST00INT-01.xls, cell M54"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Release date of the table. Format: Month YYYY.",
+     "accept": [
+      "September 2011"
+     ],
+     "at": "sheet ST-EST00INT-01.xls, cell A70"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which area is listed in the next filled row below Wyoming? Name only.",
+     "accept": [
+      "Puerto Rico"
+     ],
+     "at": "sheet ST-EST00INT-01.xls, cell A62"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Population estimate for Hawaii as of July 1, 2012. Number only.",
+     "accept": [],
+     "at": "sheet ST-EST00INT-01.xls, last column is July 1, 2010"
+    }
+   ]
+  },
+  {
+   "id": "xlsb-calamine-issues",
+   "format": "xlsb",
+   "sha256": "06c648de5529e022ef399a2b6ebc227040e9fdf71a0780e19e614f556bdb53d7",
+   "split": "development",
+   "source_read": "BIFF12 records of xl/workbook.bin, worksheets and sharedStrings.bin",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Which letter stands beside the number 2 on sheet issue2? Letter only.",
+     "accept": [
+      "b"
+     ],
+     "at": "sheet issue2, cell B2"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Which number stands directly above the text ab on sheet datatypes? Number only.",
+     "accept": [
+      "1.5"
+     ],
+     "at": "sheet datatypes, cell A2"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Text in the fourth row of sheet spc_chrs. Copy it exactly.",
+     "accept": [
+      "aaa ' aaa"
+     ],
+     "at": "sheet spc_chrs, cell A4"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which word stands in the row between the value FALSE and a date? Word only.",
+     "accept": [
+      "test"
+     ],
+     "at": "sheet datatypes, cell A5"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Which phone number is given on sheet datatypes? Number only.",
+     "accept": [],
+     "at": "sheet datatypes, cells A1 to A6"
+    }
+   ]
+  },
+  {
+   "id": "xlsm-calamine-issue221",
+   "format": "xlsm",
+   "sha256": "4757c73be0ad3e0cb789dcf6c170df7ddf10160618986af41614278dc8ce6498",
+   "split": "development",
+   "source_read": "xl/worksheets/sheet1.xml and sharedStrings.xml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Text in the first row, second column. Copy it exactly.",
+     "accept": [
+      "Cell_B1"
+     ],
+     "at": "Sheet1, cell B1"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Text in the second row, first column. Copy it exactly.",
+     "accept": [
+      "Cell_A2"
+     ],
+     "at": "Sheet1, cell A2"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Text in the first row, first column. Copy it exactly.",
+     "accept": [
+      "Cell_A1"
+     ],
+     "at": "Sheet1, cell A1"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Text in the second row, second column. Copy it exactly.",
+     "accept": [
+      "Cell_B2"
+     ],
+     "at": "Sheet1, cell B2"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Text in the third row, first column. Copy it exactly.",
+     "accept": [],
+     "at": "Sheet1, dimension A1:B2"
+    }
+   ]
+  },
+  {
+   "id": "xlsx-calamine-inventory-table",
+   "format": "xlsx",
+   "sha256": "d63fa89e938aad9635cd556f683b901cc1c118bf11b494b1156c4711e5329631",
+   "split": "development",
+   "source_read": "xl/worksheets/sheet1.xml and sharedStrings.xml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Quantity of the type Orange. Number only.",
+     "accept": [
+      "60"
+     ],
+     "at": "Sheet1, cell C4"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "Quantity of the type Pear. Number only.",
+     "accept": [
+      "100"
+     ],
+     "at": "Sheet1, cell C5"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Which item number has the quantity 200? Number only.",
+     "accept": [
+      "2"
+     ],
+     "at": "Sheet1, cell A3, beside C3"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which type is listed directly after Apple? Name only.",
+     "accept": [
+      "Banana"
+     ],
+     "at": "Sheet1, cell B3"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Quantity of the type Grape. Number only.",
+     "accept": [],
+     "at": "Sheet1, column B has no Grape"
+    }
+   ]
+  },
+  {
+   "id": "xlsx-census-nst-est2024-pop",
+   "format": "xlsx",
+   "sha256": "4a98cd464d3f9e122e74b47b38f1584e78e9077f4b36be1cabf7a79ab5942852",
+   "split": "development",
+   "source_read": "xl/worksheets/sheet1.xml and sharedStrings.xml",
+   "questions": [
+    {
+     "id": "1",
+     "kind": "value",
+     "question": "Population estimate for Nevada as of July 1, 2022. Number only.",
+     "accept": [
+      "3176116"
+     ],
+     "at": "sheet NST-EST2024-POP, cell E38"
+    },
+    {
+     "id": "2",
+     "kind": "value",
+     "question": "April 1, 2020 estimates base for the Midwest. Number only.",
+     "accept": [
+      "68998970"
+     ],
+     "at": "sheet NST-EST2024-POP, cell B7"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "question": "Release date of the table. Format: Month YYYY.",
+     "accept": [
+      "December 2024"
+     ],
+     "at": "sheet NST-EST2024-POP, cell A68"
+    },
+    {
+     "id": "4",
+     "kind": "order",
+     "question": "Which header spans the year columns 2020 to 2024? Copy it exactly.",
+     "accept": [
+      "Population Estimate (as of July 1)"
+     ],
+     "at": "sheet NST-EST2024-POP, merged range C3:G3"
+    },
+    {
+     "id": "5",
+     "kind": "absent",
+     "question": "Population estimate for Guam as of July 1, 2023. Number only.",
+     "accept": [],
+     "at": "sheet NST-EST2024-POP, column A has no Guam"
+    }
+   ]
+  }
+ ]
+}
