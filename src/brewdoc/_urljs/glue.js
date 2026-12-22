@@ -30,8 +30,8 @@
   const asObject = Object;
   const asDate = Date;
   const born = asDate.now();
-  // Each look at a clock takes a moment, so a script that waits in a loop ends.
-  const readClock = () => clock += 0.01;
+  // Each look at a clock takes a moment, at most as long as on a fast computer (15 ns on an Apple M4 Max).
+  const readClock = () => clock += 0.00001;
   const timeOf = Function.call.bind(Date.prototype.getTime);
   const asString = String;
   const functionSource = Function.call.bind(Function.prototype.toString);
@@ -1735,7 +1735,7 @@
     const args = timer.frame ? [frameTime ??= timer.args[0]] : timer.args;
     try { timer.callback(...args); } catch (reason) { errors.push(String(reason)); }
   };
-  globalThis.__smallClock = advance => { frameTime = undefined; return clock += advance; };
+  globalThis.__smallClock = microseconds => { frameTime = undefined; return clock += microseconds / 1000; };
   globalThis.__smallErrors = () => {
     const descriptor = ownDescriptor(hostGlobal, 'Promise');
     if (!descriptor || descriptor.get !== promiseGetter || descriptor.set !== promiseSetter ||

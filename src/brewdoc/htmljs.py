@@ -33,6 +33,8 @@ PROCESS_LIMIT = 256 * 1048576
 SETTLE_MS = 500
 # Page time in milliseconds: a start-up and a request take a fixed time, and a jump is at least one pass or frame.
 START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16
+# Microseconds for one engine step, at most as long as a fast computer needs: at least 23.5 on an Apple M4 Max.
+STEP_US = 20
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
 STACK_LIMIT = 1048576
@@ -987,8 +989,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise URLTimeoutError('JS loading deadline exceeded')
-            work = native.steps + REQUEST_MS * requested
-            now = float(call('Clock', jump + work - spent))
+            work = STEP_US * native.steps + 1000 * REQUEST_MS * requested
+            now = float(call('Clock', 1000 * jump + work - spent))
             jump, spent = 0, work
             queue = json.loads(call('Requests'))
             for queued in queue:

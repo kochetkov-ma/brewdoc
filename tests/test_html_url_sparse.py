@@ -1,13 +1,15 @@
 """Short pages run their scripts only when something could be missing, and never end up worse than without them."""
 
+import time
+
 import pytest
 
-from brewdoc import _urlpage, htmljs, htmlurl
+from brewdoc import _urlpage, htmljs, htmltext, htmlurl
 from brewdoc._urlpolicy import URLTimeoutError, _error
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
-from test_html_url import HTML_TYPE, ok, serve
+from test_html_url import HTML_TYPE, moved, ok, serve
 
 PAGE = "https://site.test/"
 JS = (("Content-Type", "text/javascript"),)
@@ -76,10 +78,18 @@ def read(monkeypatch, body, script="", mode="implicit", **answers):
     ("<main><table><tr><th>Zone<th>Fare<tr><td>1<td>2</table><div class=list></div></main>",
      "document.querySelector('table').outerHTML='<p>Zone Fare 1 2</p>';" + FILL,
      ("partial", "static_html", [UNSURE], "| Zone | Fare |\n| --- | --- |\n| 1 | 2 |")),
+    ("<main><p>Oslo \u22125 degrees</p><div class=list></div></main>",
+     "document.querySelector('p').textContent='Oslo 5 degrees';" + FILL, ("partial", "static_html", [UNSURE], "Oslo \u22125 degrees")),
+    ("<main><p>Fare 25 \u20ac</p><div class=list></div></main>",
+     "document.querySelector('p').textContent='Fare 25 $';" + FILL, ("partial", "static_html", [UNSURE], "Fare 25 \u20ac")),
+    ("<main><p>Fare: -</p><div class=list></div></main>",
+     "document.querySelector('p').textContent='Fare: 25 \u20ac';" + FILL,
+     ("settled", "javascript_dom", [], "Fare: 25 \u20ac\n\nKettle 25 EUR")),
 ], ids=["filled", "nothing-added", "closed-answer", "storage-read", "closed-answer-and-more", "opened-answer",
         "replaced",
         "sentence-about-loading", "loading-label", "failed",
-        "failed-after-filling", "endless-interval", "page-limit", "picture-removed", "link-lost", "table-flattened"])
+        "failed-after-filling", "endless-interval", "page-limit", "picture-removed", "link-lost", "table-flattened",
+        "sign-lost", "currency-changed", "dash-filled"])
 def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch, mode, body, script, expected):
     # GIVEN a short page with an empty container and an outside script
     assert "<div class=" in body, "only an empty container makes a short page doubtful"
@@ -173,6 +183,44 @@ def test_tracker_call_is_not_made_and_leaves_no_doubt(monkeypatch, script, asked
     assert (result, requests) == ((0, "static", "static_html", [], CONTACT_TEXT),
                                   [PAGE + "app.js", *(PAGE + name for name in asked)]), \
         "a call whose answer cannot change the text must cost neither a request nor the certainty"
+
+
+@native_supported
+@pytest.mark.parametrize("asked,page,source", [
+    ("https://plausible.io/", "https://plausible.io/", "/app.js"),
+    ("https://help.hotjar.com/", "https://help.hotjar.com/", "https://help.hotjar.com/app.js"),
+    ("https://matomo.site.test/", "https://matomo.site.test/", "//MATOMO.site.test/app.js"),
+    ("https://go.test/", "https://matomo.org/", "https://matomo.org/app.js"),
+    ("https://matomo.org/", "https://www.matomo.org/", "https://matomo.org/app.js"),
+], ids=["own-path", "own-address", "own-host-in-other-letters", "after-a-redirect", "before-a-redirect"])
+def test_site_of_a_tracker_service_gets_its_own_files(monkeypatch, asked, page, source):
+    # GIVEN a short page of a service whose name is on the tracker list, with a foreign tracker beside its own script
+    body = "<html><body>%s<script src=https://www.googletagmanager.com/gtm.js></script><script src=%s></script></body></html>"
+    own = "https://" + page.split("/")[2] + "/app.js" if source == "/app.js" else "https:" + source.lower().removeprefix("https:")
+    calls = serve(htmlurl, monkeypatch, {asked: moved(page)} | {
+        page: ok((HTML_TYPE,), (body % (CONTACT, source)).encode()), own: ok(JS, FILL.encode())})
+    # WHEN the default mode converts it
+    code, receipt, markdown = htmlurl._run_url(asked, render_js="implicit", body_only=True)
+    # THEN its own script fills the page and the foreign tracker is still not asked
+    assert (code, receipt["acquisition"]["capture_status"], readable_markdown(markdown).strip(), calls) == (
+        0, "settled", CONTACT_TEXT + "\n\nKettle 25 EUR", [*dict.fromkeys((asked, page)), own]), \
+        "a site must not lose its content because of its name"
+
+
+@pytest.mark.parametrize("html", [
+    "<main>%s</main><p>%s</p>" % ("<h1><div>" * 20000 + "Fares" + "</div></h1>" * 20000, LONG),
+    "<noscript>" * 20000 + "Fares" + "</noscript>" * 20000,
+    '<div id="root">' * 20000 + "Fares" + "</div>" * 20000,
+], ids=["headings", "noscript", "app-roots"])
+def test_nested_elements_do_not_hold_the_page_check(html):
+    # GIVEN 20,000 nested elements of a kind whose text the check reads
+    page = "<html><body>%s<script src=/app.js></script></body></html>" % html
+    parser = htmltext.LexborHTMLParser(page)
+    started = time.thread_time()
+    # WHEN the page is checked, which no deadline can interrupt
+    check = _urlpage._page_check(page, PAGE, (), render_js="auto", parser=parser)
+    # THEN the time grows with the page, not with its square
+    assert (check.kind, time.thread_time() - started < 1) == (None, True), "a page must not outlast its deadline in the check"
 
 
 @native_supported

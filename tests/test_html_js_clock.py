@@ -91,12 +91,25 @@ def test_page_with_its_main_content_never_reaches_a_later_state(monkeypatch, bod
     assert result == expected, "a price must never turn into an expired session"
 
 
+@pytest.mark.parametrize("work", [
+    "for(let i=0;i<4e6;i++);", "const now=performance.now;for(let i=0;i<4e4;i++)now();", "for(let i=0;i<4e4;i++)Date.now();",
+    '/x[^y]*z/.test("xa".repeat(1500));',
+], ids=["counts", "looks-at-the-clock", "looks-at-the-date", "searches"])
+def test_busy_scripts_do_not_reach_a_later_state(monkeypatch, work):
+    # GIVEN a page with content whose six scripts work for a few milliseconds each
+    _replace_worker(monkeypatch, NO_SLEEP)
+    # WHEN a timer waits 2.5 seconds to replace the content
+    result = shown(PRICE, ROWS + "setTimeout(()=>{rows.textContent='Session expired'},2500)" + "</script><script>{%s}" % work * 6)
+    # THEN counted time has not run ahead of the computer
+    assert result == ("Fares price 25 EUR", "partial", 0, 1), "work of milliseconds must not count as seconds"
+
+
 @pytest.mark.parametrize("script,expected", [
     (ROWS + 'setTimeout(()=>{rows.append(" one way")},%d)' % 595, ("Fares price 25 EUR one way", "settled", 1, 0)),
-    (ROWS + 'setTimeout(()=>{rows.append(" one way")},850);const end=Date.now()+400;while(Date.now()<end);',
+    (ROWS + 'setTimeout(()=>{rows.append(" one way")},603);const end=Date.now()+5;while(Date.now()<end);',
      ("Fares price 25 EUR one way", "settled", 1, 0)),
     (ROWS + 'setTimeout(()=>{rows.append(" one way")},850);let sum=0;for(let i=0;i<2e6;i++)sum+=i;',
-     ("Fares price 25 EUR one way", "settled", 1, 0)),
+     ("Fares price 25 EUR", "partial", 0, 1)),
     (ROWS + 'let n=0;(function step(){rows.append(" "+(++n));if(n<20)setTimeout(step,300)})()',
      ("Fares price 25 EUR " + " ".join(map(str, range(1, 21))), "settled", 19, 0)),
     (ROWS + 'let n=0;const t=setInterval(()=>{if(++n===40){clearInterval(t);rows.append(" one way")}},1);setTimeout(()=>{},400)',
@@ -106,12 +119,25 @@ def test_page_with_its_main_content_never_reaches_a_later_state(monkeypatch, bod
     ('(function poll(){setTimeout(poll,100)})()', ("Fares price 25 EUR", "partial", 120, 1)),
 ], ids=["just-after-the-old-limit", "waits-in-a-loop", "computes", "steps-of-300-ms", "fast-interval", "frames", "endless-poll"])
 def test_page_with_content_keeps_what_the_released_clock_rendered(monkeypatch, script, expected):
-    # GIVEN a page with content and further work that 0.11.0 finished on an idle computer
+    # GIVEN a page with content and further work, whose result in 0.11.0 on an idle computer is known
     _replace_worker(monkeypatch, NO_SLEEP)
     # WHEN page time is counted instead of measured
     result = shown(PRICE, script)
-    # THEN nothing of it is lost
+    # THEN it ends as there
     assert result == expected, "a counted clock must not end a page earlier than the released one"
+
+
+def test_script_that_waits_for_the_clock_ends_at_the_limit_of_one_step():
+    # GIVEN a page whose script waits a minute in a loop
+    page = PRICE + "<script>const end=Date.now()+60000;while(Date.now()<end);</script>"
+    started = time.monotonic()
+    # WHEN it is captured
+    captured = render("<html><body>%s</body></html>" % page, "https://site.test/", None, time.monotonic() + 40, soft_window=12.0)
+    # THEN the content stays and the page is not held for that minute
+    assert (captured["html"].partition("<script")[0], captured["capture_status"], captured["errors"],
+            time.monotonic() - started < 30) == (
+        "<html><body>" + PRICE, "partial", [{"category": "capture_timeout", "resource_url": None}], True), \
+        "a waiting loop must end, and only as partial"
 
 
 def test_page_reads_the_same_moment_from_every_clock():

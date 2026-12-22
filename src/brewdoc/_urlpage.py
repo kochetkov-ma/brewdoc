@@ -37,11 +37,14 @@ _APP_ROOTS = "#root, #app, #__next, #__nuxt"
 _NOTICE_TEXT_LIMIT = 300
 # Below this many characters, a main area with an empty named container may wait for an outside script.
 _SPARSE_TEXT_LIMIT = 300
+# So many headings or application roots are read, because nested ones hold the same text again and again.
+_NODE_LIMIT = 20
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
 _LOADING = re.compile(r"\s*loading(?:\s*|\b.{0,100}(?:…|\.\.\.)\s*)", re.I)
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
+_SOURCE_HOST = re.compile(r"(?:https?:)?//([^/?#:]+)", re.I)
 # What a page shows instead of its content when it finds the engine too old.
 _OLD_BROWSER = re.compile(r"browser (?:is |version is )?(?:unsupported|not supported|no longer supported|out of date|"
                           r"outdated)|(?:unsupported|outdated) browser|(?:update|upgrade) your browser|"
@@ -95,6 +98,10 @@ def _has_page_text(body) -> bool:
     return any(node.tag == "-text" and node.text().strip() for node in _page_nodes(body))
 
 
+# A sign in front of a number and a currency sign change its meaning; other punctuation does not count.
+_WORDS = re.compile(r"(?<!\w)[-+\u2212](?=[\s$\xa2-\xa5\u20a0-\u20cf]*\d)|[$\xa2-\xa5\u20a0-\u20cf]|\w+")
+
+
 def _page_parts(snapshot: bytes) -> tuple[list[str], bool]:
     """Return what a reader gets from a snapshot, in order, and whether a loading label stands in it.
     Words count, and a mark for each link, picture text, table row and cell; noscript text does not."""
@@ -105,7 +112,7 @@ def _page_parts(snapshot: bytes) -> tuple[list[str], bool]:
         if node.tag == "-text" and _LOADING.fullmatch(node.text()):
             loading = True
         elif node.tag in ("-text", "img"):
-            words = re.findall(r"\w+", node.text() if node.tag == "-text" else node.attributes.get("alt") or "")
+            words = _WORDS.findall(node.text() if node.tag == "-text" else node.attributes.get("alt") or "")
             parts += ["<img>", *words] if words and node.tag == "img" else words
         elif node.tag in ("tr", "td", "th") or node.tag == "a" and htmltext._target(node.attributes.get("href"))[1]:
             parts.append("<cell>" if node.tag in ("td", "th") else "<%s>" % node.tag)
@@ -445,6 +452,12 @@ def _module_preload(node) -> bool:
             and bool((attrs.get("href") or "").strip()))
 
 
+def _tracked(source: str, own: frozenset) -> bool:
+    """Tell whether a script source names a known tracker; the page's own host names none."""
+    host = _SOURCE_HOST.match(source)
+    return _TRACKERS.search(source[host.end():] if host and host[1].lower() in own else source) is not None
+
+
 def _external_startup(scripts) -> tuple[bool, bool]:
     """Collect external sources and adjacent empty application mounts before stripping scripts."""
     external = False
@@ -540,7 +553,7 @@ def _filled_notice(parser, before: tuple, after: tuple) -> bool:
     notice, size, mount = after
     filled = key is not None and key == mount and not initial and size > 0
     return (original == notice and (filled or size - initial >= _SHELL_TEXT_LIMIT)
-            and all(n.text(strip=True) for n in parser.css(_APP_ROOTS)))
+            and all(n.text(strip=True) for n in parser.css(_APP_ROOTS)[:_NODE_LIMIT]))
 
 
 def _linked_alternative(parser) -> tuple | None:
@@ -598,8 +611,8 @@ def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rende
 
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
                 render_js: str | None = None, before: PageCheck | None = None, sheets=None, parser=None,
-                scripting=False, route_url=None, require_content: bool = False) -> PageCheck:
-    """Decide one page. `before` is the check of the acquired source once JavaScript ran.
+                scripting=False, route_url=None, require_content: bool = False, own: frozenset = frozenset()) -> PageCheck:
+    """Decide one page. `before` is the check of the acquired source once JavaScript ran, `own` are the page's hosts.
     `blocked` is a non-2xx status, where DataDome or QRATOR evidence is definitive."""
     auto = render_js == "auto"
     compared = render_js is not None or before is not None
@@ -638,7 +651,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
     external, mount = _external_startup(scripts) if auto else (False, False)
-    filler = external and any((source := (script.attributes.get("src") or "").strip()) and not _TRACKERS.search(source)
+    filler = external and any((source := (script.attributes.get("src") or "").strip()) and not _tracked(source, own)
                               for script in scripts)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
@@ -651,13 +664,14 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     fallback = ""
     if "<noscript" in lowered():
         if shown:
-            fallback = " ".join(node.text(separator=" ") for node in body.css("noscript"))
+            inner = {node.mem_id for node in body.css("noscript noscript")}  # The outer element holds their text.
+            fallback = " ".join(node.text(separator=" ") for node in body.css("noscript") if node.mem_id not in inner)
             if compared and "javascript must be enabled" in fallback.lower():
                 linked_view = _linked_alternative(parser)
         parser.strip_tags(["noscript"])
     text = " ".join(body.text(separator=" ").split()) if shown else ""
     visible = len(text)
-    roots = parser.css(_APP_ROOTS) if scripts and visible < _SHELL_TEXT_LIMIT else []
+    roots = parser.css(_APP_ROOTS)[:_NODE_LIMIT] if scripts and visible < _SHELL_TEXT_LIMIT else []
     loading = external and "loading" in lowered()
     sections = []
     if shown and (roots or targets or deferred or loading or compared or require_content):
@@ -683,7 +697,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
             notice = None
         # Beside real content only a heading can say that the page is not for this browser.
         old_browser = _OLD_BROWSER.search(text if visible < _SHELL_TEXT_LIMIT else "\n".join(
-            node.text(separator=" ") for node in body.css("h1, h2"))) is not None
+            node.text(separator=" ") for node in body.css("h1, h2")[:_NODE_LIMIT])) is not None
         # Additional startup hints must never exempt a page from challenge checks.
         shell = scripts and (notice or empty_root)
         found = (name for name, markers in _WEAK_CHALLENGES.items()

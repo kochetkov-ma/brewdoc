@@ -4,6 +4,7 @@ import contextlib
 import http.client
 import queue
 import socket
+import ssl
 import threading
 
 import pytest
@@ -25,11 +26,21 @@ def answer(body=b"ok", *headers, status="200 OK", length=True, version="1.1"):
     return "\r\n".join(lines).encode() + b"\r\n\r\n" + body
 
 
-class Server:
-    """Answer requests on real socket pairs. An answer of None ends the connection without a word."""
+def secured(stream, server=False):
+    """Encrypt one end of a socket pair for real, without a certificate."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    context.maximum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers("AECDH-AES256-SHA:@SECLEVEL=0")
+    return context.wrap_socket(stream, server_side=server)
 
-    def __init__(self, monkeypatch, answers, addresses=None):
-        self.answers, self.addresses = answers, addresses or {}
+
+class Server:
+    """Answer requests on real socket pairs. An answer of None ends the connection without a word.
+    A late answer to an address leaves only when the next request arrives on the same connection."""
+
+    def __init__(self, monkeypatch, answers, addresses=None, late=None, tls=False):
+        self.answers, self.addresses, self.late, self.tls = answers, addresses or {}, late or {}, tls
         self.lookups, self.seen, self.threads = [], [], []
         self.unsettled = queue.Queue()
         monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
@@ -49,15 +60,17 @@ class Server:
         self.threads.append(thread)
         connection = http.client.HTTPConnection(url.split("/")[2], timeout=10)
         connection.auto_open = 0
-        connection.sock = ours
         thread.start()
+        connection.sock = secured(ours) if self.tls else ours
+        connection.sock.settimeout(deadline - htmlurl.time.monotonic())
         return connection
 
     def serve(self, stream, number, url):
         """Record and answer requests until the client leaves or the answer ends the connection.
         A request is settled once its answer is sent and, if it is the last one, the connection is closed."""
         origin = "/".join(url.split("/")[:3])
-        ends = False
+        ends, held = False, b""
+        stream = secured(stream, server=True) if self.tls else stream
         with contextlib.suppress(OSError), stream, stream.makefile("rb") as reader:
             while line := reader.readline():
                 method, target, _ = line.decode().split()
@@ -67,7 +80,8 @@ class Server:
                 self.seen.append((number, method, origin + target, headers["Connection"], len(body)))
                 reply = self.answers.get(origin + target, answer())
                 ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply
-                stream.sendall(reply or b"")
+                stream.sendall(held + (reply or b""))
+                held = self.late.get(origin + target, b"")
                 if ends:
                     break
                 self.unsettled.task_done()
@@ -130,6 +144,38 @@ def test_one_capture_reuses_only_a_connection_that_is_certainly_free(monkeypatch
     assert (bodies, [(number, "/" + url.split("/", 3)[3]) for number, _, url, _, _ in server.seen], server.lookups,
             server.finished()) == (results, seen, lookups, True), \
         "reuse must neither repeat a request nor trust a used connection"
+
+
+HINTS = b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\nContent-Length: 0\r\n\r\n"
+
+
+@pytest.mark.parametrize("first,late,tls,body", [
+    (HINTS, answer(b"window.first=1"), False, ""),
+    (HINTS.replace(b"103 Early Hints", b"102 Processing"), answer(b"window.first=1"), False, ""),
+    (answer() + b"x" * 12000, b"", True, "ok"),
+], ids=["early-hints", "processing", "unasked-bytes-inside-the-tls-layer"])
+def test_a_file_never_gets_the_bytes_of_an_earlier_answer(monkeypatch, first, late, tls, body):
+    # GIVEN a server that has more to say about the first address than its first answer
+    server = Server(monkeypatch, {A + "/1": first, A + "/2": answer(b"window.second=2")}, late={A + "/1": late}, tls=tls)
+    # WHEN the next file of the same host is requested
+    bodies = asked(server, [A + "/1", A + "/2"])
+    # THEN it comes over a new connection with its own body
+    assert (bodies, [(number, url) for number, _, url, _, _ in server.seen], server.finished()) == (
+        [body, "window.second=2"], [(1, A + "/1"), (2, A + "/2")], True), "one file must never hold another file's content"
+
+
+def test_kept_connection_gets_the_time_limit_of_each_request(monkeypatch):
+    # GIVEN a connection that a request with one second left has opened
+    server, connections, limits = Server(monkeypatch, {}), htmlurl._Connections(), []
+    monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
+    # WHEN requests with more and with less time use it
+    for index, seconds in enumerate((1.0, 30.0, 4.0)):
+        htmlurl._request("%s/%d" % (A, index), 100.0 + seconds, "*/*", connections=connections)
+        limits.append(connections.idle["https", "a.test"].sock.gettimeout())
+    connections.close()
+    # THEN each has its own limit
+    assert (limits, [number for number, *_ in server.seen], server.finished()) == ([1.0, 30.0, 4.0], [1, 1, 1], True), \
+        "a style sheet's short limit must not end the wait for a script"
 
 
 def test_search_request_never_shares_a_connection(monkeypatch):

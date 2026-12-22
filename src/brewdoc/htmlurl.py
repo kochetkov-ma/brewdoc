@@ -386,6 +386,8 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
     stage = "connect"
     connect_end = min(deadline, time.monotonic() + _CONNECT_LIMIT)
     try:
+        if connection:
+            connection.sock.settimeout(_remaining(deadline))  # It still has the limit of an earlier request.
         for index, address in enumerate(() if connection else candidates):
             last = index == len(candidates) - 1
             now = time.monotonic()
@@ -424,7 +426,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
         entity, body = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit)
         _remaining(deadline)
-        if kept and not response.will_close:
+        if kept and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
             kept.idle[parts.scheme, parts.hostname], connection = connection, None
         return {"status": response.status, "headers": headers, "entity": entity, "body": body}
     except (OSError, http.client.HTTPException, zlib.error) as exc:
@@ -871,7 +873,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 response["body"], response["headers"], label)
             stage = "challenge"
             styles = None
-            check = _page_check(source, final_url, response["headers"], render_js=render_js,
+            own = frozenset(urlsplit(address).hostname for address in (*response["redirects"], final_url))
+            check = _page_check(source, final_url, response["headers"], render_js=render_js, own=own,
                                 scripting=render_js == "always")
             if fetch_css and check.kind in (None, "shell") and re.search("<link", source, re.I):
                 parser = htmltext.LexborHTMLParser(source)
@@ -880,7 +883,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 styles = _stylesheets(parser, final_url, budget, deadline, scripting)
                 if styles:
                     check = _page_check(source, final_url, response["headers"], render_js=render_js, sheets=styles,
-                                        parser=parser, scripting=scripting)
+                                        parser=parser, scripting=scripting, own=own)
                 del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
             del response
@@ -941,7 +944,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         raise URLPolicyError("URL child request policy refused")
                     kind = request["kind"]
                     address, mark, fragment = request["url"].partition("#")
-                    if check.sparse and _TRACKERS.search(urlsplit(address).hostname):
+                    host = urlsplit(address).hostname
+                    if check.sparse and host not in own and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
                     answer = answers.get((kind, address))
