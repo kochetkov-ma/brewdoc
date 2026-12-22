@@ -242,11 +242,12 @@ def test_scientific_notation_keeps_the_decoded_mathematical_minus(tmp_path):
     commands += text_op(104.95, 690, "4")
     path.write_bytes(symbol_pdf(commands))
     assert source_lines(path) == ["3.0e−4"], "the source font must decode a mathematical minus rather than an ASCII hyphen"
-    # WHEN scientific notation is converted to the PDF route's ASCII representation
+    # WHEN scientific notation is converted as Unicode and as ASCII
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN the exponent sign and numeric magnitude remain unambiguous
     assert (code, receipt["file_ok"]) == (0, True), "the explicitly encoded PDF must render successfully"
-    assert selfcheck.chapter_lines(markdown, "Page 1") == ["3.0e-4"], "a negative exponent must not become an unknown glyph"
+    assert [selfcheck.chapter_lines(text, "Page 1") for text in (markdown, pdf.render_pdf(path)[0])] == [["3.0e−4"], ["3.0e-4"]], (
+        "a negative exponent must not become an unknown glyph")
     assert receipt["dropped"]["non_ascii_replaced"] == 0, "a recognized minus is preserved rather than replaced"
 
 
@@ -259,7 +260,8 @@ def test_greek_and_operator_glyphs_keep_distinct_pdf_tokens(tmp_path):
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN their identities remain distinct without inventing equation layout
     assert (code, receipt["file_ok"]) == (0, True), "the explicitly encoded symbols must render successfully"
-    assert selfcheck.chapter_lines(markdown, "Page 1") == ["[beta]=[pi]+[sum]"], "decoded Greek letters and operators need stable distinct ASCII tokens"
+    assert [selfcheck.chapter_lines(text, "Page 1") for text in (markdown, pdf.render_pdf(path)[0])] == [
+        ["β=π+∑"], ["[beta]=[pi]+[sum]"]], "decoded signs print as they are, and ASCII output keeps stable distinct tokens"
     assert receipt["dropped"]["non_ascii_replaced"] == 0, "recognized symbols must not be counted as replacement loss"
 
 
@@ -290,16 +292,16 @@ def test_displayed_fraction_keeps_its_bar_between_numerator_and_denominator(tmp_
     blocks = re.findall(r"```\n(.*?)\n```", markdown, re.DOTALL)
     assert len(blocks) == 1, "a displayed fraction needs one fixed-layout block rather than detached prose"
     block = blocks[0]
-    assert [block.count(token) for token in ("[beta]", "[sum]", "[pi]", "+", "(1)")] == [1, 1, 1, 1, 1], "each source symbol and the equation label must occur exactly once"
+    assert [block.count(token) for token in ("β", "∑", "π", "+", "(1)")] == [1, 1, 1, 1, 1], "each source symbol and the equation label must occur exactly once"
     lines = block.splitlines()
-    numerator = next(index for index, line in enumerate(lines) if "[beta]" in line)
-    denominator = next(index for index, line in enumerate(lines) if "[pi]" in line)
+    numerator = next(index for index, line in enumerate(lines) if "β" in line)
+    denominator = next(index for index, line in enumerate(lines) if "π" in line)
     bars = [(index, match) for index, line in enumerate(lines) for match in re.finditer(r"-{3,}", line)]
     assert len(bars) == 1, "the source fraction rule must appear once as a horizontal bar"
     bar_row, bar = bars[0]
     assert numerator < bar_row < denominator, "the fraction bar must separate numerator and denominator rows"
-    assert "[sum]" in lines[numerator], "the summation symbol belongs beside beta in the numerator"
-    columns = (lines[numerator].index("[beta]"), lines[denominator].index("[pi]"))
+    assert "∑" in lines[numerator], "the summation symbol belongs beside beta in the numerator"
+    columns = (lines[numerator].index("β"), lines[denominator].index("π"))
     assert bar.start() <= min(columns) <= max(columns) < bar.end(), "the bar must overlap both source-aligned numerator and denominator columns"
 
 

@@ -361,7 +361,7 @@ def _run_checks(want) -> None:
         want("a column closed on the header row alone is still read",
              chapter_lines(ruled, "Page 1")[:5],
              ["| Zone | Area | Yield |", "| --- | --- | --- |", "| North | 12.5 | 4.10 |",
-              "| South | 9.0 | 3.75 |", "| Salt | P2O5 | 1.0 |"])
+              "| South | 9.0 | 3.75 |", "| Salt | P_2O_5 | 1.0 |"])
         want("a rule cut into one segment per column carries the grid",
              chapter_lines(ruled, "Page 2")[:4],
              ["| Crop | Zone | Area | Yield |", "| --- | --- | --- | --- |",

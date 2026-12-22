@@ -23,10 +23,11 @@ from pdfplumber.utils.exceptions import PdfminerException
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
-from brewdoc._pdf_lines import MARGIN_BAND, WIDE_GAP, WORD_GAP, _gaps, _line_chars, _tabular_run, _text_lines, is_tabular, space_unit
+from brewdoc._pdf_lines import (MARGIN_BAND, SUBSCRIPT, WIDE_GAP, WORD_GAP, _baseline_lines, _clean, _gaps, _line_chars,
+                                _tabular_run, _text_lines, is_tabular, space_unit)
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
-from brewdoc._pdf_tables import SUBSCRIPT, Component, Resolved, components, paired_component, resolve
-from brewdoc.common import CID_RE, head_key, sanitise
+from brewdoc._pdf_tables import Component, Resolved, components, paired_component, resolve
+from brewdoc.common import CID_RE, head_key
 
 # Layout thresholds, measured on real documents.
 HIST_BINS = 60           # char x-histogram resolution for the gutter search
@@ -150,6 +151,14 @@ def _crop(page, x0, top, x1, bottom, *, narrow=False):
     return page.crop(box)
 
 
+def _line_crop(page, rows):
+    """Crop to the glyphs of these lines alone; a script may reach beyond the first or the last line."""
+    ids = {char["_source_index"] for line in rows for char in line["chars"]}
+    part = page.filter(lambda obj: obj["object_type"] != "char" or obj["_source_index"] in ids or obj["text"].isspace())
+    return _crop(part, min(line["x0"] for line in rows) - 1, min(line["top"] for line in rows) - 1,
+                 max(line["x1"] for line in rows) + 1, max(line["bottom"] for line in rows) + 1)
+
+
 def _bands(lines) -> list[list]:
     if not lines:
         return []
@@ -164,25 +173,23 @@ def _bands(lines) -> list[list]:
 
 
 def _layout_block(page, band, tally: dict, *, preserve_unicode: bool = True) -> list[str]:
-    crop = _crop(page, min(line["x0"] for line in band) - 1, band[0]["top"] - 1,
-                 max(line["x1"] for line in band) + 1, band[-1]["bottom"] + 1)
-    text = sanitise((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
-                    keep_layout=True, preserve_unicode=preserve_unicode)
+    crop = _line_crop(page, band)
+    text = _clean((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
+                  keep_layout=True, preserve_unicode=preserve_unicode)
     rows = [row for row in text.split("\n") if row.strip()]
     return ["```", *rows, "```"] if rows else []
 
 
 def _clean_rows(grid, tally: dict, *, preserve_unicode: bool) -> list[list[str]]:
     """Clean every cell and join its wrapped lines with spaces, because no source break separates them."""
-    return [[sanitise(cell or "", tally, preserve_unicode=preserve_unicode).strip().replace("\n", " ")
+    return [[_clean(cell or "", tally, preserve_unicode=preserve_unicode).strip().replace("\n", " ")
              for cell in row] for row in grid]
 
 
 def _caption_table(page, band, start: int, end: int, tally: dict, *,
                    preserve_unicode: bool = True) -> list[list] | None:
     rows = band[start:end]
-    crop = _crop(page, min(line["x0"] for line in rows) - 1, rows[0]["top"] - 1,
-                 max(line["x1"] for line in rows) + 1, rows[-1]["bottom"] + 1)
+    crop = _line_crop(page, rows)
     if crop is None:
         return None
     tables = crop.extract_tables(TEXT_TABLE)
@@ -313,11 +320,11 @@ def _table_title(band, box, width):
 
 def _column_crops(crop, rows, cuts):
     bounds = [crop.bbox[0], *cuts, crop.bbox[2]]
-    top, bottom = rows[0]["top"] - 1, max(line["bottom"] for line in rows) + 1
+    top, bottom = min(line["top"] for line in rows) - 1, max(line["bottom"] for line in rows) + 1
     ids = {c["_source_index"] for line in rows for c in line["chars"]}
     for left, right in pairwise(bounds):
         part = crop.filter(lambda obj: obj["object_type"] != "char" or (
-            obj["_source_index"] in ids and left <= (obj["x0"] + obj["x1"]) / 2 < right))
+            (obj["_source_index"] in ids or obj["text"].isspace()) and left <= (obj["x0"] + obj["x1"]) / 2 < right))
         column = _crop(part, left, top, right, bottom, narrow=True)
         if column is not None and column.chars:
             yield column
@@ -345,7 +352,8 @@ def _text_region(page, crop, tally: dict, margins: list[str],
     """Render bands in column order while preserving the prepared crop's object exclusions."""
     # Bands first, then a gutter search inside each: a two-column half usually sits under a
     # full-width abstract or table, and a whole-page histogram sees the two mixed.
-    lines = sorted(crop.extract_text_lines(**WORD_GAP), key=lambda line: (line["top"], line["x0"]))
+    bars = [bar for bar in crop.lines + crop.rects if 2 < bar["width"] < 60 and bar["height"] <= 1]
+    lines = _baseline_lines(crop.chars, bars)
     if not lines:
         return []
     unit, blocks = space_unit(lines), []
@@ -428,7 +436,7 @@ def _page_tables(page, physical=None, math_boxes=()) -> list:
     for table in _paired_tables(page, paired, reserved):
         if not table.eligible.isdisjoint(claimed):
             continue
-        result = resolve(page, table, _fold_subscripts, one_per_band=True)
+        result = resolve(table, one_per_band=True)
         if not result.ambiguous:
             kept.append((table.bbox, table.eligible, result))
             claimed.update(table.eligible)
@@ -685,7 +693,7 @@ def _pdf_page(page, *, preserve_unicode: bool = True):
         elif len(text) == 1 and unicodedata.category(text) == "Co":
             char["text"] = "[font-glyph:%s:U+%04X]" % (font, ord(text))
             char["_unresolved"] = "pua_glyphs"
-        elif not preserve_unicode or _math_font(font):
+        elif not preserve_unicode:
             char["text"] = "".join(PDF_GLYPHS.get(glyph, glyph) for glyph in text)
         chars.append(char)
     prepared.objects["char"] = chars
@@ -700,13 +708,16 @@ def _math_regions(page) -> list:
         ordinary = sum(char["_source_text"].isalpha() and not _math_font(char["fontname"]) for char in ink)
         if ordinary >= 35 and ordinary >= len(ink) * 0.6:
             prose.append((line["x0"], line["top"], line["x1"], line["bottom"] + 2))
-    chars = []
+    chars, levels = [], {}
     for char in page.chars:
         if not char["upright"] or not char["text"].strip():
             continue
         x = (char["x0"] + char["x1"]) / 2
         y = (char["top"] + char["bottom"]) / 2
-        if not any(top <= y <= bottom and left <= x <= right for left, top, right, bottom in prose):
+        level = levels.get(y)
+        if level is None:
+            level = levels[y] = [(box[0], box[2]) for box in prose if box[1] <= y <= box[3]]
+        if not any(left <= x <= right for left, right in level):
             chars.append(char)
     if not chars:
         return []
@@ -817,7 +828,7 @@ def _math_block(chars, bars, tally: dict, *, preserve_unicode: bool = True) -> l
         text = ""
         for anchor, token in sorted(tokens, key=lambda item: item[0]):
             text += " " * max(0, positions[anchor] - len(text)) + token
-        out.append((y, sanitise(text, tally, keep_layout=True, preserve_unicode=preserve_unicode)))
+        out.append((y, _clean(text, tally, keep_layout=True, preserve_unicode=preserve_unicode)))
     for bar in bars:
         start, stop = (positions[round((x - left) / unit)] for x in (bar["x0"], bar["x1"]))
         out.append((bar["top"], " " * start + "-" * max(3, stop - start)))
@@ -918,7 +929,7 @@ def _trim(grid: list[list[str]]) -> list[list[str]]:
 def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
     """Separate data baselines and attach only compatible wrapped cell continuations."""
     if isinstance(table, Component):
-        table.resolved = resolve(page, table, _fold_subscripts)
+        table.resolved = resolve(table)
         return table.resolved.matrix
     crop = page.filter(lambda obj: obj["object_type"] != "char" or _inside(obj, bbox))
     # pdfplumber reads rotated glyphs top to bottom; a header set upward reads bottom to top.
@@ -1165,7 +1176,7 @@ def _rule_table(page, band, columns: tuple[list[float], float, float]):
     inner = [x for x in grid if left + RULE_SNAP < x < right - RULE_SNAP]
     if len(inner) < MIN_RULE_COLUMNS - 2:
         return None
-    crop = _crop(page, left - 1, rows[0]["top"] - 1, right + 1, rows[-1]["bottom"] + 1)
+    crop = _line_crop(page, rows)
     words = crop.extract_words() if crop is not None else []
     if not words:
         return None
@@ -1396,8 +1407,8 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
     if remaining:
         count_chars(remaining)
         tally["text_regions"] += 1
-        blocks.append(("text", sanitise(extract_text(remaining, **WORD_GAP), tally,
-                                        preserve_unicode=preserve_unicode).splitlines()))
+        blocks.append(("text", _clean(extract_text(remaining, **WORD_GAP), tally,
+                                      preserve_unicode=preserve_unicode).splitlines()))
     return [block for block in blocks if block[1]], margins
 
 

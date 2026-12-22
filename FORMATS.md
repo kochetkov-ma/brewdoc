@@ -181,9 +181,10 @@ Prose, layout and caption text split words at glyph gaps above 0.15 of the font 
 Characters that are not upright (rotated stamps, margin labels such as arXiv identifiers) are
 dropped from that text and from its tallies. Rotated column headers inside detected tables stay
 in their cells and keep their reading order.
-Subscripts and superscripts usually fold into the line. In a table cell, a standalone
-dash followed by smaller, visibly raised digits keeps a caret before the digits.
-For example, `-^7` marks a raised note while a baseline `-7` remains a negative value.
+Raised and lowered text stays visible, so a note mark never changes a number: `255,390⁷`, `H₂O`,
+`10⁻⁶` and, for letters, `x^(i)` or `V_IL`. `render_pdf()` writes `255,390^7` and `H_2O`. A fraction
+with a drawn bar or a slash prints as `1/2`. Lines of Arabic and Hebrew text print in reading order,
+with their numbers and Latin words from left to right.
 Broken font ligatures are counted and folded where recognized.
 Physically contiguous unchanged ASCII letters retain one display token in math blocks.
 

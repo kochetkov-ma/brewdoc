@@ -11,11 +11,10 @@ from statistics import median, multimode
 from pdfplumber.table import DEFAULT_SNAP_TOLERANCE
 from pdfplumber.utils import extract_words
 
-from brewdoc._pdf_lines import WORD_GAP, _lines, _runs
+from brewdoc._pdf_lines import WORD_GAP, _line_text, _lines, _runs, _spaced
 
 Box = tuple[float, float, float, float]
 SNAP = DEFAULT_SNAP_TOLERANCE
-SUBSCRIPT = 0.75  # Font size relative to the body of a cell.
 CELL_GAP = 0.2  # Maximum within-word gap in em.
 
 
@@ -54,6 +53,9 @@ def _centre(char):
     if clip and clip[0] < right and left < clip[2] and clip[1] < bottom and top < clip[3]:
         left, top = max(left, clip[0]), max(top, clip[1])
         right, bottom = min(right, clip[2]), min(bottom, clip[3])
+    elif char["upright"] and "matrix" in char and "CMEX" not in char["fontname"]:
+        # Symbol fonts declare boxes far from their ink; the origin is where the glyph belongs. Tall brackets hang from it.
+        return (left + right) / 2, bottom - (char["matrix"][5] - char["y0"]) - 0.3 * char["size"]
     return (left + right) / 2, (top + bottom) / 2
 
 
@@ -517,42 +519,16 @@ def _records(cells, table, one_per_band=False):
 
 
 def _cell_text(chars, spaces):
-    """Font changes shift tops within one baseline. Keep script gaps relative to its body size."""
-    def spaced(line):
-        # A narrow printed space still separates words. A script may occupy a reserved gap.
-        markers = []
-        for a, b in pairwise(line):
-            start, stop = a["_source_index"] + 1, b["_source_index"]
-            if start < stop and all(i in spaces for i in range(start, stop)):
-                markers.append(spaces[start])
-        return line + markers
-
+    """Join the lines of one cell; font changes shift tops within one baseline, so gaps follow its body size."""
     rotated = [c["matrix"][1] > 0 for c in chars if not c["upright"]]
     if rotated:
-        words = extract_words(spaced(chars), x_tolerance_ratio=CELL_GAP, char_dir_rotated="btt" if all(rotated) else None)
-    else:
-        words = []
-        lines = _lines(chars)
-        script_limit = SUBSCRIPT * max(c["size"] for c in chars)
-        for line in list(lines):
-            if max(c["size"] for c in line) >= script_limit:
-                continue
-            # An isolated script belongs to the nearest overlapping body baseline.
-            adjacent = [row for row in lines if row is not line and any(
-                c["size"] >= script_limit and c["top"] < line[0]["bottom"] and line[0]["top"] < c["bottom"]
-                for c in row)]
-            if adjacent:
-                closest = min(adjacent, key=lambda row: abs(row[0]["bottom"] - line[0]["bottom"]))
-                closest.extend(line)
-                lines.remove(line)
-        for line in lines:
-            height = max(c["size"] for c in line)
-            words.extend(extract_words(spaced(sorted(line, key=lambda c: c["x0"])),
-                                       x_tolerance=height * CELL_GAP, y_tolerance=height))
-    return " ".join(word["text"] for word in words)
+        return " ".join(word["text"] for word in extract_words(
+            _spaced(chars, spaces), x_tolerance_ratio=CELL_GAP, char_dir_rotated="btt" if all(rotated) else None))
+    return " ".join(_line_text(line, spaces, {"x_tolerance": max(c["size"] for c in line) * CELL_GAP})
+                    for line in _lines(chars))
 
 
-def resolve(page, table: Component, fold_subscripts, *, one_per_band=False) -> Resolved:
+def resolve(table: Component, *, one_per_band=False) -> Resolved:
     """Rebuild words only from glyphs assigned to a single final cell."""
     bands = defaultdict(list)
     spaces = {c["_source_index"]: c for group in table.glyphs.values() for c in group if c["text"].isspace()}
@@ -565,12 +541,7 @@ def resolve(page, table: Component, fold_subscripts, *, one_per_band=False) -> R
             for col, chars in record.items():
                 if not chars:
                     continue
-                text = _cell_text(chars, spaces)
-                folded = fold_subscripts(page, table.bbox, text, chars)
-                if folded != text and (folded == text[:1] + "^" + text[1:]
-                                       or len(folded.split()) < len(text.split()) and len(_lines(chars)) == 1):
-                    text = folded
-                row[col] = text
+                row[col] = _cell_text(chars, spaces)
                 ids[col] = tuple(c["_source_index"] for c in chars)
             matrix.append(row)
             owned.append(ids)

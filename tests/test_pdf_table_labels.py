@@ -11,14 +11,14 @@ import pytest
 from inspection_contract import rendering_result
 from test_pdf_cells import grid, line
 
-from brewdoc import _pdf_layout, common, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_tables, common, selfcheck, service
 
 
 @pytest.fixture
 def cell_ownership(monkeypatch):
     """Observe final cell glyph identities while retaining real extraction and folding."""
     observations = []
-    logical_rows, fold_subscripts = _pdf_layout._logical_rows, _pdf_layout._fold_subscripts
+    logical_rows, fold_subscripts, cell_text = _pdf_layout._logical_rows, _pdf_layout._fold_subscripts, _pdf_tables._cell_text
 
     def observe_rows(page, bbox, xs, table=None):
         """Compare each table's assigned glyph objects with its source-owned spans."""
@@ -29,12 +29,18 @@ def cell_ownership(monkeypatch):
             assigned.extend((char["_source_index"], id(char)) for char in chars)
             return fold_subscripts(page, bbox, cell, chars)
 
+        def observe_text(chars, spaces):
+            """Keep the glyph objects of a physical cell."""
+            assigned.extend((char["_source_index"], id(char)) for char in chars)
+            return cell_text(chars, spaces)
+
         expected = sorted((char["_source_index"], id(char)) for char in page.chars
                           if char["text"].strip()
                           and bbox[0] <= (char["x0"] + char["x1"]) / 2 < bbox[2]
                           and bbox[1] <= (char["top"] + char["bottom"]) / 2 < bbox[3])
         with monkeypatch.context() as patch:
             patch.setattr(_pdf_layout, "_fold_subscripts", observe_folding)
+            patch.setattr(_pdf_tables, "_cell_text", observe_text)
             cells = logical_rows(page, bbox, xs, table)
         observations.append((sorted(assigned), expected))
         return cells
@@ -167,13 +173,13 @@ def test_wrapped_cell_continuation_remains_on_its_original_record(tmp_path):
         "|  | 33B | 31 | 32 | 33 |", "|  | 65B | 41 | 42 | 43 |"]), "a genuine wrapped cell must retain its complete first-record text"
 
 
-@pytest.mark.parametrize("base,x,y,size,expected", [
-    pytest.param("-", 83.33, 695, 7, "-^12", id="raised-note"),
-    pytest.param("-", 83.33, 690, 10, "-12", id="negative-value"),
-    pytest.param("-", 83.33, 690, 7, "-12", id="small-aligned-digits"),
-    pytest.param("1e-", 94.45, 695, 7, "1e-12", id="exponent"),
+@pytest.mark.parametrize("base,x,y,size,folded,expected", [
+    pytest.param("-", 83.33, 695, 7, "-^12", "-¹²", id="raised-note"),
+    pytest.param("-", 83.33, 690, 10, "-12", "-12", id="negative-value"),
+    pytest.param("-", 83.33, 690, 7, "-12", "-12", id="small-aligned-digits"),
+    pytest.param("1e-", 94.45, 695, 7, "1e-12", "1e-12", id="exponent"),
 ])
-def test_standalone_dash_distinguishes_raised_notes_from_negative_digits(tmp_path, base, x, y, size, expected):
+def test_standalone_dash_distinguishes_raised_notes_from_negative_digits(tmp_path, base, x, y, size, folded, expected):
     # GIVEN digit runs with the same decoded content and different vertical positions
     path = tmp_path / "note.pdf"
     drawing = (grid((60, 160, 260), (725, 705, 675)) + line(711, (70, "Score"), (170, "Name"))
@@ -188,7 +194,7 @@ def test_standalone_dash_distinguishes_raised_notes_from_negative_digits(tmp_pat
         actual = _pdf_layout._fold_subscripts(page, page.bbox, text, page.chars)
     code, receipt, markdown = rendering_result(service.run(path))
     # THEN only the raised note after a standalone dash needs a marker
-    assert actual == expected, "a footnote must stay distinguishable from a signed number or exponent"
+    assert actual == folded, "a footnote must stay distinguishable from a signed number or exponent"
     assert (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1")) == (
         0, 1, ["| Score | Name |", "| --- | --- |", f"| {expected} | Jar |"],
     ), "the physical cell must retain the complete folded result"
@@ -329,4 +335,4 @@ def test_dpo_contiguous_ref_labels_survive_the_fraction_grid():
             tally["tables"], tally["text_regions"], tally["dropped"], margins) == (
         4, ["ref", "ref"], ["log", "log"], (2, 0), [2, 1, 2, 2], 0, 10, dict.fromkeys(common.DROP_KEYS, 0), ["4"]), "reviewed ref/log labels must survive with four math blocks, all seven fraction bars and the original page folio"
     assert [kind for kind, _ in blocks] == [
-        "text", "math", "block", "math", "block", "math", "text", "math", "text", "text"], "all four equations must keep their original neighboring prose order"
+        "text", "math", "text", "math", "text", "math", "text", "math", "text", "text"], "all four equations must keep their original neighboring prose order"
