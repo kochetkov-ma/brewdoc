@@ -335,7 +335,7 @@ def test_public_functions_preserve_positional_and_keyword_call_contracts(name, e
     assert parameters == expected, "public parameter kinds and defaults must remain compatible"
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 def test_public_html_wrapper_and_uppercase_suffix_keep_exact_utf8_output(tmp_path):
     # GIVEN a synthetic Unicode source under an uppercase registered suffix
     path, out = tmp_path / "document.HTML", tmp_path / "document.md"
@@ -1005,7 +1005,7 @@ def test_the_escaper_budget_refuses_one_byte_below_the_escaped_size(text, option
         "an escaped field larger than its budget must be refused")
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 def test_an_html_line_break_before_a_pipeless_delimiter_row_cannot_forge_a_table(tmp_path):
     # GIVEN an HTML paragraph whose break puts a pipeless `:-` delimiter row under one cell
     path = tmp_path / "forge.html"
@@ -1134,7 +1134,7 @@ def test_a_docx_fence_line_cannot_swallow_the_next_chapter_heading(tmp_path, fen
             "one.html", lambda path: path.write_text("<p>%s</p>" % ENTITY_XML, encoding="utf-8"),
             '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Untitled"\n\n%s\n' % ENTITY_SAFE,
             id="html-markup-route-once",
-            marks=pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")),
+            marks=pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")),
     ],
 )
 def test_entity_shaped_source_text_is_escaped_once_on_every_body_route(

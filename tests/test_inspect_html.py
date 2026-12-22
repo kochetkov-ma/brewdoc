@@ -457,7 +457,7 @@ class NativeBlocker(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError("simulated native parser absence")
 sys.meta_path.insert(0, NativeBlocker())
 if mode == "unsupported-version":
-    sys.version_info = (3, 15, 0, "final", 0)
+    sys.version_info = (3, 16, 0, "final", 0)
 from brewdoc import inspect_document, read_document_artifact, run
 from brewdoc.selfcheck import synthetic_docx
 source, legacy = directory / "source.html", directory / "legacy.docx"

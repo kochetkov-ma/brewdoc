@@ -84,7 +84,7 @@ REASONS = {
         "URL request kind refused", "URL search array entry limit exceeded", "URL search body byte limit exceeded",
         "URL search body depth limit exceeded", "URL search redirect refused", "URL search request policy refused",
         "URL stylesheet origin refused", "URL stylesheet request repeated"), _NO_SCRIPTS),
-    "URL HTML parser unavailable": "Web pages need CPython 3.12 to 3.14 and selectolax. Reinstall BrewDoc.",
+    "URL HTML parser unavailable": "Web pages need CPython 3.12 to 3.15 and selectolax. Reinstall BrewDoc.",
     "URL page needs JavaScript and the engine is unavailable": _SAVE,
     "JavaScript engine unavailable": _NO_SCRIPTS,
     "JavaScript engine check failed": _NO_SCRIPTS,

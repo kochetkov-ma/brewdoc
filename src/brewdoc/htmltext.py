@@ -948,7 +948,7 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
                   links: bool = True) -> tuple[str, list]:
     """Render bounded decoded HTML without applying source charset declarations; no links drops each href."""
     if not _SUPPORTED_RUNTIME:
-        raise BrewdocError("HTML requires CPython 3.12-3.14")
+        raise BrewdocError("HTML requires CPython 3.12-3.15")
     if LexborHTMLParser is None:
         raise BrewdocError("HTML parser unavailable: selectolax 1.0.2: %s" % _PARSER_ERROR)
     if len(decoded_text.encode("utf-8")) > _INPUT_BYTE_LIMIT:

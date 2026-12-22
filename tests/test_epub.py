@@ -650,7 +650,7 @@ def write_epub_twin(path, content):
 
 @pytest.mark.parametrize("suffix,write_twin", [
     pytest.param(".html", write_html_twin, id="html", marks=pytest.mark.skipif(
-        not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")),
+        not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")),
     pytest.param(".epub", write_epub_twin, id="epub"),
 ])
 @pytest.mark.parametrize("content,expected", SHARED_BODIES)
