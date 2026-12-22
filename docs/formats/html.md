@@ -1,6 +1,6 @@
 # HTML files
 
-BrewDoc reads a saved `.html` page without a browser and keeps its content while leaving out menus, forms and scripts.
+BrewDoc reads a saved `.html` or `.htm` page without a browser and keeps its content while leaving out menus, forms and scripts.
 
 For a page on the web use `--url`, see [Websites](../web.md). The rules on this page apply to both.
 
@@ -49,7 +49,7 @@ There is no scoring of text. The receipt adds this line to `not_carried`:
 body content outside the selected article or main subtree and navigation inside it; complete page coverage is not claimed
 ```
 
-**`--no-links`** keeps the text of links and drops their addresses. The receipt adds `link destinations: omitted by --no-links`. The [source summary](../receipt.md#layout-of-the-markdown-file) at the end can still name addresses. `--body-only` leaves it out.
+**`--no-links`** keeps the text of links and drops their addresses. The receipt adds `link destinations: omitted by --no-links`. The [source summary](../receipt.md#layout-of-the-markdown-file) at the end gives only their number.
 
 ## What is lost
 
@@ -65,7 +65,7 @@ body content outside the selected article or main subtree and navigation inside 
 
 - 32 MiB per file, 200,000 elements, 256 levels, 100,000 table cells. All numbers: [HTML limits](../limits.md#html).
 - HTML needs CPython 3.12 to 3.15. Other Python versions refuse HTML and read all other formats.
-- A page without readable text is refused.
+- A page without readable text is refused, and so is `.xhtml`. Open it in a browser and save it as `.html`.
 
 ## Known problems
 

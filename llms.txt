@@ -4,7 +4,7 @@
 
 Install: `python -m pip install "brewdoc==0.12.0"`
 
-Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .epub .eml .md .txt
+Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .htm .epub .eml .md .txt
 
 ## Commands
 
@@ -15,6 +15,8 @@ Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .epub .eml .
 - `brewdoc page.html --article --out page.md` keeps the main article
 
 Always use `--out`. Line 1 of the output is JSON: `file_ok` true or false, `reason`, after a refusal `hint` with the next step, `not_carried` with the losses.
+
+The Markdown ends with `## Source summary`: macros, comments, hidden sheets and more that the text does not show. `--body-only` leaves it out.
 
 Exit codes: 0 converted, 1 refused (read `reason` and `hint`), 2 wrong command (read standard error).
 

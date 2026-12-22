@@ -105,7 +105,7 @@ brew install kochetkov-ma/brew/brewdoc
 
 - **Update:** `brew update`, then `brew upgrade kochetkov-ma/brew/brewdoc`
 - **Remove:** `brew uninstall brewdoc`
-- Linux needs glibc 2.35 or newer in the system itself. The one from Homebrew does not count.
+- Linux needs glibc 2.28 or newer in the system itself. The one from Homebrew does not count.
 
 ## Standalone
 
@@ -158,7 +158,7 @@ The two long values must be equal. Go on only then.
 |---|---|---|
 | Windows x64 | Yes | Standalone, for Windows 10 or later, tested on Windows Server 2025 |
 | macOS, Apple Silicon | Yes | Yes, tested on macOS 15 |
-| Linux x64 with glibc (Debian, Ubuntu) | Yes | Yes, with glibc 2.35 or newer |
+| Linux x64 with glibc (Debian, Ubuntu) | Yes | Yes, with glibc 2.28 or newer: RHEL 8 and 9, Amazon Linux 2023, Debian 12, Ubuntu 22.04 and later |
 | Linux ARM64 with glibc | Yes | No |
 | Alpine Linux, x64 and ARM64 | Yes | No |
 | Intel Mac | Not tested and not supported. Web pages convert without scripts | No |

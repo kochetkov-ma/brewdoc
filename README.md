@@ -47,7 +47,7 @@ The goods arrive within **10 working days**.[^1] See the [price list](https://ex
 [^1]: Public holidays do not count.
 ```
 
-This is the output with `--body-only`. Without it, the file also starts with a title, metadata and contents.
+This is the output with `--body-only`. Without it, the file also starts with a title, metadata and contents, and ends with a [short summary][summary] of what else the source holds, such as macros, comments or hidden sheets.
 
 ## Five commands
 
@@ -70,7 +70,7 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 | [Slides][slides] | `.pptx` `.odp` | Titles, lists, tables, speaker notes |
 | [Spreadsheets][sheets] | `.xlsx` `.xlsm` `.xlsb` `.xls` `.ods` | Every filled cell with its unit or date |
 | [OpenDocument text][odt] | `.odt` | Same as Word |
-| [HTML][html] | `.html` | Page content without menus and scripts |
+| [HTML][html] | `.html` `.htm` | Page content without menus and scripts |
 | [EPUB][epub] | `.epub` | Chapters in book order |
 | [Mail and text][mail] | `.eml` `.md` `.txt` | Headers, message, attachment names |
 
@@ -116,6 +116,7 @@ Related projects: [BrewPage](https://brewpage.app) publishes HTML, Markdown and 
 [mail]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/mail-and-text.md
 [api]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/python-api.md
 [receipt]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/receipt.md
+[summary]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/receipt.md#source-summary
 [limits]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/limits.md
 [results]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/benchmarks.md
 [comparison]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/comparison.md

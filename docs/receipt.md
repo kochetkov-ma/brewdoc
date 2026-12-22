@@ -28,13 +28,13 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | `tables`, `text_regions`, `columns_split` | Counters of the content |
 | `not_carried` | What the Markdown leaves out |
 | `dropped`, `broken_ligature_words` | Counters of removed or repaired characters |
-| `artifacts`, `artifacts_total` | Files you can save with `--artifact`, and the number of all of them. Missing when the file could not be opened or the page not loaded |
+| `artifacts`, `artifacts_total` | Files you can save with `--artifact`, and the number of all of them. Missing when nothing could be opened or loaded |
 | `inspection` | Summary of the [inspection report](#inspection-report). Missing in the same cases |
 | `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout. The second only after a conversion |
 | `selected_sheets` | The chosen sheets. Only with `--sheet` |
 | `article_fallback` | `true` when `--article` found no article and the whole page was kept |
 | `charset_fallback` | The guessed character set of an HTML file. Only after a guess |
-| `acquisition` | How a web page was loaded. Only with `--url` |
+| `acquisition` | How a web page was loaded |
 
 ## Example
 
@@ -43,60 +43,29 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 ```json
 {
   "artifacts": [
-    {
-      "availability": "available",
-      "byte_size": 45670,
-      "count": 1,
-      "key": "inspection/report",
-      "kind": "inspection-report",
-      "location": "source",
-      "media_type": "application/json",
-      "out": null,
-      "sha256": "d3e48bc7995ac058ea2e264be407d8cad6b95d28216bcad99c4dde9a6cff4df3"
-    }
+    {"availability": "available", "byte_size": 45670, "count": 1, "key": "inspection/report", "kind": "inspection-report", "location": "source", "media_type": "application/json", "out": null, "sha256": "d3e48bc7995ac058ea2e264be407d8cad6b95d28216bcad99c4dde9a6cff4df3"}
   ],
   "artifacts_total": 13,
   "broken_ligature_words": 0,
   "columns_split": 0,
-  "dropped": {
-    "cid_survivors": 0,
-    "control_chars": 0,
-    "ligatures": 0,
-    "nbsp": 0,
-    "non_ascii_replaced": 0,
-    "page_numbers": 0,
-    "pua_glyphs": 0,
-    "running_heads": 0,
-    "soft_hyphens": 0
-  },
+  "dropped": {"cid_survivors": 0, "control_chars": 0, "ligatures": 0, "nbsp": 0, "non_ascii_replaced": 0, "page_numbers": 0, "pua_glyphs": 0, "running_heads": 0, "soft_hyphens": 0},
   "file_ok": true,
   "inspection": {
     "artifact": "inspection/report",
     "components": 23,
-    "coverage": {
-      "complete": 14,
-      "not_applicable": 0,
-      "partial": 0,
-      "unavailable": 0
-    },
+    "coverage": {"complete": 14, "not_applicable": 0, "partial": 0, "unavailable": 0},
     "documents": 1,
     "findings": 57,
     "not_carried_scope": "readable_projection",
     "schema": "brewdoc.inspection/1",
-    "source": {
-      "byte_size": 8347,
-      "kind": "local",
-      "name": "calamine-inventory-table.xlsx",
-      "sha256": "d63fa89e938aad9635cd556f683b901cc1c118bf11b494b1156c4711e5329631",
-      "suffix": ".xlsx"
-    },
+    "source": {"byte_size": 8347, "kind": "local", "name": "calamine-inventory-table.xlsx", "sha256": "d63fa89e938aad9635cd556f683b901cc1c118bf11b494b1156c4711e5329631", "suffix": ".xlsx"},
     "source_sha256": "d63fa89e938aad9635cd556f683b901cc1c118bf11b494b1156c4711e5329631",
     "supplement_scope": "original_source_findings"
   },
   "markdown_schema": "brewdoc.markdown/2",
   "not_carried": [
     "cell formulas in Markdown content - only cached values are rendered",
-    "formatting, colours, comments and data validation",
+    "formatting, colours, comments, link targets and data validation",
     "charts and embedded images",
     "readable VBA source modules"
   ],
@@ -107,9 +76,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
   "source": "calamine-inventory-table.xlsx",
   "tables": 1,
   "text_regions": 0,
-  "unit_keys": [
-    "sheet/000001"
-  ],
+  "unit_keys": ["sheet/000001"],
   "unit_kind": "sheet",
   "units": 1
 }
@@ -117,7 +84,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 
 ## Web addresses
 
-With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added. The useful parts:
+With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added. Useful parts:
 
 | Field | Meaning |
 |---|---|
@@ -134,7 +101,7 @@ Query values in addresses are removed from the receipt.
 
 ## Artifacts
 
-An artifact is an extra file that BrewDoc can save beside the Markdown:
+Artifacts are extra files that BrewDoc can save beside the Markdown:
 
 ```sh
 brewdoc book.xlsx --out book.md --artifact inspection/report=report.json
@@ -147,16 +114,37 @@ brewdoc book.xlsx --out book.md --artifact inspection/report=report.json
 | `vba/project/000001` | The macro project, unchanged | `.xlsm` `.xlsb` |
 | `inspection/payload/000001` | One embedded part, such as a picture or an attached file, unchanged | All |
 
-The receipt lists the first three kinds. The report lists all keys. `inspection/report` can be saved even when the conversion is refused.
+The receipt lists the first three kinds, the report all keys. `inspection/report` can be saved even after a refusal.
+
+## Source summary
+
+The Markdown ends with a short list of what the source holds besides the text. The end of [calamine-any_sheets.xlsx](../tests/fixtures/xlsx/calamine-any_sheets.xlsx), with `--sheet Visible`:
+
+```markdown
+## Source summary
+
+- Hidden sheets: 2 (`Hidden`, `VeryHidden`)
+- Sheets left out by --sheet: 3 (`Hidden`, `VeryHidden`, `Chart`)
+- Text outside the body: charts, document properties
+
+All details are in the report (91 entries): `--artifact inspection/report=report.json`.
+```
+
+- **Kinds:** macros, scripts, actions, attachments, hidden sheets, rows and text, links, form fields, formulas, pictures, comments, deleted text, and inner files that BrewDoc cannot read.
+- **Links** are counted, and only addresses that the text lacks are named.
+- **Gaps** come first: `Source check incomplete:` with the part and the reason.
+- **Size:** at most 2 KB. Longer lists end with `and 12 more`.
+
+A program can cut the file at the comment `<!-- brewdoc-inspection/1 … -->` before it.
 
 ## Inspection report
 
-The report is a second, independent look at the original file. It lists what the Markdown cannot show: every link, script, macro, form, formula, hidden sheet, attachment and picture, each with its exact place.
+The report is a second, independent look at the original file. It lists every link, script, macro, form, formula, hidden sheet, attachment and picture with its exact place.
 
-- `coverage` says for each kind whether it was read `complete`, `partial` or `unavailable`, or is `not_applicable`, with the reason.
+- `coverage` says for each kind if it was read: `complete`, `partial`, `unavailable` or `not_applicable`, with the reason.
 - `findings` holds the items, `artifacts` the parts that you can save.
 - Nothing in the document is executed, calculated or opened.
-- A limit never hides a gap. It appears in `limits` and `coverage`. The numbers are on the [limits page](limits.md#inspection-report).
+- Gaps and reached [limits](limits.md#inspection-report) stand in `coverage` and `limits`.
 
 ## Layout of the Markdown file
 
@@ -165,11 +153,12 @@ The report is a second, independent look at the original file. It lists what the
 | Title with the file name | Yes | No |
 | `Metadata`: hashes, counters, author data of books | Yes | No |
 | `Artifacts`, `Known omissions`, `Contents` with links | Yes | No |
-| Line for each page, sheet, chapter or slide, with a link target | Yes | Only with several units, without the target |
+| Line for each page, sheet, chapter or slide | `## Sheet 1: "Q1"`, with a link target | `# Q1`. Made-up names such as `# Page 2` only when there are several |
 | The document | Yes | Yes |
-| Short summary of the source: links, macros, attachments, hidden parts, at most 2 KB | Yes | No |
+| Headings of the document | From `###` | One level below that line, or from `#` |
+| [Source summary](#source-summary) | Yes | No |
 
-`.md` and `.txt` files have no added parts. Their bytes stay unchanged.
+`.md` and `.txt` files get no added parts and keep every byte.
 
 The same file and options always give the same bytes. The Markdown holds no path, date or user name.
 

@@ -1,5 +1,6 @@
 """Documentation: links, page sizes, the limits page, the printed help and the example outputs."""
 
+import json
 import re
 from functools import partial
 from pathlib import Path
@@ -27,12 +28,6 @@ SIZES = {"README.md": 7_000, "INSTALL.md": 8_000, "CHANGELOG.md": 10_000, "FORMA
          **{"docs/formats/%s.md" % name: 4_000 for name in (
              "pdf", "word", "slides", "spreadsheets", "opendocument", "epub", "mail-and-text")}}
 LINKED = [*SIZES, "RELEASING.md", "benchmarks/README.md", "benchmarks/METHODOLOGY.md", "benchmarks/websites/README.md"]
-
-
-def pending(*values, owner: str, marks=(), **options):
-    """Mark a page that describes 0.12.0 ahead of its code; it must lose the mark when the code lands."""
-    mark = pytest.mark.xfail(raises=AssertionError, strict=True, reason="0.12.0 step open: " + owner)
-    return pytest.param(*values, marks=[mark, *marks], **options)
 
 
 def prose(text: str) -> str:
@@ -118,9 +113,7 @@ LIMITS = {
 }
 
 
-@pytest.mark.parametrize("section", [
-    pending(name, owner="HTML and EPUB", id=name) if name in ("HTML", "EPUB") else pytest.param(name, id=name)
-    for name in LIMITS])
+@pytest.mark.parametrize("section", LIMITS)
 def test_the_limits_page_shows_the_limits_in_the_code(section):
     # GIVEN one section of the limits page
     text = (DOCS / "limits.md").read_text(encoding="utf-8")
@@ -171,6 +164,13 @@ def body(path: Path) -> str:
     return readable_projection(markdown)
 
 
+def summary(path: Path) -> str:
+    """Convert a workbook as the receipt page says, with one chosen sheet."""
+    code, receipt, markdown = brewdoc.run(path, sheets=["Visible"])
+    assert code == 0, receipt["reason"]
+    return markdown
+
+
 def page_five(path: Path) -> str:
     """Convert only the page that the example shows; the whole document takes many seconds."""
     with pytest.MonkeyPatch.context() as patch:
@@ -179,14 +179,16 @@ def page_five(path: Path) -> str:
 
 
 @pytest.mark.parametrize("name,convert", [
-    pending("README.md", body, owner="heading levels with --body-only", id="readme"),
-    pending("pdf.md", page_five, owner="decoded math signs of PDF text", id="pdf"),
+    pytest.param("README.md", body, id="readme"),
+    pytest.param("../receipt.md", summary, id="source-summary"),
+    pytest.param("pdf.md", page_five, id="pdf", marks=pytest.mark.xfail(
+        raises=AssertionError, strict=True, reason="0.12.0 step open: decoded math signs of PDF text")),
     pytest.param("word.md", body, id="word"),
-    pending("slides.md", body, owner="heading levels with --body-only", id="slides"),
-    pending("spreadsheets.md", body, owner="workbook step W4", id="spreadsheets"),
+    pytest.param("slides.md", body, id="slides"),
+    pytest.param("spreadsheets.md", body, id="spreadsheets"),
     pytest.param("opendocument.md", body, id="opendocument"),
-    pending("html.md", body, owner="heading levels with --body-only", id="html", marks=[supported_html]),
-    pending("epub.md", body, owner="heading levels with --body-only", id="epub"),
+    pytest.param("html.md", body, id="html", marks=supported_html),
+    pytest.param("epub.md", body, id="epub"),
     pytest.param("mail-and-text.md", body, id="mail"),
 ])
 def test_the_example_of_a_page_is_real_output(tmp_path, name, convert):
@@ -194,10 +196,20 @@ def test_the_example_of_a_page_is_real_output(tmp_path, name, convert):
     page = ROOT / name if name == "README.md" else FORMATS / name
     text = page.read_text(encoding="utf-8")
     example = re.findall(r"^(`{3,})markdown\n(.*?)^\1$", text, re.M | re.S)[0][1]
-    linked = re.findall(r"\]\((\.\./\.\./tests/fixtures/[^)]+)\)", text)
+    linked = re.findall(r"\]\(((?:\.\./)+tests/fixtures/[^)]+)\)", text)
     source = offer(tmp_path / "offer.docx") if name == "README.md" else page.parent / linked[-1]
     # WHEN the file is converted
     markdown = "\n" + convert(source)
     # THEN the example is a part of the output, line by line
     found = markdown[markdown.find("\n" + example.partition("\n")[0] + "\n") + 1:][:len(example)]
     assert found == example, "an example must show what the program prints"
+
+
+def test_the_example_receipt_is_a_real_one():
+    # GIVEN the example of the receipt page and the workbook that it names
+    page = (DOCS / "receipt.md").read_text(encoding="utf-8")
+    shown = json.loads(re.search(r"^```json\n(.*?)^```$", page, re.M | re.S)[1])
+    # WHEN this workbook is converted
+    _code, receipt, _markdown = brewdoc.run(ROOT / "tests/fixtures/xlsx" / shown["source"])
+    # THEN every value is real, apart from the name of the output file
+    assert shown == {**receipt, "out": shown["out"]}, "an example must show what the program prints"

@@ -32,22 +32,22 @@ Read the first line of the output, the [receipt](receipt.md#web-addresses).
 
 | Receipt | Meaning |
 |---|---|
-| `"file_ok": true`, `capture_status` is `static` | Converted without scripts |
+| `"file_ok": true`, `capture_status` is `static` | Converted as loaded. No script ran, or they changed nothing |
 | `"file_ok": true`, `capture_status` is `settled` | Scripts ran and came to rest |
 | `"file_ok": true`, `capture_status` is `partial` | Converted, but something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
 | `"file_ok": false` | Nothing was written. `reason` names the cause, `hint` the next step |
 
-`partial` is a warning, not proof of a loss. Once scripts have run, a security policy sent by the page, a script that uses `localStorage` or a timer of 900 ms is enough, even when all text is there. [All causes](web-javascript.md#why-a-capture-is-partial)
+`partial` is a warning, not proof of a loss. Once scripts have run, a security policy sent by the page, a script that uses `localStorage`, a timer of 900 ms or a redirect by a script is enough, even when all text is there. [All causes](web-javascript.md#why-a-capture-is-partial)
 
 When a page stays empty but holds a summary for search engines, BrewDoc converts that summary and marks the result as partial (`snapshot.kind` is `embedded_data`).
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The type comes from the server's label and from the first bytes of the content. When a label is missing, old or general, the bytes decide. A PDF or Office file that a server labels as a web page or as text still converts as what it is.
+The address may point to any [supported format](formats/README.md). The type comes from the server's label and from the first bytes of the content. When a label is missing, old or general, the bytes decide. A PDF or Office file that a server labels as a web page or as text still converts as what it is. When the server names one document format and sends another, the address is refused.
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. An address that repeats, and a step from `https` to `http`, are refused. A redirect made by a script is not followed, and the receipt may not mention it.
+BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. An address that repeats, and a step from `https` to `http`, are refused. A redirect made by a script is not followed. The page before it is converted as `partial`.
 
 ## When a page is refused
 
@@ -61,6 +61,7 @@ BrewDoc follows up to 10 redirects, by the server or by a page that only forward
 | `URL HTTP status refused: 404` | The server has no such page | Check the address |
 | `URL login page refused` | The page needs a login | Save the page in your browser and convert the file |
 | `URL captcha or bot challenge refused` | The site blocks programs | Same |
+| `URL document does not match its media type` | The server names the wrong format | Download the file, give it the right ending and convert it |
 | `URL page has no readable text without its scripts` | The scripts did not run | Add `--render-js always` |
 | `URL page has no readable text`, nothing after it | Empty page, or only menus, forms and pictures | Check the address in a browser |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |

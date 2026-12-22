@@ -8,8 +8,8 @@ Every version number links to its full release notes and downloads.
 
 **Look at these first, they can change your results**
 
-- The Markdown file holds only the document and a short summary of the source. The full source data moved to a separate file: `--artifact inspection/report=report.json`.
-- `--body-only` writes no summary, and its headings start at `#`.
+- The Markdown file ends with a short `## Source summary` instead of all source data. The sections `Links`, `Active content` and `Extracted content` are gone. Their data is in a separate file: `--artifact inspection/report=report.json`.
+- `--body-only` writes no source data at all. Its headings start at `#`, and a sheet name is always printed.
 - Workbook cells show units, dates and whole numbers as people write them: `12.34%`, `2024-03-15`, `50` instead of `50.0`. The cell address no longer stands in the cell. Empty formatted cells are listed below the table.
 - Word and OpenDocument chapters start only at Title and Heading 1, so `unit_keys` in the receipt changes.
 - Text of Word, PowerPoint and OpenDocument files is escaped, so a typed `#` or `*` stays text.
@@ -24,16 +24,19 @@ Every version number links to its full release notes and downloads.
 - Word: heading levels, automatic numbers, lists, links, notes, emphasis, formulas, text boxes and descriptions of pictures.
 - PowerPoint and OpenDocument: lists, tables with merged cells, links, notes, formulas and descriptions of pictures.
 - HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
+- HTML files may end in `.htm`.
 - EPUB: larger books, and books with a fixed page layout.
+- PDF: files with other bytes before the start convert. A letter that the font does not name prints as `[font-glyph:FONT:CODE]`.
 - Mail: damaged, mislabelled and multi-part messages convert, and the receipt names what could not be read.
-- Websites: the type of a document comes from its content, page redirects are followed, and every refusal names its cause.
+- Websites: the type of a document comes from its content, page redirects are followed, and every refusal names its cause. Scripts also run on nearly empty pages, more browser functions work, and a redirect by a script is reported.
 - Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.
 
 **Better**
 
 - PDF files convert with less work. TODO:changelog-speed
-- Standalone downloads are about half as large. The Python package no longer installs Pillow and pypdfium2.
-- npm works with Node.js 24.21 to 26. HTML works with Python 3.15.
+- BrewDoc loads only the reader of the format it converts, so small files convert faster.
+- Standalone downloads are about half as large. The Linux one runs on systems with glibc 2.28 or newer, such as RHEL 8.
+- npm works with Node.js 24.21 to 26. HTML and web pages work with Python 3.15.
 - New documentation: one short page per topic.
 
 ## [0.11.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1) (2026-12-22)
