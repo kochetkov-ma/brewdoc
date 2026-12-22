@@ -622,7 +622,10 @@ def _script_text(text: str, position: str, before: str = "") -> str:
 # Raised or lowered characters that a document holds as such, or that `_script_text` wrote.
 _TYPED_SCRIPT = re.compile("([⁰-ⁿ²³¹ʰ-ʸˠ-ˤᴬ-ᵡᶛ-ᶿⱽ]+)|[₀-ₜᵢ-ᵪⱼ]+")
 _TYPED_FRACTION = re.compile("[¼-¾⅐-⅞↉]")
-_MIXED_NUMBER = re.compile("(?<![0-9])([0-9]*)(%s)" % _TYPED_FRACTION.pattern)
+# With `2¹⁄₂`, but not the square of `mv²⁄₂` or `(a+b)²⁄₂`.
+_MIXED_NUMBER = re.compile(r"(?<![0-9])([0-9]*)(%s|(?<![^\W\d_)])[⁰¹²³⁴-⁹]+⁄[₀-₉]+)" % _TYPED_FRACTION.pattern)
+# Characters that would take only the numerator of a fraction behind them, or multiply it.
+_BEFORE_FRACTION = tuple("^_/÷⁄)")
 
 
 def _ascii_notation(text: str, before: str = "", after: str = "") -> str:
@@ -633,7 +636,10 @@ def _ascii_notation(text: str, before: str = "", after: str = "") -> str:
         plain = match[1] + " " + plain if match[1] else plain
         base = text[match.start() - 1] if match.start() else before
         following = text[match.end():match.end() + 1] or after
-        if base in ("^", "_") or following.isdigit() or _TYPED_SCRIPT.match(following):
+        # `2 1/2kg` stays whole where the run before holds the `2`.
+        multiplied = not base.isdecimal() and (following.isalpha() or following == "(")
+        if (base.isalpha() or base in _BEFORE_FRACTION or multiplied or following == "^" or following.isdigit()
+                or _TYPED_SCRIPT.match(following)):
             return "(%s)" % plain
         return " " + plain if base.isnumeric() else plain
 
@@ -646,7 +652,8 @@ def _ascii_notation(text: str, before: str = "", after: str = "") -> str:
 
     if text.isascii():
         return text
-    text = _MIXED_NUMBER.sub(fraction, text)
+    if "⁄" in text or _TYPED_FRACTION.search(text):
+        text = _MIXED_NUMBER.sub(fraction, text).replace("⁄", "/")
     return _TYPED_SCRIPT.sub(written, text).replace("·", "*").replace("⋅", "*")
 
 

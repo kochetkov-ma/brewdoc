@@ -259,12 +259,14 @@ def _group(pieces: list[_Piece], links: list[tuple[str, str]], pairs: dict[int, 
             end = "value" if index and closing[index - 1] else before.end
             joint = links[index][1] if index else ""
             absorbed = joint and end != "big" or end in _FACTORS or end == "number" and not _is_number(before)
-            signed = index > 1 and before.text in _SIGNS                # 2^(−1/2)
+            raised = index < last and pieces[index + 1].text[:1] == "^"
+            # 2^(−1/2), but 2^−(1/2)^2; after an invisible times the sign already has its brackets
+            signed = index > 1 and before.text in _SIGNS and links[index - 1][1] != "times" and not raised
             prefix = pieces[index - 1 - signed] if index else before
-            if piece.start == "fraction" and prefix.text[-1:] in _PREFIXES:
+            if piece.start == "fraction" and (prefix.end == "slash" or prefix.text[-1:] in _PREFIXES):
                 surround(index - signed, index)
             elif (piece.start == "fraction" and absorbed
-                    or piece.end == "fraction" and followed and pieces[index + 1].start in _OPERANDS):
+                    or piece.end == "fraction" and followed and (raised or pieces[index + 1].start in _OPERANDS)):
                 surround(index, index)
         elif "loose" in (piece.start, piece.end):
             enclosed = before.start == "open" and not before.end
