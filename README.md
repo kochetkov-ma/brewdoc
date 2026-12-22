@@ -14,7 +14,7 @@ It is a command line program and a Python library, made for people and for langu
 python -m pip install "brewdoc==0.12.0"
 ```
 
-You need Python 3.12 or newer. With [uv](https://docs.astral.sh/uv/), pipx, npm, Homebrew or a download without Python: [all ways to install][install].
+You need Python 3.12 or newer. If pip refuses with `externally-managed-environment`, use [a folder of its own][install] or uv. With [uv](https://docs.astral.sh/uv/), pipx, npm, Homebrew or a download without Python: [all ways to install][install].
 
 ## Convert your first file
 
@@ -26,7 +26,7 @@ brewdoc report.pdf --out report.md
 
 ## Example
 
-A Word file with numbered headings, a list, a deleted price and a footnote becomes:
+A Word file with numbered headings, a list, a struck-out price and a footnote becomes:
 
 ```markdown
 # 1 Delivery
@@ -78,7 +78,7 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 
 ## Results
 
-**Which tool reads PDF pages best?** 200 pages, no OCR, no AI models. 1.000 is perfect. We studied these pages while writing BrewDoc, so expect lower scores on new files.
+**Which tool reads PDF pages best?** 200 pages, no OCR, no AI models. 1.000 is perfect. We studied these pages while writing BrewDoc, so expect lower scores on new files. The table shows four of the seven tools we measured.
 
 TODO:readme-verdict
 

@@ -30,7 +30,7 @@ Missing folders in `--out` are created, and an existing file is replaced.
 | 1 | Refused: the file, its content, the address or the output place | `reason` and `hint` in line 1 |
 | 2 | Wrong command | The message on standard error. There is no receipt |
 
-An exit code of 0 says that the conversion worked. What the Markdown leaves out stands in `not_carried`. The code is also 1 when another program closes the output early, as in `brewdoc report.pdf | head -n 1`.
+An exit code of 0 says that the conversion worked. What the Markdown leaves out stands in `not_carried`. The code can also be 1 when another program closes the output early, as in `brewdoc report.pdf | head -n 1`.
 
 ## Common mistakes
 

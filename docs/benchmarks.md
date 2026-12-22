@@ -2,7 +2,7 @@
 
 This page compares BrewDoc 0.12.0 with twelve other tools that run on your own computer, and shows the rows where BrewDoc loses.
 
-**Bold** marks the best value, and 1.000 is perfect. Which tool fits which job is on the [comparison page](comparison.md).
+**Bold** marks the best value, and 1.000 is perfect. The Poppler table has no bold. Which tool fits which job is on the [comparison page](comparison.md).
 
 ## Which tool reads PDF pages best?
 
@@ -24,17 +24,17 @@ TODO:pdf-verdict
 
 ## How close is the text of unknown PDF files to Poppler's?
 
-| Tool | Word order | Missing words | Missing numbers | Added words | Files read |
-|---|---:|---:|---:|---:|---:|
-| BrewDoc 0.12.0 | TODO:sealed-brew1 | TODO:sealed-brew2 | TODO:sealed-brew3 | TODO:sealed-brew4 | TODO:sealed-brew5 |
-| LiteParse 2.26.0 | TODO:sealed-lp1 | TODO:sealed-lp2 | TODO:sealed-lp3 | TODO:sealed-lp4 | TODO:sealed-lp5 |
-| anydoc 0.2.5 | TODO:sealed-ad1 | TODO:sealed-ad2 | TODO:sealed-ad3 | TODO:sealed-ad4 | TODO:sealed-ad5 |
-| PyMuPDF4LLM 2.3 | TODO:sealed-mu1 | TODO:sealed-mu2 | TODO:sealed-mu3 | TODO:sealed-mu4 | TODO:sealed-mu5 |
-| MarkItDown 0.1.10 | TODO:sealed-mid1 | TODO:sealed-mid2 | TODO:sealed-mid3 | TODO:sealed-mid4 | TODO:sealed-mid5 |
-| Xberg 1.5.5 | TODO:sealed-xb1 | TODO:sealed-xb2 | TODO:sealed-xb3 | TODO:sealed-xb4 | TODO:sealed-xb5 |
-| Docling 2.159.1 | TODO:sealed-dl1 | TODO:sealed-dl2 | TODO:sealed-dl3 | TODO:sealed-dl4 | TODO:sealed-dl5 |
+| Tool | Word order | Missing words | Added words | Files read |
+|---|---:|---:|---:|---:|
+| BrewDoc 0.12.0 | TODO:sealed-brew1 | TODO:sealed-brew2 | TODO:sealed-brew3 | TODO:sealed-brew4 |
+| LiteParse 2.26.0 | TODO:sealed-lp1 | TODO:sealed-lp2 | TODO:sealed-lp3 | TODO:sealed-lp4 |
+| anydoc 0.2.5 | TODO:sealed-ad1 | TODO:sealed-ad2 | TODO:sealed-ad3 | TODO:sealed-ad4 |
+| PyMuPDF4LLM 2.3 | TODO:sealed-mu1 | TODO:sealed-mu2 | TODO:sealed-mu3 | TODO:sealed-mu4 |
+| MarkItDown 0.1.10 | TODO:sealed-mid1 | TODO:sealed-mid2 | TODO:sealed-mid3 | TODO:sealed-mid4 |
+| Xberg 1.5.5 | TODO:sealed-xb1 | TODO:sealed-xb2 | TODO:sealed-xb3 | TODO:sealed-xb4 |
+| Docling 2.159.1 | TODO:sealed-dl1 | TODO:sealed-dl2 | TODO:sealed-dl3 | TODO:sealed-dl4 |
 
-30 public files that nobody at BrewDoc opened before the one measurement. 28 count in the averages. Fewer missing and added words are better. **This is no ranking:** Poppler's text is not the correct answer, and a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
+30 public files that nobody at BrewDoc opened before the one measurement. 28 count in the averages. We left two out by a rule added after the download, because Poppler finds no readable text in them. Fewer missing and added words are better. **This is no ranking:** Poppler's text is not the correct answer, and a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
 
 ## Which files can each tool read?
 
@@ -63,7 +63,7 @@ TODO:web-verdict
 | webclaw 0.7.11 | TODO:web-wc1 | TODO:web-wc2 | TODO:web-wc3 |
 | Crawl4AI 0.9.6 | TODO:web-c41 | TODO:web-c42 | TODO:web-c43 |
 
-372 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. The author also wrote the tool rs-trafilatura.
+372 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. The other 139 are also in its development part. The author also wrote rs-trafilatura.
 
 ## Which tool finds the facts on live web pages?
 
@@ -111,7 +111,7 @@ BrewDoc is written in Python and builds the [source report](receipt.md#inspectio
 - Every tool gets the same files, computer and limits: 60 seconds and 2,000 MB. Docling with models and Crawl4AI with its browser get 4,000 MB.
 - The tables use equal settings, live pages each tool's default. A file that a tool does not convert gets the worst score.
 - The scorers of the test sets are unmodified. No number comes from a tool's own maker.
-- One Mac with Apple silicon. Versions, commands and raw results: TODO:raw-results.
+- One Mac with Apple silicon. Versions and raw results: TODO:raw-results.
 
 Full method: [comparison with other tools](../benchmarks/competitors/METHODOLOGY.md), [BrewDoc's own speed](../benchmarks/METHODOLOGY.md). Earlier results: [benchmarks/results](../benchmarks/results/README.md). Mistakes: [issues](https://github.com/kochetkov-ma/brewdoc/issues).
 

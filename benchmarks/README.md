@@ -38,42 +38,8 @@ their frozen manifests and recorded coverage.
 
 ## EPUB acceptance
 
-The two existing EPUB 3 sources add 17 declared spine units. Minimal EPUBCheck
-source review covers all members and reading text. Herland review covers all 16
-spine items and navigation, complete titlepage, imprint, colophon and uncopyright,
-and paragraph samples in chapters 1, 6 and 12, including chapter 6 verse.
-It does not establish exhaustive novel or visual layout fidelity. EPUB 2
-evidence is synthetic; no additional EPUB corpus is included.
-
-Each source receives two targeted captures for output acceptance. The scoped
-EPUB iteration compares the previous 47-input selection once before and once
-after shared changes. This compatibility comparison is separate from a complete
-two-pass 56-input benchmark. Historical result bundles retain their denominators.
-
-The accepted capture pair for each EPUB agrees byte for byte and retains the
-same complete receipt after only output-path normalization. All 17 units, declared
-metadata, source headings, reviewed text, Unicode, alt-text images and links
-survive the stated review scope. Herland has 1,428 text regions: 1,410 source
-paragraphs, 16 headings and 2 images. Four earlier captures exposed a lost
-`hgroup` heading and remain quality-failure evidence; there were eight capture
-attempts in total, of which four were accepted.
-
-BrewDoc 0.12.0 changed both accepted outputs. Minimal EPUBCheck now has 1,998 bytes,
-SHA-256 `afb39eebeb1bac41a30c32cb1725281da4a8a86acbbf307fadf98f70cb715217`,
-1 unit, 2 text regions and 0 tables (was 1,949 bytes). Herland now has 316,868
-bytes, SHA-256 `f1c93121c05cafd8cb7d392824d8f35095a3b72fa65a34dee1586e3738a533cb`,
-16 units, 1,428 text regions and 0 tables (was 317,606 bytes). Both lose the
-omission for SVG and MathML, because formulas and drawing text are read now, and
-name the form controls and the styling inside code and formulas that stay out.
-Herland loses 16 anchors that no link uses and gains nine `***` lines, one for each
-`<hr/>` of the source. Nothing else changed: all 1,410 source paragraphs and 16
-headings appear in spine order.
-
-Optional `accepted_output` objects in fixture receipts identify reviewed UTF-8
-Markdown by hash and byte length and retain the full receipt with only `out`
-normalized to null. The object is internal evidence, not a public receipt field
-or an authored Markdown golden. Detailed observed Markdown and review notes
-remain in local capture trees.
+What we reviewed in the two EPUB sources and which outputs we accepted is in the
+[annotation guide](annotations/README.md#epub-acceptance).
 
 ## Find an input
 

@@ -50,7 +50,7 @@ There is no scoring of text. The receipt adds this line to `not_carried`:
 body content outside the selected article or main subtree and navigation inside it; complete page coverage is not claimed
 ```
 
-**`--no-links`** keeps the text of links and drops their addresses. The receipt adds `link destinations: omitted by --no-links`. The [source summary](../receipt.md#layout-of-the-markdown-file) at the end gives only their number.
+**`--no-links`** keeps the text of links and drops their addresses. The receipt adds `link destinations: omitted by --no-links`. The [source summary](../receipt.md#source-summary) at the end gives only their number.
 
 ## What is lost
 

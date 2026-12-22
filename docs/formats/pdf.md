@@ -48,6 +48,5 @@ The same table after `brewdoc federal-register-2020-17221.pdf --body-only`:
 - A letter that the font does not name prints as `[font-glyph:FONT:CODE]`. When the font gives only a number up to 127, BrewDoc prints the usual character for it, which can differ from the page.
 - A digit that the PDF raises with the command `Ts` loses its position: `10⁶` prints as `106`, and the receipt does not warn. TODO:pdf-text-rise
 - Text that is covered or cut off on the page can still appear, because it is in the text layer.
-- PDF is the slowest format. See [Results](../benchmarks.md#speed-and-memory).
 
 Up: [All formats](README.md) · Next: [Word](word.md) · [Receipt](../receipt.md)

@@ -97,7 +97,7 @@ Tables in `.odt` and `.odp`:
 | Limit | Value |
 |---|---:|
 | Time for scripts | 12 s, or half of `--timeout` |
-| Processor time of one step of page code | 0.25 s |
+| Processor time of one step of page code, or of reading its result | 0.25 s |
 | Processor time of the engine process | 45 s |
 | Page after its scripts | 8 MiB |
 | Memory for scripts | 64 MiB |

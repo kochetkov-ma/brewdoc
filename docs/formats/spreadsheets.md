@@ -39,7 +39,7 @@ Source range: A1:C5
 | Many ranges in one line | The first 20, then `and 5 more ranges` |
 | Very sparse sheet | A list with the columns `Row`, `Column` and `Value` |
 
-Choose sheets with `--sheet NAME`. Repeat it for several, in the order you want. Names are exact, upper and lower case count. The [source summary](../receipt.md#layout-of-the-markdown-file) at the end names the sheets that you left out.
+Choose sheets with `--sheet NAME`. Repeat it for several, in the order you want. Names are exact, upper and lower case count. The [source summary](../receipt.md#source-summary) at the end names the sheets that you left out.
 
 ## Formulas and macros
 

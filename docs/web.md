@@ -65,6 +65,7 @@ BrewDoc follows up to 10 redirects, by the server or by a page that only forward
 | `URL page has no readable text without its scripts` | The scripts did not run | Add `--render-js always` |
 | `URL page has no readable text`, nothing after it | Empty page, or only menus, forms and pictures | Check the address in a browser |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |
+| `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 | `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Save the page in your browser and convert the file |
 
 BrewDoc never solves a captcha and never logs in. It knows captcha pages only by fixed marks, so an unknown kind can come through as a page.

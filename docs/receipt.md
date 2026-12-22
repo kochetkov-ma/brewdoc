@@ -33,7 +33,7 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout. The second only after a conversion |
 | `selected_sheets` | The chosen sheets. Only with `--sheet` |
 | `article_fallback` | `true` when `--article` found no article and the whole page was kept |
-| `charset_fallback` | The guessed character set of an HTML file. Only after a guess |
+| `charset_fallback` | The guessed character set of an HTML file or a message |
 | `acquisition` | How a web page was loaded |
 
 ## Example

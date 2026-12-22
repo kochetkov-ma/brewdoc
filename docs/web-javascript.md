@@ -26,7 +26,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The main section holds only a loading message, and a script file is linked.
 - The main section is empty, and a module or a deferred script is linked.
 - A short page writes its content with `document.write`.
-- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. BrewDoc then runs the scripts only to be sure: they can add text, but the page never loses any. If they change nothing, the result is `static`. Known trackers are not requested.
+- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. BrewDoc then runs the scripts only to be sure: they can add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
 
 A login page or a captcha is refused before any script runs. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
 
@@ -51,7 +51,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 
 - The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
-- A module imports another file. BrewDoc cannot see when the import is done.
+- A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
 - Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
 
@@ -119,7 +119,7 @@ There is one exception for POST. On `hn.algolia.com`, with `--render-js auto` or
 
 A short page that was readable before its scripts ran is not refused for these reasons. It stays as loaded, as `partial`.
 
-An error or a limit never gives a wrong success: the receipt says `partial`, or nothing is written.
+A limit, or an error that the page does not catch, gives `partial` or a refusal. An error that the page catches itself is not reported.
 
 `acquisition.snapshot.kind` in the [receipt](receipt.md#web-addresses) names what was converted:
 

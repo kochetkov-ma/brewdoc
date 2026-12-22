@@ -17,12 +17,12 @@ Every version number links to its full release notes and downloads.
 - A document or web page without any readable text is refused.
 - Some wrong commands end with exit code 2 instead of 1. `--out` and `--artifact` refuse file names of other input formats, such as `a.docx`.
 - Workbooks above 2,000,000 filled cells are refused by name. A cut `.xlsb` sheet is refused too.
-- The Python function `render_pdf()` writes raised and lowered digits as `m^2` and `H_2O`. Before, `m²` became `m2`.
+- The Python functions `render_pdf()`, `render_doc()` and `render_presentation()` write raised and lowered digits as `10^6` and `H_2O`. Before, `10⁶` became `106`.
 - When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
 
 **New**
 
-- Word: heading levels, automatic numbers, lists, links, notes, emphasis, formulas, text boxes and descriptions of pictures.
+- Word: heading levels, automatic numbers, lists, links, notes, emphasis, formulas, text boxes as paragraphs of their own and descriptions of pictures.
 - PowerPoint and OpenDocument: lists, tables with merged cells, links, notes, formulas and descriptions of pictures.
 - HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
 - HTML files may end in `.htm`.
@@ -38,7 +38,7 @@ Every version number links to its full release notes and downloads.
 
 - PDF files convert with less work. TODO:changelog-speed
 - BrewDoc loads only the reader of the format it converts, so small files convert faster.
-- Files with a large source report need less memory: 51 instead of 136 MiB for one of our test books, compared with 0.11.1.
+- Files with a large source report need less memory: about 60 instead of 135 MiB for one of our test books, compared with 0.11.1.
 - Standalone downloads are about half as large. The Linux one runs on systems with glibc 2.28 or newer, such as RHEL 8.
 - npm works with Node.js 24.21 to 26. HTML and web pages work with Python 3.15.
 - New documentation: one short page per topic.
