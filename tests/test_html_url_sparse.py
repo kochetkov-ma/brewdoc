@@ -192,7 +192,9 @@ def test_tracker_call_is_not_made_and_leaves_no_doubt(monkeypatch, script, asked
     ("https://matomo.site.test/", "https://matomo.site.test/", "//MATOMO.site.test/app.js"),
     ("https://go.test/", "https://matomo.org/", "https://matomo.org/app.js"),
     ("https://matomo.org/", "https://www.matomo.org/", "https://matomo.org/app.js"),
-], ids=["own-path", "own-address", "own-host-in-other-letters", "after-a-redirect", "before-a-redirect"])
+    ("https://plausible.io/", "https://plausible.io/", "https://cdn.plausible.io/app.js"),
+], ids=["own-path", "own-address", "own-host-in-other-letters", "after-a-redirect", "before-a-redirect",
+        "own-sub-host"])
 def test_site_of_a_tracker_service_gets_its_own_files(monkeypatch, asked, page, source):
     # GIVEN a short page of a service whose name is on the tracker list, with a foreign tracker beside its own script
     body = "<html><body>%s<script src=https://www.googletagmanager.com/gtm.js></script><script src=%s></script></body></html>"
@@ -205,6 +207,19 @@ def test_site_of_a_tracker_service_gets_its_own_files(monkeypatch, asked, page, 
     assert (code, receipt["acquisition"]["capture_status"], readable_markdown(markdown).strip(), calls) == (
         0, "settled", CONTACT_TEXT + "\n\nKettle 25 EUR", [*dict.fromkeys((asked, page)), own]), \
         "a site must not lose its content because of its name"
+
+
+@pytest.mark.parametrize("page,source", [
+    ("https://app.plausible.io/", "https://plausible.io/app.js"), ("https://site.test/", "https://plausible.io.site.test.evil.test/app.js"),
+    ("https://io.test/", "https://plausible.io/app.js"), ("https://ausible.io/", "https://plausible.io/app.js"),
+], ids=["parent-host", "own-name-inside-another", "other-host", "end-of-a-name"])
+def test_only_the_host_of_the_page_and_its_sub_hosts_are_its_own(page, source):
+    # GIVEN a short page whose only script comes from a known tracker
+    html = "<html><body>%s<script src=%s></script></body></html>" % (CONTACT, source)
+    # WHEN the page is checked
+    check = _urlpage._page_check(html, page, (), render_js="auto", own=frozenset((page.split("/")[2],)))
+    # THEN the script is no reason to run anything
+    assert (check.kind, check.sparse) == (None, False), "a tracker must not become the page's own by its name"
 
 
 @pytest.mark.parametrize("html", [

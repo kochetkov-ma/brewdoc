@@ -34,7 +34,7 @@ from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
                               _embedded_snapshot, _failed_startup, _html_syntax, _lacks_text, _no_text_refusal,
-                              _page_base, _page_check, _page_refusal, _primary_collapsed, _quiet, _record_partial,
+                              _own_host, _page_base, _page_check, _page_refusal, _primary_collapsed, _quiet, _record_partial,
                               _script_gain, _sheet_url, _snapshot)
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
                                 URLQuotaError, URLResourceError, URLTimeoutError, _browser_target, _error, _header,
@@ -945,7 +945,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     kind = request["kind"]
                     address, mark, fragment = request["url"].partition("#")
                     host = urlsplit(address).hostname
-                    if check.sparse and host not in own and _TRACKERS.search(host):
+                    if check.sparse and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
                     answer = answers.get((kind, address))

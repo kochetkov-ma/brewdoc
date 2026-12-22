@@ -30,8 +30,10 @@
   const asObject = Object;
   const asDate = Date;
   const born = asDate.now();
-  // Each look at a clock takes a moment, at most as long as on a fast computer (15 ns on an Apple M4 Max).
-  const readClock = () => clock += 0.00001;
+  // A look at a clock takes a moment, at most as long as on a fast computer (15 ns on an Apple M4 Max).
+  // More than 10,000 looks in one task are a loop that waits, so time passes for it.
+  let looks = 0;
+  const readClock = () => clock += ++looks > 10000 ? 0.01 : 0.00001;
   const timeOf = Function.call.bind(Date.prototype.getTime);
   const asString = String;
   const functionSource = Function.call.bind(Function.prototype.toString);
@@ -1735,6 +1737,7 @@
     const args = timer.frame ? [frameTime ??= timer.args[0]] : timer.args;
     try { timer.callback(...args); } catch (reason) { errors.push(String(reason)); }
   };
+  globalThis.__smallTask = () => { looks = 0; };
   globalThis.__smallClock = microseconds => { frameTime = undefined; return clock += microseconds / 1000; };
   globalThis.__smallErrors = () => {
     const descriptor = ownDescriptor(hostGlobal, 'Promise');

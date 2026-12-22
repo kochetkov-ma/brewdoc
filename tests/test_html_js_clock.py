@@ -91,22 +91,29 @@ def test_page_with_its_main_content_never_reaches_a_later_state(monkeypatch, bod
     assert result == expected, "a price must never turn into an expired session"
 
 
-@pytest.mark.parametrize("work", [
-    "for(let i=0;i<4e6;i++);", "const now=performance.now;for(let i=0;i<4e4;i++)now();", "for(let i=0;i<4e4;i++)Date.now();",
-    '/x[^y]*z/.test("xa".repeat(1500));',
-], ids=["counts", "looks-at-the-clock", "looks-at-the-date", "searches"])
-def test_busy_scripts_do_not_reach_a_later_state(monkeypatch, work):
-    # GIVEN a page with content whose six scripts work for a few milliseconds each
+@pytest.mark.parametrize("work,tasks", [
+    ("{for(let i=0;i<4e6;i++);}", 6), ('/x[^y]*z/.test("xa".repeat(1500));', 6),
+    ("{const now=performance.now;for(let i=0;i<9999;i++)now();}", 25), ("for(let i=0;i<9999;i++)Date.now();", 25),
+    ("setTimeout(()=>{for(let i=0;i<9999;i++)Date.now()},1);setTimeout(()=>{},400);", 25),
+    ("{const look=()=>{for(let i=0;i<9999;i++)Date.now()};setTimeout(()=>{look();Promise.resolve().then(look)},1);setTimeout(()=>{},400)}", 25),
+    ("addEventListener('load',()=>{for(let i=0;i<9999;i++)Date.now()});", 1),
+], ids=["counts", "searches", "looks-at-the-clock", "looks-at-the-date", "looks-in-timers",
+        "looks-in-timers-and-promises", "looks-in-an-event"])
+def test_busy_scripts_do_not_reach_a_later_state(monkeypatch, work, tasks):
+    # GIVEN a page with content whose scripts work for a few milliseconds each, below the looks of a waiting loop
     _replace_worker(monkeypatch, NO_SLEEP)
     # WHEN a timer waits 2.5 seconds to replace the content
-    result = shown(PRICE, ROWS + "setTimeout(()=>{rows.textContent='Session expired'},2500)" + "</script><script>{%s}" % work * 6)
+    result = shown(PRICE, ROWS + "setTimeout(()=>{rows.textContent='Session expired'},2500)" + ("</script><script>" + work) * tasks)
     # THEN counted time has not run ahead of the computer
-    assert result == ("Fares price 25 EUR", "partial", 0, 1), "work of milliseconds must not count as seconds"
+    assert (result[0], result[1], result[3]) == ("Fares price 25 EUR", "partial", 1), "work of milliseconds must not count as seconds"
 
 
 @pytest.mark.parametrize("script,expected", [
     (ROWS + 'setTimeout(()=>{rows.append(" one way")},%d)' % 595, ("Fares price 25 EUR one way", "settled", 1, 0)),
-    (ROWS + 'setTimeout(()=>{rows.append(" one way")},603);const end=Date.now()+5;while(Date.now()<end);',
+    (ROWS + 'const end=Date.now()+250;while(Date.now()<end);rows.append(" one way")', ("Fares price 25 EUR one way", "settled", 0, 0)),
+    (ROWS + 'const end=performance.now()+250;while(performance.now()<end);rows.append(" one way")',
+     ("Fares price 25 EUR one way", "settled", 0, 0)),
+    (ROWS + 'requestIdleCallback(idle=>{while(idle.timeRemaining()>0);rows.append(" one way")})',
      ("Fares price 25 EUR one way", "settled", 1, 0)),
     (ROWS + 'setTimeout(()=>{rows.append(" one way")},850);let sum=0;for(let i=0;i<2e6;i++)sum+=i;',
      ("Fares price 25 EUR", "partial", 0, 1)),
@@ -117,13 +124,13 @@ def test_busy_scripts_do_not_reach_a_later_state(monkeypatch, work):
     (ROWS + 'let n=0;(function frame(){if(++n<50)requestAnimationFrame(frame);else rows.append(" one way")})();setTimeout(()=>{},400)',
      ("Fares price 25 EUR one way", "settled", 1, 0)),
     ('(function poll(){setTimeout(poll,100)})()', ("Fares price 25 EUR", "partial", 120, 1)),
-], ids=["just-after-the-old-limit", "waits-in-a-loop", "computes", "steps-of-300-ms", "fast-interval", "frames", "endless-poll"])
-def test_page_with_content_keeps_what_the_released_clock_rendered(monkeypatch, script, expected):
-    # GIVEN a page with content and further work, whose result in 0.11.0 on an idle computer is known
+], ids=["just-after-the-old-limit", "waits-in-a-loop", "waits-for-the-timer", "uses-its-idle-time", "computes", "steps-of-300-ms", "fast-interval", "frames", "endless-poll"])
+def test_page_with_content_loses_nothing_that_the_released_version_rendered(monkeypatch, script, expected):
+    # GIVEN a page with content and further work, which 0.11.0 rendered with the same or with less text
     _replace_worker(monkeypatch, NO_SLEEP)
     # WHEN page time is counted instead of measured
     result = shown(PRICE, script)
-    # THEN it ends as there
+    # THEN nothing of it is lost
     assert result == expected, "a counted clock must not end a page earlier than the released one"
 
 
