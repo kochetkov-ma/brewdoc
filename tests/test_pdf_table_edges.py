@@ -290,3 +290,33 @@ def test_records_above_the_first_rule_belong_to_the_grid_below(tmp_path):
     assert source_lines(path) == ["Dry goods", *(" ".join(row) for row in rows)], "the page prints one record per line"
     # WHEN the page is rendered THEN the records above continue the grid and their title stays text
     assert result == (0, 1, ["Dry goods", "|  |  |  |", "| --- | --- | --- |", *("| %s |" % " | ".join(row) for row in rows)]), "no record may be torn"
+
+
+YIELDS = [("North", "1.5", "2.5"), ("South", "4.5", "5.5"), ("West", "7.5", "8.5")]
+YIELD_ROWS = ["|  |  |  |", "| --- | --- | --- |", *("| %s |" % " | ".join(row) for row in YIELDS)]
+NO_WIDTHS = (b"/Type /Font /Subtype /Type1 /BaseFont /CMMI10 /FirstChar 0 /LastChar 255 /Widths [" + b"0 " * 256
+             + b"] /FontDescriptor << /Type /FontDescriptor /FontName /CMMI10 /Flags 4 /FontBBox [0 -200 1000 800] /Ascent 800 /Descent -200 >>")
+UPWARDS, DOWNWARDS = ("BT /F1 10 Tf 0 %d %d 0 %%s %%s Tm (%%s) Tj ET\n" % turn for turn in ((1, -1), (-1, 1)))
+SIZELESS = "".join("BT /F1 0 Tf 380 %d Td (%s) Tj ET\n" % (y, "hidden" * 8) for y in range(630, 700, 14))
+
+
+@pytest.mark.parametrize(("drawing", "tables", "expected"), [
+    pytest.param(rule(60, 700, 300) + rule(60, 600, 300) + body(YIELDS) + UPWARDS % (70, 606, "Pct"),
+                 1, [*YIELD_ROWS, "| Pct |  |  |"], id="turned-label-under-a-label"),
+    pytest.param(rule(100, 700, 400) + rule(100, 515, 400) + line(674, (240, "Units")) + line(584, (240, "22"), (320, "3,100"))
+                 + line(554, (320, "4.5")) + line(524, (240, "1.5"), (320, "3,200")) + DOWNWARDS % (112, 692, "Zone"),
+                 1, ["| Zone |  |", "| --- | --- |", "| Units |  |", "| 22 | 3,100 |", "|  | 4.5 |", "| 1.5 | 3,200 |"], id="turned-label-over-a-label"),
+    pytest.param(grid(XS, (700, 680)), 0, [], id="cells-without-text"),
+    pytest.param("".join(line(500 - 14 * i, *((100 + 30 * at, sign) for at, sign in enumerate("xyzwx"))) for i in range(3)).replace("/F1", "/F2"),
+                 0, ["```", *["x     y     z     w     x"] * 3, "```"], id="signs-without-width"),
+    pytest.param(grid(XS, YS) + body(YIELDS) + SIZELESS, 1, [*YIELD_ROWS, *["hidden" * 8] * 5], id="mostly-text-of-size-zero"),
+])
+def test_part_of_a_page_without_measurable_text_does_not_refuse_the_file(tmp_path, drawing, tables, expected):
+    # GIVEN a page whose label, cells, formula or line height offer nothing to measure, and a plain page after it
+    path = tmp_path / "page.pdf"
+    path.write_bytes(with_font(selfcheck.synthetic_pdf([drawing, line(700, (60, "Second page"))]), NO_WIDTHS))
+    # WHEN the file is rendered
+    code, receipt, markdown = service.run(path)
+    # THEN both pages are read
+    actual = code, receipt.get("tables"), *(selfcheck.chapter_lines(markdown, "Page %d" % page) for page in (1, 2))
+    assert actual == (0, tables, expected, ["Second page"]), "one odd part may not cost the whole file"

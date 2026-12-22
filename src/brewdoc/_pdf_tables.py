@@ -750,7 +750,7 @@ def components(page, found: list[str] | None = None) -> list[Component]:
         xs, rows = _intervals(group, 0), _intervals(group, 1)
         if len(rows) == 2 and len(group) == len(xs) - 1:
             ink = [(x, y, c) for x, y, c in positions if c["text"].strip() and c["upright"]]
-            size = median(c["size"] for _, _, c in ink)
+            size = median([c["size"] for _, _, c in ink] or [1])      # a drawing holds no text
             end, count = _below(xs, rows[-1], ink, size)
             if count >= 2 and not any(
                     c[1] < end and c[3] > rows[-1] + SNAP and c[0] < xs[-1] and c[2] > group[0][0] for c in local):
@@ -1081,6 +1081,8 @@ def _paired(table):
 def _continues(first, second, limit, lower, *, hang, pitch=0, child=False):
     """A label line continues the one above only with wrap evidence; indentation alone or `child` marks a child row."""
     first, second = _attach_order(first), _attach_order(second)
+    if not first or not second:
+        return False        # turned text, such as the title of an axis, is no line of a label
     size = max(c["size"] for c in first)
     if max(c["size"] for c in second) <= SUBSCRIPT * size and any(
             abs(second[0]["x0"] - c["x1"]) <= 0.2 * size and second[0]["top"] < c["bottom"] for c in first):
