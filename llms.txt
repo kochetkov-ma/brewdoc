@@ -35,8 +35,8 @@ Version 0.10.0 improves Auto detection, delayed content, same-page routing and H
 table and code rendering. Partial URL captures now warn in the first JSON line.
 PyPI 0.10.1 includes the JavaScript engine in plain installs on supported platforms.
 Version 0.11.0 makes Auto the default for --url and adds JavaScript to Windows x64 standalone.
-Version 0.11.1 keeps all rows and dates in workbook sheets above 100,000 cells, keeps numeric
-superscripts in EPUB and exits quietly when the reader closes stdout early.
+Version 0.11.1 fixes lost rows, errors and dates in large workbooks within the reader limits,
+keeps numeric superscripts in EPUB and exits quietly when the reader closes stdout early.
 FORMATS.md owns the limits.
 
 - [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.11.1/INSTALL.md): pip, uv/uvx, pipx, native downloads, PATH, update and removal.

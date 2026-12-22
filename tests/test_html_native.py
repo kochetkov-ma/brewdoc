@@ -1,8 +1,12 @@
 """Check public QuickJS module APIs and native resource boundaries."""
 
-import pytest
+import io
 import platform
+from types import SimpleNamespace
 
+import pytest
+
+from brewdoc._urljs import native
 from brewdoc._urljs.native import Context, NativeError, preflight
 
 
@@ -310,3 +314,25 @@ def test_native_redirect_does_not_replace_an_existing_requested_module_identity(
         context.jobs()
         # THEN each requested identity evaluates once and keeps its own cache entry.
         assert context.call('read') == '1,2,1', 'Redirect response identities must not overwrite requested module entries.'
+
+
+def _absent(*args):
+    """Fail like a system without a mounted /proc."""
+    raise FileNotFoundError(2, 'No such file or directory')
+
+
+@native_supported
+@pytest.mark.parametrize(('status', 'expected'), [
+    pytest.param(lambda *args: io.BytesIO(b'Name:\tpython\nVmHWM:\t    8192 kB\nVmRSS:\t    4096 kB\n'), 8 << 20, id='own-peak'),
+    pytest.param(lambda *args: io.BytesIO(b'Name:\tpython\n'), 300 << 20, id='field-absent'),
+    pytest.param(_absent, 300 << 20, id='proc-absent'),
+])
+def test_linux_peak_memory_falls_back_to_the_stricter_inherited_peak(monkeypatch, status, expected):
+    # GIVEN a Linux worker that inherited a 300 MiB peak from its caller.
+    import resource
+    monkeypatch.setattr(native, 'sys', SimpleNamespace(platform='linux'))
+    monkeypatch.setattr(native, 'open', status, raising=False)
+    monkeypatch.setattr(resource, 'getrusage', lambda who: SimpleNamespace(ru_maxrss=300 << 10))
+    # WHEN the guard reads this process's peak.
+    # THEN an unreadable or missing counter keeps the inherited bound, never an unlimited one.
+    assert native.process_memory() == expected, 'losing /proc must leave the memory limit in force'
