@@ -1239,7 +1239,7 @@ def test_damaged_footer_keeps_findings_of_every_revision(tmp_path):
                  id="attachments-of-older-revision"),
     pytest.param({"documents": 2}, {}, (["AB\n"], 2, 2, ["documents"], "partial"), id="attachments-of-current-revision"),
     pytest.param({"payload_bytes": 20_000}, {1: b"<< /Type /Catalog /Pages 2 0 R >>", 9: b"null"},
-                 (["AB\n"], 1, 2, ["payload_bytes"], "partial"), id="oversized-stream-of-older-revision"),
+                 (["AB\n"] * 2, 2, 2, ["payload_bytes"], "partial"), id="oversized-stream-of-older-revision"),
 ])
 def test_limit_of_an_attachment_keeps_the_text_of_the_current_page(tmp_path, limits, newer, expected):
     # GIVEN a page beside two attachments, one more or one larger than the limit admits
