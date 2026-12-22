@@ -136,15 +136,34 @@ def at(x, y, text, size=12):
     pytest.param(at(80, 700, "•") + at(88, 702, "text", 8), "• text", id="bullet-carries-no-script"),
     pytest.param(at(80, 700, "ab ") + at(93, 700, "cd"), "ab cd", id="narrow-printed-space"),
     pytest.param(at(80, 700, "abcd") + at(86, 700, " "), "abcd", id="space-printed-elsewhere"),
+    pytest.param(at(80, 700, "2") + at(86, 705, "128", 7), "2¹²⁸", id="more-small-digits-than-text"),
+    pytest.param(at(80, 700, "e") + at(86, 705, "x", 8) + at(90, 709, "2", 5), "e^(x²)", id="exponent-of-an-exponent"),
+    pytest.param(at(80, 700, "x") + at(86, 697, "12", 7) + at(86, 706, "34", 7), "x₁₂³⁴", id="raised-over-lowered-number"),
+    pytest.param(at(80, 700, "GF.") + at(101.5, 704.2, "1", 9), "GF. ¹", id="note-mark-after-a-gap"),
+    pytest.param("BT /F1 12 Tf 80 700 Td (255,390) Tj /F1 7 Tf 5 Ts (7) Tj ET ", "255,390⁷", id="text-rise"),
+    pytest.param("BT /F1 12 Tf 80 700 Td (10) Tj 4 Ts (6) Tj ET ", "10⁶", id="text-rise-at-full-size"),
+    pytest.param("BT /F1 12 Tf 80 700 Td (10) Tj 6 Ts (6) Tj 0 Ts ( mol) Tj ET ", "10⁶ mol", id="high-text-rise-at-full-size"),
+    pytest.param("BT /F1 12 Tf 4 Ts 80 700 Td (106) Tj ET ", "106", id="whole-line-raised"),
+    pytest.param(at(80, 700, "42", 28) + at(110, 711, "per", 8) + at(110, 701.5, "100 men", 8), "42\nper\n100 men",
+                 id="two-small-rows-beside-a-figure"),
+    pytest.param(at(76, 676, "1", 36) + at(96, 700, "990 parks") + at(96, 688, "34 lakes"), "990 parks\n1\n34 lakes",
+                 id="drop-cap-beside-a-number"),
+    pytest.param(at(80, 700, "one line of text") + at(104, 693.6, "0", 7) + at(80, 686, "by b") + at(110, 686, "or"),
+                 "one line of text\nby b⁰ or", id="no-room-on-the-line-above"),
+    pytest.param(at(80, 700, "90.6") + at(86, 698, "9"), "90.6\n9", id="number-printed-over-another"),
+    pytest.param(at(80, 700, "Agencia") + at(93.5, 703, "ˆ", 8), "Ageˆncia", id="separate-accent"),
+    pytest.param(at(80, 700, "region") + at(236, 702, "117", 7), "region\n117", id="small-number-far-from-any-text"),
+    pytest.param(at(80, 700, "log") + at(103, 706, "1", 7) + rule(101.5, 703.5, 20) + at(103, 696, "234", 7), "log 1/234",
+                 id="fraction-behind-a-thin-space"),
 ])
-def test_scripts_fractions_and_spaces_print_as_one_line(tmp_path, commands, expected):
+def test_scripts_and_fractions_join_only_the_text_they_touch(tmp_path, commands, expected):
     # GIVEN glyphs of different size and height around one baseline
     path = tmp_path / "line.pdf"
     path.write_bytes(multilingual_pdf(commands))
     # WHEN the page is converted
     code, _receipt, markdown = service.run(path)
     # THEN their roles are visible in the text and no glyph starts a line of its own
-    assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, [expected]), "one printed line stays one line"
+    assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected.split("\n")), "no digit joins another number"
 
 
 @pytest.mark.parametrize(("commands", "expected"), [
@@ -179,6 +198,34 @@ def test_right_to_left_lines_read_in_logical_order(text, forward):
     actual = "".join(_pdf_lines._logical(list(drawn)))
     # THEN words, numbers and brackets read in order
     assert actual == text, "separate numbers follow the line and one number stays whole"
+
+
+@pytest.mark.parametrize(("drawn", "stored", "expected"), [
+    pytest.param("ןושאר 14-3 םוי", [15, 14, 13, 12, 11, 10, 8, 9, 7, 6, 5, 3, 2, 1], "יום 3-14 ראשון", id="days-of-a-month"),
+    pytest.param("ב 2/55 א", [8, 7, 6, 5, 3, 4, 2, 1], "א 55/2 ב", id="number-of-a-resolution"),
+    pytest.param("בא 14-3 דג", [1, 2, 3, 6, 7, 5, 4, 8, 9, 10], "גד 3-14 אב", id="words-stored-as-drawn"),
+    pytest.param("ב 03-55 א", [9, 8, 3, 4, 5, 6, 7, 2, 1], "א 03-55 ב", id="number-with-a-hyphen"),
+    pytest.param("ב 25°C", [6, 5, 1, 2, 3, 4], "25°C ב", id="degrees"),
+    pytest.param("ב a@b.co.il א", [12, 11, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2, 1], "א a@b.co.il ב", id="mail-address"),
+])
+def test_the_stored_order_decides_where_a_right_to_left_number_starts(drawn, stored, expected):
+    # GIVEN glyphs sorted by position, each with its place in the file
+    assert len(drawn) == len(stored), "one place for every glyph"
+    # WHEN the line is read
+    actual = "".join(_pdf_lines._logical(list(drawn), stored))
+    # THEN a pair of numbers reads as the author wrote it
+    assert actual == expected, "the page alone does not tell 14-3 from 3-14"
+
+
+def test_a_vowel_mark_stays_on_the_letter_it_is_drawn_over():
+    # GIVEN the drawn letters of a word whose first letter carries a mark inside its box
+    boxes = [("ت", 0, 6), ("ع", 6, 11), ("م", 11, 16), ("ج", 16, 24), ("ُ", 19, 19)]
+    chars = [{"text": text, "x0": x0, "x1": x1, "_source_index": 9 - i} for i, (text, x0, x1) in enumerate(boxes)]
+    # WHEN the marks join their letters and the word is read, and when only the drawn order is known
+    joined = _pdf_lines._with_marks(chars)
+    actual = ["".join(_pdf_lines._logical([c["text"] for c in line])) for line in (joined, chars)]
+    # THEN the mark does not wander to the end of the word
+    assert actual == ["جُمعت", "جُمعت"], "the mark belongs to the first letter"
 
 
 @pytest.mark.parametrize(("gaps", "expected"), [

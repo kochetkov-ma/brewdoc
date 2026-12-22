@@ -11,7 +11,6 @@ from itertools import groupby, pairwise
 
 from pdfminer.encodingdb import name2unicode
 from pdfminer.layout import LTChar
-from pdfminer.pdfexceptions import PDFException
 from pdfminer.pdfinterp import PDFPageInterpreter
 from pdfminer.pdftypes import PDFStream, dict_value, list_value, resolve1, stream_value
 from pdfminer.psparser import KWD, LIT, PSException, PSLiteral
@@ -23,7 +22,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
-from brewdoc._pdf_lines import (MARGIN_BAND, SUBSCRIPT, WIDE_GAP, WORD_GAP, _baseline_lines, _clean, _gaps, _line_chars,
+from brewdoc._pdf_lines import (MARGIN_BAND, SUBSCRIPT, WIDE_GAP, WORD_GAP, _baseline_lines, _clean, _gaps, _line_chars, _runs, _split_runs,
                                 _tabular_run, _text_lines, is_tabular, space_unit)
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
 from brewdoc._pdf_tables import Component, Resolved, components, paired_component, resolve
@@ -46,6 +45,7 @@ GRID_ROW_COLUMNS = 3     # a row filling this many columns is using the grid
 GRID_ROW_SHARE = 3       # and one row in this many must, or the band is prose beside a rule
 TABLE_CAPTION_RE = re.compile(r"^\s*table\s+\d+", re.I)
 MATH_FONT_RE = re.compile(r"(?:CMMI|CMSY|CMEX)B?\d*|Symbol(?:MT)?")
+LIST_SIGN_RE = re.compile("[o\u2022\u25cf\u25cb\u25aa\u25a0\u25e6\u2023\u2013\u2212\uf0b7*-]|\\(?(?:\\d{1,3}|[a-zA-Z]|[ivx]{1,4})[.)]")
 PAGE_NUMBER_RE = re.compile(r"^(?:page\s+)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.I)
 REPEATS_AS_HEAD = 3      # a first/last line this many pages share is furniture, not content
 
@@ -346,9 +346,91 @@ def _prose_columns(crop, rows, gutters, recover):
     return _column_crops(crop, rows, gutters), len(gutters)
 
 
+def _charts(lines) -> list[tuple[int, int]]:
+    """Line ranges of charts: numbers over one another in equal steps at equal distances, as an axis has them."""
+    ticks = []
+    for index, line in enumerate(lines):
+        if any(c.isdigit() for c in line["text"]):
+            for run in _split_runs(_line_chars(line)):
+                text = "".join(c["text"] for c in run).replace("\u2212", "-")
+                if re.fullmatch(r"-?\d+(?:\.\d+)?%?", text):
+                    ticks.append((run[-1]["x1"], run[0]["top"], float(text.rstrip("%")), index))
+
+    def labels(index):
+        """A chart holds short labels; a line of prose beside it belongs to another column."""
+        return 0 <= index < len(lines) and all(
+            len(run) <= 30 or not any(c["text"].isalpha() for c in run) for run in _split_runs(_line_chars(lines[index])))
+
+    spans, ticks = [], sorted(ticks)
+    axes = [[tick] for tick in ticks[:1]]
+    for a, b in pairwise(ticks):
+        axes[-1].append(b) if b[0] - a[0] <= 1 else axes.append([b])
+    for axis in axes:
+        axis, start = sorted(axis, key=lambda tick: tick[1]), 0
+        for stop in range(1, len(axis) + 1):
+            step = axis[start][2] - axis[start + 1][2] if stop > start + 1 else 0
+            if stop < len(axis) and (stop == start + 1 or abs(axis[stop - 1][2] - axis[stop][2] - step) < 1e-6
+                                     and abs(axis[stop][1] - axis[stop - 1][1] - axis[start + 1][1] + axis[start][1]) <= 1):
+                continue
+            pitch = axis[start + 1][1] - axis[start][1] if stop > start + 1 else 0
+            # Years and row numbers count by one and mostly downwards; an axis rises.
+            if stop - start >= 4 and step > 0 and step != 1:
+                first, last = axis[start][3], axis[stop - 1][3]
+                while labels(last + 1) and lines[last + 1]["top"] - axis[stop - 1][1] <= 3 * pitch:
+                    last += 1
+                first -= labels(first - 1) and axis[start][1] - lines[first - 1]["top"] <= 1.5 * pitch
+                rows = [(line["top"], left, right) for line in lines[first:last + 1] for left, right in _runs(_line_chars(line))]
+                # The placed text joins rows closer than 3 pt; numbers printed over each other must not mix.
+                mixed = any(0 < abs(b[0] - a[0]) <= 3 and a[1] < b[2] and b[1] < a[2] for i, a in enumerate(rows) for b in rows[i + 1:i + 20])
+                if not mixed and all(map(labels, range(first, last + 1))):
+                    spans.append((first, last + 1))
+            start = max(start + 1, stop - 1)
+    merged = []
+    for first, last in sorted(spans):
+        if merged and first <= merged[-1][1]:
+            merged[-1] = merged[-1][0], max(last, merged[-1][1])
+        else:
+            merged.append((first, last))
+    return merged
+
+
+def _fixed_pitch(chars) -> frozenset:
+    """Fonts whose Latin letters are all equally wide, unless most of the page is set in them."""
+    widths = {}
+    for char in chars:
+        text = char["text"]
+        if len(text) == 1 and text.isascii() and text.isalpha() and char["size"]:
+            widths.setdefault(char["fontname"], {}).setdefault(text, (char["x1"] - char["x0"]) / char["size"])
+    fonts = {font for font, found in widths.items()
+             if len(found) >= 8 and max(found.values()) - min(found.values()) <= 0.01}
+    share = sum(char["fontname"] in fonts for char in chars) if fonts else 0
+    return frozenset(fonts) if share < 0.8 * len(chars) else frozenset()
+
+
+def _listing(band, fixed) -> list[bool]:
+    """Lines of program code: fixed-pitch glyphs with line numbers or indentation, or numbered as `1:`, `2:`."""
+    flags, last = [], None
+    for line in band:
+        number = re.match(r"(\d{1,4})(:?)(?!\S)", line["text"])
+        follows = number and last is not None and int(number[1]) == last + 1
+        ink = _line_chars(line)[len(number[0]) if number else 0:]
+        code = 2 * sum(c["fontname"] in fixed for c in ink) > len(ink) and line["text"][0] not in "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079"
+        flags.append(bool(code or follows and (number[2] or number.end() == len(line["text"].rstrip()) and flags[-1])
+                          or number and number[2] and int(number[1]) == 1))
+        last = int(number[1]) if number and (flags[-1] or not last) else last if code else None
+    out = []
+    for flag, group in groupby(zip(flags, band), key=lambda item: item[0]):
+        rows = [line for _, line in group]
+        # Without numbers or indentation nothing of the code is lost as text.
+        shaped = len(rows) > 1 and (max(row["x0"] for row in rows) - min(row["x0"] for row in rows) > 3
+                                    or all(re.match(r"\d", row["text"]) for row in rows))
+        out += [flag and shaped] * len(rows)
+    return out
+
+
 def _text_region(page, crop, tally: dict, margins: list[str],
                  columns: list[float] | None = None, split: bool = True, *,
-                 preserve_unicode: bool = True, next_table=None) -> list[tuple]:
+                 preserve_unicode: bool = True, next_table=None, fixed=frozenset()) -> list[tuple]:
     """Render bands in column order while preserving the prepared crop's object exclusions."""
     # Bands first, then a gutter search inside each: a two-column half usually sits under a
     # full-width abstract or table, and a whole-page histogram sees the two mixed.
@@ -357,7 +439,17 @@ def _text_region(page, crop, tally: dict, margins: list[str],
     if not lines:
         return []
     unit, blocks = space_unit(lines), []
-    for band in (_column_bands(lines, page.width) if split else _bands(lines)):
+    bands, done = [], 0
+    for first, last in [*_charts(lines), (len(lines), len(lines))]:
+        bands += [(False, band) for band in (_column_bands(lines[done:first], page.width) if split else _bands(lines[done:first]))]
+        bands += [(True, lines[first:last])] if last > first else []
+        done = last
+    for chart, band in bands:
+        if chart:
+            # The numbers of an axis mean nothing without their place.
+            tally["text_regions"] += 1
+            blocks.append(("block", _layout_block(crop, band, tally, preserve_unicode=preserve_unicode)))
+            continue
         # A wide unlined table's column whitespace looks like a gutter; alignment across the
         # band tells them apart.
         gutters = _prose_gutters(band, page.width) if split else []
@@ -368,6 +460,15 @@ def _text_region(page, crop, tally: dict, margins: list[str],
             gutter = detect_gutter(chars, page.width)
             if gutter is not None and sum(line["x1"] > gutter for line in band) >= MIN_TABULAR_LINES:
                 gutters = [gutter]
+        code = dict(zip(map(id, band), _listing(band, fixed)))
+        if gutters:
+            # Line numbers and list signs stand before their text and are no column.
+            left = [("".join(c["text"] for c in ink if c["x1"] <= gutters[0]), code[id(line)]) for line in band
+                    if (ink := _line_chars(line)) and not any(a["x0"] < gutters[0] < b["x1"] and b["x0"] - a["x1"] <= 0.6 * a["size"]
+                                                              for a, b in pairwise(ink))]
+            if (any(code.values()) and 2 * sum(text.rstrip(":").isdigit() for text, listed in left if listed) > sum(code.values())
+                    or any(text for text, _ in left) and all(not text or LIST_SIGN_RE.fullmatch(text) for text, _ in left)):
+                gutters = gutters[1:] if not any(code.values()) else []
 
         def spanning(line):
             """End a column run when its proposed gutter cuts continuous text."""
@@ -381,15 +482,21 @@ def _text_region(page, crop, tally: dict, margins: list[str],
         for across, entries in groupby(band, spanning):
             rows = list(entries)
             if across:
-                flags = [is_tabular(line, unit) for line in rows]
-                blocks += _band_blocks(page, rows, flags, tally, margins, columns, crop,
-                                       preserve_unicode=preserve_unicode)
+                for listed, part in groupby(rows, lambda line: code[id(line)]):
+                    part = list(part)
+                    if listed:
+                        tally["text_regions"] += 1
+                        blocks.append(("block", _layout_block(crop, part, tally, preserve_unicode=preserve_unicode)))
+                        continue
+                    flags = [is_tabular(line, unit) for line in part]
+                    blocks += _band_blocks(page, part, flags, tally, margins, columns, crop,
+                                           preserve_unicode=preserve_unicode)
                 continue
             parts, splits = _prose_columns(crop, rows, gutters, recover)
             tally["columns_split"] += splits
             for column in parts:
                 blocks += _text_region(page, column, tally, margins, columns, split=False,
-                                       preserve_unicode=preserve_unicode)
+                                       preserve_unicode=preserve_unicode, fixed=fixed)
     return blocks
 
 
@@ -702,18 +809,27 @@ def _pdf_page(page, *, preserve_unicode: bool = True):
 
 def _math_regions(page) -> list:
     """Find displayed math from source glyphs, neighboring tiers and fraction rules."""
-    prose = []
+    prose, worded = [], []
     for line in page.extract_text_lines():
         ink = [char for char in line["chars"] if char["text"].strip()]
         ordinary = sum(char["_source_text"].isalpha() and not _math_font(char["fontname"]) for char in ink)
+        box = line["x0"], line["top"], line["x1"], line["bottom"] + 2
         if ordinary >= 35 and ordinary >= len(ink) * 0.6:
-            prose.append((line["x0"], line["top"], line["x1"], line["bottom"] + 2))
+            prose.append(box)
+        if ordinary >= 20:
+            worded.append(box)
+    # The small parts of a fraction inside a line of prose reach over and under that line.
+    fractions = [(edge["x0"] - 1, edge["top"], edge["x1"] + 1, box[3] - box[1] - 2) for edge in page.edges
+                 if worded and edge["orientation"] == "h" and 4 <= edge["width"] <= 60
+                 for box in worded if box[1] < edge["top"] < box[3] and box[0] - 60 <= edge["x0"] and edge["x1"] <= box[2] + 60]
     chars, levels = [], {}
     for char in page.chars:
         if not char["upright"] or not char["text"].strip():
             continue
         x = (char["x0"] + char["x1"]) / 2
         y = (char["top"] + char["bottom"]) / 2
+        if any(left <= x <= right and abs(y - bar) <= height and char["size"] <= SUBSCRIPT * height for left, bar, right, height in fractions):
+            continue
         level = levels.get(y)
         if level is None:
             level = levels[y] = [(box[0], box[2]) for box in prose if box[1] <= y <= box[3]]
@@ -1270,7 +1386,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
 
     page = page.filter(outside_math)
     tables = _page_tables(page, physical, [box for box, _, _ in mathematics])
-    columns, margins = _rule_columns(page), []
+    columns, margins, fixed = _rule_columns(page), [], _fixed_pitch(page.chars)
     regions = [(bbox, (chars, bars), "math") for bbox, chars, bars in mathematics]
     claimed = {i for _, eligible, _ in tables for i in eligible}
     conflicts = []
@@ -1326,7 +1442,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
             return []
         count_chars(crop.chars)
         return _text_region(page, crop, tally, margins, columns,
-                            preserve_unicode=preserve_unicode, next_table=next_table)
+                            preserve_unicode=preserve_unicode, next_table=next_table, fixed=fixed)
 
     def object_block(box, cells, kind):
         """Emit one table or math object and account for its source characters once."""
@@ -1420,9 +1536,9 @@ def furniture(margins: list[list[str]]) -> tuple[set[str], set[str]]:
     return heads, numbers
 
 
-def _clipped_layout(page, contents):
-    """Track rectangular text clips in the same interpreter pass that emits glyphs."""
-    clips = []
+def _traced_layout(page, contents):
+    """Track rectangular text clips and the text rise in the same interpreter pass that emits glyphs."""
+    states = []
 
     class Interpreter(PDFPageInterpreter):
         clip = None
@@ -1452,7 +1568,7 @@ def _clipped_layout(page, contents):
         def do_TJ(self, seq):
             before = len(self.device.cur_item)
             super().do_TJ(seq)
-            clips.extend([self.clip] * (len(self.device.cur_item) - before))
+            states.extend([(self.clip, self.textstate.rise)] * (len(self.device.cur_item) - before))
 
     source = copy(page.page_obj)
     source.contents = contents
@@ -1463,9 +1579,13 @@ def _clipped_layout(page, contents):
         raise PdfminerException(exc) from exc
     page._layout = device.get_result()
     # Without LAParams pdfplumber visits glyphs in emission order, including nested forms.
-    for char, clip in zip(page.chars, clips, strict=True):
+    for char, (clip, rise) in zip(page.chars, states, strict=True):
         if clip is not None:
             char["_clip"] = clip
+        if rise:
+            # pdfminer moves the box of a raised glyph, but not its origin.
+            a, b, c, d, x, y = char["matrix"]
+            char["matrix"], char["_rise"] = (a, b, c, d, x + rise * c, y + rise * d), rise
 
 
 def _late_trailers(document):
@@ -1564,8 +1684,8 @@ def _low_octal(data: bytes) -> bytes:
 
 
 def _repair_forms(resources):
-    """Repair the octal escapes of every form that these resources reach, once for each form."""
-    waiting = [resources]
+    """Repair the octal escapes of every form that these resources reach, once for each form; tell whether one moves text."""
+    waiting, rises = [resources], False
     while waiting:
         for item in dict_value(dict_value(waiting.pop()).get("XObject", {})).values():
             form = resolve1(item)
@@ -1575,21 +1695,23 @@ def _repair_forms(resources):
             waiting.append(form.attrs.get("Resources", {}))
             try:
                 form.data = _low_octal(form.get_data())
-            except PDFException:
-                continue            # only a form that is drawn may refuse the page, and pdfminer does that
+            except Exception:       # damaged data raises any error; pdfminer refuses the page if it draws this form
+                continue
+            rises |= b"Ts" in form.data
+    return rises
 
 
 def _inline_layout(page, found):
     """Recover text clips and repair page contents for pdfminer layout only: octal escapes, false JPEG terminators."""
     _char_objects(page)
-    _repair_forms(page.page_obj.resources)
+    traced = _repair_forms(page.page_obj.resources)
     original = page.page_obj.contents
     contents = list(original)
-    clipped, notice = False, "Page %d: inline image data may stand in the text." % page.page_number
+    notice = "Page %d: inline image data may stand in the text." % page.page_number
     for index, item in enumerate(original):
         stream = stream_value(item)
         data = stream.get_data()
-        clipped |= b"W" in data and b"re" in data
+        traced |= b"W" in data and b"re" in data or b"Ts" in data
         repaired = _low_octal(data)
         if repaired != data:
             contents[index] = copy(stream)
@@ -1616,5 +1738,5 @@ def _inline_layout(page, found):
         if layout is not None:
             contents[index] = copy(stream)
             contents[index].data = bytes(layout)
-    if clipped or contents != original:
-        _clipped_layout(page, contents)
+    if traced or contents != original:
+        _traced_layout(page, contents)

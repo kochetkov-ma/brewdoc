@@ -892,6 +892,67 @@ def test_octal_overflow_inside_a_form_keeps_the_page(tmp_path):
     assert (code, "xAy" in markdown) == (0, True), "an odd escape in a form must not refuse the file"
 
 
+@pytest.mark.parametrize("name,data", [
+    ("ASCII85Decode", b"zz{{|~~~abc"), ("ASCIIHexDecode", b"4x5"), ("LZWDecode", b"\xff\xff\xff\xff"), ("RunLengthDecode", b"\x05a"),
+])
+def test_a_damaged_form_that_no_page_draws_does_not_refuse_the_file(tmp_path, name, data):
+    # GIVEN a page that names a form with unreadable data but never draws it
+    form = b"6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Filter /%s /Length %d >>\nstream\n%s\nendstream\nendobj\n"
+    path = tmp_path / "unused.pdf"
+    path.write_bytes(with_font(selfcheck.synthetic_pdf([text_op(72, 700, "one")]), FONT + b" >> >> /XObject << /X1 6 0 R /X2 <<",
+                               form % (name.encode(), len(data), data)))
+    # WHEN the file is converted
+    code, _receipt, markdown = service.run(path)
+    # THEN the page prints
+    assert (code, selfcheck.chapter_lines(markdown or "", "Page 1")) == (0, ["one"]), "only a drawn form may refuse a page"
+
+
+def test_program_code_in_prose_keeps_its_indentation(tmp_path):
+    # GIVEN prose around two lines of code in a fixed-pitch font and around numbered steps
+    prose = [(700, "Some words of prose stand over the code and are not part of it"), (640, "The steps of the method follow here")]
+    code = [(80, 680, "if value > limit:"), (100, 668, "return maximum"), (80, 656, "return value")]
+    steps = [(80, 620, "1: for each row do"), (80, 608, "2:"), (110, 608, "add the row"), (80, 596, "3: end for")]
+    content = "".join(text_op(72, y, text) for y, text in prose) + "".join(text_op(x, y, text) for x, y, text in steps)
+    content += "".join(text_op(x, y, text).replace("/F1", "/F2") for x, y, text in code)
+    path = tmp_path / "code.pdf"
+    path.write_bytes(with_font(selfcheck.synthetic_pdf([content]), FONT))
+    # WHEN the page is converted
+    _code, _receipt, markdown = service.run(path)
+    # THEN the code and the steps are blocks with their indentation and the prose is not
+    assert selfcheck.chapter_lines(markdown, "Page 1") == [
+        prose[0][1], "```", "if value > limit:", "   return maximum", "return value", "```",
+        prose[1][1], "```", "1: for each row do", "2:  add the row", "3: end for", "```"], "indentation is part of the code"
+
+
+def test_list_signs_stay_with_their_text(tmp_path):
+    # GIVEN a list whose signs are the letter `o` far before wrapped text
+    items = ["GV.OC-0%d: The mission is understood" % i for i in range(1, 6)]
+    commands = "".join(text_op(90, 700 - 30 * i, "o") + text_op(108, 700 - 30 * i, item) + text_op(108, 688 - 30 * i, "and informs the management of risk")
+                       for i, item in enumerate(items))
+    path = tmp_path / "list.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([commands]))
+    # WHEN the page is converted
+    _code, _receipt, markdown = service.run(path)
+    # THEN no line holds only the sign
+    assert selfcheck.chapter_lines(markdown, "Page 1") == [
+        line for item in items for line in ("o " + item, "and informs the management of risk")], "a list sign is no column"
+
+
+def test_numbers_of_two_chart_axes_keep_their_places(tmp_path):
+    # GIVEN two charts side by side whose axes have different steps
+    left = [(80, 700 - 30 * i, "%.1f" % (1 - i / 5)) for i in range(5)]
+    right = [(300, 692 - 20 * i, "%.1f" % (0.6 - i / 10)) for i in range(6)]
+    path = tmp_path / "charts.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf(["".join(text_op(*item) for item in left + right)]))
+    # WHEN the page is converted
+    _code, _receipt, markdown = service.run(path)
+    # THEN every number stays under the numbers of its own axis
+    lines = selfcheck.chapter_lines(markdown, "Page 1")
+    columns = [[line[:20].strip() for line in lines[1:-1]], [line[20:].strip() for line in lines[1:-1]]]
+    assert (lines[0], lines[-1], [[n for n in column if n] for column in columns]) == (
+        "```", "```", [[text for *_, text in left], [text for *_, text in right]]), "a tick belongs to one axis"
+
+
 def test_two_bad_streams_of_one_page_give_one_notice(tmp_path):
     # GIVEN a page whose contents hold an inline JPEG beside an unknown operator, in two streams
     document = selfcheck.synthetic_pdf([INLINE_JPEG + "a\xe9b "])
