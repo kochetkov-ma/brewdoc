@@ -4,9 +4,11 @@ import socket
 import html
 import base64
 import hashlib
+import io
 import json
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
@@ -307,6 +309,38 @@ def test_data_url_payloads_keep_exact_bytes_metadata_and_shared_recursive_callba
     assert "byte_start" not in calls[0][4], "decoded payload bytes must not claim original encoded-source offsets"
 
 
+def test_a_processing_instruction_has_a_valid_path_in_the_recovered_tree():
+    # GIVEN server code that a browser leaves in the page as a processing instruction
+    source = b"<p>a<?php echo 1 ?>b</p>"
+    context = InspectionContext()
+    document = context.document(source, "page.html", parent=None, location={"kind": "source"})
+    # WHEN the recovered tree is recorded
+    inspect_html(source, "page.html", context, document)
+    # THEN each child of the paragraph has its own XPath step
+    paths = [item["location"]["xpath"].partition("/p[1]/")[2] for item in context.components if item["kind"] == "dom_node"]
+    assert list(filter(None, paths)) == ["text()[1]", "processing-instruction()[1]", "text()[2]"], (
+        "a path that names no node type cannot be followed in the page")
+
+
+@pytest.mark.parametrize("media", ["application/octet-stream", "application/pdf"])
+def test_an_inline_archive_that_stores_a_pdf_is_not_read_as_a_pdf(media):
+    # GIVEN an archive whose first member is a stored PDF
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("report.pdf", b"%PDF-1.4\n%%EOF\n")
+    payload = stream.getvalue()
+    assert b"%PDF-" in payload[:1024], "the PDF header must lie within the searched bytes"
+    source = b'<object data="data:%s;base64,%s"></object>' % (media.encode(), base64.b64encode(payload))
+    context, calls = InspectionContext(), []
+    document = context.document(source, "data.html", parent=None, location={"kind": "source"})
+    # WHEN the page is inspected with a scanner for documents inside it
+    inspect_html(source, "data.html", context, document, scan_embedded=lambda *args, **_options: calls.append(args))
+    # THEN the exact bytes stay as an opaque part that no document reader opens
+    parts = [(context.payloads[item["artifact"]], item["disposition"]) for item in context.components
+             if item["kind"] == "data_url_payload"]
+    assert (parts, calls) == ([(payload, "opaque")], []), "an archive must never be named and opened as a PDF"
+
+
 @pytest.mark.parametrize("url", ["data:image/png;base64,%%%%", "data:text/plain,%GG", "data:image/png;base64,AQ="])
 def test_malformed_data_url_payloads_leave_explicit_incomplete_coverage(url):
     # GIVEN malformed inline bytes whose source URL remains intact
@@ -423,7 +457,7 @@ class NativeBlocker(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError("simulated native parser absence")
 sys.meta_path.insert(0, NativeBlocker())
 if mode == "unsupported-version":
-    sys.version_info = (3, 15, 0, "final", 0)
+    sys.version_info = (3, 16, 0, "final", 0)
 from brewdoc import inspect_document, read_document_artifact, run
 from brewdoc.selfcheck import synthetic_docx
 source, legacy = directory / "source.html", directory / "legacy.docx"
@@ -513,22 +547,6 @@ def test_script_data_resource_unknown_charset_keeps_bytes_and_incomplete_source_
     assert b"source()" in context.payloads.values(), "undecodable script bytes must remain retrievable"
     assert context.coverage[(document, "scripts")]["status"] == "partial", (
         "script declarations alone cannot complete unavailable literal-source decoding")
-
-
-def test_normal_markdown_contains_literal_data_script_source_in_active_content(tmp_path):
-    # GIVEN readable HTML whose script resource is available as UTF-8 data bytes
-    from brewdoc import run
-    code = 'window.message = "café";\r\n'
-    url = "data:application/javascript;charset=utf-8;base64," + base64.b64encode(code.encode()).decode()
-    source = tmp_path / "resource.html"
-    source.write_text('<p>Readable</p><script src="' + url + '"></script>', encoding="utf-8")
-    # WHEN normal conversion includes passive inspection findings
-    status, receipt, markdown = run(source)
-    active = markdown.split("## Active content\n", 1)[1].split("## Extracted content\n", 1)[0]
-    # THEN the resource is represented by literal source rather than only its encoded destination
-    assert (status, receipt["file_ok"]) == (0, True), "available static script source must preserve readable success"
-    assert code.rstrip("\r\n") in active, "normal Active content must include decoded literal Unicode script source"
-    assert '"mode":"source_only"' in active, "source recovery must explicitly avoid a runtime execution claim"
 
 
 @pytest.mark.parametrize("label", ["iso-8859-1", "ascii"])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import posixpath
 import quopri
 import re
 from email import policy
@@ -19,7 +20,7 @@ from brewdoc.common import BrewdocError
 _MAIL_CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms",
                       "attachments", "images", "external_references", "hidden_structures")
 _SUPPORTED = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
-                        ".ods", ".odt", ".odp", ".html", ".epub", ".eml", ".md", ".txt"))
+                        ".ods", ".odt", ".odp", ".html", ".htm", ".epub", ".eml", ".md", ".txt"))
 _ENCODED_WORD = re.compile(r"=\?([^?]+)\?([bBqQ])\?([^?]*)\?=")
 # Keep CRLF indivisible even when adjacent lines use different endings.
 _HEADER_SEPARATOR = re.compile(rb"(?>\r\n|[\r\n]){2}")
@@ -42,7 +43,7 @@ _MIME_SUFFIXES = {
 
 def _embedded_name(data, filename, media_type, charset, location, context):
     """Choose a supported attachment format from bounded source structure and hints."""
-    original_suffix = PurePath(filename or "").suffix.lower()
+    original_suffix = posixpath.splitext(filename or "")[1].lower()  # pathlib differs since Python 3.14
     hinted = _MIME_SUFFIXES.get(media_type) or (original_suffix if original_suffix in _SUPPORTED else None)
     base = filename or "mime-%s" % location["mime_path"]
     detected = None
@@ -58,7 +59,7 @@ def _embedded_name(data, filename, media_type, charset, location, context):
             detected = ".xls"
     elif hinted == ".eml" and re.match(rb"[!-9;-~]+:", data) and _HEADER_SEPARATOR.search(data):
         detected = ".eml"
-    elif hinted in (".html", ".txt", ".md"):
+    elif hinted in (".html", ".htm", ".txt", ".md"):
         context.check("decoded_bytes", context.consumed["decoded_bytes"] + len(data) * 4, location)
         text = data.decode(charset)
         context.charge("decoded_bytes", len(text.encode("utf-8")), location)
@@ -291,7 +292,7 @@ def _visit(raw: bytes, path: tuple[int, ...], depth: int, context: InspectionCon
                       context, document, location=dict(location, charset=charset))
         if supported:
             nested = scan_embedded(decoded, embedded_name, parent=document,
-                                   location=dict(location, charset=charset) if embedded_name.lower().endswith(".html") else location,
+                                   location=dict(location, charset=charset) if embedded_name.lower().endswith((".html", ".htm")) else location,
                                    component=component)
             context.finding(document, "attachments", "mime-embedded-document", location,
                             component=component, artifact=artifact, nested_document=nested)

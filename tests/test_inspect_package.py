@@ -779,7 +779,7 @@ def test_invalid_deflate_stream_keeps_its_encoded_bytes_and_later_member_invento
 
 
 @pytest.mark.parametrize("namespace", [WORD, "http://purl.oclc.org/ooxml/wordprocessingml/main"])
-def test_public_docx_form_descendant_name_and_default_are_recovered_in_normal_markdown(tmp_path, namespace):
+def test_public_docx_form_descendant_name_and_default_are_recovered_in_the_report(tmp_path, namespace):
     # GIVEN a readable DOCX whose form values exist only on descendant property attributes
     body = ('<w:p><w:r><w:t>Readable body</w:t></w:r></w:p>'
             '<w:p><w:r><w:fldChar w:fldCharType="begin"><w:ffData>'
@@ -795,15 +795,15 @@ def test_public_docx_form_descendant_name_and_default_are_recovered_in_normal_ma
     report = inspect_document(path)
     code, receipt, markdown = run(path)
     properties = [item for item in report["findings"] if item["kind"] == "form-property"]
-    # THEN individual properties retain their source QName and nearest control and become visible
+    # THEN individual properties retain their source QName and nearest control, and the summary counts the field
     assert ([(item["details"]["property"], item["details"]["value"], item["details"]["qname"],
               item["details"]["control_qname"], item["location"]["part"])
              for item in properties], code, receipt["file_ok"],
-            "FormNameNeedle" in markdown, "DefaultValueNeedle" in markdown) == (
+            "- Form fields: 1\n" in markdown) == (
         [("name", "FormNameNeedle", "{%s}name" % namespace, "{%s}ffData" % namespace, "word/document.xml"),
          ("enabled", None, "{%s}enabled" % namespace, "{%s}ffData" % namespace, "word/document.xml"),
          ("default", "DefaultValueNeedle", "{%s}default" % namespace, "{%s}textInput" % namespace, "word/document.xml")],
-        0, True, True, True,
+        0, True, True,
     ), "known form names and defaults cannot disappear behind complete form coverage or opaque whole-XML retrieval"
 
 
@@ -842,10 +842,11 @@ def test_legacy_form_checkbox_dropdown_and_macro_bindings_keep_scoped_original_v
              if item["kind"] == "form-macro-binding"],
             [item["text"] for item in report["findings"] if item["kind"] == "vba_module"
              and item["details"]["module_name"] == "testVBA"],
-            code, "CheckboxNeedle" in markdown, "SecondNeedle" in markdown, "Public Sub test()" in markdown) == (
+            code, markdown.split("## Source summary\n\n")[1].splitlines()[:3]) == (
         [("testVBA.test", "{%s}val" % WORD), ("ExitMacroNeedle", "{%s}val" % WORD)],
         ['Attribute VB_Name = "testVBA"\r\nPublic Sub test()\r\n    MsgBox "Hello from vba!"\r\nEnd Sub\r\n'],
-        0, True, True, True,
+        0, ["- Macros: 1 (`testVBA`)",
+            "- Actions: 2 (`testVBA.test`, `ExitMacroNeedle`)", "- Form fields: 2"],
     ), "bindings must remain literal and available VBA source must retain its independent passive extraction"
 
 
@@ -873,7 +874,7 @@ def test_nested_content_controls_keep_aliases_list_defaults_and_text_with_neares
              for item in report["findings"] if item["kind"] == "form-value"],
             [(item["details"]["value"], item["details"]["attributes"]["{%s}displayText" % WORD])
              for item in report["findings"] if item["kind"] == "form-property" and item["details"]["property"] == "listItem"],
-            code, "OuterAliasNeedle" in markdown, "InnerDefaultNeedle" in markdown) == (
+            code, "- Form fields: 2\n" in markdown, "InnerDefaultNeedle" in markdown) == (
         [("OuterAliasNeedle", owners[0]), ("InnerAliasNeedle", owners[1])],
         [("OuterDefaultNeedle", owners[0]), ("InnerDefaultNeedle", owners[1])],
         [("one", "DisplayOne"), ("two", "DisplayTwo")], 0, True, True,
@@ -948,17 +949,21 @@ def test_event_bindings_skip_writing_systems_and_empty_macros_but_keep_real_targ
     assert actual == expected, "font writing systems and empty macros must not hide or imitate real bindings"
 
 
-@pytest.mark.parametrize("namespace,element,expected", [
-    (SHEET, "comment", "B5"), (STRICT_SHEET, "comment", "B5"), (THREADED, "threadedComment", "B5"),
-    ("urn:other", "comment", None),
+@pytest.mark.parametrize("namespace,element,reference,place", [
+    (SHEET, "comment", "B5", {"cell": "B5"}), (STRICT_SHEET, "comment", "$b$5", {"cell": "B5"}),
+    (THREADED, "threadedComment", "B5", {"cell": "B5"}), (SHEET, "comment", "$A$1:B2", {"range": "A1:B2"}),
+    (SHEET, "comment", "", {}), (SHEET, "comment", "A1 B2", {}), (SHEET, "comment", "XFE1", {}),
+    (SHEET, "comment", "A1:B2:C3", {}),
+    ("urn:other", "comment", "B5", {}),
 ])
-def test_workbook_comment_text_names_its_cell(namespace, element, expected):
-    # GIVEN text before, inside and after a comment with a cell reference
-    xml = ('<list xmlns="%s"><author>Ann</author><%s ref="B5"><text><t>Check</t></text></%s>'
-           '<%s><text>No cell</text></%s></list>' % (namespace, *[element] * 4)).encode()
+def test_workbook_comment_text_names_its_cell(namespace, element, reference, place):
+    # GIVEN text before, inside, right after and well after a comment with a reference
+    xml = ('<list xmlns="%s"><author>Ann</author><%s ref="%s"><text><t>Check</t> it</text></%s>after'
+           '<%s><text>No cell</text></%s></list>' % (namespace, element, reference, *[element] * 3)).encode()
     # WHEN the package is inspected
     context, _document, _members, _nested = _inspect(_package([("xl/comments1.xml", xml)]), "source.xlsx")
-    # THEN only the text inside that comment carries its cell
-    actual = [(item["text"], item["location"].get("cell")) for item in context.findings if item["kind"] == "xml-text"]
-    assert actual == [("Ann", None), ("Check", expected), ("No cell", None)], (
-        "a comment must name its own cell and never lend it to other text")
+    # THEN only the text inside that comment carries its normalized cell or range
+    actual = [(item["text"], {key: item["location"][key] for key in ("cell", "range") if key in item["location"]})
+              for item in context.findings if item["kind"] in ("xml-text", "xml-tail")]
+    assert actual == [("Ann", {}), ("after", {}), ("Check", place), (" it", place), ("No cell", {})], (
+        "a comment must name its own valid cell and never lend it to other text")

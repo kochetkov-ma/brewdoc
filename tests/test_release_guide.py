@@ -23,10 +23,10 @@ def release(tmp_path):
     (tmp_path / "src/brewdoc").mkdir(parents=True)
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n', encoding="utf-8")
     (tmp_path / "src/brewdoc/__init__.py").write_text('__version__ = "1.2.3"\n', encoding="utf-8")
-    targets = {"linux-x64": {"archive": "tar.gz", "render_js": True, "verification_floor": "Linux"},
+    targets = {"linux-x64": {"archive": "tar.gz", "render_js": True, "verification_floor": "Ubuntu 22.04, glibc 2.35"},
                "windows-x64": {"archive": "zip", "render_js": False, "verification_floor": "Windows"},
                "macos-arm64": {"archive": "tar.gz", "render_js": True, "verification_floor": "macOS"}}
-    policy = {"schema": 1, "python": "3.12.14", "targets": targets,
+    policy = {"schema": 1, "python": "3.12.16", "targets": targets,
               "release_features": ["Accepted conversion"],
               "signing": {"linux": "Checksums", "windows": "Unsigned", "macos": "Ad hoc"},
               "npm": {"name": "brewdoc", "node": "24.24.0", "npm": "12.2.3", "packages": {
@@ -40,7 +40,7 @@ def release(tmp_path):
         (tmp_path / name).write_bytes(payload)
         archive = {"filename": name, "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
         native["targets"][target] = {"schema": 1, "version": "1.2.3", "source_sha": "a" * 40,
-                                      "python": "3.12.14", "target": target, "archive": archive,
+                                      "python": "3.12.16", "target": target, "archive": archive,
                                       "minimum_tested": facts["verification_floor"], "signing": policy["signing"]}
         checksums.append(f"{archive['sha256']}  {name}")
     (tmp_path / "SHA256SUMS").write_text("\n".join(sorted(checksums)) + "\n", encoding="ascii")
@@ -169,25 +169,32 @@ def test_public_claims_require_complete_matching_availability(release, section):
         admit(release, "public")
 
 
-@pytest.mark.parametrize("text", ["pip install brewdoc==1.2.4",
-                                 "https://github.com/kochetkov-ma/brewdoc/releases/download/v1.2.4/brewdoc-1.2.4-linux-x64.tar.gz",
-                                 "https://github.com/kochetkov-ma/brewdoc/releases/download/v1.2.3/brewdoc-1.2.2-linux-x64.tar.gz",
-                                 "https://github.com/kochetkov-ma/brewdoc/releases/download/v1.2.3/brewdoc-1.2.3-linux-arm64.tar.gz",
-                                 "https://github.com/kochetkov-ma/brewdoc/blob/v1.2.2/INSTALL.md"])
-def test_guide_version_drift_refuses(release, text):
-    # GIVEN a stale versioned install/download command
+@pytest.mark.parametrize("text,wrong", [
+    ("pip install brewdoc==1.2.4", "brewdoc==1.2.4"),
+    ("npm install brewdoc@1.2.2 or brewdoc@1.2.2", "brewdoc@1.2.2"),
+    ('$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v1.2.4"', "/releases/download/v1.2.4"),
+    ("$base/brewdoc-1.2.2-windows-x64.zip", "brewdoc-1.2.2-windows-x64.zip"),
+    ("/releases/download/v1.2.3/SHA256SUM", "/releases/download/v1.2.3/SHA256SUM"),
+    ("/releases/download/v1.2.3/brewdoc-1.2.3-linux-arm64.zip", "/releases/download/v1.2.3/brewdoc-1.2.3-linux-arm64.zip"),
+    (f"{guide.REPOSITORY}/blob/v1.2.2/docs/cli.md {guide.REPOSITORY}/blob/v1.2.1/LICENSE",
+     f"{guide.REPOSITORY}/blob/v1.2.2/docs/cli.md, {guide.REPOSITORY}/blob/v1.2.1/LICENSE"),
+], ids=["python", "npm", "download-address", "archive-name", "unknown-file", "unknown-target", "page-links"])
+def test_guide_version_drift_refuses(release, text, wrong):
+    # GIVEN a page with a version, address or file of another release
     policy = json.loads((release[0] / ".github/distribution.json").read_text(encoding="utf-8"))
-    current = "pip install brewdoc==1.2.3\nbrewdoc --version"
-    assert guide.check_document(current, "1.2.3", policy) is None, "the exact current commands must pass"
-    # WHEN a maintained guide is checked against the metadata version
-    # THEN incorrect release selection refuses
-    with pytest.raises(ValueError, match="guide"):
-        guide.check_document(text, "1.2.3", policy)
+    current = ("brewdoc==1.2.3 brewdoc@1.2.3 /releases/download/v1.2.3/brewdoc-1.2.3-windows-x64.zip. "
+               f"{guide.REPOSITORY}/blob/v1.2.3/LICENSE {guide.REPOSITORY}/blob/v1.0.0/benchmarks/results/1.0.0/speed.md")
+    assert guide.check_document("INSTALL.md", current, "1.2.3", policy) is None, "current values and saved results must pass"
+    # WHEN it is checked against the version of the package
+    with pytest.raises(ValueError) as refusal:
+        guide.check_document("INSTALL.md", text, "1.2.3", policy)
+    # THEN the refusal names the page and each wrong value once
+    assert str(refusal.value) == f"INSTALL.md differs from release 1.2.3: {wrong}", "a failed CI run must show what to edit"
 
 
 @pytest.mark.parametrize("stale", [
-    "brewdoc[render-js]==0.10.0", "brewdoc@0.10.1", "/releases/download/v0.10.1/SHA256SUMS",
-    "/releases/download/v0.10.0/brewdoc-0.10.1-linux-x64.tar.gz", f"{guide.REPOSITORY}/blob/v0.10.0/INSTALL.md",
+    "brewdoc[render-js]==0.10.0", "brewdoc@0.10.1", "/releases/download/v0.10.1",
+    "brewdoc-0.10.1-linux-x64.tar.gz", f"{guide.REPOSITORY}/blob/v0.10.0/INSTALL.md",
 ])
 def test_pypi_patch_keeps_downloads_and_npm_on_previous_release(release, capsys, stale):
     # GIVEN a Python-only patch with older native and npm packages
@@ -206,7 +213,7 @@ def test_pypi_patch_keeps_downloads_and_npm_on_previous_release(release, capsys,
         guide.main(argv)
     # THEN a release on one channel cannot change another channel's instructions
     assert (refusal.value.code, capsys.readouterr().err) == (
-        1, "Release guide refused: Maintained guide version or asset differs\n"), "reject channel drift"
+        1, f"Release guide refused: INSTALL.md differs from release 0.10.1: {stale}\n"), "reject channel drift"
 
 
 def test_complete_release_checksum_inventory_admits_native_and_npm_assets(release):
@@ -276,19 +283,21 @@ def test_renderer_links_all_admitted_native_archives_and_versioned_install_guide
     assert f"{guide.REPOSITORY}/blob/v1.2.3/INSTALL.md" in body, "full guide must use the same immutable version"
 
 
-def test_cli_checks_install_guide_version_drift(release, capsys):
-    # GIVEN current README and llms commands plus a stale full installation guide
+@pytest.mark.parametrize("stale", ["INSTALL.md", "docs/cli.md"])
+def test_cli_names_the_guide_with_another_version(release, capsys, stale):
+    # GIVEN current guides and one that still names the previous version
     checkout = release[0]
+    (checkout / "docs").mkdir()
     assert guide.project_version(checkout) == "1.2.3", "the package metadata and API versions must agree"
-    for name in ("README.md", "llms.txt"):
+    for name in ("README.md", "llms.txt", "INSTALL.md", "docs/cli.md"):
         (checkout / name).write_text("python -m pip install brewdoc==1.2.3\n", encoding="utf-8")
-    (checkout / "INSTALL.md").write_text("python -m pip install brewdoc==1.2.2\n", encoding="utf-8")
+    (checkout / stale).write_text("python -m pip install brewdoc==1.2.2\n", encoding="utf-8")
     # WHEN the maintained-document CLI validates all consumer entry points
     with pytest.raises(SystemExit) as refusal:
         guide.main(["check", "--checkout", str(checkout)])
-    # THEN stale full instructions fail even when the summaries remain current
+    # THEN the message leads to the page and the value
     assert (refusal.value.code, capsys.readouterr().err) == (
-        1, "Release guide refused: Maintained guide version or asset differs\n"), "INSTALL.md must share the metadata version"
+        1, f"Release guide refused: {stale} differs from release 1.2.3: brewdoc==1.2.2\n"), "every guide shares the package version"
 
 
 def test_cli_refusal_preserves_an_existing_reviewed_body(release, capsys):
@@ -336,7 +345,7 @@ def test_cli_navigation_resolves_ordered_sections_and_preserves_channel_truth(
     # WHEN the actual rendering CLI writes its version-bound release body
     code, body = render_cli(release, phase)
     # THEN top links resolve unique sections and installation/download claims follow admission
-    navigation = "[Release notes](#release-notes) | [Installation](#installation) | [Downloads](#downloads) | [Documentation](#documentation)"
+    navigation = "[Release notes](#user-content-release-notes) | [Installation](#user-content-installation) | [Downloads](#user-content-downloads) | [Documentation](#user-content-documentation)"
     sections = re.findall(r'^<a name="([^"]+)"></a>\n## ([^\n]+)', body, re.MULTILINE)
     before_rule, _separator, after_rule = body.partition("\n---\n")
     installation = body.partition("## Installation\n")[2].partition('<a name="downloads"></a>')[0]
@@ -364,6 +373,18 @@ def test_cli_navigation_resolves_ordered_sections_and_preserves_channel_truth(
         [record["archive"]["filename"] for record in facts["targets"].values()] + ["SHA256SUMS"],
         ["FORMATS.md", "INSTALL.md", "README.md"],
     ), "release navigation, versioned installation and available native/registry channels must remain coherent"
+
+
+@pytest.mark.parametrize("link", ["#downloads", "#user-content-files"], ids=["without-prefix", "unknown-section"])
+def test_release_notes_refuse_a_navigation_link_that_would_not_scroll(release, link):
+    # GIVEN valid rendered notes in which one link misses the anchor that GitHub generates
+    facts = admit(release, "public")
+    body = guide.render(facts)
+    assert body.count("](#user-content-downloads)") == 1, "the unchanged notes link every section once"
+    # WHEN the notes are checked before they are written
+    # THEN the wrong link is refused
+    with pytest.raises(ValueError, match="^Release notes navigation differs from its anchors$"):
+        guide.check_document("notes.md", body.replace("#user-content-downloads", link), "1.2.3", facts["policy"])
 
 
 def test_cli_notes_group_supplied_changes_examples_and_pr_before_installation(release, capsys):

@@ -1,5 +1,6 @@
 """Own a bounded QuickJS runtime through its pinned public 64-bit ABI."""
 
+import contextlib
 import ctypes
 import importlib.metadata
 import importlib.util
@@ -75,7 +76,7 @@ def _library() -> ctypes.CDLL:
         from pathlib import Path
 
         if (machine not in ('amd64', 'x86_64') or sys.implementation.name != 'cpython'
-                or not (3, 12) <= sys.version_info < (3, 15) or sysconfig.get_config_var('Py_GIL_DISABLED')):
+                or not (3, 12) <= sys.version_info < (3, 16) or sysconfig.get_config_var('Py_GIL_DISABLED')):
             raise NativeUnavailableError('JavaScript native ABI is unavailable on this platform')
         # The Windows Python extension exports only PyInit__quickjs.
         dll = Path(__file__).resolve().parents[1] / '_vendor' / 'quickjs-windows-x64.dll'
@@ -100,6 +101,12 @@ def process_memory() -> int:
         from .windows import process_memory as windows_memory
         return windows_memory()
     import resource
+    if sys.platform == 'linux':
+        # ru_maxrss outlives exec and can hold the caller's peak. Without /proc it still bounds this process.
+        with contextlib.suppress(OSError), open('/proc/self/status', 'rb') as status:
+            for line in status:
+                if line.startswith(b'VmHWM:'):
+                    return int(line.split()[1]) * 1024
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return rss if sys.platform == 'darwin' else rss * 1024
 
@@ -907,7 +914,7 @@ class Context:
         count = 0
         while self.lib.JS_IsJobPending(self.runtime):
             if self.job_count >= 2000:
-                raise NativeError('native job count exceeded', resource=True)
+                raise NativeError('native job count exceeded', resource=True, fallback='jobs')
             context = _PTR()
             state = self.lib.JS_ExecutePendingJob(self.runtime, ctypes.byref(context))
             self._check(_Value(_Union(integer=0), 6 if state < 0 else 3))

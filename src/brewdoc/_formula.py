@@ -5,10 +5,11 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, replace
-from itertools import cycle
+from itertools import batched, cycle
 from xml.etree.ElementTree import Element
 
 from ._symbols import symbol_text
+from .common import _TYPED_FRACTION, _TYPED_SCRIPT, FOLD
 
 # (name, text, children, attributes) with MathML local names; text between children is a nameless node.
 type Node = tuple[str, str, list[Node], dict[str, str | None]]
@@ -37,6 +38,19 @@ _OVER = {character: (name, characters[0]) for name, characters in {
 _UNDER = {character: (name, characters[0]) for name, characters in {
     "underline": "\u0332\u0331¯‾―_", "underbrace": " ⏟⏞︸", "underbracket": " ⎵",
 }.items() for character in characters.strip()}
+# Signs that folding to ASCII would lose or turn into another value, each before its ASCII form.
+_ASCII_SIGNS = dict(batched("""
+    · * ⋅ * ∗ * ∙ * ∓ -/+ ∕ / ⁄ / ∶ : ∣ | ‖ || ∥ || ≈ ~= ∼ ~ ≡ === ≪ << ≫ >> ⟨ < ⟩ > ⋯ ... ″ '' ‴ ''' ⁗ ''''
+    ⇒ => ⟹ => ⇔ <=> ⟺ <=> ↔ <-> ⟶ -> ⟵ <- ∑ sum ∏ prod ∫ int ∬ iint ∭ iiint ∮ oint √ sqrt ∞ infinity ∂ partial
+    ∇ nabla ∅ emptyset ∀ forall ∃ exists ¬ not ° deg ħ hbar""".split(), 2))
+_ASCII_SIGNS |= {sign: " %s " % word for sign, word in batched(
+    "× times ∈ in ∉ notin ⊂ subset ⊆ subseteq ∪ union ∩ intersection ∝ propto ∧ and ∨ or".split(), 2)}
+# Letters with their combining marks. In a group of up to three, accents belong to symbols, as in `mẍ`.
+_MARKS = "[\u0300-\u036f\u20d0-\u20f0]"
+_LETTERS = re.compile(r"(?:[^\W\d_]%s*)+" % _MARKS)
+_LETTER = re.compile("(.)(%s*)" % _MARKS)
+_SYMBOL_GROUP = 3
+_GREEK = re.compile(r"GREEK (?:(SMALL|CAPITAL) LETTER (?:FINAL )?|(?:LUNATE )?)(\w+)(?: SYMBOL| WITH .*)?")
 # Office objects as (MathML name, parts in MathML order); without parts every argument counts.
 _OFFICE = {
     "acc": ("mover", ("e", "chr")), "bar": ("munder", ("e", "chr")), "groupChr": ("munder", ("e", "chr")),
@@ -142,12 +156,19 @@ def _token(name: str, text: str) -> _Piece:
     return _Piece(text, start, end, shape)
 
 
-def _tokens(name: str, source: str) -> list[_Piece]:
-    """Split a leaf at invisible operators and keep the outer spaces of text."""
+def _tokens(name: str, source: str, preserve_unicode: bool) -> list[_Piece]:
+    """Split a leaf at invisible operators and keep the outer spaces of text; in ASCII `½` is a built fraction."""
     pieces = []
-    for part in re.split("([\u2061-\u2064])", source.translate(_ITALIC).replace("\u200b", "")):
+    parts = re.split("([\u2061-\u2064])", source.translate(_ITALIC).replace("\u200b", ""))
+    if not preserve_unicode:
+        parts = [item for part in parts for item in re.split("(%s)" % _TYPED_FRACTION.pattern, part)]
+    for part in parts:
         if part in _INVISIBLE:
             pieces.append(_INVISIBLE[part])
+            continue
+        if not preserve_unicode and _TYPED_FRACTION.fullmatch(part):
+            numerator, denominator = unicodedata.normalize("NFKD", part).split("⁄")
+            pieces.append(_fraction(_token("mn", numerator), _token("mn", denominator)))
             continue
         text = " ".join(part.split())
         outer = part if name in ("", "mtext") else ""
@@ -359,12 +380,13 @@ def _scripted(base: _Piece, scripts: list[tuple[str, _Piece]], stacked: bool = F
                   "sub" if only_sub else "script")
 
 
-def _stacked(base: _Piece, scripts: list[tuple[str, _Piece]]) -> _Piece:
-    """Write what stands above or below a base as accent, limit or, on an operand, as function."""
+def _stacked(base: _Piece, scripts: list[tuple[str, _Piece]], preserve_unicode: bool) -> _Piece:
+    """Write what stands above or below a base as accent, limit or, on an operand and in ASCII, as function."""
     for mark, script in scripts:
         name, combining = (_OVER if mark == "^" else _UNDER).get(
             script.text if isinstance(script.text, str) else "", ("", ""))
-        if name and combining != " " and base.shape == "character" and base.start in ("letter", "number"):
+        if (name and combining != " " and preserve_unicode
+                and base.shape == "character" and base.start in ("letter", "number")):
             short = isinstance(base.text, str) and len(base.text) < 3
             text = unicodedata.normalize("NFC", base.text + combining) if short else [base.text, combining]
             base = replace(base, text=text)
@@ -404,7 +426,7 @@ def _fenced(attributes: dict[str, str | None], arguments: list[list[_Piece]]) ->
     return [*([_token("mo", opening)] if opening else []), *inner, *([_token("mo", closing)] if closing else [])]
 
 
-def _built(node: Node, arguments: list[list[_Piece]]) -> list[_Piece]:
+def _built(node: Node, arguments: list[list[_Piece]], preserve_unicode: bool) -> list[_Piece]:
     """Return the pieces of an element whose children are separate arguments."""
     name, _text, _children, attributes = node
     if name == "mfenced":
@@ -436,7 +458,9 @@ def _built(node: Node, arguments: list[list[_Piece]]) -> list[_Piece]:
         grouped = before.text and base.text and base.shape in ("fraction", "numbers", "row")
         return [before, _bracketed(base) if grouped else base]
     scripts = list(zip(_SCRIPTS[name], rows[1:]))
-    return [_scripted(rows[0], scripts) if name.startswith("ms") else _stacked(rows[0], scripts)]
+    if name.startswith("ms"):
+        return [_scripted(rows[0], scripts)]
+    return [_stacked(rows[0], scripts, preserve_unicode)]
 
 
 def _argument_count(node: Node, count: int) -> int:
@@ -463,8 +487,57 @@ def _attach(pieces: list[_Piece], mark: str, script: _Piece) -> None:
     pieces.append(_scripted(base, [(mark, script)]))
 
 
-def linear_formula(node: Node) -> str:
-    """Write a formula as plain text on one line, with brackets wherever grouping would be lost."""
+def _ascii_sign(character: str) -> str:
+    """Name a sign or Greek letter with `\0` around it; any other character stays for folding, which counts losses."""
+    plain = unicodedata.normalize("NFKD", character)
+    sign = plain if len(plain) == 1 else character
+    name = unicodedata.name(sign, "")
+    if sign in _ASCII_SIGNS:
+        written = _ASCII_SIGNS[sign]
+    elif greek := _GREEK.fullmatch(name):
+        written = greek[2].lower().replace("lamda", "lambda")          # Unicode's own spelling
+        written = written.capitalize() if greek[1] == "CAPITAL" else written
+    elif name and unicodedata.category(sign)[0] in "PS" and sign not in FOLD and not plain.isascii():
+        written = "[%s]" % name.lower()
+    else:
+        return character
+    return "\0%s\0" % written
+
+
+def _ascii_text(text: str, tally: dict) -> str:
+    """Write formula text in ASCII signs and names; the accents that a longer word loses are counted."""
+    def script(match: re.Match[str]) -> str:
+        plain = unicodedata.normalize("NFKD", match.group())
+        return ("^" if match[1] else "_") + (plain if len(plain) == 1 else "(%s)" % plain) + "\0"
+
+    def letters(match: re.Match[str]) -> str:
+        if match.group().isascii():
+            return match.group()
+        written, group = [], _LETTER.findall(match.group())
+        for letter in map("".join, group):
+            accented = _LETTER.fullmatch(unicodedata.normalize("NFD", letter))
+            if accented is None or not accented[2] or not (accented[1].isascii() or _GREEK.fullmatch(
+                    unicodedata.name(accented[1], ""))):
+                written.append(letter)            # its folding counts a loss
+                continue
+            names = [_OVER.get(mark, _UNDER.get(mark, ("",)))[0] for mark in accented[2]]
+            if len(group) <= _SYMBOL_GROUP and all(names):
+                written += ["\0", *(name + "(" for name in reversed(names)), accented[1], ")" * len(names), "\0"]
+            else:
+                tally["dropped"]["non_ascii_replaced"] += len(names)
+                written.append(accented[1])
+        return "".join(written)
+
+    text = _LETTERS.sub(letters, _TYPED_SCRIPT.sub(script, text))
+    text = "".join(_ascii_sign(character) if character > "~" else character for character in text)
+    # A name needs a space only beside another letter or digit.
+    return re.sub("(?<=[^\\W_])\0+(?=[^\\W_])", " ", text).replace("\0", "")
+
+
+def linear_formula(node: Node, *, ascii_tally: dict | None = None) -> str:
+    """Write a formula as plain text on one line, with brackets wherever grouping would be lost.
+    With `ascii_tally`, name signs and Greek letters as in `sum_(i=1)^n alpha`; other letters fold later, counted."""
+    preserve_unicode = ascii_tally is None
     written: list[_Piece] = []
     pending: list[tuple[Node, list[_Piece], list[list[_Piece]] | None]] = [(node, written, None)]
     while pending:
@@ -474,7 +547,7 @@ def linear_formula(node: Node) -> str:
             if name in ("sub", "sup"):
                 _attach(pieces, "_" if name == "sub" else "^", _row(arguments[0]))
             else:
-                pieces += _built(node, arguments)
+                pieces += _built(node, arguments, preserve_unicode)
             continue
         content = _content(node)
         if name in _UNWRITTEN:
@@ -484,7 +557,7 @@ def linear_formula(node: Node) -> str:
         elif name == "br" or name == "mspace" and _VISIBLE_SPACE.match(attributes.get("width") or ""):
             pieces.append(_SPACE)
         elif name in _TOKENS and not node[2]:
-            pieces += _tokens(name, text)
+            pieces += _tokens(name, text, preserve_unicode)
         else:
             if name == "mtext":
                 content = [(name, text, [], {}), *node[2]]
@@ -504,7 +577,8 @@ def linear_formula(node: Node) -> str:
             parts.append(text)
         else:
             texts.extend(reversed(text))
-    return " ".join("".join(parts).split())
+    text = "".join(parts)
+    return " ".join((text if ascii_tally is None else _ascii_text(text, ascii_tally)).split())
 
 
 def _local_name(name: str) -> str:

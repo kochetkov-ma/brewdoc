@@ -9,18 +9,22 @@ from collections import Counter
 from copy import copy
 from itertools import groupby, pairwise
 
+from pdfminer.encodingdb import name2unicode
+from pdfminer.layout import LTChar
 from pdfminer.pdfinterp import PDFPageInterpreter
-from pdfminer.pdftypes import resolve1, stream_value
+from pdfminer.pdftypes import list_value, resolve1, stream_value
+from pdfminer.psparser import PSLiteral
 from pdfminer.utils import apply_matrix_pt, get_bound
 from pdfplumber.page import PDFPageAggregatorWithMarkedContent
-from pdfplumber.utils import extract_text, extract_words, get_bbox_overlap
+from pdfplumber.utils import extract_text, extract_words, get_bbox_overlap, resolve_and_decode
 from pdfplumber.utils.exceptions import PdfminerException
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._pdf_content import ContentError, iter_content
 from brewdoc._pdf_fonts import PDF_FONT_GLYPHS, type1_encoding
+from brewdoc._pdf_lines import MARGIN_BAND, WIDE_GAP, WORD_GAP, _gaps, _line_chars, _tabular_run, _text_lines, is_tabular, space_unit
 from brewdoc._pdf_tables import SNAP as RULE_SNAP
-from brewdoc._pdf_tables import SUBSCRIPT, WORD_GAP, Component, Resolved, components, paired_component, resolve
+from brewdoc._pdf_tables import SUBSCRIPT, Component, Resolved, components, paired_component, resolve
 from brewdoc.common import CID_RE, head_key, sanitise
 
 # Layout thresholds, measured on real documents.
@@ -31,14 +35,10 @@ GUTTER_BAND = (0.35, 0.65)   # a gutter sits near the middle; a margin is not a 
 GUTTER_MIN_CHARS = 40    # below this a region has no histogram worth reading
 WIDE_TABLE = 0.60        # a lined table this wide means the page is a table, not two columns
 BLANK_BAND = 1.6         # a vertical gap this many line-heights wide separates two regions
-WIDE_GAP = 2.5           # an inter-word gap this many space-widths wide is a column boundary
-MIN_WIDE_GAPS = 2        # a tabular line has at least this many of them
 MIN_TABULAR_LINES = 2    # one aligned line is a heading, not a table
 COLUMN_TOLERANCE = 3.0   # two column starts this close are the same column
 MIN_SHARED_COLUMNS = 2   # two-column prose shares one start (the gutter); a table shares more
 MIN_REGION = 4.0         # a band thinner than this holds no line
-DEFAULT_SPACE = 2.5      # the space width assumed when a region has no gap to measure
-MARGIN_BAND = 0.08       # the share of page height a running head or folio sits in
 MIN_RULE_COLUMNS = 4     # a rule cut into fewer pieces is an underline, not a column grid
 GRID_ROW_COLUMNS = 3     # a row filling this many columns is using the grid
 GRID_ROW_SHARE = 3       # and one row in this many must, or the band is prose beside a rule
@@ -54,29 +54,6 @@ PDF_GLYPHS = {"−": "-", "α": "[alpha]", "β": "[beta]", "θ": "[theta]", "π"
               "∈": "[in]", "≻": "[succeeds]", "∑": "[sum]", "∏": "[product]",
               "∼": "~", "∗": "*", "ˆ": "^", "′": "[prime]", "·": "[middle-dot]",
               "×": "[times]", "†": "[dagger]", "‡": "[double-dagger]", "̸": "[overlay:0338]"}
-
-
-def _line_chars(line) -> list:
-    return sorted((c for c in line["chars"] if c["text"].strip()), key=lambda c: c["x0"])
-
-
-def _gaps(chars) -> list[float]:
-    return [b["x0"] - a["x1"] for a, b in pairwise(chars) if b["x0"] - a["x1"] > 0]
-
-
-def space_unit(lines) -> float:
-    """The width of one word space in this region: the median inter-char gap, at any font size."""
-    gaps = [gap for line in lines for gap in _gaps(_line_chars(line))]
-    return statistics.median(gaps) if gaps else DEFAULT_SPACE
-
-
-def is_tabular(line, unit: float) -> bool:
-    """A line with several column-wide gaps. Not the two-column test: see `aligned_columns`."""
-    chars = _line_chars(line)
-    if len(chars) < 3:
-        return False
-    threshold = max(4.0, WIDE_GAP * unit)
-    return sum(1 for gap in _gaps(chars) if gap >= threshold) >= MIN_WIDE_GAPS
 
 
 def detect_gutter(chars, width: float) -> float | None:
@@ -182,55 +159,6 @@ def _bands(lines) -> list[list]:
         else:
             bands[-1].append(current)
     return bands
-
-
-def _tabular_run(flags: list[bool]) -> tuple[int, int]:
-    """Return the longest half-open true run, retaining the earliest run when lengths tie."""
-    best, start, index = (0, 0), 0, 0
-    while index < len(flags):
-        if not flags[index]:
-            index += 1
-            continue
-        start = index
-        while index < len(flags) and flags[index]:
-            index += 1
-        if index - start > best[1] - best[0]:
-            best = (start, index)
-    return best
-
-
-def _prose_runs(entry):
-    """Separate overlapping source runs before geometric sorting interleaves their letters."""
-    chars = entry["chars"]
-    if not any(left["_source_index"] > right["_source_index"] for left, right in pairwise(chars)):
-        return [entry["text"]]
-    source = {char["_source_index"]: char for char in chars}
-    runs = [[]]
-    for index in sorted(source):
-        char = source[index]
-        if runs[-1] and char["x1"] <= runs[-1][-1]["x0"]:
-            runs.append([])
-        runs[-1].append(char)
-    if any(min(first[-1]["x1"], second[-1]["x1"]) - max(first[0]["x0"], second[0]["x0"])
-           >= min(first[0]["size"], second[0]["size"]) for first, second in pairwise(runs)):
-        return [extract_text(run, **WORD_GAP) for run in runs]
-    return [entry["text"]]
-
-
-def _text_lines(page, band, tally: dict, margins: list[str], *, preserve_unicode: bool = True) -> list[str]:
-    # Registered on the rendered strings: a column split turns one running head into two.
-    height = page.bbox[3] - page.bbox[1]
-    top, bottom = page.bbox[1] + MARGIN_BAND * height, page.bbox[3] - MARGIN_BAND * height
-    out = []
-    for entry in band:
-        for run in _prose_runs(entry):
-            text = sanitise(run, tally, preserve_unicode=preserve_unicode).strip()
-            if not text:
-                continue
-            if entry["top"] <= top or entry["bottom"] >= bottom:
-                margins.append(text)
-            out.append(text)
-    return out
 
 
 def _layout_block(page, band, tally: dict, *, preserve_unicode: bool = True) -> list[str]:
@@ -1527,8 +1455,77 @@ def _clipped_layout(page, contents):
             char["_clip"] = clip
 
 
-def _inline_layout(page):
-    """Recover text clips and mask false inline JPEG terminators for pdfminer layout only."""
+def _named_codes(manager):
+    """Correct each loaded font by the glyph names of its encoding, where pdfminer guesses or gives U+FFFD."""
+    load, done = manager.get_font, set()
+
+    def get_font(objid, spec):
+        font = load(objid, spec)
+        if objid in done:
+            return font
+        if objid:
+            done.add(objid)
+        encoding, letters = resolve1(spec.get("Encoding")), getattr(font, "cid2unicode", None)
+        if letters is None or not isinstance(encoding, dict):
+            return font
+        mapped = getattr(font.unicode_map, "cid2unichr", {})
+        code = 0
+        for item in list_value(encoding.get("Differences", [])):
+            if isinstance(item, int):
+                code = item
+            elif isinstance(item, PSLiteral):
+                try:
+                    letter = name2unicode(item.name)
+                except (KeyError, ValueError):
+                    # pdfminer keeps the letter of the base encoding; old TeX fonts name ASCII codes `a49` for `1`.
+                    if code > 127 and item.name != ".notdef":
+                        letters.pop(code, None)
+                else:
+                    if mapped.get(code) in ("", "\ufffd"):
+                        mapped[code] = letter
+                code += 1
+        return font
+
+    manager.get_font = get_font
+
+
+_GLYPH = ("adv", "height", "matrix", "mcid", "size", "tag", "upright", "width", "x0", "x1", "y0", "y1", "fontname")
+
+
+def _char_objects(page):
+    """Copy glyph attributes as they are; pdfplumber searches each one for references, and glyphs hold none."""
+    general = page.process_object
+    left, top = page.mediabox[:2]
+
+    def convert(item):
+        if type(item) is not LTChar or isinstance(item.fontname, bytes):
+            return general(item)
+        char = {key: getattr(item, key) for key in _GLYPH}
+        char["object_type"], char["page_number"], char["text"] = "char", page.page_number, item.get_text()
+        char["ncs"] = resolve_and_decode(item.ncs.name)
+        state = item.graphicstate
+        for key, value in (("stroking_color", state.scolor), ("non_stroking_color", state.ncolor)):
+            char[key] = value if isinstance(value, tuple) else (value,)
+        char["top"], char["bottom"] = page.height - item.y1 + top, page.height - item.y0 + top
+        char["doctop"] = page.initial_doctop + char["top"]
+        if left:
+            char["x0"], char["x1"] = item.x0 + left, item.x1 + left
+        return char
+
+    page.process_object = convert
+
+
+def _low_octal(data: bytes) -> bytes:
+    """Write octal escapes above 377 as PDF programs read them, without the overflow bit; pdfminer refuses the page."""
+    if not re.search(rb"\\[4-7][0-7]{2}", data):
+        return data
+    return re.sub(rb"(?s)\\(?:[^4-7]|([4-7])(?=[0-7]{2}))",
+                  lambda escape: b"\\%d" % (int(escape[1]) - 4) if escape[1] else escape[0], data)
+
+
+def _inline_layout(page, found):
+    """Recover text clips and repair page contents for pdfminer layout only: octal escapes, false JPEG terminators."""
+    _char_objects(page)
     original = page.page_obj.contents
     contents = list(original)
     clipped = False
@@ -1536,6 +1533,10 @@ def _inline_layout(page):
         stream = stream_value(item)
         data = stream.get_data()
         clipped |= b"W" in data and b"re" in data
+        repaired = _low_octal(data)
+        if repaired != data:
+            contents[index] = copy(stream)
+            contents[index].data = data = repaired
         if b"\xff\xd8" not in data or b"BI" not in data or data.count(b"EI") < 2:
             continue
         # Normalize CRLF only for framing, preserving offsets into the original stream.
@@ -1552,7 +1553,8 @@ def _inline_layout(page):
                     if layout is None:
                         layout = bytearray(data)
                     layout[start + match.start()] = 0
-        except (ContentError, InspectionLimit):
+        except (ContentError, InspectionLimit, UnicodeDecodeError):
+            found.append("Page %d: inline image data may stand in the text." % page.page_number)
             continue
         if layout is not None:
             contents[index] = copy(stream)

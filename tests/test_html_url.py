@@ -260,7 +260,7 @@ JS_ENVELOPE = {
     "engine": {"name": "quickjs-ng", "version": None, "dom_name": "linkedom", "dom_version": None},
     "unsupported_resources": ["stylesheets", "images", "subframes", "media", "service_workers",
                               "websockets", "web_rtc", "navigation", "layout", "canvas",
-                              "shadow_roots", "browser_state", "parser_blocking_order",
+                              "closed_shadow_roots", "browser_state", "parser_blocking_order",
                               "async_script_order"], "render_js": "always"}
 RAN_ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
               "dom_name": "linkedom", "dom_version": "0.18.14"}
@@ -1003,13 +1003,16 @@ def test_url_document_with_render_js_records_javascript_as_not_applied(htmlurl, 
     ), "documents must skip JS capture and say so in the receipt"
 
 
-@pytest.mark.parametrize("headers,build,suffix", [
-    ((("Content-Type", "application/pdf"),), docx_bytes, ".pdf"),
-    ((("Content-Type", DOCX_TYPE),), pdf_bytes, ".docx"),
-    ((("Content-Type", XLSX_TYPE),), lambda path: zones_book(path).read_bytes(), ".xlsx"),
+@pytest.mark.parametrize("headers,build,suffix,reason", [
+    ((("Content-Type", "application/pdf"),), docx_bytes, ".pdf",
+     "URL document does not match its media type: labelled a PDF (.pdf), holds a Word document (.docx)"),
+    ((("Content-Type", DOCX_TYPE),), pdf_bytes, ".docx",
+     "URL document does not match its media type: labelled a Word document (.docx), holds a PDF (.pdf)"),
+    ((("Content-Type", XLSX_TYPE),), lambda path: zones_book(path).read_bytes(), ".xlsx",
+     "URL .xlsx content does not match its media type"),
 ], ids=["pdf-claims-zip", "docx-claims-pdf", "xlsx-without-content-types"])
 def test_url_document_magic_mismatch_refuses_at_media_with_the_claimed_route(
-        htmlurl, monkeypatch, tmp_path, headers, build, suffix):
+        htmlurl, monkeypatch, tmp_path, headers, build, suffix, reason):
     # GIVEN a response whose bytes contradict its claimed document type
     url = "https://example.com/files/report"
     body = build(tmp_path / ("source" + suffix))
@@ -1020,7 +1023,7 @@ def test_url_document_magic_mismatch_refuses_at_media_with_the_claimed_route(
     # THEN it refuses at media and reports the claimed document route and the failing URL
     assert (result, calls) == (
         (1, dict(refused(ROUTES[suffix], url, url, "media", url, http_status=200),
-                 **because("URL %s content does not match its media type" % suffix)), ""), [url]), \
+                 **because(reason)), ""), [url]), \
         "magic mismatch must refuse at media under the detected route"
 
 

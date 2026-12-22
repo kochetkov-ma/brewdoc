@@ -20,7 +20,7 @@ PACKAGE_CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "for
                         "attachments", "images", "external_references", "macros", "hidden_structures")
 WORKBOOK_SUFFIXES = frozenset((".xlsx", ".xlsm", ".xlsb", ".ods"))
 DOCUMENT_SUFFIXES = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb",
-                               ".xls", ".ods", ".odt", ".odp", ".html", ".epub",
+                               ".xls", ".ods", ".odt", ".odp", ".html", ".htm", ".epub",
                                ".eml", ".md", ".txt"))
 IMAGE_SUFFIXES = frozenset((".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff",
                             ".webp", ".emf", ".wmf", ".svg", ".ico"))
@@ -266,6 +266,17 @@ def _form_node(node, namespace, local, depth, location, context, document, compo
                         control_qname=owner["qname"], control_location=owner["location"])
 
 
+def _comment_place(reference: str) -> dict[str, str]:
+    """Locate a comment by its one cell or its range, written like other addresses; other text locates nothing."""
+    from brewdoc._inspection_workbook import _address, _coordinate
+
+    try:
+        points = [_address(*_coordinate(point)) for point in reference.split(":")]
+    except ValueError:
+        return {}
+    return {"cell" if len(points) == 1 else "range": ":".join(points)} if len(points) < 3 else {}
+
+
 def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
                  context: InspectionContext, component: str, relationship_index: dict,
                  *, workbook: bool) -> None:
@@ -273,16 +284,18 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
     fields = []
     form_controls, form_parents = [], []
     cell_depth, annotation_depth = None, None
-    comment_depth, comment_cell = None, None
+    comment_depth, comment_place = None, {}
     for node, node_location, depth in _xml_nodes(root):
         namespace, local = _split_tag(node.tag)
         location = {"kind": "package", "part": part, "member_ordinal": ordinal, **node_location}
         if comment_depth is not None and depth <= comment_depth:
             comment_depth = None
         if node.tag in COMMENT_TAGS and "ref" in node.attrib:
-            comment_depth, comment_cell = depth, node.attrib["ref"]
+            comment_depth, comment_place = depth, _comment_place(node.attrib["ref"])
+        tail_location = location                  # text after `</comment>` is outside it
         if comment_depth is not None:
-            location["cell"] = comment_cell
+            location = location | comment_place
+            tail_location = location if depth > comment_depth else tail_location
         if cell_depth is not None and depth <= cell_depth:
             cell_depth = None
         if annotation_depth is not None and depth <= annotation_depth:
@@ -351,7 +364,7 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
                 context.finding(document, "text", "xml-text", location,
                                 component=component, text=node.text)
             if node.tail and node.tail.strip():
-                context.finding(document, "text", "xml-tail", {**location, "text_position": "tail"},
+                context.finding(document, "text", "xml-tail", {**tail_location, "text_position": "tail"},
                                 component=component, text=node.tail)
         for attribute, value in attributes.items():
             attr_namespace, attr_local = _split_tag(attribute)

@@ -7,53 +7,48 @@ import hashlib
 import os
 import re
 import stat
+from collections import UserDict
 from collections.abc import Mapping
 from dataclasses import replace
 from difflib import get_close_matches
+from importlib import import_module
 from pathlib import Path
 
-from brewdoc import htmltext
-from brewdoc.common import (MARKDOWN_SCHEMA, RECEIPT_SCHEMA, ArtifactRef, BrewdocError, Rendered, Route,
-                            _body_only, _ZipBudget, new_tally)
-from brewdoc.docx import ROUTE as DOC_ROUTE
-from brewdoc.eml import ROUTE as EML_ROUTE
-from brewdoc.epub import ROUTE as EPUB_ROUTE
-from brewdoc.htmltext import ARTICLE_OMISSION, LINKS_OMISSION, ROUTE as HTML_ROUTE, _html_content
-from brewdoc.inspection import (_inspect_document, _supplement_separator, inspection_artifacts,
-                                inspection_markdown, inspection_summary)
-from brewdoc.odf import ODP_ROUTE, ODT_ROUTE
+from brewdoc.common import (RECEIPT_SCHEMA, ArtifactRef, BrewdocError, Rendered, Route, _body_only, _ZipBudget,
+                            new_tally)
+from brewdoc._source_summary import source_summary
+from brewdoc.inspection import _inspect_document, _supplement_separator, inspection_artifacts, inspection_summary
 from brewdoc.output import _output_targets, _write_outputs
-from brewdoc.pdf import ROUTE as PDF_ROUTE
-from brewdoc.pptx import ROUTE as PRESENTATION_ROUTE
-from brewdoc.sheets import ROUTE as SHEET_ROUTE
-from brewdoc.sheets import _artifact_payloads, _sheet_selection
-from brewdoc.text import ROUTE as TEXT_ROUTE
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
 
 
-def _route_map(*routes: Route) -> dict[str, Route]:
-    """Suffix -> route; two adapters claiming one suffix is a defect, not a last-one-wins race."""
-    table: dict[str, Route] = {}
-    for route in routes:
-        for suffix in route.suffixes:
-            if suffix in table:
-                raise BrewdocError("suffix '%s' is claimed by both the %s and %s routes"
-                                   % (suffix, table[suffix].name, route.name))
-            table[suffix] = route
-    return table
+class _Routes(UserDict):
+    """Suffix -> route. A reader and its record load when their format is first asked for."""
+
+    def __getitem__(self, suffix: str) -> Route:
+        route = self.data[suffix]
+        if isinstance(route, str):
+            module, record = route.split(".")
+            route = self.data[suffix] = getattr(import_module("brewdoc." + module), record)
+        return route
 
 
-ROUTES = _route_map(PDF_ROUTE, DOC_ROUTE, PRESENTATION_ROUTE, SHEET_ROUTE, HTML_ROUTE,
-                    EPUB_ROUTE, TEXT_ROUTE, EML_ROUTE, ODT_ROUTE, ODP_ROUTE)
+ROUTES = _Routes({
+    ".pdf": "pdf.ROUTE", ".docx": "docx.ROUTE", ".pptx": "pptx.ROUTE",
+    **dict.fromkeys((".ods", ".xls", ".xlsb", ".xlsm", ".xlsx"), "sheets.ROUTE"),
+    ".html": "htmltext.ROUTE", ".htm": "htmltext.ROUTE", ".epub": "epub.ROUTE", ".md": "text.ROUTE",
+    ".txt": "text.ROUTE", ".eml": "eml.ROUTE", ".odt": "odf.ODT_ROUTE", ".odp": "odf.ODP_ROUTE"})
 SUFFIXES = " ".join(sorted(ROUTES))
 NO_ROUTE = Route("none", "none", (), None, ())
 HTML_ONLY = "--article is an HTML-only option"
 LINKS_HTML_ONLY = "--no-links is an HTML-only option"
 SHEETS_ONLY = "--sheet works only with workbooks"
+_REFUSED_OPTIONS = {"article": (HTML_ONLY, "Leave out --article."), "links": (LINKS_HTML_ONLY, "Leave out --no-links."),
+                    "sheets": (SHEETS_ONLY, "Leave out --sheet.")}
 LOCAL_ONLY = "--sheet and --artifact are for local files only"
 # An output with one of these endings would replace or imitate a source document.
-INPUT_FORMATS = frozenset(ROUTES) - frozenset(TEXT_ROUTE.suffixes)
+INPUT_FORMATS = frozenset(suffix for suffix, record in ROUTES.data.items() if record != "text.ROUTE")
 RECEIPT_KINDS = ("inspection-report", "formula", "vba-project")
 _SAVE_AS = {**dict.fromkeys((".doc", ".docm", ".rtf", ".pages"), "Save it as .docx first."),
             **dict.fromkeys((".ppt", ".pptm", ".ppsx", ".key"), "Save it as .pptx first."),
@@ -65,6 +60,10 @@ KEY_HINT = "Give a key and a file, for example --artifact inspection/report=repo
 _SAVE_AGAIN = "The file is damaged or has the wrong ending. Open it in its own program and save it again."
 # Next step for the reasons of the readers; the first pattern found wins.
 _HINTS = tuple((re.compile(pattern), hint) for pattern, hint in (
+    # These reasons name a sheet or a part before any colon, so no later pattern may read them.
+    (r"(?s)^sheet '.*' has a formula outside a row and without an address\Z", _SAVE_AGAIN),
+    ("^sheet '", "The sheet is too large or too complex. Split it, or choose other sheets with --sheet."),
+    ("^cannot parse |^[^:]*(relationships?|shape tree|charset) ", _SAVE_AGAIN),
     ("^no text layer:", "The pages are images. Run an OCR program first, then convert its PDF."),
     ("^no readable text", "The document is empty or holds only images, drawings or hidden parts."),
     ("^no (page|slide|chapter)s:", "The document is empty. Open it in its own program to check it."),
@@ -72,14 +71,12 @@ _HINTS = tuple((re.compile(pattern), hint) for pattern, hint in (
                                                 "count."),
     # Only the words of a reader count, never a name from the document that follows its colon.
     ("^[^:]*(password-protected|DRM or encryption|encrypted ZIP|is encrypted)"
-     "|: (Workbook is password protected|PDFPasswordIncorrect)$",
+     "|^(spreadsheet|pdf) unreadable:.*: (Workbook is password protected|PDFPasswordIncorrect)$",
      "The file is protected. Convert a copy without protection."),
     ("^[^:]*unsupported", "The file uses a feature that BrewDoc does not support. Save it in another format."),
-    ("cannot be rendered completely", "The sheet is too large or too complex. Split it, or choose other sheets with "
-                                      "--sheet."),
-    ("limit exceeded", "The document is too large or too complex. Split it."),
-    ("codec can't decode", "Save it as UTF-8 in a text editor."),
-    ("HTML parser unavailable|requires CPython", "Reinstall BrewDoc with CPython 3.12 to 3.14."),
+    ("^[^:]*limit exceeded", "The document is too large or too complex. Split it."),
+    ("^(text unreadable|HTML UTF-8 decoding failed):.*codec can't decode", "Save it as UTF-8 in a text editor."),
+    ("^HTML (parser unavailable|requires CPython)", "Reinstall BrewDoc with CPython 3.12 to 3.15."),
     ("^cannot read:", "Check the path and its permissions."),
 ))
 
@@ -90,8 +87,18 @@ def _route(path: Path) -> Route:
 
 def _html_receipt_route(article: bool, links: bool = True) -> Route:
     """Keep article, then links, disclosure on an unregistered copy of the HTML receipt route."""
+    from brewdoc.htmltext import ARTICLE_OMISSION, LINKS_OMISSION
+
+    route = ROUTES[".html"]
     omissions = ((ARTICLE_OMISSION,) if article else ()) + (() if links else (LINKS_OMISSION,))
-    return replace(HTML_ROUTE, not_carried=HTML_ROUTE.not_carried + omissions) if omissions else HTML_ROUTE
+    return replace(route, not_carried=route.not_carried + omissions) if omissions else route
+
+
+def _html_content(*args, **options) -> tuple[str, list]:
+    """Read the HTML body of a mail; only such a mail needs the HTML reader."""
+    from brewdoc.htmltext import _html_content as read
+
+    return read(*args, **options)
 
 
 def _line(route: Route, file_ok: bool, reason: str, path, tally: dict | None = None,
@@ -168,7 +175,7 @@ def _is_empty(route: Route, rendered: Rendered) -> bool:
     """Whether the result has no table, title, text or object line; sheet names and mail headers are content."""
     if route.name in ("sheet", "eml"):
         return False
-    if route.name == "text":
+    if route.passthrough:
         return not rendered[0].removeprefix("\ufeff").strip()
     tally = rendered[1]
     return not (tally["tables"] or tally["text_regions"] or any(title for _line, _depth, title in rendered.outline))
@@ -214,14 +221,14 @@ def _artifact_output_pairs(artifact_outputs) -> tuple[tuple[str, Path, str], ...
     return tuple(pairs)
 
 
-def _append_inspection(markdown: str, supplement: str) -> str:
-    """Bind a separate supplement block without changing any readable source byte."""
-    if not supplement:
+def _append_summary(markdown: str, summary: str) -> str:
+    """Bind the closing summary to the exact bytes of the readable text before it."""
+    if not summary:
         return markdown
     source = markdown.encode("utf-8")
     boundary = "<!-- brewdoc-inspection/1 readable-bytes=%d sha256=%s -->\n" % (
         len(source), hashlib.sha256(source).hexdigest())
-    return markdown + _supplement_separator(markdown) + boundary + supplement
+    return markdown + _supplement_separator(markdown) + boundary + summary
 
 
 def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = False,
@@ -230,71 +237,70 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
     """(exit code, receipt, Markdown); every path returns a receipt, a refusal names what and where.
     Body-only derives its Markdown from the full rendering, so limits and receipts stay the same."""
     asked, path = os.fspath(path), Path(path)
-    route = _route(path)
-    if route.name == "html":
-        route = _html_receipt_route(article, links)
+    route = NO_ROUTE
     inspection = None
     references: tuple[ArtifactRef, ...] = ()
     written: dict[str, str] = {}
     try:
+        route = _route(path)                      # a reader whose library is missing fails here
+        if route.name == "html":
+            route = _html_receipt_route(article, links)
         _check_input(path, asked)
-        if route.name != "html" and article:
-            raise BrewdocError(HTML_ONLY, "Leave out --article.")
-        if route.name != "html" and not links:
-            raise BrewdocError(LINKS_HTML_ONLY, "Leave out --no-links.")
-        sheets = _sheet_selection(sheets)
+        for option, given in (("article", article), ("links", not links), ("sheets", sheets is not None)):
+            if given and option not in route.options:
+                raise BrewdocError(*_REFUSED_OPTIONS[option])
+        if sheets is not None:
+            from brewdoc.sheets import _sheet_selection
+
+            sheets = _sheet_selection(sheets)
         pairs = _artifact_output_pairs(artifact_outputs)
-        if route.name != "sheet" and sheets is not None:
-            raise BrewdocError(SHEETS_ONLY, "Leave out --sheet.")
         # A URL snapshot has a temporary name that must not reach a hint.
         targets = _output_targets(path, out, pairs, INPUT_FORMATS, path.stem if _inspection_source is None else "page")
         shown = {key: text for key, _target, text in pairs}
         report, inspected_payloads = _inspect_document(path, source_provenance=_inspection_source)
         references = inspection_artifacts(report, inspected_payloads)
         inspection = inspection_summary(report)
-        zip_budget = _ZipBudget() if route.name == "sheet" else None
+        report["components"] = []                 # already serialized and counted; not read again
+        zip_budget = _ZipBudget()
+        keywords = {"article": article, "links": links, "_html_content": _html_content, "_zip_budget": zip_budget}
         rendered_references: tuple[ArtifactRef, ...] = ()
         render_error = None
         try:
-            if route.name == "sheet":
-                rendered = route.render(path, sheets, _zip_budget=zip_budget, _inspection_report=report)
-            elif route.name == "eml":
-                rendered = route.render(path, sheets, _html_content=_html_content)
-            elif route.name == "html":
-                rendered = route.render(path, sheets, article=article, links=links)
-            else:
-                rendered = route.render(path, sheets)
+            rendered = route.render(path, sheets, **{key: keywords[key] for key in route.options if key in keywords})
             markdown, tally, unit_keys, rendered_references = rendered
             if _is_empty(route, rendered):
-                missing = "readable text" if unit_keys or route.name == "text" else route.unit_kind + "s"
+                missing = "readable text" if unit_keys or route.passthrough else route.unit_kind + "s"
                 raise BrewdocError("no %s: %s" % (missing, path))
             if "article_fallback" in tally:
                 route = _html_receipt_route(False, links)
-            supplement = inspection_markdown(report) if route.name != "text" else ""
-            combined = _append_inspection(markdown, supplement)
-            if route.name == "html" and len(combined.encode("utf-8")) > htmltext._MARKDOWN_BYTE_LIMIT:
-                raise BrewdocError("HTML Markdown byte limit exceeded: %d" % htmltext._MARKDOWN_BYTE_LIMIT)
-            markdown = (_append_inspection(_body_only(markdown, unit_keys, rendered.outline), supplement)
-                        if body_only and route.markdown_schema == MARKDOWN_SCHEMA else combined)
+            if not route.passthrough:
+                markdown = (_body_only(markdown, unit_keys, rendered.outline) if body_only else
+                            _append_summary(markdown, source_summary(report, markdown, sheets=sheets, links=links)))
         except BrewdocError as exc:
             render_error = exc
         except Exception as exc:                  # a third-party parser raises its own types
             render_error = _reader_refusal(route, path, exc)
-        references = rendered_references + references
-        listed = {item.key for item in references}
+        available = rendered_references + references
+        listed = {item.key for item in available}
         unknown = [key for key in shown if key not in listed]
         if unknown:
             # A reader that failed lists no formulas or macros, so its own cause explains their absence.
             if render_error is not None and not any(key.startswith("inspection") for key in unknown):
                 raise render_error
+            references = available                 # the hint sends the reader to these keys
             raise BrewdocError("unknown artifact key: %s" % ", ".join(unknown),
                                "The receipt lists the formula/ and vba/ keys. All others are in the report: "
                                "--artifact inspection/report=report.json")
         legacy_keys = tuple(key for key in shown if key not in inspected_payloads)
-        legacy_payloads = (dict(zip(legacy_keys, _artifact_payloads(
-            path, sheets, rendered_references, legacy_keys, zip_budget))) if legacy_keys else {})
+        legacy_payloads = {}
+        if legacy_keys:
+            from brewdoc.sheets import _artifact_payloads
+
+            legacy_payloads = dict(zip(legacy_keys, _artifact_payloads(
+                path, sheets, rendered_references, legacy_keys, zip_budget)))
         payloads = tuple(inspected_payloads[key] if key in inspected_payloads
                          else legacy_payloads[key] for key in shown)
+        references = available                    # not earlier: a refused read must not offer its artifact
         if out is not None:
             if render_error is None:
                 payloads = (markdown.encode("utf-8"), *payloads)
@@ -312,7 +318,7 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
         return _refusal(route, path, exc, references, written, inspection)
     except Exception as exc:                      # a third-party parser raises its own types
         return _refusal(route, path, _reader_refusal(route, path, exc), references, written, inspection)
-    reason = ("text passed through without normalization" if route.name == "text" else
+    reason = ("text passed through without normalization" if route.passthrough else
               "%s rendered: %d %ss, %d tables, %d text regions, %d column splits" % (
                   route.name, len(unit_keys), route.unit_kind, tally["tables"],
                   tally["text_regions"], tally["columns_split"]))

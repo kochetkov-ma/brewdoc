@@ -133,6 +133,18 @@ def test_inline_tokens_keep_struck_text_code_formulas_and_breaks(parts, expected
     assert text == expected, "a reader must never see deleted text as current or a broken code span"
 
 
+@pytest.mark.parametrize(("line", "expected"), [
+    pytest.param(":-:| --- |  ", "\\:-:| --- |  ", id="table-delimiter-row"),
+    pytest.param(":-%sx" % (" " * 400_000), ":-%sx" % (" " * 400_000), id="long-gap-in-linear-time"),
+])
+def test_only_a_whole_delimiter_row_is_escaped(line, expected):
+    # GIVEN a line that starts like the delimiter row of a table
+    # WHEN it becomes the start of a Markdown line
+    actual = common._escape_line_start(line)
+    # THEN only a complete row gets a backslash, however long its gaps are
+    assert actual == expected, "source text must not open a table or stall on a long gap"
+
+
 def test_neighbouring_code_is_joined_once(monkeypatch):
     # GIVEN a count of all characters that are quoted as code
     sizes, quote = [], common._code_span
@@ -180,6 +192,7 @@ def test_cleaning_characters_counts_like_sanitising_but_keeps_spaces():
     pytest.param("a\u200cb", False, "ab", 1, id="joiner-in-ascii"),
     pytest.param("N\u00b7m 10\u207b\u2076 v\u208b \u22125 \u2612 \u2611 \u2610", False,
                  "N-m 10-6 v- -5 [x] [x] [ ]", 0, id="signs-and-boxes-in-ascii"),
+    pytest.param("caf\u00e9\t\t\u20ac5\n\u20ac 6", True, "caf\u00e9 \u20ac5\n\u20ac 6", 0, id="tabs-in-printable-text"),
 ])
 def test_cleaning_keeps_breaks_joined_words_and_signs(source, preserve_unicode, expected, controls):
     # GIVEN text with line separators, joiners, formula signs or form boxes
@@ -220,6 +233,8 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
                  "5th", "5th", id="partly-bold-script"),
     pytest.param([TextRun("See "), TextRun("the ", target=SITE), TextRun("policy", bold=True, target=SITE)], {},
                  "See [the **policy**](https://example.org/policy)", "See the policy", id="one-link"),
+    pytest.param([TextRun("fact"), TextRun("[1]", position="super", target=SITE), TextRun("[2]", position="super")],
+                 {}, "fact[\\[1\\]](https://example.org/policy)\\[2\\]", "fact[1][2]", id="linked-note-mark"),
     pytest.param([TextRun("run", target="javascript:alert(1)"), TextRun(" "), TextRun(" ", target=SITE)], {},
                  "run", "run", id="unsafe-and-blank-links"),
     pytest.param([TextRun("grew 5%"), TextRun("[^1]", literal=True, position="super"), TextRun("[1]")], {},
@@ -227,8 +242,16 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
     pytest.param([TextRun("snake"), TextRun("_case <b>")], {}, "snake_case &lt;b>", "snake_case <b>",
                  id="split-word"),
     pytest.param([TextRun(" one  two\n"), TextRun("three ")], {}, "one two\nthree", "one two three", id="break"),
+    pytest.param([TextRun("all bold", bold=True)], {}, "**all bold**", "all bold", id="one-bold-run"),
+    pytest.param([TextRun("one\n  \ufb01ve \u20ac")], {}, "one\nfive \u20ac", "one five \u20ac", id="one-plain-run"),
     pytest.param([TextRun("caf\u00e9 so\u00adft x"), TextRun("2", position="super"), TextRun("\u00b73\u22c5y")],
-                 {"preserve_unicode": False}, "cafe soft x2\\*3\\*y", "caf\u00e9 soft x²\u00b73\u22c5y", id="ascii"),
+                 {"preserve_unicode": False}, "cafe soft x^2\\*3\\*y", "caf\u00e9 soft x²\u00b73\u22c5y", id="ascii"),
+    pytest.param([TextRun("10"), TextRun("-6", position="super"), TextRun(" H"), TextRun("2", position="sub"), TextRun("O"),
+                  TextRun("4", position="super", bold=True), TextRun(" 10⁶ m² Ca²⁺ Na⁺ x₁² xᵢ 1ᵉʳ 2½")], {"preserve_unicode": False},
+                 "10^(-6) H_2O^4 10^6 m^2 Ca^(2+) Na+ x_1^2 x_i 1er 2 1/2", "10⁻⁶ H₂O⁴ 10⁶ m² Ca²⁺ Na⁺ x₁² xᵢ 1ᵉʳ 2½",
+                 id="scripts-in-ascii"),
+    pytest.param([TextRun("1", position="super"), TextRun(" Note ² ")], {"preserve_unicode": False}, "1 Note 2", "¹ Note ²",
+                 id="scripts-without-a-base-in-ascii"),
 ])
 def test_office_runs_become_inline_markdown_and_a_plain_label(runs, options, text, label):
     # GIVEN the runs of one paragraph
@@ -368,7 +391,7 @@ def test_omissions_found_in_a_document_reach_its_file_and_receipt(tmp_path, monk
     path = tmp_path / "mail.eml"
     path.write_bytes(b"Subject: x\n\ny\n")
     monkeypatch.setitem(service.ROUTES, ".eml", common.Route(
-        "eml", "chapter", (".eml",), lambda source, _sheets, _html_content: common._assemble(
+        "eml", "chapter", (".eml",), lambda source, _sheets: common._assemble(
             source, "eml", "chapter", 1, [(1, "x", [("text", ["y"])])], common.new_tally(),
             not_carried=("attachments",), escaped=True, found=("unreadable part 2",)), ("attachments",)))
     # WHEN the public API converts it
@@ -396,6 +419,21 @@ def test_a_protected_office_file_is_refused_as_such(tmp_path, name, signature, t
     # THEN only the stream of an encrypted package is called a password
     assert (code, receipt["reason"], markdown) == (1, reason % path, ""), (
         "a reader must learn that a password, not damage, stops the conversion")
+
+
+@pytest.mark.parametrize(("heads", "numbers", "kept", "dropped"), [
+    pytest.param(set(), set(), ["Report 7", "7", "Text"], (0, 0), id="none-known"),
+    pytest.param({"Report #"}, set(), ["7", "Text"], (1, 0), id="running-head"),
+    pytest.param(set(), {"7"}, ["Report 7", "Text"], (0, 1), id="page-number"),
+])
+def test_only_known_page_furniture_is_dropped(heads, numbers, kept, dropped):
+    # GIVEN lines of a page with a running head and a page number
+    tally = common.new_tally()
+    # WHEN the known ones are dropped
+    lines = common._drop_furniture(["Report 7", "7", "Text"], heads, numbers, tally)
+    # THEN every dropped line is counted and all others stay
+    assert (lines, tally["dropped"]["running_heads"], tally["dropped"]["page_numbers"]) == (kept, *dropped), (
+        "a line may only disappear when it is known furniture, and never without a count")
 
 
 @pytest.mark.parametrize(("text", "expected"), [

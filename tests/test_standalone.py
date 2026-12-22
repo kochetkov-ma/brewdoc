@@ -514,7 +514,7 @@ def test_native_verify_logs_tls_probe_stage_before_preserving_refusal(tmp_path, 
         directory.mkdir(parents=True)
     archive = output / 'archive.tar.gz'
     archive.write_bytes(b'x')
-    identity = {'version': '0.3.3', 'source_sha': 'a' * 40, 'python': '3.12.14', 'target': 'macos-arm64'}
+    identity = {'version': '0.3.3', 'source_sha': 'a' * 40, 'python': '3.12.16', 'target': 'macos-arm64'}
     manifest = {'schema': 1, **identity, 'oracle': [], 'probes': [], 'inventory': {}, 'executable': 'brewdoc/brewdoc',
                 'archive': {'filename': archive.name, 'bytes': 1, 'sha256': BUILDER.digest(archive)}}
     BUILDER.write_json(output / 'manifest.json', manifest)

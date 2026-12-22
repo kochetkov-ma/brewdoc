@@ -25,7 +25,7 @@ print(json.dumps([imported, code, loaded()]))
     pytest.param("plan.docx", lambda path: docx(path, HEADING % "Plan"), [], id="docx"),
     pytest.param("zones.xlsx", zones_book, [], id="xlsx"),
     pytest.param("plan.html", lambda path: path.write_text("<p>Harvest plan</p>", encoding="utf-8"), [], id="html",
-                 marks=pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.14")),
+                 marks=pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")),
     pytest.param("plan.pdf", lambda path: path.write_bytes(
         selfcheck.synthetic_pdf(["BT /F1 10 Tf 72 700 Td (Harvest plan) Tj ET\n"])),
                  ["pdfminer", "pdfplumber"], id="pdf"),

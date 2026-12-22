@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import sys
 
 from brewdoc import __version__, cli, htmlurl
@@ -48,7 +49,8 @@ def judge(words: list[str]):
 def main() -> None:
     """Read a JSON list of argument lists from stdin and print one verdict for each."""
     commands = json.load(sys.stdin)
-    identity = {"version": __version__, "cli_sha256": hashlib.sha256(Path(cli.__file__).read_bytes()).hexdigest()}
+    identity = {"version": __version__, "interpreter": platform.python_version(),
+                "cli_sha256": hashlib.sha256(Path(cli.__file__).read_bytes()).hexdigest()}
     cli.run, cli.self_check, htmlurl._run_url = map(stop_before, ("file", "self-check", "url"))
     sys.addaudithook(guard)
     if [(judge(words) or [None])[0] for words in KNOWN_GOOD.values()] != list(KNOWN_GOOD):

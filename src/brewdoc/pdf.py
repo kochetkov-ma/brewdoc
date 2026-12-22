@@ -2,22 +2,39 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 from brewdoc.common import BrewdocError, Rendered, Route, _assemble, new_tally, reading
 
 
+def _from_header(path: Path):
+    """The file, or its bytes from `%PDF-` on when others stand before it and offsets count from the header."""
+    from brewdoc._pdf_xref import header_base
+
+    with path.open("rb") as file:
+        if file.read(1024).find(b"%PDF-") <= 0:
+            return path
+    data = path.read_bytes()
+    base = header_base(data)
+    return io.BytesIO(data[base:]) if base else path
+
+
 def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> Rendered:
     """Release page caches and PDF resources; assemble global furniture and refuse nonempty textless PDFs."""
     # Imported per call so other routes and JavaScript workers never load pdfplumber.
-    import pdfplumber
-    from brewdoc._pdf_layout import _inline_layout, furniture, render_page
+    try:
+        import pdfplumber
+        from brewdoc._pdf_layout import _inline_layout, _named_codes, furniture, render_page
+    except ImportError as exc:
+        raise BrewdocError("BrewDoc installation is incomplete: %s" % exc, "Reinstall BrewDoc.") from exc
 
     tally = new_tally()
     pages, margins, notes, found, empty = [], [], [], [], 0
-    with reading(path, "pdf"), pdfplumber.open(path) as pdf:
+    with reading(path, "pdf"), pdfplumber.open(_from_header(path)) as pdf:
+        _named_codes(pdf.rsrcmgr)
         for page in pdf.pages:
-            _inline_layout(page)
+            _inline_layout(page, found)
             if not page.chars:
                 empty += 1
                 image = bool(page.images)
@@ -30,7 +47,9 @@ def _render_pdf(path: Path, _sheets=None, *, preserve_unicode: bool = True) -> R
             pages.append(blocks)
             margins.append(page_margins)
             page.flush_cache()          # a long book otherwise holds every char object
-    if pages and empty == len(pages):
+    if not pages:
+        raise BrewdocError("no pages: %s" % path)
+    if empty == len(pages):
         raise BrewdocError(
             "no text layer: %d of %d pages carry zero characters in %s - this reader does no OCR"
             % (empty, len(pages), path))
@@ -50,5 +69,6 @@ ROUTE = Route("pdf", "page", (".pdf",), _render_pdf,
 
 
 def render_pdf(path) -> tuple[str, dict]:
-    """(Markdown, tally) for a PDF; refuses a document with no text layer, by name."""
+    """(Markdown, tally) for a PDF; refuses a document with no text layer, by name.
+    Text folds to ASCII: `m²` prints as `m2`, some signs as `[sum]` and the rest as `?`; `run()` keeps Unicode."""
     return _render_pdf(Path(path), preserve_unicode=False)[:2]

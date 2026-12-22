@@ -117,4 +117,5 @@ def test_pdf_utf8_table_layout_metadata_and_inspection_match_cli_bytes(tmp_path,
     assert (receipt["dropped"]["non_ascii_replaced"], fields, readable[readable.index(page_heading(1)):]) == (
         0, expected, body), "body bytes, headings and cells must preserve Unicode"
     boundary = f"<!-- brewdoc-inspection/1 readable-bytes={len(readable.encode())} sha256={hashlib.sha256(readable.encode()).hexdigest()} -->"
-    assert markdown[len(readable):].splitlines()[:2] == ["", boundary], "inspection must bind the UTF-8 prefix"
+    assert markdown[len(readable):].splitlines()[:3] == ["", boundary, "## Source summary"], (
+        "the marker must bind the UTF-8 prefix")

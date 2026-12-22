@@ -12,7 +12,7 @@ import brewdoc
 from brewdoc import cli, htmlurl, output, service
 from brewdoc.common import new_tally
 
-from test_contract import HEADING, docx, pdf
+from test_contract import HEADING, docx, pdf, zones_book
 from test_presentations import base_parts, picture, pptx, relationship, relationships, slide
 from test_spreadsheets import formula_book, zero_sheet_book
 
@@ -305,6 +305,8 @@ UNSUPPORTED = "unsupported suffix '%s' in %s: brewdoc reads " + service.SUFFIXES
                  "It is a folder. Use --out %s" % Path("folder/report.md"), id="output-folder"),
     pytest.param("report.txt", None, {"out": "a.md", "artifact_outputs": {"inspection/report": "a.md"}},
                  "Markdown and artifact outputs collide: a.md", "Give every output its own file.", id="output-twice"),
+    pytest.param("report.txt", None, {"out": "a\0.md"}, "output name is not a file name: 'a\\x00.md'",
+                 "Leave out the null character.", id="output-null-character"),
 ])
 def test_every_refusal_names_one_cause_and_one_next_step(tmp_path, monkeypatch, name, build, options, reason, hint):
     # GIVEN a folder with one readable text file, one empty folder and the named document
@@ -401,6 +403,8 @@ def test_a_closed_output_folder_is_a_write_error_and_not_a_damaged_document(tmp_
 
 
 PROTECTED = "The file is protected. Convert a copy without protection."
+DAMAGED = "The file is damaged or has the wrong ending. Open it in its own program and save it again."
+SHEET_TOO_LARGE = "The sheet is too large or too complex. Split it, or choose other sheets with --sheet."
 
 
 @pytest.mark.parametrize(("reason", "hint"), [
@@ -408,23 +412,34 @@ PROTECTED = "The file is protected. Convert a copy without protection."
     pytest.param("spreadsheet unreadable: %s: Workbook is password protected", PROTECTED, id="workbook"),
     pytest.param("pdf unreadable: %s: PDFPasswordIncorrect", PROTECTED, id="pdf"),
     pytest.param("EPUB is protected by DRM or encryption: %s", PROTECTED, id="book"),
-    pytest.param("EPUB malformed XML: %s: password.xhtml: unsupported.png", "The file is damaged or has the wrong ending. "
-                 "Open it in its own program and save it again.", id="part-names"),
+    pytest.param("EPUB malformed XML: %s: password-protected.xhtml: unsupported.png", DAMAGED, id="part-names"),
+    pytest.param("EPUB member is missing: limit exceeded.xhtml", DAMAGED, id="part-limit"),
+    pytest.param("EPUB member is missing: codec can't decode.xhtml", DAMAGED, id="part-codec"),
+    pytest.param("EPUB member is missing: HTML requires CPython", DAMAGED, id="part-python"),
+    pytest.param("EPUB member is missing: x: PDFPasswordIncorrect", DAMAGED, id="part-pdf"),
+    pytest.param("cannot parse OOXML part ppt/unsupported.xml: syntax error", DAMAGED, id="part-before-colon"),
+    pytest.param("multiple notes relationships in ppt/unsupported.xml", DAMAGED, id="part-without-colon"),
+    pytest.param("worksheet relationship is missing for sheet limit exceeded", DAMAGED, id="sheet-relationship"),
     pytest.param("EPUB XInclude is unsupported: %s", "The file uses a feature that BrewDoc does not support. "
                  "Save it in another format.", id="unsupported"),
     pytest.param("EPUB members limit exceeded: %s", "The document is too large or too complex. Split it.", id="limit"),
-    pytest.param("sheet '%s' cannot be rendered completely: cells limit exceeded", "The sheet is too large or too "
-                 "complex. Split it, or choose other sheets with --sheet.", id="sheet-limit"),
+    pytest.param("sheet 'Data' cannot be rendered completely: cells limit exceeded", SHEET_TOO_LARGE, id="sheet-limit"),
+    pytest.param("sheet 'Q\n1' has a formula outside a row and without an address",
+                 "The file is damaged or has the wrong ending. Open it in its own program and save it again.",
+                 id="sheet-damaged"),
+    pytest.param("sheet 'disk is encrypted' cannot be rendered completely: 9", SHEET_TOO_LARGE, id="sheet-protected"),
+    pytest.param("sheet 'unsupported\ndevices' cannot be rendered completely: 9", SHEET_TOO_LARGE, id="sheet-feature"),
 ])
 def test_the_hint_follows_the_words_of_the_reader_and_not_names_from_the_document(tmp_path, monkeypatch, reason, hint):
     # GIVEN a reader that refuses the document
     path = docx(tmp_path / "password.docx", HEADING % "Title")
+    reason = reason.replace("%s", str(path))
     monkeypatch.setitem(service.ROUTES, ".docx", replace(
-        service.ROUTES[".docx"], render=raising(brewdoc.BrewdocError(reason % path))))
+        service.ROUTES[".docx"], render=raising(brewdoc.BrewdocError(reason))))
     # WHEN it is converted
     code, receipt, _markdown = brewdoc.run(path)
     # THEN the next step fits the cause
-    assert (code, receipt["reason"], receipt["hint"]) == (1, reason % path, hint), "a wrong next step wastes time"
+    assert (code, receipt["reason"], receipt["hint"]) == (1, reason, hint), "a wrong next step wastes time"
 
 
 def test_a_missing_library_blames_the_installation_and_not_the_document(tmp_path, monkeypatch):
@@ -438,6 +453,23 @@ def test_a_missing_library_blames_the_installation_and_not_the_document(tmp_path
     assert (code, receipt["reason"], receipt["hint"]) == (
         1, "BrewDoc installation is incomplete: No module named 'pdfplumber'", "Reinstall BrewDoc."), (
         "a broken installation must not look like a damaged file")
+
+
+def test_a_reader_that_cannot_load_refuses_only_its_own_format(tmp_path, monkeypatch):
+    # GIVEN a workbook reader that cannot be imported, a workbook and a text
+    monkeypatch.setitem(service.ROUTES, ".xlsx", "sheets.ROUTE")
+    monkeypatch.setitem(sys.modules, "brewdoc.sheets", None)
+    workbook, text = tmp_path / "a.xlsx", tmp_path / "a.txt"
+    zones_book(workbook)
+    text.write_text("words", encoding="utf-8")
+    # WHEN both are converted
+    results = [(code, line["route"], line["reason"], line.get("hint"))
+               for code, line, _markdown in map(brewdoc.run, (workbook, text))]
+    # THEN the workbook names the installation and the text converts
+    assert results == [
+        (1, "none", "BrewDoc installation is incomplete: import of brewdoc.sheets halted; None in sys.modules",
+         "Reinstall BrewDoc."),
+        (0, "text", "text passed through without normalization", None)], "one broken library must not stop every format"
 
 
 def test_the_receipt_lists_useful_artifacts_and_counts_all(tmp_path):

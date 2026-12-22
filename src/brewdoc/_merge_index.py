@@ -6,7 +6,8 @@ from collections import defaultdict
 
 
 class MergeIndex:
-    """Find the first merged range over a cell. Ranges may be added between lookups."""
+    """Find the first merged range over a cell. Ranges may be added between lookups.
+    A lookup is cheap only while few ranges are stacked on the same cells, as in valid files."""
 
     def __init__(self) -> None:
         self.blocks = defaultdict(list)                  # block size and position -> ranges in source order

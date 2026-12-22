@@ -618,7 +618,7 @@ def seal_inspection_packet(checkout: Path, cases: list[dict], *, version: str, s
     """Seal trusted source-runtime observations only after origin/version/module checks."""
     if (not isinstance(cases, list) or [case.get("id") for case in cases] != sorted(SUFFIXES)
             or any(set(case) != {"id", "path", "source"} or case["path"] != "passive" + case["id"] for case in cases)
-            or sys.version_info[:3] != (3, 12, 14)):
+            or sys.version_info[:3] != (3, 12, 16)):
         raise ValueError("Inspection source runtime inputs or interpreter differ")
     if module_sources(checkout) != modules:
         raise ValueError("Inspection source runtime module map differs")
@@ -943,22 +943,22 @@ def markdown_encoding(receipt: dict) -> str:
 
 
 def checked_projection(source: Path, actual: tuple[int, dict, str]) -> tuple[int, dict, str]:
-    """Verify full new evidence before comparing an immutable readable-output seal."""
+    """Verify receipt, report and closing summary before comparing an immutable readable-output seal."""
     code, receipt, markdown = actual
     if "inspection" not in receipt:
         return actual
-    from brewdoc.inspection import (_inspect_document, inspection_artifacts, inspection_markdown,
-                                    inspection_summary, readable_projection)
-    from brewdoc.service import _append_inspection
+    from brewdoc._source_summary import source_summary
+    from brewdoc.inspection import _inspect_document, inspection_artifacts, inspection_summary, readable_projection
+    from brewdoc.service import _append_summary
 
     report, payloads = _inspect_document(source)
     references = [item.to_dict() for item in inspection_artifacts(report, payloads)]
     legacy = [item for item in receipt["artifacts"] if not item["key"].startswith("inspection/")]
     readable = markdown if receipt["route"] == "text" else readable_projection(markdown)
-    supplement = "" if receipt["route"] == "text" else inspection_markdown(report)
+    summary = "" if receipt["route"] == "text" else source_summary(report, readable)
     if (receipt["inspection"] != inspection_summary(report) or receipt["artifacts"] != [*legacy, references[0]]
             or receipt["artifacts_total"] != len(legacy) + len(references)
-            or markdown != _append_inspection(readable, supplement)):
+            or markdown != _append_summary(readable, summary)):
         raise ValueError("Installed inspection differs from source-bound evidence")
     rendering = {key: legacy if key == "artifacts" else value for key, value in receipt.items()
                  if key not in ("inspection", "artifacts_total")}
@@ -1151,7 +1151,7 @@ def probe_js(render_js: bool) -> dict:
     if render_js and "render-js" not in importlib.metadata.metadata("brewdoc").get_all("Provides-Extra", ()):
         raise ValueError("Installed distribution lacks the render-js compatibility extra")
     machine = platform.machine()
-    enabled = (platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 15)
+    enabled = (platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 16)
                and ((sys.platform == "darwin" and machine == "arm64")
                     or (sys.platform == "linux" and machine in {"x86_64", "aarch64"})))
     return _probe_installed_js(enabled)
@@ -1164,7 +1164,7 @@ def _probe_installed_js(enabled: bool) -> dict:
     from brewdoc.htmljs import _check_runtime
 
     windows = (sys.platform == "win32" and sys.maxsize > 2**32 and platform.machine().lower() in {"amd64", "x86_64"}
-               and sys.implementation.name == "cpython" and (3, 12) <= sys.version_info < (3, 15)
+               and sys.implementation.name == "cpython" and (3, 12) <= sys.version_info < (3, 16)
                and not sysconfig.get_config_var("Py_GIL_DISABLED"))
     musl = getattr(sys.implementation, "_multiarch", "") in {"x86_64-linux-musl", "aarch64-linux-musl"}
     supported = windows or (enabled and (sys.platform == "darwin" or (
@@ -1242,7 +1242,7 @@ def probe_article(console: str) -> dict:
     default = brewdoc.run(source)
     actual = brewdoc.run(source, article=True)
     code, receipt, markdown = actual
-    omission = "body content outside the selected article or main subtree; complete page coverage is not claimed"
+    omission = "body content outside the selected article or main subtree and navigation inside it; complete page coverage is not claimed"
     chapter = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Document title"\n\n'
     body = "### Selected heading\n\nRetained café fact.\n"
     readable = checked_projection(source, actual)[2]
@@ -1258,7 +1258,7 @@ def probe_article(console: str) -> dict:
     cli.append(check_cli(subprocess.run([console, str(source), "--article", "--out", str(out)],
                                         capture_output=True, timeout=120), expected, out))
     body_only = brewdoc.run(source, article=True, body_only=True)
-    if (body_only[:2] != (code, receipt) or checked_projection(source, body_only)[2] != body):
+    if body_only != (code, receipt, body.removeprefix("##")):  # body-only counts levels from `#`
         raise ValueError("Installed article body-only output changed")
     cli.append(check_cli(subprocess.run([console, str(source), "--article", "--body-only"],
                                         capture_output=True, timeout=120), body_only))

@@ -17,6 +17,7 @@ from urllib.parse import unquote_to_bytes
 
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._html_encoding import _codec, _decode_html
+from brewdoc._ole import ZIP_STARTS
 from brewdoc.common import BrewdocError
 
 if TYPE_CHECKING:
@@ -129,14 +130,16 @@ def _data_bytes(target, context, location):
 def _data_suffix(payload, media_type):
     """Require structural signatures for binary documents before injected dispatch."""
     suffix = _MEDIA_SUFFIXES.get(media_type)
-    if suffix is None and media_type == "application/octet-stream" and b"%PDF-" in payload[:1024]:
+    archived = payload.startswith(ZIP_STARTS)              # an archive may store a PDF at its start
+    portable = b"%PDF-" in payload[:1024] and not archived
+    if suffix is None and media_type == "application/octet-stream" and portable:
         suffix = ".pdf"
     if suffix is None:
         return None, "media type has no supported document reader"
-    if suffix == ".pdf" and b"%PDF-" not in payload[:1024]:
+    if suffix == ".pdf" and not portable:
         return None, "declared PDF signature is missing"
     if suffix in {".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".ods", ".odt", ".odp", ".epub"}:
-        if not payload.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+        if not archived:
             return None, "declared package signature is missing"
     if suffix == ".xls" and not payload.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         return None, "declared compound-document signature is missing"
@@ -722,7 +725,7 @@ def _dom(parser):
             if hidden:
                 parser.emit("hidden_structures", "dom_hidden_element", location)
         for child in children:
-            child_tag = "text()" if child.tag == "-text" else child.tag
+            child_tag = {"-text": "text()", None: "processing-instruction()"}.get(child.tag, child.tag)
             counts[child_tag] = counts.get(child_tag, 0) + 1
             path = "%s/%s[%d]" % (location["xpath"], child_tag, counts[child_tag])
             pending.append((child, path, hidden))

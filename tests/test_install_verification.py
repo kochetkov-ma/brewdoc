@@ -438,7 +438,7 @@ def test_actual_inspection_probe_refuses_a_missing_public_api(tmp_path, monkeypa
     import brewdoc
 
     source, expected = public_api_case(tmp_path)
-    monkeypatch.delattr(brewdoc, api)
+    monkeypatch.delitem(brewdoc._MODULES, api)
     # WHEN a fresh consumer invokes its generic API probe
     # THEN remaining imports cannot substitute for the missing operation
     with pytest.raises(ValueError, match="Installed public inspection API is unavailable"):
@@ -610,9 +610,9 @@ def test_runtime_pair_and_actual_verify_bind_fixture_authority_in_both_direction
     lambda actual: (actual[0], {**actual[1], "artifacts": [
         {**actual[1]["artifacts"][0], "sha256": "0" * 64}, *actual[1]["artifacts"][1:]]}, actual[2]),
     lambda actual: (actual[0], {**actual[1], "artifacts_total": 1}, actual[2]),
-    lambda actual: (actual[0], actual[1], actual[2].replace("literal();", "changed();", 1)),
+    lambda actual: (actual[0], actual[1], actual[2].replace("- Scripts: 1", "- Scripts: 2", 1)),
     lambda actual: (actual[0], actual[1], actual[2] + "unbound extra content\n"),
-], ids=["summary", "report-artifact", "artifacts-total", "literal-script", "unknown-extra-content"])
+], ids=["receipt", "report-artifact", "artifacts-total", "summary-line", "unknown-extra-content"])
 def test_installed_projection_requires_exact_source_bound_inspection_before_legacy_seals(tmp_path, damage):
     # GIVEN a valid full inspected output and its unchanged readable projection
     import brewdoc
@@ -626,7 +626,7 @@ def test_installed_projection_requires_exact_source_bound_inspection_before_lega
             if key not in ("inspection", "artifacts_total")},
         expected,
     ), "unchanged source-bound evidence must pass before readable seals are considered"
-    # WHEN a summary, artifact hash, script source or unbound suffix changes
+    # WHEN a receipt field, artifact hash, summary line or unbound suffix changes
     altered = damage(copy.deepcopy(actual))
     # THEN a matching readable prefix cannot excuse changed inspection evidence
     with pytest.raises(ValueError, match="^Installed inspection differs from source-bound evidence$"):
@@ -653,7 +653,7 @@ def test_expected_runtime_rejects_wrong_interpreter_platform_or_abi(change):
 
 @pytest.mark.parametrize("version,target,system,machine,libc,soabi,os_name,os_version", [
     ("3.13.15", "linux-x64", "Linux", "x86_64", ["glibc", "2.35"], "cpython-313-x86_64-linux-gnu", "ubuntu", "22.04"),
-    ("3.14.7", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-314-darwin", "Darwin", "15.8.1"),
+    ("3.15.3", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-315-darwin", "Darwin", "15.8.1"),
     ("3.14.7", "windows-x64", "Windows", "AMD64", ["", ""], "cp314-win_amd64", "Windows Server 2025 Datacenter", "10.0.26100"),
 ])
 def test_expected_runtime_accepts_the_exact_selected_cells(version, target, system, machine, libc, soabi, os_name, os_version):
@@ -811,6 +811,17 @@ def test_url_runtime_counts_the_real_engine_package_and_the_bundled_scripts(monk
         "the size limit must cover every file that --url needs")
 
 
+def test_vendored_script_library_is_the_file_that_its_recipe_and_notice_name():
+    # GIVEN the rebuild recipe and the notice that ships beside the library
+    recipe = pack_script("build_linkedom")
+    notice = recipe.WORKER.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    # WHEN the vendored file is identified
+    actual = verification.digest(recipe.WORKER)
+    # THEN both name exactly this file and its upstream archive
+    assert (actual, f"Included worker SHA256: {actual}\n" in notice, f"Archive SHA256: {recipe.LINKEDOM[1]}\n" in notice) == (
+        recipe.WORKER_SHA256, True, True), "an unreviewed library must not ship under the old notice"
+
+
 @pytest.mark.parametrize("change", [{"bytes": 678_913}, {"sha256": "0" * 64}, {"path": "other/quickjs-windows-x64.dll"}])
 def test_url_runtime_rejects_an_altered_or_missing_windows_engine(change):
     # GIVEN a complete inventory of the two pinned files
@@ -847,7 +858,8 @@ def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch, system,
     ("linux", "aarch64", "CPython", (3, 14), True),
     ("darwin", "x86_64", "CPython", (3, 14), False),
     ("win32", "AMD64", "CPython", (3, 13), False),
-    ("linux", "x86_64", "CPython", (3, 15), False),
+    ("linux", "x86_64", "CPython", (3, 15), True),
+    ("linux", "x86_64", "CPython", (3, 16), False),
     ("linux", "aarch64", "PyPy", (3, 12), False),
 ])
 def test_default_and_compatibility_extra_require_the_same_engine(monkeypatch, system, machine, implementation,
@@ -1162,7 +1174,7 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
     (prepare_sized_pair, 1_100_000, ["brewdoc.tar.gz"]),
     (pack_sized_bundle, 23_000_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
     (pack_sized_bundle, 19_500_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
-    (pack_sized_bundle, 20_200_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
+    (pack_sized_bundle, 18_500_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
     (pack_sized_npm, 900_000, ["brewdoc-darwin-arm64.tgz"]),
 ], ids=["wheel", "sdist", "linux", "macos", "windows", "npm-over-native"])
 def test_every_download_is_refused_one_byte_above_its_reviewed_limit(tmp_path, monkeypatch, pack, limit, details):
@@ -1276,4 +1288,4 @@ def test_epub_probe_accepts_the_real_wrapper_full_tally_and_reviewed_bytes(tmp_p
     actual = verification.probe_epub(path, brewdoc.run(path), accepted, console)
     # THEN the verifier accepts the complete tally and all three console output modes
     assert (actual["wrapper_tally"], len(actual["cli"]), actual["markdown_utf8_bytes"]) == (
-        expected_tally, 3, 1949), "strict package verification must accept the real wrapper without dropping slides"
+        expected_tally, 3, 1910), "strict package verification must accept the real wrapper without dropping slides"

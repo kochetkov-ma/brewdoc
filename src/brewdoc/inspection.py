@@ -1,30 +1,27 @@
-"""Independent static inspection, deterministic evidence and passive Markdown."""
+"""Independent static inspection and deterministic evidence."""
 
 from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 from brewdoc._inspection_common import (CAPABILITIES, INSPECTION_SCHEMA, ODF_MEDIA_SUFFIXES, REPORT_KEY,
                                          InspectionContext, InspectionLimit, json_bytes)
+from brewdoc._ole import ZIP_STARTS
 from brewdoc.common import ArtifactRef, BrewdocError
 
 SUPPORTED_SUFFIXES = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
-                                ".ods", ".odt", ".odp", ".html", ".epub", ".eml", ".md", ".txt"))
+                                ".ods", ".odt", ".odp", ".html", ".htm", ".epub", ".eml", ".md", ".txt"))
 PACKAGE_SUFFIXES = frozenset((".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".ods", ".odt",
                               ".odp", ".epub"))
 WORKBOOK_SUFFIXES = frozenset((".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"))
-SUPPLEMENT_SCOPE = "Source inspection findings. Omission notices describe the readable projection."
 
 
 def _dispatch(data: bytes | None, name: str, context: InspectionContext, document: str, *,
               members: tuple | None = None, prefix: str = "", source_members=(),
               media_type: str | None = None) -> None:
     """Route original bytes; callbacks retain the same operation and ancestry."""
-    from brewdoc._inspection_html import inspect_html, inspect_plain_targets, inspect_text
-
     def embedded(child_data: bytes, child_name: str, child_context=None, *,
                  parent: str, location: dict, component: str | None = None) -> str:
         """Admit only supported child documents under this operation's existing limits."""
@@ -40,6 +37,8 @@ def _dispatch(data: bytes | None, name: str, context: InspectionContext, documen
         """Keep nested payload provenance and callbacks inside the same operation."""
         if child_context is not context:
             raise ValueError("HTML inspection must share its parent context")
+        from brewdoc._inspection_html import inspect_html
+
         if location is None:
             location = next(item["location"] for item in context.documents if item["id"] == child_document)
         inspect_html(source, source_name, context, child_document,
@@ -85,15 +84,18 @@ def _dispatch(data: bytes | None, name: str, context: InspectionContext, documen
         from brewdoc._inspection_workbook import inspect_workbook
 
         inspect_workbook(data, name, context, document, scan_embedded=embedded)
-    elif suffix == ".html":
+    elif suffix in (".html", ".htm"):
         html(data, name, context, document)
     elif suffix == ".eml":
+        from brewdoc._inspection_html import inspect_plain_targets
         from brewdoc._inspection_mail import inspect_mail
 
         inspect_mail(data, name, context, document,
                      scan_html=html, scan_embedded=embedded,
                      scan_text=inspect_plain_targets)
     else:
+        from brewdoc._inspection_html import inspect_text
+
         inspect_text(data, name, context, document, scan_embedded=embedded)
 
 
@@ -140,7 +142,7 @@ def _scan(data: bytes, name: str, context: InspectionContext, *, parent: str | N
         if suffix not in SUPPORTED_SUFFIXES:
             context.problem(document, CAPABILITIES, "unsupported embedded suffix: " + suffix, location)
             return document
-        if suffix in PACKAGE_SUFFIXES and not data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+        if suffix in PACKAGE_SUFFIXES and not data.startswith(ZIP_STARTS):
             raise BrewdocError("package signature does not match " + suffix)
         if suffix == ".pdf" and b"%PDF-" not in data[:1024]:
             raise BrewdocError("PDF signature is missing")
@@ -163,7 +165,7 @@ def _finalize_coverage(context: InspectionContext, document: str, name: str, *,
     """Finalize true format exclusions without promoting unfinished reader work to success."""
     suffix = inspection_suffix if inspection_suffix is not None else Path(name).suffix.lower()
     excluded = set() if suffix in WORKBOOK_SUFFIXES else {"cells", "formulas", "names"}
-    if suffix in (".html", ".md", ".txt"):
+    if suffix in (".html", ".htm", ".md", ".txt"):
         excluded.add("macros")
     for capability in CAPABILITIES:
         row = context.coverage.get((document, capability))
@@ -289,17 +291,6 @@ def inspection_summary(report: dict) -> dict:
             "not_carried_scope": "readable_projection", "supplement_scope": "original_source_findings"}
 
 
-def _literal(text: object) -> str:
-    value = str(text).replace("\r", "\\r").replace("\n", "\\n")
-    fence = "`" * max(1, max((len(run) for run in re.findall(r"`+", value)), default=0) + 1)
-    return fence + " " + value + " " + fence
-
-
-def _code(text: str, language: str = "text") -> list[str]:
-    fence = "`" * max(3, max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
-    return [fence + language, text, fence]
-
-
 def _supplement_separator(readable: str) -> str:
     """Keep the blank line before the inspection marker outside the hashed prefix."""
     if not readable or readable.endswith(("\n\n", "\r\n\r\n")):
@@ -308,13 +299,13 @@ def _supplement_separator(readable: str) -> str:
 
 
 def readable_projection(markdown: str) -> str:
-    """Return only a byte-bound readable prefix; source lookalikes stay unchanged."""
+    """Return the text before the closing summary; only a marker with its exact size and hash ends it."""
     lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n|\Z)", markdown)
     fence = None
     offset = 0
     candidates = []
-    for index, line in enumerate(lines):
-        line = line.rstrip("\r\n")
+    for full_line in lines:
+        line = full_line.rstrip("\r\n")
         opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)\Z", line)
         if opening:
             delimiter = opening[1]
@@ -324,12 +315,9 @@ def readable_projection(markdown: str) -> str:
                   and len(delimiter) >= len(fence) and not opening[2].strip(" \t")):
                 fence = None
         marker = re.fullmatch(r"<!-- brewdoc-inspection/1 readable-bytes=(0|[1-9][0-9]*) sha256=([0-9a-f]{64}) -->", line)
-        if (fence is None and marker and index + 3 < len(lines)
-                and lines[index + 1].rstrip("\r\n") == SUPPLEMENT_SCOPE
-                and not lines[index + 2].strip(" \t\r\n")
-                and lines[index + 3].rstrip("\r\n") in ("## Links", "## Active content", "## Extracted content")):
+        if fence is None and marker:
             candidates.append((offset, marker[1], marker[2]))
-        offset += len(lines[index])
+        offset += len(full_line)
     encoded = markdown.encode("utf-8")
     for position, size, digest in reversed(candidates):
         if len(size) > len(str(len(encoded))) or int(size) > len(encoded):
@@ -343,58 +331,3 @@ def readable_projection(markdown: str) -> str:
                 and hashlib.sha256(prefix).hexdigest() == digest):
             return readable
     return markdown
-
-
-def _display_findings(report: dict) -> Iterator[dict]:
-    """Fold complete native repeats before grouping can hide intervening findings."""
-    findings = report["findings"]
-    documents = report.get("documents")
-    if not documents or documents[0]["suffix"] != ".ods":
-        yield from findings
-        return
-
-    from brewdoc._inspection_workbook import _ods_blank_runs
-
-    root = documents[0]
-    offset = 0
-    for run in _ods_blank_runs(findings, document=root["id"], suffix=root["suffix"]):
-        for index in range(offset, run.start):
-            yield findings[index]
-        first, last = findings[run.start], findings[run.stop - 1]
-        span = first["location"]["cell"] + ":" + last["location"]["cell"]
-        yield {**first, "kind": f"explicit blank cells {span} ({len(run)})", "details": {
-            "document": first["document"], "first": first["id"], "last": last["id"],
-            "range": span, "count": len(run), "shared": first["details"],
-        }}
-        offset = run.stop
-    for index in range(offset, len(findings)):
-        yield findings[index]
-
-
-def inspection_markdown(report: dict, *, preserve_unicode: bool = True) -> str:
-    """Project findings as inert literals with fences source text cannot close."""
-    groups: dict[str, list[dict]] = {"Links": [], "Active content": [], "Extracted content": []}
-    for finding in _display_findings(report):
-        capability = finding["capability"]
-        group = ("Links" if capability in ("links", "external_references") else "Active content"
-                 if capability in ("scripts", "actions", "forms", "macros") else "Extracted content")
-        groups[group].append(finding)
-    lines: list[str] = []
-    for title, findings in groups.items():
-        if not findings:
-            continue
-        lines.extend(("", "## " + title, ""))
-        for finding in findings:
-            location = json_bytes(finding["location"]).decode("utf-8").rstrip()
-            lines.append("- " + _literal(finding["kind"]) + " at " + _literal(location))
-            if finding["target"] is not None:
-                lines.append("  Target: " + _literal(finding["target"]))
-            if finding["text"] is not None:
-                lines.extend(("", *_code(finding["text"]), ""))
-            if finding["details"]:
-                details = json_bytes(finding["details"]).decode("utf-8").rstrip("\n")
-                lines.extend(("", *_code(details, "json"), ""))
-            if finding["artifact"] is not None:
-                lines.append("  Artifact: " + _literal(finding["artifact"]))
-    text = SUPPLEMENT_SCOPE + "\n" + "\n".join(lines).rstrip() + "\n" if lines else ""
-    return text if preserve_unicode else text.encode("ascii", "xmlcharrefreplace").decode("ascii")

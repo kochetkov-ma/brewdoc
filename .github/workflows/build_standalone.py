@@ -36,8 +36,8 @@ from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
 
-# Compressed archive limits, licenses included. Windows gets 1.7 MB more until its copied C runtime is gone.
-SIZE_BUDGET = {'linux-x64': 23_000_000, 'macos-arm64': 19_500_000, 'windows-x64': 18_500_000 + 1_700_000}
+# Compressed archive limits, licenses included.
+SIZE_BUDGET = {'linux-x64': 23_000_000, 'macos-arm64': 19_500_000, 'windows-x64': 18_500_000}
 # pdfplumber and cffi require these packages, but no conversion imports them.
 UNUSED_PACKAGES = ('pillow', 'pycparser', 'pypdfium2')
 # Third-party imports above, then standard modules reached only by servers, tests, archives or missing C code.
@@ -47,8 +47,8 @@ UNUSED_MODULES = ('selectolax.parser', 'PIL', 'pypdfium2', 'pypdfium2_raw', 'pyp
 UNUSED_IMPORTERS = {'PIL': ['pdfminer.image'], 'PIL.Image': ['pdfplumber.display'], 'PIL.ImageDraw': ['pdfplumber.display'],
                     'pypdfium2': ['pdfplumber.display'], 'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'],
                     'xmlrpc.client': ['multiprocessing.connection'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
-# Paths inside _internal; pdfminer.six and quickjs-ng read their own version at run time.
-UNUSED_FILES = re.compile(r'PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
+# Paths inside _internal; Windows 10 brings the C runtime, every glibc system libgcc, pdfminer.six and quickjs-ng read their version.
+UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|PIL|pillow|pypdfium2|(lib)?pdfium|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
                           r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
 # Script families of pdfminer's Adobe map names; every other name is Japanese.
 MAP_FAMILIES = {'chinese-simplified': 'GB', 'chinese-traditional': 'CNS|B5', 'korean': 'KSC|UniKS|Korea'}
@@ -237,18 +237,33 @@ def verifier():
     return module
 
 
+def glibc_number(version: str) -> tuple[int, ...]:
+    """Compare glibc versions by number, not by text."""
+    return tuple(map(int, version.split('.')))
+
+
+def check_glibc(root: Path, minimum: str) -> None:
+    """Refuse a native file that needs a newer glibc, or a private part of one, than the archive promises."""
+    for path in sorted(root.rglob('*')):
+        data = path.read_bytes() if path.is_file() and not path.is_symlink() else b''
+        for name in set(re.findall(rb'GLIBC_(\w+(?:\.\w+)*)\0', data)) if data.startswith(b'\x7fELF') else ():
+            version = name.decode()
+            if not re.fullmatch(r'\d+(\.\d+)+', version) or glibc_number(version) > glibc_number(minimum):
+                raise ValueError(f'{path.name} needs GLIBC_{version}, but the archive promises glibc {minimum}')
+
+
 def facts(checkout: Path, target: str) -> dict:
     """Admit only the reviewed native target table and exact embedded interpreter."""
     data = json.loads((checkout / '.github/distribution.json').read_text(encoding='utf-8'))
-    if data['schema'] != 1 or data['python'] != '3.12.14' or target not in data['targets']:
+    if data['schema'] != 1 or data['python'] != '3.12.16' or target not in data['targets']:
         raise ValueError('Unknown standalone target or interpreter policy')
     selected = data['targets'][target]
     if (platform.system(), platform.machine().lower()) != (selected['system'], selected['machine'].lower()):
         raise ValueError('Standalone builds require the matching native operating system and architecture')
     if target == 'linux-x64':
         library, version = platform.libc_ver()
-        if library != 'glibc' or tuple(map(int, version.split('.'))) < (2, 35):
-            raise ValueError('Linux standalone requires the tested glibc 2.35 floor')
+        if library != 'glibc' or glibc_number(version) < glibc_number(selected['minimum_glibc']):
+            raise ValueError('Linux standalone requires glibc ' + selected['minimum_glibc'])
     if target == 'macos-arm64' and int(platform.mac_ver()[0].split('.')[0]) < 15:
         raise ValueError('macOS standalone requires the tested macOS 15 floor')
     return data
@@ -276,8 +291,11 @@ def validate_manifest(manifest: dict) -> None:
     """Reject mutable identities and untrusted filenames before any artifact access."""
     formats = {'linux-x64': 'tar.gz', 'windows-x64': 'zip', 'macos-arm64': 'tar.gz'}
     target, version = manifest.get('target'), manifest.get('version', '')
-    if (manifest.get('schema') != 1 or target not in formats or manifest.get('python') != '3.12.14'
-            or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)):
+    if (manifest.get('schema') != 1 or target not in formats
+            or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)
+            # Releases below 0.12.0 embed 3.12.14, and Homebrew verification reads the published 0.4.1.
+            or manifest.get('python') != '3.12.16' and (
+                manifest.get('python') != '3.12.14' or tuple(map(int, version.split('.'))) >= (0, 12))):
         raise ValueError('Invalid standalone manifest identity')
     for key in ('source_sha', 'wheel_sha256', 'lock_sha256'):
         length = 40 if key == 'source_sha' else 64
@@ -548,20 +566,13 @@ def copy_notices(checkout: Path, destination: Path) -> None:
     shutil.copyfile(source / 'provenance.json', destination / 'provenance.json')
 
 
-def linux_package(package: str) -> dict:
-    """Require one installed Debian package with complete binary and source identities."""
-    fields = command(['dpkg-query', '-W', '--showformat=${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\t${db:Status-Status}\n',
-                      package]).stdout.decode().strip().split('\t')
-    if len(fields) != 5 or any(not field or '\n' in field for field in fields) or fields[0] != package or fields[4] != 'installed':
-        raise ValueError('Linux runtime package identity is incomplete or not installed')
-    return dict(zip(('package', 'version', 'source_package', 'source_version'), fields[:4], strict=True))
-
-
 def capture_native_sources(binaries: list, scripts: list, environment: Path, tool_versions: dict) -> dict:
-    """Capture selected Analysis payload identities before EXE with installed hook ownership."""
-    libraries = [{'name': Path(name).name, 'source': source, 'bytes': Path(source).stat().st_size,
-                  'sha256': digest(Path(source))} for name, source, _kind in binaries
-                 if Path(name).name in ('libgcc_s.so.1', 'libstdc++.so.6')]
+    """Capture hook identities before EXE and refuse libraries of the build machine, which have no retained notice."""
+    owned = [Path(folder).resolve() for folder in (environment, sys.base_prefix)]
+    foreign = [name for name, source, _kind in binaries
+               if not any(Path(source).resolve().is_relative_to(folder) for folder in owned)]
+    if foreign:
+        raise ValueError('Libraries of the build machine entered the standalone bundle: ' + ', '.join(sorted(foreign)))
     packages = {name: importlib.metadata.distribution(name) for name in ('pyinstaller', 'pyinstaller-hooks-contrib')}
     if {name: package.version for name, package in packages.items()} != tool_versions:
         raise ValueError('Runtime hook build-tool versions differ from the pinned source')
@@ -588,8 +599,7 @@ def capture_native_sources(binaries: list, scripts: list, environment: Path, too
                       'sha256': digest(source), 'component': owners[0], 'version': packages[owners[0]].version})
     if not hooks:
         raise ValueError('Runtime hook Analysis evidence is empty')
-    return {'libraries': sorted(libraries, key=lambda row: row['name']),
-            'hooks': sorted(hooks, key=lambda row: row['name'])}
+    return {'hooks': sorted(hooks, key=lambda row: row['name'])}
 
 
 def collect_runtime_hook_notices(root: Path, records: list) -> tuple[list, list]:
@@ -620,82 +630,6 @@ def collect_runtime_hook_notices(root: Path, records: list) -> tuple[list, list]
         hooks.append({**{key: record[key] for key in ('name', 'component', 'version', 'bytes', 'sha256')},
                       'notice': notice})
     return retained, hooks
-
-
-def collect_linux_runtime_notices(root: Path, sources: list, *, host: Path = Path('/')) -> tuple[list, list]:
-    """Bind the copied GCC runtimes to installed Ubuntu owners and complete original notices."""
-    owners = {'libgcc_s.so.1': 'libgcc-s1:amd64', 'libstdc++.so.6': 'libstdc++6:amd64'}
-    records, notices, seen = [], {}, set()
-    for captured in sources:
-        name = captured['name']
-        if name not in owners or name in seen:
-            raise ValueError('Linux runtime source mapping is unknown or duplicated')
-        seen.add(name)
-        source, copied = Path(captured['source']).resolve(), root / '_internal' / name
-        if (not source.is_file() or copied.is_symlink() or not copied.is_file()
-                or (source.stat().st_size, digest(source)) != (captured['bytes'], captured['sha256'])
-                or (captured['bytes'], captured['sha256']) != (copied.stat().st_size, digest(copied))):
-            raise ValueError('Linux runtime source and copied library bytes differ')
-        package = linux_package(owners[name])
-        paths = command(['dpkg-query', '-L', package['package']]).stdout.decode().splitlines()
-        if not any((host / path.lstrip('/')).resolve() == source for path in paths if path.startswith('/')):
-            raise ValueError('Linux runtime library is not owned by its installed package')
-        copyright = host / 'usr/share/doc' / package['package'].split(':')[0] / 'copyright'
-        copyright = copyright.resolve()
-        if not copyright.is_file() or not copyright.is_relative_to((host / 'usr/share/doc').resolve()):
-            raise ValueError('Linux runtime package copyright is missing or escapes documentation')
-        logical = '/' + copyright.relative_to(host.resolve()).as_posix()
-        ownership = command(['dpkg-query', '-S', logical]).stdout.decode().strip().split(': ', 1)
-        if len(ownership) != 2 or ownership[1] != logical or '\n' in ownership[0]:
-            raise ValueError('Linux runtime copyright owner is ambiguous')
-        document_package = linux_package(ownership[0])
-        if (document_package['source_package'], document_package['source_version']) != (
-                package['source_package'], package['source_version']):
-            raise ValueError('Linux runtime copyright belongs to a different source version')
-        notice = ' '.join(copyright.read_text(encoding='utf-8').split())
-        markers = ('GCC RUNTIME LIBRARY EXCEPTION', 'Version 3.1, 31 March 2009', '0. Definitions.',
-                   '1. Grant of Additional Permission.', '2. No Weakening of GCC Copyleft.',
-                   'The availability of this Exception does not imply any general presumption that third-party '
-                   'software is unaffected by the copyleft requirements of the license of GCC.')
-        if any(marker not in notice for marker in markers) or '/usr/share/common-licenses/GPL-3' not in notice:
-            raise ValueError('Linux runtime copyright lacks the complete GCC exception')
-        notice_name = document_package['package'].replace(':', '-') + '-copyright'
-        notices[notice_name] = copyright
-        records.append({'name': name, **package, 'path': copied.relative_to(root).as_posix(),
-                        'bytes': copied.stat().st_size, 'sha256': digest(copied),
-                        'copyright_package': document_package,
-                        'notices': ['licenses/installed/native-runtime/' + notice_name,
-                                    'licenses/installed/native-runtime/GPL-3']})
-    if seen != {name for name in owners if (root / '_internal' / name).exists()}:
-        raise ValueError('Linux runtime source mapping is incomplete')
-    gpl = host / 'usr/share/common-licenses/GPL-3'
-    if gpl.is_symlink() or not gpl.is_file():
-        raise ValueError('Linux runtime GPL-3 notice is missing or linked')
-    text = ' '.join(gpl.read_text(encoding='utf-8').split())
-    markers = ('GNU GENERAL PUBLIC LICENSE', 'Version 3, 29 June 2007', '0. Definitions.',
-               '17. Interpretation of Sections 15 and 16.', 'END OF TERMS AND CONDITIONS',
-               'How to Apply These Terms to Your New Programs', 'why-not-lgpl.html>.')
-    if any(marker not in text for marker in markers):
-        raise ValueError('Linux runtime GPL-3 notice is incomplete')
-    ownership = command(['dpkg-query', '-S', '/usr/share/common-licenses/GPL-3']).stdout.decode().strip().split(': ', 1)
-    if len(ownership) != 2 or ownership[1] != '/usr/share/common-licenses/GPL-3' or '\n' in ownership[0]:
-        raise ValueError('Linux runtime GPL-3 package owner is ambiguous')
-    gpl_package = linux_package(ownership[0])
-    notices['GPL-3'] = gpl
-    retained = []
-    for name, source in sorted(notices.items()):
-        destination = root / 'licenses/installed/native-runtime' / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-        if digest(destination) != digest(source):
-            raise ValueError('Linux runtime retained notice bytes changed')
-        retained.append({'path': destination.relative_to(root).as_posix(), 'bytes': destination.stat().st_size,
-                         'sha256': digest(destination)})
-    by_path = {row['path']: row for row in retained}
-    for record in records:
-        record['gpl_package'] = gpl_package
-        record['notices'] = [by_path[name] for name in record['notices']]
-    return retained, sorted(records, key=lambda row: row['path'])
 
 
 ORACLE_CODE = '''import hashlib, importlib.util, json, sys
@@ -985,7 +919,11 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     command(['uv', 'venv', '--managed-python', '--python', data['python'], str(environment)])
     python = environment / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
     runtime = bundle / 'ci-package/render-js-requirements.txt'
-    command(['uv', 'pip', 'install', '--python', str(python), '--require-hashes', '-r', str(runtime)])
+    selected = data['targets'][target]
+    minimum = selected.get('minimum_glibc')
+    # Without this uv takes wheels for the newer glibc of the build machine.
+    wheels = ['--python-platform', f"{selected['machine']}-manylinux_{minimum.replace('.', '_')}"] if minimum else []
+    command(['uv', 'pip', 'install', '--python', str(python), *wheels, '--require-hashes', '-r', str(runtime)])
     command(['uv', 'pip', 'install', '--python', str(python), '--no-deps', str(wheel)])
     names = json.loads(command([str(python), '-I', '-c',
         'import importlib.metadata,json;print(json.dumps([d.metadata["Name"] for d in importlib.metadata.distributions()]))']).stdout)
@@ -1017,15 +955,16 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     tool_versions = {requirement.split('==')[0]: requirement.split('==')[1].split(';')[0].strip()
                      for requirement in project['dependency-groups']['standalone']}
     strip = target != 'windows-x64'
-    specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,copy_metadata
+    specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,collect_submodules,copy_metadata
 import json,runpy,sys
 from pathlib import Path
 datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])+[({str(maps)!r},{maps.name!r})]
 if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
 analysis=Analysis([{str(entry)!r}],datas=datas,
- hiddenimports=['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),excludes={list(UNUSED_MODULES)!r})
+ hiddenimports=collect_submodules('brewdoc')+['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),
+ excludes={list(UNUSED_MODULES)!r})
 builder=runpy.run_path({str(Path(__file__).resolve())!r})
-analysis.datas=[item for item in analysis.datas if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
+for table in (analysis.datas,analysis.binaries): table[:]=[item for item in table if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
 Path({str(native_sources)!r}).write_text(json.dumps(builder['capture_native_sources'](analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
 archive=PYZ(analysis.pure)
 executable=EXE(archive,analysis.scripts,[],exclude_binaries=True,name='brewdoc',console=True,strip={strip},upx=False)
@@ -1064,9 +1003,8 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
     sources = json.loads(native_sources.read_text(encoding='utf-8'))
     retained, runtime_info['native_hooks'] = collect_runtime_hook_notices(root, sources['hooks'])
     installed_licenses.extend(retained)
-    if target == 'linux-x64':
-        retained, runtime_info['native_libraries'] = collect_linux_runtime_notices(root, sources['libraries'])
-        installed_licenses.extend(retained)
+    if minimum:
+        check_glibc(root, minimum)
     write_json(root / 'licenses/installed-manifest.json', sorted(installed_licenses, key=lambda row: row['path']))
     version = producer['version']
     write_json(root / 'version.json', {'version': version, 'source_sha': producer['checkout_sha'],

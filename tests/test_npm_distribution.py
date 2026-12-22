@@ -640,7 +640,7 @@ def test_package_versions_and_platform_filters_are_exact(npm_builder):
     }, "Platform dependencies must share one exact version"
     assert main["brewdocTargets"] == {
         "linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc", "executable": "binary/brewdoc",
-                      "package": "brewdoc-linux-x64-glibc", "minimumLibc": "2.35"},
+                      "package": "brewdoc-linux-x64-glibc", "minimumLibc": "2.28"},
         "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc", "package": "brewdoc-darwin-arm64"},
     }, "The main package must advertise exactly the two admitted npm platforms"
     assert {key: linux[key] for key in ("name", "version", "os", "cpu", "libc")} == {
@@ -767,7 +767,7 @@ def windows_platform_tarball(tmp_path, builder, *, payload=b"Windows native exec
     """Build a real package carrying Windows' observed 0777 native and 0644 tar modes."""
     original = b"Windows native executable"
     native = {"schema": 1, "target": "windows-x64", "version": "0.3.1", "source_sha": "a" * 40,
-              "python": "3.12.14", "wheel_sha256": "b" * 64, "lock_sha256": "c" * 64,
+              "python": "3.12.16", "wheel_sha256": "b" * 64, "lock_sha256": "c" * 64,
               "executable": "brewdoc/brewdoc.exe", "archive": {
                   "filename": "brewdoc-0.3.1-windows-x64.zip", "bytes": 1, "sha256": "d" * 64},
               "inventory": {"brewdoc": {"kind": "directory", "mode": 0o777}, "brewdoc/brewdoc.exe": {
@@ -1340,7 +1340,7 @@ def inspection_platform_tarball(tmp_path, builder, packet, *, version=None, insp
     probes[1]["artifact"] = {"key": "formula/sheet/000002", "bytes": 1, "sha256": "f" * 64}
     archive = {"filename": f"brewdoc-{version}-macos-arm64.tar.gz", "bytes": 1, "sha256": "a" * 64}
     native = {"schema": 1, "target": "macos-arm64", "version": version, "source_sha": packet["source_sha"],
-              "python": "3.12.14", "wheel_sha256": "b" * 64, "lock_sha256": "c" * 64,
+              "python": "3.12.16", "wheel_sha256": "b" * 64, "lock_sha256": "c" * 64,
               "executable": "brewdoc/brewdoc", "archive": archive, "verification_scope": "smoke",
               "inventory": {"brewdoc": {"kind": "directory", "mode": 0o755}, "brewdoc/brewdoc": {
                   "kind": "file", "mode": 0o755, "bytes": len(b"native executable"),

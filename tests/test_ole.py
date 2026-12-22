@@ -238,8 +238,8 @@ def test_compound_payload_refusal_keeps_wrapper_and_records_limit():
 
 
 @pytest.mark.parametrize("suffix", sorted((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
-                                          ".ods", ".odt", ".odp", ".html", ".epub", ".eml", ".md", ".txt")))
-def test_shared_recognizer_preserves_all_fifteen_supported_names(suffix):
+                                          ".ods", ".odt", ".odp", ".html", ".htm", ".epub", ".eml", ".md", ".txt")))
+def test_shared_recognizer_preserves_every_supported_name(suffix):
     # GIVEN a filename admitted by the original package recognizer.
     filename = "original" + suffix
     # WHEN the lower helper serves package and XLS consumers.

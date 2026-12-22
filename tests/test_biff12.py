@@ -196,6 +196,48 @@ def test_biff12_retains_unknown_record_locations_and_never_claims_complete_seman
         "an unknown semantic record cannot leave recovered cell coverage complete")
 
 
+def test_biff12_phonetic_display_settings_are_known_and_keep_coverage_complete():
+    # GIVEN a sheet that ends with the font, type and alignment of its phonetic guides (MS-XLSB 2.4.744)
+    records = _row(4) + _record(5, _cell(2, struct.pack("<d", 42))) + _record(537, struct.pack("<HII", 1, 1, 1))
+    # WHEN the workbook is inspected
+    context = _inspect(_members(records))
+    # THEN the settings are no unknown record and no cell counts as possibly missing
+    assert ([item for item in context.findings if item["kind"] == "opaque-biff12-record"],
+            context.coverage[("document/000001", "cells")]["status"]) == ([], "complete"), (
+        "display settings of phonetic guides must not lower the coverage")
+
+
+def test_biff12_short_cells_follow_the_cell_before_and_restart_in_each_row():
+    # GIVEN every short cell record behind a full one, and a row that starts with a short one
+    style = struct.pack("<I", 0)
+    records = (_row(4) + _record(5, _cell(2, struct.pack("<d", 42))) + _record(12, style)
+               + _record(13, style + struct.pack("<I", 7 << 2 | 2)) + _record(14, style + b"\x07")
+               + _record(15, style + b"\x01") + _record(16, style + struct.pack("<d", 5))
+               + _record(17, style + _wide("text")) + _record(18, style + struct.pack("<I", 0))
+               + _row(5) + _record(14, style + b"\x2a"))
+    strings = _record(159, struct.pack("<II", 1, 1)) + _record(19, b"\0" + _wide("shared")) + _record(160)
+    # WHEN the workbook is inspected
+    context = _inspect(_members(records, extra=((7, "xl/sharedStrings.bin", strings),)))
+    # THEN each cell has the next column of its row, and nothing is reported as unsupported
+    cells = [(item["location"]["cell"], item["details"]["value"], item["details"]["value_type"])
+             for item in context.findings if item["kind"] == "cell"]
+    assert (cells, context.coverage[("document/000001", "cells")]["status"]) == ([
+        ("C5", 42.0, "number"), ("D5", None, "blank"), ("E5", 7, "number"), ("F5", "#DIV/0!", "error"),
+        ("G5", True, "boolean"), ("H5", 5.0, "number"), ("I5", "text", "string"), ("J5", "shared", "string"),
+        ("A6", "#N/A", "error")], "complete"), "a short record must keep its address, its value and its error"
+
+
+def test_biff12_short_cell_number_outside_a_sheet_stays_an_unknown_record():
+    # GIVEN the number of a short cell in the workbook part, where Excel writes it for something else
+    context = _inspect(_members(_row(4) + _record(5, _cell(2, struct.pack("<d", 42))), names=_record(16, bytes(8))))
+    # WHEN the unknown records are listed
+    unknown = [(item["location"]["part"], item["location"]["record_type"])
+               for item in context.findings if item["kind"] == "opaque-biff12-record"]
+    # THEN it is not mistaken for a cell that was read
+    assert (unknown, context.coverage[("document/000001", "cells")]["status"]) == (
+        [("xl/workbook.bin", 16)], "partial"), "a record that nobody read must stay visible in the report"
+
+
 def test_biff12_uses_the_operation_record_budget_before_admitting_records():
     # GIVEN one operation has capacity for its source document but no binary records
     context = InspectionContext(limits={"records": 1})

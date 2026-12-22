@@ -15,11 +15,12 @@ from brewdoc._docx_styles import BULLET
 from brewdoc._formula import Node, linear_formula
 from brewdoc._odf_styles import LEVELS, LOEXT, OFFICE, PRESENTATION, SVG, TEXT, ListPlace, OdfStyles
 from brewdoc._symbols import symbol_text
-from brewdoc.common import (LIGATURES, BrewdocError, Rendered, Route, TextRun, _ascii_integer, _assemble,
-                            _check_zip_members, _escape_markdown_text, _flat_list, _link_tokens, _list_marker,
-                            _local_name, _note_blocks, _object_line, _optional_xml_part, _run_label,
-                            _run_text, _source_lines, _xml_part, _zip_member_bytes, _ZipBudget, new_tally,
-                            reading, sanitise)
+from brewdoc.common import (CONTENTS, LAYOUT_OMISSION, LIGATURES, OBJECT_OMISSION, PLACEHOLDER_OMISSION, STYLE_OMISSION,
+                            UNDESCRIBED, UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun,
+                            _ascii_integer, _assemble, _check_zip_members, _escape_markdown_text, _flat_list,
+                            _link_tokens, _list_marker, _local_name, _note_blocks, _object_line,
+                            _optional_xml_part, _run_label, _run_text, _source_lines, _xml_part, _zip_member_bytes,
+                            _ZipBudget, new_tally, reading, sanitise)
 
 TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
 DRAW = "{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
@@ -33,12 +34,10 @@ EXPANDED_MAX_CHARACTERS = 33_554_432
 CONTAINERS = {TEXT + name for name in ("section", "index-body", "index-title", "bibliography", "alphabetical-index")}
 CONTENTS_LISTS = {TEXT + name for name in ("table-of-content", "illustration-index", "table-index",
                                            "object-index", "user-index")}
-CONTENTS = "contents and figure lists, which repeat headings and captions"
 ROW_CONTAINERS = {TABLE + name for name in ("table-header-rows", "table-rows", "table-row-group")}
 UNREAD_INLINE = {TEXT + name for name in ("number", "script", "tracked-changes")}
 FURNITURE = {"footer": "running_heads", "header": "running_heads", "date-time": "running_heads",
              "page-number": "page_numbers"}
-UNPRINTED = "alternative text of shapes with text"
 OBJECTS = {DRAW + name for name in ("object", "object-ole", "plugin", "applet", "floating-frame")}
 DRAWINGS = {DRAW + name for name in (
     "frame", "custom-shape", "rect", "ellipse", "circle", "polygon", "polyline", "regular-polygon", "path", "line",
@@ -334,14 +333,14 @@ class _Reader:
             kind = self.objects.get(path, ("Object", None))[0]
         elif DRAW + "image" in parts and TABLE + "table" not in parts:
             kind = "Image"
-            self.counts["pictures without alternative text"] += not described
+            self.counts[UNDESCRIBED] += not described
         else:
             text, filled = _own_text(shape)
             if text:
                 self.counts[UNPRINTED] += _described(shape, text)
                 return ""
             # Groups show their shapes, empty placeholders nothing, and form controls have a count of their own.
-            self.counts["shapes without text or alternative text"] += not (
+            self.counts[UNNAMED] += not (
                 described or filled or shape.get(PRESENTATION + "class") or shape.tag == DRAW + "control")
         if not (held or described):
             return ""
@@ -626,12 +625,9 @@ def _render_odp(path: Path, _sheets=None) -> Rendered:
                      found=unreadable + reader.found(body))
 
 
-OBJECT_OMISSION = "images, charts, diagrams and embedded objects - only names and alternative text"
-STYLE_OMISSION = "text styling other than bold, italic, strikethrough, superscript and subscript"
 ODT_ROUTE = Route("odt", "chapter", (".odt",), _render_odt,
                   (OBJECT_OMISSION, "deleted text, comments, macros, links of whole pictures and shapes",
                    "page headers and footers", STYLE_OMISSION))
 ODP_ROUTE = Route("odp", "slide", (".odp",), _render_odp,
                   (OBJECT_OMISSION, "audio and video, comments, macros, links of whole pictures and shapes",
-                   "date, footer and slide number placeholders", STYLE_OMISSION,
-                   "animations, transitions, visual positioning, layout and master text"))
+                   PLACEHOLDER_OMISSION, STYLE_OMISSION, LAYOUT_OMISSION))

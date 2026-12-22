@@ -433,6 +433,22 @@ def test_a_damaged_optional_part_costs_its_structure_and_is_named(tmp_path, requ
         "%s must fall back to plain text and never refuse" % part)
 
 
+def test_ascii_output_keeps_the_value_of_formulas(tmp_path):
+    # GIVEN a formula with signs that ASCII lacks in a heading, a paragraph and a cell, and a shape with raised digits
+    formula = "<m:oMath><m:r><m:t>2½·√2≮π</m:t></m:r></m:oMath>"
+    shape = '<w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" alt="10⁶ m²"/></w:pict>'
+    path = word(tmp_path / "sample.docx", par(run("If ") + formula, '<w:pStyle w:val="Heading1"/>') + par(formula)
+                + par("<w:r>%s</w:r>" % shape)
+                + table(row(cell(par(formula)))), styles=HEADINGS)
+    # WHEN the legacy wrapper renders it
+    markdown, tally = brewdoc.render_doc(path)
+    # THEN each place names the signs, and nothing counts as lost
+    text = "2 1/2\\*sqrt 2\\[not less-than\\]pi"
+    assert (markdown[markdown.index("## Chapter 1"):], tally["dropped"]["non_ascii_replaced"]) == (
+        '## Chapter 1: "If %s"\n\n%s\n\nShape: alt="10^6 m^2"\n\n| %s |\n| --- |\n' % (text, text, text), 0), (
+        "another value must never replace a formula")
+
+
 def test_a_huge_span_is_bounded_and_ascii_output_keeps_values_apart(tmp_path):
     # GIVEN an absurd grid and span beside a no-break hyphen, which has an ASCII form
     path = word(tmp_path / "sample.docx", table(row(cell("x", '<w:gridSpan w:val="2000000000"/>')), columns=100)

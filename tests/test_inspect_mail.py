@@ -13,7 +13,7 @@ import pytest
 
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_html import inspect_plain_targets
-from brewdoc._inspection_mail import inspect_mail
+from brewdoc._inspection_mail import _embedded_name, inspect_mail
 
 
 def package(members):
@@ -108,6 +108,20 @@ def test_supported_mime_type_without_matching_structure_is_explicitly_unreadable
     ], "malformed supported attachments must retain exact payload and unreadable state"
     assert context.coverage[("document/000001", "attachments")]["status"] == "partial", "failed supported structure must remain incomplete"
     assert (html, embedded) == ([], []), "unsupported structure must not reach a scanner under a guessed suffix"
+
+
+@pytest.mark.parametrize("name", ["page.html", "page.htm"])
+def test_a_page_attached_as_plain_bytes_is_read_as_a_page(name):
+    # GIVEN a saved page whose attachment names no media type of its own
+    page = "<p>café</p>".encode("latin-1")
+    source = ("Content-Type: application/octet-stream; charset=latin-1\r\nContent-Disposition: attachment; "
+              "filename=%s\r\nContent-Transfer-Encoding: base64\r\n\r\n" % name).encode() + base64.b64encode(page)
+    assert base64.b64decode(source.split(b"\r\n\r\n")[1]) == page, "the attached page must be exact"
+    # WHEN the message is inspected
+    _context, _html, embedded = inspect(source)
+    # THEN the page reaches the reader of pages once, under its own name and with its declared charset
+    assert [(item[0], item[1], item[2].get("charset")) for item in embedded] == [(page, name, "latin-1")], (
+        "both suffixes of a page must lead to the same reader")
 
 
 @pytest.mark.parametrize("filename", [None, "misleading.bin"])
@@ -575,3 +589,16 @@ def test_undecodable_preamble_retains_exact_bytes_and_sticky_text_failure():
     assert [(item["disposition"], context.payloads[item["artifact"]]) for item in failed] == [
         ("unreadable", b"\xff\r\n")], "undecodable supplementary bytes must remain exact and explicitly unreadable"
     assert context.coverage[("document/000001", "text")]["status"] == "partial", "later valid child text must not erase preamble failure"
+
+
+@pytest.mark.parametrize("filename,expected", [
+    ("r.docx", ("r.docx", "filename+structure", None)), ("..docx", ("..docx.docx", "structure", None)),
+    ("r.docx.", ("r.docx..docx", "structure", None)), (None, ("mime-1.docx", "structure", None)),
+])
+def test_attachment_name_with_leading_dots_reads_the_same_on_every_python(filename, expected):
+    # GIVEN a Word package under a generic media type
+    data = package({"word/document.xml": b"<document/>"})
+    # WHEN its name and its bytes choose the format
+    chosen = _embedded_name(data, filename, "application/octet-stream", "utf-8", {"mime_path": "1"}, InspectionContext())
+    # THEN dots alone are no suffix, as Python has it since 3.14
+    assert chosen == expected, "the Python version must not change how an attachment is read"

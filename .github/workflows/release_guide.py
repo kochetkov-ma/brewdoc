@@ -174,7 +174,7 @@ def render(facts: dict) -> str:
     labels = {"linux-x64": "Linux x64/glibc", "windows-x64": "Windows x64", "macos-arm64": "macOS ARM64"}
     downloads = " | ".join(
         f"[{labels[target]}]({base}/{record['archive']['filename']})" for target, record in facts["targets"].items())
-    return f'''[Release notes](#release-notes) | [Installation](#installation) | [Downloads](#downloads) | [Documentation](#documentation)
+    return f'''[Release notes](#user-content-release-notes) | [Installation](#user-content-installation) | [Downloads](#user-content-downloads) | [Documentation](#user-content-documentation)
 
 <a name="release-notes"></a>
 ## Release notes
@@ -232,6 +232,10 @@ def render_homebrew(facts: dict) -> str:
                 or not re.fullmatch(r"[0-9a-f]{64}", record["archive"]["sha256"])):
             raise ValueError("Homebrew native archive identity differs")
         hashes[target] = record["archive"]["sha256"]
+    # Each release keeps the glibc that its own archive was tested on.
+    floor = re.search(r"glibc (\d+)\.(\d+)$", facts["targets"]["linux-x64"]["minimum_tested"])
+    if floor is None:
+        raise ValueError("Homebrew native archive names no glibc")
     return rf'''# Source: {source}
 require "json"
 
@@ -268,8 +272,8 @@ class Brewdoc < Formula
     if OS.linux?
       glibc = Utils.safe_popen_read("/usr/bin/getconf", "GNU_LIBC_VERSION").strip
       parsed = /\Aglibc (\d+)\.(\d+)\z/.match(glibc)
-      glibc_ok = parsed && (parsed.captures.map(&:to_i) <=> [2, 35]) >= 0
-      odie "Brewdoc requires system glibc 2.35 or newer" unless glibc_ok
+      glibc_ok = parsed && (parsed.captures.map(&:to_i) <=> [{floor[1]}, {floor[2]}]) >= 0
+      odie "Brewdoc requires system glibc {floor[1]}.{floor[2]} or newer" unless glibc_ok
     end
     layout_ok = File.executable?("brewdoc") && File.directory?("_internal") &&
                 File.directory?("licenses") && File.file?("version.json")
@@ -293,21 +297,27 @@ end
 '''
 
 
-def check_document(text: str, version: str, policy: dict, *, maintained: bool = False) -> None:
-    """Refuse stale versions and unsupported assets."""
+def check_document(name: str, text: str, version: str, policy: dict, *, maintained: bool = False) -> None:
+    """Refuse a page with versions, addresses or files of another release and name each of them."""
     # Only PyPI and source guides advance for the 0.10.1 patch.
     bundle = "0.10.0" if maintained and version == "0.10.1" else version
-    specs = re.findall(r"brewdoc(?:\[render-js\])?(==|@)(\d+\.\d+\.\d+)", text)
-    guides = re.findall(re.escape(REPOSITORY) + r"/blob/v(\d+\.\d+\.\d+)/(?:INSTALL|README|FORMATS)\.md", text)
-    downloads = re.findall(r"/releases/download/v(\d+\.\d+\.\d+)/([^\s)\"'`]+)", text)
     assets = {f"brewdoc-{bundle}-{target}.{facts['archive']}" for target, facts in policy["targets"].items()}
     assets.update({f"brewdoc-{bundle}-py3-none-any.whl", f"brewdoc-{bundle}.tar.gz",
                    "SHA256SUMS", "binaries.json", "npm-manifest.json", "release-manifest.json"})
     assets.update(f"{name}-{bundle}.tgz" for name in (*policy["npm"]["packages"].values(), policy["npm"]["name"]))
-    if (any(found != version for found in guides)
-            or any(found != (bundle if operator == "@" else version) for operator, found in specs)
-            or any(tag != bundle or name not in assets for tag, name in downloads)):
-        raise ValueError("Maintained guide version or asset differs")
+    number = r"(\d+\.\d+\.\d+)"
+    # Saved benchmark results stay at the version that they measured.
+    page = "/blob/v" + number + r"/(?!benchmarks/(?:results|annotations)/)[\w./-]*"
+    allowed = ((re.escape(REPOSITORY) + page, {version}), (r"brewdoc(?:\[render-js\])?==" + number, {version}),
+               ("brewdoc@" + number, {bundle}), (r"\bbrewdoc-" + number + r"[\w.-]*", {bundle}),
+               ("/releases/download/v" + number, {bundle}), (r"/releases/download/v[\d.]+/([\w.-]*\w)", assets))
+    wrong = [found[0] for pattern, values in allowed for found in re.finditer(pattern, text) if found[1] not in values]
+    if wrong:
+        raise ValueError(f"{name} differs from release {version}: {', '.join(dict.fromkeys(wrong))}")
+    # GitHub prefixes anchors in release notes, but not the links to them.
+    links = set(re.findall(r"\]\(#([^)]+)\)", text))
+    if not maintained and links != {"user-content-" + name for name in re.findall(r'<a name="([^"]+)"></a>', text)}:
+        raise ValueError("Release notes navigation differs from its anchors")
 
 
 def main(argv=None) -> int:
@@ -325,14 +335,16 @@ def main(argv=None) -> int:
         version = project_version(args.checkout)
         policy = read_json(args.checkout / ".github/distribution.json")
         if args.mode == "check":
-            for name in ("README.md", "INSTALL.md", "llms.txt"):
-                check_document((args.checkout / name).read_text(encoding="utf-8"), version, policy, maintained=True)
+            pages = [args.checkout / name for name in ("README.md", "INSTALL.md", "llms.txt")]
+            for page in pages + sorted((args.checkout / "docs").rglob("*.md")):
+                check_document(page.relative_to(args.checkout).as_posix(), page.read_text(encoding="utf-8"),
+                               version, policy, maintained=True)
             return 0
         if args.native_manifest is None or args.npm_manifest is None or args.output is None:
             parser.error("render requires --native-manifest, --npm-manifest and --output")
         facts = admit(args.checkout, args.native_manifest, args.npm_manifest, args.phase, args.availability)
         body = render_homebrew(facts) if args.mode == "homebrew" else render(facts)
-        check_document(body, version, policy)
+        check_document(args.output.name, body, version, policy)
         args.output.write_text(body, encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f"Release guide refused: {exc}\n")

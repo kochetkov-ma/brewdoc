@@ -37,7 +37,10 @@ def _output_targets(source: Path, out, pairs: tuple[tuple[str, Path, str], ...],
     named = (((None, Path(out), str(out)),) if out is not None else ()) + pairs
     seen = []
     for key, path, shown in named:
-        target = path.parent.resolve() / path.name
+        if "\0" in shown:
+            raise BrewdocError("output name is not a file name: %r" % shown, "Leave out the null character.")
+        # Not Path.resolve, which raises on a link loop in Python 3.12 only.
+        target = Path(os.path.realpath(path.parent), path.name)
         if _same_file(source, target):
             raise BrewdocError("Markdown output aliases the source: %s" % shown if key is None
                                else "artifact output aliases the source: %s=%s" % (key, shown),
@@ -58,10 +61,10 @@ def _output_targets(source: Path, out, pairs: tuple[tuple[str, Path, str], ...],
                                 else "It is a folder. Use --artifact %s=%s" % (key, path / "FILE"))
                                if os.path.isdir(target) else "It is a link or a device. Choose another name.")
         # os.path answers False where Path raises, so that a closed folder fails later as a write error.
-        parent = next((folder for folder in target.parents if os.path.exists(folder)), target.parents[-1])
+        parent = next((folder for folder in target.parents if os.path.lexists(folder)), target.parents[-1])
         if not os.path.isdir(parent):
             raise BrewdocError("output parent is not a directory: %s" % parent,
-                               "A part of the path is a file. Choose another folder.")
+                               "A part of the path is not a folder. Choose another folder.")
         seen.append((key, target, folded))
     return tuple(target for _key, target, _folded in seen)
 

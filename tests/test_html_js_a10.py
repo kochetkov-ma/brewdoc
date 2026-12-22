@@ -144,12 +144,12 @@ document.querySelector('#result').textContent=JSON.stringify({
     }), "application shadowing must preserve the protected root and normal own-property semantics"
 
 
-@pytest.mark.parametrize("mutation", [
-    pytest.param("Object.prototype.toString=()=> 'forged'", id="protected-root-assignment"),
-    pytest.param("Object.defineProperty(Object.prototype,'toString',{value:()=> 'forged'})", id="protected-root-definition"),
-    pytest.param("Element.prototype.toString=()=> 'forged'", id="frozen-dom-prototype-assignment"),
+@pytest.mark.parametrize("mutation,rejected", [
+    pytest.param("Object.prototype.toString=()=> 'forged'", False, id="protected-root-assignment"),
+    pytest.param("Object.defineProperty(Object.prototype,'toString',{value:()=> 'forged'})", True, id="protected-root-definition"),
+    pytest.param("Element.prototype.toString=()=> 'forged'", True, id="frozen-dom-prototype-assignment"),
 ])
-def test_protected_to_string_mutations_are_rejected_without_changing_root(mutation):
+def test_protected_to_string_mutations_never_change_the_root(mutation, rejected):
     # GIVEN a direct root or frozen DOM prototype mutation attempted in strict mode.
     script = "'use strict'; const original=Object.prototype.toString; let rejected=false; try{" + mutation + """
 }catch(error){rejected=true;}
@@ -161,9 +161,9 @@ document.querySelector('#result').textContent=JSON.stringify({
     source = '<html><body><p id="result">pending</p><script>' + script + '</script></body></html>'
     # WHEN page code tries to replace a protected serializer capability.
     captured = render(source, "https://fixture.test/", lambda request: None, time.monotonic() + 10, soft_window=1)
-    # THEN caught mutation failure retains both useful DOM and the original root.
+    # THEN an ignored or caught mutation retains both useful DOM and the original root.
     assert _observation(captured) == ("settled", {
-        "rejected": True, "root_frozen": True, "root_unchanged": True, "root_value": "[object Object]",
+        "rejected": rejected, "root_frozen": True, "root_unchanged": True, "root_value": "[object Object]",
     }), "own application overrides must not permit writes to protected root or DOM prototypes"
 
 
@@ -294,7 +294,7 @@ const observation={entries:Object.entries(target)};
 'use strict';const original=Object.assign;let rejected=false;
 try{Object.assign=()=>({forged:true});}catch(error){rejected=true;}
 const observation={rejected,frozen:Object.isFrozen(Object),unchanged:Object.assign===original};
-""", {"rejected": True, "frozen": True, "unchanged": True}, id="corrected-constructor-stays-protected"),
+""", {"rejected": False, "frozen": True, "unchanged": True}, id="corrected-constructor-stays-protected"),
 ])
 def test_object_assign_preserves_live_descriptors_key_order_and_partial_writes(script, expected):
     # GIVEN an independent assign behavior witness with an exact observable target or trace.
@@ -385,13 +385,13 @@ const observation={trace,entries:Object.entries(storage)};
     pytest.param("""
 const storage=localStorage;storage.setItem('__proto__','first');storage.constructor='second';storage.prototype='third';
 const descriptor=Object.getOwnPropertyDescriptor(storage,'__proto__');
-const observation={null_prototype:Object.getPrototypeOf(storage)===null,keys:Object.keys(storage),
+const observation={own_class:Object.getPrototypeOf(storage)===Storage.prototype,keys:Object.keys(storage),
   values:[storage.__proto__,storage.constructor,storage.prototype],
   descriptor:{value:descriptor.value,writable:descriptor.writable,enumerable:descriptor.enumerable,configurable:descriptor.configurable}};
-""", {"null_prototype": True, "keys": ["__proto__", "constructor", "prototype"],
+""", {"own_class": True, "keys": ["__proto__", "constructor", "prototype"],
         "values": ["first", "second", "third"],
         "descriptor": {"value": "first", "writable": True, "enumerable": True, "configurable": True}},
-        id="null-prototype-poison-names-are-data"),
+        id="poison-names-are-data"),
     pytest.param("""
 const initial=Object.keys(localStorage);localStorage.length;localStorage.getItem('absent');Object.keys(localStorage);
 const observation={initial,keys:Object.keys(localStorage),length:localStorage.length};
@@ -459,14 +459,14 @@ def test_ephemeral_storage_rejects_symbols_and_proxy_mutation_bypasses(operation
     script = "const storage=localStorage;let error=null;try{" + operation + """
 }catch(problem){error=problem.name;}
 document.querySelector('#result').textContent=JSON.stringify({error,keys:Object.keys(storage),length:storage.length,
-  null_prototype:Object.getPrototypeOf(storage)===null,extensible:Object.isExtensible(storage)});
+  own_class:Object.getPrototypeOf(storage)===Storage.prototype,extensible:Object.isExtensible(storage)});
 """
     # WHEN an unsupported mutation is attempted against the real storage surface.
     captured = _capture_page(script)
     # THEN it rejects atomically and preserves valid proxy enumeration invariants.
     assert _storage_observation(captured) == {
-        "error": "TypeError", "keys": [], "length": 0, "null_prototype": True, "extensible": True,
-    }, "unsupported storage mutations must reject while preserving the null prototype and stored-key-only enumeration"
+        "error": "TypeError", "keys": [], "length": 0, "own_class": True, "extensible": True,
+    }, "unsupported storage mutations must reject while preserving the prototype and stored-key-only enumeration"
 
 
 @pytest.mark.parametrize("count", [199, 200], ids=["below-key-limit", "exact-key-limit"])
@@ -522,16 +522,18 @@ storage.setItem('','x'.repeat(65533));
 storage.setItem({toString(){storage.setItem('i','x');return 'o';}},'y');
 """, id="reentrant-key-coercion-cannot-bypass-quota"),
 ])
-def test_caught_ephemeral_storage_overflow_remains_a_hard_refusal_after_clear(mutation):
+def test_caught_ephemeral_storage_overflow_keeps_only_the_acquired_page_after_clear(mutation):
     # GIVEN a real available storage API and one over a key or UTF-8 byte bound.
     _require_storage_api()
     script = "const storage=localStorage;try{" + mutation + """}catch(error){}
 storage.clear();document.querySelector('#result').textContent=JSON.stringify({length:storage.length});
 """
     # WHEN page code catches overflow and clears every stored value.
-    with pytest.raises(BrewdocError, match="resource"):
-        _capture_page(script)
-    # THEN the sticky resource refusal prevents publication despite the empty map.
+    captured = _capture_page(script)
+    # THEN the sticky limit publishes the acquired page under its cause despite the empty map.
+    assert (captured["snapshot_kind"], captured["errors"], ">pending</p>" in captured["html"]) == (
+        "initial_html_storage_fallback", [{"category": "initial_html_storage_fallback", "resource_url": None}], True,
+    ), "a caught storage overflow must not publish what the page wrote after it"
 
 
 STORAGE_STATE_PROBE = """
@@ -560,7 +562,7 @@ def inspect_storage():
         context.eval('globalThis.__storageProbe=()=>{'+sys.argv[1]+';return JSON.stringify(observation);};','storage-unit')
         context.save(['__storageProbe'])
         state=json.loads(context.call('__storageProbe'))
-        return {'state':state,'violation':int(context.call('__smallViolation'))}
+        return {'state':state,'violation':context.call('__smallViolation')}
 
 htmljs._CHILD_ONLY=True
 result=htmljs._guarded_call(inspect_storage,protect=True)
@@ -597,9 +599,9 @@ const observation={rejected,length:storage.length,keys:Object.keys(storage),valu
 """
     # WHEN the unchanged native context executes the real installed glue under the guarded thread.
     checked = subprocess.run([sys.executable, "-I", "-c", STORAGE_STATE_PROBE, script], capture_output=True, timeout=10)
-    # THEN failed writes leave the prior map intact while coercion side effects and sticky violation survive.
+    # THEN failed writes leave the prior map intact while coercion side effects and the sticky limit survive.
     assert (checked.returncode, checked.stderr) == (0, b""), "the guarded storage state probe must finish normally"
-    assert json.loads(checked.stdout) == {"state": expected, "violation": 1}, "quota overflow must be atomic after coercion and retain the sticky violation"
+    assert json.loads(checked.stdout) == {"state": expected, "violation": "storage"}, "quota overflow must be atomic after coercion and retain the sticky limit"
 
 
 def test_ephemeral_storage_overwrite_and_remove_release_existing_byte_usage():

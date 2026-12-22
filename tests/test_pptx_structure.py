@@ -5,7 +5,7 @@ import zipfile
 import pytest
 
 from brewdoc import common
-from brewdoc.pptx import _render_presentation
+from brewdoc.pptx import _render_presentation, render_presentation
 from test_presentations import (A, P, base_parts, body, group, notes, paragraph, picture, pptx, relationship,
                                 relationships, shape, slide, table)
 
@@ -344,6 +344,20 @@ def test_every_part_is_read_once_and_stays_charged(tmp_path, monkeypatch, damage
         "many shapes or damaged parts must not multiply the work of one presentation")
 
 
+@pytest.mark.parametrize(("background", "found"), [
+    pytest.param("<p:bgPr><a:blipFill><a:blip/></a:blipFill><a:effectLst/></p:bgPr>", ("picture backgrounds: 1",), id="picture"),
+    pytest.param("<p:bgPr><a:solidFill/><a:effectLst/></p:bgPr>", (), id="color"),
+    pytest.param('<p:bgRef idx="1001"/>', (), id="theme"),
+])
+def test_a_picture_behind_a_slide_is_counted(tmp_path, background, found):
+    # GIVEN a slide with text on a background of its own
+    xml = slide(shape("Body", par("Text"))).replace("<p:spTree>", "<p:bg>%s</p:bg><p:spTree>" % background, 1)
+    # WHEN the slide is rendered
+    rendered = _render_presentation(deck(tmp_path, parts={"deck/slides/one.xml": xml}))
+    # THEN only a picture, which may hold content, is named in the receipt
+    assert (text_of(rendered), rendered.found) == ("Text\n", found), "a picture must not disappear without a word"
+
+
 @pytest.mark.parametrize(("title", "hidden", "label", "markdown", "repeated"), [
     pytest.param([run("Sales", 'b="1"'), "<a:br/>", run("H"), run("2", 'baseline="-25000"'), "</a:p><a:p>",
                   run("2026", inside=link("rScript")), run(" ", 'strike="sngStrike"')], "", "Sales H₂ 2026",
@@ -376,6 +390,24 @@ def test_date_footer_and_slide_number_are_counted_instead_of_repeated(tmp_path):
     dropped = {key: count for key, count in rendered[1]["dropped"].items() if count}
     assert (text_of(rendered), dropped) == ("Text\n", {"running_heads": 2, "page_numbers": 1}), (
         "text that repeats on every slide must be dropped visibly")
+
+
+def test_ascii_output_keeps_the_value_of_formulas(tmp_path):
+    # GIVEN a formula with signs that ASCII lacks in the title, on its own line, in a cell and in the notes of a slide
+    formula = MATH.replace("a+b", "2½·√2≮π")
+    grid = table([[("cell", {})]]).replace(paragraph("cell"), par(formula))
+    path = deck(tmp_path, content(par(formula, " 10⁶"), kind='type="title"'),
+                shape("Body", par("m", run("2", 'baseline="30000"'), "<m:oMathPara xmlns:m='urn:m'>%s</m:oMathPara>" % formula)),
+                grid,
+                relations=[relationship("rNotes", "notesSlide", "../notesSlides/notes.xml")],
+                parts={"deck/notesSlides/notes.xml": notes(content(par(formula), kind='type="body"'))})
+    # WHEN the legacy wrapper renders it
+    markdown, tally = render_presentation(path)
+    # THEN each place names the signs, and nothing counts as lost
+    text = "(2 1/2\\*sqrt 2\\[not less-than\\]pi)/2"
+    assert (body(markdown).split("\n", 1)[1], tally["dropped"]["non_ascii_replaced"]) == (
+        '## Slide 1: "%s 10^6"\n\nm^2\n\n%s\n\n| %s |\n| --- |\n\nSpeaker notes:\n\n%s\n' % (text, text, text, text), 0), (
+        "another value must never replace a formula")
 
 
 @pytest.mark.parametrize(("inside", "relations", "expected", "found"), [

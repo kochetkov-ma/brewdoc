@@ -433,13 +433,14 @@ def test_crossing_closed_cells_with_shared_text_disclose_layout_fallback(tmp_pat
     # THEN only the disputed page becomes layout text and both receipts explain why
     note = "Page 2: ambiguous table geometry; content preserved as layout text."
     lines = ["```", "Test       Unit", "Power      Watt        Hours", "          Peak         12", "```"]
-    actual = [(code, receipt["tables"], receipt["text_regions"], receipt["not_carried"],
-               selfcheck.chapter_lines(markdown, "Page 1"), selfcheck.chapter_lines(markdown, "Page 2"))
-              for code, receipt, markdown in (full, body)]
+    actual = [(code, receipt["tables"], receipt["text_regions"], receipt["not_carried"])
+              for code, receipt, _markdown in (full, body)]
+    pages = [selfcheck.chapter_lines(full[2], "Page 1"), selfcheck.chapter_lines(full[2], "Page 2")]
     omissions = full[2].split("## Known omissions\n\n")[1].split("\n\n")[0]
     assert (direct.count(note), tally) == (1, {**zero_tally(), "pages": 2, "text_regions": 2}), (
         "the direct wrapper must disclose fallback without leaking private tally fields")
-    assert (actual, omissions, body[2].count(note)) == (
-        [(0, 0, 2, [*PDF_NOT_CARRIED, note], ["Summary"], lines)] * 2,
-        "\n".join("- " + item for item in [*PDF_NOT_CARRIED, note]), 0,
+    assert (actual, pages, omissions, body[2]) == (
+        [(0, 0, 2, [*PDF_NOT_CARRIED, note])] * 2, [["Summary"], lines],
+        "\n".join("- " + item for item in [*PDF_NOT_CARRIED, note]),
+        "\n".join(["# Page 1", "", "Summary", "", "# Page 2", "", *lines, ""]),
     ), "ambiguous cell claims require a single readable layout block and a page-specific disclosure"
