@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
 
@@ -339,6 +339,21 @@ def _xlsx_value(cell: ET.Element, strings: list[str]) -> tuple[object, str, str 
     return _json_value(number), "number", None, raw
 
 
+def _xlsx_formulas(root: ET.Element) -> Iterator[tuple[str, ET.Element]]:
+    """Yield formulas with their cell addresses; an omitted address follows the last stated one in its row."""
+    row, stated, steps = 0, "", 0
+    for element in root.iter():
+        name = _local_name(element.tag)
+        if name == "row":
+            row, stated, steps = int(element.attrib.get("r", row + 1)), "", 0
+        elif name == "c":
+            stated, steps = (element.attrib["r"], 0) if element.attrib.get("r") else (stated, steps + 1)
+            formula = _child(element, "f")
+            if formula is not None:
+                column = _coordinate(stated)[1] if steps and stated else 0
+                yield _address(row, column + steps) if steps else stated, formula
+
+
 def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
                 strings: list[str], context: InspectionContext,
                 document: str, relations: list[dict], *, state="visible", sheet_type="worksheet") -> None:
@@ -349,15 +364,13 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
         _add_merge(merges, span)
     count = sum(1 for _cell in _descendants(root, "c"))
     context.check("records", context.consumed["records"] + count, base)
-    cells = list(_descendants(root, "c"))
     shared = {}
-    for cell in cells:
-        formula = _child(cell, "f")
-        if formula is not None and formula.attrib.get("t") == "shared" and formula.text:
+    for origin, formula in _xlsx_formulas(root):
+        if formula.attrib.get("t") == "shared" and formula.text:
             key = formula.attrib.get("si")
             if key in shared:
                 context.problem(document, ("formulas",), "duplicate shared formula definition", base)
-            shared[key] = (cell.attrib.get("r", ""), "".join(formula.itertext()), dict(formula.attrib))
+            shared[key] = (origin, "".join(formula.itertext()), dict(formula.attrib))
     occupied = []
     seen = set()
     last_row = 0
@@ -793,14 +806,32 @@ def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, p
         context.cover(document, capability, "complete", "all source ODS cells and metadata scanned")
 
 
-def _inspect_xls(data: bytes, context: InspectionContext, document: str):
-    """Inspect every BIFF workbook stream and return the compound streams for payload readers."""
-    from brewdoc._biff import inspect_biff_stream
+def _xls_streams(data: bytes, context: InspectionContext, document: str) -> tuple[tuple, list[dict]]:
+    """Return all compound streams and, of these, the readable BIFF workbook streams."""
     from brewdoc._compound import read_compound
 
     streams = read_compound(data, context, document)
-    workbooks = [entry for entry in streams if entry["kind"] == "stream"
-                 and entry["name"].casefold() in ("workbook", "book") and entry["data"] is not None]
+    return streams, [entry for entry in streams if entry["kind"] == "stream"
+                     and entry["name"].casefold() in ("workbook", "book") and entry["data"] is not None]
+
+
+def _encrypted_xls(path: Path) -> bool:
+    """Tell whether an XLS workbook stream is encrypted; an unreadable file is left to calamine."""
+    from brewdoc._biff import is_encrypted
+
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False
+    _streams, workbooks = _xls_streams(data, _GridScan(), "document/000001")
+    return any(is_encrypted(entry["data"]) for entry in workbooks)
+
+
+def _inspect_xls(data: bytes, context: InspectionContext, document: str):
+    """Inspect every BIFF workbook stream and return the compound streams for payload readers."""
+    from brewdoc._biff import inspect_biff_stream
+
+    streams, workbooks = _xls_streams(data, context, document)
     if not workbooks:
         context.problem(document, WORKBOOK_CAPABILITIES, "CFB workbook stream missing", {"kind": "source"})
     for entry in workbooks:

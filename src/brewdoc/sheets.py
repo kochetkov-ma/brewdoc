@@ -17,8 +17,8 @@ from pathlib import Path
 from python_calamine import CalamineWorkbook
 
 from brewdoc._inspection_workbook import (MAX_GRID_CELLS, ODS_BLANK_MIN, _address, _calamine_panic_types,
-                                         _cell_marker, _coordinate, _ods_blank_runs, _scan_grid,
-                                         _workbook_cell_findings, column_letters)
+                                         _cell_marker, _coordinate, _encrypted_xls, _ods_blank_runs,
+                                         _scan_grid, _workbook_cell_findings, _xlsx_formulas, column_letters)
 from brewdoc.common import (CAPABILITY_FIELDS, ArtifactRef, BrewdocError, Rendered, Route,
                             _ZipBudget, _assemble, _check_zip_members, _local_name, _opc_main_part,
                             _relationship_elements, _relationship_part, _relationships,
@@ -256,6 +256,8 @@ def _sheet_values(book, name: str, alias: str | None, suffix: str, span: int, sc
 def _workbook(path: Path):
     """Open a workbook with calamine; its own error types become one BrewdocError."""
     with reading(path, "spreadsheet"):
+        if path.suffix.lower() == ".xls" and _encrypted_xls(path):
+            raise ValueError("Workbook is password protected")     # calamine decodes XOR bytes as text
         try:
             with CalamineWorkbook.from_path(str(path)) as book:
                 yield book
@@ -370,23 +372,11 @@ def _sheet_relation_id(element: ET.Element, name: str) -> str:
     raise BrewdocError("worksheet relationship is missing for sheet %s" % name)
 
 
-def _formula_elements(root: ET.Element, sheet: str):
-    """Yield addressed formula elements in worksheet XML order."""
-    for cell in (element for element in root.iter() if _local_name(element.tag) == "c"):
-        formula = next((child for child in cell if _local_name(child.tag) == "f"), None)
-        if formula is None:
-            continue
-        address = cell.attrib.get("r")
-        if not address:
-            raise BrewdocError("formula cell address is missing in sheet %s" % sheet)
-        yield address, formula
-
-
 def _formula_cells(root: ET.Element, sheet: str) -> tuple[CellFormula, ...]:
     """Read formula elements, including empty shared followers."""
     return tuple(CellFormula(sheet, address, "".join(formula.itertext()),
                              tuple(sorted(formula.attrib.items())))
-                 for address, formula in _formula_elements(root, sheet))
+                 for address, formula in _xlsx_formulas(root))
 
 
 def _read_formula_artifacts(path: Path, sheets, references=False,
@@ -429,7 +419,7 @@ def _read_formula_artifacts(path: Path, sheets, references=False,
                 root = _xml_part(package, target, budget)
                 key = "formula/sheet/%06d" % ordinal
                 if references:
-                    count = sum(1 for _address, _formula in _formula_elements(root, name))
+                    count = sum(1 for _formula in _xlsx_formulas(root))
                     if count:
                         artifacts.append(ArtifactRef(
                             key, "formula", "available", count,

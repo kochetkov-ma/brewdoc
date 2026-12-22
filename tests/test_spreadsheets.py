@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import struct
 import zipfile
 from copy import deepcopy
 from dataclasses import FrozenInstanceError
@@ -14,6 +15,7 @@ from brewdoc import common
 from brewdoc.cli import main
 from brewdoc.sheets import _sheet_grid
 from inspection_contract import readable_markdown, rendering_receipt, rendering_result
+from test_biff import compound_book, record, stream
 from test_contract import schema_two
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -595,6 +597,26 @@ def test_ooxml_formula_models_preserve_source_text_attributes_and_ordinals(tmp_p
     ), "formula models must preserve XML content and full workbook identity"
 
 
+def test_formulas_without_a_cell_address_take_it_from_their_position(tmp_path):
+    # GIVEN rows and cells that leave out the optional address, alone and after addressed ones
+    path = formula_book(tmp_path / "book.xlsx")
+    sheet = zipfile.ZipFile(path).read("xl/worksheets/sheet2.xml")
+    rows = (b'<row><c><v>1</v></c><c><f>A1</f><v>1</v></c></row>'
+            b'<row r="5"><c r="C5"><v>2</v></c><c><f>C5</f><v>2</v></c><c><v>3</v></c><c><f>E5</f><v>3</v></c></row>'
+            b'<row><c><f>D5</f><v>2</v></c><c r="H6"><f>A6</f><v>2</v></c></row>')
+    start, end = sheet.index(b"<row"), sheet.index(b"</sheetData>")
+    rewrite_member(path, "xl/worksheets/sheet2.xml", sheet[start:end], rows)
+    # WHEN the formula artifact, the inventory and the readable cells are produced
+    artifact, = brewdoc.read_formulas(path, sheets=("Calc",))
+    references = brewdoc.list_book_artifacts(path, sheets=("Calc",))
+    shown = re.findall(r"\| ([A-Z]\d): ", brewdoc.render_book(path, sheets=("Calc",))[0])
+    # THEN each formula carries the address under which its value is shown
+    assert ([(item.cell, item.formula) for item in artifact.formulas], references, shown) == (
+        [("B1", "A1"), ("D5", "C5"), ("F5", "E5"), ("A6", "D5"), ("H6", "A6")], (formula_ref(2, 5),),
+        ["A1", "B1", "C5", "D5", "E5", "F5", "A6", "H6"]), (
+        "an address that the source leaves out must follow from the row and the previous cell")
+
+
 def test_formula_models_are_immutable(tmp_path):
     # GIVEN one formula artifact read from a workbook
     artifact = brewdoc.read_formulas(formula_book(tmp_path / "book.xlsx"), sheets=("Calc",))[0]
@@ -651,6 +673,28 @@ def test_malformed_ooxml_formula_parts_fail_clearly(tmp_path, options, reason):
     # THEN the failing source part is named
     with pytest.raises(brewdoc.BrewdocError, match=exact(reason)):
         brewdoc.read_formulas(path)
+
+
+FILEPASS_XOR = record(0x002F, bytes.fromhex("00004a511acc"))
+FILEPASS_RC4 = record(0x002F, bytes.fromhex("0100") + bytes(52))
+DAMAGED_CODEPAGE = record(0x0042, b"\xcc\xd7")
+
+
+@pytest.mark.parametrize(("leading", "reason"), [
+    pytest.param(FILEPASS_XOR + DAMAGED_CODEPAGE, "Workbook is password protected", id="xor"),
+    pytest.param(FILEPASS_XOR, "Workbook is password protected", id="xor-readable-by-calamine"),
+    pytest.param(FILEPASS_RC4, "Workbook is password protected", id="rc4"),
+    pytest.param(DAMAGED_CODEPAGE, "Cfb error: Codepage D7CC not found", id="damaged-not-encrypted"),
+])
+def test_encrypted_xls_is_refused_as_password_protected(tmp_path, leading, reason):
+    # GIVEN a legacy workbook whose globals start with an encryption record or a damaged code page
+    path = tmp_path / "book.xls"
+    path.write_bytes(compound_book(stream(record(0x0203, struct.pack("<HHHd", 0, 0, 0, 42.0)),
+                                          globals_records=leading)))
+    # WHEN the workbook is rendered
+    # THEN encryption is named as the reason and other damage keeps its own
+    with pytest.raises(brewdoc.BrewdocError, match=exact("spreadsheet unreadable: %s: %s" % (path, reason))):
+        brewdoc.render_book(path)
 
 
 def source_identity_rows(path: Path) -> str:

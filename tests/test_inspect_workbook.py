@@ -716,6 +716,22 @@ def test_public_shared_formula_translation_preserves_complete_reference_and_name
     ), "shared formula evidence and default Markdown must preserve the exact translated token semantics"
 
 
+def test_shared_formula_without_cell_addresses_is_shifted_by_position(tmp_path):
+    # GIVEN a shared formula whose definition and follower leave out their cell address
+    path = fidelity_book(tmp_path / "shared.xlsx", label="Inputs", rows=(
+        '<row><c><v>1</v></c><c><f t="shared" ref="B1:B2" si="0">A1*2</f><v>2</v></c></row>'
+        '<row><c><v>5</v></c><c><f t="shared" si="0"/><v>10</v></c></row>'))
+    # WHEN the workbook is inspected
+    report = brewdoc.inspect_document(path)
+    # THEN every cell keeps its value and formula, and nothing is reported as unread
+    assert ({address: (item["details"]["value"], item["details"]["formula"])
+             for address, item in _cells_from_report(report).items()},
+            {row["capability"]: row["status"] for row in report["coverage"]
+             if row["capability"] in ("cells", "formulas")}) == (
+        {"A1": (1.0, None), "B1": (2.0, "A1*2"), "A2": (5.0, None), "B2": (10.0, "A2*2")},
+        {"cells": "complete", "formulas": "complete"}), "cells without an address"
+
+
 def _cells_from_report(report):
     return {item["location"]["cell"]: item for item in report["findings"] if item["kind"] == "cell"}
 
