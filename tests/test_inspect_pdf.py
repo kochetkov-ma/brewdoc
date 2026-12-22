@@ -1232,3 +1232,31 @@ def test_damaged_footer_keeps_findings_of_every_revision(tmp_path):
     assert ([item["target"] for item in report["findings"] if item["kind"] == "pdf-base-uri"],
             {item["status"] for item in report["coverage"] if item["capability"] == "links"}) == (
         ["https://old.example.invalid/", "https://new.example.invalid/"], {"partial"}), "a damaged footer must not hide sections"
+
+
+@pytest.mark.parametrize(("limits", "newer", "expected"), [
+    pytest.param({"documents": 2}, {1: b"<< /Type /Catalog /Pages 2 0 R >>"}, (["AB\n"] * 2, 4, 2, ["documents"], "partial"),
+                 id="attachments-of-older-revision"),
+    pytest.param({"documents": 2}, {}, (["AB\n"], 2, 2, ["documents"], "partial"), id="attachments-of-current-revision"),
+    pytest.param({"payload_bytes": 20_000}, {1: b"<< /Type /Catalog /Pages 2 0 R >>", 9: b"null"},
+                 (["AB\n"], 1, 2, ["payload_bytes"], "partial"), id="oversized-stream-of-older-revision"),
+])
+def test_limit_of_an_attachment_keeps_the_text_of_the_current_page(tmp_path, limits, newer, expected):
+    # GIVEN a page beside two attachments, one more or one larger than the limit admits
+    attached = b"<< /Type /Filespec /F (%s.txt) /EF << /F %d 0 R >> >>"
+    source = _pdf({1: b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(a) 6 0 R (b) 7 0 R] >> >> >>",
+                   2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+                   3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+                   4: _stream(b"BT /F1 9 Tf (AB) Tj ET"), 5: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                   6: attached % (b"a", 8), 7: attached % (b"b", 9), 8: _stream(b"note"),
+                   9: _stream(zlib.compress(b" " * 50_000), b"/Filter /FlateDecode")})
+    path = tmp_path / "attached.pdf"
+    path.write_bytes(_table_revision(source, [(key, 0, body) for key, body in newer.items()])[0] if newer else source)
+    # WHEN an attachment passes its limit
+    report, _payloads = _inspect_document(path, _limits=limits)
+    # THEN page content that the limit does not concern is still there and coverage stays open
+    assert ([item["text"] for item in report["findings"] if item["kind"] == "pdf-page-text"],
+            sum(item["kind"] == "pdf-embedded-file" for item in report["findings"]), len(report["documents"]),
+            [item["limit"] for item in report["limits"]["exhausted"]],
+            next(item["status"] for item in report["coverage"] if item["capability"] == "text")) == expected, (
+        "an attachment must not cost the page its text")

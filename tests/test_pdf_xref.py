@@ -8,6 +8,7 @@ import pytest
 
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_pdf import _decode_stream
+from brewdoc.inspection import inspect_document
 from brewdoc._pdf_xref import PDFReference, PDFRevision, PDFSourceError, read_pdf_source
 from test_inspect_pdf import (_compressed_revisions, _last_xref, _pdf, _revision_base,
                               _revision_catalog, _stream, _table_revision, _xref_stream_entry)
@@ -201,6 +202,24 @@ def test_current_supplement_precedes_an_older_free_slot():
             prior.getobj(5, 0)
     # THEN the valid compressed allocation wins without resurrecting a definition from an older view
     assert chosen == b"supplementProof();", "a current supplemental definition must precede an older free tombstone"
+
+
+def test_unreadable_nonselected_source_keeps_the_page_text_of_its_revision(tmp_path):
+    # GIVEN a page and a hybrid supplement whose unused row names a missing attachment
+    original = _pdf({1: _revision_catalog(), 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+                     3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 7 0 R >> >> >>",
+                     4: _stream(b"BT /F1 9 Tf (AB) Tj ET"), 5: b"null", 6: b"null",
+                     7: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"})
+    path = tmp_path / "alternate.pdf"
+    path.write_bytes(_hybrid(original, table_action=rb"<< /S /JavaScript /JS (tableProof\(\);) >>",
+                             body=b"<< /Type /Filespec /EF << /F 99 0 R >> >>"))
+    # WHEN its evidence is inspected beside the selected graph
+    report = inspect_document(path)
+    text = next(item for item in report["coverage"] if item["capability"] == "text")
+    # THEN both revisions keep their text and the gap names its source
+    assert ([(item["location"]["revision"], item["text"]) for item in report["findings"] if item["kind"] == "pdf-page-text"],
+            text["status"], "PDF alternate source unreadable" in text["reason"]) == (
+        [(0, "AB\n"), (1, "AB\n")], "partial", True), "an unused source cannot cost a revision its content"
 
 
 @pytest.mark.parametrize("body,expected", [

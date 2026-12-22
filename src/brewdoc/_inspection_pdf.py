@@ -1271,6 +1271,7 @@ class _ImageOccurrences:
                     self.problem(exc, location)
         except InspectionLimit as exc:
             self.problem(str(exc), location)
+            raise
 
 
 def _image_occurrences(pdf, pages, objects, sources, context, document, *, version, decode_stream, cache, roots=(), replays=None):
@@ -1571,6 +1572,10 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory):
         "object-source", location["byte_basis"], location.get("object_stream_offset"),
         location["byte_start"], location["byte_end"])
     artifact = source.retain(identity, kind, location, raw)
+    # Several views stay open together, so they share the retained bytes instead of holding copies.
+    occurrence["data"] = None
+    if stream:
+        value.rawdata = context.payloads[artifact]
     if row["id"] not in inventory:
         component = context.component(document, kind, location, data=raw, artifact=artifact,
                                       disposition="opaque" if stream else "extracted",
@@ -1614,7 +1619,7 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
     pdf._inspection_retain = source.retain
     pdf.inspection_version = pdf.version()
     pdf._inspection_page_key = "page" if pdf.revision["ordinal"] == 0 else "revision_page"
-    rows = chain.from_iterable(section["rows"] for section in source.chain(pdf.revision["section"]))
+    rows = [row for section in source.chain(pdf.revision["section"]) for row in section["rows"]]
     # Rows new to the report come first, so a limit cuts only repeats of what another revision showed.
     for row in sorted(rows, key=lambda row: row["id"] in inventory):
         object_id = row["object_id"]
@@ -1633,6 +1638,8 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
                 inventory[row["id"]] = context.component(document, "pdf-object", location,
                                                           disposition="unreadable", reason=str(exc))
             context.problem(document, CAPABILITIES, "PDF object unreadable: %s" % exc, location)
+    # Later passes depend on object order, which must not follow from what another revision showed.
+    objects = {row["object_id"]: objects[row["object_id"]] for row in rows if row["object_id"] in objects}
     for row in source.rows:
         if row["revision_id"] != pdf.revision["id"] or row["type"] not in (1, 2) or row["object_id"] == 0:
             continue
@@ -1656,7 +1663,12 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
     pages = _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded)
     roots = [(value, entry["location"] | {"source_component": entry["component"],
                "source_selection": "nonselected-xref-row"}, ()) for _object_id, value, entry in alternate]
-    _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded, roots=roots, pages=[])
+    try:
+        _inspect_graph(pdf, objects, components, streams, sources, context, document, scan_embedded, roots=roots, pages=[])
+    except InspectionLimit:
+        raise
+    except Exception as exc:
+        context.problem(document, CAPABILITIES, "PDF alternate source unreadable: %s" % exc, getattr(exc, "location", {"kind": "pdf"}))
     yield 0
     page_rows = [(object_id, attributes, {pdf._inspection_page_key: ordinal})
                  for ordinal, (object_id, attributes) in enumerate(pages, 1) if object_id in sources]
@@ -1668,20 +1680,20 @@ def _pdf_view(source, pdf, context, document, inventory, image_cache, scan_embed
 
     _image_occurrences(pdf, page_rows, objects, sources, context, document,
                        version=version, decode_stream=decode, cache=image_cache, roots=alternate, replays=replays)
-    if context.exhausted:
-        exhausted = context.exhausted[-1]
-        raise InspectionLimit("inspection %s limit exceeded: %d" % (exhausted["limit"], exhausted["maximum"]))
     return _page_text(pdf, page_rows, objects, components, streams, context, document, sources, replays)
 
 
 def _passes(source, view):
     """Order work so that a limit cuts source accounting first, then page content, and findings of a revision last."""
     linked = [(revision, view(revision)) for revision in source.revisions]
-    yield from linked * 2
+    # Four open revisions at a time bound memory and keep the newest page text when a file has many.
+    for start in range(0, len(linked), 4):
+        yield from linked[start:start + 4] * 2
     # Accounting also runs without a linked revision, because it finds the sections a damaged file ends on.
     source.account_regions()
     if not source.accounting_stopped:
-        yield from [(revision, view(revision)) for revision in source.revisions[len(linked):]] * 2
+        for revision in source.revisions[len(linked):]:
+            yield from [(revision, view(revision))] * 2
 
 
 def _pdf_source_evidence(source, context, document, inventory):
@@ -1751,15 +1763,25 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
     if context.exhausted:
         return
     inventory, image_cache, embedded_seen = {}, {}, set()
-    named_glyphs, replays = 0, {}
+    named_glyphs, replays, unopened = 0, {}, []
 
     def embedded(payload, filename, _context, **metadata):
         """Inspect each physical attachment once while retaining every trigger finding."""
         identity = metadata.get("component"), filename
         context.charge("records", 1, metadata["location"])
-        if identity not in embedded_seen:
-            embedded_seen.add(identity)
-            scan_embedded(payload, filename, context, **metadata)
+        if identity in embedded_seen:
+            return
+        embedded_seen.add(identity)
+        try:
+            if not unopened:
+                scan_embedded(payload, filename, context, **metadata)
+        except InspectionLimit as exc:
+            if context.exhausted[-1]["limit"] != "documents":
+                raise
+            unopened.append(str(exc))
+        # Attachments past the documents limit are gaps; findings and text of this file go on.
+        if unopened:
+            context.problem(document, CAPABILITIES, unopened[0], metadata["location"])
 
     def view(revision):
         """Yield after the findings of a revision and again after its page content, when its graph is dropped."""
@@ -1773,9 +1795,10 @@ def inspect_pdf(data: bytes, name: str, context, document: str, *, scan_embedded
         try:
             named_glyphs += next(steps, 0)
         except InspectionLimit as exc:
-            location = context.exhausted[-1]["location"] if context.exhausted else {"kind": "pdf"}
-            context.problem(document, CAPABILITIES, str(exc), location)
-            return
+            context.problem(document, CAPABILITIES, str(exc), context.exhausted[-1]["location"])
+            # One oversized payload ends one pass; a full counter leaves nothing for the next ones.
+            if context.exhausted[-1]["limit"] != "payload_bytes":
+                return
         except Exception as exc:
             context.problem(document, CAPABILITIES, "PDF revision unreadable: %s: %s" % (type(exc).__name__, exc),
                             getattr(exc, "location", {"kind": "pdf", "revision_id": revision["id"]}))

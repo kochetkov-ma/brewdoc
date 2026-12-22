@@ -3,6 +3,7 @@
 import pytest
 
 from brewdoc import _inspection_pdf
+from brewdoc._pdf_xref import PDFSource
 from brewdoc.inspection import _inspect_document
 from test_inspect_pdf import _pdf, _stream, _table_revision, _xref_stream_entry
 
@@ -15,7 +16,7 @@ FONT = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /%s >>"
 UNICODE = b"begincmap 1 beginbfchar <41> <00%s> endbfchar endcmap"
 FORM = b"/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources 7 0 R"
 UNRELATED = {12: b"<< /Producer (old) >>"}
-IMAGES, READ_TEXT = _inspection_pdf._image_occurrences, _inspection_pdf._page_text
+IMAGES, READ_TEXT, VIEW = _inspection_pdf._image_occurrences, _inspection_pdf._page_text, PDFSource.view
 UNSHARED = {"_image_occurrences": lambda *a, replays, **k: IMAGES(*a, **k), "_page_text": lambda *a: READ_TEXT(*a[:-1], None)}
 
 
@@ -122,3 +123,41 @@ def test_limit_reached_inside_a_replay_stops_where_full_decoding_stops(
     actual, work = _inspect(path, limits, monkeypatch, caplog)
     # THEN decoding resumes operator by operator and stops with the same charges, position and evidence
     assert (actual, work) == (expected, decoded), "a replay must not move the point where a limit stops inspection"
+
+
+def test_four_revisions_are_open_at_once_and_share_their_stream_bytes(tmp_path, monkeypatch):
+    # GIVEN nine revisions that all keep the page content of the first one
+    source, views, opened, contents = _pdf(_objects()), [], [], []
+    for _revision in range(8):
+        source, _metadata = _table_revision(source, [(12, 0, UNRELATED[12])])
+    path = tmp_path / "nine.pdf"
+    path.write_bytes(source)
+
+    def read_text(pdf, page_rows, objects, *rest):
+        opened.append(sum(not view.closed for view in views))
+        contents.append(objects[5].rawdata)
+        return READ_TEXT(pdf, page_rows, objects, *rest)
+    monkeypatch.setattr(PDFSource, "view", lambda *a: views.append(VIEW(*a)) or views[-1])
+    monkeypatch.setattr(_inspection_pdf, "_page_text", read_text)
+    # WHEN findings of every revision come before its page content
+    _inspect_document(path)
+    # THEN neither open graphs nor copies of a stream grow with the number of revisions
+    assert (opened, len({id(data) for data in contents})) == ([4, 3, 2, 1, 4, 3, 2, 1, 1], 1), "revisions must bound memory"
+
+
+def test_changed_object_moves_no_occurrence_of_an_older_revision(tmp_path):
+    # GIVEN two forms that share resources and a later revision that changes only the annotation using one of them
+    objects = {1: b"<< /Type /Catalog >>", 2: b"<< /XObject << /X1 4 0 R >> >>",
+               3: _stream(b"q Q", b"/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources 2 0 R"),
+               4: _stream(b"/X1 Do", b"/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources 2 0 R"),
+               5: b"<< /AP << /N << /On 3 0 R >> >> >>"}
+    alone, revised = tmp_path / "alone.pdf", tmp_path / "revised.pdf"
+    alone.write_bytes(_pdf(objects))
+    revised.write_bytes(_revised(objects | {5: objects[5].replace(b"On", b"Off")}, {5: objects[5]}))
+    # WHEN the older revision is inspected behind the newer one
+    shown = [[(item["location"]["object_id"], item["location"]["dictionary_path"]) for item in _inspect_document(path)[0]["findings"]
+              if item["kind"] == "pdf-form-occurrence" and item["location"]["revision"] == revision]
+             for path, revision in ((alone, 0), (revised, 1))]
+    # THEN it reports what it reports as the only revision
+    assert shown == [[(4, "Object/Resources/XObject/X1"), (3, "Object/AP/N/On"), (4, "Object/Resources/XObject/X1")]] * 2, (
+        "work done for another revision must not change what this one shows")
