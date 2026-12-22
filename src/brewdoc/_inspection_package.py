@@ -57,6 +57,10 @@ WORD_FORM_PROPERTIES = {
 TABLE_NAMESPACE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 SPREADSHEET_NAMESPACES = frozenset(("http://schemas.openxmlformats.org/spreadsheetml/2006/main",
                                     "http://purl.oclc.org/ooxml/spreadsheetml/main"))
+COMMENT_TAGS = frozenset("{%s}comment" % namespace for namespace in SPREADSHEET_NAMESPACES) | {
+    "{http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments}threadedComment"}
+DRAWING_FONTS = frozenset(("{http://schemas.openxmlformats.org/drawingml/2006/main}font",
+                           "{http://purl.oclc.org/ooxml/drawingml/main}font"))
 FIELD_COMMAND = re.compile(r"^\s*(HYPERLINK|INCLUDETEXT|INCLUDEPICTURE|DDEAUTO|DDE|LINK)\b", re.I)
 FIELD_ARGUMENT = re.compile(r'\s*(?:"((?:[^"\\]|\\.)*)"|([^\s]+))')
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
@@ -269,9 +273,16 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
     fields = []
     form_controls, form_parents = [], []
     cell_depth, annotation_depth = None, None
+    comment_depth, comment_cell = None, None
     for node, node_location, depth in _xml_nodes(root):
         namespace, local = _split_tag(node.tag)
         location = {"kind": "package", "part": part, "member_ordinal": ordinal, **node_location}
+        if comment_depth is not None and depth <= comment_depth:
+            comment_depth = None
+        if node.tag in COMMENT_TAGS and "ref" in node.attrib:
+            comment_depth, comment_cell = depth, node.attrib["ref"]
+        if comment_depth is not None:
+            location["cell"] = comment_cell
         if cell_depth is not None and depth <= cell_depth:
             cell_depth = None
         if annotation_depth is not None and depth <= annotation_depth:
@@ -365,8 +376,11 @@ def _xml_content(root: ET.Element, part: str, ordinal: int, document: str,
                 if URL_SCHEME.match(value) or value.startswith("//"):
                     context.finding(document, "external_references", "xml-url", attr_location,
                                     component=component, target=value)
-            if (lowered in ("macro", "onaction", "script", "action")
-                    or attr_namespace == SCRIPT_NAMESPACE or lowered.startswith("on")):
+            # A DrawingML font names a writing system in `script`; an empty `macro` names nothing.
+            inert = ((attribute == "script" and node.tag in DRAWING_FONTS)
+                     or (attribute == "macro" and not value))
+            if not inert and (lowered in ("macro", "onaction", "script", "action")
+                              or attr_namespace == SCRIPT_NAMESPACE or lowered.startswith("on")):
                 context.finding(document, "actions", "event-binding", attr_location,
                                 component=component, target=value, attributes=attributes)
             if "dde-" in lowered:
