@@ -21,7 +21,8 @@ _STATUS = "URL HTTP status refused: %d"
 REASONS = {
     "--article is an HTML-only option": "The address is a document. Leave out --article.",
     "--no-links is an HTML-only option": "The address is a document. Leave out --no-links.",
-    "--sheet and --artifact are workbook-only options": "Leave them out, or download the workbook and convert it.",
+    "--sheet and --artifact are for local files only": "Leave them out, or download the file and convert it from "
+                                                       "disk.",
     'render_js must be None, False, True, "auto" or "always"': _OPTION,
     "fetch_css must be True or False": _OPTION,
     "URL timeout must be a finite positive number": "Give --timeout a number of seconds, such as 30.",
@@ -115,12 +116,19 @@ _CONVERSION = "URL snapshot conversion or output refused"
 _CONVERSIONS = tuple((re.compile(pattern, re.S), hint) for pattern, hint in (
     (r"(no text layer: \d+ of \d+ pages carry zero characters)\b.*",
      "The pages are images. Run an OCR program on the file first, then convert its PDF."),
+    (r"(no readable text)\b.*", "The document is empty or holds only images, drawings or hidden parts."),
+    (r"(BrewDoc installation is incomplete)\b.*", "Reinstall BrewDoc."),
     (r"spreadsheet unreadable: .*: (Workbook is password protected)", _UNLOCK),
     (r"(ODF document is password-protected)\b.*", _UNLOCK),
+    (r"(EPUB is protected by DRM or encryption)\b.*", "BrewDoc cannot read protected books. Use a copy without "
+                                                      "protection."),
+    (r"(output name is not a file name)\b.*", "Give --out a file name, such as page.md."),
+    (r"(output name has the ending of an input format)\b.*", "Give --out a name that ends in .md, such as page.md."),
     (r"(output target is not a regular file)\b.*", "--out names a folder or a device. Give a file name, such as page.md."),
     (r"(output parent is not a directory)\b.*", "A part of the --out path is a file. Choose another folder."),
     (r"(output write failed)\b.*", "The file cannot be written. Check the folder's permissions and free space."),
-    (r"((?:HTML|EPUB) [a-z_ ]+ limit exceeded: \d+)", "The page is too large to convert completely."),
+    (r"((?:HTML|EPUB|ODF|OOXML|EML) [A-Za-z_ ]+ limit exceeded(?:: \d+)?)\b.*",
+     "The page or document is too large to convert completely."),
 ))
 _MEDIA_NAMES = frozenset("""
 application/atom+xml application/gzip application/java-archive application/javascript application/json
@@ -137,13 +145,6 @@ def media_name(media: str) -> str:
     return media if media in _MEDIA_NAMES else "unlisted type"
 
 
-def _explained(reason: str, hint: str) -> BrewdocError:
-    """Attach the next step, the form that `BrewdocError(reason, hint)` will take."""
-    error = BrewdocError(reason)
-    error.hint = hint
-    return error
-
-
 def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) -> BrewdocError:
     """Name a listed cause and its next step; any other text, such as a system message, shows only its stage.
     `scripts` tells that the page's own scripts caused the refusal."""
@@ -152,16 +153,16 @@ def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) 
     if cause and cause not in REASONS and stage in _ENGINE:
         reason = cause = _ENGINE[stage].get(cause, _ENGINE[stage][""])
     if cause not in REASONS:
-        return _explained("URL acquisition refused during %s" % stage, _LATER)
+        return BrewdocError("URL acquisition refused during %s" % stage, _LATER)
     hint = REASONS[cause]
     if cause == _STATUS:
         hint = _STATUSES.get(error.http_status, _FAULT if error.http_status >= 500 else hint)
     elif scripts and cause != _SEARCH:
         hint = "A script of the page caused this. " + _NO_SCRIPTS
-    return _explained(reason, hint)
+    return BrewdocError(reason, hint)
 
 
 def conversion_refusal(reason: str) -> BrewdocError:
     """Keep a listed part of a reader or output refusal, without the temporary path beside it."""
     found = next(((match[1], hint) for pattern, hint in _CONVERSIONS if (match := pattern.fullmatch(reason))), None)
-    return _explained(*(found or (_CONVERSION, _DOWNLOAD + " Its message names the cause.")))
+    return BrewdocError(*(found or (_CONVERSION, _DOWNLOAD + " Its message names the cause.")))

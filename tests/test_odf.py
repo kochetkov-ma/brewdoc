@@ -145,8 +145,6 @@ ODT_CASES = [
         '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
         'one two three\ncafé 東京[^1] tail end [visible](https://invalid.example/)\n\n[^1]: note\n',
         ["Body"], 0, 2, ["comments: 1"], id="controls-unicode-and-skipped-subtree-tails"),
-    pytest.param("", '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n',
-                 ["Body"], 0, 0, [], id="empty-body"),
 ]
 
 
@@ -535,6 +533,24 @@ def test_odf_licensed_original_bytes_render_only_source_backed_features(
 
 
 @pytest.mark.corpus
+@pytest.mark.parametrize("relative,digest", [
+    ("odp/tika-testMasterFooter.odp", "c786aecfc72a2ff55ede5a21c4dfda14af298cebf1e788da685262da7025c833"),
+    ("odp/tika-testODPMacro.odp", "9132f1a2a5193fe415a9542f096ed705d008d69577f0ba1fab5ba83cd4e3e3f0"),
+])
+def test_odp_licensed_slides_without_text_refuse_and_write_nothing(tmp_path, relative, digest):
+    # GIVEN an original slide with empty placeholders, a master footer or a macro shape, and no text
+    path = FIXTURES / relative
+    out = tmp_path / "output.md"
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, "licensed source bytes must stay original"
+
+    # WHEN the public service renders it
+    result = rendering_result(run(path, out), out)
+
+    # THEN placeholders and master text are no content of the slide
+    expected = receipt(path, "odp", "no readable text: %s" % path) | {"not_carried": OMISSIONS["odp"]}
+    assert (result, out.exists()) == ((1, expected, ""), False), "a deck without text must not look converted"
+
+
 def repeated_table(*, columns=1, rows=1, text=""):
     """Return a tiny source table whose explicit repeat expansion remains observable."""
     return (f'<table:table><table:table-row table:number-rows-repeated="{rows}">'

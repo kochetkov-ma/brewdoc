@@ -11,11 +11,11 @@ def readable_markdown(markdown):
 
 
 def rendering_receipt(receipt):
-    """Retain every established receipt field and legacy artifact in source order."""
+    """Retain every established receipt field and legacy artifact in source order; hints and totals have own tests."""
     references = [item for item in receipt.get("artifacts", ())
                   if not item["key"].startswith("inspection/")]
     return {key: references if key == "artifacts" else value for key, value in receipt.items()
-            if key != "inspection" and (key != "artifacts" or receipt["file_ok"] or references)}
+            if key not in ("inspection", "hint", "artifacts_total") and (key != "artifacts" or receipt["file_ok"] or references)}
 
 
 def rendering_result(result, output=None):

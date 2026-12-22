@@ -101,9 +101,9 @@ def published_formula(sha: str, binaries: dict) -> dict:
 
 
 def refusal_form(version: str) -> dict:
-    """Refusal receipts gained inspection artifacts in 0.8.0 and the longer DOCX omission list in 0.12.0."""
+    """Refusal receipts gained inspection artifacts in 0.8.0, then hints, artifact totals and new DOCX text in 0.12.0."""
     release = tuple(int(part) for part in version.split("."))
-    return {"inspection": release >= (0, 8, 0), "docx_structure": release >= (0, 12, 0)}
+    return {"inspection": release >= (0, 8, 0), "current": release >= (0, 12, 0)}
 
 
 def installed_probe(binary: Path, manifest: dict, work: Path, *, refusal: dict) -> dict:

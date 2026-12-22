@@ -120,7 +120,7 @@ def schema_two(path: Path, body: str, **fields) -> str:
 
 def inspection_receipt(path: Path) -> dict:
     """Expected additive service evidence, bound to the independent inspection API."""
-    report = brewdoc.inspect_document(path)
+    report, references = brewdoc.inspect_document(path), brewdoc.list_document_artifacts(path)
     statuses = ("complete", "partial", "unavailable", "not_applicable")
     return {
         "inspection": {"schema": "brewdoc.inspection/1", "artifact": "inspection/report",
@@ -131,7 +131,7 @@ def inspection_receipt(path: Path) -> dict:
                        "components": len(report["components"]), "findings": len(report["findings"]),
                        "coverage": {status: sum(row["status"] == status for row in report["coverage"])
                                     for status in statuses}},
-        "artifacts": [item.to_dict() for item in brewdoc.list_document_artifacts(path)],
+        "artifacts": [references[0].to_dict()], "artifacts_total": len(references),
     }
 
 
@@ -656,6 +656,7 @@ def test_unexpected_route_error_returns_the_full_refusal_and_preserves_output(tm
     assert (result, out.read_bytes(), sorted(item.name for item in tmp_path.iterdir())) == (
         (1, {"file_ok": False, "route": "pdf",
              "reason": f"pdf unreadable: {path}: ValueError: synthetic parser failure",
+             "hint": "The file is damaged or has the wrong ending. Open it in its own program and save it again.",
              "source": "document.pdf", "out": None, "receipt_schema": "brewdoc.receipt/1",
              "unit_kind": "page", "units": 0, "tables": 0, "text_regions": 0,
              "columns_split": 0, "dropped": zero_tally()["dropped"],
@@ -1195,7 +1196,7 @@ def test_fixed_layout_block_keeps_source_angle_brackets_and_ampersands_literal(t
     ("name", "build", "options", "reason"),
     [
         pytest.param("one.pdf", lambda path: pdf(path, text_op(72, 700, "hello")),
-                     {"sheets": ("Sheet1",)}, "--sheet and --artifact are workbook-only options", id="pdf-sheet"),
+                     {"sheets": ("Sheet1",)}, "--sheet works only with workbooks", id="pdf-sheet"),
         pytest.param("growth.docx", lambda path: docx(path, GROWTH_REGULATORS),
                      {"artifact_outputs": {"formula/sheet/000001": "calc.json"}},
                      "unknown artifact key: formula/sheet/000001", id="docx-artifact"),

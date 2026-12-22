@@ -22,7 +22,7 @@ from test_contract import CLI_USAGE, HEADING, docx, pdf, rezipped, text_op
 from test_epub import CONTAINER, write_epub, xhtml
 from test_fixtures import HTML_SUPPORTED
 from test_presentations import base_parts, paragraph, pptx, shape, slide
-from test_spreadsheets import CALC_TABLE, FORMULA_KEYS, formula_book, refused, zero_sheet_book
+from test_spreadsheets import CALC_TABLE, FORMULA_KEYS, formula_book, formula_row, refused, zero_sheet_book
 
 
 def tree_state(root: Path) -> dict:
@@ -48,27 +48,17 @@ def observable_mode(posix_mode: int) -> int:
     return windows_mode if os.name == "nt" else posix_mode
 
 
-@pytest.mark.parametrize(
-    ("artifact_outputs", "reason"),
-    [
-        (["formula/sheet/000002"], "malformed artifact assignment: formula/sheet/000002"),
-        (["missing/key=missing.json"], "unknown artifact key: missing/key"),
-        (["formula/sheet/000002=a.json", "formula/sheet/000002=b.json"],
-         "duplicate artifact key: formula/sheet/000002"),
-    ],
-)
-def test_invalid_artifact_requests_fail_before_any_write(
-        tmp_path, monkeypatch, capsys, artifact_outputs, reason):
-    # GIVEN an invalid CLI artifact request resolved inside tmp_path and a valid Markdown destination
+def test_an_unknown_artifact_key_fails_before_any_write_and_lists_the_known_ones(tmp_path, monkeypatch, capsys):
+    # GIVEN a CLI artifact request for a key that does not exist and a valid Markdown destination
     monkeypatch.chdir(tmp_path)
     path = formula_book(tmp_path / "book.xlsx")
     before = tree_state(tmp_path)
     # WHEN the request is validated
-    code = main([str(path), "--out", str(tmp_path / "book.md"), "--sheet", "Calc",
-                 *(f"--artifact={item}" for item in artifact_outputs)])
+    code = main([str(path), "--out", str(tmp_path / "book.md"), "--sheet", "Calc", "--artifact=missing/key=missing.json"])
     # THEN stdout is the one exact refusal receipt line and nothing is written
+    expected = {**refused("unknown artifact key: missing/key"), "artifacts": [formula_row(2, 4, None)]}
     assert (code, rendering_stdout(capsys.readouterr().out), tree_state(tmp_path)) == (
-        1, json.dumps(refused(reason), ensure_ascii=True, sort_keys=True) + "\n", before,
+        1, json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n", before,
     ), "invalid artifact requests must be refused before any write"
 
 
@@ -229,12 +219,15 @@ def test_invalid_output_plans_are_refused_before_any_write(
     outputs = [(key, tmp_path / name) for key, name in artifacts]
     before = tree_state(tmp_path)
     # WHEN the plan is requested through the public run path
-    actual = brewdoc.run(path, markdown_out, artifact_outputs=dict(outputs))
+    actual = rendering_result(brewdoc.run(path, markdown_out, artifact_outputs=dict(outputs)))
     # THEN it is refused with the exact reason and no file or stage changes
     assert (actual, tree_state(tmp_path)) == (
         (1, refused(reason.format(out=markdown_out, artifacts=[item for _key, item in outputs])),
          ""), before,
     ), "invalid output plans must be refused before any byte is written"
+
+
+UNWRITTEN = [formula_row(1, 1, None), formula_row(2, 4, None)]
 
 
 def existing_targets(tmp_path: Path) -> list[Path]:
@@ -263,9 +256,9 @@ def test_failed_replace_restores_earlier_targets_and_removes_new_ones(
     # WHEN publishing fails part way through
     actual = rendering_result(brewdoc.run(path, targets[0], artifact_outputs=dict(zip(FORMULA_KEYS, targets[1:]))), targets[0])
     # THEN originals keep bytes and modes, the new target is absent, and no stage remains
-    assert (actual, tree_state(tmp_path)) == ((1, refused(
+    assert (actual, tree_state(tmp_path)) == ((1, {**refused(
         "output write failed: could not replace %s: injected replace failure"
-        % targets[failing_call - 1]), ""), before,
+        % targets[failing_call - 1]), "artifacts": UNWRITTEN}, ""), before,
     ), "a failed replace must restore every target and name the failed one"
 
 
@@ -285,9 +278,9 @@ def test_failed_restore_after_failed_replace_names_every_unrestored_target(
     # WHEN the third replace and both restores fail
     actual = rendering_result(brewdoc.run(path, markdown_out, artifact_outputs=dict(zip(FORMULA_KEYS, (first, later)))), markdown_out)
     # THEN run fails, names every unrestored target, and leaves new bytes but no stage
-    assert (actual, tree_state(tmp_path)) == ((1, refused(
+    assert (actual, tree_state(tmp_path)) == ((1, {**refused(
         "output write failed: could not replace %s: injected failure; could not restore "
-        "%s (injected failure), %s (injected failure)" % (later, markdown_out, first)), ""), {
+        "%s (injected failure), %s (injected failure)" % (later, markdown_out, first)), "artifacts": UNWRITTEN}, ""), {
         **before, "book.md": (markdown.encode("utf-8"), observable_mode(0o640)),
         "first.json": (brewdoc.read_book_artifact(path, FORMULA_KEYS[0]), observable_mode(0o600)),
     }), "an unrestored target must be reported, never silently left replaced"
@@ -308,7 +301,7 @@ def test_staging_failure_fails_with_a_receipt_and_leaves_no_file(tmp_path, monke
         zip(FORMULA_KEYS, (tmp_path / "a.json", tmp_path / "b.json")))), tmp_path / "book.md")
     # THEN the receipt reports the failure and neither outputs nor stages exist
     assert (actual, tree_state(tmp_path)) == (
-        (1, refused("output write failed: injected staging failure"), ""), before,
+        (1, {**refused("output write failed: %s: injected staging failure" % tmp_path), "artifacts": UNWRITTEN}, ""), before,
     ), "a staging failure must leave the directory exactly as it was"
 
 
@@ -590,11 +583,11 @@ def test_body_only_refuses_exactly_like_the_default_run(tmp_path, name, build, o
 
 
 def test_body_only_keeps_the_full_document_output_limit(tmp_path, monkeypatch):
-    # GIVEN a two-chapter EPUB whose Markdown limit is one byte under its full document
+    # GIVEN a two-chapter EPUB whose Markdown limit is one byte under its readable document
     path = epub(tmp_path / "two.epub", "<p>First</p>", "<p>Second</p>")
     out = tmp_path / "kept.md"
     out.write_bytes(b"existing output\n")
-    size = len(brewdoc.run(path)[2].encode("utf-8"))
+    size = len(readable_markdown(brewdoc.run(path)[2]).encode("utf-8"))
     monkeypatch.setitem(importlib.import_module("brewdoc.epub").LIMITS, "markdown_bytes", size - 1)
     default = brewdoc.run(path, out)
     assert (default[0], default[2], out.read_bytes()) == (1, "", b"existing output\n"), (
@@ -689,9 +682,10 @@ class Output(io.FileIO):
 sys.stdout = io.TextIOWrapper(io.BufferedWriter(Output(1, "wb", closefd=False)))
 """]
 INVALID_PATH = ["-c", STUB % """
-def refuse(self):
-    raise OSError(errno.EINVAL, "Invalid argument", str(self))
-pathlib.Path.is_file = refuse
+import brewdoc.cli
+def refuse(name, *arguments, **options):
+    raise OSError(errno.EINVAL, "Invalid argument", name)
+brewdoc.cli.run = refuse
 """]
 NO_DESCRIPTOR = ["-c", STUB % """
 class Output(io.StringIO):

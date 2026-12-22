@@ -15,7 +15,6 @@ from brewdoc.cli import main
 
 
 TEXT_CASES = [
-    pytest.param(b"", id="empty"),
     pytest.param(b"one\ntwo\n", id="lf-final-newline"),
     pytest.param(b"one\rtwo\r", id="bare-cr"),
     pytest.param(b"  \tfirst\r\n\r\nlast  ", id="crlf-whitespace-no-final-newline"),
@@ -93,7 +92,7 @@ def test_text_cli_ascii_stdout_emits_exact_receipt_and_utf8_body(
         stdout = stream.buffer.getvalue()
     captured = capsys.readouterr()
 
-    # THEN ASCII JSON framing precedes the unchanged body, including an empty body
+    # THEN ASCII JSON framing precedes the unchanged body
     expected = (json.dumps(_success(source), ensure_ascii=True, sort_keys=True)
                 + os.linesep).encode("ascii") + payload
     assert (exit_code, rendering_stdout(stdout), captured.out, captured.err) == (
@@ -149,7 +148,7 @@ def test_text_invalid_encoding_refuses_before_output_staging(tmp_path, suffix, p
 
 @pytest.mark.parametrize("options,cli_options,reason", [
     pytest.param({"sheets": ["Sheet1"]}, ["--sheet", "Sheet1"],
-                 "--sheet and --artifact are workbook-only options", id="sheet"),
+                 "--sheet works only with workbooks", id="sheet"),
     pytest.param({"artifact_outputs": {"formula/sheet/000001": "artifact.json"}},
                  ["--artifact", "formula/sheet/000001=artifact.json"],
                  "unknown artifact key: formula/sheet/000001", id="unknown-artifact"),

@@ -74,30 +74,35 @@ def test_generated_boundary_ignores_unicode_line_separators_and_inline_backtick_
     assert actual == prefix, "only CR and LF line endings and valid block fences may influence boundary discovery"
 
 
-@pytest.mark.parametrize("suffix", [".html", ".epub"])
-def test_combined_markdown_limit_refusal_preserves_requested_report_and_script(tmp_path, monkeypatch, suffix):
-    # GIVEN valid inspection, readable Markdown within its limit and existing output bytes
-    from brewdoc import epub, htmltext
+def test_the_source_supplement_does_not_count_toward_the_epub_markdown_limit(tmp_path, monkeypatch):
+    # GIVEN a book with a script and a Markdown limit of exactly its readable size
+    from brewdoc import epub
 
-    builders = {
-        ".html": lambda path: path.write_text("<p>ok</p><script>retained();</script>", encoding="utf-8"),
-        ".epub": lambda path: write_epub(path, {**epub2_members(), "OPS/a.xhtml": xhtml(
-            "<p>ok</p><script>retained();</script>")}),
-    }
-    source = tmp_path / ("source" + suffix)
-    builders[suffix](source)
-    renderers = {".html": htmltext.render_html, ".epub": epub.render_epub}
-    direct = renderers[suffix](source)[0]
+    source = write_epub(tmp_path / "book.epub", {**epub2_members(), "OPS/a.xhtml": xhtml(
+        "<p>ok</p><script>retained();</script>")})
+    readable = epub.render_epub(source)[0]
+    monkeypatch.setitem(epub.LIMITS, "markdown_bytes", len(readable.encode("utf-8")))
+    # WHEN the service adds the source supplement to the readable text
+    code, _receipt, markdown = service.run(source)
+    # THEN the book converts, although the complete output is larger than the limit
+    assert (code, inspection.readable_projection(markdown), "retained();" in markdown[len(readable):]) == (
+        0, readable, True), "the limit protects the readable text, not the source evidence"
+
+
+def test_combined_markdown_limit_refusal_preserves_requested_report_and_script(tmp_path, monkeypatch):
+    # GIVEN valid inspection, readable Markdown within its limit and existing output bytes
+    from brewdoc import htmltext
+
+    source = tmp_path / "source.html"
+    source.write_text("<p>ok</p><script>retained();</script>", encoding="utf-8")
+    direct = htmltext.render_html(source)[0]
     report = inspection.inspect_document(source)
     script = next(item["artifact"] for item in report["findings"] if item["text"] == "retained();")
-    limit = len(direct.encode("utf-8")) + 1
-    setters = {".html": lambda: monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", limit),
-               ".epub": lambda: monkeypatch.setitem(epub.LIMITS, "markdown_bytes", limit)}
-    setters[suffix]()
+    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", len(direct.encode("utf-8")) + 1)
     output, saved, code_path = tmp_path / "out.md", tmp_path / "report.json", tmp_path / "script.js"
     output.write_bytes(b"previous\r\n")
     assert inspection.read_document_artifact(source, script) == b"retained();", "inspection source must remain available independently of readable limits"
-    # WHEN only the combined readable output and supplement exceeds the format budget
+    # WHEN only the combined readable output and supplement exceeds the HTML budget
     code, receipt, markdown = service.run(source, output, artifact_outputs={
         "inspection/report": saved, script: code_path,
     })

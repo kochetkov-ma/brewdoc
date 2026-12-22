@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import inspect_document, read_document_artifact, run
+from brewdoc import inspect_document, read_document_artifact, run, selfcheck
 from test_documents import document, paragraph
 from test_extraction_regressions import _image_button_pdf
 from test_inspect_workbook import _ods
@@ -678,7 +678,7 @@ NORMAL_PACKAGES = {
     ".docx": "docx/tika-testWORD.docx", ".pptx": "pptx/poi-testPPT.pptx",
     ".xlsm": "xlsm/calamine-vba.xlsm", ".xlsb": "xlsb/calamine-issues.xlsb",
     ".ods": "ods/calamine-any_sheets.ods", ".odt": "odt/tika-testODFwithOOo3.odt",
-    ".odp": "odp/tika-testMasterFooter.odp", ".epub": "epub/epubcheck-minimal.epub",
+    ".epub": "epub/epubcheck-minimal.epub",
 }
 
 
@@ -686,6 +686,8 @@ def _readable_source(directory, suffix):
     """Use original licensed native packages where the minimal inspection fixture cannot render."""
     if suffix in NORMAL_PACKAGES:
         return _package_safety((FIXTURES / NORMAL_PACKAGES[suffix]).read_bytes()), TARGET, SCRIPT
+    if suffix == ".odp":                       # neither licensed ODP has any text, so both are refused
+        return _package_safety(selfcheck._synthetic_odf("odp")), TARGET, SCRIPT
     if suffix == ".pdf":
         from test_inspect_pdf import _features_pdf, _pdf, _stream
 
@@ -694,7 +696,8 @@ def _readable_source(directory, suffix):
         objects[4] = _stream(b"BT /F1 12 Tf 72 700 Td (Readable body) Tj ET\n")
         return _pdf(objects), target, script.decode().rstrip()
     payload, target = _STATIC_SAFETY[suffix](directory)
-    return payload, target, {".xls": 'EXEC("static-proof")'}.get(suffix, SCRIPT)
+    body = {".html": b"<p>Readable body</p>"}.get(suffix, b"")
+    return payload + body, target, {".xls": 'EXEC("static-proof")'}.get(suffix, SCRIPT)
 
 
 @pytest.mark.corpus

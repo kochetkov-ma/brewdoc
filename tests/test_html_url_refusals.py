@@ -3,6 +3,7 @@
 import ast
 import errno
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -10,27 +11,14 @@ import pytest
 
 from brewdoc import _urlrefusal, htmljs, htmlurl, output, selfcheck
 from brewdoc.common import BrewdocError
+from brewdoc.service import LOCAL_ONLY
 from test_html_url import Socket, failing, ok, page_hop, pdf_bytes, serve
 
 PAGE = "https://example.com/page"
 SECRET = "/private/secret-7f3a"
 STORY = "<main><p>The ferry leaves at 9.</p></main>"
+BLAMED = "A script of the page caused this. Use --render-js never to read the page without its scripts."
 SHELL = '<div id="root"></div><script src="/app.js"></script>'
-
-
-@pytest.fixture
-def explained(monkeypatch):
-    """Record every reason and hint pair, because receipts have no hint field yet."""
-    pairs = []
-    for name in ("acquisition_refusal", "conversion_refusal"):
-        def record(*args, explain=getattr(htmlurl, name), **options):
-            """Keep the refusal that the receipt shows."""
-            refusal = explain(*args, **options)
-            pairs.append((str(refusal), refusal.hint))
-            return refusal
-
-        monkeypatch.setattr(htmlurl, name, record)
-    return pairs
 
 
 @pytest.mark.parametrize("url,options,stage,reason,step", [
@@ -40,17 +28,16 @@ def explained(monkeypatch):
     ("https://example.com/a b", {}, "url", "URL syntax refused", "%20"),
     ("http://127.0.0.1/", {}, "dns", "URL private or special-use destination refused", "convert the file"),
     (PAGE, {"timeout": -1}, "timeout", "URL timeout must be a finite positive number", "--timeout"),
+    (PAGE, {"sheets": ["Fares"]}, "options", LOCAL_ONLY, "download the file"),
     (PAGE, {"render_js": "bogus"}, "options", 'render_js must be None, False, True, "auto" or "always"', "option"),
-], ids=["no-scheme", "port", "credentials", "space", "loopback", "timeout", "mode"])
-def test_refusal_before_any_connection_names_the_cause_and_a_next_step(explained, url, options, stage, reason, step):
+], ids=["no-scheme", "port", "credentials", "space", "loopback", "timeout", "sheet", "mode"])
+def test_refusal_before_any_connection_names_the_cause_and_a_next_step(url, options, stage, reason, step):
     # GIVEN an address or option that no server needs to judge
-    assert explained == [], "no refusal precedes the call"
     # WHEN URL acquisition rejects it
     code, receipt, markdown = htmlurl._run_url(url, **options)
     # THEN the receipt shows the listed cause and the caller has a matching hint
-    assert (code, markdown, receipt["reason"], receipt["acquisition"]["refusal_stage"],
-            [(shown, step in hint) for shown, hint in explained]) == (1, "", reason, stage, [(reason, True)]), \
-        "a refusal must say what to change"
+    assert (code, markdown, receipt["reason"], receipt["acquisition"]["refusal_stage"], step in receipt["hint"]) == (
+        1, "", reason, stage, True), "a refusal must say what to change"
 
 
 @pytest.mark.parametrize("hop,options,reason,step", [
@@ -72,19 +59,19 @@ def test_refusal_before_any_connection_names_the_cause_and_a_next_step(explained
      "The page builds"),
 ], ids=["png", "unlisted-type", "missing-page", "forbidden", "server-fault", "other-status", "shell", "challenge",
         "charset", "empty", "base-port", "base-scheme-beside-refresh"])
-def test_refused_answer_names_the_cause_and_a_next_step(explained, monkeypatch, hop, options, reason, step):
+def test_refused_answer_names_the_cause_and_a_next_step(monkeypatch, hop, options, reason, step):
     # GIVEN one answer that BrewDoc cannot convert
     calls = serve(htmlurl, monkeypatch, {PAGE: hop})
     assert calls == [], "acquisition starts without a request"
     # WHEN URL acquisition receives it
     code, receipt, markdown = htmlurl._run_url(PAGE, **options)
     # THEN cause and hint follow from the answer, never from the server's own words
-    assert (code, markdown, receipt["reason"], [(shown, step in hint) for shown, hint in explained],
-            SECRET in json.dumps(receipt) + str(explained)) == (1, "", reason, [(reason, True)], False), \
+    assert (code, markdown, receipt["reason"], step in receipt["hint"], SECRET in json.dumps(receipt)) == (
+        1, "", reason, True, False), \
         "a refused answer must be explained without repeating it"
 
 
-def test_unreachable_server_is_named_after_ten_seconds_of_connecting(explained, monkeypatch):
+def test_unreachable_server_is_named_after_ten_seconds_of_connecting(monkeypatch):
     # GIVEN a host whose only address never answers and a clock that each attempt advances to its limit
     clock, limits = [100.0], []
 
@@ -107,8 +94,9 @@ def test_unreachable_server_is_named_after_ten_seconds_of_connecting(explained, 
     code, receipt, _markdown = htmlurl._run_url("http://example.com/")
     # THEN connecting stops at 10 s and the refusal names that phase instead of the whole deadline
     assert (code, limits, receipt["reason"], receipt["acquisition"]["refusal_stage"],
-            [hint.startswith("The server does not accept a connection") for _reason, hint in explained]) == (
-        1, [10.0], "URL connect failed", "connect", [True]), "an unreachable server must not cost the whole deadline"
+            receipt["hint"]) == (
+        1, [10.0], "URL connect failed", "connect", "The server does not accept a connection. Check the address or try "
+        "again later."), "an unreachable server must not cost the whole deadline"
 
 
 @pytest.mark.parametrize("make,stage,reason", [
@@ -119,15 +107,14 @@ def test_unreachable_server_is_named_after_ten_seconds_of_connecting(explained, 
     (lambda: OSError("URL connect failed"), "connect", "URL acquisition refused during connect"),
     (lambda: htmlurl._error("not listed " + SECRET, "media"), "media", "URL acquisition refused during media"),
 ], ids=["os-error", "value-error", "import-error", "unlisted-reason", "system-text-like-a-reason", "unlisted-stage"])
-def test_text_outside_the_closed_list_never_reaches_the_receipt(explained, monkeypatch, make, stage, reason):
+def test_text_outside_the_closed_list_never_reaches_the_receipt(monkeypatch, make, stage, reason):
     # GIVEN an internal error whose text could hold a path, a host answer or page content
     monkeypatch.setattr(htmlurl, "_fetch", failing(make))
-    assert explained == [], "no refusal precedes the call"
     # WHEN it ends an acquisition
     code, receipt, _markdown = htmlurl._run_url(PAGE)
     # THEN only the stage is shown
     assert (code, receipt["reason"], receipt["acquisition"]["refusal_stage"],
-            SECRET in json.dumps(receipt) + str(explained)) == (1, reason, stage, False), \
+            SECRET in json.dumps(receipt)) == (1, reason, stage, False), \
         "system and library messages must stay out of receipts"
 
 
@@ -136,48 +123,60 @@ def test_text_outside_the_closed_list_never_reaches_the_receipt(explained, monke
      "OCR"),
     (lambda path: b"%PDF-1.4\nbroken", "page.md", "conversion", "URL snapshot conversion or output refused",
      "convert it from disk"),
+    (pdf_bytes, "folder/", "output", "output name is not a file name", "such as page.md"),
+    (pdf_bytes, "copy.pdf", "output", "output name has the ending of an input format", "ends in .md"),
     (pdf_bytes, "folder", "output", "output target is not a regular file", "Give a file name"),
     (pdf_bytes, "file/page.md", "output", "output parent is not a directory", "Choose another folder"),
     (pdf_bytes, "page.md", "output", "output write failed", "permissions"),
-], ids=["scan", "damaged", "folder", "parent-file", "full-disk"])
+], ids=["scan", "damaged", "folder-name", "other-format", "folder", "parent-file", "full-disk"])
 def test_failed_conversion_or_output_names_its_cause_without_a_temporary_path(
-        explained, monkeypatch, tmp_path, build, out, stage, reason, step):
+        monkeypatch, tmp_path, build, out, stage, reason, step):
     # GIVEN a downloaded PDF and an --out path, one of which cannot be used, on a disk that rejects writes
     serve(htmlurl, monkeypatch, {PAGE: ok((("Content-Type", "application/pdf"),), build(tmp_path))})
     (tmp_path / "folder").mkdir()
     (tmp_path / "file").write_bytes(b"")
     monkeypatch.setattr(output.os, "fsync", failing(lambda: OSError(errno.ENOSPC, "No space", str(tmp_path / "x"))))
-    assert explained == [], "no refusal precedes the call"
     # WHEN URL conversion fails
-    code, receipt, _markdown = htmlurl._run_url(PAGE, tmp_path / out)
-    text = json.dumps(receipt) + str(explained)
+    code, receipt, _markdown = htmlurl._run_url(PAGE, os.path.join(tmp_path, out))
+    text = json.dumps(receipt)
     # THEN the refusal keeps the listed part and drops every path
     assert (code, receipt["reason"], receipt["acquisition"]["refusal_stage"],
-            [(shown, step in hint) for shown, hint in explained],
+            step in receipt["hint"],
             [part in text for part in (tempfile.gettempdir(), "brewdoc-url-", ".brewdoc-stage-", str(tmp_path))]) == (
-        1, reason, stage, [(reason, True)], [False] * 4), "conversion refusals must be explained without paths"
+        1, reason, stage, True, [False] * 4), "conversion refusals must be explained without paths"
 
 
-@pytest.mark.parametrize("text,reason", [
-    ("spreadsheet unreadable: %s/a.xls: Workbook is password protected" % SECRET, "Workbook is password protected"),
-    ("ODF document is password-protected: encrypted part content.xml", "ODF document is password-protected"),
-], ids=["xls", "odf"])
-def test_password_found_by_a_reader_is_named_without_the_path(text, reason):
+@pytest.mark.parametrize("text,reason,step", [
+    ("spreadsheet unreadable: %s/a.xls: Workbook is password protected" % SECRET, "Workbook is password protected",
+     "without a password"),
+    ("ODF document is password-protected: encrypted part content.xml", "ODF document is password-protected",
+     "without a password"),
+    ("EPUB is protected by DRM or encryption: %s.xhtml" % SECRET, "EPUB is protected by DRM or encryption",
+     "without protection"),
+    ("no readable text: %s/url-0.docx" % SECRET, "no readable text", "only images"),
+    ("BrewDoc installation is incomplete: No module named '%s'" % SECRET, "BrewDoc installation is incomplete",
+     "Reinstall"),
+    ("HTML Markdown byte limit exceeded: 9", "HTML Markdown byte limit exceeded: 9", "too large"),
+    ("EPUB markdown_bytes limit exceeded", "EPUB markdown_bytes limit exceeded", "too large"),
+    ("OOXML xml_elements limit exceeded: %s.xml: 9" % SECRET, "OOXML xml_elements limit exceeded", "too large"),
+    ("EPUB member is missing: %s limit exceeded: 9" % SECRET, "URL snapshot conversion or output refused",
+     "convert it from disk"),
+], ids=["xls", "odf", "epub", "empty", "installation", "html-limit", "epub-limit", "part-limit", "foreign-text"])
+def test_reader_refusal_is_named_without_text_of_the_document(text, reason, step):
     # GIVEN the refusal text of a reader
-    assert reason in text, "the reader must name the protection"
+    assert text not in _urlrefusal.REASONS, "a reader has its own words"
     # WHEN it becomes a URL refusal
     refusal = _urlrefusal.conversion_refusal(text)
-    # THEN the protection and the way out stay, the rest goes
-    assert (str(refusal), refusal.hint) == (
-        reason, "Open the file in its program, save a copy without a password and convert that copy."), \
-        "a protected document must not read as damaged"
+    # THEN the listed cause and a way out stay, the rest goes
+    assert (str(refusal), step in refusal.hint, SECRET in refusal.hint) == (reason, True, False), \
+        "a protected, empty or large document must not read as damaged"
 
 
 @pytest.mark.parametrize("mode,reason,step", [
     ("implicit", "URL page needs a search request; retry with --render-js auto", "--render-js auto"),
     ("auto", "URL search request policy refused", "--render-js never"),
 ], ids=["default", "explicit-auto"])
-def test_search_page_in_the_default_mode_names_the_option_that_allows_its_request(explained, monkeypatch, mode, reason,
+def test_search_page_in_the_default_mode_names_the_option_that_allows_its_request(monkeypatch, mode, reason,
                                                                                  step):
     # GIVEN the one search page whose POST needs an explicit mode; explicit mode sends a body outside the profile
     page = "https://hn.algolia.com/"
@@ -191,8 +190,8 @@ def test_search_page_in_the_default_mode_names_the_option_that_allows_its_reques
     # WHEN the page's script asks for its search
     code, receipt, _markdown = htmlurl._run_url(page, render_js=mode)
     # THEN no POST is sent and only the default mode points to the option
-    assert (code, receipt["reason"], [(shown, step in hint) for shown, hint in explained], calls) == (
-        1, reason, [(reason, True)], [page]), "a GET-only stop must name the way to allow the search"
+    assert (code, receipt["reason"], step in receipt["hint"], calls) == (1, reason, True, [page]), \
+        "a GET-only stop must name the way to allow the search"
 
 
 @pytest.mark.parametrize("make,mode,html,stage,reason,step", [
@@ -209,17 +208,15 @@ def test_search_page_in_the_default_mode_names_the_option_that_allows_its_reques
     (lambda: OSError(SECRET), "always", STORY, "prerequisites", "URL acquisition refused during prerequisites",
      "Try again later"),
 ], ids=["not-installed", "unsupported-system", "shell-without-engine", "wrong-version", "foreign-text", "system-text"])
-def test_engine_that_cannot_start_is_named_as_the_cause(explained, monkeypatch, make, mode, html, stage, reason, step):
+def test_engine_that_cannot_start_is_named_as_the_cause(monkeypatch, make, mode, html, stage, reason, step):
     # GIVEN a page and an engine check that fails for one reason
     serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
     monkeypatch.setattr(htmljs, "_check_runtime", failing(make))
-    assert explained == [], "no refusal precedes the call"
     # WHEN the page needs the engine
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js=mode)
     # THEN the reason names the engine and the hint a way that works without it
     assert (code, receipt["reason"], receipt["acquisition"]["refusal_stage"],
-            [(shown, step in hint) for shown, hint in explained],
-            SECRET in json.dumps(receipt) + str(explained)) == (1, reason, stage, [(reason, True)], False), \
+            step in receipt["hint"], SECRET in json.dumps(receipt)) == (1, reason, stage, True, False), \
         "a missing engine must not read like a network problem"
 
 
@@ -229,20 +226,19 @@ def test_engine_that_cannot_start_is_named_as_the_cause(explained, monkeypatch, 
     ("JS resource execution refused", "JavaScript limit or safety rule stopped the page"),
     ("JS resource capture invalid " + SECRET, "JavaScript capture failed"),
 ], ids=["crash", "no-stop", "limit", "other"])
-def test_engine_that_stops_is_named_as_the_cause(explained, monkeypatch, message, reason):
+def test_engine_that_stops_is_named_as_the_cause(monkeypatch, message, reason):
     # GIVEN a readable page whose script run ends in one engine refusal
     serve(htmlurl, monkeypatch, {PAGE: page_hop(STORY)})
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", failing(lambda: BrewdocError(message)))
-    assert explained == [], "no refusal precedes the call"
     # WHEN scripts are forced
     code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
     # THEN the listed reason is shown and the static mode is offered
-    assert (code, receipt["reason"], [(shown, "--render-js never" in hint) for shown, hint in explained]) == (
-        1, reason, [(reason, True)]), "an engine stop must be explained in the reader's words"
+    assert (code, receipt["reason"], receipt["hint"]) == (
+        1, reason, BLAMED), "an engine stop must be explained in the reader's words"
 
 
-def test_script_that_asks_for_a_private_address_is_blamed_on_the_script(explained, monkeypatch):
+def test_script_that_asks_for_a_private_address_is_blamed_on_the_script(monkeypatch):
     # GIVEN a public page whose script asks for a loopback address
     serve(htmlurl, monkeypatch, {PAGE: page_hop(STORY)})
     monkeypatch.setattr(htmlurl, "_request", (lambda known: lambda url, *args, **options: known(url) if url == PAGE
@@ -250,13 +246,11 @@ def test_script_that_asks_for_a_private_address_is_blamed_on_the_script(explaine
     monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
     monkeypatch.setattr(htmljs, "render", lambda source, url, fetch, *args, **options: fetch(
         {"kind": "script", "url": "http://127.0.0.1/a.js"}))
-    assert explained == [], "no refusal precedes the call"
     # WHEN scripts are forced
-    code, _receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
+    code, receipt, _markdown = htmlurl._run_url(PAGE, render_js="always")
     # THEN the hint offers the page without its scripts instead of calling the page private
-    assert (code, explained) == (1, [("URL private or special-use destination refused",
-                                      "A script of the page caused this. Use --render-js never to read the page "
-                                      "without its scripts.")]), "the hint must fit the request that failed"
+    assert (code, receipt["reason"], receipt["hint"]) == (
+        1, "URL private or special-use destination refused", BLAMED), "the hint must fit the request that failed"
 
 
 def test_every_reason_that_url_code_raises_is_in_the_closed_list():
