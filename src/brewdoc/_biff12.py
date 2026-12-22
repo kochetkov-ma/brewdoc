@@ -60,7 +60,7 @@ def _range(data: bytes) -> tuple[str, tuple[int, int, int, int]]:
 def iter_biff12(data: bytes, context: InspectionContext, document: str,
                  location: dict):
     """Yield source records after validating complete variable-length framing."""
-    offset = 0
+    offset, places = 0, {}
     while offset < len(data):
         start = offset
         record_type = data[offset] & 127
@@ -83,8 +83,11 @@ def iter_biff12(data: bytes, context: InspectionContext, document: str,
         else:
             raise ValueError("unterminated BIFF12 length at byte %d" % start)
         end = offset + size
-        here = {**location, "record_offset": start, "record_type": record_type,
-                "payload_offset": offset, "record_size": end - start}
+        if context.grid_only:                      # the grid shows no offsets, so records of one type share a place
+            here = places.get(record_type) or places.setdefault(record_type, {**location, "record_type": record_type})
+        else:
+            here = {**location, "record_offset": start, "record_type": record_type,
+                    "payload_offset": offset, "record_size": end - start}
         if end > len(data):
             raise ValueError("truncated BIFF12 record %d at byte %d" % (record_type, start))
         context.check("payload_bytes", size, here)
@@ -186,6 +189,14 @@ def _native_content_types(members, context, document):
         if declared.startswith("application/vnd.ms-excel.") and not declared.endswith("+xml"):
             result[part] = declared
     return result
+
+
+def _linked_types(members, relationships):
+    """Name the shared strings by their relationship. python-calamine needs no content types, nor does the grid."""
+    strings = {_resolve_ooxml_part(owner, item.get("Target", "")) for owner, item in relationships
+               if item.get("Type") == OFFICE_RELATIONSHIPS + "sharedStrings" and item.get("TargetMode") != "External"}
+    return {part: SHARED_STRINGS_TYPE if part in strings else "" for _ordinal, part, _payload in members
+            if part.endswith(".bin")}
 
 
 def _active_strings(parts, native_types, relationships, workbook_part, context, document):
@@ -1316,7 +1327,7 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                                 text=details["operation"], artifact=artifact, component=component, **details)
         except (ValueError, IndexError, KeyError, struct.error, UnicodeError) as exc:
             context.problem(document, ("cells",) if kind == 176 else ("formulas",), str(exc), location)
-    occupied = []
+    rows, columns = set(), set()
     pending_metadata = {}
     column = -1
     for kind, data, original, component in records:
@@ -1381,7 +1392,8 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
                              **({"data_table": table_source} if table_source else {}),
                              **({"shared_string_index": _u32(data, 8)} if kind == 7 else {}),
                              **({"rich_text": rich} if rich is not None else {}))
-                occupied.append((row, column))
+                rows.add(row)
+                columns.add(column)
             elif kind == 60:
                 first, last = _u32(data), _u32(data, 4)
                 _address(0, first)
@@ -1480,12 +1492,12 @@ def _sheet(records, sheet, strings, names, external, relationships, context, doc
         for source in pending_metadata.values():
             context.problem(document, ("cells",), "metadata reference has no following source cell",
                             source["reference_location"])
-    if occupied:
-        first_row, last_row = min(item[0] for item in occupied), max(item[0] for item in occupied)
-        first_col, last_col = min(item[1] for item in occupied), max(item[1] for item in occupied)
-        occupied_range = _address(first_row, first_col) + ":" + _address(last_row, last_col)
-    else:
-        occupied_range = None
+    # A cut part has no end of its cells. A chart sheet has no cells, so its own end is enough.
+    kinds = {record[0] for record in records}
+    if 146 not in kinds and (145 in kinds or 130 not in kinds):
+        context.problem(document, ("cells",), "XLSB sheet part stops before the end of its cells",
+                        {"kind": "workbook-sheet", "sheet": sheet["name"], "sheet_ordinal": sheet["ordinal"]})
+    occupied_range = _address(min(rows), min(columns)) + ":" + _address(max(rows), max(columns)) if rows else None
     context.finding(document, "hidden_structures", "sheet", sheet["location"],
                     sheet=sheet["name"], sheet_ordinal=sheet["ordinal"],
                     state=sheet["state"], occupied_range=occupied_range,
@@ -1497,7 +1509,8 @@ def inspect_biff12(data: bytes, name: str, context: InspectionContext, document:
     """Inspect every admitted XLSB binary part independently of readable sheet selection."""
     del data, name
     relationships = _relationships(members, context, document)
-    native_types = _native_content_types(members, context, document)
+    native_types = (_linked_types(members, relationships) if context.grid_only else
+                    _native_content_types(members, context, document))
     parts = []
     for ordinal, part, payload in members:
         if payload is None or part not in native_types:

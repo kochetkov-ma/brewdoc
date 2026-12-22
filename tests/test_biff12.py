@@ -90,6 +90,22 @@ def _inspect(members, *, limits=None):
     return context
 
 
+@pytest.mark.parametrize("sheet, expected", [
+    (b"", ("unavailable", "XLSB sheet part stops before the end of its cells")),
+    (_record(129) + _record(145) + _row(0) + _record(130), (
+        "unavailable", "XLSB sheet part stops before the end of its cells")),
+    (_record(129) + _record(130), ("complete", "all admitted BIFF12 source records inspected")),
+], ids=["empty-part", "end-of-cells-lost", "chart-sheet"])
+def test_xlsb_sheet_part_without_the_end_of_its_cells_is_no_complete_sheet(sheet, expected):
+    # GIVEN a sheet part that is empty, loses the end of its cell table, or never had a cell table
+    members = list(_members(b""))
+    members[2] = (*members[2][:2], sheet)
+    # WHEN the workbook is inspected
+    coverage = _inspect(members).coverage[("document/000001", "cells")]
+    # THEN only the last one counts as read completely
+    assert (coverage["status"], coverage["reason"]) == expected, "coverage of a cut sheet"
+
+
 def test_biff12_preserves_offset_error_blank_cells_hidden_metadata_names_and_exact_targets():
     # GIVEN native records include a module sheet before a hidden source worksheet
     tokens = b"\x1e\x2a\x00"

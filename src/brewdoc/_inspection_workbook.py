@@ -14,6 +14,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 from python_calamine import CalamineWorkbook
@@ -21,9 +22,10 @@ from python_calamine import CalamineWorkbook
 from brewdoc._inspection_common import InspectionContext, InspectionLimit, json_bytes
 from brewdoc._merge_index import MergeIndex
 from brewdoc._number_format import BUILTIN, PLAIN, format_number, odf_duration, odf_number, parse_format
-from brewdoc.common import (BrewdocError, _ZipBudget, _local_name, _opc_main_part, _relationship_part,
+from brewdoc.common import (BrewdocError, _ZipBudget, _local_name as _tag_name, _opc_main_part, _relationship_part,
                             _relationships, _resolve_ooxml_part, _xml_part, _xml_preflight, _zip_member_bytes)
 
+_local_name = lru_cache(maxsize=1024)(_tag_name)    # a sheet repeats a few tags for millions of elements
 WORKBOOK_CAPABILITIES = ("cells", "formulas", "names", "hidden_structures", "text")
 TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 OFFICE_NS = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
@@ -34,6 +36,7 @@ ODS_MEDIA = "application/vnd.oasis.opendocument.spreadsheet"
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
 XML_SST_RELATIONS = ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings",
                      "http://purl.oclc.org/ooxml/officeDocument/relationships/sharedStrings")
+SHEET_ROOTS = ("worksheet", "macrosheet", "dialogsheet")
 CELL_RE = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)\Z")
 MAX_ROW, MAX_COLUMN = 1048576, 16384
 # The record that opens the workbook part of BIFF2, 3 and 4, or of BIFF5 and 8.
@@ -50,7 +53,7 @@ CELL_RECORDS = frozenset((*range(19), 62, *("0x%04X" % kind for kind in (
 # The report charges the same rectangle to the record limit it shares with every embedded document.
 MAX_REPORT_GRID_CELLS = 100_000
 ODS_BLANK_MIN = 16
-FORMULA_TOKEN = re.compile(r'"(?:""|[^"])*"|' + r"'(?:''|[^'])*'|[\w.$?\\\u0080-\U0010ffff]+|\s+|.", re.DOTALL)
+FORMULA_TOKEN = re.compile(r'"(?:""|[^"])*"|' + r"'(?:''|[^'])*'|[^\x00-#%-\-/:->@[\]^`{-\x7f]+|\s+|.", re.DOTALL)
 FORMULA_COLUMN = re.compile(r"\$?[A-Za-z]{1,3}\Z")
 FORMULA_ROW = re.compile(r"\$?[1-9][0-9]*\Z")
 
@@ -285,13 +288,14 @@ def _shift_formula(formula: str, origin: str, destination: str) -> str:
     return "".join(output)
 
 
-def _add_merge(merges: MergeIndex, span: str) -> None:
-    """Index one A1 range. An unreadable one fails every cell that no earlier range covers."""
+def _add_merge(merges: MergeIndex, span: str, grid_only: bool = False) -> None:
+    """Index one A1 range. An unreadable one fails every cell that no earlier range covers, but not in the grid."""
     first, _, last = span.partition(":")
     try:
         (top, left), (bottom, right) = _coordinate(first), _coordinate(last or first)
     except ValueError as exc:
-        merges.add(1, MAX_ROW, 1, MAX_COLUMN, exc.with_traceback(None))     # drop the frames it keeps
+        if not grid_only:
+            merges.add(1, MAX_ROW, 1, MAX_COLUMN, exc.with_traceback(None))     # drop the frames it keeps
     else:
         merges.add(top, bottom, left, right, span)
 
@@ -411,7 +415,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
     ranges = [node.attrib["ref"] for node in _descendants(root, "mergeCell") if "ref" in node.attrib]
     merges = MergeIndex()
     for span in ranges:
-        _add_merge(merges, span)
+        _add_merge(merges, span, context.grid_only)
     count = sum(1 for _cell in _descendants(root, "c"))
     context.check("records", context.consumed["records"] + count, base)
     shared = {}
@@ -483,7 +487,7 @@ def _xlsx_sheet(root: ET.Element, base: dict, sheet: str, ordinal: int | None,
         first = span.split(":", 1)[0]
         location = _location(base, sheet, ordinal, first)
         context.finding(document, "cells", "merge", location, merge_origin=first, merge_range=span)
-        if first not in seen:
+        if first not in seen and not context.grid_only:
             _cell_record(context, document, location, value=None, value_type="blank",
                          merge_origin=first, merge_range=span, source="merge-metadata")
     for node in _descendants(root, "col"):
@@ -621,6 +625,9 @@ def _inspect_xlsx(members: tuple, data: bytes, context: InspectionContext, docum
                                     _location(base, name, ordinal))
                 for member, part, root in sheets:
                     visited.add(member)
+                    if _local_name(root.tag) not in (*SHEET_ROOTS, "chartsheet"):
+                        context.problem(document, WORKBOOK_CAPABILITIES, "worksheet target is not a sheet part",
+                                        _location(base, name, ordinal))
                     _xlsx_sheet(root, {"part": part, "member_ordinal": member}, name, ordinal,
                                 strings, context, document, _relations(roots, part),
                                 state=attributes.get("state", "visible"),
@@ -638,7 +645,7 @@ def _inspect_xlsx(members: tuple, data: bytes, context: InspectionContext, docum
                 context.finding(document, "macros", "macro-name", location, text=text,
                                 source_attributes=dict(name.attrib))
     for member, part, root in roots:
-        if _local_name(root.tag) in ("worksheet", "macrosheet", "dialogsheet") and member not in visited:
+        if _local_name(root.tag) in SHEET_ROOTS and member not in visited:
             _xlsx_sheet(root, {"part": part, "member_ordinal": member}, part, None,
                         [], context, document, _relations(roots, part), sheet_type="unreferenced")
         for node in root.iter():
@@ -654,10 +661,9 @@ def _odf_attr(node: ET.Element, name: str, namespace: str = TABLE_NS, default=No
     return node.attrib.get("{%s}%s" % (namespace, name), default)
 
 
-def _odf_aside(node: ET.Element, context: InspectionContext) -> bool:
-    """Recognize comments and, in the readable grid, drawings and phonetic guides, whose text is not the cell's own."""
-    name = _local_name(node.tag)
-    return name == "annotation" or context.grid_only and (name == "ruby-text" or node.tag.startswith(DRAWING_TAG))
+def _odf_aside(node: ET.Element) -> bool:
+    """Recognize comments, drawings and phonetic guides, whose text is not the cell's own."""
+    return _local_name(node.tag) in ("annotation", "ruby-text") or node.tag.startswith(DRAWING_TAG)
 
 
 def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> str:
@@ -667,7 +673,7 @@ def _odf_text(node: ET.Element, context: InspectionContext, location: dict) -> s
     while stack:
         child, closing = stack.pop()
         name = _local_name(child.tag)
-        if not closing and _odf_aside(child, context):
+        if not closing and _odf_aside(child):
             pieces.append(child.tail or "")
             continue
         if closing:
@@ -712,7 +718,7 @@ def _odf_value(cell: ET.Element, context: InspectionContext,
         return error, "error", error, error
     if string_value is None:
         string_value = text if any(next(_descendants(child, "p"), None) is not None for child in cell
-                                   if not _odf_aside(child, context)) else None
+                                   if not _odf_aside(child)) else None
     if kind in ("float", "percentage", "currency"):
         return _json_value(float(raw)) if raw is not None else None, "number", None, raw
     if kind == "boolean":
@@ -1220,8 +1226,7 @@ class _GridScan(InspectionContext):
 
     def cell(self, document, location, *, style=None, component=None, **fields) -> str:
         """Keep a number as its display text, a missing result as its marker and any other value as stored."""
-        if (location.get("sheet_ordinal") is None or location.get("workbook_scope") == "unreferenced"
-                or fields.get("source") == "merge-metadata" or not self._selected(location["sheet"])):
+        if location.get("sheet_ordinal") is None or not self._selected(location["sheet"]):
             return ""
         self.charge("records", 1, location)
         row, column = _coordinate(location["cell"])
@@ -1327,22 +1332,19 @@ def _workbook_sheets(package: zipfile.ZipFile, suffix: str, budget: _ZipBudget) 
     return workbook, sheets, _relationships(package, _relationship_part(workbook), budget)
 
 
-def _grid_parts(package: zipfile.ZipFile, suffix: str, sheets: tuple[str, ...] | None) -> dict[str, str] | None:
-    """Map archive names to the parts that hold the selected cells, their strings and formats; None keeps all."""
+def _grid_parts(package: zipfile.ZipFile, suffix: str, sheets: tuple[str, ...] | None) -> dict[str, str]:
+    """Map archive names to the parts that hold the selected cells, their strings and formats."""
     if suffix == ".ods":
         return {"content.xml": "content.xml", "styles.xml": "styles.xml"}
-    try:
-        workbook, entries, relations = _workbook_sheets(package, suffix, _ZipBudget())
-        names = {relation: name for name, relation in entries}
-        if sheets is None or not set(sheets) <= set(names.values()):   # a generated name selects no known part
-            sheets = tuple(names.values())
-        parts = ["[Content_Types].xml", "_rels/.rels", workbook, _relationship_part(workbook)]
-        parts += [_resolve_ooxml_part(workbook, item.attrib.get("Target", "")) for key, item in relations.items()
-                  if item.attrib.get("TargetMode") != "External" and (
-                      names.get(key) in sheets if key in names else
-                      item.attrib.get("Type", "").endswith(("/sharedStrings", "/styles")))]
-    except (BrewdocError, ValueError, struct.error):
-        return None                                # the scan names the damage
+    workbook, entries, relations = _workbook_sheets(package, suffix, _ZipBudget())
+    names = {relation: name for name, relation in entries}
+    if sheets is None or not set(sheets) <= set(names.values()):   # a generated name selects no known part
+        sheets = tuple(names.values())
+    parts = ["[Content_Types].xml", "_rels/.rels", workbook, _relationship_part(workbook)]
+    parts += [_resolve_ooxml_part(workbook, item.attrib.get("Target", "")) for key, item in relations.items()
+              if item.attrib.get("TargetMode") != "External" and (
+                  names.get(key) in sheets if key in names else
+                  item.attrib.get("Type", "").endswith(("/sharedStrings", "/styles")))]
     # Part names match in any letter case and with either separator, but an exact name wins.
     spelled = {part.replace("\\", "/").lower(): part for part in parts}
     stored = set(package.namelist())
@@ -1366,7 +1368,10 @@ def _scan_grid(path: Path, sheets: tuple[str, ...] | None = None) -> _GridScan:
             return scan
         members = []
         with zipfile.ZipFile(path) as package:
-            parts = _grid_parts(package, suffix, sheets)
+            try:
+                parts = _grid_parts(package, suffix, sheets)
+            except (BrewdocError, ValueError, struct.error) as exc:
+                parts, scan.failure = None, str(exc)       # every part is read, and this stays the first cause
             for ordinal, info in enumerate(package.infolist(), 1):
                 part = info.filename if parts is None else parts.get(info.filename)
                 if part is None or not part.endswith((".xml", ".rels", ".bin")):

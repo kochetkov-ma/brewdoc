@@ -31,9 +31,13 @@ MAX_DENSE_CELLS = 100_000
 MAX_GAP = 3                                        # longer runs of empty rows or columns leave the table
 MAX_NOTE_RANGES = 20                               # the inspection report lists every range
 SHEET_STATES = {"Hidden": "Hidden sheet.", "VeryHidden": "Very hidden sheet."}
-UNMARKED_FACTS = ("All stored values are shown, but formula errors, missing cached results, units, merged ranges and "
-                  "explicit blanks may be unmarked and appear empty or as 0: %s.")
+UNMARKED_FACTS = ("formula errors, missing cached results, units, merged ranges and explicit blanks may be unmarked "
+                  "and appear empty or as 0")
+COMPLETE = "All stored values are shown, but " + UNMARKED_FACTS + ": %s."
+INCOMPLETE = "Values may be missing%s: %s. Also, " + UNMARKED_FACTS + "."
 UNREAD = "native reader could not fully read this sheet"
+DAMAGED = ("The sheet is damaged. Open the workbook in its own program and save it again, or choose other sheets "
+           "with --sheet.")
 
 VBA_PROJECT_KEY = "vba/project/000001"
 VBA_RELATIONSHIP_TYPE = "http://schemas.microsoft.com/office/2006/relationships/vbaProject"
@@ -87,10 +91,30 @@ def _span(top: int, left: int, bottom: int, right: int) -> str:
     return first if first == last else first + ":" + last
 
 
-def _range_note(label: str, ranges: list[str]) -> str:
+def _listed(ranges: list[str]) -> str:
     """List ranges in source order up to the note limit, then count the rest."""
     rest = len(ranges) - MAX_NOTE_RANGES
-    return "%s: %s%s." % (label, ", ".join(ranges[:MAX_NOTE_RANGES]), " and %d more ranges" % rest if rest > 0 else "")
+    return ", ".join(ranges[:MAX_NOTE_RANGES]) + (" and %d more ranges" % rest if rest > 0 else "")
+
+
+def _range_note(label: str, ranges: list[str]) -> str:
+    """Write a labelled list of ranges."""
+    return "%s: %s." % (label, _listed(ranges))
+
+
+def _blanks_only(cells: GridSheet) -> list[tuple[int, int, int, int]]:
+    """Take filled addresses out of blank runs, because a file can store one cell twice. ODS blocks cannot overlap."""
+    blanks = []
+    for top, left, bottom, right in cells.blanks:
+        line = cells.rows.get(top, {}) if top == bottom else {}
+        columns = line if len(line) <= right - left else range(left, right + 1)
+        for column in sorted(column for column in columns if left <= column <= right and column in line):
+            if left < column:
+                blanks.append((top, left, bottom, column - 1))
+            left = column + 1
+        if left <= right:
+            blanks.append((top, left, bottom, right))
+    return blanks
 
 
 def _blank_ranges(blanks: list[tuple[int, int, int, int]]) -> list[str]:
@@ -140,16 +164,17 @@ def _sheet_blocks(cells: GridSheet, state: str, chart: bool, gap: str | None, ta
     if state in SHEET_STATES:
         notes.append(SHEET_STATES[state])
     if gap:
-        notes.append(UNMARKED_FACTS % gap)
+        notes.append(gap)
     if not values:
         notes.append("Chart sheet, no cells." if chart else "Empty sheet.")
-    blocks = [*cells.merges.values(), *cells.blanks,
+    blanks = _blanks_only(cells)
+    blocks = [*cells.merges.values(), *blanks,
               *((row, min(line), row, max(line)) for row, line in values.items())]
     if blocks:
         tops, lefts, bottoms, rights = zip(*blocks)
         notes.append("Source range: %s:%s" % (_address(min(tops), min(lefts)), _address(max(bottoms), max(rights))))
     if cells.merges:
-        notes.append(_range_note("Merged", [_span(*bounds) for bounds in cells.merges.values()]))
+        notes.append(_range_note("Merged", [_span(*bounds) for bounds in dict.fromkeys(cells.merges.values())]))
     hidden = [_range_note(label, ranges) for label, ranges in (
         ("Hidden rows", _index_runs(cells.hidden_rows, str)),
         ("Hidden columns", _index_runs(cells.hidden_columns, column_letters))) if ranges]
@@ -170,7 +195,7 @@ def _sheet_blocks(cells: GridSheet, state: str, chart: bool, gap: str | None, ta
             table = [["Row", *map(column_letters, columns)], *(
                 [str(row), *(values.get(row, {}).get(column, "") for column in columns)] for row in rows)]
     return ([("text", [note]) for note in notes] + ([("table", table)] if table else [])
-            + ([("text", [_range_note("Explicit blanks", _blank_ranges(cells.blanks))])] if cells.blanks else []))
+            + ([("text", [_range_note("Explicit blanks", _blank_ranges(blanks))])] if blanks else []))
 
 
 def _sheet_selection(sheets) -> tuple | None:
@@ -216,12 +241,23 @@ def _known_extent(cells: GridSheet) -> int | None:
     return (max(rows) - min(rows) + 1) * (max(columns) - min(columns) + 1)
 
 
+def _gap_note(cells: GridSheet, gap: str) -> str:
+    """Tell whether python-calamine had a value for every cell that the native scan could not read."""
+    unread = {address: reason for address, reason in cells.lost.items()
+              if address is None or _coordinate(address)[1] not in cells.rows.get(_coordinate(address)[0], ())}
+    if not unread:
+        return COMPLETE % gap
+    places = "" if None in unread else " at " + _listed(list(unread))
+    return INCOMPLETE % (places, unread.get(None) or next(iter(unread.values())))
+
+
 def _complete_sheet(book, scan, cells: GridSheet, name: str, alias: str | None, suffix: str) -> str | None:
     """Fill the cells that the native scan lacks from python-calamine and name the gap, or refuse the sheet."""
     limit = None if cells.finished else scan.stopped()
     gap = limit if limit or cells.finished else UNREAD
     if not gap and not cells.lost:
-        return cells.gap or scan.unformatted
+        gap = cells.gap or scan.unformatted
+        return gap and COMPLETE % gap
     # python-calamine has already loaded XLS and ODS, but allocates the rectangle of other sheets on demand.
     loaded = suffix in (".ods", ".xls") and not any(item["limit"] == "cells" for item in scan.exhausted)
     if alias is not None and (loaded or (_known_extent(cells) or MAX_GRID_CELLS + 1) <= MAX_GRID_CELLS):
@@ -232,10 +268,12 @@ def _complete_sheet(book, scan, cells: GridSheet, name: str, alias: str | None, 
                 for column, value in enumerate(line, left + 1):
                     if value not in (None, ""):
                         cells.rows.setdefault(row, {}).setdefault(column, value)
-            return gap or UNREAD
+            return _gap_note(cells, gap or UNREAD)
+    too_large = limit and scan.exhausted
     raise BrewdocError("sheet '%s' cannot be rendered completely: %s" % (
-        name, limit + "; select smaller sheets with --sheet" if limit and scan.exhausted else
-        gap or cells.lost.get(None) or "unreadable cells in a range above %d cells" % MAX_GRID_CELLS))
+        name, limit + "; select smaller sheets with --sheet" if too_large else
+        gap or cells.lost.get(None) or "unreadable cells in a range above %d cells" % MAX_GRID_CELLS),
+        None if too_large else DAMAGED)
 
 
 def _source_sheets(scan, book_names: tuple[str, ...], suffix: str) -> dict[str, tuple[int, GridSheet, str | None]]:

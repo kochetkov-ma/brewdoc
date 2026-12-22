@@ -89,6 +89,8 @@ _CHART_METADATA = {
 _OPAQUE_RECORDS.update({kind: name + ": chart geometry, structure or display formatting"
                         for kind, name in _CHART_METADATA.items()})
 
+BOF_RECORDS = (0x0009, 0x0209, 0x0409, 0x0809)
+
 
 class _Cursor:
     """Read checked fields without accepting truncated or oversized structures."""
@@ -691,7 +693,7 @@ def _globals(records, name, context, document):
         location = _location(name, offset, kind)
         cursor = _Cursor(payload)
         try:
-            if kind in (0x0009, 0x0209, 0x0409, 0x0809) and len(payload) >= 4:
+            if kind in BOF_RECORDS and len(payload) >= 4:
                 substream_type = struct.unpack_from("<H", payload, 2)[0]
                 if substream_type in (0x10, 0x40):
                     state["legacy_links"] = state["legacy_link_sets"].setdefault(offset, [])
@@ -884,9 +886,9 @@ def _number_formats(records, state):
 
 
 def _cell_record(kind, payload, state):
-    """Recover one addressed cell with its number format reference, which BIFF2 to BIFF4 do not use."""
+    """Recover one addressed cell with its number format reference, which finds no format in BIFF2 to BIFF4."""
     cell = _cell_value(kind, payload, state)
-    cell["style"] = struct.unpack_from("<H", payload, 4)[0] if state["version"] >= 5 else None
+    cell["style"] = struct.unpack_from("<H", payload, 4)[0]
     return cell
 
 
@@ -1032,6 +1034,19 @@ def _emit_cells(cells, merges, shared, tables, sheet, name, state, context, docu
             capabilities = ("formulas", "macros") if sheet["type"] == 1 else ("formulas",)
             context.problem(document, capabilities, "BIFF shared/array definition lacks required formula cells",
                             definition["location"])
+
+
+def _closed(records) -> bool:
+    """Tell whether the substream that the first record opens has its EOF."""
+    depth = 0
+    for _offset, kind, _payload, _component in records:
+        if kind in BOF_RECORDS:
+            depth += 1
+        elif kind == 0x000A:
+            depth -= 1
+            if depth <= 0:
+                return depth == 0
+    return False
 
 
 def _sheet(records, sheet, name, state, context, document):
@@ -1255,6 +1270,9 @@ def _sheet(records, sheet, name, state, context, document):
             context.problem(document, CAPABILITIES, str(exc), location)
     if context.grid_only:
         _grid_cells(cells, 0, known, sheet, document, context)
+        if sheet["type"] != 2 and not _closed(records):        # a chart sheet has no cells to lose
+            context.problem(document, "cells", "XLS sheet stops before its end record", {
+                "kind": "workbook-sheet", "sheet": sheet["name"], "sheet_ordinal": sheet["ordinal"]})
         context.sheet(location).finished = True
     else:
         _emit_cells(cells, merges, shared, tables, sheet, name, state, context, document)
@@ -1278,7 +1296,7 @@ def inspect_biff_stream(data: bytes, name: str, context, document: str, *, strea
         records = _records(data, name, context, document)
         unsupported = False
         for offset, kind, payload, component in records:
-            if kind not in (0x0009, 0x0209, 0x0409, 0x0809):
+            if kind not in BOF_RECORDS:
                 continue
             try:
                 _bof_version(kind, payload)
@@ -1297,11 +1315,11 @@ def inspect_biff_stream(data: bytes, name: str, context, document: str, *, strea
         state["streams"], state["storage"] = streams, storage and storage + "/"
         context.number_formats(lambda: _number_formats(records, state))
         state["continued_offsets"].update(_drawing(records, 0x00EB, name, context, document))
-        if not records or records[0][1] not in (0x0009, 0x0209, 0x0409, 0x0809):
+        if not records or records[0][1] not in BOF_RECORDS:
             context.problem(document, CAPABILITIES, "BIFF stream has no opening BOF", root)
         depth = 0
         for offset, kind, _payload, _component in records:
-            if kind in (0x0009, 0x0209, 0x0409, 0x0809):
+            if kind in BOF_RECORDS:
                 depth += 1
             elif kind == 0x000A:
                 depth -= 1
