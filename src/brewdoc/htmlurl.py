@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import codecs
-import email.message
 import hashlib
 import http.client
 import ipaddress
@@ -11,6 +10,7 @@ import itertools
 import json
 import math
 import os
+import posixpath
 import re
 import socket
 import ssl
@@ -33,7 +33,8 @@ from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, PageCheck, _acquisition, _client_redirect, _embedded_snapshot,
                               _failed_startup, _html_syntax, _lacks_text, _no_text_refusal, _page_base, _page_check,
-                              _page_refusal, _primary_collapsed, _record_partial, _sheet_url, _snapshot)
+                              _page_refusal, _primary_collapsed, _quiet, _record_partial, _script_gain, _sheet_url,
+                              _snapshot)
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
                                 URLQuotaError, URLResourceError, URLTimeoutError, _browser_target, _error, _header,
                                 _remaining, _request_key, _request_target, _search_body, _validate_url)
@@ -51,6 +52,8 @@ _USER_AGENT = "brewdoc URL acquisition"
 _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css",
            "script": "text/javascript, application/javascript",
            "module": "text/javascript, application/javascript", "api": "*/*"}
+_PARAMETER = re.compile(r'(?:^|;)\s*([^\s=;"]*)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*+)"|([^;]*)))?', re.S | re.ASCII)
+_NAME_KEY = re.compile(r"filename(?P<star>\*(?:(?P<part>\d+)\*?)?)?", re.ASCII)
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 _REDIRECT_LIMIT = 10  # One address may forward this often, over HTTP and by page markup together.
 _CONNECT_ATTEMPTS = 3
@@ -88,6 +91,12 @@ _TEXT = (".html", ".txt", ".md")
 _BINARY = re.compile(rb"(?!\xef\xbb\xbf|\xfe\xff|\xff\xfe|[\0\t\n\f\r ]*+<)(?=[^\0]*+\0)"
                      rb"(?:[^\0-\x08\x0b\x0e-\x1a\x1c-\x1f]*+[\0-\x08\x0b\x0e-\x1a\x1c-\x1f]){5}")
 _TYPED = (".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb")  # Office packages, which carry a list of part types
+# The words for one format in a refusal that names two.
+_FORMATS = {".html": "a web page (.html)", ".pdf": "a PDF (.pdf)", ".docx": "a Word document (.docx)",
+            ".pptx": "a PowerPoint presentation (.pptx)", ".xlsx": "a workbook (.xlsx)", ".xlsm": "a workbook (.xlsm)",
+            ".xlsb": "a workbook (.xlsb)", ".xls": "a workbook (.xls)", ".ods": "a workbook (.ods)",
+            ".odt": "a text document (.odt)", ".odp": "a presentation (.odp)", ".epub": "a book (.epub)",
+            ".eml": "a mail message (.eml)"}
 # Root streams of Word, PowerPoint and mail files, and of any Office file behind a password.
 _OLD_OFFICE = frozenset({"worddocument", "powerpoint document", "__properties_version1.0"})
 _PROTECTED = "encryptedpackage"
@@ -438,33 +447,57 @@ def _unproved(body: bytes, suffix: str, message: str, *values: str) -> BrewdocEr
     elif streams & _OLD_OFFICE:
         message, values = "URL document format refused: old Office file", ()
     error = _error(message, "media", BrewdocError, *values)
-    if suffix in _MAGIC:
+    if suffix in _FORMATS:
         error.document_suffix = suffix
     return error
 
 
-def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str, *, labelled: bool) -> str:
-    """Choose a route from the bytes, letting the file name settle only formats that share a signature."""
-    message = email.message.Message()
-    disposition = _header(headers, "content-disposition") or ""
-    message["content-disposition"] = disposition
-    try:
-        # Python 3.12 cannot read a name sent both whole and in numbered parts; later versions guess.
-        parts = re.findall(r";\s*(\w+)\*(\d*)", disposition.lower())
-        if {name for name, part in parts if part} & {name for name, part in parts if not part}:
-            raise ValueError("ambiguous parameter")
-        name = message.get_filename() or unquote(urlsplit(url).path.rpartition("/")[2])
-    except (TypeError, ValueError) as exc:
-        raise _error("URL content disposition refused", "media") from exc
-    named = PurePosixPath(name).suffix.lower()
-    if named in _MAGIC and _MAGIC[named](body):
-        return named
+def _disposition_name(value: str) -> str:
+    """Read the file name by RFC 6266 and RFC 2231 alone, because the standard library differs by version.
+    Numbered parts with a gap or a repeated number count as no name."""
+    plain, parts = "", []
+    for key, quoted, token in _PARAMETER.findall(value):
+        name = _NAME_KEY.fullmatch(key.lower())
+        if name is None:
+            continue
+        text = re.sub(r"\\(.)", r"\1", quoted, flags=re.S) or token.strip()
+        star, part = name["star"], name["part"] or ""
+        if star is None:
+            plain = plain or text
+            continue
+        if star.endswith("*"):  # Percent-encoded; the first part may start with its character set and language.
+            label, *rest = text.split("'", 2) if part in ("", "0") else (text,)
+            if len(rest) == 2 and not re.fullmatch(r"[\w.:+-]*", label, re.ASCII):
+                raise ValueError("file name character set refused")
+            text = unquote(rest[1] if len(rest) == 2 else text)
+        parts.append((len(part), part, text))
+    parts.sort()
+    numbers = [part for _, part, _ in parts]
+    if "" in numbers and numbers[-1]:
+        raise ValueError("file name given whole and in parts")
+    complete = numbers in ([""], [str(number) for number in range(len(numbers))])
+    return "".join(text for *_, text in parts) * complete or plain
+
+
+def _proved_format(body: bytes) -> str | None:
+    """Name the document format that the bytes alone prove."""
     if _MAGIC[".pdf"](body):
         return ".pdf"
-    if suffix := _package_suffix(body):
+    return _package_suffix(body) or (".xls" if _root_streams(body) & {"workbook", "book"} else None)
+
+
+def _proved_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str, *, labelled: bool) -> str:
+    """Choose a route from the bytes; the file name settles only what they leave open."""
+    try:
+        name = (_disposition_name(_header(headers, "content-disposition") or "")
+                or unquote(urlsplit(url).path.rpartition("/")[2]))
+    except ValueError as exc:
+        raise _error("URL content disposition refused", "media") from exc
+    named = posixpath.splitext(name)[1].lower()  # pathlib counts leading dots differently since Python 3.14
+    if suffix := _proved_format(body):
         return suffix
-    if _root_streams(body) & {"workbook", "book"}:
-        return ".xls"
+    if named in _MAGIC and _MAGIC[named](body):
+        return named
     if not labelled and _HTML_START.match(body):
         return ".html"
     raise _unproved(body, named, "URL document format not recognized")
@@ -491,8 +524,15 @@ def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -
     suffix = _MEDIA.get(media)
     if suffix is None or suffix in _TEXT and _holds_binary(body, headers):
         suffix = _proved_suffix(body, headers, url, labelled=bool(media))
-    elif suffix in _MAGIC and not _MAGIC[suffix](body) and _package_suffix(body) != suffix:
-        raise _unproved(body, suffix, "URL %s content does not match its media type", suffix)
+    elif suffix not in _TEXT:
+        holds = _proved_format(body)
+        if holds is None and suffix in _MAGIC and not _MAGIC[suffix](body):
+            if not _HTML_START.match(body):
+                raise _unproved(body, suffix, "URL %s content does not match its media type", suffix)
+            holds = ".html"
+        if holds not in (None, suffix) and {holds, suffix} != {".xlsx", ".xlsm"}:  # One reader for both workbooks.
+            raise _unproved(body, suffix, "URL document does not match its media type: labelled %s, holds %s",
+                            _FORMATS[suffix], _FORMATS[holds])
     return suffix, _charset(headers) if suffix in _TEXT else None
 
 
@@ -811,7 +851,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 raise _page_refusal(check.kind, acquisition["http_status"])
             static = source
             route_url = final_url
-            run_scripts = render_js == "always" or (render_js == "auto" and check.kind == "shell")
+            # A sparse page is readable. Its scripts run only to be sure, so nothing they do may cost its text.
+            run_scripts = render_js == "always" or (render_js == "auto" and (check.kind == "shell" or check.sparse))
             snapshot_kind = "static_html"
             acquisition["capture_status"] = "static"
             capture = None
@@ -822,15 +863,22 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     htmljs._check_runtime(deadline=deadline)
                 except URLTimeoutError:
                     capture = htmljs._initial_capture(source, 0.0)
-                except htmljs.JSUnavailableError:
+                except BrewdocError as exc:
+                    absent = isinstance(exc, htmljs.JSUnavailableError)
+                    if not absent and not check.sparse:
+                        raise
                     run_scripts = False
-                    check = _page_check(source, final_url, (), sheets=styles, require_content=True)
-                    if check.kind not in (None, "shell"):
-                        raise _page_refusal(check.kind, acquisition["http_status"])
-                    _record_partial(acquisition, "javascript_unavailable", acquisition["final_url"])
+                    _record_partial(acquisition, "javascript_unavailable" if absent else stage, acquisition["final_url"])
+                    if check.sparse:
+                        _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
+                    else:
+                        check = _page_check(source, final_url, (), sheets=styles, require_content=True)
+                        if check.kind not in (None, "shell"):
+                            raise _page_refusal(check.kind, acquisition["http_status"])
             if run_scripts:
                 stage = "javascript"
                 acquisition.update(javascript)
+                answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
@@ -850,8 +898,28 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             or request.get("method", "GET") != "GET" or request.get("body_present")
                             or request.get("headers")):
                         raise URLPolicyError("URL child request policy refused")
-                    return _fetch(request["url"], deadline=deadline, kind=request["kind"], budget=budget,
-                                  origin=request.get("origin"), requested_with=request.get("requested_with", False))
+                    kind = request["kind"]
+                    address, mark, fragment = request["url"].partition("#")
+                    answer = answers.get((kind, address))
+                    if answer is None:
+                        try:
+                            answer = _fetch(address, deadline=deadline, kind=kind, budget=budget,
+                                            origin=request.get("origin"),
+                                            requested_with=request.get("requested_with", False))
+                            aliases = (address, *answer["redirects"])
+                        except BrewdocError as exc:
+                            answer, aliases = exc, (address, getattr(exc, "resource_url", address))
+                        if kind != "api":
+                            for alias in aliases:
+                                answers[kind, alias.partition("#")[0]] = answer
+                            if isinstance(answer, dict):  # A redirect's own fragment belongs to the redirect alone.
+                                target = answer["final_url"].partition("#")[0]
+                                answers[kind, target] = answer | {"final_url": target}
+                    if isinstance(answer, BrewdocError):
+                        raise answer
+                    # Every tag sees its own fragment, unless the redirect set one.
+                    final = answer["final_url"]
+                    return answer | {"final_url": final if "#" in final else final + mark + fragment}
 
                 soft_window = max(0.0, started + acquisition["soft_window_seconds"] - time.monotonic())
                 if capture is None:
@@ -860,8 +928,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                                 **({"content_targets": check.targets} if check.targets else {}))
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
-                    except URLQuotaError as exc:
-                        capture = htmljs._initial_capture(source, soft_window, cause=exc.label)
+                    except (BrewdocError, OSError, ValueError) as exc:
+                        if not check.sparse and not isinstance(exc, URLQuotaError):
+                            raise
+                        cause = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
+                        capture = htmljs._initial_capture(source, soft_window, cause=cause)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
@@ -886,10 +957,19 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, final_url, (), before=check, sheets=rendered_styles, scripting=True, route_url=route_url,
                     require_content=implicit and snapshot_kind in ("initial_html_timeout_fallback",
                                                                    *QUOTA_LABELS.values()))
-                if check.kind not in (None, "shell"):
+                gain = (before.sparse and check.kind is None
+                        and _script_gain(static, source, final_url, route_url, styles, rendered_styles))
+                if before.sparse and not gain:
+                    source, check, snapshot_kind = static, PageCheck(), "static_html"
+                    if gain is None and _quiet(acquisition):
+                        acquisition.update(capture_status="static", errors=[], error_count=0)
+                    else:
+                        _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
+                elif check.kind not in (None, "shell"):
                     raise _page_refusal(check.kind, acquisition["http_status"], rendered=True)
-                if (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
-                        and (_primary_collapsed(before, check, static, source)
+                elif (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
+                        and (before.kind is None and check.old_browser and not before.old_browser
+                             or _primary_collapsed(before, check, static, source)
                              or check.kind is None and _failed_startup(acquisition, before, check))):
                     source, check = static, PageCheck()
                     snapshot_kind = "initial_html_content_fallback"

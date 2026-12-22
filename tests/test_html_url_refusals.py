@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import tempfile
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -13,9 +14,13 @@ from brewdoc import _urlrefusal, htmljs, htmlurl, output, selfcheck
 from brewdoc.common import BrewdocError
 from brewdoc.service import LOCAL_ONLY
 from test_html_url import Socket, failing, ok, page_hop, pdf_bytes, serve
+from test_inspect_pdf import _password_pdf
+from test_presentations import P as PRESENTATION, base_parts, pptx
+from test_workbook_fidelity import fidelity_book
 
 PAGE = "https://example.com/page"
 SECRET = "/private/secret-7f3a"
+OFFICE = "application/vnd.openxmlformats-officedocument."
 STORY = "<main><p>The ferry leaves at 9.</p></main>"
 BLAMED = "A script of the page caused this. Use --render-js never to read the page without its scripts."
 SHELL = '<div id="root"></div><script src="/app.js"></script>'
@@ -159,9 +164,18 @@ def test_failed_conversion_or_output_names_its_cause_without_a_temporary_path(
     ("HTML Markdown byte limit exceeded: 9", "HTML Markdown byte limit exceeded: 9", "too large"),
     ("EPUB markdown_bytes limit exceeded", "EPUB markdown_bytes limit exceeded", "too large"),
     ("OOXML xml_elements limit exceeded: %s.xml: 9" % SECRET, "OOXML xml_elements limit exceeded", "too large"),
+    ("no pages: %s/url-0.pdf" % SECRET, "no pages", "document is empty"),
+    ("no slides: %s/url-0.pptx" % SECRET, "no slides", "document is empty"),
+    ("pdf unreadable: %s/url-0.pdf: PDFPasswordIncorrect" % SECRET, "PDF document is password-protected", "without a password"),
+    ("sheet '%s' cannot be rendered completely: 9 cells" % SECRET, "sheet cannot be rendered completely", "--sheet"),
+    ("sheet 'no pages: %s' limit exceeded: 9' cannot be rendered completely: no slides: x" % SECRET,
+     "sheet cannot be rendered completely", "--sheet"),
+    ("EPUB member is missing: sheet '%s' cannot be rendered completely: 9" % SECRET,
+     "URL snapshot conversion or output refused", "convert it from disk"),
     ("EPUB member is missing: %s limit exceeded: 9" % SECRET, "URL snapshot conversion or output refused",
      "convert it from disk"),
-], ids=["xls", "odf", "epub", "empty", "installation", "html-limit", "epub-limit", "part-limit", "foreign-text"])
+], ids=["xls", "odf", "epub", "empty", "installation", "html-limit", "epub-limit", "part-limit", "no-pages", "no-slides",
+        "protected-pdf", "sheet", "sheet-name-imitates", "foreign-sheet-text", "foreign-text"])
 def test_reader_refusal_is_named_without_text_of_the_document(text, reason, step):
     # GIVEN the refusal text of a reader
     assert text not in _urlrefusal.REASONS, "a reader has its own words"
@@ -170,6 +184,41 @@ def test_reader_refusal_is_named_without_text_of_the_document(text, reason, step
     # THEN the listed cause and a way out stay, the rest goes
     assert (str(refusal), step in refusal.hint, SECRET in refusal.hint) == (reason, True, False), \
         "a protected, empty or large document must not read as damaged"
+
+
+def package(build, folder, *arguments, **options):
+    """Return the bytes of a synthetic Office package with the list of part types that a download needs."""
+    path = build(folder / "source", *arguments, **options)
+    with zipfile.ZipFile(path, "a") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+    return path.read_bytes()
+
+
+HUGE = ('<row r="1"><c r="A1"><v>1</v></c><c r="B1" t="s"><v>99</v></c></row>'
+        '<row r="1048576"><c r="XFD1048576"><v>2</v></c></row>')
+NO_SLIDES = base_parts([]) | {"deck/presentation.xml": '<p:presentation xmlns:p="%s"/>' % PRESENTATION}
+
+
+@pytest.mark.parametrize("media,build,reason,hint", [
+    ("application/pdf", lambda folder: selfcheck.synthetic_pdf([]), "no pages",
+     "The document is empty. Open it in its own program to check it."),
+    ("application/pdf", lambda folder: _password_pdf()[0], "PDF document is password-protected",
+     "Open the file in its program, save a copy without a password and convert that copy."),
+    (OFFICE + "presentationml.presentation", lambda folder: package(pptx, folder, NO_SLIDES), "no slides",
+     "The document is empty. Open it in its own program to check it."),
+    (OFFICE + "spreadsheetml.sheet", lambda folder: package(fidelity_book, folder, rows=HUGE, label="no pages: x"),
+     "sheet cannot be rendered completely",
+     "The sheet is too large or too complex. Download the file and choose other sheets with --sheet."),
+], ids=["no-pages", "protected-pdf", "no-slides", "oversized-sheet"])
+def test_online_document_that_a_reader_refuses_names_its_own_cause(monkeypatch, tmp_path, media, build, reason, hint):
+    # GIVEN a server that sends a document BrewDoc cannot convert
+    calls = serve(htmlurl, monkeypatch, {PAGE: ok((("Content-Type", media),), build(tmp_path))})
+    assert calls == [], "acquisition starts without a request"
+    # WHEN URL acquisition converts it
+    code, receipt, markdown = htmlurl._run_url(PAGE)
+    # THEN the cause and the next step are its own, and no temporary path shows
+    assert (code, markdown, receipt["reason"], receipt["hint"], "brewdoc-url-" in json.dumps(receipt), calls) == (
+        1, "", reason, hint, False, [PAGE]), "a listed refusal must not fall back to the generic text"
 
 
 @pytest.mark.parametrize("mode,reason,step", [

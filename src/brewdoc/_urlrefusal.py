@@ -61,6 +61,9 @@ REASONS = {
     "URL content type refused: %s": "BrewDoc reads web pages, Markdown, plain text and the supported documents.",
     "URL %s content type refused": _NO_SCRIPTS,
     "URL %s content does not match its media type": "The server names another format than it sends. " + _DOWNLOAD,
+    "URL document does not match its media type: labelled %s, holds %s":
+        "The server names the wrong format. Download the file, give its name the ending of what it holds and convert "
+        "it from disk.",
     "URL document format not recognized": "The content is no web page or supported document. Check the address.",
     "URL document format refused: old Office file": "BrewDoc does not read .doc, .ppt or .msg. Save the file as .docx "
                                                     "or .pptx.",
@@ -112,12 +115,18 @@ _ENGINE = {
         "JS resource execution refused": "JavaScript limit or safety rule stopped the page",
         "": "JavaScript capture failed"}}
 _CONVERSION = "URL snapshot conversion or output refused"
+_PLAIN = {"PDFPasswordIncorrect": "PDF document is password-protected"}  # The PDF library names only its exception.
 # Reader and output refusals worth naming; the rest may quote the document, a path or a system message.
 _CONVERSIONS = tuple((re.compile(pattern, re.S), hint) for pattern, hint in (
     (r"(no text layer: \d+ of \d+ pages carry zero characters)\b.*",
      "The pages are images. Run an OCR program on the file first, then convert its PDF."),
     (r"(no readable text)\b.*", "The document is empty or holds only images, drawings or hidden parts."),
+    (r"(no (?:page|slide)s): .*", "The document is empty. Open it in its own program to check it."),
+    # Quoted names come from the document, so only the words around them count.
+    (r"(sheet )'.*' (cannot be rendered completely): .*",
+     "The sheet is too large or too complex. Download the file and choose other sheets with --sheet."),
     (r"(BrewDoc installation is incomplete)\b.*", "Reinstall BrewDoc."),
+    (r"pdf unreadable: .*: (PDFPasswordIncorrect)", _UNLOCK),
     (r"spreadsheet unreadable: .*: (Workbook is password protected)", _UNLOCK),
     (r"(ODF document is password-protected)\b.*", _UNLOCK),
     (r"(EPUB is protected by DRM or encryption)\b.*", "BrewDoc cannot read protected books. Use a copy without "
@@ -164,5 +173,6 @@ def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) 
 
 def conversion_refusal(reason: str) -> BrewdocError:
     """Keep a listed part of a reader or output refusal, without the temporary path beside it."""
-    found = next(((match[1], hint) for pattern, hint in _CONVERSIONS if (match := pattern.fullmatch(reason))), None)
+    found = next(((_PLAIN.get(cause := "".join(match.groups()), cause), hint) for pattern, hint in _CONVERSIONS
+                  if (match := pattern.fullmatch(reason))), None)
     return BrewdocError(*(found or (_CONVERSION, _DOWNLOAD + " Its message names the cause.")))

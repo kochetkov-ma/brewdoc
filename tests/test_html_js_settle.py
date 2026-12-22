@@ -787,12 +787,14 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 
 
 @pytest.mark.parametrize(('script', 'expected'), [
+    pytest.param('try{document.write("x".repeat(8*1024*1024+1))}catch(e){}while(true){}',
+                 (1, 'refused', 'javascript', None, ''), id='hard-violation-refuses'),
     pytest.param('try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
-                 (1, 'refused', 'javascript', None, ''), id='exceeded-quota-refuses'),
+                 (0, 'partial', None, 'initial_html_timer_fallback', 'Catalog\n'), id='page-limit-names-itself'),
     pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
                  id='plain-timing-falls-back'),
 ])
-def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
+def test_stop_cause_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
     # GIVEN a runaway script whose worker gets no processor time once it has reported timing.
     body = ('<html><body><p>Catalog</p><script>' + script + '</script></body></html>').encode()
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
@@ -801,11 +803,11 @@ def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypat
     # WHEN the CPU limit interrupts the script.
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
     acquisition = receipt['acquisition']
-    # THEN an exceeded quota still refuses, and only pure timing publishes the original HTML.
+    # THEN a hard violation still refuses, a page limit keeps its own name and pure timing publishes the original HTML.
     assert (code, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['snapshot']['kind'],
             markdown, len(processes)) == (
         *expected, 1,
-    ), 'a parent cancellation must never turn a hard quota refusal into a successful fallback'
+    ), 'a parent cancellation must never turn a hard refusal into a successful fallback'
 
 
 _PRODUCT_WORKER = 'import os,sys\nfrom brewdoc import htmljs\nhtmljs._worker_fd(int(sys.argv[1]),os.getppid())\n'

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import posixpath
 import quopri
 import re
 from email import policy
@@ -42,7 +43,7 @@ _MIME_SUFFIXES = {
 
 def _embedded_name(data, filename, media_type, charset, location, context):
     """Choose a supported attachment format from bounded source structure and hints."""
-    original_suffix = PurePath(filename or "").suffix.lower()
+    original_suffix = posixpath.splitext(filename or "")[1].lower()  # pathlib differs since Python 3.14
     hinted = _MIME_SUFFIXES.get(media_type) or (original_suffix if original_suffix in _SUPPORTED else None)
     base = filename or "mime-%s" % location["mime_path"]
     detected = None

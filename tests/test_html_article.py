@@ -439,7 +439,7 @@ def test_article_cli_refusal_before_reading_retains_the_article_omission(tmp_pat
 
 URL = "https://example.com/article"
 UNIX_RESOURCES = ["stylesheets", "images", "subframes", "media", "service_workers", "websockets",
-                  "web_rtc", "navigation", "layout", "canvas", "shadow_roots", "browser_state",
+                  "web_rtc", "navigation", "layout", "canvas", "closed_shadow_roots", "browser_state",
                   "parser_blocking_order", "async_script_order"]
 STATIC_RESOURCES = ["scripts", "stylesheets", "images", "subframes", "media", "browser_state"]
 
