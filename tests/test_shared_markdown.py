@@ -12,6 +12,10 @@ import pytest
 import brewdoc
 from brewdoc import common, service
 from brewdoc.common import TextRun
+from inspection_contract import rendering_result
+import test_docx_structure as word
+import test_odf_structure as odf
+import test_pptx_structure as slides
 
 STRONG, STRUCK = (("**", True), ("**", False)), (("~~", True), ("~~", False))
 SITE = "https://example.org/policy"
@@ -243,6 +247,7 @@ def test_only_a_paragraph_keeps_its_line_breaks(text, depth, expected):
                  id="split-word"),
     pytest.param([TextRun(" one  two\n"), TextRun("three ")], {}, "one two\nthree", "one two three", id="break"),
     pytest.param([TextRun("all bold", bold=True)], {}, "**all bold**", "all bold", id="one-bold-run"),
+    pytest.param([TextRun("(cid:12) \ue001 šest")], {}, "(cid:12) - šest", "(cid:12) - šest", id="font-code"),
     pytest.param([TextRun("one\n  \ufb01ve \u20ac")], {}, "one\nfive \u20ac", "one five \u20ac", id="one-plain-run"),
     pytest.param([TextRun("caf\u00e9 so\u00adft x"), TextRun("2", position="super"), TextRun("\u00b73\u22c5y")],
                  {"preserve_unicode": False}, "cafe soft x^2\\*3\\*y", "caf\u00e9 soft x²\u00b73\u22c5y", id="ascii"),
@@ -274,6 +279,45 @@ def test_office_runs_become_inline_markdown_and_a_plain_label(runs, options, tex
     # THEN split words, formats, scripts and links join, and only the text counts losses
     hyphens = sum(run.text.count("\u00ad") for run in runs)
     assert actual == (text, label, hyphens), "run boundaries must not show in the text, the label or the counters"
+
+
+@pytest.mark.parametrize(("write", "expected"), [
+    pytest.param(lambda text, tally: common._run_text([TextRun(text)], tally), "a (cid:12) - šest", id="one-run"),
+    pytest.param(lambda text, tally: common._run_text([TextRun(text, bold=True)], tally), "**a (cid:12) - šest**",
+                 id="formatted-run"),
+    pytest.param(lambda text, tally: common._run_text([TextRun(text)], tally, preserve_unicode=False),
+                 "a (cid:12) - sest", id="ascii"),
+    pytest.param(lambda text, tally: common._plain_line(text, tally, True), "a (cid:12) - šest", id="description"),
+])
+def test_office_text_keeps_font_codes_and_real_words(write, expected):
+    # GIVEN a typed `(cid:12)`, a private-use character and a Czech word
+    tally = common.new_tally()
+    # WHEN an Office helper writes them
+    actual = write("a (cid:12) \ue001 šest", tally)
+    # THEN only the private-use character, whose font is gone, is replaced and counted
+    counted = common.new_tally()
+    counted["dropped"]["pua_glyphs"] = 1
+    assert (actual, tally) == (expected, counted), "damage of PDF fonts must not be looked for in typed text"
+
+
+@pytest.mark.parametrize("write", [
+    pytest.param(lambda folder, text: word.word(folder / "a.docx", word.par(text) + word.par(
+        word.drawing("wordprocessingShape", 'descr="%s"' % text))), id="docx"),
+    pytest.param(lambda folder, text: slides.deck(folder, slides.shape("N", slides.par(text)), slides.drawing(
+        "cxnSp", 'descr="%s"' % text)), id="pptx"),
+    pytest.param(lambda folder, text: odf.source(folder / "a.odt", odf.p(text) + "<draw:rect>%s</draw:rect>"
+                                                 % odf.alt("", text)), id="odt"),
+])
+def test_office_files_keep_font_codes_and_real_words(tmp_path, write):
+    # GIVEN a paragraph and a shape description with the same typed text
+    path = write(tmp_path, "a (cid:12) \ue001 šest")
+    # WHEN the public service renders the file
+    code, receipt, markdown = rendering_result(brewdoc.run(path))
+    # THEN both keep the code and the word, and only the private-use characters are counted
+    lines = [line for line in markdown.split("\n") if "(cid:" in line]
+    dropped = {**common.new_tally()["dropped"], "pua_glyphs": 2}
+    assert (code, lines, receipt["dropped"], receipt["broken_ligature_words"]) == (
+        0, ["a (cid:12) - šest", 'Shape: alt="a (cid:12) - šest"'], dropped, 0), "typed text is not a damaged PDF font"
 
 
 @pytest.mark.parametrize(("label", "expected"), [

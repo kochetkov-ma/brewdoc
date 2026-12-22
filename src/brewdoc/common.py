@@ -356,13 +356,15 @@ def _joins(character: str) -> bool:
     return bool(character) and unicodedata.category(character)[0] in "LMS"
 
 
-def _clean_characters(text: str, tally: dict, preserve_unicode: bool, glyphs: bool = True) -> str:
+def _clean_characters(text: str, tally: dict, preserve_unicode: bool, glyphs: bool = True,
+                      codes: bool = True) -> str:
     """Count named losses, keep spaces and joiners in words, end lines at Unicode separators and fold to ASCII if asked.
-    Without `glyphs`, for text that no PDF font produced, `(cid:12)` and private-use characters stay."""
+    Without `codes`, for text of no PDF font, `(cid:12)` and words with `š` stay; without `glyphs` private use too."""
+    codes = codes and glyphs
     drop = tally["dropped"]
-    survivors = CID_RE.findall(text) if glyphs else ()     # raises for anything but text before a count changes
+    survivors = CID_RE.findall(text) if codes else ()      # raises for anything but text before a count changes
     # Most text needs no change; plain tests see that far faster than a pattern or the loop below.
-    tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text)) if glyphs and BROKEN_LIGATURE in text else 0
+    tally["broken_ligature_words"] += len(BROKEN_WORD_RE.findall(text)) if codes and BROKEN_LIGATURE in text else 0
     drop["cid_survivors"] += len(survivors)
     text = CID_RE.sub("", text) if survivors else text
     if ((text.isascii() or preserve_unicode and LIGATURES.keys().isdisjoint(text))
@@ -417,9 +419,9 @@ def _clean_characters(text: str, tally: dict, preserve_unicode: bool, glyphs: bo
 
 
 def sanitise(text: str, tally: dict, keep_layout: bool = False, *,
-             preserve_unicode: bool = False, glyphs: bool = True) -> str:
+             preserve_unicode: bool = False, glyphs: bool = True, codes: bool = True) -> str:
     """Clean characters, trim line ends and collapse repeated blanks unless the layout is kept."""
-    text = _clean_characters(text, tally, preserve_unicode, glyphs)
+    text = _clean_characters(text, tally, preserve_unicode, glyphs, codes)
     if not keep_layout and ("  " in text or "\t" in text):
         text = re.sub(r"[ \t]{2,}", " ", text)
     return "\n".join(line.rstrip() for line in text.split("\n"))
@@ -1013,8 +1015,9 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
                     for run, before, after in zip(resolved, texts, texts[2:])]
     if len(resolved) == 1 and resolved[0] == TextRun(resolved[0].text):
         # Most paragraphs are one plain run, which needs no tokens.
+        text = _clean_characters(resolved[0].text, tally, preserve_unicode, codes=False)
         text = "\n".join(_escape_markdown_text(line, preserve_unicode=preserve_unicode).lstrip(" ")
-                         for line in _clean_characters(resolved[0].text, tally, preserve_unicode).split("\n"))
+                         for line in text.split("\n"))
         return (re.sub(" {2,}", " ", text) if "  " in text else text).strip()
     for target, group in groupby(resolved, attrgetter("target")):
         link, start = _link_tokens(target), len(parts)
@@ -1022,7 +1025,7 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
         for run in group:
             markers = [marker for marker, on in (("~~", run.strike), ("**", run.bold), ("*", run.italic)) if on]
             parts += [(marker, True) for marker in markers]
-            text = run.text if run.literal else _clean_characters(run.text, tally, preserve_unicode)
+            text = run.text if run.literal else _clean_characters(run.text, tally, preserve_unicode, codes=False)
             for index, line in enumerate(text.split("\n")):
                 parts += ["\n"] if index else []
                 parts.append(line if run.literal else _escape_markdown_text(
@@ -1038,13 +1041,13 @@ def _run_text(runs: Iterable[TextRun], tally: dict, *, preserve_unicode: bool = 
 def _run_label(runs: Iterable[TextRun]) -> str:
     """Plain one-line label of the same runs, scripts written; it counts nothing."""
     text = "".join(run.text for run in _resolved_runs(runs))
-    return " ".join(_clean_characters(text, new_tally(), True).split())
+    return " ".join(_clean_characters(text, new_tally(), True, codes=False).split())
 
 
 def _plain_line(text: str, tally: dict, preserve_unicode: bool) -> str:
     """Sanitise a label or description of an Office file on one line; ASCII keeps values as `_run_text` does."""
     text = text if preserve_unicode else _ascii_notation(text)
-    return " ".join(sanitise(text, tally, preserve_unicode=preserve_unicode).split())
+    return " ".join(sanitise(text, tally, preserve_unicode=preserve_unicode, codes=False).split())
 
 
 # Word, PowerPoint and OpenDocument name the same content alike; OOXML drawings by the last part of their URI.

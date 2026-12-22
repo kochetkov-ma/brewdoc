@@ -19,8 +19,8 @@ from brewdoc.common import (CONTENTS, LAYOUT_OMISSION, LIGATURES, OBJECT_OMISSIO
                             UNDESCRIBED, UNNAMED, UNPRINTED, BrewdocError, Rendered, Route, TextRun,
                             _ascii_integer, _assemble, _check_zip_members, _escape_markdown_text, _flat_list,
                             _link_tokens, _list_marker, _local_name, _note_blocks, _object_line,
-                            _optional_xml_part, _run_label, _run_text, _source_lines, _xml_part, _zip_member_bytes,
-                            _ZipBudget, new_tally, reading, sanitise)
+                            _optional_xml_part, _plain_line, _run_label, _run_text, _source_lines, _xml_part,
+                            _zip_member_bytes, _ZipBudget, new_tally, reading)
 
 TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
 DRAW = "{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
@@ -346,8 +346,7 @@ class _Reader:
             return ""
         name, alt, title = ("" if kind == "Image" else shape.get(DRAW + "name") or "", *(
             "".join(parts[tag].itertext()) if tag in parts else "" for tag in (SVG + "desc", SVG + "title")))
-        name, alt, title = (" ".join(sanitise(self._charge(text), self.tally, preserve_unicode=True).split())
-                            for text in (name, alt, title))
+        name, alt, title = (_plain_line(self._charge(text), self.tally, True) for text in (name, alt, title))
         return _object_line(kind, name=name, alt=alt or title, caption=title if alt else "")
 
     def _paragraph(self, node: Element, place: ListPlace, cell: bool) -> Iterator[tuple | Element]:
