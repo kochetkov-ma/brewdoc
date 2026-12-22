@@ -27,7 +27,7 @@ HTML_OMISSIONS = [
     "dynamic browser content, scripts and stylesheets",
     "graphical SVG content and canvas pixels",
     "active media and embeds",
-    "text styling and layout inside code",
+    "text styling and layout inside code and formulas",
     "form controls and values except contextual button labels and task list checkboxes",
     "images without alt text",
     "navigation, footer and aside landmarks and headers without a page title, outside main or article content",

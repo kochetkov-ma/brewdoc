@@ -58,13 +58,13 @@ paragraphs, 16 headings and 2 images. Four earlier captures exposed a lost
 `hgroup` heading and remain quality-failure evidence; there were eight capture
 attempts in total, of which four were accepted.
 
-BrewDoc 0.12.0 changed both accepted outputs. Minimal EPUBCheck now has 1,947 bytes,
-SHA-256 `2a482d550a88024d816b5b807e2f35bfbe7cb39cce0aeac4409a753fe6a4d307`,
-1 unit, 2 text regions and 0 tables (was 1,949 bytes). Herland now has 316,817
-bytes, SHA-256 `1fdf4077722289244c55421d7502df7802ea00c91b0426459390c5347a124005`,
+BrewDoc 0.12.0 changed both accepted outputs. Minimal EPUBCheck now has 1,998 bytes,
+SHA-256 `afb39eebeb1bac41a30c32cb1725281da4a8a86acbbf307fadf98f70cb715217`,
+1 unit, 2 text regions and 0 tables (was 1,949 bytes). Herland now has 316,868
+bytes, SHA-256 `f1c93121c05cafd8cb7d392824d8f35095a3b72fa65a34dee1586e3738a533cb`,
 16 units, 1,428 text regions and 0 tables (was 317,606 bytes). Both lose the
 omission for SVG and MathML, because formulas and drawing text are read now, and
-name the form controls that stay out, because task list checkboxes are read.
+name the form controls and the styling inside code and formulas that stay out.
 Herland loses 16 anchors that no link uses and gains nine `***` lines, one for each
 `<hr/>` of the source. Nothing else changed: all 1,410 source paragraphs and 16
 headings appear in spine order.

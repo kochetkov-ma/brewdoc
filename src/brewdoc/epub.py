@@ -43,6 +43,7 @@ LIMITS = {
 }
 OMISSIONS = ("CSS, layout, pagination and font rendering",
              "scripts, form controls except task list checkboxes, and active media",
+             "text styling and layout inside code and formulas",
              "image pixels, images without alt text and graphical SVG content",
              "navigation semantics beyond declared TOC hierarchy")
 FIXED_LAYOUT = "page layout of this fixed-layout book, whose text follows the source order"

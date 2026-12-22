@@ -42,6 +42,7 @@ NCX = ('<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">'
 EPUB_OMISSIONS = [
     "CSS, layout, pagination and font rendering",
     "scripts, form controls except task list checkboxes, and active media",
+    "text styling and layout inside code and formulas",
     "image pixels, images without alt text and graphical SVG content",
     "navigation semantics beyond declared TOC hierarchy",
 ]
@@ -190,8 +191,9 @@ SHARED_BODIES = [
                  id="link-named-by-a-heading-or-by-hidden-text"),
     pytest.param('<p><ruby>漢<rp>(</rp><!-- c --><rt>kan</rt><rp>)</rp></ruby></p>', '漢(kan)\n',
                  id="comment-between-ruby-brackets"),
-    pytest.param('<div class="lang-en-US"><pre class="language-switcher">a</pre></div><pre class="lang-fr">b</pre>',
-                 '```\na\n```\n\n```\nb\n```\n', id="class-names-of-page-parts-and-natural-languages"),
+    pytest.param('<div class="lang-en-US"><pre class="language-switcher">a</pre></div><pre class="lang-FR">b</pre>'
+                 '<pre class="lang-pl">c</pre>', '```\na\n```\n\n```\nb\n```\n\n```pl\nc\n```\n',
+                 id="class-names-of-page-parts-and-natural-languages"),
     pytest.param('<h2>On ' + MATHML % (' display="block"', "<msup><mi>x</mi><mn>2</mn></msup>") + ' now</h2>',
                  '# On x^2 now\n', id="display-formula-in-a-heading"),
     pytest.param('<img alt="S" srcset="a.png 1x, b.png 2x"/><img alt="Chart"/>',

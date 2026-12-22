@@ -334,7 +334,7 @@ HTML receipts list the following `not_carried` entries in order.
 1. dynamic browser content, scripts and stylesheets
 2. graphical SVG content and canvas pixels
 3. active media and embeds
-4. text styling and layout inside code
+4. text styling and layout inside code and formulas
 5. form controls and values except contextual button labels and task list checkboxes
 6. images without alt text
 7. navigation, footer and aside landmarks and headers without a page title, outside main or article content
