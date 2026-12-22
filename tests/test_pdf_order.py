@@ -163,7 +163,7 @@ def test_amounts_drawn_under_their_common_title_are_no_column():
 
 
 @pytest.mark.parametrize(("step", "charts"), [(12, 1), (2.5, 0)], ids=["legend-lines", "chained-lines"])
-def test_chart_with_lines_that_merge_step_by_step_is_not_laid_out(step, charts):
+def test_chart_is_laid_out_only_while_its_lines_stay_apart(step, charts):
     # GIVEN a vertical axis and a legend whose lines stand apart or run into each other over several steps
     boxes = boxes_of(*((60, 40 * row, str(40 - 10 * row)) for row in range(5)),
                      *((x, 30 + step * at, "legend") for at, x in enumerate((200, 260, 200))))
@@ -171,6 +171,34 @@ def test_chart_with_lines_that_merge_step_by_step_is_not_laid_out(step, charts):
     found = [box for box in _pdf_columns.charts(boxes, 10) if box.item is not None]
     # THEN only a chart whose lines stay apart is laid out as a block
     assert len(found) == charts, "lines closer than three points would print letter over letter"
+
+
+@pytest.mark.parametrize(("shifts", "charts"), [
+    pytest.param((0, 0, 0, 0, 0), 0, id="label-for-every-number"),
+    pytest.param((None, 0, 0, 0, None), 0, id="labels-for-most-numbers"),
+    pytest.param((0, 0, None, None, None), 1, id="labels-for-two-numbers"),
+    pytest.param((-2.2, -1.6, 2, -0.8, 1), 1, id="table-beside-the-axis"),
+])
+def test_numbers_behind_labels_of_their_line_are_a_list_and_no_axis(shifts, charts):
+    # GIVEN numbers in equal steps with codes behind them, and texts before them at the same or at other heights
+    boxes = boxes_of(*((60, 40 * row + shift, "Team number %d" % row) for row, shift in enumerate(shifts) if shift is not None),
+                     *((300, 40 * row, str(90 - 10 * row)) for row in range(5)), *((400, 40 * row, "A%d" % row) for row in range(5)))
+    # WHEN charts are looked for
+    found = [box for box in _pdf_columns.charts(boxes, 10) if box.item is not None]
+    # THEN a list keeps its labels, and an axis with a table beside it stays a chart
+    assert len(found) == charts, "a number without its label has no meaning"
+
+
+def test_ranking_prints_every_number_beside_its_label(tmp_path):
+    # GIVEN a list without rules whose numbers fall in equal steps
+    lines = [["Alder team", "90", "A"], ["Birch team", "80", "B"], ["Cedar team", "70", "C"], ["Willow team", "60", "D"], ["Aspen team", "50", "F"]]
+    path = tmp_path / "ranking.pdf"
+    path.write_bytes(selfcheck.synthetic_pdf([rows(lines, (72, 250, 330))]))
+    # WHEN the page is converted
+    code, _receipt, markdown = service.run(path)
+    # THEN each line holds its label and both values
+    printed_lines = [" ".join(line.split()) for line in selfcheck.chapter_lines(markdown, "Page 1") if line != "```"]
+    assert (code, printed_lines) == (0, [" ".join(line) for line in lines]), "a list must not lose its labels to a chart"
 
 
 def test_dense_page_is_ordered_with_bounded_work(monkeypatch):

@@ -9,7 +9,7 @@ import pytest
 from brewdoc import _pdf_lines, pdf, selfcheck, service
 from brewdoc.cli import main
 from brewdoc.inspection import readable_projection
-from test_inspect_pdf import _pdf
+from test_inspect_pdf import _pdf, _stream
 from test_pdf_cells import grid, line
 from test_pdf_pages_captions import page_heading
 from test_pdf_regressions import rule, source_lines, symbol_pdf, text_op
@@ -184,6 +184,39 @@ def test_scripts_and_fractions_join_only_the_text_they_touch(tmp_path, commands,
     code, _receipt, markdown = service.run(path)
     # THEN their roles are visible in the text and no glyph starts a line of its own
     assert (code, selfcheck.chapter_lines(markdown, "Page 1")) == (0, expected.split("\n")), "no digit joins another number"
+
+
+RAISED = b"BT /F1 12 Tf 80 640 Td (Limit 10) Tj 4 Ts (6) Tj 0 Ts ( units) Tj ET"
+UPRIGHT = b"BT /F1 12 Tf 80 700 Td (The page has text) Tj ET /Outer Do"
+SIDEWAYS = b"q 0 1 -1 0 800 0 cm BT /F1 12 Tf 80 720 Td (First line) Tj 0 -20 Td (Second line) Tj 0 -20 Td (Third line) Tj ET /Outer Do Q"
+
+
+@pytest.mark.parametrize(("outer", "contents"), [
+    pytest.param(RAISED, [UPRIGHT], id="one-page"),
+    pytest.param(RAISED, [UPRIGHT, UPRIGHT, UPRIGHT], id="form-on-three-pages"),
+    pytest.param(b"/Inner Do", [UPRIGHT, UPRIGHT], id="form-inside-a-form-on-two-pages"),
+    pytest.param(RAISED, [SIDEWAYS], id="page-laid-out-again-to-stand-upright"),
+])
+def test_raised_digit_of_a_form_is_an_exponent_on_every_page(tmp_path, outer, contents):
+    # GIVEN pages that draw the same form, in which only the text rise lifts the last digit
+    resources = b"/Resources << /Font << /F1 5 0 R >> /XObject << %s >> >>"
+    form = b"/Type /XObject /Subtype /Form /BBox [0 0 900 900] "
+    first = 6
+    kids = b" ".join(b"%d 0 R" % (first + 2 * at) for at in range(len(contents)))
+    objects = {1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Count %d /Kids [%s] >>" % (len(contents), kids),
+               3: _stream(outer, form + resources % b"/Inner 4 0 R"), 4: _stream(RAISED, form + resources % b""),
+               5: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}
+    for number, content in enumerate(contents):
+        objects[first + 2 * number] = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 800] /Contents %d 0 R " % (first + 2 * number + 1)
+                                       + resources % b"/Outer 3 0 R" + b" >>")
+        objects[first + 2 * number + 1] = _stream(content)
+    path = tmp_path / "forms.pdf"
+    path.write_bytes(_pdf(objects))
+    # WHEN the file is converted
+    code, _receipt, markdown = service.run(path)
+    # THEN no page prints the exponent as a digit of the number
+    last = [selfcheck.chapter_lines(markdown, "Page %d" % number)[-1] for number in range(1, len(contents) + 1)]
+    assert (code, last) == (0, ["Limit 10\u2076 units"] * len(contents)), "106 instead of a million is a wrong number"
 
 
 @pytest.mark.parametrize(("cell", "expected"), [

@@ -1590,19 +1590,22 @@ def _low_octal(data: bytes) -> bytes:
 
 def _repair_forms(resources):
     """Repair the octal escapes of every form that these resources reach, once for each form; tell whether one moves text."""
-    waiting, rises = [resources], False
+    waiting, seen, rises = [resources], set(), False
     while waiting:
         for item in dict_value(dict_value(waiting.pop()).get("XObject", {})).values():
             form = resolve1(item)
-            if not isinstance(form, PDFStream) or form.attrs.get("Subtype") is not LIT("Form") or hasattr(form, "_repaired"):
+            if not isinstance(form, PDFStream) or form.attrs.get("Subtype") is not LIT("Form") or form in seen:
                 continue
-            form._repaired = True
+            seen.add(form)
             waiting.append(form.attrs.get("Resources", {}))
-            try:
-                form.data = _low_octal(form.get_data())
-            except Exception:       # damaged data raises any error; pdfminer refuses the page if it draws this form
-                continue
-            rises |= b"Ts" in form.data
+            if not hasattr(form, "_rises"):     # another page may draw the same form, so it keeps the answer
+                form._rises = False
+                try:
+                    form.data = _low_octal(form.get_data())
+                    form._rises = b"Ts" in form.data
+                except Exception:       # damaged data raises any error; pdfminer refuses the page if it draws this form
+                    continue
+            rises |= form._rises
     return rises
 
 

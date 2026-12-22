@@ -134,8 +134,16 @@ def _axes(boxes):
 def charts(boxes, em) -> list[Box]:
     """Join the labels of every chart to one item, because its numbers mean nothing without their place."""
     prose = [b for b in boxes if b.item is not None or len(b.chars) > 30 and any(c["text"].isalpha() for c in b.chars)]
-    found = []
+    found, labels = [], {}
+    for box in boxes:
+        if box.item is None and not box.rule and any(c["text"].isalpha() for c in box.chars):
+            place = round(10 * box.base)
+            labels[place] = min(box.x1, labels.get(place, math.inf))
     for ticks, pitch in _axes(boxes):
+        # Numbers with a label before them on the very same baseline are a list; text beside an axis stands at other heights.
+        named = sum(any(labels.get(round(10 * tick.base) + shift, math.inf) <= tick.x0 for shift in range(-5, 6)) for tick in ticks)
+        if named * 2 > len(ticks):
+            continue
         top, bottom, left = ticks[0].top, ticks[-1].bottom, min(b.x0 for b in ticks) - 3 * em
         right = min((b.x0 for b in prose if b.top < bottom and b.bottom > top and b.x0 > ticks[0].x1), default=math.inf)
         below = min((b.top for b in prose if b.top >= bottom - 1 and b.x1 > left and b.x0 < right), default=math.inf)
