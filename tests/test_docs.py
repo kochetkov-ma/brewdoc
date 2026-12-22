@@ -26,7 +26,7 @@ SIZES = {"README.md": 7_000, "INSTALL.md": 8_000, "CHANGELOG.md": 10_000, "FORMA
          "docs/cli.md": 9_000, "docs/receipt.md": 8_000, "docs/python-api.md": 5_000, "docs/web.md": 7_000,
          "docs/web-javascript.md": 14_000, "docs/limits.md": 6_000, "docs/benchmarks.md": 7_000,
          "docs/comparison.md": 6_000, "docs/formats/README.md": 3_000, "docs/formats/html.md": 12_000,
-         "docs/formats/pdf.md": 5_600,
+         "docs/formats/pdf.md": 5_800,
          **{"docs/formats/%s.md" % name: 4_000 for name in (
              "word", "slides", "spreadsheets", "opendocument", "epub", "mail-and-text")}}
 LINKED = [*SIZES, "RELEASING.md", "benchmarks/README.md", "benchmarks/METHODOLOGY.md", "benchmarks/websites/README.md"]
@@ -91,7 +91,8 @@ ZIP, BOOK, REPORT = common.ZIP_XML_LIMITS, epub.LIMITS, _inspection_common.INSPE
 TABLE_LIMITS = [number(odf.TABLE_MAX_COLUMNS), number(odf.TABLE_MAX_SLOTS), number(odf.TOTAL_TABLE_MAX_SLOTS)]
 LIMITS = {
     "PDF": [size(_pdf_filters.PAGE_LIMIT), number(_pdf_forms.MAX_FIELDS), number(_pdf_forms.MAX_TEXT),
-            number(_pdf_tables.MAX_RULES), number(_pdf_tables.MAX_SEGMENTS), number(_pdf_columns.MAX_BOXES)],
+            number(_pdf_tables.MAX_RULES), number(_pdf_tables.MAX_SEGMENTS), number(_pdf_tables.MAX_OPEN),
+            number(_pdf_columns.MAX_BOXES)],
     "Office and OpenDocument files": [
         number(ZIP["members"]), size(ZIP["member_bytes"]), size(ZIP["consumed_bytes"]),
         number(ZIP["document_elements"]), number(ZIP["total_elements"]), number(ZIP["document_characters"]),

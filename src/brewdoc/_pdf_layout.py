@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from copy import copy
 from itertools import groupby, pairwise, zip_longest
@@ -596,6 +597,17 @@ def _pdf_page(page, *, preserve_unicode: bool = True):
     return prepared
 
 
+def _joined_spans(spans) -> list:
+    """Overlapping spans as one, from left to right."""
+    out = []
+    for left, right in sorted(spans):
+        if out and left <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], right)
+        else:
+            out.append([left, right])
+    return out
+
+
 def _math_regions(page) -> list:
     """Find displayed math from source glyphs, neighboring tiers and fraction rules."""
     prose, worded = [], []
@@ -611,13 +623,21 @@ def _math_regions(page) -> list:
     fractions = [(edge["x0"] - 1, edge["top"], edge["x1"] + 1, box[3] - box[1] - 2) for edge in page.edges
                  if worded and edge["orientation"] == "h" and 4 <= edge["width"] <= 60
                  for box in worded if box[1] < edge["top"] < box[3] and box[0] - 60 <= edge["x0"] and edge["x1"] <= box[2] + 60]
-    chars, levels = [], {}
+    fractions.sort(key=lambda part: part[1])
+    reach = max((part[3] for part in fractions), default=0)
+    chars, levels, parts = [], {}, {}
     for char in page.chars:
         if not char["upright"] or not char["text"].strip():
             continue
         x = (char["x0"] + char["x1"]) / 2
         y = (char["top"] + char["bottom"]) / 2
-        if any(left <= x <= right and abs(y - bar) <= height and char["size"] <= SUBSCRIPT * height for left, bar, right, height in fractions):
+        spans = parts.get((y, char["size"]))
+        if spans is None:
+            spans = parts[y, char["size"]] = _joined_spans((left, right) for left, bar, right, height in fractions[
+                bisect_left(fractions, y - reach - 1, key=lambda part: part[1]):bisect_right(fractions, y + reach + 1, key=lambda part: part[1])]
+                if abs(y - bar) <= height and char["size"] <= SUBSCRIPT * height)
+        at = bisect_right(spans, x, key=lambda span: span[0])
+        if at and x <= spans[at - 1][1]:
             continue
         level = levels.get(y)
         if level is None:

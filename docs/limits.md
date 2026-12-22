@@ -20,6 +20,7 @@ A value on this page is still allowed, the next larger one is not. MiB means 1,0
 | Characters of form values on one page | 50,000 |
 | Table lines on one page | 10,000 |
 | Touching pieces of table lines on one page | 3,000 |
+| Places in one table that its lines leave open | 20,000 |
 | Separate pieces of text on one page | 3,000 |
 
 - One page above the first limit is enough to refuse the file: `PDF unpacked bytes limit exceeded on page 7: 67108864`. Split the document and convert the parts without that page.

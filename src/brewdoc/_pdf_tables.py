@@ -19,6 +19,7 @@ SNAP = DEFAULT_SNAP_TOLERANCE
 CELL_GAP = 0.2  # Maximum within-word gap in em.
 MAX_RULES = 10_000    # More long rules than any printed table has; beyond them the page keeps its text.
 MAX_SEGMENTS = 3000   # The same for pieces of rules that touch end to end.
+MAX_OPEN = 20_000     # The same for places of one grid that no closed cell covers.
 CURRENCY = "$\u20ac\u00a3\u00a5"
 SIGNS = CURRENCY + "+-\u2212\u2013"
 MARKER = re.compile(rf"[{BULLETS}\u2013*o-]|\(?\w{{1,3}}[.)]")
@@ -338,14 +339,45 @@ def _joined(edges, at="x0", low="top", high="bottom"):
     return out
 
 
-def _complete(cells, edges, positions, others, sides):
-    """Give header text outside every closed cell the rectangle its dividers and rules leave open."""
+def _drawn(edges):
+    """The joined dividers and all rules of a page, each in the order of its place, for every grid of that page."""
+    level = [e for e in edges if e["orientation"] == "h"]
+    single = {id(e) for e in level}
+    level += [e for e in _joined(level, "top", "x0", "x1") if id(e) not in single]
+    verticals = _joined([e for e in edges if e["orientation"] == "v"])
+    return sorted(verticals, key=lambda e: e["x0"]), sorted(level, key=lambda e: e["top"])
+
+
+def _near(lines, key, at):
+    """The rules of an ordered list within the snap distance of one place."""
+    def place(line):
+        return line[key]
+    return [e for e in lines[bisect_left(lines, at - SNAP - 1, key=place):bisect_right(lines, at + SNAP + 1, key=place)]
+            if abs(e[key] - at) <= SNAP]
+
+
+def _open_places(cells, xs, ys):
+    """Places (column, row) of the grid outside every cell in reading order, or None above the limit."""
+    covered = defaultdict(list)
+    for left, top, right, bottom in cells:
+        spans = [range(max(0, bisect_right(at, low + SNAP / 2) - 1), bisect_left(at, high - SNAP / 2))
+                 for at, low, high in ((xs, left, right), (ys, top, bottom))]
+        for j in spans[1]:
+            covered[j].append(spans[0])
+    places = []
+    for j in range(len(ys) - 1):
+        places += ((i, j) for i in sorted(set(range(len(xs) - 1)).difference(*covered[j])))
+        if len(places) > MAX_OPEN:
+            return None
+    return places
+
+
+def _complete(cells, drawn, positions, others, sides) -> bool:
+    """Give header text outside every closed cell the rectangle its dividers and rules leave open; False above the limit."""
     before = list(cells)
     inside = _intervals(cells, 0)
     xs, ys = sorted({*inside, *sides}), _intervals(cells, 1)
-    verticals = _joined([e for e in edges if e["orientation"] == "v"])
-    level = [e for e in edges if e["orientation"] == "h"]
-    level += [e for e in _joined(level, "top", "x0", "x1") if e not in level]
+    verticals, level = drawn
     # Dividers that end on the header rule may start above the highest closed header cell.
     header = [e for e in verticals if xs[0] - SNAP <= e["x0"] <= xs[-1] + SNAP
               and any(abs(e["bottom"] - y) <= SNAP for y in ys[1:-1]) and e["top"] < ys[1]]
@@ -369,23 +401,26 @@ def _complete(cells, edges, positions, others, sides):
         ys = [starts[0], *ys]
     inner = sorted({e["x0"] for e in header if all(abs(e["x0"] - x) > SNAP for x in xs)})
     xs = sorted([*xs, *inner])
-    free = {(i, j) for i in range(len(xs) - 1) for j in range(len(ys) - 1)}
-    for left, top, right, bottom in cells:
-        spans = [range(max(0, bisect_right(at, low + SNAP / 2) - 1), bisect_left(at, high - SNAP / 2))
-                 for at, low, high in ((xs, left, right), (ys, top, bottom))]
-        free.difference_update((i, j) for i in spans[0] for j in spans[1])
+    places = _open_places(cells, xs, ys)
+    if places is None:
+        cells[:] = before
+        return False
+    free = set(places)
+    dividers = {x: _near(verticals, "x0", x) for x in xs} if places else {}
+    rules = {y: _near(level, "top", y) for y in ys} if places else {}
+    ink = sorted(((y, x, c) for x, y, c in positions if c["text"].strip()), key=lambda item: item[0]) if places else []
 
     def open_side(i, j, axis):
         """No rule separates this field from the next one on the axis."""
         if axis:
-            y, low, high = ys[j + 1], xs[i], xs[i + 1]
-            return not any(abs(e["top"] - y) <= SNAP and e["x0"] < high - SNAP and e["x1"] > low + SNAP for e in level)
-        x, low, high = xs[i + 1], ys[j], ys[j + 1]
-        return not any(abs(e["x0"] - x) <= SNAP and e["top"] < high - SNAP / 2 and e["bottom"] > low + SNAP / 2
-                       for e in verticals)
+            low, high = xs[i], xs[i + 1]
+            return not any(e["x0"] < high - SNAP and e["x1"] > low + SNAP for e in rules[ys[j + 1]])
+        low, high = ys[j], ys[j + 1]
+        return not any(e["top"] < high - SNAP / 2 and e["bottom"] > low + SNAP / 2 for e in dividers[xs[i + 1]])
 
-    while free:
-        i, j = min(free, key=lambda k: (k[1], k[0]))
+    for i, j in places:
+        if (i, j) not in free:
+            continue
         i1 = i
         while (i1 + 1, j) in free and open_side(i1, j, 0):
             i1 += 1
@@ -394,27 +429,27 @@ def _complete(cells, edges, positions, others, sides):
             j1 += 1
         free -= {(a, b) for a in range(i, i1 + 1) for b in range(j, j1 + 1)}
         box = xs[i], ys[j], xs[i1 + 1], ys[j1 + 1]
-        closed = sum(any(abs(e[near] - at) <= SNAP and e[low] <= start + SNAP and e[high] >= stop - SNAP for e in lines)
-                     for lines, near, low, high, at, start, stop in (
-                         (level, "top", "x0", "x1", box[1], box[0], box[2]), (level, "top", "x0", "x1", box[3], box[0], box[2]),
-                         (verticals, "x0", "top", "bottom", box[0], box[1], box[3]),
-                         (verticals, "x0", "top", "bottom", box[2], box[1], box[3])))
+        closed = sum(any(e[low] <= start + SNAP and e[high] >= stop - SNAP for e in lines) for lines, low, high, start, stop in (
+            (rules[box[1]], "x0", "x1", box[0], box[2]), (rules[box[3]], "x0", "x1", box[0], box[2]),
+            (dividers[box[0]], "top", "bottom", box[1], box[3]), (dividers[box[2]], "top", "bottom", box[1], box[3])))
         # Matching full-width rules already prove an exterior strip.
         exterior = sides and (box[2] <= inside[0] + SNAP or box[0] >= inside[-1] - SNAP) or level_top and closed == 2 and (
             box[0] <= xs[0] + SNAP or box[2] >= xs[-1] - SNAP)
         if closed < 3 and not exterior:
             continue
-        band = [(x, c) for x, y, c in positions if c["text"].strip() and box[1] <= y < box[3]]
-        if not any(box[0] <= x < box[2] for x, _ in band):
+        band = ink[bisect_left(ink, box[1], key=lambda item: item[0]):bisect_left(ink, box[3], key=lambda item: item[0])]
+        if not any(box[0] <= x < box[2] for _, x, _ in band):
             continue
         # Text that runs on past the outer edge of the grid belongs to the page.
         outer = [x for x in (box[0], box[2]) if x in (xs[0], xs[-1])]
-        if any(_centre(run[0])[0] < x <= _centre(run[-1])[0] for line in _lines(c for _, c in band) for run in _field_runs(line) for x in outer):
+        if outer and any(_centre(run[0])[0] < x <= _centre(run[-1])[0]
+                         for line in _lines(c for _, _, c in band) for run in _field_runs(line) for x in outer):
             if level_top:
                 cells[:] = before
-                return
+                return True
             continue
         cells.append(box)
+    return True
 
 
 def _partial_tiers(cells, edges, positions, glyphs=None):
@@ -702,6 +737,7 @@ def components(page, found: list[str] | None = None) -> list[Component]:
         return []
     cells, edges = _physical_cells(page)
     positions = [(*_centre(char), char) for char in page.chars]
+    drawn, limited = _drawn(edges), False
     tables = []
     local = list(_local_cells(cells))
     for group in _connected(local):
@@ -724,7 +760,7 @@ def components(page, found: list[str] | None = None) -> list[Component]:
         filled = [cell for cell, chars in _assign(group, local_positions).items() if any(c["text"].strip() for c in chars)]
         several = len({cell[0] for cell in filled}) >= 2
         if several or len(filled) >= 3:
-            _complete(group, edges, local_positions, local, sides)
+            limited |= not _complete(group, drawn, local_positions, local, sides)
         grown = group != closed
         glyphs = _filled(group, edges, local_positions)
         cuts = _cut_words(glyphs, local_positions) if glyphs and (grown or not several) else 0
@@ -757,10 +793,12 @@ def components(page, found: list[str] | None = None) -> list[Component]:
             if not other.eligible.isdisjoint(eligible):
                 component.ambiguous = other.ambiguous = True
         tables.append(component)
+    drawn = None
     for group in _segment_grids(page, positions, notices, local):
+        drawn = drawn or _drawn(page.edges)
         before = set(group)
         outer = _intervals(group, 0)
-        _complete(group, page.edges, positions, [c for c in local if c[0] < outer[0] - SNAP or c[2] > outer[-1] + SNAP], [])
+        limited |= not _complete(group, drawn, positions, [c for c in local if c[0] < outer[0] - SNAP or c[2] > outer[-1] + SNAP], [])
         header = [c for c in group if c not in before]
         xs, ys = _intervals(group, 0), _intervals(group, 1)
         crossed = [f for f in tables if f.xs[0] < xs[-1] and f.xs[-1] > xs[0] and f.ys[0] < ys[-1] and f.ys[-1] > ys[0]]
@@ -788,6 +826,8 @@ def components(page, found: list[str] | None = None) -> list[Component]:
             continue
         tables = [f for f in tables if not any(f is c for c in crossed)]
         tables.append(Component(group, xs, ys, eligible, glyphs))
+    if limited:
+        notices.append(f"Page {page.page_number}: more than {MAX_OPEN:,} open places in the lines of a table; text outside its closed cells stays text.")
     return sorted(tables, key=lambda item: (item.bbox[1], item.bbox[0]))
 
 

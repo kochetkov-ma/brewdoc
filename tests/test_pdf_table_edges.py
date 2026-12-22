@@ -6,7 +6,7 @@ import pytest
 from test_pdf_cells import grid, line
 from test_pdf_regressions import rule, source_lines, with_font
 
-from brewdoc import _pdf_tables, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_tables, selfcheck, service
 
 BOLD = b"/Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold"
 XS, YS = (60, 160, 260, 360), (700, 680, 660, 640)
@@ -111,6 +111,91 @@ def test_page_above_a_work_limit_names_it_and_keeps_its_text(tmp_path, monkeypat
         tables = _pdf_tables.components(document.pages[0], found)
     # THEN no table is guessed and the notice names the page and the limit
     assert (tables, found) == ([], [notice]), "a skipped search must be named"
+
+
+class Rule(dict):
+    """A rule that counts how often a step reads it."""
+
+    reads = 0
+
+    def __getitem__(self, key):
+        Rule.reads += 1
+        return super().__getitem__(key)
+
+
+def stair(steps):
+    """Two closed cells per step, each step one cell lower and further right, as (cells, rules)."""
+    cells = [(20.0 * col, 20.0 * row, 20.0 * col + 20, 20.0 * row + 20) for row in range(steps) for col in (row, row + 1)]
+    rules = [Rule(orientation=way, x0=a, x1=b, top=c, bottom=d) for left, top, right, bottom in cells for way, a, b, c, d in (
+        ("h", left, right, top, top), ("h", left, right, bottom, bottom), ("v", left, left, top, bottom), ("v", right, right, top, bottom))]
+    return cells, rules
+
+
+@pytest.mark.parametrize(("limit", "done"), [(1560, True), (1559, False)])
+def test_open_places_of_a_grid_cost_a_bounded_number_of_steps(monkeypatch, limit, done):
+    # GIVEN 40 steps of closed cells that leave 1,560 of 1,640 places open, drawn with 320 rules
+    cells, rules = stair(40)
+    before = list(cells)
+    monkeypatch.setattr(_pdf_tables, "MAX_OPEN", limit)
+    drawn = _pdf_tables._drawn(rules)
+    # WHEN the grid is completed
+    monkeypatch.setattr(Rule, "reads", 0)
+    result = _pdf_tables._complete(cells, drawn, [], [], [])
+    # THEN each place reads up to four numbers of the rules beside it, not all 320 rules, and above the limit no cell changes
+    assert (result, cells, Rule.reads < 1560 * 4) == (done, before, True), "work must follow the places, not places times rules"
+
+
+@pytest.mark.parametrize(("limit", "done", "kept"), [(20_000, True, (0, 1, 3, 4, 5)), (0, False, (0, 1, 2, 3, 4, 5))])
+def test_grid_above_the_limit_gets_back_the_cell_that_a_taller_header_replaces(monkeypatch, limit, done, kept):
+    # GIVEN six closed cells, dividers that rise above them and no rule above the third cell
+    cells = [(x, y, x + 20.0, y + 20.0) for y in (40.0, 60.0) for x in (20.0, 40.0, 60.0)]
+    before = list(cells)
+    rules = [dict(orientation="v", x0=x, x1=x, top=20.0, bottom=80.0) for x in (20.0, 40.0, 60.0, 80.0)]
+    rules += [dict(orientation="h", x0=20.0, x1=stop, top=y, bottom=y) for y, stop in ((40.0, 60.0), (60.0, 80.0), (80.0, 80.0))]
+    monkeypatch.setattr(_pdf_tables, "MAX_OPEN", limit)
+    # WHEN the grid is completed without text in the open places
+    result = _pdf_tables._complete(cells, _pdf_tables._drawn(rules), [], [], [])
+    # THEN the replaced cell is gone only when the step ran to its end
+    assert (result, cells) == (done, [before[at] for at in kept]), "a stopped step may not lose a cell"
+
+
+def test_open_places_above_the_limit_leave_the_closed_cells_and_a_notice(tmp_path, monkeypatch):
+    # GIVEN a closed grid whose header stands between dividers that rise above it
+    risen = "".join(rule(x, 680, 0.5, 20) for x in XS) + line(685, (66, "Goods"), (166, "Old"), (266, "New"))
+    path, result = page_rows(tmp_path, risen + grid(XS, (680, 660, 640, 620)) + body(PRICES, top=665))
+    rows = ["| %s |" % " | ".join(row) for row in PRICES]
+    assert result == (0, 1, ["| Goods | Old | New |", "| --- | --- | --- |", *rows]), "below the limit the header belongs to the table"
+    # WHEN the grid has more open places than the limit
+    monkeypatch.setattr(_pdf_tables, "MAX_OPEN", 2)
+    code, receipt, markdown = service.run(path)
+    # THEN the header stays text, the closed cells stay a table and the notice names page and limit
+    notice = "Page 1: more than 2 open places in the lines of a table; text outside its closed cells stays text."
+    assert (code, receipt["tables"], selfcheck.chapter_lines(markdown, "Page 1"), notice in markdown) == (
+        0, 1, ["Goods Old New", "|  |  |  |", "| --- | --- | --- |", *rows], True), "a limited step must keep the text and say so"
+
+
+def test_rules_of_a_page_are_joined_once_for_all_its_tables(tmp_path, monkeypatch):
+    # GIVEN a page with six small closed grids
+    calls, joined = [], _pdf_tables._joined
+    monkeypatch.setattr(_pdf_tables, "_joined", lambda edges, *keys: calls.append(keys) or joined(edges, *keys))
+    small = "".join(grid(XS, (top, top - 20, top - 40)) + body(PRICES[:2], top=top - 15) for top in range(740, 140, -100))
+    # WHEN the page is rendered
+    _, (code, tables, _) = page_rows(tmp_path, small)
+    # THEN its rules are joined once per direction, not once per table
+    assert (code, tables, calls) == (0, 6, [("top", "x0", "x1"), ()]), "the work per table may not grow with the page"
+
+
+def test_short_rules_are_read_once_per_line_of_glyphs(tmp_path, monkeypatch):
+    # GIVEN twelve lines of prose, each with twenty short rules
+    sizes, spans = [], _pdf_layout._joined_spans
+    monkeypatch.setattr(_pdf_layout, "_joined_spans", lambda parts: sizes.append(len(kept := list(parts))) or spans(kept))
+    prose = "the quick brown fox jumps over the lazy dog again and again"
+    drawing = "".join(line(700 - 40 * row, (60, prose)) + "".join(rule(60 + 12 * k, 703 - 40 * row, 8, 0.4) for k in range(20)) for row in range(12))
+    # WHEN the page is rendered
+    path, (code, tables, rendered) = page_rows(tmp_path, drawing)
+    # THEN the rules are looked up once per line, not once per glyph, and only those of that line
+    assert source_lines(path) == [prose] * 12, "the page prints twelve equal lines"
+    assert (code, tables, len(sizes), max(sizes) <= 40) == (0, 0, 12, True), "glyphs of one line must share the lookup"
 
 
 def shades(*tops, height=20):
