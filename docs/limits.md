@@ -19,11 +19,13 @@ A value on this page is still allowed, the next larger one is not. MiB means 1,0
 | Form fields printed on one page | 3,000 |
 | Characters of form values on one page | 50,000 |
 | Table lines on one page | 10,000 |
+| Touching pieces of table lines on one page | 3,000 |
+| Separate pieces of text on one page | 3,000 |
 
 - One page above the first limit is enough to refuse the file: `PDF unpacked bytes limit exceeded on page 7: 67108864`. Split the document and convert the parts without that page.
 - Some data is packed as differences between rows (a predictor). It needs twice the room, so about 32 MiB of it is the limit, and about 5 MB in one row.
 - A page with much text reaches the limit of form fields earlier, a very dense one in our test at 500 fields. The receipt says so.
-- A page of more than 3,000 separate pieces of text is read across, not by column. The receipt says `too many pieces of text to look for columns`.
+- A page above the last limit is read across, not by column. The receipt says `too many pieces of text to look for columns`.
 - Above the other limits of the table the page keeps its text, and the receipt names what is missing. It also names form values that are damaged or stored as a stream.
 
 ## Office and OpenDocument files
