@@ -34,7 +34,7 @@ def second(**changed):
     """Return a case that starts again with these changes and tells whether it may run and the record stays."""
 
     def case(folder: Path) -> tuple[str, bool]:
-        opened = folder / "opened.json"
+        opened = measure.record(folder / "sealed.tar")
         measure.claim(opened, RUN)
         before = opened.read_bytes()
         try:
@@ -58,6 +58,13 @@ def trial(name: str, settings: list[str] | None):
         return str(refused.value)
 
     return case
+
+
+def records(folder: Path) -> list[str]:
+    """Open two archives of one folder in different runs and return the names of their records."""
+    measure.claim(measure.record(folder / "known.tar"), RUN | {"out": "/trial"})
+    measure.claim(measure.record(folder / "sealed.tar"), RUN)
+    return sorted(path.name for path in folder.iterdir())
 
 
 def places(_folder: Path) -> tuple:
@@ -114,6 +121,7 @@ CASES = {
     "other version": (second(settings=["brewdoc-body@3", "markitdown"]), REFUSED),
     "other wheel": (second(wheel_sha256="bb"), REFUSED),
     "other folder": (second(out="/out-2"), REFUSED),
+    "trial beside the sealed archive": (records, ["known.opened.json", "sealed.opened.json"]),
     "sealed list by a relative path": (
         trial("relative", ["brewdoc-body"]),
         "the sealed files are measured with all settings",

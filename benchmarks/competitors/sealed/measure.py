@@ -33,6 +33,11 @@ def choose(listed: Path, settings: list[str] | None) -> list[dict]:
     return rows
 
 
+def record(archive: Path) -> Path:
+    """Return the file beside an archive that says when it was opened."""
+    return archive.with_suffix(".opened.json")
+
+
 def claim(opened: Path, this: dict) -> None:
     """Open the set once: only an interrupted run of the same versions and the same wheel may continue."""
     if not opened.exists():
@@ -94,7 +99,7 @@ def main() -> int:
             archive.extractall(folder, filter="data")
         runner.check_inputs()
         claim(
-            args.sealed.with_name("opened.json"),
+            record(args.sealed),
             {"out": str(runner.out), "settings": list(runner.settings), "wheel_sha256": wheel},
         )
         runner.out.mkdir(parents=True, exist_ok=True)

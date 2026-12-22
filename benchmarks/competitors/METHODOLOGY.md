@@ -148,7 +148,7 @@ files themselves are not in the repository:
 python3 benchmarks/competitors/sealed/measure.py "$work" "$out/sealed" <sealed.tar> --brewdoc 0.12.0 --baseline 0.11.0
 ```
 
-The first start writes `opened.json` beside the archive. After that only the same command may continue an
+The first start writes `sealed.opened.json` beside `sealed.tar`. After that only the same command may continue an
 interrupted run: another version, another wheel or another result folder is refused. `--list` and `--settings` are
 for trying the script with other files, and those results start with **DO NOT PUBLISH**. A list that names a
 sealed file is refused. `pdftotext` has to be installed.
