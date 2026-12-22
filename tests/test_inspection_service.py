@@ -23,20 +23,21 @@ from test_inspect_pdf import _pdf
 from test_workbook_fidelity import fidelity_book
 
 
-@pytest.mark.parametrize("prefix,source,expected", [
-    ("readable\r\n", "Source inspection findings. Omission notices describe the readable projection.\n\n## Links\n\n- target\n", "readable\r\nSource inspection findings. Omission notices describe the readable projection.\n\n## Links\n\n- target\n"),
-    ("", "Source inspection findings. Omission notices describe the readable projection.\n\n## Links\n", "Source inspection findings. Omission notices describe the readable projection.\n\n## Links\n"),
-    ("", "```text\nSource inspection findings. Omission notices describe the readable projection.\n\n## Links\n```\n", "```text\nSource inspection findings. Omission notices describe the readable projection.\n\n## Links\n```\n"),
-    ("", "Source inspection findings. Omission notices describe the readable projection.\n\n## Unknown\n", "Source inspection findings. Omission notices describe the readable projection.\n\n## Unknown\n"),
+@pytest.mark.parametrize("source", [
+    pytest.param("readable\r\n## Source summary\n\n- Links: 1\n", id="heading-without-marker"),
+    pytest.param("```text\n%s\n## Source summary\n```\n", id="marker-in-code"),
+    pytest.param("text %s\n## Source summary\n", id="marker-inside-a-line"),
 ])
-def test_readable_projection_preserves_exact_prefix_and_literal_or_unknown_content(prefix, source, expected):
-    # GIVEN a generated boundary, a literal fence, or an unrecognized source heading
-    markdown = prefix + source
-    assert markdown.endswith(source), "the complete source tail must exist before boundary inspection"
-    # WHEN production probes isolate their independently sealed readable prefix
+def test_readable_projection_keeps_a_source_that_only_looks_like_the_closing_part(source):
+    # GIVEN a source with a summary heading and a marker that has the right size and hash of the text before it
+    before = source.split("%s")[0]
+    marker = "<!-- brewdoc-inspection/1 readable-bytes=%d sha256=%s -->" % (
+        len(before), hashlib.sha256(before.encode()).hexdigest())
+    markdown = source.replace("%s", marker)
+    # WHEN the readable part is requested
     actual = inspection.readable_projection(markdown)
-    # THEN only a known generated, unfenced boundary may remove content
-    assert actual == expected, "boundary detection must preserve CRLF, empty bodies, literal fences and unknown content exactly"
+    # THEN nothing is cut off
+    assert actual == markdown, "only a marker on its own line outside code ends the readable text"
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["LF", "CRLF", "CR"])
@@ -51,8 +52,7 @@ def test_readable_projection_checks_literal_utf8_binding_and_strict_line_endings
                "huge-size": hashlib.sha256(prefix.encode("utf-8")).hexdigest()}
     marker = "<!-- brewdoc-inspection/1 readable-bytes=%s sha256=%s -->" % (sizes[damage], digests[damage])
     separators = {"\n": "\n", "\r\n": "\n", "\r": "\n\n"}
-    markdown = prefix + separators[newline] + newline.join((marker, inspection.SUPPLEMENT_SCOPE,
-                                                           "", "## Links", "- retained target", ""))
+    markdown = prefix + separators[newline] + newline.join((marker, "## Source summary", "", "- Links: 1", ""))
     expected = {"none": prefix, "wrong-hash": markdown, "wrong-utf8-size": markdown, "huge-size": markdown}
     assert prefix.encode("utf-8").startswith(b"caf\xc3\xa9"), "the binding precondition must require UTF-8 byte offsets rather than character counts"
     # WHEN projection consumes valid framing or an unbound lookalike
@@ -65,8 +65,7 @@ def test_readable_projection_checks_literal_utf8_binding_and_strict_line_endings
 def test_generated_boundary_ignores_unicode_line_separators_and_inline_backtick_spans(line_separator):
     # GIVEN legitimate source text whose Unicode separators and inline spans resemble fence openers
     prefix = "target ` before" + line_separator + "``` after `\n```inline content```\nretained source\n"
-    supplement = inspection.SUPPLEMENT_SCOPE + "\n\n## Links\n\n- retained target\n"
-    markdown = service._append_inspection(prefix, supplement)
+    markdown = service._append_summary(prefix, "## Source summary\n\n- Links: 1\n")
     assert prefix.count("retained source") == 1, "the source paragraph must remain present before the actual generated tail"
     # WHEN the parser locates the real generated boundary with Markdown's strict line rules
     actual = inspection.readable_projection(markdown)
@@ -74,7 +73,7 @@ def test_generated_boundary_ignores_unicode_line_separators_and_inline_backtick_
     assert actual == prefix, "only CR and LF line endings and valid block fences may influence boundary discovery"
 
 
-def test_the_source_supplement_does_not_count_toward_the_epub_markdown_limit(tmp_path, monkeypatch):
+def test_the_source_summary_does_not_count_toward_the_epub_markdown_limit(tmp_path, monkeypatch):
     # GIVEN a book with a script and a Markdown limit of exactly its readable size
     from brewdoc import epub
 
@@ -82,15 +81,15 @@ def test_the_source_supplement_does_not_count_toward_the_epub_markdown_limit(tmp
         "<p>ok</p><script>retained();</script>")})
     readable = epub.render_epub(source)[0]
     monkeypatch.setitem(epub.LIMITS, "markdown_bytes", len(readable.encode("utf-8")))
-    # WHEN the service adds the source supplement to the readable text
+    # WHEN the service adds the source summary to the readable text
     code, _receipt, markdown = service.run(source)
     # THEN the book converts, although the complete output is larger than the limit
-    assert (code, inspection.readable_projection(markdown), "retained();" in markdown[len(readable):]) == (
-        0, readable, True), "the limit protects the readable text, not the source evidence"
+    assert (code, inspection.readable_projection(markdown), "- Scripts: 1" in markdown[len(readable):]) == (
+        0, readable, True), "the limit protects the readable text, not the summary"
 
 
-def test_combined_markdown_limit_refusal_preserves_requested_report_and_script(tmp_path, monkeypatch):
-    # GIVEN valid inspection, readable Markdown within its limit and existing output bytes
+def test_markdown_limit_refusal_preserves_requested_report_and_script(tmp_path, monkeypatch):
+    # GIVEN valid inspection, readable Markdown one byte over its limit and existing output bytes
     from brewdoc import htmltext
 
     source = tmp_path / "source.html"
@@ -98,11 +97,11 @@ def test_combined_markdown_limit_refusal_preserves_requested_report_and_script(t
     direct = htmltext.render_html(source)[0]
     report = inspection.inspect_document(source)
     script = next(item["artifact"] for item in report["findings"] if item["text"] == "retained();")
-    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", len(direct.encode("utf-8")) + 1)
+    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", len(direct.encode("utf-8")) - 1)
     output, saved, code_path = tmp_path / "out.md", tmp_path / "report.json", tmp_path / "script.js"
     output.write_bytes(b"previous\r\n")
     assert inspection.read_document_artifact(source, script) == b"retained();", "inspection source must remain available independently of readable limits"
-    # WHEN only the combined readable output and supplement exceeds the HTML budget
+    # WHEN the readable output exceeds the HTML budget
     code, receipt, markdown = service.run(source, output, artifact_outputs={
         "inspection/report": saved, script: code_path,
     })
@@ -138,13 +137,13 @@ def test_body_projection_refusal_keeps_inspection_artifact_delivery(tmp_path, mo
     ), "all readable projection refusals must use the same validated artifact-only transaction"
 
 
-def test_combined_limit_with_unknown_artifact_still_prevents_all_writes(tmp_path, monkeypatch):
-    # GIVEN a combined output limit and one unknown requested artifact key
+def test_markdown_limit_with_unknown_artifact_still_prevents_all_writes(tmp_path, monkeypatch):
+    # GIVEN readable output over its limit and one unknown requested artifact key
     from brewdoc import htmltext
 
     source = tmp_path / "source.html"
     source.write_bytes(b"<p>ok</p><script>literal();</script>")
-    maximum = len(htmltext.render_html(source)[0].encode("utf-8")) + 1
+    maximum = len(htmltext.render_html(source)[0].encode("utf-8")) - 1
     monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", maximum)
     output, report_path, missing = tmp_path / "out.md", tmp_path / "report.json", tmp_path / "missing"
     output.write_bytes(b"previous Markdown")
@@ -160,17 +159,17 @@ def test_combined_limit_with_unknown_artifact_still_prevents_all_writes(tmp_path
     ), "preserving inspection after readable refusal must never bypass artifact validation"
 
 
-def test_source_scope_paragraphs_cannot_end_the_readable_document(tmp_path):
-    # GIVEN source paragraphs that exactly impersonate the former scope-and-heading boundary
-    scope = inspection.SUPPLEMENT_SCOPE
+def test_source_paragraphs_cannot_end_the_readable_document(tmp_path):
+    # GIVEN source paragraphs that imitate the marker and the heading of the closing part
+    marker = "&lt;!-- brewdoc-inspection/1 readable-bytes=0 sha256=%s --&gt;" % hashlib.sha256(b"").hexdigest()
     body = "".join("<w:p><w:r><w:t>%s</w:t></w:r></w:p>" % text for text in (
-        scope, "## Links", "retained body text"))
+        marker, "## Source summary", "retained body text"))
     source = docx(tmp_path / "source.docx", body)
     import brewdoc
 
     direct = brewdoc.render_doc(source)[0]
     assert direct.count("retained body text") == 1, "the readable source must contain the legitimate paragraph"
-    # WHEN normal conversion appends the real inspection supplement
+    # WHEN normal conversion appends the real summary
     code, receipt, markdown = service.run(source)
     # THEN both production and legacy-test projections retain the complete original readable bytes
     from inspection_contract import readable_markdown
@@ -178,10 +177,10 @@ def test_source_scope_paragraphs_cannot_end_the_readable_document(tmp_path):
     assert (code, receipt["file_ok"], inspection.readable_projection(direct),
             inspection.readable_projection(markdown), readable_markdown(markdown)) == (
         0, True, direct, direct, direct,
-    ), "legitimate source scope markers must never truncate an unextended or inspected readable document"
+    ), "text of the source must never cut off the readable document"
 
 
-def test_workbook_supplement_starts_after_a_blank_markdown_block_separator(tmp_path):
+def test_workbook_summary_starts_after_a_blank_markdown_block_separator(tmp_path):
     # GIVEN a readable workbook whose last source row ends a Markdown table
     import brewdoc
 
@@ -225,7 +224,7 @@ def _unicode_script_pptx(path, script):
 @pytest.mark.parametrize("suffix,build", [
     (".pdf", _unicode_script_pdf), (".docx", _unicode_script_docx), (".pptx", _unicode_script_pptx),
 ])
-def test_inspected_document_preserves_literal_unicode_script_in_utf8_api_file_and_console(
+def test_report_preserves_literal_unicode_script_and_the_markdown_agrees_in_api_file_and_console(
         tmp_path, suffix, build):
     # GIVEN a readable document with original non-ASCII script source
     script = "alert('café 東京');\r\n"
@@ -240,11 +239,11 @@ def test_inspected_document_preserves_literal_unicode_script_in_utf8_api_file_an
     process = subprocess.run([sys.executable, "-m", "brewdoc.cli", str(source)], capture_output=True,
                              env={**os.environ, "PYTHONIOENCODING": "ascii"}, timeout=30)
     first, newline, body = process.stdout.partition(os.linesep.encode("ascii"))
-    # THEN the source remains literal UTF-8 and every full output byte agrees
-    assert (code, script in markdown, output.read_bytes(), process.returncode, body, process.stderr,
+    # THEN the summary counts the script and every output byte agrees
+    assert (code, "- Scripts: " in markdown, output.read_bytes(), process.returncode, body, process.stderr,
             json.loads(first)["inspection"]) == (
         0, True, markdown.encode("utf-8"), 0, markdown.encode("utf-8"), b"", receipt["inspection"],
-    ), "script text must remain literal across API, file and ASCII-configured stdout without entity substitution"
+    ), "API, file and ASCII-configured stdout must publish the same bytes"
 
 
 @pytest.mark.parametrize("suffix", [".md", ".txt"])
@@ -407,6 +406,6 @@ def test_cli_saves_generic_report_artifact_for_html(tmp_path, capsys):
     receipt_line, markdown = output.split("\n", 1)
     # THEN receipt framing remains one JSON line followed by normal inspected Markdown
     assert (code, json.loads(receipt_line)["file_ok"], json.loads(report_path.read_bytes())["schema"],
-            "## Active content" in markdown, "literal();" in markdown) == (
-        0, True, "brewdoc.inspection/1", True, True,
-    ), "generic CLI artifacts must preserve receipt framing and expose literal active content by default"
+            "- Scripts: 1 (`line 1`)" in markdown, "literal();" in markdown) == (
+        0, True, "brewdoc.inspection/1", True, False,
+    ), "generic CLI artifacts must preserve receipt framing, and source code stays in the report"

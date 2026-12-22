@@ -2,7 +2,6 @@
 
 import hashlib
 import io
-import json
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
@@ -15,7 +14,7 @@ import brewdoc
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_workbook import _inspect_ods, _shift_formula, inspect_workbook
-from brewdoc.inspection import _inspect_document, inspection_markdown, readable_projection
+from brewdoc.inspection import _inspect_document, readable_projection
 from test_workbook_fidelity import fidelity_book
 
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
@@ -304,7 +303,7 @@ def _ods(rows):
 
 
 @pytest.mark.corpus
-def test_ods_hidden_selection_summarizes_visible_blanks_without_changing_report(tmp_path):
+def test_ods_repeated_blanks_stay_in_the_report_and_out_of_the_summary(tmp_path):
     # GIVEN one styled repeat after the sentence in Visible!A5
     path = Path(__file__).parent / "fixtures/ods/calamine-any_sheets.ods"
     table = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
@@ -319,57 +318,16 @@ def test_ods_hidden_selection_summarizes_visible_blanks_without_changing_report(
     artifact = tmp_path / "report.json"
     code, receipt, markdown = brewdoc.run(path, sheets=["Hidden"], artifact_outputs={"inspection/report": artifact})
     payload = artifact.read_bytes()
-    findings = json.loads(payload)["findings"]
     appended = markdown[len(readable_projection(markdown)):]
-    # THEN only the supplement folds all 16,383 records in their original position
+    # THEN the report keeps all 16,383 blank cells and the summary names what the text lacks
     assert (code, receipt["inspection"]["findings"], len(payload), hashlib.sha256(payload).hexdigest()) == (
         0, 16432, 11653292, "54586c517ca067688504161e5d2d74e110f6c7f7977d0992fd3a2d44f2d5c96a",
     ), "selection and presentation must preserve the full ordered report"
-    assert len(appended.encode()) <= 24 * 1024, "the bound supplement must fit in 24 KiB"
-    summary = dict(findings[38], kind="explicit blank cells B5:XFD5 (16383)", details={
-        "document": "document/000001", "first": "finding/000039", "last": "finding/016421",
-        "range": "B5:XFD5", "count": 16383, "shared": findings[38]["details"],
-    })
-    assert appended.split("\n", 2)[2] == inspection_markdown({
-        "findings": findings[:38] + [summary] + findings[16421:],
-    }), "all 49 other items must surround one summary with original location and shared details"
-
-
-def _unchanged(rows):
-    return rows
-
-
-def _summarized_row(rows):
-    return [rows[0], dict(rows[1], kind="explicit blank cells A1:P1 (16)", details={
-        "document": "document/000001", "first": "finding/000002", "last": "finding/000017",
-        "range": "A1:P1", "count": 16, "shared": rows[1]["details"],
-    }), *rows[17:]]
-
-
-@pytest.mark.parametrize("width,parents,records,display,fences", [
-    pytest.param(15, (), _unchanged, _unchanged, 15, id="short"),
-    pytest.param(16, (), _unchanged, _summarized_row, 1, id="complete"),
-    pytest.param(16, (_ods(""),), _unchanged, _unchanged, 16, id="embedded"),
-    pytest.param(16, (), lambda rows: rows[:8] + rows[9:], _unchanged, 15, id="missing-H1"),
-    pytest.param(16, (), lambda rows: rows + [dict(rows[8], id="finding/000020")],
-                 _unchanged, 17, id="duplicate-H1-after-repeat"),
-])
-def test_ods_supplement_folds_only_root_repeats_with_safe_fences(width, parents, records, display, fences):
-    # GIVEN a native repeat whose style can close a normal Markdown fence
-    repeat = f'<table:table-cell table:style-name="```" table:number-columns-repeated="{width}"/>'
-    source = _ods("<table:table-row>" + repeat + "</table:table-row>")
-    report = _inspect(source, "source.ods", parents=parents).report({})
-    assert [row["location"]["cell"] for row in report["findings"][1:width + 1]] == [
-        letter + "1" for letter in "ABCDEFGHIJKLMNOP"[:width]
-    ], "the original repeat must start after the sheet finding with H1 at index eight"
-    # WHEN the admitted sequence has a gap, duplicate or unambiguous addresses
-    report["findings"] = records(report["findings"])
-    expected = inspection_markdown({"findings": display(report["findings"])})
-    markdown = inspection_markdown(report)
-    # THEN only complete and unambiguous root repeats may share one fenced item
-    assert (markdown, markdown.count("\n````json\n"), markdown.count("\n````\n")) == (
-        expected, fences, fences,
-    ), "unsafe repeats must remain verbatim and style text cannot close a fence"
+    assert appended.splitlines()[2:8] == [
+        "## Source summary", "", "- Attachments: 1 (`Object 1/`)", "- Hidden sheets: 2 (`Hidden`, `VeryHidden`)",
+        "- Sheets left out by --sheet: 3 (`Visible`, `VeryHidden`, `Chart`)",
+        "- Text outside the body: document properties",
+    ], "the summary must stay short beside a large report"
 
 
 def test_ods_note_stays_beside_the_value_of_its_cell(tmp_path):
@@ -792,9 +750,9 @@ def test_public_shared_formula_translation_preserves_complete_reference_and_name
     code, receipt, markdown = brewdoc.run(path)
     # THEN row/column axes shift while strings, sheet qualifiers and full defined names stay literal
     assert (cells["C5"]["details"]["formula"], cells["D6"]["details"]["formula"],
-            code, receipt["file_ok"], expected in markdown) == (
+            code, receipt["file_ok"], "- Formulas: 2\n" in markdown) == (
         formula, expected, 0, True, True,
-    ), "shared formula evidence and default Markdown must preserve the exact translated token semantics"
+    ), "shared formula evidence must preserve the exact translated token semantics"
 
 
 def test_shared_formula_without_cell_addresses_is_shifted_by_position(tmp_path):

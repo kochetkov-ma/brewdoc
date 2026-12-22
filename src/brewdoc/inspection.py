@@ -1,10 +1,9 @@
-"""Independent static inspection, deterministic evidence and passive Markdown."""
+"""Independent static inspection and deterministic evidence."""
 
 from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 from brewdoc._inspection_common import (CAPABILITIES, INSPECTION_SCHEMA, ODF_MEDIA_SUFFIXES, REPORT_KEY,
@@ -17,7 +16,6 @@ SUPPORTED_SUFFIXES = frozenset((".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xl
 PACKAGE_SUFFIXES = frozenset((".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".ods", ".odt",
                               ".odp", ".epub"))
 WORKBOOK_SUFFIXES = frozenset((".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"))
-SUPPLEMENT_SCOPE = "Source inspection findings. Omission notices describe the readable projection."
 
 
 def _dispatch(data: bytes | None, name: str, context: InspectionContext, document: str, *,
@@ -290,17 +288,6 @@ def inspection_summary(report: dict) -> dict:
             "not_carried_scope": "readable_projection", "supplement_scope": "original_source_findings"}
 
 
-def _literal(text: object) -> str:
-    value = str(text).replace("\r", "\\r").replace("\n", "\\n")
-    fence = "`" * max(1, max((len(run) for run in re.findall(r"`+", value)), default=0) + 1)
-    return fence + " " + value + " " + fence
-
-
-def _code(text: str, language: str = "text") -> list[str]:
-    fence = "`" * max(3, max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
-    return [fence + language, text, fence]
-
-
 def _supplement_separator(readable: str) -> str:
     """Keep the blank line before the inspection marker outside the hashed prefix."""
     if not readable or readable.endswith(("\n\n", "\r\n\r\n")):
@@ -309,13 +296,13 @@ def _supplement_separator(readable: str) -> str:
 
 
 def readable_projection(markdown: str) -> str:
-    """Return only a byte-bound readable prefix; source lookalikes stay unchanged."""
+    """Return the text before the closing summary; only a marker with its exact size and hash ends it."""
     lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n|\Z)", markdown)
     fence = None
     offset = 0
     candidates = []
-    for index, line in enumerate(lines):
-        line = line.rstrip("\r\n")
+    for full_line in lines:
+        line = full_line.rstrip("\r\n")
         opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)\Z", line)
         if opening:
             delimiter = opening[1]
@@ -325,12 +312,9 @@ def readable_projection(markdown: str) -> str:
                   and len(delimiter) >= len(fence) and not opening[2].strip(" \t")):
                 fence = None
         marker = re.fullmatch(r"<!-- brewdoc-inspection/1 readable-bytes=(0|[1-9][0-9]*) sha256=([0-9a-f]{64}) -->", line)
-        if (fence is None and marker and index + 3 < len(lines)
-                and lines[index + 1].rstrip("\r\n") == SUPPLEMENT_SCOPE
-                and not lines[index + 2].strip(" \t\r\n")
-                and lines[index + 3].rstrip("\r\n") in ("## Links", "## Active content", "## Extracted content")):
+        if fence is None and marker:
             candidates.append((offset, marker[1], marker[2]))
-        offset += len(lines[index])
+        offset += len(full_line)
     encoded = markdown.encode("utf-8")
     for position, size, digest in reversed(candidates):
         if len(size) > len(str(len(encoded))) or int(size) > len(encoded):
@@ -344,58 +328,3 @@ def readable_projection(markdown: str) -> str:
                 and hashlib.sha256(prefix).hexdigest() == digest):
             return readable
     return markdown
-
-
-def _display_findings(report: dict) -> Iterator[dict]:
-    """Fold complete native repeats before grouping can hide intervening findings."""
-    findings = report["findings"]
-    documents = report.get("documents")
-    if not documents or documents[0]["suffix"] != ".ods":
-        yield from findings
-        return
-
-    from brewdoc._inspection_workbook import _ods_blank_runs
-
-    root = documents[0]
-    offset = 0
-    for run in _ods_blank_runs(findings, document=root["id"], suffix=root["suffix"]):
-        for index in range(offset, run.start):
-            yield findings[index]
-        first, last = findings[run.start], findings[run.stop - 1]
-        span = first["location"]["cell"] + ":" + last["location"]["cell"]
-        yield {**first, "kind": f"explicit blank cells {span} ({len(run)})", "details": {
-            "document": first["document"], "first": first["id"], "last": last["id"],
-            "range": span, "count": len(run), "shared": first["details"],
-        }}
-        offset = run.stop
-    for index in range(offset, len(findings)):
-        yield findings[index]
-
-
-def inspection_markdown(report: dict, *, preserve_unicode: bool = True) -> str:
-    """Project findings as inert literals with fences source text cannot close."""
-    groups: dict[str, list[dict]] = {"Links": [], "Active content": [], "Extracted content": []}
-    for finding in _display_findings(report):
-        capability = finding["capability"]
-        group = ("Links" if capability in ("links", "external_references") else "Active content"
-                 if capability in ("scripts", "actions", "forms", "macros") else "Extracted content")
-        groups[group].append(finding)
-    lines: list[str] = []
-    for title, findings in groups.items():
-        if not findings:
-            continue
-        lines.extend(("", "## " + title, ""))
-        for finding in findings:
-            location = json_bytes(finding["location"]).decode("utf-8").rstrip()
-            lines.append("- " + _literal(finding["kind"]) + " at " + _literal(location))
-            if finding["target"] is not None:
-                lines.append("  Target: " + _literal(finding["target"]))
-            if finding["text"] is not None:
-                lines.extend(("", *_code(finding["text"]), ""))
-            if finding["details"]:
-                details = json_bytes(finding["details"]).decode("utf-8").rstrip("\n")
-                lines.extend(("", *_code(details, "json"), ""))
-            if finding["artifact"] is not None:
-                lines.append("  Artifact: " + _literal(finding["artifact"]))
-    text = SUPPLEMENT_SCOPE + "\n" + "\n".join(lines).rstrip() + "\n" if lines else ""
-    return text if preserve_unicode else text.encode("ascii", "xmlcharrefreplace").decode("ascii")

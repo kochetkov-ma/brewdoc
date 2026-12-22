@@ -1,6 +1,6 @@
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import htmlurl, service
 from inspection_contract import rendering_result
 from test_html_js_content import native_supported
 from test_html_timeout import URL
@@ -374,14 +374,21 @@ def test_only_scripted_snapshots_collapse_closed_details(monkeypatch, mode, kind
             '<p>Hidden 14</p></details><details open="false"><summary>Open</summary><p>Shown 8</p>'
             '<details><summary>Nested</summary><p>Hidden 22</p></details></details>'
             '<details><p>Hidden 35</p></details></main>')
-    calls = serve(htmlurl, monkeypatch, {URL: page_hop(html)})
+    calls, reports, inspect = serve(htmlurl, monkeypatch, {URL: page_hop(html)}), [], service._inspect_document
+
+    def inspected(*args, **options):
+        """Keep the report, because --url cannot save one."""
+        result = inspect(*args, **options)
+        reports.append(result[0])
+        return result
+
+    monkeypatch.setattr(service, "_inspect_document", inspected)
     assert html.count("<details") == 4, "one disclosure is open by attribute presence"
     # WHEN rendering the same markup with and without a browser DOM
-    result = htmlurl._run_url(URL, render_js=mode, body_only=True)
-    code, receipt, markdown = rendering_result(result)
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
     # THEN inspection keeps source and DOM text independently of visible disclosure state
-    supplement = result[2][len(markdown):]
-    evidence = tuple(supplement.count(f"\n{label}\n") for label in ("Hidden 14", "Hidden 22", "Hidden 35"))
+    texts = [item["text"] for item in reports[-1]["findings"]]
+    evidence = tuple(map(texts.count, ("Hidden 14", "Hidden 22", "Hidden 35")))
     assert (code, receipt["acquisition"]["snapshot"]["kind"], markdown, evidence, calls) == (
         0, kind, expected, (2, 2, 2), [URL],
     ), "keep only the first closed summary in scripted output and preserve every inspected record"

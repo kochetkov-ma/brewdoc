@@ -779,7 +779,7 @@ def test_invalid_deflate_stream_keeps_its_encoded_bytes_and_later_member_invento
 
 
 @pytest.mark.parametrize("namespace", [WORD, "http://purl.oclc.org/ooxml/wordprocessingml/main"])
-def test_public_docx_form_descendant_name_and_default_are_recovered_in_normal_markdown(tmp_path, namespace):
+def test_public_docx_form_descendant_name_and_default_are_recovered_in_the_report(tmp_path, namespace):
     # GIVEN a readable DOCX whose form values exist only on descendant property attributes
     body = ('<w:p><w:r><w:t>Readable body</w:t></w:r></w:p>'
             '<w:p><w:r><w:fldChar w:fldCharType="begin"><w:ffData>'
@@ -795,15 +795,15 @@ def test_public_docx_form_descendant_name_and_default_are_recovered_in_normal_ma
     report = inspect_document(path)
     code, receipt, markdown = run(path)
     properties = [item for item in report["findings"] if item["kind"] == "form-property"]
-    # THEN individual properties retain their source QName and nearest control and become visible
+    # THEN individual properties retain their source QName and nearest control, and the summary counts the field
     assert ([(item["details"]["property"], item["details"]["value"], item["details"]["qname"],
               item["details"]["control_qname"], item["location"]["part"])
              for item in properties], code, receipt["file_ok"],
-            "FormNameNeedle" in markdown, "DefaultValueNeedle" in markdown) == (
+            "- Form fields: 1\n" in markdown) == (
         [("name", "FormNameNeedle", "{%s}name" % namespace, "{%s}ffData" % namespace, "word/document.xml"),
          ("enabled", None, "{%s}enabled" % namespace, "{%s}ffData" % namespace, "word/document.xml"),
          ("default", "DefaultValueNeedle", "{%s}default" % namespace, "{%s}textInput" % namespace, "word/document.xml")],
-        0, True, True, True,
+        0, True, True,
     ), "known form names and defaults cannot disappear behind complete form coverage or opaque whole-XML retrieval"
 
 
@@ -842,10 +842,11 @@ def test_legacy_form_checkbox_dropdown_and_macro_bindings_keep_scoped_original_v
              if item["kind"] == "form-macro-binding"],
             [item["text"] for item in report["findings"] if item["kind"] == "vba_module"
              and item["details"]["module_name"] == "testVBA"],
-            code, "CheckboxNeedle" in markdown, "SecondNeedle" in markdown, "Public Sub test()" in markdown) == (
+            code, markdown.split("## Source summary\n\n")[1].splitlines()[:3]) == (
         [("testVBA.test", "{%s}val" % WORD), ("ExitMacroNeedle", "{%s}val" % WORD)],
         ['Attribute VB_Name = "testVBA"\r\nPublic Sub test()\r\n    MsgBox "Hello from vba!"\r\nEnd Sub\r\n'],
-        0, True, True, True,
+        0, ["- Macros: 1 (`testVBA`)",
+            "- Actions: 2 (`testVBA.test`, `ExitMacroNeedle`)", "- Form fields: 2"],
     ), "bindings must remain literal and available VBA source must retain its independent passive extraction"
 
 
@@ -873,7 +874,7 @@ def test_nested_content_controls_keep_aliases_list_defaults_and_text_with_neares
              for item in report["findings"] if item["kind"] == "form-value"],
             [(item["details"]["value"], item["details"]["attributes"]["{%s}displayText" % WORD])
              for item in report["findings"] if item["kind"] == "form-property" and item["details"]["property"] == "listItem"],
-            code, "OuterAliasNeedle" in markdown, "InnerDefaultNeedle" in markdown) == (
+            code, "- Form fields: 2\n" in markdown, "InnerDefaultNeedle" in markdown) == (
         [("OuterAliasNeedle", owners[0]), ("InnerAliasNeedle", owners[1])],
         [("OuterDefaultNeedle", owners[0]), ("InnerDefaultNeedle", owners[1])],
         [("one", "DisplayOne"), ("two", "DisplayTwo")], 0, True, True,

@@ -104,10 +104,9 @@ def test_identical_embedded_workbook_siblings_remain_separate_and_deterministic(
         (children[0]["id"], "'Inputs'!A1", "Object A/content.xml", 42.0),
         (children[1]["id"], "'Inputs'!A1", "Object B/content.xml", 42.0),
     ], "same-named cells from different embedded workbooks must never share a document identity"
-    assert (first, code, receipt["file_ok"], "Object A/content.xml" in markdown,
-            "Object B/content.xml" in markdown, "42.0" in markdown) == (
-        second, 0, True, True, True, True,
-    ), "normal Markdown must expose independently inspected child values and deterministic source locations"
+    assert (first, code, receipt["file_ok"], "- Attachments: 2 (`Object A/`, `Object B/`)\n" in markdown) == (
+        second, 0, True, True,
+    ), "the summary must name both embedded workbooks, whose cells are in the report"
     assert [json.loads(brewdoc.read_document_artifact(path, "inspection/report"))] == [first], (
         "the retrievable report must exactly match repeated independent original-member inspection")
 

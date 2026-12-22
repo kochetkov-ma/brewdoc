@@ -35,27 +35,27 @@ HTML_OMISSIONS = [
 ]
 
 
-def _bound_inspection(prefix, supplement, separator):
+def _bound_summary(prefix, summary, separator):
     """Build test framing independently, with an explicit literal separator."""
     payload = prefix.encode("utf-8")
     marker = "<!-- brewdoc-inspection/1 readable-bytes=%d sha256=%s -->\n" % (
         len(payload), hashlib.sha256(payload).hexdigest())
-    return prefix + separator + marker + supplement
+    return prefix + separator + marker + summary
 
 
 @pytest.mark.parametrize("prefix,separator", [("", ""), ("Readable.\n", "\n"), ("Readable.\n\n", "")],
                          ids=["empty", "one-newline", "two-newlines"])
 def test_inspection_projection_preserves_exact_prefix_and_literal_source_marker(prefix, separator):
-    # GIVEN an explicit generated supplement and the same syntax inside a source code fence
-    marker = "Source inspection findings. Omission notices describe the readable projection."
-    supplement = marker + "\n\n## Links\n\n- separate evidence\n"
-    literal = "```text\n" + supplement + "```\n"
-    assert literal.count(marker) == 1, "the literal source must contain a genuine marker-shaped line"
-    # WHEN only the generated supplement boundary is projected away
-    projected = (readable_markdown(_bound_inspection(prefix, supplement, separator)),
-                 readable_markdown(_bound_inspection(literal, supplement, "\n")))
+    # GIVEN a generated closing part and the same syntax inside a source code fence
+    heading = "## Source summary"
+    summary = heading + "\n\n- Links: 1, all in the text\n"
+    literal = "```text\n" + _bound_summary("", summary, "") + "```\n"
+    assert literal.count(heading) == 1, "the literal source must contain a genuine marker-shaped line"
+    # WHEN only the generated boundary is projected away
+    projected = (readable_markdown(_bound_summary(prefix, summary, separator)),
+                 readable_markdown(_bound_summary(literal, summary, "\n")))
     # THEN empty bodies, all original newlines and fenced marker-shaped source remain exact
-    assert readable_markdown(prefix + supplement) == prefix + supplement, "unbound source lookalikes must stay whole"
+    assert readable_markdown(prefix + summary) == prefix + summary, "unbound source lookalikes must stay whole"
     assert projected == (prefix, literal), "projection must remove only the explicit additive section"
 
 
@@ -63,9 +63,7 @@ def test_inspection_projection_preserves_exact_prefix_and_literal_source_marker(
 def test_inspection_projection_preserves_full_file_bytes_and_unrelated_receipt_fields(tmp_path, route):
     # GIVEN a full inspected output and receipt fields beyond the established renderer contract
     prefix = "Readable.\n"
-    full = _bound_inspection(prefix,
-                            "Source inspection findings. Omission notices describe the readable projection.\n\n"
-                            "## Active content\n\n```javascript\nshow('café');\n```\n", "\n")
+    full = _bound_summary(prefix, "## Source summary\n\n- Attachments: 1 (`café.bin`)\n", "\n")
     output = tmp_path / "complete.md"
     output.write_bytes(full.encode("utf-8"))
     legacy = {"key": "formula/sheet/000001", "out": None}
@@ -81,10 +79,10 @@ def test_inspection_projection_preserves_full_file_bytes_and_unrelated_receipt_f
 
 
 def test_inspection_projection_keeps_text_pass_through_marker_bytes():
-    # GIVEN pass-through text whose own source resembles a generated inspection supplement
-    source = "Source inspection findings. Omission notices describe the readable projection.\n\n## Links\n"
+    # GIVEN pass-through text whose own source is a complete generated closing part
+    source = _bound_summary("Text.\n", "## Source summary\n", "\n")
     receipt = {"route": "text", "file_ok": True, "artifacts": [], "inspection": {"schema": "brewdoc.inspection/1"}}
-    assert source.endswith("## Links\n") is True, "the source must contain the full marker-shaped sequence"
+    assert readable_markdown(source) == "Text.\n", "the source must contain a marker that would be cut off elsewhere"
     # WHEN the readable receipt projection is used on a text route
     projected = rendering_result((0, receipt, source))
     # THEN the source bytes remain untouched rather than being mistaken for an appended section
@@ -897,10 +895,7 @@ def test_scaled_markdown_limit_counts_complete_utf8_envelope(tmp_path, monkeypat
     path, out = tmp_path / "sample.html", tmp_path / "markdown.md"
     path.write_bytes('<p>café 東京</p>'.encode("utf-8"))
     expected = expected_document(path, "café 東京\n", 1)
-    complete = service.run(path)[2]
-    limit = len(complete.encode("utf-8")) + slack
-    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", limit, raising=False)
-    assert len(complete.encode("utf-8")) == limit - slack, "the scaled bound must include the complete inspected output"
+    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", len(expected.encode("utf-8")) + slack, raising=False)
     # WHEN final Markdown is checked at or below its exact complete UTF-8 byte limit
     rc, receipt, markdown = rendering_result(service.run(path, out), output=out)
     # THEN output includes metadata and all framing bytes without false refusal
@@ -930,8 +925,7 @@ def test_scaled_markdown_limit_refuses_one_over_complete_envelope(tmp_path, monk
     path, out = tmp_path / "sample.html", tmp_path / "markdown.md"
     path.write_bytes('<p>café 東京</p>'.encode("utf-8"))
     expected = expected_document(path, "café 東京\n", 1)
-    complete = service.run(path)[2]
-    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", len(complete.encode("utf-8")) - 1, raising=False)
+    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", len(expected.encode("utf-8")) - 1, raising=False)
     out.write_bytes(b"keep destination\n")
     assert len(expected.encode("utf-8")) - len(expected) == 5, "Unicode must distinguish characters from bytes"
     # WHEN final byte accounting includes both body and schema envelope

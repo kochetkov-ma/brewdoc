@@ -610,9 +610,9 @@ def test_runtime_pair_and_actual_verify_bind_fixture_authority_in_both_direction
     lambda actual: (actual[0], {**actual[1], "artifacts": [
         {**actual[1]["artifacts"][0], "sha256": "0" * 64}, *actual[1]["artifacts"][1:]]}, actual[2]),
     lambda actual: (actual[0], {**actual[1], "artifacts_total": 1}, actual[2]),
-    lambda actual: (actual[0], actual[1], actual[2].replace("literal();", "changed();", 1)),
+    lambda actual: (actual[0], actual[1], actual[2].replace("- Scripts: 1", "- Scripts: 2", 1)),
     lambda actual: (actual[0], actual[1], actual[2] + "unbound extra content\n"),
-], ids=["summary", "report-artifact", "artifacts-total", "literal-script", "unknown-extra-content"])
+], ids=["receipt", "report-artifact", "artifacts-total", "summary-line", "unknown-extra-content"])
 def test_installed_projection_requires_exact_source_bound_inspection_before_legacy_seals(tmp_path, damage):
     # GIVEN a valid full inspected output and its unchanged readable projection
     import brewdoc
@@ -626,7 +626,7 @@ def test_installed_projection_requires_exact_source_bound_inspection_before_lega
             if key not in ("inspection", "artifacts_total")},
         expected,
     ), "unchanged source-bound evidence must pass before readable seals are considered"
-    # WHEN a summary, artifact hash, script source or unbound suffix changes
+    # WHEN a receipt field, artifact hash, summary line or unbound suffix changes
     altered = damage(copy.deepcopy(actual))
     # THEN a matching readable prefix cannot excuse changed inspection evidence
     with pytest.raises(ValueError, match="^Installed inspection differs from source-bound evidence$"):

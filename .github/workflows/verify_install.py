@@ -943,22 +943,22 @@ def markdown_encoding(receipt: dict) -> str:
 
 
 def checked_projection(source: Path, actual: tuple[int, dict, str]) -> tuple[int, dict, str]:
-    """Verify full new evidence before comparing an immutable readable-output seal."""
+    """Verify receipt, report and closing summary before comparing an immutable readable-output seal."""
     code, receipt, markdown = actual
     if "inspection" not in receipt:
         return actual
-    from brewdoc.inspection import (_inspect_document, inspection_artifacts, inspection_markdown,
-                                    inspection_summary, readable_projection)
-    from brewdoc.service import _append_inspection
+    from brewdoc._source_summary import source_summary
+    from brewdoc.inspection import _inspect_document, inspection_artifacts, inspection_summary, readable_projection
+    from brewdoc.service import _append_summary
 
     report, payloads = _inspect_document(source)
     references = [item.to_dict() for item in inspection_artifacts(report, payloads)]
     legacy = [item for item in receipt["artifacts"] if not item["key"].startswith("inspection/")]
     readable = markdown if receipt["route"] == "text" else readable_projection(markdown)
-    supplement = "" if receipt["route"] == "text" else inspection_markdown(report)
+    summary = "" if receipt["route"] == "text" else source_summary(report, readable)
     if (receipt["inspection"] != inspection_summary(report) or receipt["artifacts"] != [*legacy, references[0]]
             or receipt["artifacts_total"] != len(legacy) + len(references)
-            or markdown != _append_inspection(readable, supplement)):
+            or markdown != _append_summary(readable, summary)):
         raise ValueError("Installed inspection differs from source-bound evidence")
     rendering = {key: legacy if key == "artifacts" else value for key, value in receipt.items()
                  if key not in ("inspection", "artifacts_total")}
@@ -1258,7 +1258,7 @@ def probe_article(console: str) -> dict:
     cli.append(check_cli(subprocess.run([console, str(source), "--article", "--out", str(out)],
                                         capture_output=True, timeout=120), expected, out))
     body_only = brewdoc.run(source, article=True, body_only=True)
-    if (body_only[:2] != (code, receipt) or checked_projection(source, body_only)[2] != body):
+    if body_only != (code, receipt, body):
         raise ValueError("Installed article body-only output changed")
     cli.append(check_cli(subprocess.run([console, str(source), "--article", "--body-only"],
                                         capture_output=True, timeout=120), body_only))

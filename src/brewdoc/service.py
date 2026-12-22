@@ -12,15 +12,14 @@ from dataclasses import replace
 from difflib import get_close_matches
 from pathlib import Path
 
-from brewdoc import htmltext
 from brewdoc.common import (MARKDOWN_SCHEMA, RECEIPT_SCHEMA, ArtifactRef, BrewdocError, Rendered, Route,
                             _body_only, _ZipBudget, new_tally)
 from brewdoc.docx import ROUTE as DOC_ROUTE
 from brewdoc.eml import ROUTE as EML_ROUTE
 from brewdoc.epub import ROUTE as EPUB_ROUTE
 from brewdoc.htmltext import ARTICLE_OMISSION, LINKS_OMISSION, ROUTE as HTML_ROUTE, _html_content
-from brewdoc.inspection import (_inspect_document, _supplement_separator, inspection_artifacts,
-                                inspection_markdown, inspection_summary)
+from brewdoc._source_summary import source_summary
+from brewdoc.inspection import _inspect_document, _supplement_separator, inspection_artifacts, inspection_summary
 from brewdoc.odf import ODP_ROUTE, ODT_ROUTE
 from brewdoc.output import _output_targets, _write_outputs
 from brewdoc.pdf import ROUTE as PDF_ROUTE
@@ -216,14 +215,14 @@ def _artifact_output_pairs(artifact_outputs) -> tuple[tuple[str, Path, str], ...
     return tuple(pairs)
 
 
-def _append_inspection(markdown: str, supplement: str) -> str:
-    """Bind a separate supplement block without changing any readable source byte."""
-    if not supplement:
+def _append_summary(markdown: str, summary: str) -> str:
+    """Bind the closing summary to the exact bytes of the readable text before it."""
+    if not summary:
         return markdown
     source = markdown.encode("utf-8")
     boundary = "<!-- brewdoc-inspection/1 readable-bytes=%d sha256=%s -->\n" % (
         len(source), hashlib.sha256(source).hexdigest())
-    return markdown + _supplement_separator(markdown) + boundary + supplement
+    return markdown + _supplement_separator(markdown) + boundary + summary
 
 
 def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = False,
@@ -273,12 +272,9 @@ def run(path, out=None, *, sheets=None, artifact_outputs=None, article: bool = F
                 raise BrewdocError("no %s: %s" % (missing, path))
             if "article_fallback" in tally:
                 route = _html_receipt_route(False, links)
-            supplement = inspection_markdown(report) if route.name != "text" else ""
-            combined = _append_inspection(markdown, supplement)
-            if route.name == "html" and len(combined.encode("utf-8")) > htmltext._MARKDOWN_BYTE_LIMIT:
-                raise BrewdocError("HTML Markdown byte limit exceeded: %d" % htmltext._MARKDOWN_BYTE_LIMIT)
-            markdown = (_append_inspection(_body_only(markdown, unit_keys, rendered.outline), supplement)
-                        if body_only and route.markdown_schema == MARKDOWN_SCHEMA else combined)
+            if route.markdown_schema == MARKDOWN_SCHEMA:                     # not a text file, which stays as it is
+                markdown = (_body_only(markdown, unit_keys, rendered.outline) if body_only else
+                            _append_summary(markdown, source_summary(report, markdown, sheets=sheets, links=links)))
         except BrewdocError as exc:
             render_error = exc
         except Exception as exc:                  # a third-party parser raises its own types

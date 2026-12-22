@@ -239,7 +239,7 @@ def test_public_report_matches_saved_json_for_html_attribute_occurrences(tmp_pat
     assert report == saved, "ordered attribute tuples must be normalized before returning the public report"
 
 
-def test_sheet_selection_keeps_unselected_hidden_values_and_formulas_in_normal_supplement(tmp_path):
+def test_sheet_selection_keeps_unselected_hidden_values_and_formulas_in_the_report(tmp_path):
     # GIVEN a hidden source sheet with numeric data and a formula outside readable selection
     source = formula_book(tmp_path / "hidden.xlsx")
     with zipfile.ZipFile(source) as archive:
@@ -257,31 +257,11 @@ def test_sheet_selection_keeps_unselected_hidden_values_and_formulas_in_normal_s
     # WHEN normal service conversion selects only the first readable sheet
     from brewdoc import run
 
-    code, _receipt, markdown = run(source, sheets=["Inputs"])
-    # THEN structured independent findings expose the hidden source value beside its original address
-    assert (code, '"qualified_cell":"\'Calc\'!B1"' in markdown,
-            '"value":2.0' in markdown, '"formula":"Inputs!A1*2"' in markdown) == (
-        0, True, True, True,
-    ), "sheet selection must not hide independently extracted structured values or formulas"
-
-
-def test_normal_supplement_exposes_form_defaults_and_named_expression_metadata():
-    # GIVEN structured source findings whose useful values live below the common finding envelope
-    context = InspectionContext()
-    document = context.document(b"source", "source.html", parent=None, location={"kind": "source"})
-    context.finding(document, "forms", "form-control", {"kind": "html"},
-                    attributes=[("name", "original-control"), ("value", "<script>literal()</script>")])
-    context.finding(document, "names", "defined-name", {"kind": "workbook"},
-                    name="OriginalName", expression="'Hidden Sheet'!AA100")
-    report = context.report({"name": "source.html"})
-    assert len(report["findings"]) == 2, "both complete structured findings must reach the supplement"
-    # WHEN original source findings are projected as normal inert Markdown
-    markdown = inspection.inspection_markdown(report)
-    # THEN control defaults and named expressions are visible inside literal JSON blocks
-    assert ('"name":"OriginalName"' in markdown, '"expression":"\'Hidden Sheet\'!AA100"' in markdown,
-            '["name","original-control"]' in markdown,
-            '["value","<script>literal()</script>"]' in markdown) == (True, True, True, True), (
-        "normal supplementary output must include useful structured evidence without evaluating its values")
+    saved = tmp_path / "report.json"
+    code, _receipt, markdown = run(source, sheets=["Inputs"], artifact_outputs={"inspection/report": saved})
+    # THEN the report has every finding and the summary names the hidden sheet that is not in the text
+    assert (code, json.loads(saved.read_bytes()), "- Hidden sheets: 1 (`Calc`)" in markdown) == (0, report, True), (
+        "sheet selection must not hide independently extracted structured values or formulas")
 
 
 def test_nested_zip_limits_are_reported_with_shared_consumption_and_exhaustion():
@@ -472,24 +452,3 @@ def test_logical_odf_admission_does_not_leave_partially_initialized_coverage(mon
     # THEN the refused logical source leaves no dangling record or pending capability placeholders
     assert (context.documents, list(context.coverage)) == before, (
         "source record and full capability inventory must enter the operation atomically")
-
-
-def test_supplementary_markdown_keeps_scripts_and_destinations_inert():
-    # GIVEN a source script containing fences and an executable-looking destination
-    context = InspectionContext()
-    document = context.document(b"literal", "literal.html", parent=None, location={"kind": "source"})
-    script = "alert('literal');\n```\n<script>original()</script>"
-    context.finding(document, "scripts", "inline-script", {"kind": "html"}, text=script)
-    context.finding(document, "links", "href", {"kind": "html"}, target="javascript:original()")
-    report = context.report({"name": "literal.html"})
-    assert len(report["findings"]) == 2, "both source findings must reach the passive projection"
-    # WHEN findings become normal supplementary Markdown
-    markdown = inspection.inspection_markdown(report)
-    # THEN variable fences preserve script bytes and destinations stay code literals
-    assert markdown == (
-        'Source inspection findings. Omission notices describe the readable projection.\n'
-        '\n## Links\n\n- ` href ` at ` {"kind":"html"} `\n'
-        '  Target: ` javascript:original() `\n\n## Active content\n\n'
-        '- ` inline-script ` at ` {"kind":"html"} `\n\n````text\n'
-        + script + '\n````\n'
-    ), "a source fence must not close its literal block or create an executable destination"

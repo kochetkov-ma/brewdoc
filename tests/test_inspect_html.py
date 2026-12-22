@@ -549,22 +549,6 @@ def test_script_data_resource_unknown_charset_keeps_bytes_and_incomplete_source_
         "script declarations alone cannot complete unavailable literal-source decoding")
 
 
-def test_normal_markdown_contains_literal_data_script_source_in_active_content(tmp_path):
-    # GIVEN readable HTML whose script resource is available as UTF-8 data bytes
-    from brewdoc import run
-    code = 'window.message = "café";\r\n'
-    url = "data:application/javascript;charset=utf-8;base64," + base64.b64encode(code.encode()).decode()
-    source = tmp_path / "resource.html"
-    source.write_text('<p>Readable</p><script src="' + url + '"></script>', encoding="utf-8")
-    # WHEN normal conversion includes passive inspection findings
-    status, receipt, markdown = run(source)
-    active = markdown.split("## Active content\n", 1)[1].split("## Extracted content\n", 1)[0]
-    # THEN the resource is represented by literal source rather than only its encoded destination
-    assert (status, receipt["file_ok"]) == (0, True), "available static script source must preserve readable success"
-    assert code.rstrip("\r\n") in active, "normal Active content must include decoded literal Unicode script source"
-    assert '"mode":"source_only"' in active, "source recovery must explicitly avoid a runtime execution claim"
-
-
 @pytest.mark.parametrize("label", ["iso-8859-1", "ascii"])
 def test_html_whatwg_aliases_preserve_semantic_euro_and_actual_source_spans(label):
     # GIVEN Windows-1252 bytes declared using WHATWG aliases rather than Python codec semantics
