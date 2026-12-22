@@ -10,7 +10,7 @@ import pytest
 
 from inspection_contract import rendering_result
 
-from brewdoc import _pdf_layout, common, selfcheck, service
+from brewdoc import _pdf_layout, _pdf_tables, common, selfcheck, service
 from test_contract import NOT_APPLICABLE, PDF_NOT_CARRIED, schema_two, zero_tally
 from test_pdf_regressions import printed, rule, text_op
 
@@ -336,7 +336,8 @@ def test_dpo_wrapped_records_keep_each_response_with_its_prompt():
         tally = common.new_tally()
         # WHEN the page and public converter infer the table without supplied geometry
         blocks, margins = _pdf_layout.render_page(page, tally, preserve_unicode=True)
-        claims = _pdf_layout._page_tables(_pdf_layout._pdf_page(page))
+        prepared = _pdf_layout._pdf_page(page)
+        claims = _pdf_layout._page_tables(prepared, _pdf_tables.components(prepared), ())
     # THEN two intact records precede the caption, paragraph and subsequent sections
     caption = ["Table 3: Unlikelihood samples from TL;DR prompts sampled at temperature 1.0. In general, we find unlikelihood",
                "fails to generate meaningful responses for more complex problems such as summarization and dialogue."]

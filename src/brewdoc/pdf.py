@@ -20,22 +20,12 @@ def _from_header(path: Path):
     return io.BytesIO(data[base:]) if base else path
 
 
-def _resolved(value):
-    """The object behind a reference; None when references lead to each other instead of an object."""
-    from pdfminer.pdftypes import PDFObjRef
-
-    for _ in range(8):
-        if not isinstance(value, PDFObjRef):
-            return value
-        value = value.resolve()
-    return None
-
-
 def _outline(document) -> list[tuple[int, str]]:
     """The bookmark list as (level, title) from level 1; pdfminer's own walk recurses once per entry."""
     from pdfminer.pdftypes import PDFObjRef
     from pdfminer.psexceptions import PSException
     from pdfminer.utils import decode_text
+    from brewdoc._pdf_forms import _resolved
 
     waiting, seen, found = [(document.catalog.get("Outlines"), 0)], set(), []
     while waiting:

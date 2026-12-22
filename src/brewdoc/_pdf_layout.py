@@ -34,7 +34,7 @@ from brewdoc._pdf_tables import (AMOUNT, YEAR, Component, Resolved, _bold, _cell
 from brewdoc.common import CID_RE
 
 # Layout thresholds, measured on real documents.
-WIDE_TABLE = 0.60        # a lined table this wide means the page is a table, not two columns
+WIDE_TABLE = 0.60        # a ruled table this wide stands in no column of the page
 BLANK_BAND = 1.6         # a vertical gap this many line-heights wide separates two regions
 MIN_TABULAR_LINES = 2    # one aligned line is a heading, not a table
 COLUMN_TOLERANCE = 3.0   # two column starts this close are the same column
@@ -58,12 +58,11 @@ PDF_GLYPHS = {"−": "-", "α": "[alpha]", "β": "[beta]", "θ": "[theta]", "π"
               "×": "[times]", "†": "[dagger]", "‡": "[double-dagger]", "̸": "[overlay:0338]"}
 
 
-def _crop(page, x0, top, x1, bottom, *, narrow=False):
-    """Keep narrow residual strips even when too small for structure detection."""
+def _crop(page, x0, top, x1, bottom):
+    """The part of the page in this box; None when it is too small to hold a line."""
     px0, ptop, px1, pbottom = page.bbox
     box = (max(x0, px0), max(top, ptop), min(x1, px1), min(bottom, pbottom))
-    span = min(box[2] - box[0], box[3] - box[1])
-    if span <= 0 or (not narrow and span < MIN_REGION):
+    if min(box[2] - box[0], box[3] - box[1]) < MIN_REGION:
         return None
     return page.crop(box)
 
@@ -90,7 +89,7 @@ def _bands(lines) -> list[list]:
     return bands
 
 
-def _layout_block(page, band, tally: dict, *, preserve_unicode: bool = True) -> list[str]:
+def _layout_block(page, band, tally: dict, *, preserve_unicode: bool) -> list[str]:
     crop = _line_crop(page, band)
     text = _clean((crop or page).extract_text(layout=True, **WORD_GAP) or "", tally,
                   keep_layout=True, preserve_unicode=preserve_unicode)
@@ -132,8 +131,7 @@ def _is_record(rows) -> bool:
     return amounts * 2 >= len(fields)
 
 
-def _caption_table(page, band, start: int, end: int, tally: dict, *,
-                   preserve_unicode: bool = True) -> list[list] | None:
+def _caption_table(page, band, start: int, end: int, tally: dict, *, preserve_unicode: bool) -> list[list] | None:
     rows = band[start:end]
     crop = _line_crop(page, rows)
     if crop is None:
@@ -148,12 +146,12 @@ def _caption_table(page, band, start: int, end: int, tally: dict, *,
     return _clean_rows(grid, tally, preserve_unicode=preserve_unicode)
 
 
-def _text_lines(page, band, tally: dict, margins: list[Line], *, preserve_unicode: bool = True) -> list[Line]:
+def _text_lines(page, band, tally: dict, margins: list[Line], *, preserve_unicode: bool) -> list[Line]:
     """Clean and style the lines of a band and register those in the margin, which may repeat on other pages."""
     (low, high), out = margin_band(page), []
     for entry in band:
         margin = entry["top"] <= low or entry["bottom"] >= high
-        lines = [styled_line(_clean(run, tally, preserve_unicode=preserve_unicode).strip(), entry, page.page_number, 0, margin)
+        lines = [styled_line(_clean(run, tally, preserve_unicode=preserve_unicode).strip(), entry, page.page_number, margin)
                  for run in _prose_runs(entry)]
         out += filter(None, lines)
         # A form value is no running head, even where forms repeat it.
@@ -163,7 +161,7 @@ def _text_lines(page, band, tally: dict, margins: list[Line], *, preserve_unicod
 
 
 def _band_blocks(page, band, flags: list[bool], tally: dict, margins: list,
-                 columns: list[float] | None, *, preserve_unicode: bool = True) -> list[tuple]:
+                 columns: list[float] | None, *, preserve_unicode: bool) -> list[tuple]:
     """Route a band by supported table structure, updating tally and margin candidates."""
     blocks = []
     tally["text_regions"] += 1
@@ -233,7 +231,7 @@ def _listing(band, fixed) -> list[bool]:
 
 
 def _text_region(page, chars, bars, tally: dict, margins: list,
-                 columns: list[float] | None = None, *, preserve_unicode: bool = True, fixed=frozenset()) -> list[tuple]:
+                 columns: list[float] | None, *, preserve_unicode: bool, fixed) -> list[tuple]:
     """Render the bands of one region line by line; `reading_order` already separated its columns."""
     lines, (low, high) = [], margin_band(page)
     for line in _baseline_lines(chars, bars):
@@ -260,11 +258,9 @@ def _inside(char, box):
             and box[1] <= (char["top"] + char["bottom"]) / 2 < box[3])
 
 
-def _page_tables(page, physical=None, math_boxes=()) -> list:
+def _page_tables(page, physical, math_boxes) -> list:
     """Resolve physical claims first and use text alignment only for unclaimed records."""
     kept, claimed = [], set()
-    if physical is None:
-        physical = components(page)
     for table in physical:
         if not table.ambiguous:
             _logical_rows(page, table.bbox, table.xs, table)
@@ -444,7 +440,7 @@ def _table_grid(page, table, words):
         for candidate in candidates:
             if len(candidate.columns) >= len(xs) and _numeric_records(candidate.extract()) >= 2:
                 xs = [xs[0]] + [column.bbox[0] for column in candidate.columns[1:]] + [xs[-1]]
-    derived = _body_columns(page, (xs[0], ys[0], xs[-1], ys[-1]), xs, words=words)
+    derived = _body_columns(words, (xs[0], ys[0], xs[-1], ys[-1]), xs)
     if len(derived) >= len(xs):
         xs = derived
         table._brewdoc_body_grid = True
@@ -457,10 +453,8 @@ def _table_grid(page, table, words):
     return xs, ys
 
 
-def _body_columns(page, bbox, structural, *, words=None) -> list[float]:
+def _body_columns(words, bbox, structural) -> list[float]:
     """Use repeated record anchors to retain close numeric fields and adjacent text stubs."""
-    if words is None:
-        words = page.extract_words(**WORD_GAP)
     words = [word for word in words if bbox[1] <= (word["top"] + word["bottom"]) / 2 <= bbox[3]]
     if not words:
         return []
@@ -854,7 +848,7 @@ def _trim(grid: list[list[str]]) -> list[list[str]]:
     return [[row[index] for index in keep] for row in rows if any(cell.strip() for cell in row)]
 
 
-def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
+def _logical_rows(page, bbox, xs, table) -> list[list[str]]:
     """Separate data baselines and attach only compatible wrapped cell continuations."""
     if isinstance(table, Component):
         table.resolved = resolve(table)
@@ -891,22 +885,21 @@ def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
     verticals = [edge for edge in page.edges if edge["orientation"] == "v"]
     inferred = getattr(table, "_brewdoc_body_grid", False)
     centres, body_gaps = {}, {}
-    if table is not None:  # Repeated body spans anchor the headings above them.
-        spans = []
-        for band in bands:
-            if band[0]["top"] < body_top:
-                continue
-            cells = {}
-            for word in band:
-                column = column_at(word["x0"] + 1 if inferred else (word["x0"] + word["x1"]) / 2)
-                low, high = cells.get(column, (word["x0"], word["x1"]))
-                cells[column] = (min(low, word["x0"]), max(high, word["x1"]))
-            spans.append(cells)
-        for column in {index for cells in spans for index in cells}:
-            centres[column] = statistics.median((cells[column][0] + cells[column][1]) / 2
-                                                for cells in spans if column in cells)
-            body_gaps[column] = min((cells[column + 1][0] - cells[column][1] for cells in spans
-                                     if column in cells and column + 1 in cells), default=0.0)
+    spans = []                          # Repeated body spans anchor the headings above them.
+    for band in bands:
+        if band[0]["top"] < body_top:
+            continue
+        cells = {}
+        for word in band:
+            column = column_at(word["x0"] + 1 if inferred else (word["x0"] + word["x1"]) / 2)
+            low, high = cells.get(column, (word["x0"], word["x1"]))
+            cells[column] = (min(low, word["x0"]), max(high, word["x1"]))
+        spans.append(cells)
+    for column in {index for cells in spans for index in cells}:
+        centres[column] = statistics.median((cells[column][0] + cells[column][1]) / 2
+                                            for cells in spans if column in cells)
+        body_gaps[column] = min((cells[column + 1][0] - cells[column][1] for cells in spans
+                                 if column in cells and column + 1 in cells), default=0.0)
 
     def headed(word):
         """Body column a header span is centred over, or None when it is centred over none."""
@@ -938,7 +931,7 @@ def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
     rows = []
     for band in bands:
         ordered_words = sorted(band, key=lambda item: item["x0"])
-        header = table is not None and band[0]["top"] < body_top
+        header = band[0]["top"] < body_top
         if header:
             # Contiguous character edges can differ by sub-micropoint rounding residue.
             gaps = {(id(left), id(right)) for word in ordered_words
@@ -1042,11 +1035,10 @@ def _logical_rows(page, bbox, xs, table=None) -> list[list[str]]:
     for cells, columns in zip(out, owned):
         for column, chars in columns.items():
             cells[column] = _fold_subscripts(page, bbox, cells[column], chars)
-    if table is not None:
-        ids = [{col: tuple(c["_source_index"] for c in chars if c["text"].strip())
-                for col, chars in row.items()} for row in owned]
-        expected = {c["_source_index"] for c in crop.chars if c["text"].strip()}
-        table.resolved = Resolved.checked(out, ids, expected)
+    ids = [{col: tuple(c["_source_index"] for c in chars if c["text"].strip())
+            for col, chars in row.items()} for row in owned]
+    expected = {c["_source_index"] for c in crop.chars if c["text"].strip()}
+    table.resolved = Resolved.checked(out, ids, expected)
     return out
 
 
@@ -1186,6 +1178,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
                 found: list[str] | None = None) -> tuple[list[tuple], list[Line]]:
     """Render qualified table boxes and preserve the text beside them in column order.
     Omissions seen on this page are added to `found`."""
+    found = [] if found is None else found
     given, page = page, _structural_page(_pdf_page(page, preserve_unicode=preserve_unicode))
     physical = components(page, found)
     ruled = {i for table in physical for i in table.eligible}
@@ -1229,8 +1222,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
                 continue
         regions.append((bbox, result.matrix, "table"))
     if conflicts:
-        if found is not None:
-            found.append(f"Page {page.page_number}: ambiguous table geometry; content preserved as layout text.")
+        found.append(f"Page {page.page_number}: ambiguous table geometry; content preserved as layout text.")
         for ids in conflicts:
             source = page.filter(lambda obj: obj["object_type"] == "char" and obj["_source_index"] in ids)
             lines = source.extract_text_lines(**WORD_GAP)
@@ -1338,7 +1330,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
     boxes = page_boxes(free, objects, rules)
     leaves, cuts = reading_order(charts(boxes, em), em)
     tally["columns_split"] += cuts or 0
-    if cuts is None and found is not None:
+    if cuts is None:
         found.append("Page %d: too many pieces of text to look for columns; its lines are read across the page." % page.page_number)
     blocks = []
     for leaf in leaves:
@@ -1357,7 +1349,7 @@ def render_page(page, tally: dict, *, preserve_unicode: bool = False,
                                       preserve_unicode=preserve_unicode).splitlines()))
     turned = sum(not char["upright"] and bool(char["text"].strip()) and char["_source_index"] not in counted
                  for char in page.chars)
-    if turned and found is not None:
+    if turned:
         found.append("Page %d: %d rotated characters are not in the text." % (page.page_number, turned))
     render_region = None                # it holds itself, as every derived page does through its text cache
     while page is not given:

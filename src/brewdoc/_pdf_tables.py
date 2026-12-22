@@ -12,7 +12,7 @@ from statistics import median, multimode
 from brewdoc._vendor.pdfplumber.table import DEFAULT_SNAP_TOLERANCE
 from brewdoc._vendor.pdfplumber.utils import extract_words
 
-from brewdoc._pdf_lines import BULLETS, SUBSCRIPT, WORD_GAP, _baseline, _line_text, _lines, _spaced
+from brewdoc._pdf_lines import BOLD_FONT, BULLETS, SUBSCRIPT, WORD_GAP, _baseline, _line_text, _lines, _spaced
 
 Box = tuple[float, float, float, float]
 SNAP = DEFAULT_SNAP_TOLERANCE
@@ -23,7 +23,6 @@ CURRENCY = "$\u20ac\u00a3\u00a5"
 SIGNS = CURRENCY + "+-\u2212\u2013"
 MARKER = re.compile(rf"[{BULLETS}\u2013*o-]|\(?\w{{1,3}}[.)]")
 NUMBER = re.compile(r"[+\-\u2212\u2013$\u20ac\u00a3\u00a5(]*\d[\d.,%)]*[*\u2020]?|[\u2014\u2013\u2015\u2212-]")
-BOLD = re.compile(r"bold|black|heavy|demi|medi|-bd|cmbx|sfbx", re.IGNORECASE)
 AMOUNT = re.compile(
     r"[*~<>\u2264\u2265]?[-+\u2212\u2013(]?(?:[$\u20ac\u00a3\u00a5\u20b9]|(?:Rs\.?|CHF|EUR|USD|GBP|kr\.?|SEK|NOK|DKK|PLN|INR)\s?)?"
     r"[-+]?[.\d][\d.,:/]*(?:[eE][-+]?\d+)?\)?(?:\s?(?:\u00b1|\+/?-)\s?[\d.,]+)?\s?(?:%|[^\W\d]{1,4})?|[-\u2013\u2014]|N/?A", re.IGNORECASE)
@@ -314,7 +313,7 @@ def _extend(cells, edges, positions, others):
             walls = [e["x0"] for e in edges if e["orientation"] == "v" and e["top"] < ys[-1] and e["bottom"] > top]
             inner = [next((x for x in walls if a[1] <= x <= b[0]), (a[1] + b[0]) / 2) for a, b in pairwise(spans)]
             first, last = spans[0][0], spans[-1][1]
-            for line in _lines(c for x, y, c in positions if low <= x < high and top <= y < ys[-1]):
+            for line in lines:
                 for a, b in _runs(line):
                     if a < last and b > last and a >= right:
                         last = b
@@ -543,7 +542,7 @@ def _clear(line, x):
 def _cut_fields(line, cuts):
     """Fields of one line; a gap wider than a word space that holds a column edge separates them too."""
     out = []
-    for run in _fields([c for c in line if c["text"].strip()]):
+    for run in _fields(line):
         out.append([run[0]])
         for a, b in pairwise(run):
             if b["x0"] - a["x1"] > 0.5 * b["size"] and a["text"] not in SIGNS and any(a["x1"] <= x <= b["x0"] for x in cuts):
@@ -604,7 +603,7 @@ def _above(xs, start, floor, ink, height, first):
     return start, lines
 
 
-def _segment_grids(page, positions, notices, cells=()):
+def _segment_grids(page, positions, notices, cells):
     """Rules drawn as one touching segment per column state their columns at the shared joints."""
     rows = []
     boxes = {(r["x0"], r["x1"], y) for r in page.rects if r["height"] > SNAP for y in (r["top"], r["bottom"])}
@@ -712,14 +711,14 @@ def components(page, found: list[str] | None = None) -> list[Component]:
         if group[0][3] == group[1][1] and group[0][0] not in _intervals(group[1:], 0):
             group.pop(0)
         local_positions, sides = _extend(group, edges, positions, local)
-        rows = _intervals(group, 1)
-        if len(rows) == 2 and len(group) == len(_intervals(group, 0)) - 1:
+        xs, rows = _intervals(group, 0), _intervals(group, 1)
+        if len(rows) == 2 and len(group) == len(xs) - 1:
             ink = [(x, y, c) for x, y, c in positions if c["text"].strip() and c["upright"]]
             size = median(c["size"] for _, _, c in ink)
-            end, count = _below(_intervals(group, 0), rows[-1], ink, size)
+            end, count = _below(xs, rows[-1], ink, size)
             if count >= 2 and not any(
-                    c[1] < end and c[3] > rows[-1] + SNAP and c[0] < _intervals(group, 0)[-1] and c[2] > group[0][0] for c in local):
-                group.extend((a, rows[-1], b, end) for a, b in pairwise(_intervals(group, 0)))
+                    c[1] < end and c[3] > rows[-1] + SNAP and c[0] < xs[-1] and c[2] > group[0][0] for c in local):
+                group.extend((a, rows[-1], b, end) for a, b in pairwise(xs))
         # Charts and drawings close cells too; only a grid that holds a column of text or two has a header to complete.
         closed = list(group)
         filled = [cell for cell, chars in _assign(group, local_positions).items() if any(c["text"].strip() for c in chars)]
@@ -842,7 +841,7 @@ def _cuts_number(xs, lines, least=-1.0):
 
 def _bold(chars):
     """At least nine tenths of the glyphs use a bold face."""
-    return sum(bool(BOLD.search(c["fontname"])) for c in chars) * 10 >= len(chars) * 9
+    return sum(bool(BOLD_FONT.search(c["fontname"])) for c in chars) * 10 >= len(chars) * 9
 
 
 def _plain(chars):
@@ -915,7 +914,7 @@ def paired_component(page, bbox, ys, captioned) -> Component | None:
     return Component(cells, xs, ys, eligible, _assign(cells, positions))
 
 
-def _records(cells, table, one_per_band=False):
+def _records(cells, table, one_per_band):
     """Partition independently populated baselines, retaining centred stubs and wraps."""
     fields = defaultdict(list)
     for cell in cells:
@@ -1039,7 +1038,7 @@ def _paired(table):
     return table.paired
 
 
-def _continues(first, second, limit, lower, hang=True, pitch=0, child=False):
+def _continues(first, second, limit, lower, *, hang, pitch=0, child=False):
     """A label line continues the one above only with wrap evidence; indentation alone or `child` marks a child row."""
     first, second = _attach_order(first), _attach_order(second)
     size = max(c["size"] for c in first)

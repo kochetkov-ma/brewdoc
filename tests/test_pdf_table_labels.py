@@ -3,7 +3,6 @@
 import hashlib
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 from brewdoc._vendor import pdfplumber
 import pytest
@@ -63,10 +62,9 @@ def test_centered_body_field_is_separate_from_left_aligned_names():
     spans = [(180, 240), (200, 220), (190, 230), (195, 225), (197, 223), (185, 235)]
     words = body_words([[("Source", 100, 120), (label, left, right)] for label, (left, right)
                         in zip(("web pages", "code", "social media", "papers", "books", "encyclopedic"), spans)])
-    page = SimpleNamespace(extract_words=lambda **kwargs: words)
     assert [(left + right) / 2 for left, right in spans] == [210] * 6, "Type spans must share a centre despite six different left edges"
     # WHEN body records establish their field boundaries
-    actual = _pdf_layout._body_columns(page, (90, -1, 350, 120), [90, 350])
+    actual = _pdf_layout._body_columns(words, (90, -1, 350, 120), [90, 350])
     # THEN source names and centered labels each own one independent field
     assert actual == [90, 156.25, 238.75, 275, 315, 350], "the repeated Type centre must establish the missing second textual field"
 
@@ -80,10 +78,9 @@ def test_centered_body_field_is_separate_from_left_aligned_names():
 def test_left_supported_text_group_does_not_create_an_extra_field(spans, expected):
     # GIVEN two text fields whose existing left anchors already own the records
     words = body_words([[("Source name", 100, 140), ("Type name", left, right)] for left, right in spans])
-    page = SimpleNamespace(extract_words=lambda **kwargs: words)
     assert len(words) == 30, "six complete records must supply two text and three numeric groups each"
     # WHEN alignment inference considers those source groups
-    actual = _pdf_layout._body_columns(page, (90, -1, 350, 120), [90, 350])
+    actual = _pdf_layout._body_columns(words, (90, -1, 350, 120), [90, 350])
     # THEN a centre cannot duplicate an independently supported left field
     assert actual == expected, "source group ownership must prevent duplicate text columns"
 

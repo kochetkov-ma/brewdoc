@@ -24,6 +24,7 @@ SUBSCRIPT = 0.765          # a smaller glyph is a script or a note mark, relativ
 MARK = 0.92                # a raised mark that touches its word may be this large
 SCRIPT_GAP = 0.35          # the widest gap between a script and its letter, in sizes of the letter
 SMALLEST = 0.28            # smaller print beside a glyph is a text of its own, not its script
+BOLD_FONT = re.compile(r"bold|black|heavy|demi|medi|-bd|cmbx|sfbx", re.IGNORECASE)
 BULLETS = "\u2022\u25cf\u25cb\u25aa\u25a0\u25e6\u2023"
 _MIRROR = str.maketrans("()[]{}<>\u00ab\u00bb", ")(][}{><\u00bb\u00ab")
 
@@ -277,10 +278,6 @@ def _split_runs(line):
             groups.append([])
         groups[-1].append(char)
     return groups
-
-
-def _runs(line):
-    return [(g[0]["x0"], g[-1]["x1"]) for g in _split_runs(line)]
 
 
 def _scripts(line):

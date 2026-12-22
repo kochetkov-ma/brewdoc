@@ -5,12 +5,11 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
-from bisect import bisect_right
 from collections import Counter, defaultdict
 from itertools import groupby, pairwise, takewhile
 from typing import Iterable, NamedTuple
 
-from brewdoc._pdf_lines import BULLETS, _split_runs
+from brewdoc._pdf_lines import BOLD_FONT, BULLETS, _split_runs
 from brewdoc.common import _escape_markdown_text, _flat_list, _list_marker, _source_lines
 
 LARGER = 1.15        # a title is this much larger than the body; smaller differences are font mixes
@@ -35,7 +34,6 @@ NEAR = 3             # neighbours on each side that show whether lines are separ
 
 MAX_LINES = 3000     # more lines in one run of text than a printed page holds; they stay as printed
 
-_BOLD_FONT = re.compile("bold|black|heavy|demi|medi|-bd|cmbx|sfbx", re.I)
 _CAPTION = re.compile(r"第\s*\d+\s*[图圖図表]|(?:tab(?:le|elle)|fig(?:ure|\.)|abb(?:ildung|\.)|exhibit|algorithm|listing|рис\w*\.?"
                       r"|таблица|[图圖図表])\s*(?:\d|(?-i:[A-Z])[.:\d]|(?-i:[IVX]+)\b)", re.I)
 _NUMBER = re.compile(r"\A(?:(?:appendix|section|part|chapter|annex)\s+)?"
@@ -72,7 +70,6 @@ class Line(NamedTuple):
     bold: float
     glyphs: int
     page: int
-    leaf: int
     margin: bool = False
     running: bool = False
     soft: bool = False
@@ -81,7 +78,7 @@ class Line(NamedTuple):
     row: int | None = None      # equal for the parts of one printed margin line
 
 
-def styled_line(text: str, entry: dict, page: int, leaf: int, margin: bool = False) -> Line | None:
+def styled_line(text: str, entry: dict, page: int, margin: bool = False) -> Line | None:
     """Build a line from its cleaned text and an entry of `_baseline_lines`; None without ink."""
     chars = [char for char in entry["chars"] if char["text"].strip()]
     if not chars or not text:
@@ -90,8 +87,8 @@ def styled_line(text: str, entry: dict, page: int, leaf: int, margin: bool = Fal
     fields = any("form" in char for char in chars) or _has_fields(chars, _right_to_left(text))
     return Line(text, entry["x0"], entry["top"], entry["x1"], entry["bottom"],
                 Counter(round(char["size"], 1) for char in chars).most_common(1)[0][0],
-                sum(count for name, count in fonts.items() if _BOLD_FONT.search(name)) / len(chars),
-                len(chars), page, leaf, margin, soft=last == "\u00ad", fields=fields,
+                sum(count for name, count in fonts.items() if BOLD_FONT.search(name)) / len(chars),
+                len(chars), page, margin, soft=last == "\u00ad", fields=fields,
                 dash=last not in _HYPHENS and unicodedata.category(last) == "Pd" or last == "\u2212", row=entry.get("row"))
 
 
@@ -180,19 +177,17 @@ def _rows(pages: list[list[tuple]]) -> _Rows:
     """Number the runs of text; mirror right-to-left ones, so that every line starts at `x0`."""
     lines, places, edges = [], [], []
     for page in pages:
-        for block in filter(_is_styled, page):
-            for _, run in groupby(block[1], key=lambda line: (line.page, line.leaf)):
-                run = list(run)
-                if sum(1 if _right_to_left(line.text) else -1 for line in run) > 0:
-                    run = [line._replace(x0=-line.x1, x1=-line.x0) for line in run]
-                places += [len(edges)] * len(run)
-                edges.append(max(line.x1 for line in run))
-                lines += run
+        for _, run in filter(_is_styled, page):
+            if sum(1 if _right_to_left(line.text) else -1 for line in run) > 0:
+                run = [line._replace(x0=-line.x1, x1=-line.x0) for line in run]
+            places += [len(edges)] * len(run)
+            edges.append(max(line.x1 for line in run))
+            lines += run
     return _Rows(lines, places, edges)
 
 
 def _is_styled(block: tuple) -> bool:
-    return block[0] == "text" and all(isinstance(line, Line) for line in block[1])
+    return block[0] == "text" and isinstance(block[1][0], Line)
 
 
 def _listed(rows: _Rows, at: int, named: dict[str, int], body: float) -> _Title | None:
@@ -625,9 +620,7 @@ def structure(pages: list[list[tuple]], outline: Iterable[tuple[int, str]] = ())
                 blocks.append(block)
                 continue
             stop = at + len(block[1])
-            while at < stop:
-                end = bisect_right(rows.places, rows.places[at])
-                blocks += _blocks(rows.lines[at:end], rows.edges[rows.places[at]], titles, at, words)
-                at = end
+            blocks += _blocks(rows.lines[at:stop], rows.edges[rows.places[at]], titles, at, words)
+            at = stop
         out.append(blocks)
     return out

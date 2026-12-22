@@ -31,25 +31,25 @@ def heading(text, depth=1):
     return "heading", ["#" * depth + " " + text]
 
 
-def prose(text, top, *, x0=72, x1=None, size=10, bold=0, page=1, leaf=1, **marks):
+def prose(text, top, *, x0=72, x1=None, size=10, bold=0, page=1, **marks):
     """One line; without `x1` a line of 40 or more characters fills the column."""
     end = x1 or (72 + WIDTH if len(text) >= 40 else x0 + len(text) * size / 2)
-    return Line(text, x0, top, end, top + size, size, bold, len(text.replace(" ", "")), page, leaf, **marks)
+    return Line(text, x0, top, end, top + size, size, bold, len(text.replace(" ", "")), page, **marks)
 
 
-def between(*title, step=20, below=8, leaf=1):
+def between(*title, step=20, below=8):
     """Two paragraphs with lines of another style between them, 20 points apart from the text."""
     top, lines = 100, []
     for text in INTRO:
-        lines.append(prose(text, top, leaf=leaf))
+        lines.append(prose(text, top))
         top += 12
     for text, style in title:
         top += style.pop("gap", step) - 12 if lines[-1].text == INTRO[-1] else 0
-        lines.append(prose(text, top, **{"leaf": leaf, **style}))
+        lines.append(prose(text, top, **style))
         top += lines[-1].size * 1.2
     top += below
     for text in OUTRO:
-        lines.append(prose(text, top, leaf=leaf))
+        lines.append(prose(text, top))
         top += 12
     return lines
 
@@ -148,14 +148,6 @@ def test_line_becomes_a_heading_only_with_a_title_style_and_no_guard_against_it(
                  [("text", ["Results."]), paragraph(INTRO)], id="period-directly-above-the-text"),
     pytest.param([*(prose(t, 100 + 12 * i) for i, t in enumerate(INTRO)), prose("The End", 220, bold=1)],
                  [paragraph(INTRO), ("text", ["The End"])], id="last-line-of-the-document"),
-    pytest.param([prose("ANNUAL REPORT", 30, size=14, leaf=1, margin=True), prose("Page 7", 34, x0=400, leaf=2, margin=True),
-                  *between(("Results", {"bold": 1}), leaf=3)],
-                 [("text", ["ANNUAL REPORT"]), ("text", ["Page 7"]), paragraph(INTRO), heading("Results"), paragraph(OUTRO)],
-                 id="margin-line-beside-another"),
-    pytest.param([prose("Results", 80, size=14, margin=True), *(prose(t, 98 + 12 * i) for i, t in enumerate(INTRO)),
-                  prose("Methods", 80, x0=500, size=14, leaf=2, margin=True),
-                  *(prose(t, 98 + 12 * i, leaf=2) for i, t in enumerate(OUTRO))],
-                 [heading("Results"), paragraph(INTRO), heading("Methods"), paragraph(OUTRO)], id="titles-of-two-columns"),
     pytest.param([prose("1 Scope", 85, bold=1), prose("1.1 Terms", 100, bold=1), *(prose(t, 116 + 12 * i) for i, t in enumerate(INTRO))],
                  [heading("1 Scope"), heading("1.1 Terms"), paragraph(INTRO)], id="two-numbered-titles-in-a-row"),
     pytest.param([prose(t, 100 + 12 * i) for i, t in enumerate(LINES[:3] + ["\u2022 Milk"])],
@@ -169,6 +161,23 @@ def test_place_of_a_line_decides_with_its_style(lines, expected):
     blocks = structure([[("text", lines)]])[0]
     # THEN only a title that stands for itself is a heading, and hanging text stays with its item
     assert blocks == expected, "headings, items and the text around them"
+
+
+@pytest.mark.parametrize("regions,expected", [
+    pytest.param([[prose("ANNUAL REPORT", 30, size=14, margin=True)], [prose("Page 7", 34, x0=400, margin=True)],
+                  between(("Results", {"bold": 1}))],
+                 [("text", ["ANNUAL REPORT"]), ("text", ["Page 7"]), paragraph(INTRO), heading("Results"), paragraph(OUTRO)],
+                 id="margin-line-beside-another"),
+    pytest.param([[prose("Results", 80, size=14, margin=True), *(prose(t, 98 + 12 * i) for i, t in enumerate(INTRO))],
+                  [prose("Methods", 80, x0=500, size=14, margin=True), *(prose(t, 98 + 12 * i) for i, t in enumerate(OUTRO))]],
+                 [heading("Results"), paragraph(INTRO), heading("Methods"), paragraph(OUTRO)], id="titles-of-two-columns"),
+])
+def test_lines_of_other_regions_decide_about_a_title_in_the_margin(regions, expected):
+    # GIVEN regions of one page with a line in its margin
+    # WHEN the page is structured
+    blocks = structure([[("text", lines) for lines in regions]])[0]
+    # THEN a line beside another one is a running head, and the title of a column is a heading
+    assert blocks == expected, "headings and the text around them"
 
 
 def test_style_of_the_text_itself_makes_no_headings():
@@ -201,7 +210,7 @@ def test_outline_names_titles_of_body_size(text, outline, style, expected):
 def test_matched_styles_exclude_smaller_titles_of_other_styles():
     # GIVEN three titles named by the outline, one larger and one smaller unnamed line
     titles = [("Scope", 12), ("Terms", 12), ("Method", 12), ("Annex", 14), ("Note", 11.6)]
-    lines = [[("text", between((text, {"size": size, "page": at, "bold": 1}), leaf=at))] for at, (text, size) in enumerate(titles, 1)]
+    lines = [[("text", between((text, {"size": size, "page": at, "bold": 1})))] for at, (text, size) in enumerate(titles, 1)]
     pages = [[("text", [line._replace(page=at) for line in page[0][1]])] for at, page in enumerate(lines, 1)]
     # WHEN the document is structured
     middle = [blocks[1] for blocks in structure(pages, [(1, "Scope"), (1, "Terms"), (1, "Method")])]
@@ -411,9 +420,9 @@ def test_words_at_a_line_end_join_by_the_evidence_of_the_document(left, right, e
     lines = [prose(left, 100, x1=472, soft=left[-1] in "m2", dash=left[-1] in "–—"),
              prose(right, 112, x0=272 if turned else 72, x1=472 if turned else 272),
              *(prose(text, 160 + 40 * at, x1=472) for at, text in enumerate(proof))]
-    other = [prose(elsewhere, 100, leaf=2)] if elsewhere else []
+    other = [("text", [prose(elsewhere, 100)])] if elsewhere else []
     # WHEN the page is structured
-    blocks = structure([[("text", lines), ("text", other)]])[0]
+    blocks = structure([[("text", lines), *other]])[0]
     # THEN hyphens go or stay, numbers and words never fuse, and only Chinese and Japanese join without a space
     assert blocks == [("text", [text]) for text in [expected, *proof] + [elsewhere] * len(other)], "one joined line"
 
@@ -462,7 +471,7 @@ def test_right_to_left_lines_start_at_their_right_side():
     long = " ".join(["הכרזה על הקמת המדינה"] * 4)
     rows = [("מגילת העצמאות", 372, 472, 14), ("\u2022 " + long, 72, 472, 10), ("הלאומית", 420, 462, 10), ("\u2022 כתיבת המגילה", 392, 472, 10),
             (long, 72, 472, 10), ("ו" + long, 72, 472, 10), ("סוף.", 450, 472, 10)]
-    lines = [Line(text, x0, 100 + 20 * at, x1, 110 + 20 * at, size, 0, len(text), 1, 1) for at, (text, x0, x1, size) in enumerate(rows)]
+    lines = [Line(text, x0, 100 + 20 * at, x1, 110 + 20 * at, size, 0, len(text), 1) for at, (text, x0, x1, size) in enumerate(rows)]
     # WHEN the page is structured
     blocks = structure([[("text", lines)]])[0]
     # THEN the text below a bullet goes on with it, and the last line ends its paragraph
@@ -532,7 +541,7 @@ def test_page_reader_gets_a_line_with_its_style(chars, expected):
     entry = _baseline_lines(chars)[0]
     text = entry["text"].replace("\u00ad", "")
     # WHEN the line is styled
-    line = styled_line(text, entry, 3, 7, True)
+    line = styled_line(text, entry, 3, True)
     # THEN it carries the place, the usual size, the bold share and the marks of its glyphs
-    base = Line(text, chars[0]["x0"], 100.0, chars[-1]["x1"], 110.0, 10, 0, len([c for c in chars if c["text"] != " "]), 3, 7, True)
+    base = Line(text, chars[0]["x0"], 100.0, chars[-1]["x1"], 110.0, 10, 0, len([c for c in chars if c["text"] != " "]), 3, True)
     assert line == base._replace(**expected), "the whole line"
