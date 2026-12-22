@@ -330,7 +330,7 @@ def test_outgoing_body_and_response_share_inclusive_aggregate_and_last_request_b
     budget = {"accepted_requests": 99, "decoded_bytes": 32 * 1048576 - len(original) - len(reply)}
     calls = []
 
-    def request(url, deadline, accept, origin, **options):
+    def request(url, deadline, accept, origin, *connections, **options):
         """Record the actual admitted outgoing payload before a bounded unit reply."""
         calls.append((url, origin, options))
         return {"status": 200, "headers": (), "entity": reply, "body": reply}
@@ -374,7 +374,7 @@ def test_every_post_redirect_status_is_refused_after_one_send_without_body_repla
     # GIVEN an admitted POST receiving a redirect status and an otherwise public target.
     calls = []
 
-    def request(url, deadline, accept, origin, **options):
+    def request(url, deadline, accept, origin, *connections, **options):
         """Return one controlled redirect while counting actual body submissions."""
         calls.append((url, options))
         return {"status": status, "headers": (("Location", "https://example.test/target"),), "entity": b"", "body": b""}

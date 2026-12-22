@@ -498,7 +498,7 @@ def test_legacy_javascript_mime_script_runs_through_the_url_boundary(monkeypatch
     bodies = {URL: page, 'https://fixture.test/legacy.js': script}
     requested = []
 
-    def request(url, deadline, accept, origin, requested_with=False):
+    def request(url, deadline, accept, origin, requested_with=False, *connections):
         """Serve the synthetic page and script below real media validation."""
         requested.append(url)
         return {'status': 200, 'headers': responses[url], 'entity': bodies[url], 'body': bodies[url]}
@@ -710,7 +710,7 @@ def test_slow_initial_scripts_end_the_url_capture_at_the_soft_window_inside_the_
     media = {URL: 'text/html', **dict.fromkeys(SCRIPTS, 'text/javascript')}
     requested = []
 
-    def request(url, deadline, accept, origin, requested_with=False):
+    def request(url, deadline, accept, origin, requested_with=False, *connections):
         """Serve the page at once and each script after its delay, bounded by the real deadline."""
         requested.append(url)
         threading.Event().wait(min(delays[url], max(0.0, deadline - time.monotonic())))

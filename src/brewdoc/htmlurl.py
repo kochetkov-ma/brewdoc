@@ -12,6 +12,7 @@ import math
 import os
 import posixpath
 import re
+import selectors
 import socket
 import ssl
 import subprocess
@@ -194,12 +195,14 @@ def _dns_lookup(host: str, port: int, deadline: float) -> tuple[str, ...]:
     return tuple(addresses)
 
 
-def _resolve(host: str, port: int, deadline: float) -> tuple[str, ...]:
-    """Require every DNS candidate to satisfy the same fixed destination policy."""
+def _resolve(host: str, port: int, deadline: float, known: dict | None = None) -> tuple[str, ...]:
+    """Require every DNS candidate to satisfy the same fixed destination policy. `known` keeps one capture's answers."""
     try:
         addresses = (str(ipaddress.ip_address(host)),)
     except ValueError:
-        addresses = _dns_lookup(host, port, deadline)
+        addresses = (known or {}).get(host) or _dns_lookup(host, port, deadline)
+        if known is not None:
+            known[host] = addresses
     if not addresses or any(not isinstance(value, str) or not _public_address(value)
                             for value in addresses):
         raise _error("URL private or special-use destination refused", "dns", URLPolicyError)
@@ -250,8 +253,8 @@ def _connect(url: str, address: str, deadline: float,
         peer = str(ipaddress.ip_address(stream.getpeername()[0]))
         if peer != str(ipaddress.ip_address(address)) or not _public_address(peer):
             raise _error("URL connection peer refused", "connect", URLPolicyError)
+        stream.settimeout(_remaining(deadline))
         if parts.scheme == "https":
-            stream.settimeout(_remaining(deadline))
             context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # OS trust store; never inject_into_ssl()
             context.set_alpn_protocols(["http/1.1"])  # WordPress.com edge answers 403 to a ClientHello without ALPN
             stream = context.wrap_socket(
@@ -268,6 +271,31 @@ def _connect(url: str, address: str, deadline: float,
     finally:
         watchdog.cancel()
         watchdog.join()
+
+
+class _Connections:
+    """The DNS answers and at most one idle connection per scheme and host of one capture."""
+
+    def __init__(self):
+        self.addresses, self.idle = {}, {}
+
+    def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
+        """Return the idle connection of `origin`, unless its server ended it or sent something unasked."""
+        connection = self.idle.pop(origin, None)
+        if connection is None:
+            return None
+        stream = connection.sock
+        with selectors.DefaultSelector() as selector:
+            selector.register(stream, selectors.EVENT_READ)
+            if not selector.select(0) and not (isinstance(stream, ssl.SSLSocket) and stream.pending()):
+                return connection
+        connection.close()
+        return None
+
+    def close(self) -> None:
+        """End every idle connection."""
+        while self.idle:
+            self.idle.popitem()[1].close()
 
 
 def _too_large(limit: int) -> BrewdocError:
@@ -345,16 +373,20 @@ def _candidates(addresses: tuple[str, ...]) -> list[str]:
 
 
 def _request(url: str, deadline: float, accept: str, origin: str | None = None,
-             requested_with: bool = False, *, search_body: bytes | None = None, limit: int | None = None) -> dict:
-    """Perform one pinned request with bounded response buffers and owned cleanup."""
+             requested_with: bool = False, connections: _Connections | None = None, *,
+             search_body: bytes | None = None, limit: int | None = None) -> dict:
+    """Perform one pinned request with bounded response buffers and owned cleanup.
+    It never sends bytes twice, so a request on a kept connection that ends early fails."""
     parts = urlsplit(url)
-    candidates = _candidates(_resolve(parts.hostname, 443 if parts.scheme == "https" else 80, deadline))
-    connection = None
+    kept = None if search_body is not None else connections  # A body always gets a connection of its own.
+    known = {} if connections is None else connections.addresses
+    candidates = _candidates(_resolve(parts.hostname, 443 if parts.scheme == "https" else 80, deadline, known))
+    connection = kept and kept.take((parts.scheme, parts.hostname))
     watchdog = None
     stage = "connect"
     connect_end = min(deadline, time.monotonic() + _CONNECT_LIMIT)
     try:
-        for index, address in enumerate(candidates):
+        for index, address in enumerate(() if connection else candidates):
             last = index == len(candidates) - 1
             now = time.monotonic()
             # Only a TCP-phase failure moves on, so request bytes are never sent twice.
@@ -372,7 +404,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         watchdog.start()
         target = _request_target(parts)
         headers = {"Host": parts.netloc, "User-Agent": _USER_AGENT, "Accept": accept,
-                   "Accept-Encoding": "gzip", "Connection": "close"}
+                   "Accept-Encoding": "gzip", "Connection": "keep-alive" if kept else "close"}
         if origin is not None and origin != "%s://%s" % (parts.scheme, parts.netloc):
             headers["Origin"] = origin
         if requested_with and origin == "%s://%s" % (parts.scheme, parts.netloc):
@@ -392,6 +424,8 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
         entity, body = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit)
         _remaining(deadline)
+        if kept and not response.will_close:
+            kept.idle[parts.scheme, parts.hostname], connection = connection, None
         return {"status": response.status, "headers": headers, "entity": entity, "body": body}
     except (OSError, http.client.HTTPException, zlib.error) as exc:
         if isinstance(exc, ssl.SSLError):
@@ -631,6 +665,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             raise _error("URL search request policy refused", "url", URLPolicyError)
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
     budget = budget if budget is not None else {"accepted_requests": 0, "decoded_bytes": 0}
+    connections = budget.get("connections")
     redirects = []
     response = None
     try:
@@ -662,13 +697,14 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             cap = _AGGREGATE_LIMIT if kind == "html" else _BODY_LIMIT
             if kind == "css":
                 cap = MAX_CSS - budget.get("css_bytes", 0)
-                response = _request(current, deadline, _ACCEPT[kind], origin, limit=cap)
+                response = _request(current, deadline, _ACCEPT[kind], origin, False, connections, limit=cap)
                 budget["css_bytes"] = MAX_CSS - cap + len(response["body"])
             elif outgoing is not None:
-                response = _request(current, deadline, _ACCEPT[kind], origin, search_body=outgoing)
+                response = _request(current, deadline, _ACCEPT[kind], origin, False, connections,
+                                    search_body=outgoing)
             else:
                 response = _request(current, deadline, _ACCEPT[kind], origin,
-                                    requested_with and origin == "%s://%s" % urlsplit(current)[:2])
+                                    requested_with and origin == "%s://%s" % urlsplit(current)[:2], connections)
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
             budget["decoded_bytes"] += len(response["body"])
@@ -774,7 +810,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     suffix = ".html"
     stage = "timeout"
     final_url = None
-    budget = {"accepted_requests": 0, "decoded_bytes": 0}
+    connections = _Connections()
+    budget = {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections}
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
         javascript = {key: value for key, value in _acquisition(True).items()
@@ -1053,6 +1090,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         suffix = getattr(exc, "document_suffix", suffix)
         route = _html_receipt_route(article, links) if suffix == ".html" else ROUTES[suffix]
         code, receipt, markdown = EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""
+    finally:
+        connections.close()
     receipt.update({"source": _display_url(requested), "receipt_schema": "brewdoc.receipt/2",
                     "acquisition": acquisition})
     return code, receipt, markdown

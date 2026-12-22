@@ -206,6 +206,10 @@ _send(channel,{'kind':'error','cause':'timing'})
     calls = []
     budgets = []
 
+    def counters(budget):
+        """Keep the two counted limits of the shared budget."""
+        return {name: budget[name] for name in ("accepted_requests", "decoded_bytes")}
+
     def fetch(url, **options):
         """Record only source acquisition and expose a known exhausted shared budget."""
         calls.append(url)
@@ -214,7 +218,7 @@ _send(channel,{'kind':'error','cause':'timing'})
         response["final_url"] = url
         budget.update(accepted_requests=100, decoded_bytes=32 * 1048576)
         budgets.append(budget)
-        assert (response["final_url"], budget) == (
+        assert (response["final_url"], counters(budget)) == (
             DOCUMENT, {"accepted_requests": 100, "decoded_bytes": 32 * 1048576},
         ), "source acquisition must establish the trusted document origin before exhausted-budget recovery"
         return response
@@ -236,7 +240,7 @@ _send(channel,{'kind':'error','cause':'timing'})
     code, receipt, markdown = htmlurl._run_url(DOCUMENT, render_js=True)
     # THEN a never-admitted search remains timing partial with unchanged counters; a slow exit ends by SIGKILL.
     assert (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["snapshot"]["kind"],
-            calls, budgets, [process.returncode in (0, -9) for process in processes]) == (
+            calls, [counters(budget) for budget in budgets], [process.returncode in (0, -9) for process in processes]) == (
         0, "partial", "initial_html_timeout_fallback", [DOCUMENT],
         [{"accepted_requests": 100, "decoded_bytes": 32 * 1048576}], [True],
     ), "recovery-blocked POST must make zero new acquisitions or quota charges rather than invent a resource admission"

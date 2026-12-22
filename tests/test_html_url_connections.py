@@ -1,0 +1,181 @@
+"""One capture looks up each host once and keeps one connection per origin, without sending a request twice."""
+
+import contextlib
+import http.client
+import queue
+import socket
+import threading
+
+import pytest
+
+from brewdoc import htmlurl
+from brewdoc.common import BrewdocError
+from inspection_contract import readable_markdown
+from test_html_js_content import native_supported
+from test_html_url import Socket
+
+A, B = "https://a.test", "https://b.test"
+PUBLIC = "93.184.216.34"
+
+
+def answer(body=b"ok", *headers, status="200 OK", length=True, version="1.1"):
+    """Return the raw bytes of one HTTP answer."""
+    lines = ["HTTP/%s %s" % (version, status), "Content-Type: text/plain", *headers]
+    lines += ["Content-Length: %d" % len(body)] if length else []
+    return "\r\n".join(lines).encode() + b"\r\n\r\n" + body
+
+
+class Server:
+    """Answer requests on real socket pairs. An answer of None ends the connection without a word."""
+
+    def __init__(self, monkeypatch, answers, addresses=None):
+        self.answers, self.addresses = answers, addresses or {}
+        self.lookups, self.seen, self.threads = [], [], []
+        self.unsettled = queue.Queue()
+        monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
+        monkeypatch.setattr(htmlurl, "_connect", self.connect)
+
+    def lookup(self, host, port, deadline):
+        """Give a host's addresses. A second question gets a private one, like a rebinding attack."""
+        self.lookups.append(host)
+        return self.addresses.get(host, (PUBLIC,)) if self.lookups.count(host) == 1 else ("10.0.0.5",)
+
+    def connect(self, url, address, deadline, connect_deadline=None):
+        """Open one numbered connection."""
+        ours, theirs = socket.socketpair()
+        for stream, option in ((ours, socket.SO_RCVBUF), (theirs, socket.SO_SNDBUF)):
+            stream.setsockopt(socket.SOL_SOCKET, option, 1 << 18)  # A whole answer fits, so sending never waits.
+        thread = threading.Thread(target=self.serve, args=(theirs, len(self.threads) + 1, url), daemon=True)
+        self.threads.append(thread)
+        connection = http.client.HTTPConnection(url.split("/")[2], timeout=10)
+        connection.auto_open = 0
+        connection.sock = ours
+        thread.start()
+        return connection
+
+    def serve(self, stream, number, url):
+        """Record and answer requests until the client leaves or the answer ends the connection.
+        A request is settled once its answer is sent and, if it is the last one, the connection is closed."""
+        origin = "/".join(url.split("/")[:3])
+        ends = False
+        with contextlib.suppress(OSError), stream, stream.makefile("rb") as reader:
+            while line := reader.readline():
+                method, target, _ = line.decode().split()
+                headers = dict(http.client.parse_headers(reader).items())
+                body = reader.read(int(headers.get("Content-Length", 0)))
+                self.unsettled.put(target)
+                self.seen.append((number, method, origin + target, headers["Connection"], len(body)))
+                reply = self.answers.get(origin + target, answer())
+                ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply
+                stream.sendall(reply or b"")
+                if ends:
+                    break
+                self.unsettled.task_done()
+        if ends:
+            self.unsettled.task_done()
+
+    def finished(self):
+        """Say whether every connection has ended."""
+        for thread in self.threads:
+            thread.join(5)
+        return not any(thread.is_alive() for thread in self.threads)
+
+
+def asked(server, urls):
+    """Fetch addresses one after the other as one capture, and return each body or reason."""
+    budget = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}
+    results = []
+    for url in urls:
+        try:
+            results.append(htmlurl._fetch(url, kind="api", budget=budget)["body"].decode())
+        except BrewdocError as exc:
+            results.append(str(exc))
+        server.unsettled.join()
+    budget["connections"].close()
+    return results
+
+
+@pytest.mark.parametrize("answers,urls,results,seen,lookups", [
+    ({}, [A + "/1", A + "/2", A + "/3"], ["ok"] * 3, [(1, "/1"), (1, "/2"), (1, "/3")], ["a.test"]),
+    ({}, [A + "/1", B + "/2", A + "/3", B + "/4"], ["ok"] * 4, [(1, "/1"), (2, "/2"), (1, "/3"), (2, "/4")],
+     ["a.test", "b.test"]),
+    ({}, [A + "/1", "http://a.test/2", A + "/3"], ["ok"] * 3, [(1, "/1"), (2, "/2"), (1, "/3")], ["a.test"]),
+    ({A + "/1": answer(b"", "Location: /2", status="302 Found")}, [A + "/1", A + "/3"], ["ok"] * 2,
+     [(1, "/1"), (1, "/2"), (1, "/3")], ["a.test"]),
+    ({A + "/1": answer(b"no", status="404 Not Found")}, [A + "/1", A + "/2"], ["no", "ok"],
+     [(1, "/1"), (1, "/2")], ["a.test"]),
+    ({A + "/1": answer(b"", status="204 No Content")}, [A + "/1", A + "/2"], ["", "ok"],
+     [(1, "/1"), (1, "/2")], ["a.test"]),
+    ({A + "/1": answer(b"ok", "Connection: close")}, [A + "/1", A + "/2"], ["ok"] * 2,
+     [(1, "/1"), (2, "/2")], ["a.test"]),
+    ({A + "/1": answer(b"ok", "X-Then: close")}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
+    ({A + "/1": answer(b"ok", length=False)}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
+    ({A + "/1": answer(b"ok", version="1.0")}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
+    ({A + "/1": answer() + b"x" * 20000}, [A + "/1", A + "/2"], ["ok"] * 2, [(1, "/1"), (2, "/2")], ["a.test"]),
+    ({A + "/1": answer(b"ok", "Content-Encoding: br")}, [A + "/1", A + "/2"], ["URL content encoding refused", "ok"],
+     [(1, "/1"), (2, "/2")], ["a.test"]),
+    ({A + "/2": None}, [A + "/1", A + "/2", A + "/3"], ["ok", "URL transport failed", "ok"],
+     [(1, "/1"), (1, "/2"), (2, "/3")], ["a.test"]),
+    ({A + "/1": answer(b"", "Location: https://inside.test/x", status="302 Found")}, [A + "/1", A + "/2"],
+     ["URL private or special-use destination refused", "ok"], [(1, "/1"), (1, "/2")], ["a.test", "inside.test"]),
+], ids=["same-host", "two-hosts", "two-schemes", "redirect", "error-page", "empty-answer", "server-says-close",
+        "server-closes", "answer-ends-with-connection", "old-protocol", "unasked-bytes", "refused-answer",
+        "dropped-request", "redirect-to-a-private-host"])
+def test_one_capture_reuses_only_a_connection_that_is_certainly_free(monkeypatch, answers, urls, results, seen, lookups):
+    # GIVEN a server that keeps connections open unless its answer ends them
+    server = Server(monkeypatch, answers, {"inside.test": ("192.168.0.7",)})
+    # WHEN one capture asks for several addresses
+    bodies = asked(server, urls)
+    # THEN each request is sent once, on a free connection or a new one
+    assert (bodies, [(number, "/" + url.split("/", 3)[3]) for number, _, url, _, _ in server.seen], server.lookups,
+            server.finished()) == (results, seen, lookups, True), \
+        "reuse must neither repeat a request nor trust a used connection"
+
+
+def test_search_request_never_shares_a_connection(monkeypatch):
+    # GIVEN a search service that already has an open connection
+    server = Server(monkeypatch, {})
+    connections = htmlurl._Connections()
+    deadline = htmlurl.time.monotonic() + 10
+    bodies = [htmlurl._request(A + "/1", deadline, "*/*", connections=connections, **options)["body"]
+              for options in ({}, {"search_body": b"{}"}, {})]
+    assert bodies == [b"ok"] * 3, "all three requests must succeed"
+    # WHEN the capture ends
+    connections.close()
+    # THEN the search had a connection of its own, which was not kept
+    assert (server.seen, server.finished()) == ([
+        (1, "GET", A + "/1", "keep-alive", 0), (2, "POST", A + "/1", "close", 2), (1, "GET", A + "/1", "keep-alive", 0)], True), \
+        "a request with a body must not depend on an older connection"
+
+
+@native_supported
+def test_twelve_modules_of_one_host_need_one_lookup_and_one_connection(monkeypatch):
+    # GIVEN a page that imports twelve modules, each from the same host
+    modules = {"%s/m%d.js" % (A, n): answer(b"window.n=(window.n||0)+1", "Content-Type: text/javascript").replace(
+        b"Content-Type: text/plain\r\n", b"") for n in range(12)}
+    page = ("<html><body><p>0</p><script type=module>%s;document.querySelector('p').textContent=window.n+' modules'"
+            "</script></body></html>" % ";".join("import './m%d.js'" % n for n in range(12))).encode()
+    server = Server(monkeypatch, {A + "/": answer(page).replace(b"text/plain", b"text/html"), **modules})
+    # WHEN the page is rendered
+    code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    # THEN every address is asked for once, on one connection, which ends with the capture
+    assert (code, readable_markdown(markdown), receipt["acquisition"]["capture_status"], server.lookups,
+            [(number, url) for number, _, url, _, _ in server.seen], server.finished()) == (
+        0, "12 modules\n", "partial", ["a.test"],
+        [(1, A + "/"), *[(1, "%s/m%d.js" % (A, n)) for n in range(12)]], True), \
+        "a capture must not open one connection per file"
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_slow_answer_may_use_the_whole_remaining_time(monkeypatch, scheme):
+    # GIVEN an address whose connect phase may take 3 of 30 seconds
+    stream = Socket(PUBLIC)
+    monkeypatch.setattr(htmlurl.socket, "socket", lambda *args: stream)
+    monkeypatch.setattr(htmlurl.truststore.SSLContext, "wrap_socket", lambda context, sock, **options: sock)
+    monkeypatch.setattr(htmlurl.time, "monotonic", lambda: 100.0)
+    assert stream.timeouts == [], "no limit is set before connecting"
+    # WHEN the connection is open
+    connection = htmlurl._connect(scheme + "://a.test/1", PUBLIC, 130.0, 103.0)
+    # THEN only the connect phase was limited to its share
+    assert (connection.sock, stream.timeouts[0], stream.timeouts[-1]) == (stream, 3.0, 30.0), \
+        "a server that thinks for some seconds must not fail"
