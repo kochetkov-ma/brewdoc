@@ -151,9 +151,9 @@ def test_formula_artifact_budget_survives_inventory_and_archive_reopening(tmp_pa
     ), "retrieval refusal must close every real archive and member across both read phases"
 
 
-# A native limit in the inspection adds one more archive pass, which must close its seven members too.
+# A native limit in the inspection adds one more archive pass, which must close its members too.
 @pytest.mark.parametrize(("key", "limit", "opened"), [
-    (*OPERATION_LIMITS[0], (3, 15)), (*OPERATION_LIMITS[1], (4, 22)), (*OPERATION_LIMITS[2], (4, 22))])
+    (*OPERATION_LIMITS[0], (3, 15)), (*OPERATION_LIMITS[1], (4, 23)), (*OPERATION_LIMITS[2], (4, 23))])
 @pytest.mark.parametrize("destination", ["calc.json", "new-parent/calc.json"], ids=["existing", "new-parent"])
 def test_run_aggregate_refusal_preserves_outputs_and_creates_no_stages(
         tmp_path, monkeypatch, key, limit, opened, destination):

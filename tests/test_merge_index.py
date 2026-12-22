@@ -68,20 +68,20 @@ def merged_cells(context, *addresses):
 
 def loop_steps(work):
     """Count the loop steps of one call, which do not depend on the host."""
-    monitoring, steps = sys.monitoring, 0
+    monitoring, tool, steps = sys.monitoring, 3, 0         # 3 is free, cProfile holds PROFILER_ID
 
     def count(*_event):
         nonlocal steps
         steps += 1
 
-    monitoring.use_tool_id(monitoring.PROFILER_ID, "loop steps")
+    monitoring.use_tool_id(tool, "loop steps")
     try:
-        monitoring.register_callback(monitoring.PROFILER_ID, monitoring.events.JUMP, count)
-        monitoring.set_events(monitoring.PROFILER_ID, monitoring.events.JUMP)
+        monitoring.register_callback(tool, monitoring.events.JUMP, count)
+        monitoring.set_events(tool, monitoring.events.JUMP)
         work()
     finally:
-        monitoring.set_events(monitoring.PROFILER_ID, 0)
-        monitoring.free_tool_id(monitoring.PROFILER_ID)
+        monitoring.set_events(tool, 0)
+        monitoring.free_tool_id(tool)
     return steps
 
 

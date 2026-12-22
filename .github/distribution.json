@@ -51,16 +51,19 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_features": [
-    "Plain `--url` now uses Auto to run bounded JavaScript when the page appears incomplete. This default uses GET only and may fetch additional resources. Use `--no-render-js` or `--render-js never` for static capture.",
-    "The Windows x64 standalone bundle now supports JavaScript. Python installations also support JavaScript on Windows x64 and Alpine Linux x64 and ARM64."
-  ],
+  "release_features": [],
   "release_fixes": [
-    "If the JavaScript engine is unavailable, the default mode keeps usable initial content or an embedded summary and marks the capture as partial. An empty shell without enough content still fails."
+    "Workbooks (XLSX, XLSM, XLSB, XLS, ODS): sheets above 100,000 cells, counting empty cells between filled ones, could lose rows, show dates as numbers or come out empty. They now keep all rows and their dates. In Excel formats, a sheet that spans an extremely large range still shows dates as stored numbers and says so.",
+    "Workbooks: if errors, missing results, merged ranges or blanks could not be checked, the sheet keeps all its values and says so. A sheet whose cells could be missing is refused by name with the reason.",
+    "ODS: the text of a cell comment no longer appears as the value of an otherwise empty cell.",
+    "Workbooks: a formula saved with an empty result shows `[missing cached result]` instead of `[blank]`.",
+    "EPUB: numeric superscripts are kept. A power written as `10<sup>6</sup>` becomes `10⁶` instead of `106`.",
+    "Command line: closing the output early, for example with `brewdoc report.pdf | head -n 1`, no longer prints a Python traceback. An interrupted write exits with code 1.",
+    "`--url`: a page whose scripts exceed a hard quota is always refused. Before, a timeout could hide this and return a partial capture.",
+    "`--url`: a finished result is no longer discarded as a worker crash in a rare race.",
+    "Python API: `read_formulas`, `list_book_artifacts` and `read_book_artifact` raise `BrewdocError` for damaged or encrypted sheets, and `render_epub` does so for a missing file."
   ],
-  "release_examples": [
-    "brewdoc --url https://quotes.toscrape.com/js-delayed/ --out quotes.md"
-  ],
+  "release_examples": [],
   "releases": {
     "0.2.0": {
       "source_sha": "dc1f0c7fdedeec024840127ed989e1f58416762a",
