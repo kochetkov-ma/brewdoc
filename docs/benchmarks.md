@@ -63,7 +63,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 ## Which tool finds the main text of a saved web page?
 
-**Trafilatura is best with an F1 of 0.883, BrewDoc has 0.849.** Trafilatura leaves out clearly more menus and other unwanted text. BrewDoc keeps the most of the main text, recall 0.980.
+**Trafilatura is best with an F1 of 0.883, BrewDoc has 0.849.** Trafilatura leaves out clearly more menus and other unwanted text. BrewDoc keeps the most of the main text, recall 0.980. With default output BrewDoc has an F1 of 0.741 and Trafilatura 0.885.
 
 | Tool | F1 | Precision | Recall |
 |---|---:|---:|---:|

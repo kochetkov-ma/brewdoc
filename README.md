@@ -80,7 +80,7 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 
 **Which tool reads PDF pages best?** 200 pages, no OCR, no AI models. 1.000 is perfect. We studied these pages while writing BrewDoc, so expect lower scores on new files. The table shows four of the seven tools we measured.
 
-**anydoc and LiteParse are clearly better at tables.** In text order and headings BrewDoc and LiteParse are about equal. BrewDoc ran with `--body-only`.
+**anydoc and LiteParse are clearly better at tables.** In text order and headings BrewDoc and LiteParse are about equal. BrewDoc ran with `--body-only`. With its default output, which adds facts about the source, it is last in text order and tables.
 
 | Tool | Text order | Tables | Headings |
 |---|---:|---:|---:|
