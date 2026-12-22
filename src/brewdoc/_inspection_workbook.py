@@ -638,7 +638,8 @@ def _odf_rows(table: ET.Element, hidden: bool = False):
 
 
 def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
-               context: InspectionContext, document: str, styles: dict, *, cells: bool = True) -> None:
+               context: InspectionContext, document: str, styles: dict, *,
+               names: tuple[str, ...] | None = None) -> None:
     sheet = _odf_attr(table, "name", default="[unnamed sheet]")
     row_number, last_row, last_column = 1, 0, 0
     ranges = []
@@ -646,7 +647,7 @@ def _odf_sheet(table: ET.Element, base: dict, ordinal: int,
     context.finding(document, "hidden_structures", "sheet", _location(base, sheet, ordinal),
                     state="hidden" if style.get("display") == "false" else "visible",
                     source_attributes=dict(table.attrib))
-    for row, hidden in _odf_rows(table) if cells else ():
+    for row, hidden in _odf_rows(table) if names is None or sheet in names else ():
         repeat_rows = int(_odf_attr(row, "number-rows-repeated", default="1"))
         if repeat_rows < 1:
             raise ValueError("invalid ODS repeated row count")
@@ -751,8 +752,7 @@ def _inspect_ods(members: tuple, context: InspectionContext, document: str, *, p
                                                    if _local_name(node.tag) == "table"), 1):
                 try:
                     _odf_sheet(table, {"part": part, "member_ordinal": ordinal}, sheet_ordinal,
-                               context, document, styles,
-                               cells=names is None or _odf_attr(table, "name") in names)
+                               context, document, styles, names=names)
                 except ValueError as exc:
                     context.problem(document, WORKBOOK_CAPABILITIES, str(exc),
                                     {"kind": "package", "part": part, "member_ordinal": ordinal})
@@ -1051,12 +1051,15 @@ def _calamine_points(path: Path, sheet: str) -> set[tuple[int, int]]:
     """List every cell python-calamine fills in one XLSX or XLSB sheet; their rectangle is its allocation."""
     suffix, budget, points = path.suffix.lower(), _ZipBudget(), set()
     with zipfile.ZipFile(path) as package:
-        part = _sheet_parts(package, suffix, budget).get(sheet)
-        if part is None:
+        # python-calamine matches part names in any letter case and with either separator.
+        members = {info.filename.replace("\\", "/").lower(): info for info in package.infolist()}
+        info = members.get(_sheet_parts(package, suffix, budget).get(sheet, "").lower())
+        if info is None:
             return points
+        part = info.filename
         row = column = 0
         if suffix != ".xlsb":
-            data = _zip_member_bytes(package, part, budget)
+            data = _zip_member_bytes(package, info, budget)
             try:
                 _xml_preflight(data, part, budget)
                 root = ET.fromstring(data)
@@ -1078,7 +1081,7 @@ def _calamine_points(path: Path, sheet: str) -> set[tuple[int, int]]:
         # Styled blanks can fill more than one member allowance; only the operation total bounds this pass.
         budget.limits["member_bytes"] = budget.limits["consumed_bytes"]
         for kind, payload, _where, _component in iter_biff12(
-                _zip_member_bytes(package, part, budget), _GridScan(), "", {}):
+                _zip_member_bytes(package, info, budget), _GridScan(), "", {}):
             if kind == 146:                       # the reader stops with the sheet data
                 break
             if kind == 0:
@@ -1104,7 +1107,8 @@ def _scan_grid(path: Path, sheets: tuple[str, ...] | None = None) -> _GridScan:
             skipped = set()
             if sheets is not None and suffix != ".ods":
                 parts = _sheet_parts(package, suffix, _ZipBudget())
-                skipped = set(parts.values()) - {parts[name] for name in sheets if name in parts}
+                if parts.keys() >= set(sheets):     # a generated display name cannot be matched to its part
+                    skipped = set(parts.values()) - {parts[name] for name in sheets}
             for ordinal, info in enumerate(package.infolist(), 1):
                 if not info.filename.endswith((".xml", ".rels", ".bin")) or info.filename in skipped:
                     continue

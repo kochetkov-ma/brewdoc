@@ -292,6 +292,20 @@ def test_xlsb_with_more_styled_blanks_than_one_member_allows_keeps_its_values(tm
         "a complete table must not be refused because native facts could not be read")
 
 
+@pytest.mark.corpus
+def test_xlsb_sheet_part_stored_in_another_letter_case_keeps_its_values(tmp_path):
+    # GIVEN a sheet part whose archive name differs from its relationship only in letter case
+    path = tmp_path / "case.xlsb"
+    with zipfile.ZipFile(FIXTURES / "xlsb/calamine-date.xlsb") as source, zipfile.ZipFile(path, "w") as target:
+        for info in source.infolist():
+            target.writestr(info.filename.replace("worksheets/sheet1.bin", "Worksheets/Sheet1.bin"), source.read(info))
+    # WHEN calamine loads it although the native reader cannot find it
+    code, _receipt, markdown = brewdoc.run(path)
+    # THEN the complete sheet is not refused
+    assert (code, body(markdown)) == (0, sheet_body("Sheet1", "A1:B3", "AB", DATE_ROWS % ((".0",) * 3))), (
+        "a part that calamine can open must not be reported as missing")
+
+
 def test_unselected_sheets_do_not_spend_the_budget_of_a_selected_sheet(tmp_path, monkeypatch):
     # GIVEN a workbook whose sheets together exceed the element limit that the selected sheet fits
     path = formula_book(tmp_path / "book.xlsx")
@@ -322,6 +336,35 @@ def test_sheet_that_could_lose_cells_is_refused_by_name(tmp_path, monkeypatch, r
     assert (code, receipt["reason"], markdown) == (
         1, "sheet 'Big' cannot be rendered completely: " + reason, ""), (
         "a possibly incomplete sheet must be refused with its name and limit")
+
+
+def test_ods_sheet_that_native_reading_leaves_early_is_refused_above_the_load_limit(tmp_path, monkeypatch):
+    # GIVEN values below an invalid repeat count that ends native reading, in a range above the load limit
+    path, value = tmp_path / "early.ods", '<table:table-cell office:value-type="float" office:value="%d"/>'
+    path.write_bytes(_ods("".join("<table:table-row>%s</table:table-row>" % cells for cells in (
+        value % 1 + '<table:table-cell table:number-columns-repeated="150"/>' + value % 2,
+        '<table:table-cell table:number-columns-repeated="0"/>' + value % 3))))
+    monkeypatch.setattr("brewdoc.sheets.MAX_GRID_CELLS", 100)
+    # WHEN it is converted from stored values
+    code, receipt, markdown = brewdoc.run(path)
+    # THEN the rows after the invalid count are not dropped silently
+    assert (code, receipt["reason"], markdown) == (
+        1, "sheet 'Inputs' cannot be rendered completely: unreadable cells in a range above 100 cells", ""), (
+        "stored values from an unfinished native read must never pass as a complete sheet")
+
+
+def test_selected_ods_sheet_without_a_stored_name_keeps_its_cells(tmp_path):
+    # GIVEN a table that has no name attribute
+    named, path = tmp_path / "named.ods", tmp_path / "unnamed.ods"
+    named.write_bytes(_ods('<table:table-row><table:table-cell office:value-type="float" office:value="7"/>'
+                           "</table:table-row>"))
+    with zipfile.ZipFile(named) as source, zipfile.ZipFile(path, "w") as target:
+        for info in source.infolist():
+            target.writestr(info.filename, re.sub(rb' table:name="[^"]*"', b"", source.read(info)))
+    # WHEN it is selected by the name that the converter lists
+    markdown, _tally = brewdoc.render_book(path, sheets=("[unnamed sheet]",))
+    # THEN reading only the selected sheet still finds it
+    assert "| 1 | A1: 7.0 |" in markdown.splitlines(), "a generated name must select the cells it stands for"
 
 
 def test_service_reuses_independent_inspection_and_saves_exact_report_with_readable_output(tmp_path, monkeypatch):

@@ -237,10 +237,12 @@ def _complete_cells(report: dict | None) -> bool:
 def _sheet_values(book, path: Path, name: str, alias: str | None, cells: list, blanks: set, scan, ordinal: int):
     """Load calamine values, or refuse a sheet whose cells could be lost; None means complete stored values."""
     gap = None if scan is None or ordinal in scan.finished else scan.stopped()
-    lost = bool(gap or scan is not None and ordinal in scan.lost)
+    suffix = path.suffix.lower()
+    # Every ZIP reader marks a sheet as finished; a native error can end one early without any limit.
+    lost = scan is not None and bool(gap or ordinal in scan.lost or suffix != ".xls" and ordinal not in scan.finished)
     if alias is not None:
         try:
-            if path.suffix.lower() in (".ods", ".xls"):
+            if suffix in (".ods", ".xls"):
                 allocated = [point for point in cells if point not in blanks]
             elif lost or scan is not None and None in scan.lost or _span(cells) > MAX_GRID_CELLS:
                 allocated = _calamine_points(path, alias)
