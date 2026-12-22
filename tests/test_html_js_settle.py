@@ -14,12 +14,27 @@ from brewdoc.common import BrewdocError
 from brewdoc.htmljs import OMISSIONS, render
 from test_html_js import AVAILABLE
 from test_html_timeout import CHAPTER, URL, _html_response, _replace_worker
+from test_html_timeout_guards import WORKER_BOOT
 from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, static_page
 
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason='Optional public native API is unavailable.')
 
 SOFT_WINDOW = 6.0
-# A page timer that fires only if capture stays open; unlike wall time it ignores how long the worker takes to start.
+# Run the real capture on a clock moved only by its own sleeps: engine start-up and host load take no page time.
+SIMULATED_CLOCK = WORKER_BOOT + """
+from types import SimpleNamespace
+from brewdoc import htmljs
+clock=[time.monotonic()]
+def advance(seconds):
+    clock[0]+=seconds
+htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=advance)
+htmljs._CHILD_ONLY=True
+fields=('soft_window','deadline','content_targets')
+result=htmljs._guarded_call(lambda:htmljs._capture(bootstrap['source'],bootstrap['url'],channel,
+    *(bootstrap[name] for name in fields)),protect=True)
+_send(channel,{'kind':'result','result':result})
+"""
+# A page timer that fires only if capture stays open.
 HELD_OPEN = ';setTimeout(()=>{document.querySelector("#result").textContent="held open"},%d)'
 IDLE = {'requests': 0, 'timers': 0, 'modules': 0, 'promises': 0, 'jobs': False}
 FAILED = 'https://fixture.test/data?token=[redacted]'
@@ -74,6 +89,7 @@ def test_delayed_writes_wait_only_for_empty_targets_within_the_soft_window(monke
             f'setTimeout(function() {{ document.{lookup}.innerHTML += "<p>Carbide</p>" }}, {delay});'
             '</script></body></html>').encode()
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
     assert (body.count(b'setTimeout'), body.count(b'x')) == (1, 240), 'one delayed write beside hidden text'
     # WHEN rendering under a finite soft window
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
@@ -115,6 +131,7 @@ def test_nonblocking_timers_stay_pending_beside_an_inline_content_writer(monkeyp
     # GIVEN an initially empty target and delayed work that cannot establish initial content
     body = ('<html><body><h1>Catalog</h1><div id="rows"></div><script>' + script + '</script></body></html>').encode()
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
     assert body.count(b'innerHTML') == 1, 'one candidate write must be present in the source'
     # WHEN settling the rendered page
     code, receipt, _ = htmlurl._run_url(URL, render_js='auto')
@@ -177,8 +194,9 @@ def _js_url(tmp_path, body, snapshot, timeout=10.0, kind='javascript_dom', **cha
                  ('article', 'partial', [], 0, {**IDLE, 'timers': 2}, {'promise_jobs': 0, 'timer_callbacks': 0}),
                  id='animation-frame-loop-does-not-block'),
 ])
-def test_capture_finishes_on_quiescence_well_before_the_soft_window(script, expected):
+def test_capture_finishes_on_quiescence_well_before_the_soft_window(monkeypatch, script, expected):
     # GIVEN useful content plus work that is pending but not blocking settle.
+    _replace_worker(monkeypatch, SIMULATED_CLOCK)
     source = '<html><body><p id="result">article</p><script>' + script + HELD_OPEN % 3000 + '</script></body></html>'
     # WHEN capture runs with a soft window twice as long as the held-open timer.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 30, soft_window=SOFT_WINDOW)
@@ -191,7 +209,7 @@ def test_capture_finishes_on_quiescence_well_before_the_soft_window(script, expe
 def test_animation_frame_loop_beside_a_slow_fetch_never_spends_the_timer_cap():
     # GIVEN a page looping on animation frames while its one fetch answers after five seconds.
     script = ('function frame(){requestAnimationFrame(frame)}frame();'
-              'fetch("/data").then(r=>r.text()).then(t=>{document.querySelector("#result").textContent=t})' + HELD_OPEN % 9000)
+              'fetch("/data").then(r=>r.text()).then(t=>{document.querySelector("#result").textContent=t})' + HELD_OPEN % 11000)
     source = '<html><body><p id="result">article</p><script>' + script + '</script></body></html>'
 
     def fetch(request):
@@ -762,8 +780,9 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 
 @pytest.mark.parametrize(('script', 'expected'), [
     pytest.param('try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
-                 (1, 'refused', 'javascript', ''), id='exceeded-quota-refuses'),
-    pytest.param('while(true){}', (0, 'partial', None, 'Catalog\n'), id='plain-timing-falls-back'),
+                 (1, 'refused', 'javascript', None, ''), id='exceeded-quota-refuses'),
+    pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
+                 id='plain-timing-falls-back'),
 ])
 def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypatch, script, expected):
     # GIVEN a runaway script whose worker gets no processor time once it has reported timing.
@@ -775,6 +794,41 @@ def test_quota_refusal_survives_a_worker_stalled_after_its_timing_stop(monkeypat
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
     acquisition = receipt['acquisition']
     # THEN an exceeded quota still refuses, and only pure timing publishes the original HTML.
-    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown, len(processes)) == (
+    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], acquisition['snapshot']['kind'],
+            markdown, len(processes)) == (
         *expected, 1,
     ), 'a parent cancellation must never turn a hard quota refusal into a successful fallback'
+
+
+_PRODUCT_WORKER = 'import os,sys\nfrom brewdoc import htmljs\nhtmljs._worker_fd(int(sys.argv[1]),os.getppid())\n'
+_REFUSED = (1, 'refused', 'javascript', '')
+
+
+@pytest.mark.parametrize(('worker', 'expected'), [
+    pytest.param(_PRODUCT_WORKER, (0, 'settled', None, 'Iron\n', [0]), id='finished-result'),
+    pytest.param(_PRODUCT_WORKER + 'os._exit(3)', (*_REFUSED, [3]), id='crash-after-result'),
+    pytest.param(WORKER_BOOT + 'import os\nos.write(int(sys.argv[1]),b"\\0\\0\\1\\0{")', (*_REFUSED, [0]), id='truncated-result'),
+    pytest.param(WORKER_BOOT + 'import os\nos._exit(3)', (*_REFUSED, [3]), id='crash-without-result'),
+    pytest.param(WORKER_BOOT, (*_REFUSED, [0]), id='exit-without-result'),
+])
+def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, worker, expected):
+    # GIVEN a parent that polls too early and resumes only after its worker has exited.
+    body = b'<html><body><p>Catalog</p><script>document.querySelector("p").textContent="Iron"</script></body></html>'
+    monkeypatch.setattr(htmlurl, '_fetch', lambda url, **options: _html_response(body, **options))
+    processes = _replace_worker(monkeypatch, worker)
+    poll, polls = htmljs._poll, []
+
+    def paused(channel, timeout):
+        """Report nothing on the first poll, after waiting for the worker to exit."""
+        polls.append(processes[0].wait(60))
+        return len(polls) > 1 and poll(channel, timeout)
+
+    monkeypatch.setattr(htmljs, '_poll', paused)
+    assert (processes, polls) == ([], []), 'the first poll must belong to this capture'
+    # WHEN the parent checks the exit of a worker whose answer it has not seen.
+    code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js='always', body_only=True))
+    acquisition = receipt['acquisition']
+    # THEN a complete result from a clean exit is kept, and every crash or missing answer still refuses.
+    assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown,
+            [process.returncode for process in processes]) == expected, (
+        'a scheduling pause must neither discard a finished result nor accept a failed worker')
