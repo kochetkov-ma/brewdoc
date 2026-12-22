@@ -12,7 +12,9 @@ This is the only time BrewDoc uses the network. How the content prints is on the
 
 ## Pages that need scripts
 
-Many pages load their content with JavaScript. BrewDoc looks at the page first and runs its scripts only when content seems to be missing.
+**A page that builds its content with scripts will most likely fail.** In our [test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages) with 20 such pages BrewDoc found 4 of 112 facts and refused most pages. Take [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle`, which found all 112, or save the page in your browser and convert the file.
+
+BrewDoc runs the scripts of a page only when content seems to be missing. Simple scripts can work.
 
 | Option | What happens |
 |---|---|
@@ -31,7 +33,7 @@ Read the first line of the output, the [receipt](receipt.md#web-addresses).
 
 | Receipt | Meaning |
 |---|---|
-| `"file_ok": true`, `capture_status` is `static` | Converted as loaded. No script ran, or they changed nothing |
+| `"file_ok": true`, `capture_status` is `static` | Converted as loaded. No script ran, or they changed nothing. Text that the page loads later can be missing without a warning |
 | `"file_ok": true`, `capture_status` is `settled` | Scripts ran and came to rest |
 | `"file_ok": true`, `capture_status` is `partial` | Converted, but something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
 | `"file_ok": false` | Nothing was written. `reason` names the cause, `hint` the next step |
@@ -59,10 +61,10 @@ BrewDoc follows up to 10 redirects, by the server or by a page that only forward
 | `URL TLS certificate refused` | Expired or unknown certificate | Check the address |
 | `URL HTTP status refused: 404` | The server has no such page | Check the address |
 | `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save the page in your browser and convert the file |
-| `URL captcha or bot challenge refused` | The site blocks programs | Same |
+| `URL captcha or bot challenge refused` | The site blocks programs, or a short page only looks like that | Same |
 | `URL document does not match its media type` | The server names the wrong format | Download the file, give it the right ending and convert it |
-| `URL page has no readable text without its scripts` | The scripts did not run | Add `--render-js always` |
-| `URL page has no readable text`, nothing after it | Empty page, or only menus, forms and pictures | Check the address in a browser |
+| `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
+| `URL page has no readable text`, nothing after it | Empty page, only menus, forms and pictures, or its scripts do not work here | Check the address in a browser |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 | `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Save the page in your browser and convert the file |

@@ -77,18 +77,22 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 ## Which tool finds the facts on live web pages?
 
-TODO:live-verdict
+**On pages that need scripts BrewDoc finds almost nothing: 4 of 112 facts.** Lightpanda finds all 112 and Crawl4AI 100 when told to wait for the page. BrewDoc finds every fact on static pages, and about as many as the best on mixed pages.
+
+BrewDoc refused 29 of its 40 loads of script pages, marked 9 as partial and passed 2 as complete with 1 of 6 facts. In 120 loads 0.11.0 called an empty file a success 14 times, 0.12.0 never.
 
 | Tool | Static pages | Mixed pages | Script pages |
 |---|---:|---:|---:|
-| BrewDoc 0.12.0 | TODO:live | TODO:live | TODO:live |
-| Crawl4AI 0.9.6, a full browser | TODO:live | TODO:live | TODO:live |
-| Lightpanda 1.0.10 | TODO:live | TODO:live | TODO:live |
-| webclaw 0.7.11 | TODO:live | TODO:live | TODO:live |
-| Trafilatura 2.4.0 | TODO:live | TODO:live | TODO:live |
-| Defuddle 0.19.13 | TODO:live | TODO:live | TODO:live |
+| BrewDoc 0.12.0 | **109 of 109** | 103 of 112 | 4 of 112 |
+| Lightpanda 1.0.10 | **109 of 109** | 102 of 112 | 17 of 112 |
+| Lightpanda, `--wait-until networkidle` | **109 of 109** | **108 of 112** | **112 of 112** |
+| Crawl4AI 0.9.6 | 103 of 109 | 105 of 112 | 18 of 112 |
+| Crawl4AI, `wait_until=networkidle` | 97 of 109 | 95 of 112 | 100 of 112 |
+| webclaw 0.7.11 | 95 of 109 | 104 of 112 | 1 of 112 |
+| Trafilatura 2.4.0 | 93 of 109 | 66 of 112 | 2 of 112 |
+| Defuddle 0.19.13 | 89 of 109 | 65 of 112 | 1 of 112 |
 
-60 public pages, 20 of each kind, loaded from GitHub's data centre, which some sites treat differently. We chose them. The facts were written down in a browser before any tool ran, and the better of two attempts counts.
+60 public pages, 20 of each kind, loaded from GitHub's data centre, which some sites treat differently. We chose them. The facts were read in a browser before any tool ran, and the better of two attempts counts.
 
 ## Can a small language model work with it?
 

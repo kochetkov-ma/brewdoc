@@ -11,7 +11,7 @@ Facts on this page were checked on 2026-12-21 and 2026-12-22 in each project's o
 | Scanned pages, photos of text | [Docling](https://github.com/docling-project/docling), [LiteParse](https://github.com/run-llama/liteparse) | Both have OCR. BrewDoc has none and refuses such files |
 | PDF files with difficult tables | [Docling](https://github.com/docling-project/docling) with its AI models, or [anydoc](https://github.com/firecrawl/anydoc) and [LiteParse](https://github.com/run-llama/liteparse) without | [Measured](benchmarks.md#which-tool-reads-pdf-pages-best) at 0.930, 0.814 and 0.780. BrewDoc has 0.623 |
 | Thousands of PDF files in little time | [LiteParse](https://github.com/run-llama/liteparse), [anydoc](https://github.com/firecrawl/anydoc) | Compiled Rust programs. BrewDoc is written in Python and slower |
-| Web apps that need a real browser | [Crawl4AI](https://github.com/unclecode/crawl4ai) | Runs a full Chromium browser |
+| Web pages that build their content with scripts | [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle`, or [Crawl4AI](https://github.com/unclecode/crawl4ai) with `wait_until=networkidle` | [Measured](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages): 112 and 100 of 112 facts. BrewDoc found 4 |
 | Turn a document into LaTeX, EPUB or other formats | [Pandoc](https://pandoc.org/) | Writes many formats. BrewDoc writes only Markdown |
 | Values of PowerPoint charts | [MarkItDown](https://github.com/microsoft/markitdown) | Writes the chart data as a table. BrewDoc prints only the chart's name |
 | Know what is missing in the Markdown | BrewDoc | The [receipt](receipt.md) lists what the Markdown leaves out. Known gaps are on the [format pages](formats/README.md) |
@@ -38,7 +38,7 @@ Facts on this page were checked on 2026-12-21 and 2026-12-22 in each project's o
 
 | Tool | Scripts on the page | License, language | Download |
 |---|---|---|---|
-| BrewDoc 0.12.0 | Small built-in engine, no browser | MIT, Python | 1.05 MB, plus packages. Complete: 18 to 19 MB |
+| BrewDoc 0.12.0 | Small built-in engine, no browser. Not enough for most pages that need scripts | MIT, Python | 1.05 MB, plus packages. Complete: 18 to 19 MB |
 | [Crawl4AI](https://github.com/unclecode/crawl4ai) 0.9.6 | Full Chromium | Apache-2.0 with an attribution clause, Python | 0.5 MB, plus a browser |
 | [Lightpanda](https://github.com/lightpanda-io/browser) 1.0.10 | Own browser engine | AGPL-3.0, Zig | 28 to 31 MB |
 | [webclaw](https://github.com/0xMassi/webclaw) 0.7.11 | Inline scripts for up to 0.25 s, to collect data. Built from source it can render pages in your Chrome | AGPL-3.0, Rust | 30 to 36 MB |

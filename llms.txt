@@ -20,7 +20,7 @@ If the source holds more than the text shows, such as macros, comments or hidden
 
 Exit codes: 0 converted, 1 refused (read `reason` and `hint`), 2 wrong command (read standard error).
 
-Web pages: `acquisition.capture_status` is `partial` when something may be missing.
+Web pages: `acquisition.capture_status` is `partial` when something may be missing. Pages that build their content with scripts mostly fail: use a browser tool.
 
 One input per run. No folders, no standard input.
 

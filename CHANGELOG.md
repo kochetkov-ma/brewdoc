@@ -43,12 +43,12 @@ Every version number links to its full release notes and downloads.
 - PDF: the inspection report goes on when a picture is too large, and names it.
 - Workbooks: raised and lowered text in a cell keeps its position. The report lists the comments of `.xlsb` files.
 - Mail: damaged, mislabelled and multi-part messages convert, and the receipt names what could not be read.
-- Websites: the type of a document comes from its content, page redirects are followed, and every refusal names its cause. Scripts also run on nearly empty pages, more browser functions work, and a redirect by a script is reported. The load of your computer no longer decides which timers run.
+- Websites: the type of a document comes from its content, page redirects are followed, and refusals name a cause. Scripts also run on nearly empty pages, but most pages that need scripts still fail. A redirect by a script is reported. The load of your computer no longer decides which timers run.
 
 **Faster, smaller and easier to use**
 
 - Seven of ten test PDFs need 20 to 58% less processor work than in 0.11.1. Two long ones need 22% more, and a refused scan 5%. [Measured](docs/benchmarks.md#speed-and-memory)
-- A saved web page takes about 30% less processor work than in 0.11.1. We measured 50 real pages, and each needs at least 23% less. Pages whose scripts only now give a result can take longer.
+- A saved web page takes about 30% less processor work than in 0.11.1. We measured 50 real pages, and each needs at least 23% less. A page whose scripts run longer can take more.
 - BrewDoc loads only the reader of the format it converts, so small files need less work.
 - Large files need less memory: an `.xlsb` with 2 million cells about 580 instead of 1,950 MiB.
 - A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. The package itself grew from 0.87 to 1.05 MB, because it holds these parts and larger readers.

@@ -47,7 +47,7 @@ Emit these explicit anchors and level-two headings once, in this order:
 Under Release notes, use short Added and Fixed groups for major user-visible
 changes. Omit empty groups, minor cleanups, internal work and repeated product
 descriptions. Preserve material compatibility and limitation notes: put them first
-under Added and start them with `**Changed:**` or `**Removed:**`. Put a useful
+under Added and start them with `**Changed:**`, `**Removed:**` or `**Limit:**`. Put a useful
 minimal example or new command beside the relevant feature when it needs one;
 use commands supported by the release source. Link a real relevant PR only when
 known; otherwise omit it. Do not invent PR numbers or add live/latest badges.

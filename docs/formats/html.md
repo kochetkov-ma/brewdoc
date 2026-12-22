@@ -70,7 +70,7 @@ body content outside the selected article or main subtree and navigation inside 
 
 ## Known problems
 
-- A page that builds its content with scripts is almost empty as a local file. Convert its address with `--url`.
+- A page that builds its content with scripts is almost empty when it was downloaded without a browser. Open it in your browser, wait until it has loaded and save it there. `--url` rarely helps with [such pages](../web.md#pages-that-need-scripts).
 - A table used for page layout prints as normal text, and the choice between data and layout can be wrong.
 - Repeated buttons and "read more" links can remain.
 - Pages without `<main>` and `<article>` gain nothing from `--article`.

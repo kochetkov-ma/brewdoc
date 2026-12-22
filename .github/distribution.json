@@ -64,6 +64,7 @@
     "**Changed:** some wrong commands end with exit code 2 instead of 1. `--out` and `--artifact` refuse file names of input formats, such as `a.docx` or `page.htm`.",
     "**Changed:** in Python, `render_pdf()`, `render_doc()` and `render_presentation()` write raised and lowered text as `10^6` and `H_2O`, not `106` and `H2O`. The last two print a minus sign as `-`, not `?`.",
     "**Changed:** when the scripts of a web page reach a storage or job limit, you get the original content as a partial result instead of a refusal.",
+    "**Limit:** most web pages that build their content with scripts still fail. On 20 such pages BrewDoc found 4 of 112 facts, tools with a browser engine up to 112. [Which tool to take](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/comparison.md).",
     "**Changed:** a web page opened by `https` no longer loads scripts and data from `http` addresses, as in a browser.",
     "**Changed:** some PDF files take longer, because their inspection report used to stop at an error and now reads further.",
     "**Removed:** `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code imports one of them, install it yourself.",

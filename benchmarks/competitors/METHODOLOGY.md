@@ -114,6 +114,8 @@ that was cut off because the runner was stopped is repeated in every part.
 - **Live pages were loaded from GitHub's data centre.** All tools used the same computer and connection. A site can answer
   a data centre differently from a home: in the trial `robots.txt` of `www.who.int` returned 406 to GitHub and 200 to
   the Mac. A page that refuses the computer counts as facts not found, for every tool alike.
+- **The live run paused 12 times between two pages**, because the load was above the 3 cores, and then went on with
+  the next page. No page was loaded a third time. Every page gave at least one tool a fact.
 - **One live page was also loaded on the Mac**, once by each tool, before this part moved to GitHub: `static-001`, a
   page of man.openbsd.org. That run was stopped, and its results are not used.
 

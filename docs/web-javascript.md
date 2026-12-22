@@ -6,7 +6,7 @@ It is for people who need to know why a page came out incomplete. The short guid
 
 ## The engine
 
-BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both are part of the installation, and nothing is downloaded at run time. There is no browser, no layout and no screen.
+BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both are part of the installation, and nothing is downloaded at run time. There is no browser, no layout and no screen. **Most pages that build their whole content with scripts need more than this engine:** BrewDoc found 4 of 112 facts on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
 
 | Installation | Scripts |
 |---|---|
@@ -30,7 +30,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 
 A captcha is refused before any script runs, and so is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
 
-BrewDoc can miss a page that looks complete but loads more later. Use `--render-js always` for such a page.
+BrewDoc can miss a page that looks complete but loads more later. `--render-js always` can help with such a page.
 
 ## When the capture ends
 
@@ -153,7 +153,9 @@ The numbers for requests, sizes, timers, memory and time are on the [limits page
 
 - A redirect made by a script (`location.href = …`) is not followed.
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
-- Sites built with frameworks that need missing browser functions stay partial or are refused.
+- Most pages that build their content only in the browser, often with a framework, give little or no text. They are refused or `partial`.
+- A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
+- On some empty pages the scripts are never started, and the page is refused as one without readable text.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
 - On a very busy or slow computer a large page may hit the time limit and come out `partial`.
 - A script that waits for a long time in a loop instead of using a timer is stopped after 0.25 seconds of work. The result is `partial`.
