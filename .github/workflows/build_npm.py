@@ -33,6 +33,10 @@ REGISTRY = "https://registry.npmjs.org"
 # Issue #53 measured registry lag up to 16m24s; 20 minutes adds 3m36s of margin.
 REGISTRY_VISIBILITY_TIMEOUT = 20 * 60
 REGISTRY_POLL_INTERVAL = 15
+# npm install reads the full package list and npx also the short one; the CDN keeps each up to 5 minutes.
+PACKAGE_LISTS = ("application/json", "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*")
+# The full list grows by about 3 KB per version.
+PACKAGE_LIST_LIMIT = 5_000_000
 TOOLS = json.loads((ROOT / ".github/distribution.json").read_text(encoding="utf-8"))["npm"]
 NODE_VERSION, NPM_VERSION = TOOLS["node"], TOOLS["npm"]
 # Reviewed growth over the native archive: manifests add 0.23 MB and npm's own compression about 0.5 MB.
@@ -543,7 +547,7 @@ def verify_release(input_dir: Path) -> dict:
     return manifest
 
 
-def registry_read(url: str, timeout: float, limit: int | None = None) -> bytes | None:
+def registry_read(url: str | urllib.request.Request, timeout: float, limit: int | None = None) -> bytes | None:
     """Read one registry response; None means a 404, which the CDN may cache after publish."""
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
@@ -559,7 +563,7 @@ def registry_read(url: str, timeout: float, limit: int | None = None) -> bytes |
 
 
 def public_record(record: dict, *, deadline: float | None = None) -> bool:
-    """Accept a version only with exact metadata and bytes; a wait (deadline) also needs them at the URL of npm users."""
+    """Accept a version only with exact metadata and bytes; a wait (deadline) also needs all that npm users read."""
     metadata = record["metadata"]
     url = f"{REGISTRY}/{metadata['name']}/{metadata['version']}"
     timeout = 30 if deadline is None else min(30, deadline - time.monotonic())
@@ -575,6 +579,15 @@ def public_record(record: dict, *, deadline: float | None = None) -> bool:
         raise ValueError("Existing npm tarball URL is outside the public registry")
     if public["dist"]["integrity"] != record["integrity"]:
         raise ValueError("Existing npm version integrity differs")
+    for accept in () if deadline is None else PACKAGE_LISTS:
+        timeout = min(30, deadline - time.monotonic())
+        listing = urllib.request.Request(f"{REGISTRY}/{metadata['name']}", headers={"Accept": accept})
+        if timeout <= 0 or (body := registry_read(listing, timeout, PACKAGE_LIST_LIMIT)) is None:
+            return False
+        if (listed := json.loads(body)["versions"].get(metadata["version"])) is None:
+            return False
+        if listed["dist"]["integrity"] != record["integrity"]:
+            raise ValueError("Existing npm version integrity differs")
     # The CDN caches a 404 for 5 minutes per URL: read the URL of npm users last, so that this check cannot cause one.
     unique = location._replace(query="check=" + uuid.uuid4().hex)
     for address in (unique,) if deadline is None else (unique, location):

@@ -13,6 +13,7 @@ import subprocess
 import tarfile
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
+from urllib.request import Request
 
 import pytest
 
@@ -21,6 +22,7 @@ SPEC = importlib.util.spec_from_file_location("build_npm", ROOT / ".github/workf
 NPM = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NPM)
 LINUX, MACOS, MAIN = "brewdoc-linux-x64-glibc", "brewdoc-darwin-arm64", "brewdoc"
+FULL_LIST, SHORT_LIST = "application/json", "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*"
 SELF_CHECK = ("self-check: ok (38 checks)" + os.linesep).encode()
 
 
@@ -69,12 +71,16 @@ def registry(monkeypatch, clock):
     """Model a registry that shows an accepted package only after its processing time."""
     records = {name: package_record(name) for name in (LINUX, MACOS, MAIN)}
     state = SimpleNamespace(clock=clock, records=records, uploads=[], commands=[], diagnostics=[], tarball_urls=[], public_at={}, failures={}, missing={},
-                            cached_404_until={}, cached_tarballs={},
+                            cached_404_until={}, cached_tarballs={}, stale_list_until={}, list_reads=[],
                             delays={LINUX: 240, MACOS: 260, MAIN: 80}, tarballs={name: b"tarball of " + name.encode() for name in records})
 
     def request(url, timeout):
-        """Answer metadata and tarball reads of visible packages, 404 for the others."""
+        """Answer metadata, list and tarball reads of visible packages, 404 for the others."""
+        accept = url.get_header("Accept") if isinstance(url, Request) else None
+        url = url if accept is None else url.full_url
         name = url.split("/")[3]
+        if accept is not None:
+            state.list_reads.append((name, accept))
         if "/-/" in url:
             state.tarball_urls.append(url)
         plain = url.endswith(".tgz")
@@ -84,9 +90,10 @@ def registry(monkeypatch, clock):
             payload = state.cached_tarballs.get(name, state.tarballs[name]) if plain else state.tarballs[name]
             return http_response(payload, state.missing.get(name, 0))
         record = records[name]
-        public = {key: value for key, value in record["metadata"].items() if key != "files"}
-        return http_response(json.dumps({**public, "dist": {
-            "integrity": record["integrity"], "tarball": f"https://registry.npmjs.org/{name}/-/{name}-0.3.3.tgz"}}).encode())
+        public = {**{key: value for key, value in record["metadata"].items() if key != "files"}, "dist": {
+            "integrity": record["integrity"], "tarball": f"https://registry.npmjs.org/{name}/-/{name}-0.3.3.tgz"}}
+        versions = {} if state.stale_list_until.get((name, accept), 0) > clock.now else {"0.3.3": public}
+        return http_response(json.dumps(public if accept is None else {"name": name, "versions": versions}).encode())
 
     def upload(arguments, **options):
         """Accept one package, or fail in the way that the test selected."""
@@ -138,21 +145,26 @@ def test_publication_waits_for_both_platforms_at_once_and_only_then_sends_the_ma
     unique = [url for url in registry.tarball_urls if not url.endswith(".tgz")]
     assert (len(set(unique)), [url for url in unique if len(url.partition("?check=")[2]) != 32]) == (len(unique), []), (
         "each early read asks for its own URL")
+    assert registry.list_reads == [(name, accept) for name in registry.records for accept in (FULL_LIST, SHORT_LIST)], (
+        "only a wait reads the two package lists of npm install and npx")
 
 
-@pytest.mark.parametrize("public,cached,uploads,seconds,reads", [
-    ({}, 300, [(LINUX, []), (MACOS, []), (MAIN, [MACOS, LINUX])], 390, ["unique", "plain"] * 3),
-    ({LINUX: 0, MACOS: 0}, 40, [(MAIN, [MACOS, LINUX])], 135, ["unique"] + ["unique", "plain"] * 4),
-], ids=["first-run", "platforms-public-before"])
-def test_main_package_waits_until_npm_users_can_download_every_platform(tmp_path, registry, public, cached, uploads, seconds, reads):
-    # GIVEN a public macOS package whose plain URL still answers with a 404 from the CDN
+@pytest.mark.parametrize("public,delays,uploads,seconds,reads", [
+    ({}, {"cached_404_until": {MACOS: 300}}, [(LINUX, []), (MACOS, []), (MAIN, [MACOS, LINUX])], 390, ["unique", "plain"] * 3),
+    ({LINUX: 0, MACOS: 0}, {"cached_404_until": {MACOS: 40}}, [(MAIN, [MACOS, LINUX])], 135, ["unique"] + ["unique", "plain"] * 4),
+    ({}, {"stale_list_until": {(MACOS, FULL_LIST): 300}}, [(LINUX, []), (MACOS, []), (MAIN, [MACOS, LINUX])], 390, ["unique", "plain"]),
+    ({LINUX: 0, MACOS: 0}, {"stale_list_until": {(MACOS, SHORT_LIST): 40}}, [(MAIN, [MACOS, LINUX])], 135, ["unique", "unique", "plain"]),
+], ids=["first-run", "platforms-public-before", "old-list-for-install", "old-list-for-npx-public-before"])
+def test_main_package_waits_until_npm_users_can_install_every_platform(tmp_path, registry, public, delays, uploads, seconds, reads):
+    # GIVEN a public macOS package whose plain URL or package list still has an old answer in the CDN
     registry.public_at.update(public)
-    registry.cached_404_until[MACOS] = cached
+    for name, until in delays.items():
+        getattr(registry, name).update(until)
     # WHEN the release publishes
     NPM.publish(tmp_path)
-    # THEN the main package follows the end of that 404, and only proven bytes lead to a read of the plain URL
+    # THEN the main package follows the end of that answer, and only proven bytes lead to a read of the plain URL
     assert (registry.uploads, registry.clock.now, tarball_reads(registry, MACOS)) == (uploads, seconds, reads), (
-        "npm skips a platform package without an error while its URL answers 404")
+        "npm skips a platform package without an error while its URL answers 404 or its list lacks the version")
 
 
 def test_other_bytes_at_the_url_of_npm_users_stop_the_release_before_the_main_package(tmp_path, registry):
@@ -279,34 +291,39 @@ def public_answers():
     record = package_record(MAIN)
     dist = {"integrity": record["integrity"], "tarball": "https://registry.npmjs.org/brewdoc/-/brewdoc-0.3.3.tgz"}
     public = {**record["metadata"], "dist": dist}
-    good, tarball = (0, public), (0, b"tarball of brewdoc")
+    tarball, listed, unlisted = (0, b"tarball of brewdoc"), (0, {"versions": {"0.3.3": {"dist": dist}}}), (0, {"versions": {"0.3.2": {}}})
+    good = [(0, public), listed, listed]
     return record, {
-        "delayed": [(0, 404), (0, 404), good, tarball, tarball],
-        "tarball-later-than-metadata": [good, (0, 404), good, tarball, tarball],
-        "cached-404-for-npm-users": [good, tarball, (0, 404), good, tarball, tarball],
-        "other-bytes-for-npm-users": [good, tarball, (0, b"tarball of brewd0c")],
-        "late-success": [(1180, 404), (1, public), (2, b"tarball of brewdoc"), (2, b"tarball of brewdoc")],
+        "delayed": [(0, 404), (0, 404), *good, tarball, tarball],
+        "tarball-later-than-metadata": [*good, (0, 404), *good, tarball, tarball],
+        "old-list-for-install": [good[0], unlisted, *good, tarball, tarball],
+        "old-list-for-npx": [good[0], listed, unlisted, *good, tarball, tarball],
+        "missing-list": [good[0], (0, 404), *good, tarball, tarball],
+        "other-integrity-in-a-list": [good[0], listed, (0, {"versions": {"0.3.3": {"dist": {"integrity": "sha512-other"}}}})],
+        "cached-404-for-npm-users": [*good, tarball, (0, 404), *good, tarball, tarball],
+        "other-bytes-for-npm-users": [*good, tarball, (0, b"tarball of brewd0c")],
+        "late-success": [(1180, 404), (1, public), listed, listed, (2, b"tarball of brewdoc"), (2, b"tarball of brewdoc")],
         "never-1195-seconds": [(1195, 404)],
         "never-1200-seconds": [(1200, 404)],
-        "server-error": [(0, 503), good, tarball, tarball],
-        "tarball-server-error": [good, (0, 500), good, tarball, tarball],
+        "server-error": [(0, 503), *good, tarball, tarball],
+        "tarball-server-error": [*good, (0, 500), *good, tarball, tarball],
         "rate-limit-and-lost-connections": [(0, 429), (0, URLError("no route")), (30, TimeoutError("timed out")),
-                                            (0, ConnectionResetError("reset")), (0, http_response(b"{", 1)), good, tarball, tarball],
-        "tarball-cut-short": [good, (0, http_response(b"tarball", 11)), good, tarball, tarball],
+                                            (0, ConnectionResetError("reset")), (0, http_response(b"{", 1)), *good, tarball, tarball],
+        "tarball-cut-short": [*good, (0, http_response(b"tarball", 11)), *good, tarball, tarball],
         "server-error-for-20-minutes": [(0, 503)] * 80,
         "server-error-then-never": [(0, 503), (1185, 404)],
         "forbidden": [(0, 403)],
         "other-dependency": [(0, {**public, "optionalDependencies": {"native": "0.3.2"}})],
         "other-host": [(0, {**public, "dist": {**dist, "tarball": "https://foreign.invalid/brewdoc.tgz"}})],
         "other-integrity-at-the-deadline": [(1200, {**public, "dist": {**dist, "integrity": "sha512-other"}})],
-        "same-size-bytes": [good, (0, b"tarball of brewd0c")],
-        "longer-bytes": [good, (0, b"tarball of brewdoc!")]}
+        "same-size-bytes": [*good, (0, b"tarball of brewd0c")],
+        "longer-bytes": [*good, (0, b"tarball of brewdoc!")]}
 
 
 def test_public_version_is_accepted_only_with_exact_metadata_and_bytes_before_the_deadline(monkeypatch, clock):
     # GIVEN every kind of registry answer to one 20-minute wait
     record, scripts = public_answers()
-    actual = {}
+    shown, actual = [30, 30, 30], {}
     for name, script in scripts.items():
         clock.now, clock.sleeps[:] = 0, []
         answers, timeouts = iter(script), []
@@ -333,25 +350,29 @@ def test_public_version_is_accepted_only_with_exact_metadata_and_bytes_before_th
         actual[name] = (result, clock.sleeps[:], timeouts)
     # THEN only 404 and passing registry errors are repeated, a difference stops at once and no request outlives the deadline
     assert actual == {
-        "delayed": (None, [15, 15], [30, 30, 30, 60, 60]),
-        "tarball-later-than-metadata": (None, [15], [30, 60, 30, 60, 60]),
-        "cached-404-for-npm-users": (None, [15], [30, 60, 60, 30, 60, 60]),
-        "other-bytes-for-npm-users": ("Existing npm version integrity differs", [], [30, 60, 60]),
-        "late-success": ("brewdoc", [15], [30, 5, 4, 2]),
+        "delayed": (None, [15, 15], [30, 30, *shown, 60, 60]),
+        "tarball-later-than-metadata": (None, [15], [*shown, 60, *shown, 60, 60]),
+        "old-list-for-install": (None, [15], [30, 30, *shown, 60, 60]),
+        "old-list-for-npx": (None, [15], [30, 30, 30, *shown, 60, 60]),
+        "missing-list": (None, [15], [30, 30, *shown, 60, 60]),
+        "other-integrity-in-a-list": ("Existing npm version integrity differs", [], [30, 30, 30]),
+        "cached-404-for-npm-users": (None, [15], [*shown, 60, 60, *shown, 60, 60]),
+        "other-bytes-for-npm-users": ("Existing npm version integrity differs", [], [*shown, 60, 60]),
+        "late-success": ("brewdoc", [15], [30, 5, 4, 4, 4, 2]),
         "never-1195-seconds": ("brewdoc", [5], [30]),
         "never-1200-seconds": ("brewdoc", [], [30]),
-        "server-error": (None, [15], [30, 30, 60, 60]),
-        "tarball-server-error": (None, [15], [30, 60, 30, 60, 60]),
-        "rate-limit-and-lost-connections": (None, [15] * 5, [30] * 6 + [60, 60]),
-        "tarball-cut-short": (None, [15], [30, 60, 30, 60, 60]),
+        "server-error": (None, [15], [30, *shown, 60, 60]),
+        "tarball-server-error": (None, [15], [*shown, 60, *shown, 60, 60]),
+        "rate-limit-and-lost-connections": (None, [15] * 5, [30] * 5 + [*shown, 60, 60]),
+        "tarball-cut-short": (None, [15], [*shown, 60, *shown, 60, 60]),
         "server-error-for-20-minutes": ("brewdoc (last registry error: <HTTPError 503: 'status'>)", [15] * 80, [30] * 79 + [15]),
         "server-error-then-never": ("brewdoc (last registry error: <HTTPError 503: 'status'>)", [15], [30, 30]),
         "forbidden": ("HTTP Error 403: status", [], [30]),
         "other-dependency": ("Existing npm version metadata differs", [], [30]),
         "other-host": ("Existing npm tarball URL is outside the public registry", [], [30]),
         "other-integrity-at-the-deadline": ("Existing npm version integrity differs", [], [30]),
-        "same-size-bytes": ("Existing npm version integrity differs", [], [30, 60]),
-        "longer-bytes": ("Existing npm version integrity differs", [], [30, 60]),
+        "same-size-bytes": ("Existing npm version integrity differs", [], [*shown, 60]),
+        "longer-bytes": ("Existing npm version integrity differs", [], [*shown, 60]),
     }, "each scripted registry has one exact outcome"
 
 

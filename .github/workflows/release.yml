@@ -212,7 +212,8 @@ jobs:
     if: "!cancelled() && github.event_name == 'push' && needs.github-release.result == 'success' && needs.pypi-consumer.result == 'success' && needs.distribution-admit.result == 'success'"
     needs: [github-release, pypi-consumer, distribution-admit]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # Limits reach 52min before setup, downloads and CLI checks: two 20min npm waits and four 3min npm commands.
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
