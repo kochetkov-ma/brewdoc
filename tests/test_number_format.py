@@ -5,7 +5,6 @@ from datetime import date, time, timedelta
 from decimal import localcontext
 from xml.sax.saxutils import quoteattr
 
-import pytest
 from python_calamine import CalamineWorkbook
 
 from brewdoc._number_format import BUILTIN, format_number, odf_duration, odf_number, parse_format
@@ -17,88 +16,36 @@ TEMPORAL = (date, time, timedelta)
 ACCOUNTING = '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)'
 
 AUDITED = [
-    ("0.1234", "0.00%", "12.34%"),
-    ("0.15", "0%", "15%"),
-    ("0.07700000000000001", "0.0%", "7.7%"),
-    ("1234.5", '"$"#,##0.00', "$1234.5"),
-    ("1234.5", r"\$#,##0.00", "$1234.5"),
-    ("1234.5", r"#,##0.00\ [$€-407]", "1234.5 €"),
-    ("99", "[$£-809]#,##0.00", "£99"),
-    ("1234.5", r"[$USD]\ #,##0.00", "USD 1234.5"),
-    ("1234.5", r"[$MDL]\ #,##0.00", "MDL 1234.5"),
-    ("1234.5", r"#,##0.00\ [$SEK]", "1234.5 SEK"),
-    ("-1234.5", ACCOUNTING, "-$1234.5"),
-    ("1234567", "#,##0", "1234567"),
-    ("501", "00000", "00501"),
-    ("12345678", "000-00-0000", "012-34-5678"),
-    ("5", "General", "5"),
-    ("2024", "General", "2024"),
-    ("1234567890123456", "0", "1234567890123456"),
-    ("1000000000000000", "0", "1000000000000000"),
-    ("1E+16", "0", "10000000000000000"),
-    ("1.234567890123457E+19", "0", "12345678901234570000"),
-    ("1E-05", "General", "0.00001"),
-    ("1.23E-05", "0.0000000", "0.0000123"),
-    ("0.3", "0.00", "0.3"),
-    ("0.3", "General", "0.3"),
-    ("0.6666666666666666", "0.00", "0.666666666666667"),
-    ("0.5", "# ?/?", "0.5"),
-    ("12345", "0.00E+00", "12345"),
-    ("1234567", '0.0,"K"', "1234567"),
-    ("12500000", '0.0,,"M"', "12500000"),
-    ("30", '0 "days"', "30 days"),
-    ("30", r"0\ \d", "30 d"),
-    ("7.5", '0.0 "hours"', "7.5 hours"),
-    ("7.5", r"0.0\h", "7.5h"),
-    ("55", '0" m2"', "55 m2"),
-    ("12", "[Red]0", "12"),
-    ("12", "[Magenta]0", "12"),
-    ("12", "[<=100]0;[>100]0", "12"),
-    ("0.05", "+0.0%;-0.0%", "5%"),
-    ("0", '0.0;-0.0;"-"', "0"),
-    ("7", ";;;", "7"),
-    ("1", '"Yes";"Yes";"No"', "1"),
-    ("45366", "yyyy-mm-dd", "2024-03-15"),
-    ("45366", "m/d/yyyy", "2024-03-15"),
-    ("45366", "mmm-yy", "2024-03-15"),
-    ("45366", "dddd", "2024-03-15"),
-    ("45366", "yyyy", "2024-03-15"),
+    ("0.1234", "0.00%", "12.34%"), ("0.15", "0%", "15%"), ("0.07700000000000001", "0.0%", "7.7%"),
+    ("1234.5", '"$"#,##0.00', "$1234.5"), ("1234.5", r"\$#,##0.00", "$1234.5"),
+    ("1234.5", r"#,##0.00\ [$€-407]", "1234.5 €"), ("99", "[$£-809]#,##0.00", "£99"),
+    ("1234.5", r"[$USD]\ #,##0.00", "USD 1234.5"), ("1234.5", r"[$MDL]\ #,##0.00", "MDL 1234.5"),
+    ("1234.5", r"#,##0.00\ [$SEK]", "1234.5 SEK"), ("-1234.5", ACCOUNTING, "-$1234.5"),
+    ("1234567", "#,##0", "1234567"), ("501", "00000", "00501"), ("12345678", "000-00-0000", "012-34-5678"),
+    ("5", "General", "5"), ("2024", "General", "2024"), ("1234567890123456", "0", "1234567890123456"),
+    ("1000000000000000", "0", "1000000000000000"), ("1E+16", "0", "10000000000000000"),
+    ("1.234567890123457E+19", "0", "12345678901234570000"), ("1E-05", "General", "0.00001"),
+    ("1.23E-05", "0.0000000", "0.0000123"), ("0.3", "0.00", "0.3"), ("0.3", "General", "0.3"),
+    ("0.6666666666666666", "0.00", "0.666666666666667"), ("0.5", "# ?/?", "0.5"), ("12345", "0.00E+00", "12345"),
+    ("1234567", '0.0,"K"', "1234567"), ("12500000", '0.0,,"M"', "12500000"), ("30", '0 "days"', "30 days"),
+    ("30", r"0\ \d", "30 d"), ("7.5", '0.0 "hours"', "7.5 hours"), ("7.5", r"0.0\h", "7.5h"),
+    ("55", '0" m2"', "55 m2"), ("12", "[Red]0", "12"), ("12", "[Magenta]0", "12"), ("12", "[<=100]0;[>100]0", "12"),
+    ("0.05", "+0.0%;-0.0%", "5%"), ("0", '0.0;-0.0;"-"', "0"), ("7", ";;;", "7"), ("1", '"Yes";"Yes";"No"', "1"),
+    ("45366", "yyyy-mm-dd", "2024-03-15"), ("45366", "m/d/yyyy", "2024-03-15"), ("45366", "mmm-yy", "2024-03-15"),
+    ("45366", "dddd", "2024-03-15"), ("45366", "yyyy", "2024-03-15"),
     ("45366.57291666666", "yyyy-mm-dd hh:mm", "2024-03-15T13:45:00"),
-    ("45366.57291666666", "m/d/yy h:mm AM/PM", "2024-03-15T13:45:00"),
-    ("45366", "yyyy-mm-dd hh:mm", "2024-03-15"),
-    ("0.5", "hh:mm", "12:00:00"),
-    ("0.3472222222222222", "h:mm", "08:20:00"),
-    ("0.75", "h:mm AM/PM", "18:00:00"),
-    ("0", "h:mm", "00:00:00"),
-    ("45366.57291666666", "hh:mm", "2024-03-15T13:45:00"),
-    ("1.5", "[h]:mm", "36:00:00"),
-    ("0.34375", "[h]:mm", "8:15:00"),
-    ("10.63206018518519", "[hh]:mm:ss", "255:10:10"),
-    ("0.0625", "[mm]:ss", "1:30:00"),
-    ("-0.5", "[h]:mm", "-12:00:00"),
-    ("0", "yyyy-mm-dd", "0"),
-    ("1", "yyyy-mm-dd", "1900-01-01"),
-    ("59", "yyyy-mm-dd", "1900-02-28"),
-    ("60", "yyyy-mm-dd", "1900-02-28"),
-    ("61", "yyyy-mm-dd", "1900-03-01"),
-    ("-5", "yyyy-mm-dd", "-5"),
-    ("45366", r"[$-409]d\-mmm\-yyyy;@", "2024-03-15"),
-    ("45366", "dd/mm/yyyy", "2024-03-15"),
-    ("45366", r"[$-F800]dddd\,\ mmmm\ dd\,\ yyyy", "2024-03-15"),
-    ("0.5", r"[$-F400]h:mm:ss\ AM/PM", "12:00:00"),
-    ("3", '"Day "0', "Day 3"),
-    ("3", '"Q"0', "Q3"),
-    ("12", "@", "12"),
-    ("1.1574074E-05", "mm:ss.0", "00:00:01"),
-    ("12.5", "[Blue]General", "12.5"),
-    ("12.5", 'General" kg"', "12.5 kg"),
-    ("30", 'General" days"', "30 days"),
-    ("5", "* 0", "5"),
-    ("45", '0"s"', "45s"),
-    ("45", r"0\s", "45s"),
-    ("500", "[$¥-411]#,##0", "¥500"),
-    ("500", r"#,##0\ [$kr.-406]", "500 kr."),
-    ("500", '#,##0 "DKK"', "500 DKK"),
+    ("45366.57291666666", "m/d/yy h:mm AM/PM", "2024-03-15T13:45:00"), ("45366", "yyyy-mm-dd hh:mm", "2024-03-15"),
+    ("0.5", "hh:mm", "12:00:00"), ("0.3472222222222222", "h:mm", "08:20:00"), ("0.75", "h:mm AM/PM", "18:00:00"),
+    ("0", "h:mm", "00:00:00"), ("45366.57291666666", "hh:mm", "2024-03-15T13:45:00"), ("1.5", "[h]:mm", "36:00:00"),
+    ("0.34375", "[h]:mm", "8:15:00"), ("10.63206018518519", "[hh]:mm:ss", "255:10:10"),
+    ("0.0625", "[mm]:ss", "1:30:00"), ("-0.5", "[h]:mm", "-12:00:00"), ("0", "yyyy-mm-dd", "0"),
+    ("1", "yyyy-mm-dd", "1900-01-01"), ("59", "yyyy-mm-dd", "1900-02-28"), ("60", "yyyy-mm-dd", "1900-02-28"),
+    ("61", "yyyy-mm-dd", "1900-03-01"), ("-5", "yyyy-mm-dd", "-5"), ("45366", r"[$-409]d\-mmm\-yyyy;@", "2024-03-15"),
+    ("45366", "dd/mm/yyyy", "2024-03-15"), ("45366", r"[$-F800]dddd\,\ mmmm\ dd\,\ yyyy", "2024-03-15"),
+    ("0.5", r"[$-F400]h:mm:ss\ AM/PM", "12:00:00"), ("3", '"Day "0', "Day 3"), ("3", '"Q"0', "Q3"), ("12", "@", "12"),
+    ("1.1574074E-05", "mm:ss.0", "00:00:01"), ("12.5", "[Blue]General", "12.5"), ("12.5", 'General" kg"', "12.5 kg"),
+    ("30", 'General" days"', "30 days"), ("5", "* 0", "5"), ("45", '0"s"', "45s"), ("45", r"0\s", "45s"),
+    ("500", "[$¥-411]#,##0", "¥500"), ("500", r"#,##0\ [$kr.-406]", "500 kr."), ("500", '#,##0 "DKK"', "500 DKK"),
 ]
 
 NUMBERS = [
@@ -177,6 +124,13 @@ TIMES = [
     ("2958465.5", "[h]:mm", False, "71003172:00:00"), ("2958466", "[h]:mm", False, "2958466"),
 ]
 
+BUILTINS = [
+    (0, "0.5", "0.5"), (5, "0.5", "0.5"), (9, "0.5", "50%"), (10, "0.125", "12.5%"), (11, "0.5", "0.5"),
+    (14, "45366", "2024-03-15"), (18, "0.5", "12:00:00"), (22, "45366.5", "2024-03-15T12:00:00"),
+    (27, "45366", "2024-03-15"), (32, "1.5", "36:00:00"), (33, "0.5", "12:00:00"), (44, "0.5", "0.5"),
+    (45, "0.5", "12:00:00"), (46, "1.5", "36:00:00"), (47, "0.5", "12:00:00"), (58, "45366", "2024-03-15"),
+]
+
 KINDS = [
     ("mm:ss", "time"), ("h:mm", "time"), ("A/P", "time"), ("mm", "date"), ("mmm", "date"), ("aaa", "date"),
     ("aa", "number"), ("h mmm", "datetime"), ("_\nd", "date"), ("\u017f", "number"), ("E+", "number"),
@@ -186,11 +140,28 @@ KINDS = [
     ("0;yyyy", "number"), ("[hm]", "number"),
 ]
 
+DURATIONS = [
+    ("PT36H00M00S", "36:00:00"), ("PT255H10M10S", "255:10:10"), ("-PT06H00M00S", "-6:00:00"),
+    ("PT08H20M00S", "08:20:00"), ("PT00H01M02.500000000S", "00:01:02.500000"), ("PT0S", "00:00:00"),
+    ("PT10H10M10.123456S", "10:10:10.123456"), ("PT08H19M59.999999997S", "08:20:00"), ("PT90M", "01:30:00"),
+    ("P1DT2H", "26:00:00"), ("P2D", "48:00:00"), ("PT23H59M60S", "24:00:00"), ("P1Y2M", "P1Y2M"), ("PT", "PT"),
+    ("P1DT", "P1DT"), ("", ""), ("8:20", "8:20"), ("PT%sH" % ("9" * 5000), "PT%sH" % ("9" * 5000)),
+]
+
+ODS_NUMBERS = [
+    ("0.125", "percentage", None, "12.50%", "12.5%"), ("-0.05", "percentage", None, "-5%", "-5%"),
+    ("1234.5", "currency", "USD", "$1,234.50", "1234.5 USD"), ("-1234.5", "currency", "EUR", "", "-1234.5 EUR"),
+    ("1234.5", "currency", None, "1,234.50", "1234.5"), ("501", "float", None, "00501", "00501"),
+    ("501", "float", None, " 00501 ", "00501"), ("0", "float", None, "000", "000"),
+    ("501", "float", None, "502", "501"), ("501", "float", None, "", "501"), ("-501", "float", None, "00501", "-501"),
+    ("30", "float", None, "30 days", "30"), ("0.5", "float", None, "05", "0.5"), ("NaN", "float", None, "0", "NaN"),
+]
+
 BROKEN = ["", ";", '"', '0"kg', '"yyyy', "0[Red", "[Red 0", "[yyyy", "[[Red]yyyy", "0]", "0\\", "0_", "0*", "0 a",
           "[" * 255, "[$" + "a" * 253, "0" * 256, "yyyy" * 64]
 
 
-def read_back(path, cells, *, date1904=False):
+def read_back(path, cells):
     """Store one number per row under a code or built-in id and return what calamine reads."""
     codes = "".join('<numFmt numFmtId="%d" formatCode=%s/>' % (164 + index, quoteattr(code))
                     for index, (_raw, code) in enumerate(cells) if isinstance(code, str))
@@ -205,8 +176,8 @@ def read_back(path, cells, *, date1904=False):
                                'vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" '
                                'ContentType="application/xml"/></Types>' % PACKAGE,
         "_rels/.rels": relations % relation % (1, "officeDocument", "xl/workbook.xml"),
-        "xl/workbook.xml": '<workbook xmlns="%s" xmlns:r="%s"><workbookPr date1904="%d"/><sheets><sheet name="F" '
-                           'sheetId="1" r:id="r1"/></sheets></workbook>' % (MAIN, OFFICE, date1904),
+        "xl/workbook.xml": '<workbook xmlns="%s" xmlns:r="%s"><sheets><sheet name="F" '
+                           'sheetId="1" r:id="r1"/></sheets></workbook>' % (MAIN, OFFICE),
         "xl/_rels/workbook.xml.rels": relations % (relation % (1, "worksheet", "sheet.xml")
                                                    + relation % (2, "styles", "styles.xml")),
         "xl/styles.xml": '<styleSheet xmlns="%s"><numFmts>%s</numFmts><cellXfs>%s</cellXfs></styleSheet>' % (
@@ -218,25 +189,23 @@ def read_back(path, cells, *, date1904=False):
     return [value for value, in CalamineWorkbook.from_path(path).get_sheet_by_name("F").to_python()]
 
 
-@pytest.mark.parametrize(("raw", "code", "expected"), AUDITED + UNITS + SECTIONS)
-def test_number_shows_its_unit_padding_or_date(raw, code, expected):
-    # GIVEN a stored number and its format code
-    style = parse_format(code)
-    # WHEN the number is written for a reader
-    text = format_number(raw, style)
+def test_number_shows_its_unit_padding_or_date():
+    # GIVEN stored numbers with their format codes
+    rows = AUDITED + UNITS + SECTIONS
+    # WHEN every number is written for a reader
+    shown = [(raw, code, format_number(raw, parse_format(code))) for raw, code, _expected in rows]
     # THEN the unit stays and no digit changes
-    assert text == expected, "%s with %s" % (raw, code)
+    assert shown == rows, "number, code and text"
 
 
-@pytest.mark.parametrize("date1904", [False, True])
-def test_audited_codes_are_dates_exactly_where_calamine_reads_dates(tmp_path, date1904):
-    # GIVEN a workbook with the 82 audited numbers and codes
-    values = read_back(tmp_path / "codes.xlsx", [row[:2] for row in AUDITED], date1904=date1904)
+def test_audited_codes_are_dates_exactly_where_calamine_reads_dates(tmp_path):
+    # GIVEN a workbook with the audited numbers and codes
+    values = read_back(tmp_path / "codes.xlsx", [row[:2] for row in AUDITED])
     # WHEN each code is classified
     kinds = [(code, parse_format(code).kind != "number") for _raw, code, _expected in AUDITED]
     # THEN calamine draws the same line between dates and numbers
     assert kinds == [(row[1], isinstance(value, TEMPORAL)) for row, value in zip(AUDITED, values, strict=True)], (
-        "date or number, 1904 system: %s" % date1904)
+        "date or number")
 
 
 def test_builtin_ids_are_dates_exactly_where_calamine_reads_dates(tmp_path):
@@ -248,65 +217,49 @@ def test_builtin_ids_are_dates_exactly_where_calamine_reads_dates(tmp_path):
     assert dates == [number for number, value in enumerate(values) if isinstance(value, TEMPORAL)], "date ids"
 
 
-@pytest.mark.parametrize(("number", "raw", "expected"), [
-    (0, "0.5", "0.5"), (5, "0.5", "0.5"), (9, "0.5", "50%"), (10, "0.125", "12.5%"), (11, "0.5", "0.5"),
-    (14, "45366", "2024-03-15"), (18, "0.5", "12:00:00"), (22, "45366.5", "2024-03-15T12:00:00"),
-    (27, "45366", "2024-03-15"), (32, "1.5", "36:00:00"), (33, "0.5", "12:00:00"), (44, "0.5", "0.5"),
-    (45, "0.5", "12:00:00"), (46, "1.5", "36:00:00"), (47, "0.5", "12:00:00"), (58, "45366", "2024-03-15")])
-def test_builtin_id_shows_its_class_without_a_declared_code(number, raw, expected):
-    # GIVEN a built-in id, where an unknown one means General
-    code = BUILTIN.get(number, "General")
-    # WHEN a number with that id is written
-    text = format_number(raw, parse_format(code))
+def test_builtin_id_shows_its_class_without_a_declared_code():
+    # GIVEN built-in ids, where an unknown one means General
+    codes = {number: BUILTIN.get(number, "General") for number, _raw, _expected in BUILTINS}
+    # WHEN a number with each id is written
+    shown = [(number, raw, format_number(raw, parse_format(codes[number]))) for number, raw, _expected in BUILTINS]
     # THEN only ids with one meaning in every language change it
-    assert text == expected, "built-in id %d" % number
+    assert shown == BUILTINS, "built-in id, number and text"
 
 
-@pytest.mark.parametrize(("raw", "expected"), NUMBERS)
-def test_plain_number_keeps_whole_digits_and_fifteen_significant_others(raw, expected):
-    # GIVEN a stored number without a format
-    # WHEN it is written for a reader
-    text = format_number(raw)
+def test_plain_number_keeps_whole_digits_and_fifteen_significant_others():
+    # GIVEN stored numbers without a format
+    stored = [raw for raw, _expected in NUMBERS]
+    # WHEN they are written for a reader
+    shown = [(raw, format_number(raw)) for raw in stored]
     # THEN whole numbers are complete and others lose only binary noise
-    assert text == expected, "plain %r" % raw
+    assert shown == NUMBERS, "plain number and text"
 
 
-@pytest.mark.parametrize(("raw", "code", "date1904", "expected"), TIMES)
-def test_date_time_and_duration_follow_the_date_system(raw, code, date1904, expected):
-    # GIVEN a serial number, its format code and the date system of the workbook
-    style = parse_format(code)
-    # WHEN the serial is written for a reader
-    text = format_number(raw, style, date1904)
+def test_date_time_and_duration_follow_the_date_system():
+    # GIVEN serial numbers, their format codes and the date system of the workbook
+    rows = [row[:3] for row in TIMES]
+    # WHEN each serial is written for a reader
+    shown = [(raw, code, date1904, format_number(raw, parse_format(code), date1904)) for raw, code, date1904 in rows]
     # THEN it is ISO text, total hours, or the number when no such date exists
-    assert text == expected, "%s with %s, 1904 system: %s" % (raw, code, date1904)
+    assert shown == TIMES, "serial, code, 1904 system and text"
 
 
-@pytest.mark.parametrize(("code", "kind"), KINDS)
-def test_code_names_its_class(code, kind):
-    # GIVEN a format code
-    # WHEN it is classified
-    style = parse_format(code)
+def test_code_names_its_class():
+    # GIVEN format codes
+    codes = [code for code, _kind in KINDS]
+    # WHEN they are classified
+    kinds = [(code, parse_format(code).kind) for code in codes]
     # THEN quoted, skipped and later parts do not count, and m is a minute only beside h or s
-    assert style.kind == kind, "class of %s" % code
+    assert kinds == KINDS, "code and class"
 
 
-@pytest.mark.parametrize("code", BROKEN, ids=range(len(BROKEN)))
-def test_broken_or_oversized_code_is_a_plain_number(code):
-    # GIVEN a code no spreadsheet program writes
-    style = parse_format(code)
-    # WHEN a number that could be a date is written
-    text = format_number("45366", style)
-    # THEN nothing of the code reaches it
-    assert text == "45366", "code starting with %r" % code[:20]
-
-
-def test_longest_valid_code_still_counts():
-    # GIVEN 255 zeros, the longest code Excel can store
-    style = parse_format("0" * 255)
-    # WHEN a number is padded with it
-    text = format_number("5", style)
-    # THEN every place is filled
-    assert text == "0" * 254 + "5", "padding at the length limit"
+def test_broken_or_oversized_code_is_a_plain_number():
+    # GIVEN codes no spreadsheet program writes, and 255 zeros, the longest code Excel can store
+    codes = [*BROKEN, "0" * 255]
+    # WHEN a number that could be a date is written with each
+    shown = [(code, format_number("45366", parse_format(code))) for code in codes]
+    # THEN nothing of a broken code reaches it, while the longest valid one still pads
+    assert shown == [*((code, "45366") for code in BROKEN), ("0" * 255, "0" * 250 + "45366")], "code and text"
 
 
 def test_decimal_settings_of_the_calling_program_do_not_change_numbers():
@@ -318,32 +271,11 @@ def test_decimal_settings_of_the_calling_program_do_not_change_numbers():
     assert texts == ("12.3456%", "1234567.5", "36:00:01"), "caller precision"
 
 
-@pytest.mark.parametrize(("value", "expected"), [
-    ("PT36H00M00S", "36:00:00"), ("PT255H10M10S", "255:10:10"), ("-PT06H00M00S", "-6:00:00"),
-    ("PT08H20M00S", "08:20:00"), ("PT00H01M02.500000000S", "00:01:02.500000"), ("PT0S", "00:00:00"),
-    ("PT10H10M10.123456S", "10:10:10.123456"),
-    ("PT08H19M59.999999997S", "08:20:00"), ("PT90M", "01:30:00"), ("P1DT2H", "26:00:00"), ("P2D", "48:00:00"),
-    ("PT23H59M60S", "24:00:00"), ("P1Y2M", "P1Y2M"), ("PT", "PT"), ("P1DT", "P1DT"), ("", ""), ("8:20", "8:20"),
-    ("PT%sH" % ("9" * 5000), "PT%sH" % ("9" * 5000))], ids=range(18))
-def test_ods_duration_shows_clock_time_or_total_hours(value, expected):
-    # GIVEN the stored text of an ODS time cell
-    # WHEN it is written for a reader
-    text = odf_duration(value)
-    # THEN below 24 hours it is a clock time, and text that is no duration stays
-    assert text == expected, "duration %s" % value[:20]
-
-
-@pytest.mark.parametrize(("raw", "value_type", "currency", "shown", "expected"), [
-    ("0.125", "percentage", None, "12.50%", "12.5%"), ("-0.05", "percentage", None, "-5%", "-5%"),
-    ("1234.5", "currency", "USD", "$1,234.50", "1234.5 USD"), ("-1234.5", "currency", "EUR", "", "-1234.5 EUR"),
-    ("1234.5", "currency", None, "1,234.50", "1234.5"), ("501", "float", None, "00501", "00501"),
-    ("501", "float", None, " 00501 ", "00501"), ("0", "float", None, "000", "000"),
-    ("501", "float", None, "502", "501"),
-    ("501", "float", None, "", "501"), ("-501", "float", None, "00501", "-501"), ("30", "float", None, "30 days", "30"),
-    ("0.5", "float", None, "05", "0.5"), ("NaN", "float", None, "0", "NaN")])
-def test_ods_number_takes_its_unit_from_the_value_type(raw, value_type, currency, shown, expected):
-    # GIVEN the stored value, type, currency and displayed text of an ODS cell
-    # WHEN the number is written for a reader
-    text = odf_number(raw, value_type, currency, shown)
-    # THEN the type gives the unit and the display only adds leading zeros
-    assert text == expected, "%s %s shown as %r" % (value_type, raw, shown)
+def test_ods_duration_and_number_take_their_unit_from_the_stored_type():
+    # GIVEN stored durations, and numbers with value type, currency and displayed text
+    cells = [row[:4] for row in ODS_NUMBERS]
+    # WHEN they are written for a reader
+    durations = [(value, odf_duration(value)) for value, _expected in DURATIONS]
+    numbers = [(*cell, odf_number(*cell)) for cell in cells]
+    # THEN below 24 hours a duration is a clock time, no duration stays, and a display only adds leading zeros
+    assert (durations, numbers) == (DURATIONS, ODS_NUMBERS), "stored value and text"

@@ -7,7 +7,6 @@ import datetime as dt
 import hashlib
 import importlib.util
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -30,59 +29,38 @@ MAX_ASSET = 512 * 1024 * 1024
 CONTROLS = {"release-manifest.json", "SHA256SUMS", "staged-body.md"}
 CI_ARTIFACTS = ("ci-dist", "ci-native-assets", "ci-npm-release",
                 *("ci-npm-consumer-" + target for target in NPM_TARGETS))
-TOOLS = {"python": "3.12.16", "uv": "0.14.0", "node": "24.24.0", "npm": "12.2.3"}
 LIGHTWEIGHT_FILES = {
-    "RELEASING.md", "tests/test_docs.py",
+    "CHANGELOG.md", "RELEASING.md", "tests/test_docs.py",
     ".github/workflows/release.yml", ".github/workflows/release_assets.py", "tests/test_release_assets.py",
 }
 
 
 def needs_smoke(paths: list[str]) -> bool:
-    """Skip only documentation under docs/ and reviewed release controls."""
-    return not paths or any((not name.startswith("docs/") and name not in LIGHTWEIGHT_FILES) or ".." in Path(name).parts
-                            or "\\" in name or name.endswith("/") for name in paths)
-
-
-def github_event() -> dict:
-    """Read only bounded ordinary workflow event evidence."""
-    path = Path(os.environ.get("GITHUB_EVENT_PATH", ""))
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("Workflow event is missing or linked")
-    with path.open("rb") as stream:
-        payload = stream.read(64 * 1024 + 1)
-    if len(payload) > 64 * 1024:
-        raise ValueError("Workflow event is missing or oversized")
-    value = json.loads(payload)
-    if not isinstance(value, dict):
-        raise ValueError("Workflow event is not an object")
-    return value
+    """Skip only documentation, benchmarks beside the sealed corpus index and reviewed release controls."""
+    return not paths or any(
+        (not name.startswith(("docs/", "benchmarks/")) and name not in LIGHTWEIGHT_FILES)
+        or name == "benchmarks/corpus.json" or ".." in Path(name).parts or "\\" in name or name.endswith("/")
+        for name in paths)
 
 
 def ci_scope(checkout: Path, base: str, head: str) -> bool:
-    """Use complete explicit IDs or exact main push evidence, otherwise run smoke."""
+    """Compare the two commits of a pull request; without both, as on main, run every check."""
     try:
-        if not base and not head:
-            if os.environ.get("GITHUB_EVENT_NAME") != "push" or os.environ.get("GITHUB_REF") != "refs/heads/main":
-                return True
-            event = github_event()
-            base, head = event.get("before", ""), event.get("after", "")
-            actual = command(["git", "-C", str(checkout), "rev-parse", "HEAD"]).decode().strip()
-            if head != actual or head != os.environ.get("GITHUB_SHA"):
-                return True
-        if not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) and value != "0" * 40
-                   for value in (base, head)):
+        if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (base, head)):
             return True
         paths = command(["git", "-C", str(checkout), "diff", "--name-only", "-z",
                          "--no-renames", base, head]).decode().rstrip("\0").split("\0")
         return needs_smoke(paths)
-    except (OSError, ValueError, UnicodeError, TypeError):
+    except (OSError, ValueError):
         return True
 
 
 def source_inputs(checkout: Path, source_sha: str) -> dict:
     """Bind every tracked input and tool pin to the immutable producer checkout."""
     names = command(["git", "-C", str(checkout), "ls-files", "-z"]).decode().split("\0")
-    return {"schema": 1, "source_sha": source_sha, "tools": TOOLS,
+    policy = read_json(checkout / ".github/distribution.json")
+    tools = {"python": policy["python"], "uv": policy["uv"], "node": policy["npm"]["node"], "npm": policy["npm"]["npm"]}
+    return {"schema": 1, "source_sha": source_sha, "tools": tools,
             "files": {name: identity(checkout / name) for name in names if name}}
 
 

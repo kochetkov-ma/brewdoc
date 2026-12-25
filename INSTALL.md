@@ -26,7 +26,7 @@ macOS and Linux, in a folder of its own:
 
 ```sh
 python3.12 -m venv brewdoc-env
-brewdoc-env/bin/python -m pip install "brewdoc==0.12.0"
+brewdoc-env/bin/python -m pip install "brewdoc==0.12.1"
 brewdoc-env/bin/brewdoc report.pdf --out report.md
 ```
 
@@ -34,13 +34,13 @@ Windows PowerShell:
 
 ```powershell
 py -3.12 -m venv brewdoc-env
-.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.12.0"
+.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.12.1"
 .\brewdoc-env\Scripts\brewdoc.exe report.pdf --out report.md
 ```
 
 - **Update:** the same install command with `"brewdoc==X.Y.Z"`.
 - **Remove:** delete the folder `brewdoc-env`.
-- **Container:** `RUN pip install brewdoc==0.12.0` in an image with Python 3.12.
+- **Container:** `RUN pip install brewdoc==0.12.1` in an image with Python 3.12.
 - `python -m brewdoc` works like `brewdoc`. Old commands with `brewdoc[render-js]` still work, the addition changes nothing.
 
 ## uv
@@ -50,13 +50,13 @@ Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which also 
 Run it once without installing:
 
 ```sh
-uvx --python 3.12 --from "brewdoc==0.12.0" brewdoc report.pdf --out report.md
+uvx --python 3.12 --from "brewdoc==0.12.1" brewdoc report.pdf --out report.md
 ```
 
 Install it as a command:
 
 ```sh
-uv tool install --python 3.12 "brewdoc==0.12.0"
+uv tool install --python 3.12 "brewdoc==0.12.1"
 uv tool update-shell
 ```
 
@@ -71,7 +71,7 @@ Open a new terminal, so that it finds the command.
 Needs [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) and Python 3.12.
 
 ```sh
-pipx install --python 3.12 "brewdoc==0.12.0"
+pipx install --python 3.12 "brewdoc==0.12.1"
 pipx ensurepath
 ```
 
@@ -85,13 +85,13 @@ Open a new terminal, so that it finds the command.
 Needs Node.js 24.21 to 26. The package brings its own Python. Keep optional packages switched on, because the program is in one of them.
 
 ```sh
-npm install --global brewdoc@0.12.0
+npm install --global brewdoc@0.12.1
 ```
 
 Run it once without installing:
 
 ```sh
-npx --yes --package brewdoc@0.12.0 brewdoc report.pdf --out report.md
+npx --yes --package brewdoc@0.12.1 brewdoc report.pdf --out report.md
 ```
 
 - **Update:** `npm install --global brewdoc@X.Y.Z`
@@ -114,20 +114,20 @@ Download the archive for your system, check it, unpack it and start the program 
 macOS with Apple Silicon:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0/brewdoc-0.12.0-macos-arm64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0/SHA256SUMS"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1/brewdoc-0.12.1-macos-arm64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1/SHA256SUMS"
 shasum -a 256 --ignore-missing -c SHA256SUMS
-tar -xzf brewdoc-0.12.0-macos-arm64.tar.gz
+tar -xzf brewdoc-0.12.1-macos-arm64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
 Linux x64:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0/brewdoc-0.12.0-linux-x64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0/SHA256SUMS"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1/brewdoc-0.12.1-linux-x64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1/SHA256SUMS"
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf brewdoc-0.12.0-linux-x64.tar.gz
+tar -xzf brewdoc-0.12.1-linux-x64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
@@ -136,8 +136,8 @@ The check must print `OK` behind the archive name. Go on only then.
 Windows PowerShell:
 
 ```powershell
-$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.0"
-Invoke-WebRequest "$base/brewdoc-0.12.0-windows-x64.zip" -OutFile brewdoc.zip
+$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1"
+Invoke-WebRequest "$base/brewdoc-0.12.1-windows-x64.zip" -OutFile brewdoc.zip
 Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
 (Get-FileHash brewdoc.zip).Hash.ToLower()
 Select-String "windows-x64.zip" SHA256SUMS
@@ -165,7 +165,7 @@ The two long values must be equal. Go on only then.
 | Windows ARM64, 32-bit systems | Not supported | No |
 
 - **Python versions.** BrewDoc needs Python 3.12 or newer. HTML files and web pages need the standard CPython, 3.12 to 3.15. On another Python, HTML is refused by name and all other formats work.
-- **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and on Debian, Ubuntu and Alpine for x64 and ARM64.
+- **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and Ubuntu, Debian and Alpine for x64. The checks on Linux ARM64 run in Debian and Alpine containers on a Mac with Apple Silicon.
 - **Certificates.** `--url` uses the certificates of your operating system.
 
 Up: [BrewDoc](README.md) · Next: [Command line](docs/cli.md) · [Websites](docs/web.md)

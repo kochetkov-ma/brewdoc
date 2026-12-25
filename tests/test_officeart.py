@@ -9,72 +9,112 @@ import pytest
 
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._officeart import inspect_biff_object, inspect_officeart
+from table_contract import outcomes
 
 
 def record(kind, payload, *, instance=0, version=0):
     return struct.pack("<HHI", instance << 4 | version, kind, len(payload)) + payload
 
 
-def test_shape_hyperlink_and_description_keep_source_offsets():
-    # GIVEN a shape with actual pihlShape and description properties.
-    target = "https://example.org/shape"
+def test_shape_hyperlink_description_and_script_keep_source_offsets_and_bytes():
+    # GIVEN a shape with actual pihlShape, description and wzScript properties.
+    target, script = "https://example.org/shape", "alert('synthetic');"
     encoded = (target + "\0").encode("utf-16le")
     link = bytes.fromhex("d0c9ea79f9bace118c8200aa004ba90b")
     link += struct.pack("<III", 2, 0x101, len(encoded) // 2) + encoded
-    description = "Shape alt\0".encode("utf-16le")
-    props = struct.pack("<HIHI", 0x8381, len(description), 0x8382, len(link))
-    data = record(0xF004, record(0xF00B, props + description + link, instance=2, version=3), version=15)
+    description, code = "Shape alt\0".encode("utf-16le"), (script + "\0").encode("utf-16le")
+    props = struct.pack("<HIHIHI", 0x8381, len(description), 0x8382, len(link), 0x838E, len(code))
+    data = record(0xF004, record(0xF00B, props + description + link + code, instance=3, version=3), version=15)
     context = InspectionContext()
     # WHEN the assembled drawing is inspected.
     inspect_officeart(data, context, "doc", location={"stream": "Workbook", "record_offset": 100})
-    # THEN both meanings and assembled offsets are retained.
-    assert [(item["kind"], item["target"], item["text"]) for item in context.findings] == [
-        ("shape-description", None, "Shape alt"), ("shape-hyperlink", target, None)
-    ], "shape properties should decode by their verified IDs"
-    assert context.findings[1]["location"]["record_offset"] == 100, "physical BIFF origin must remain unchanged"
-    assert context.findings[1]["location"]["officeart_offset"] == 8, "nested offset is relative to assembled drawing"
+    # THEN every meaning, the physical and nested offsets and the exact script bytes are retained.
+    assert [(item["capability"], item["kind"], item["target"], item["text"], item["location"]["record_offset"],
+             item["location"]["officeart_offset"]) for item in context.findings] == [
+        ("text", "shape-description", None, "Shape alt", 100, 8),
+        ("links", "shape-hyperlink", target, None, 100, 8),
+        ("scripts", "shape-script", None, script, 100, 8),
+    ], "shape properties should decode by their verified IDs without evaluation"
+    finding = context.findings[-1]
+    assert (context.payloads[finding["artifact"]], finding["details"]["sha256"]) == (
+        code, hashlib.sha256(code).hexdigest()), "script artifact and hash must describe the exact UTF16LE bytes"
 
 
-def test_fbse_embedded_png_retains_exact_image_bytes():
-    # GIVEN a BLIP within an FBSE rather than a container record.
-    image = b"\x89PNG\r\n\x1a\nsynthetic"
-    blip = record(0xF01E, b"U" * 16 + b"\xff" + image, instance=0x6E0)
+def test_framed_images_retain_exact_bytes_and_offsets():
+    # GIVEN a BLIP within an FBSE rather than a container record, and an inline BLIP in a complex pib property.
+    png, jpeg = b"\x89PNG\r\n\x1a\nsynthetic", b"synthetic jpeg"
+    blip = record(0xF01E, b"U" * 16 + b"\xff" + png, instance=0x6E0)
+    inline = record(0xF01D, bytes(16) + b"\xff" + jpeg, instance=0x46A)
     fbse = bytes(20) + struct.pack("<III", len(blip), 1, 0) + bytes(4)
-    data = record(0xF007, fbse + blip, version=2)
-    context = InspectionContext()
-    # WHEN the BLIP store entry is inspected.
-    inspect_officeart(data, context, "doc")
+    table = {
+        "fbse": (record(0xF007, fbse + blip, version=2), [(png, hashlib.sha256(png).hexdigest(), 69)]),
+        "pib": (record(0xF00B, struct.pack("<HI", 0x8104, len(inline)) + inline, instance=1, version=3),
+                [(jpeg, hashlib.sha256(jpeg).hexdigest(), 39)]),
+    }
+
+    def images(data):
+        """Return the retained bytes, hash and payload offset of every finding."""
+        context = InspectionContext()
+        inspect_officeart(data, context, "doc")
+        return [(context.payloads[item["artifact"]], item["details"]["sha256"],
+                 item["location"]["officeart_payload_offset"]) for item in context.findings]
+
+    # WHEN both drawings are inspected.
+    actual, expected = outcomes(table, images)
     # THEN image framing is removed without altering the payload.
-    finding, = context.findings
-    assert context.payloads[finding["artifact"]] == image, "retrieved PNG must match source exactly"
-    assert finding["details"]["sha256"] == hashlib.sha256(image).hexdigest(), "image hash must identify payload bytes"
-    assert finding["location"]["officeart_payload_offset"] == 69, "payload offset includes FBSE and BLIP headers"
+    assert actual == expected, "retrieved images must match their source bytes and offsets exactly"
 
 
-@pytest.mark.parametrize("data,reason", [
-    (b"x", "truncated OfficeArt header"),
-    (struct.pack("<HHI", 0, 0xF01E, 100), "truncated OfficeArt payload"),
-    (record(0xFFFF, b"https://not-a-parsed-link"), "unknown OfficeArt record"),
-])
-def test_malformed_and_unknown_drawings_report_incomplete_coverage(data, reason):
-    # GIVEN malformed or semantically unknown drawing bytes.
-    context = InspectionContext()
+def test_malformed_and_unknown_drawings_report_incomplete_coverage():
+    # GIVEN malformed or semantically unknown drawing bytes, style framing and complex properties.
+    table = {
+        "header": (b"x", "truncated OfficeArt header"),
+        "payload": (struct.pack("<HHI", 0, 0xF01E, 100), "truncated OfficeArt payload"),
+        "record": (record(0xFFFF, b"https://not-a-parsed-link"), "unknown OfficeArt record 0xFFFF"),
+        "split menu length": (record(0xF11E, bytes(12), instance=4), "invalid OfficeArtSplitMenuColorContainer header"),
+        "gradient length": (record(0xF00B, struct.pack("<HI", 0x8197, 1) + b"x", instance=1, version=3),
+                            "truncated OfficeArt/object field at 0"),
+        "property": (record(0xF00B, struct.pack("<HI", 0x83FF, 0), instance=1, version=3),
+                     "unknown complex OfficeArt property 0x03FF"),
+    }
+
+    def gaps(data):
+        """Return the findings and the inventory gap of one drawing."""
+        context = InspectionContext()
+        inspect_officeart(data, context, "doc")
+        row = context.coverage[("doc", "inventory")]
+        return context.findings, row["status"], row["reason"]
+
     # WHEN passive inspection runs.
-    inspect_officeart(data, context, "doc")
-    # THEN no target is guessed from arbitrary byte patterns.
-    assert context.findings == [], "opaque bytes must not become semantic findings"
-    assert reason in context.coverage[("doc", "links")]["reason"], "missing coverage must explain the parser boundary"
+    actual, expected = outcomes(table, gaps)
+    # THEN no target is guessed from arbitrary byte patterns and each parser boundary is explained.
+    assert actual == {name: ([], "unavailable", reason) for name, reason in expected.items()}, (
+        "opaque bytes must stay explicit gaps and never become semantic findings")
 
 
-def test_nesting_limit_stops_before_deeper_inventory():
-    # GIVEN nested containers exceeding the configured bound.
-    data = record(0xF004, record(0xF004, record(0xF00A, bytes(8)), version=15), version=15)
-    context = InspectionContext(limits={"nesting": 1})
-    # WHEN the nesting allowance is exhausted.
-    inspect_officeart(data, context, "doc")
-    # THEN the refusal is recorded without descending.
-    assert [item["limit"] for item in context.exhausted] == ["nesting"], "container stack needs the shared nesting bound"
-    assert len(context.components) == 2, "deeper shape must not be admitted"
+def test_drawing_refuses_at_every_shared_limit():
+    # GIVEN an empty shape container, or nested containers for the depth bound, and one exhausted allowance.
+    empty = record(0xF004, b"", version=15)
+    nested = record(0xF004, record(0xF004, record(0xF00A, bytes(8)), version=15), version=15)
+    table = {
+        "nesting": (nested, 1, (["nesting"], 0, 2, 1)),
+        "payload_bytes": (empty, 1, (["payload_bytes"], 0, 0, 0)),
+        "decoded_bytes": (empty, 0, (["decoded_bytes"], 0, 0, 0)),
+        "retained_bytes": (empty, 0, (["retained_bytes"], 0, 0, 0)),
+        "records": (empty, 0, (["records"], 0, 0, 0)),
+    }
+
+    def refused(name, data, maximum):
+        """Return the exhausted limits and the number of findings, components and payloads."""
+        context = InspectionContext(limits={name: maximum})
+        inspect_officeart(data, context, "doc")
+        return ([item["limit"] for item in context.exhausted], len(context.findings),
+                len(context.components), len(context.payloads))
+
+    # WHEN the drawing is admitted under that allowance.
+    actual, expected = outcomes({name: (name, *row) for name, row in table.items()}, refused)
+    # THEN the shared context names the limit and nothing beyond it is retained.
+    assert actual == expected, "the drawing parser must use the operation-wide counters"
 
 
 def test_object_macro_name_and_control_source_are_passive_evidence():
@@ -99,29 +139,6 @@ def test_object_macro_name_and_control_source_are_passive_evidence():
     assert context.findings[-1]["details"]["byte_size"] == 45, "Ctls size must come from FtPictFmla"
 
 
-def test_payload_limit_refuses_before_retaining_drawing():
-    # GIVEN a drawing larger than its payload allowance.
-    context = InspectionContext(limits={"payload_bytes": 1})
-    # WHEN source preservation is attempted.
-    inspect_officeart(record(0xF004, b"", version=15), context, "doc")
-    # THEN no payload is retained and coverage explains the limit.
-    assert context.payloads == {}, "oversized raw evidence must not be retained"
-    assert context.exhausted[0]["limit"] == "payload_bytes", "shared payload allowance must be enforced"
-
-
-def test_complex_pib_contains_retrievable_blip():
-    # GIVEN an inline BLIP in a verified complex pib property.
-    image = b"synthetic jpeg"
-    blip = record(0xF01D, bytes(16) + b"\xff" + image, instance=0x46A)
-    data = record(0xF00B, struct.pack("<HI", 0x8104, len(blip)) + blip, instance=1, version=3)
-    context = InspectionContext()
-    # WHEN the property is inspected.
-    inspect_officeart(data, context, "doc")
-    # THEN its exact image bytes are available.
-    finding, = context.findings
-    assert context.payloads[finding["artifact"]] == image, "complex pib must expose its embedded image"
-
-
 def test_metafile_decompression_obeys_declared_decoded_size():
     # GIVEN a compressed EMF BLIP with a valid OfficeArtMetafileHeader.
     image = b"synthetic EMF" * 8
@@ -137,52 +154,30 @@ def test_metafile_decompression_obeys_declared_decoded_size():
     assert context.consumed["decoded_bytes"] == len(data) + len(image), "decoded bytes must use operation-wide accounting"
 
 
-def test_shape_script_is_recovered_without_interpretation():
-    # GIVEN a framed wzScript property rather than arbitrary script-looking bytes.
-    script = "alert('synthetic');"
-    encoded = (script + "\0").encode("utf-16le")
-    data = record(0xF00B, struct.pack("<HI", 0x838E, len(encoded)) + encoded, instance=1, version=3)
-    context = InspectionContext()
-    # WHEN property evidence is decoded.
-    inspect_officeart(data, context, "doc")
-    # THEN exact script source is retained as passive evidence.
-    assert [(item["capability"], item["text"]) for item in context.findings] == [
-        ("scripts", script)
-    ], "shape script should be exposed without evaluation"
-    finding, = context.findings
-    assert context.payloads[finding["artifact"]] == encoded, "script artifact must preserve exact UTF16LE bytes"
-    assert finding["details"]["sha256"] == hashlib.sha256(encoded).hexdigest(), "script hash must describe source bytes"
-
-
-@pytest.mark.parametrize("limit", ["decoded_bytes", "retained_bytes", "records"])
-def test_drawing_uses_operation_wide_resource_limits(limit):
-    # GIVEN an exhausted cumulative allowance.
-    context = InspectionContext(limits={limit: 0})
-    # WHEN even one empty shape container is admitted.
-    inspect_officeart(record(0xF004, b"", version=15), context, "doc")
-    # THEN the shared context records the refusal.
-    assert context.exhausted[0]["limit"] == limit, "drawing parser must use the operation-wide counter"
-    assert context.findings == [], "resource refusal must not invent semantic results"
-
-
-@pytest.mark.parametrize("name", ["calamine-any_sheets.xls", "calamine-date.xls", "calamine-merge_cells.xls",
-                                   "calamine-xls_formula.xls", "census-st-est00int-01.xls"])
-def test_public_workbook_drawing_metadata_does_not_hide_native_content(name):
+@pytest.mark.corpus
+def test_public_workbook_drawing_metadata_does_not_hide_native_content():
     # GIVEN the public source bytes, including their original drawing records.
     from brewdoc._compound import read_compound
     from brewdoc._biff import CAPABILITIES, inspect_biff_stream
 
-    path = Path(__file__).parent / "fixtures" / "xls" / name
-    data = path.read_bytes()
-    context = InspectionContext()
-    document = context.document(data, name, parent=None, location={"kind": "source"})
-    streams = read_compound(data, context, document)
-    workbook = next(item for item in streams if item["name"] in ("Workbook", "Book"))
-    # WHEN the original workbook stream is inspected with its native companions.
-    inspect_biff_stream(workbook["data"], workbook["name"], context, document, streams=streams)
+    complete = dict.fromkeys(CAPABILITIES, "complete")
+    names = ("calamine-any_sheets.xls", "calamine-date.xls", "calamine-merge_cells.xls",
+             "calamine-xls_formula.xls", "census-st-est00int-01.xls")
+
+    def coverage(name):
+        """Inspect one original workbook stream with its native companions."""
+        data = (Path(__file__).parent / "fixtures" / "xls" / name).read_bytes()
+        context = InspectionContext()
+        document = context.document(data, name, parent=None, location={"kind": "source"})
+        streams = read_compound(data, context, document)
+        workbook = next(item for item in streams if item["name"] in ("Workbook", "Book"))
+        inspect_biff_stream(workbook["data"], workbook["name"], context, document, streams=streams)
+        return {cap: context.coverage[(document, cap)]["status"] for cap in CAPABILITIES}
+
+    # WHEN every workbook is inspected.
+    actual, expected = outcomes({name: (name, complete) for name in names}, coverage)
     # THEN known native drawing style data leaves requested content fully inspected.
-    assert {cap: context.coverage[(document, cap)]["status"] for cap in CAPABILITIES} == dict.fromkeys(
-        CAPABILITIES, "complete"), "public native records must not inherit false unknown-style failures"
+    assert actual == expected, "public native records must not inherit false unknown-style failures"
 
 
 def test_source_shaped_split_menu_colors_have_typed_roles():
@@ -200,18 +195,6 @@ def test_source_shaped_split_menu_colors_have_typed_roles():
         {"role": "3d", "red": 247, "green": 0, "blue": 0, "scheme_index": False}
     ], "F11E colors need the documented order and scheme bit"
     assert context.coverage == {}, "style data must not invent missing link or script coverage"
-
-
-@pytest.mark.parametrize("data", [record(0xF11E, bytes(12), instance=4),
-                                    record(0xF00B, struct.pack("<HI", 0x8197, 1) + b"x", instance=1, version=3),
-                                    record(0xF00B, struct.pack("<HI", 0x83FF, 0), instance=1, version=3)])
-def test_known_style_lengths_and_unknown_required_properties_are_not_suppressed(data):
-    # GIVEN invalid style framing or an unknown complex property.
-    context = InspectionContext()
-    # WHEN the helper inspects the source.
-    inspect_officeart(data, context, "doc")
-    # THEN the parser keeps explicit incomplete evidence.
-    assert context.coverage[("doc", "inventory")]["status"] == "unavailable", "invalid or unknown records need explicit inventory diagnostics"
 
 
 def test_checkbox_state_scroll_defaults_and_linked_cell_are_decoded():
@@ -267,12 +250,18 @@ def test_fill_image_url_and_gradient_are_typed_without_partial_coverage():
     assert context.coverage == {}, "known fill metadata must not degrade unrelated capabilities"
 
 
-@pytest.mark.parametrize("body", [struct.pack("<HHH", 0x12, 2, 1),
-                                    struct.pack("<HHHHHH", 0x12, 8, 3, 0, 0, 0)])
-def test_invalid_native_control_lengths_or_values_remain_incomplete(body):
-    # GIVEN a malformed checkbox subrecord.
-    context = InspectionContext()
+def test_invalid_native_control_lengths_or_values_remain_incomplete():
+    # GIVEN a checkbox subrecord with a wrong length and one with an unknown state.
+    table = {"length": (struct.pack("<HHH", 0x12, 2, 1), "unavailable"),
+             "state": (struct.pack("<HHHHHH", 0x12, 8, 3, 0, 0, 0), "unavailable")}
+
+    def forms(body):
+        """Return the form coverage of one native object."""
+        context = InspectionContext()
+        inspect_biff_object(body + bytes(4), context, "doc")
+        return context.coverage[("doc", "forms")]["status"]
+
     # WHEN native fields are parsed.
-    inspect_biff_object(body + bytes(4), context, "doc")
+    actual, expected = outcomes(table, forms)
     # THEN invalid controls remain explicitly incomplete.
-    assert context.coverage[("doc", "forms")]["status"] == "unavailable", "malformed native controls must not be treated as decoded"
+    assert actual == expected, "malformed native controls must not be treated as decoded"

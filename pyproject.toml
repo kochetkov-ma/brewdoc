@@ -1,6 +1,6 @@
 [project]
 name = "brewdoc"
-version = "0.12.0"
+version = "0.12.1"
 description = "Fast, deterministic document-to-Markdown conversion for agent systems. Easy to install. No model weights, OCR or external services."
 readme = "README.md"
 license = "MIT"
@@ -44,7 +44,7 @@ Issues = "https://github.com/kochetkov-ma/brewdoc/issues"
 brewdoc = "brewdoc.cli:main"
 
 [dependency-groups]
-dev = ["pillow==13.0.0", "pypdfium2==5.15.2", "pytest==9.2.0", "pytest-randomly==5.1.0", "pytest-xdist==3.9.0"]
+dev = ["pillow==13.0.0", "pypdfium2==5.16.0", "pytest==9.2.0", "pytest-randomly==5.1.0", "pytest-xdist==3.9.0"]
 standalone = [
     "pyinstaller==6.22.3; python_version < '3.16'",
     "pyinstaller-hooks-contrib==2026.11; python_version < '3.16'",
@@ -80,4 +80,8 @@ build-constraint-dependencies = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["corpus: real document fixtures and corpus provenance checks"]
+addopts = "-m 'not heavy'"
+markers = [
+    "corpus: real document fixtures and corpus provenance checks",
+    "heavy: slow, load, fuzz, full-matrix or long end-to-end test; CI skips it, test_heavy.sh runs it",
+]

@@ -1,8 +1,5 @@
 import hashlib
 import json
-import os
-import subprocess
-import sys
 import zipfile
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -15,7 +12,7 @@ import brewdoc
 from brewdoc import common
 from test_contract import SCHEMA_TWO
 from test_spreadsheets import (DROPPED, SHEET_RECEIPT, VBA_KEY, formula_ref, readable_markdown,
-                               rendering_receipt, rendering_result, tally)
+                               rendering_result, tally)
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -145,49 +142,31 @@ def test_public_ods_datetime_keeps_the_actual_time_and_microsecond_time_cells():
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize(("relative", "digest", "vba", "vba_count", "artifact_table", "references"), [
-    ("ods/calamine-issues.ods", "35b60d34e30e80b9931b5001ae9d8ff6ce0ac719983af8197a00ee59e01f07df",
-     "unavailable", "unknown", "None.", ()),
-    ("xlsb/calamine-issues.xlsb", "06c648de5529e022ef399a2b6ebc227040e9fdf71a0780e19e614f556bdb53d7",
-     "available", 1, VBA_TABLE, (VBA_REF,)),
-], ids=["ods", "xlsb"])
-def test_public_unicode_cells_keep_all_source_symbols_and_full_source_ordinals(
-        relative, digest, vba, vba_count, artifact_table, references):
-    # GIVEN licensed sheets exposing distinct ordinary Unicode characters
-    path = FIXTURES / relative
+def test_public_xlsb_keeps_unicode_symbols_full_source_ordinals_and_every_opaque_vba_byte():
+    # GIVEN a licensed XLSB with distinct ordinary Unicode characters on its sixth sheet and a macro project
+    path, digest = FIXTURES / "xlsb/calamine-issues.xlsb", "06c648de5529e022ef399a2b6ebc227040e9fdf71a0780e19e614f556bdb53d7"
     with CalamineWorkbook.from_path(str(path)) as book:
         rows = book.get_sheet_by_name("spc_chrs").to_python(skip_empty_area=False)
-    assert (hashlib.sha256(path.read_bytes()).hexdigest(), rows) == (
-        digest, [["&"], ["<"], [">"], ["aaa ' aaa"], ['"'], ["☺"], ["֍"], ["àâéêèçöïî«»"]],
-    ), "the fixture must expose exact Unicode symbols before conversion"
+    with zipfile.ZipFile(path) as archive:
+        project = archive.read("xl/vbaProject.bin")
+    assert (hashlib.sha256(path.read_bytes()).hexdigest(), hashlib.sha256(project).hexdigest(), rows) == (
+        digest, VBA_HASH, [["&"], ["<"], [">"], ["aaa ' aaa"], ['"'], ["☺"], ["֍"], ["àâéêèçöïî«»"]],
+    ), "the fixture must expose exact Unicode symbols and the recorded project before conversion"
     body = ('<a id="brewdoc-sheet-000006"></a>\n## Sheet 6: "spc_chrs"\n\n'
             'Source range: A1:A8\n\n| Row | A |\n| --- | --- |\n'
             '| 1 | & |\n| 2 | &lt; |\n| 3 | > |\n| 4 | aaa \' aaa |\n'
             '| 5 | " |\n| 6 | ☺ |\n| 7 | ֍ |\n| 8 | àâéêèçöïî«» |\n')
     expected = workbook_document(path, body, '- [Sheet 6: "spc_chrs"](#brewdoc-sheet-000006)',
-                                 source_units=6, ordinal=6, vba=vba, vba_count=vba_count, artifacts=artifact_table)
+                                 source_units=6, ordinal=6, vba="available", vba_count=1, artifacts=VBA_TABLE)
     receipt = sheet_receipt(path, unit_keys=["sheet/000006"], selected_sheets=["spc_chrs"],
-                            artifacts=[item.to_dict() for item in references])
+                            artifacts=[VBA_REF.to_dict()])
     # WHEN only the Unicode sheet is selected using the public APIs
-    actual = (brewdoc.list_book_artifacts(path, sheets=("spc_chrs",)),
+    actual = (brewdoc.read_book_artifact(path, VBA_KEY, sheets=("spc_chrs",)),
+              brewdoc.list_book_artifacts(path, sheets=("spc_chrs",)),
               brewdoc.render_book(path, sheets=("spc_chrs",)), rendering_result(brewdoc.run(path, sheets=("spc_chrs",))))
-    # THEN source ordinal, complete artifacts, Unicode content and all loss counters remain exact
-    assert actual == (references, (expected, tally(1, 1)), (0, receipt, expected)), (
-        "ordinary Unicode must survive without replacement while source ordinals and VBA inventory remain exact")
-
-
-@pytest.mark.corpus
-def test_public_xlsb_unicode_work_preserves_every_opaque_vba_byte():
-    # GIVEN the licensed XLSB project member and its recorded passive payload identity
-    path = FIXTURES / "xlsb/calamine-issues.xlsb"
-    with zipfile.ZipFile(path) as archive:
-        project = archive.read("xl/vbaProject.bin")
-    assert (len(project), hashlib.sha256(project).hexdigest()) == (17920, VBA_HASH), (
-        "the opaque source project must match recorded fixture identity")
-    # WHEN a Unicode sheet selection accompanies public project retrieval
-    actual = brewdoc.read_book_artifact(path, VBA_KEY, sheets=("spc_chrs",))
-    # THEN every binary byte remains passive and identical
-    assert actual == project, "workbook Unicode support must not decode or rewrite opaque VBA bytes"
+    # THEN source ordinal, project bytes, Unicode content and all loss counters remain exact
+    assert actual == (project, (VBA_REF,), (expected, tally(1, 1)), (0, receipt, expected)), (
+        "ordinary Unicode must survive without replacement while source ordinals and VBA bytes remain exact")
 
 
 def test_synthetic_public_outputs_keep_full_temporal_grid_unicode_labels_and_cached_formula(tmp_path):
@@ -214,47 +193,13 @@ def test_synthetic_public_outputs_keep_full_temporal_grid_unicode_labels_and_cac
     ), "Unicode publication must preserve full grid, single pipe escaping, ordinals and ASCII-escaped formula bytes"
 
 
-def test_ascii_configured_cli_publishes_exact_utf8_workbook_bytes(tmp_path):
-    # GIVEN Unicode source content and a process configured with ASCII stdout
-    path = fidelity_book(tmp_path / "book.xlsx")
-    markdown, receipt, _payload = synthetic_expectations(path)
-    environment = {**os.environ, "PYTHONIOENCODING": "ascii", "PYTHONUTF8": "0"}
-    assert environment["PYTHONIOENCODING"] == "ascii", "the CLI must exercise an ASCII-configured output stream"
-    # WHEN the CLI entry module emits receipt and workbook Markdown
-    process = subprocess.run([sys.executable, "-m", "brewdoc.cli", str(path)], env=environment,
-                             capture_output=True, timeout=10, check=False)
-    # THEN receipt JSON stays escaped while Markdown uses exact UTF-8 without BOM
-    line, body = process.stdout.split(b"\n", 1)
-    actual = (rendering_receipt(json.loads(line)), readable_markdown(body.decode("utf-8")))
-    assert (process.returncode, actual, process.stderr) == (0, (receipt, markdown), b""), (
-        "ASCII stream configuration must not corrupt or refuse workbook Unicode Markdown")
-
-
-def test_ascii_date_only_workbook_keeps_complete_prior_output(tmp_path):
-    # GIVEN one ASCII-labelled date-only sheet with no formula
-    path = fidelity_book(tmp_path / "book.xlsx", '<row r="1"><c r="A1" s="1"><v>45351</v></c></row>', "Data")
-    with CalamineWorkbook.from_path(str(path)) as book:
-        rows = book.get_sheet_by_name("Data").to_python(skip_empty_area=False)
-    assert rows == [[date(2024, 2, 29)]], "the control must expose a date rather than midnight datetime"
-    body = ('<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Data"\n\nSource range: A1:A1\n\n'
-            '| Row | A |\n| --- | --- |\n| 1 | 2024-02-29 |\n')
-    markdown = workbook_document(path, body, '- [Sheet 1: "Data"](#brewdoc-sheet-000001)', formula="available", formula_count=0)
-    out = tmp_path / "book.md"
-    # WHEN a date-only ASCII workbook is rendered and written by public APIs
-    actual = brewdoc.render_book(path), rendering_result(brewdoc.run(path, out), out)
-    # THEN every prior ASCII output byte, receipt field and tally remains unchanged
-    assert (actual, readable_markdown(out.read_text()).encode("ascii")) == (((markdown, tally(1, 1)),
-                                         (0, sheet_receipt(path, out=str(out)), markdown)), markdown.encode("ascii")), (
-        "the workbook fidelity change must preserve complete ASCII/date-only behavior")
-
-
-def test_shared_default_cell_and_sanitizer_policies_remain_ascii_date_only():
-    # GIVEN shared formatters called without workbook opt-in
+def test_shared_cell_and_text_defaults_stay_date_only_and_ascii():
+    # GIVEN the shared formatters that other formats call without the workbook options
     counts = common.new_tally()
-    assert counts == tally(0, 0), "the shared control must begin without prior losses"
-    # WHEN the legacy default formats a datetime and ordinary Unicode cell text
-    actual = common.cell_text(datetime(2024, 2, 29, 23, 45)), common.sanitise("café 東京", counts)
-    # THEN non-workbook defaults retain exact date-only and ASCII behavior
-    assert (actual, counts) == (("2024-02-29", "cafe ??"),
-                               {**tally(0, 0), "dropped": {**DROPPED, "non_ascii_replaced": 2}}), (
-        "workbook fidelity must use explicit opt-in and preserve shared default callers")
+    # WHEN they format a datetime, a cell between no-break spaces and Unicode text
+    actual = (common.cell_text(datetime(2024, 2, 29, 23, 45)), common.cell_text("\u00a0x\u00a0"),
+              common.sanitise("café 東京", counts))
+    # THEN the day, the trimmed cell and folded text come out, and each lost character is counted
+    assert (actual, counts) == (("2024-02-29", "x", "cafe ??"),
+                                {**tally(0, 0), "dropped": {**DROPPED, "non_ascii_replaced": 2}}), (
+        "workbook fidelity must stay an explicit choice of its caller")

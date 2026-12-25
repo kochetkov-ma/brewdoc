@@ -2,7 +2,7 @@
 
 > Converts one document or web page to Markdown and reports what is missing. Command line program and Python library. Offline for local files. No OCR, no AI model, no cloud service.
 
-Install: `python -m pip install "brewdoc==0.12.0"`
+Install: `python -m pip install "brewdoc==0.12.1"`
 
 Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .htm .epub .eml .md .txt
 
@@ -26,12 +26,12 @@ One input per run. No folders, no standard input.
 
 ## Pages
 
-- [Command line](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/cli.md): help text, exit codes, common mistakes
-- [Receipt](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/receipt.md): every JSON field, extra files, layout of the Markdown
-- [Formats](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/README.md): what each format keeps and loses
-- [Websites](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/web.md): `--url`, scripts, partial results, refusals
-- [Python API](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/python-api.md): `brewdoc.run` and the other functions
-- [Limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/limits.md): sizes, counts and times
-- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/INSTALL.md): pip, uv, pipx, npm, Homebrew, downloads
-- [Comparison](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/comparison.md): when another tool is better
-- [Changes](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/CHANGELOG.md): by version
+- [Command line](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/cli.md): help text, exit codes, common mistakes
+- [Receipt](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/receipt.md): every JSON field, extra files, layout of the Markdown
+- [Formats](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/README.md): what each format keeps and loses
+- [Websites](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/web.md): `--url`, scripts, partial results, refusals
+- [Python API](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/python-api.md): `brewdoc.run` and the other functions
+- [Limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/limits.md): sizes, counts and times
+- [Installation](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/INSTALL.md): pip, uv, pipx, npm, Homebrew, downloads
+- [Comparison](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/comparison.md): when another tool is better
+- [Changes](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/CHANGELOG.md): by version

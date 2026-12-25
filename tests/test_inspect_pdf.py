@@ -9,11 +9,14 @@ import zlib
 from pathlib import Path
 
 from brewdoc._vendor import pdfplumber
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 import pytest
 
+from brewdoc import selfcheck, service
 from brewdoc.inspection import _inspect_document, inspect_document, read_document_artifact
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
 from brewdoc._inspection_pdf import _decode_stream
+from brewdoc._pdf_content import iter_content
 from brewdoc.common import BrewdocError
 from pdfminer.pdftypes import PDFStream
 from pdfminer.psparser import LIT
@@ -21,8 +24,8 @@ from pdfminer.arcfour import Arcfour
 from pdfminer.pdfdocument import PDFDocument, PDFStandardSecurityHandler
 from pdfminer.pdfparser import PDFParser
 from test_extraction_regressions import _image_button_pdf
-from test_pdf_regressions import (FONT_NAME, OVERRIDDEN_PROGRAM, PDF_DIFFERENCES, PRODUCT_PROGRAM,
-                                  SUMMATION_PROGRAM, font_identity_pdf, type1_program)
+from test_pdf_regressions import (OVERRIDDEN_PROGRAM, PDF_DIFFERENCES, PRODUCT_PROGRAM, SUMMATION_PROGRAM,
+                                  font_identity_pdf, type1_program)
 
 
 def _pdf(objects):
@@ -80,6 +83,21 @@ def _features_pdf():
     return _pdf(objects), button, script, attachment
 
 
+def _objects(source):
+    """The numbered objects of a synthetic file, to change some and write it again."""
+    return {int(number): body for number, body in re.findall(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", source)}
+
+
+def _updated(source, bodies):
+    """The file itself, or the file with one more revision that holds these bodies."""
+    return _table_revision(source, [(key, 0, body) for key, body in bodies.items()])[0] if bodies else source
+
+
+def _literal_lzw(payload):
+    bits = "".join(format(value, "09b") for value in (256, *payload, 257))
+    return bytes(int(bits[at:at + 8].ljust(8, "0"), 2) for at in range(0, len(bits), 8))
+
+
 def _forbid(*_args, **_kwargs):
     pytest.fail("passive PDF inspection must not fetch or execute discovered content")
 
@@ -128,108 +146,115 @@ def test_pdf_inspection_recovers_actions_forms_xfa_orphans_and_exact_payloads(tm
         ("formulas", "not_applicable"), ("names", "not_applicable"),
         ("external_references", "complete"), ("hidden_structures", "complete"), ("macros", "not_applicable"),
     ], "fully decoded supported PDF features must complete every applicable capability"
+    xfa = next(item for item in report["findings"] if item["kind"] == "xfa-script")
+    assert (read_document_artifact(path, xfa["artifact"]), xfa["details"]["encoding"], xfa["location"]["xpath"],
+            len(read_document_artifact(path, xfa["details"]["container_artifact"]))) == (
+        b'xfaProof("literal");', "UTF-8", "/template[1]/subform[1]/event[1]/script[1]", 274), (
+        "an XFA script must stay apart from the packet that contains it")
 
 
-@pytest.mark.parametrize("failure", ["action-cycle", "unknown-action", "bad-flate", "exhausted-flate"])
-def test_pdf_inspection_reports_cycles_unsupported_actions_and_bounded_decoder_failures(tmp_path, failure):
-    # GIVEN a PDF with one localized unsupported or exhausted static component
+def test_pdf_inspection_reports_cycles_unsupported_actions_and_bounded_decoder_failures(tmp_path):
+    # GIVEN PDFs whose button target is one unsupported, damaged, cyclic or too large component
+    path, found = tmp_path / "damaged.pdf", {}
+    for failure, body, limits, capability in (
+            ("action-cycle", b"<< /S /URI /URI (https://cycle.example.invalid/) /Next 7 0 R >>", {}, "actions"),
+            ("unknown-action", b"<< /S /FutureAction /F (opaque-target) >>", {}, "actions"),
+            ("bad-flate", _stream(b"not-deflate", b"/Filter /FlateDecode"), {}, "text"),
+            ("wrong-length", b"<< /Length 9999 >>\nstream\nabc\nendstream", {}, "inventory"),
+            ("exhausted-flate", _stream(zlib.compress(b"x" * 512), b"/Filter /FlateDecode"), {"decoded_bytes": 256}, "inventory")):
+        path.write_bytes(_pdf(_objects(_image_button_pdf(text="")[0]) | {7: body}))
+        # WHEN inspection reaches the component
+        report, _payloads = _inspect_document(path, _limits=limits)
+        row = next(item for item in report["coverage"] if item["capability"] == capability)
+        found[failure] = row["status"], row["reason"], {place.get("object_id") for place in row["locations"]}
+    # THEN the affected capability stays open with its reason and place
+    assert found == {
+        "action-cycle": ("partial", "PDF graph reference cycle", {7}),
+        "unknown-action": ("partial", "PDF action type is unsupported: FutureAction", {7}),
+        "bad-flate": ("unavailable", "Error -3 while decompressing data: incorrect header check", {7}),
+        "wrong-length": ("unavailable", "PDF object unreadable: PDF stream Length exceeds admitted object interval; "
+                         "PDF source region remains opaque and unparsed", {7, None}),
+        "exhausted-flate": ("unavailable", "PDF stream was not unpacked: inspection decoded_bytes limit exceeded: 256", {7}),
+    }, "malformed, cyclic, unsupported and exhausted components must never become complete-empty evidence"
+
+
+PREDICTED = b"\x02ABC\x02\x01\x01\x01"
+PNG = {"Predictor": 12, "Columns": 3, "Colors": 1, "BitsPerComponent": 8}
+CODECS = {"FlateDecode": (zlib.compress(b"ABC"), b"ABC"), "ASCIIHexDecode": (b"414243>", b"ABC"), "ASCII85Decode": (b"z~>", bytes(4)),
+          "RunLengthDecode": (b"\x02ABC\x80", b"ABC"), "LZWDecode": (bytes.fromhex("801048443808"), b"ABC")}
+
+
+def _sample_rows(predictor, colors, columns, bits, encoded):
+    return {"Filter": LIT("FlateDecode"), "DecodeParms": {
+        "Predictor": predictor, "Colors": colors, "Columns": columns, "BitsPerComponent": bits}}, zlib.compress(encoded), len(encoded)
+
+
+# attributes, source bytes, size of the steps before the last one, result
+DECODED = {name: ({"Filter": LIT(name)}, encoded, 0, expected) for name, (encoded, expected) in CODECS.items()} | {
+    "ascii85-groups": ({"Filter": LIT("ASCII85Decode")}, b"<~87cUR\nz<r~>", 0, b"Hell\x00\x00\x00\x00W"),
+    "tiff-1-bit": (*_sample_rows(2, 1, 8, 1, b"\xeb"), b"\xb2"),
+    "tiff-2-bits": (*_sample_rows(2, 1, 4, 2, b"\x6e"), b"\x78"),
+    "tiff-2-bits-with-padding": (*_sample_rows(2, 1, 3, 2, b"\x6e"), b"\x7a"),
+    "tiff-4-bits": (*_sample_rows(2, 1, 2, 4, b"\xa9"), b"\xa3"),
+    "tiff-colors": (*_sample_rows(2, 3, 2, 8, bytes((10, 20, 30, 5, 255, 10))), bytes((10, 20, 30, 15, 19, 40))),
+    "tiff-16-bits": (*_sample_rows(2, 1, 2, 16, b"\x10\x00\xff\xff"), b"\x10\x00\x0f\xff"),
+    "png-2-bits-with-padding": (*_sample_rows(15, 1, 3, 2, b"\x00\x7a"), b"\x7a"),
+    "png-colors": (*_sample_rows(15, 3, 2, 8, bytes((1, 10, 20, 30, 5, 255, 10))), bytes((10, 20, 30, 15, 19, 40))),
+    "png-16-bits": (*_sample_rows(15, 1, 2, 16, b"\x01\x10\x00\xff\xff"), b"\x10\x00\x0f\xff"),
+    "png-none": (*_sample_rows(12, 1, 3, 8, b"\x00ABC"), b"ABC"),
+    "png-left": (*_sample_rows(12, 1, 3, 8, b"\x01A\x01\x01"), b"ABC"),
+    "png-up": (*_sample_rows(12, 1, 3, 8, PREDICTED), b"ABCBCD"),
+    "png-average": (*_sample_rows(12, 1, 3, 8, b'\x03A""\x03"\x01\x01'), b"ABCBCD"),
+    "png-paeth": (*_sample_rows(12, 1, 3, 8, b"\x04A\x01\x01\x04\x01\x01\x01"), b"ABCBCD"),
+    "predictor-behind-lzw": ({"Filter": LIT("LZWDecode"), "DecodeParms": PNG}, _literal_lzw(PREDICTED), 8, b"ABCBCD"),
+    "predictor-behind-a-chain": ({"Filter": [LIT("ASCIIHexDecode"), LIT("FlateDecode")], "DecodeParms": [None, PNG]},
+                                 zlib.compress(PREDICTED).hex().encode() + b">", len(zlib.compress(PREDICTED)) + 8, b"ABCBCD"),
+}
+
+
+def test_pdf_stream_decoders_preserve_exact_bytes_and_charge_every_step_once():
+    # GIVEN streams of every filter, packed sample width, PNG row tag and chain with known bytes
+    streams = {name: PDFStream(attributes, encoded) for name, (attributes, encoded, *_) in DECODED.items()}
+    found, place = {}, {"kind": "pdf", "object_id": 1}
+    for name, stream in streams.items():
+        context = InspectionContext()
+        # WHEN each is decoded twice within one inspection
+        found[name] = (_decode_stream(stream, context, place), _decode_stream(stream, context, place), stream.rawdata,
+                       context.consumed["decoded_bytes"])
+    # THEN bytes are exact, the source stays and every step is charged once
+    assert found == {name: (expected, expected, encoded, steps + len(expected))
+                     for name, (_, encoded, steps, expected) in DECODED.items()}, "decoded bytes and their charge"
+
+
+def test_pdf_stream_decoders_record_exhaustion_before_excess_output():
+    # GIVEN streams of 3 or 4 bytes and an allowance of 2
+    place, found = {"kind": "pdf", "object_id": 1}, {}
+    for name, (encoded, _) in CODECS.items():
+        stream, context = PDFStream({"Filter": LIT(name)}, encoded), InspectionContext(limits={"decoded_bytes": 2})
+        # WHEN a decoder would need to admit a third output byte
+        with pytest.raises(InspectionLimit, match="decoded_bytes limit exceeded: 2"):
+            _decode_stream(stream, context, place)
+        found[name] = context.consumed["decoded_bytes"], context.exhausted, stream.rawdata
+    # THEN no decoded output is admitted and the place of the refusal remains
+    assert found == {name: (0, [{"limit": "decoded_bytes", "maximum": 2, "location": place}], encoded)
+                     for name, (encoded, _) in CODECS.items()}, "every codec must stop at the shared limit"
+
+
+def test_reserved_xref_zero_is_metadata_while_invalid_actual_object_stays_unreadable(tmp_path):
+    # GIVEN the reserved row that Quartz writes as in use, and a real object whose row points to offset zero
     source, _target = _image_button_pdf(text="")
-    objects = {int(number): body for number, body in
-               re.findall(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", source)}
-    additions = {
-        "action-cycle": (b"<< /S /URI /URI (https://cycle.example.invalid/) /Next 7 0 R >>", {}),
-        "unknown-action": (b"<< /S /FutureAction /F (opaque-target) >>", {}),
-        "bad-flate": (_stream(b"not-deflate", b"/Filter /FlateDecode"), {}),
-        "exhausted-flate": (_stream(zlib.compress(b"x" * 512), b"/Filter /FlateDecode"),
-                             {"decoded_bytes": 256}),
-    }
-    replacement, limits = additions[failure]
-    objects[7] = replacement
-    path = tmp_path / (failure + ".pdf")
-    path.write_bytes(_pdf(objects))
-    assert path.read_bytes().count(replacement) == 1, "the malformed component must occur in the original input"
-    # WHEN inspection reaches the malformed graph or its bounded stream decoder
-    report, _payloads = _inspect_document(path, _limits=limits)
-    failures = {item["capability"]: item for item in report["coverage"]
-                if item["status"] in ("partial", "unavailable")}
-    expected = {"action-cycle": "actions", "unknown-action": "actions",
-                "bad-flate": "text", "exhausted-flate": "inventory"}[failure]
-    # THEN the affected capability retains an explicit reason and source location
-    assert (expected in failures, len(failures[expected]["reason"]) > 0,
-            len(failures[expected]["locations"]) > 0) == (True, True, True), (
-        "malformed, cyclic, unsupported and exhausted components must never become complete-empty evidence"
-    )
-
-
-@pytest.mark.parametrize("filter_name,encoded,expected", [
-    ("FlateDecode", zlib.compress(b"ABC"), b"ABC"),
-    ("ASCIIHexDecode", b"414243>", b"ABC"),
-    ("ASCII85Decode", b"z~>", b"\x00\x00\x00\x00"),
-    ("RunLengthDecode", b"\x02ABC\x80", b"ABC"),
-    ("LZWDecode", bytes.fromhex("801048443808"), b"ABC"),
-])
-def test_pdf_stream_decoders_preserve_exact_bytes_and_reuse_admitted_data(filter_name, encoded, expected):
-    # GIVEN one original PDF filter stream with a known byte sequence
-    stream = PDFStream({"Filter": LIT(filter_name)}, encoded)
-    context, location = InspectionContext(), {"kind": "pdf", "object_id": 1}
-    assert stream.rawdata == encoded, "the decoder must receive original encoded stream bytes"
-    # WHEN the same stream is decoded twice within one inspection
-    first = _decode_stream(stream, context, location)
-    second = _decode_stream(stream, context, location)
-    # THEN exact decoded bytes and their cumulative accounting remain stable
-    assert (first, second, stream.rawdata, context.consumed["decoded_bytes"]) == (
-        expected, expected, encoded, len(expected),
-    ), "decoding must retain original bytes and charge an admitted decoded stream once"
-
-
-@pytest.mark.parametrize("filter_name,encoded", [
-    ("FlateDecode", zlib.compress(b"ABC")), ("ASCIIHexDecode", b"414243>"),
-    ("ASCII85Decode", b"z~>"), ("RunLengthDecode", b"\x02ABC\x80"),
-    ("LZWDecode", bytes.fromhex("801048443808")),
-])
-def test_pdf_stream_decoders_record_exhaustion_before_excess_output(filter_name, encoded):
-    # GIVEN a valid encoded stream whose decoded bytes exceed the shared allowance
-    stream = PDFStream({"Filter": LIT(filter_name)}, encoded)
-    context = InspectionContext(limits={"decoded_bytes": 2})
-    location = {"kind": "pdf", "object_id": 1}
-    assert context.remaining("decoded_bytes") == 2, "the decoder must begin with the explicit shared allowance"
-    # WHEN a bounded decoder would need to admit a third output byte
-    with pytest.raises(InspectionLimit, match="decoded_bytes limit exceeded: 2"):
-        _decode_stream(stream, context, location)
-    # THEN no decoded output is admitted and the exact exhausted source location remains
-    assert (context.consumed["decoded_bytes"], context.exhausted, stream.rawdata) == (
-        0, [{"limit": "decoded_bytes", "maximum": 2, "location": location}], encoded,
-    ), "every expansion codec must record the cumulative limit without retaining excess decoded bytes"
-
-
-@pytest.mark.parametrize("case,object_id,expected_status,expected_kind,expected_disposition", [
-    ("reserved-zero", 0, "complete", "pdf-xref-entry", "extracted"),
-    ("actual-object-at-zero", 7, "unavailable", "pdf-object", "unreadable"),
-])
-def test_reserved_xref_zero_is_metadata_while_invalid_actual_object_stays_unreadable(
-        tmp_path, case, object_id, expected_status, expected_kind, expected_disposition):
-    # GIVEN the Quartz reserved-zero entry pattern or a damaged actual object's offset
-    source, _target = _image_button_pdf(text="")
-    action_offset = source.index(b"7 0 obj\n")
-    damaged = {
-        "reserved-zero": source.replace(b"0000000000 65535 f \n", b"0000000000 00000 n \n", 1),
-        "actual-object-at-zero": source.replace(("%010d 00000 n \n" % action_offset).encode(),
-                                                b"0000000000 00000 n \n", 1),
-    }[case]
-    path = tmp_path / (case + ".pdf")
-    path.write_bytes(damaged)
-    assert damaged.count(b"0000000000 00000 n \n") == 1, "the original xref must contain one explicit zero-offset in-use row"
-    # WHEN independent inspection distinguishes reserved metadata from actual object bytes
-    report = inspect_document(path)
-    component = next(item for item in report["components"]
-                     if item["location"].get("object_id") == object_id)
-    inventory = next(item for item in report["coverage"] if item["capability"] == "inventory")
-    # THEN reserved object zero is inventoried while a corrupt nonzero reference remains open
-    assert (inventory["status"], component["kind"], component["disposition"],
-            component["location"]["xref_offset"], report["source"]["sha256"],
-            inspect_document(path) == report) == (
-        expected_status, expected_kind, expected_disposition, 0, hashlib.sha256(damaged).hexdigest(), True,
-    ), "handling reserved object zero must not suppress a malformed actual object at offset zero"
+    path, found, zero = tmp_path / "zero.pdf", {}, b"0000000000 00000 n \n"
+    for object_id, row in ((0, b"0000000000 65535 f \n"), (7, b"%010d 00000 n \n" % source.index(b"7 0 obj\n"))):
+        path.write_bytes(source.replace(row, zero, 1))
+        assert path.read_bytes().count(zero) == 1, "one row in use must point to offset zero"
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        component = next(item for item in report["components"] if item["location"].get("object_id") == object_id)
+        found[object_id] = (next(item["status"] for item in report["coverage"] if item["capability"] == "inventory"),
+                            component["kind"], component["disposition"], component["location"]["xref_offset"])
+    # THEN only the damaged object leaves the inventory open
+    assert found == {0: ("complete", "pdf-xref-entry", "extracted", 0), 7: ("unavailable", "pdf-object", "unreadable", 0)}, (
+        "handling reserved object zero must not hide a damaged object")
 
 
 def _structural_pdf(case):
@@ -250,34 +275,23 @@ def _structural_pdf(case):
     return _pdf(objects)
 
 
-@pytest.mark.parametrize("case,source_marker", [
-    ("glyph-name-A", b"/CharProcs << /A 9 0 R >>"),
-    ("signature-data-catalog", b"/Data 1 0 R"),
-])
-def test_pdf_resource_names_and_signature_data_edges_are_not_action_failures(tmp_path, case, source_marker):
-    # GIVEN a resource key named A or a signature reference to its signed document root
-    source = _structural_pdf(case)
-    path = tmp_path / (case + ".pdf")
-    path.write_bytes(source)
-    assert source.count(source_marker) == 1, "the structural source edge must occur exactly once"
-    # WHEN independent inspection retains the source structure without treating it as executable action flow
-    report = inspect_document(path)
-    open_rows = [(item["capability"], item["reason"]) for item in report["coverage"]
-                 if item["status"] in ("partial", "unavailable")]
-    # THEN every applicable capability remains complete and its original source identity stays bound
-    assert (open_rows, report["source"]["sha256"]) == (
-        [], hashlib.sha256(source).hexdigest(),
-    ), "glyph resource names and signed-data backreferences must not manufacture action or cycle failures"
+def test_pdf_resource_names_and_signature_data_edges_are_not_action_failures(tmp_path):
+    # GIVEN a glyph named like an action key, and a signature that refers back to the document root
+    path, found = tmp_path / "structure.pdf", {}
+    for case in ("glyph-name-A", "signature-data-catalog"):
+        path.write_bytes(_structural_pdf(case))
+        # WHEN the file is inspected
+        found[case] = [(item["capability"], item["reason"]) for item in inspect_document(path)["coverage"]
+                       if item["status"] in ("partial", "unavailable")]
+    # THEN every capability is complete
+    assert found == {"glyph-name-A": [], "signature-data-catalog": []}, "neither is an action or a cycle"
 
 
-def _password_pdf():
-    """Encrypt synthetic strings and streams using the PDF revision-2 security envelope."""
-    source, target = _image_button_pdf(text="")
-    objects = {int(number): body for number, body in
-               re.findall(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", source)}
+def _security(password):
+    """The cipher of a revision-2 security envelope, its dictionary and the file identifiers."""
     padding = PDFStandardSecurityHandler.PASSWORD_PADDING
     identifier = hashlib.md5(b"synthetic-password-pdf").digest()
-    padded_user = (b"secret" + padding)[:32]
+    padded_user = (password + padding)[:32]
     owner_key = hashlib.md5((b"owner" + padding)[:32]).digest()[:5]
     owner = Arcfour(owner_key).encrypt(padded_user)
     key = hashlib.md5(padded_user + owner + b"\xfc\xff\xff\xff" + identifier).digest()[:5]
@@ -288,16 +302,133 @@ def _password_pdf():
         object_key = hashlib.md5(key + object_id.to_bytes(3, "little") + b"\x00\x00").digest()[:10]
         return Arcfour(object_key).encrypt(payload)
 
+    return encrypt, (b"<< /Filter /Standard /V 1 /R 2 /Length 40 /P -4 /O <%s> /U <%s> >>"
+                     % (owner.hex().encode(), user.hex().encode())), b"/ID [<%s><%s>]" % ((identifier.hex().encode(),) * 2)
+
+
+def _password_pdf():
+    """An image button whose strings and streams need the password `secret`."""
+    source, target = _image_button_pdf(text="")
+    objects, (encrypt, dictionary, identifiers) = _objects(source), _security(b"secret")
     objects[4] = _stream(encrypt(b"q 20 0 0 20 100 100 cm /Im1 Do Q\n", 4))
     objects[6] = objects[6].replace(b"(image-button)", b"<" + encrypt(b"image-button", 6).hex().encode() + b">")
     objects[7] = b"<< /S /URI /URI <" + encrypt(target.encode(), 7).hex().encode() + b"> >>"
     objects[8] = _stream(encrypt(b"\xff\x00\x00", 8), b"/Type /XObject /Subtype /Image /Width 1 /Height 1 "
                          b"/ColorSpace /DeviceRGB /BitsPerComponent 8")
-    objects[9] = (b"<< /Filter /Standard /V 1 /R 2 /Length 40 /P -4 /O <" + owner.hex().encode()
-                  + b"> /U <" + user.hex().encode() + b"> >>")
-    encrypted = _pdf(objects).replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Encrypt 9 0 R /ID [<"
-                                      + identifier.hex().encode() + b"><" + identifier.hex().encode() + b">] >>")
-    return encrypted, target
+    objects[9] = dictionary
+    return _pdf(objects).replace(b"/Root 1 0 R", b"/Root 1 0 R /Encrypt 9 0 R " + identifiers), target
+
+
+def test_encrypted_pdf_that_needs_no_password_is_read_in_plain_text(tmp_path):
+    # GIVEN an encrypted file with an empty password and a link in a stream dictionary; a later revision keeps its link
+    # in an encrypted object stream. Its cross-reference stream and the signature are never encrypted, but a note is
+    encrypt, dictionary, identifiers = _security(b"")
+    root, locked = b"/Root 1 0 R", b"/Root 1 0 R /Encrypt 7 0 R " + identifiers
+    source = _pdf({
+        1: b"<< /Type /Catalog /Pages 2 0 R /OpenAction 6 0 R >>", 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+        3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        4: _stream(encrypt(b"BT /F1 9 Tf 9 50 Td (Harvest) Tj ET", 4),
+                   b"/A << /S /URI /URI <%s> >>" % encrypt(b"https://stream.example.invalid/", 4).hex().encode()),
+        5: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        6: b"<< /S /URI /URI <%s> >>" % encrypt(b"https://old.example.invalid/", 6).hex().encode(), 7: dictionary,
+        8: b"<< /Type /Sig /ByteRange [0 1 2 3] /Contents (signature) >>",
+        9: b"<< /Type /Annot /Subtype /Text /ByteRange [0 1 2 3] /Contents <%s> >>" % encrypt(b"note", 9).hex().encode(),
+        10: b"<< /Filter /Adobe.PPKLite /ByteRange [0 1 2 3] /Contents (untyped) >>"}).replace(root, locked)
+    container = _stream(encrypt(b"6 0 << /S /URI /URI (https://new.example.invalid/) >>", 11), b"/Type /ObjStm /N 1 /First 4")
+    supplement = _stream(zlib.compress(_xref_stream_entry(2, 11, 0)),
+                         b"/Type /XRef /Size 13 /Root 1 0 R /W [1 4 2] /Index [6 1] /Filter /FlateDecode")
+    source, _metadata = _table_revision(source, ((11, 0, container), (12, 0, supplement)), supplement=12)
+    path = tmp_path / "encrypted.pdf"
+    path.write_bytes(source.replace(b"<< " + root, b"<< " + locked))
+    # WHEN the file is inspected and converted
+    report = inspect_document(path)
+    # THEN strings and page content are decrypted once, and strings that came decrypted with their object stream stay
+    assert (sorted({(item["location"]["revision"], item["target"]) for item in report["findings"] if item["kind"] == "pdf-uri"}),
+            [(item["location"]["revision"], item["text"]) for item in report["findings"] if item["kind"] in ("pdf-page-text", "pdf-string")],
+            [item["reason"] for item in report["coverage"] if item["status"] in ("partial", "unavailable")],
+            selfcheck.chapter_lines(service.run(path)[2], "Page 1")) == (
+        [(0, "https://new.example.invalid/"), (0, "https://stream.example.invalid/"),
+         (1, "https://old.example.invalid/"), (1, "https://stream.example.invalid/")],
+        [(0, "signature"), (0, "note"), (0, "untyped"), (1, "signature"), (1, "note"), (1, "untyped"),
+         (0, "Harvest\n"), (1, "Harvest\n")], [], ["Harvest"]), "encrypted text must not reach the reader as cipher bytes"
+
+
+def _aes(key, start, payload):
+    """AES in CBC mode, without padding."""
+    return Cipher(algorithms.AES(key), modes.CBC(start)).encryptor().update(payload)
+
+
+def _aes_security():
+    """The cipher and the dictionary of a revision-5 security envelope with an empty password."""
+    key, start, salts = b"f" * 32, b"i" * 16, (b"v" * 8, b"k" * 8)
+
+    def encrypt(payload, _object_id):
+        """Pad the payload to whole blocks and put the start vector before it."""
+        padding = 16 - len(payload) % 16
+        return start + _aes(key, start, payload + bytes([padding]) * padding)
+
+    user = hashlib.sha256(salts[0]).digest() + b"".join(salts)
+    values = bytes(48), bytes(32), user, _aes(hashlib.sha256(salts[1]).digest(), bytes(16), key)
+    return encrypt, (b"<< /Filter /Standard /V 5 /R 5 /Length 256 /P -4 /O <%s> /OE <%s> /U <%s> /UE <%s> /StmF /C /StrF /C "
+                     b"/CF << /C << /CFM /AESV3 >> >> >>" % tuple(value.hex().encode() for value in values))
+
+
+def test_a_plain_string_in_a_stream_dictionary_does_not_close_an_encrypted_pdf(tmp_path):
+    # GIVEN AES files whose metadata stream has a plain string: as metadata that is not encrypted, by mistake,
+    # and beside thousands of nested arrays
+    encrypt, dictionary = _aes_security()
+    metadata, path, found = b"<note>Harvest</note>", tmp_path / "metadata.pdf", {}
+    for name, payload, flag, more in (
+            ("not encrypted", metadata, b"/EncryptMetadata false >>", b""), ("mistake", encrypt(metadata, 4), b">>", b""),
+            ("nested", encrypt(metadata, 4), b">>", b" /A " + b"[" * 3000 + b"]" * 3000)):
+        path.write_bytes(_pdf({
+            1: b"<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>", 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+            3: b"<< /Type /Page /Parent 2 0 R >>", 4: _stream(payload, b"/Type /Metadata /Subtype /XML" + more + b" /Contents (plain)"),
+            5: dictionary[:-2] + flag}).replace(b"/Root 1 0 R", b"/Root 1 0 R /Encrypt 5 0 R " + _security(b"")[2]))
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        # THEN its text is found, and only strings that could not be decrypted are a gap
+        found[name] = (sorted((item["kind"], item["text"]) for item in report["findings"] if item["text"]),
+                       {item["reason"] for item in report["coverage"] if item["status"] in ("partial", "unavailable")})
+    texts, gap = [("metadata-text", "Harvest"), ("pdf-string", "plain")], "PDF stream dictionary was not decrypted: "
+    assert found == {"not encrypted": (texts, set()), "mistake": (texts, {gap + "Invalid IV size (5) for CBC."}),
+                     "nested": (texts, {gap + "it is nested too deeply"})}, "one dictionary must not hide a file"
+
+
+def test_an_encrypted_image_is_saved_as_the_picture_or_named_as_a_gap(tmp_path):
+    # GIVEN a JPEG in files that open without a password: RC4, AES, AES with a line end or cut inside or between blocks,
+    # a crypt filter of its own or one that encrypts nothing, no bytes, and a later revision without encryption
+    jpeg, rc4, aes = b"\xff\xd8" + b"picture" * 5 + b"\xff\xd9", _security(b"")[:2], _aes_security()
+    path, found = tmp_path / "picture.pdf", {}
+    whole, dct = aes[0](jpeg, 5), b"/DCTDecode"
+    for name, (encrypt, dictionary), names, stored, later in (
+            ("rc4", rc4, dct, rc4[0](jpeg, 5), {}), ("aes", aes, dct, whole, {}), ("line end", aes, dct, whole + b"\r\n", {}),
+            ("cut inside", aes, dct, whole[:-5], {}), ("cut between", aes, dct, whole[:-16], {}),
+            ("cut zeros", aes, dct, aes[0](bytes(64), 5)[:-16], {}), ("empty", aes, dct, b"", {}),
+            ("own filter", rc4, b"[/Crypt /DCTDecode] /DecodeParms [<< /Name /C >> null]", rc4[0](jpeg, 5), {}),
+            ("identity", aes, b"[/Crypt /DCTDecode] /DecodeParms [<< /Name /Identity >> null]", jpeg, {}),
+            ("default", aes, b"[/Crypt /DCTDecode]", jpeg, {}),
+            ("later revision", rc4, dct, rc4[0](jpeg, 5), {4: _stream(b"/Im1 Do")})):
+        path.write_bytes(_updated(_pdf({
+            1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+            3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>",
+            4: _stream(encrypt(b"/Im1 Do", 4)),
+            5: _stream(stored, b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter " + names),
+            6: dictionary}).replace(b"/Root 1 0 R", b"/Root 1 0 R /Encrypt 6 0 R " + _security(b"")[2]), later))
+        # WHEN the file is inspected
+        report, payloads = _inspect_document(path)
+        # THEN every finding of the image leads to the picture, and bytes that stay encrypted are no complete result
+        found[name] = ({(item["kind"], {stored: "stored", jpeg: "picture"}[payloads[item["artifact"]]])
+                        for item in report["findings"] if item["capability"] == "images"},
+                       {item["capability"]: item["reason"] for item in report["coverage"] if item["status"] in ("partial", "unavailable")})
+    kinds, gap = ("pdf-image", "pdf-image-occurrence"), "PDF image was not decrypted: "
+    picture, kept = ({(kind, state) for kind in kinds} for state in ("picture", "stored"))
+    cut, own = (dict.fromkeys(("inventory", "images"), gap + reason) for reason in (
+        "its encrypted bytes are cut", "it has a crypt filter of its own"))
+    assert found == {**dict.fromkeys(("rc4", "aes", "line end", "identity", "default"), (picture, {})), "empty": (kept, {}),
+                     **dict.fromkeys(("cut inside", "cut between", "cut zeros"), (kept, cut)), "own filter": (kept, own),
+                     "later revision": (kept | {("pdf-image-occurrence", "picture")}, {})}, (
+        "cipher bytes must not pass as a picture")
 
 
 def test_pdf_password_encryption_stays_explicitly_unavailable_without_credentials(tmp_path):
@@ -319,52 +450,46 @@ def test_pdf_password_encryption_stays_explicitly_unavailable_without_credential
     ), "password-protected input must retain source identity and an explicit authentication failure"
 
 
-@pytest.mark.parametrize("fonts,encoding,cid,expected", [
-    ((("F1", SUMMATION_PROGRAM), ("F2", PRODUCT_PROGRAM)), "", 80,
-     [(5, 6, 80, "summationtext", "type1-header", "[sum]"),
-      (7, 8, 80, "productdisplay", "type1-header", "[product]")]),
-    ((("F1", OVERRIDDEN_PROGRAM),), PDF_DIFFERENCES, 255,
-     [(5, None, 255, "productdisplay", "pdf-encoding", "[product]")]),
-    ((("F1", type1_program(((80, "bracehtipdownleft"),))),), "", 80,
-     [(5, 6, 80, "bracehtipdownleft", "type1-header", None)]),
-], ids=["same-basefont-distinct-resources", "explicit-pdf-encoding", "named-glyph-without-unicode"])
-def test_pdf_named_glyph_source_identity_preserves_resource_and_encoding_precedence(
-        tmp_path, fonts, encoding, cid, expected):
-    # GIVEN source-declared glyph names that the font engine cannot map to Unicode
-    source = font_identity_pdf(fonts, encoding, cid)
-    path = tmp_path / "named-source.pdf"
-    path.write_bytes(source)
-    assert source.count(b"/BaseFont /" + FONT_NAME.encode()) == len(fonts), "each source font must retain its own same-name resource identity"
-    # WHEN independent text inspection recovers the literal encoding rather than inventing Unicode
-    report = inspect_document(path)
-    glyphs = [item for item in report["findings"] if item["kind"] == "pdf-named-glyph"]
-    actual = [(item["location"]["font_object_id"], item["location"].get("font_file_object_id"),
-               item["details"]["cid"], item["details"]["glyph_name"],
-               item["details"]["encoding_origin"], item["details"]["readable_token"]) for item in glyphs]
-    text = next(item for item in report["coverage"] if item["capability"] == "text")
-    # THEN every named occurrence remains exact, scoped and explicitly distinct from Unicode decoding
-    assert (actual, {(item["details"]["representation"], item["details"]["unicode_mapping"]) for item in glyphs},
-            text["status"], "named glyph" in text["reason"]) == (
-        expected, {("glyph-name", "unavailable")}, "complete", True,
-    ), "source glyph identity must not mix resources, override explicit Encoding or claim an invented Unicode value"
+def test_pdf_named_glyph_source_identity_preserves_resource_and_encoding_precedence(tmp_path):
+    # GIVEN glyph names in font programs or in the PDF encoding that have no Unicode value
+    files = {
+        "same-basefont-distinct-resources": ((("F1", SUMMATION_PROGRAM), ("F2", PRODUCT_PROGRAM)), "", 80),
+        "explicit-pdf-encoding": ((("F1", OVERRIDDEN_PROGRAM),), PDF_DIFFERENCES, 255),
+        "comment-and-string-before-the-encoding": ((("F1", SUMMATION_PROGRAM.replace(
+            "/Encoding", "% dup 1 /A (\n/Notice (dup 80 (/product) \\) put) def\n/Encoding")),), "", 80),
+        "named-glyph-without-unicode": ((("F1", type1_program(((80, "bracehtipdownleft"),))),), "", 80)}
+    path, found = tmp_path / "named-source.pdf", {}
+    for name, row in files.items():
+        path.write_bytes(font_identity_pdf(*row))
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        text = next(item for item in report["coverage"] if item["capability"] == "text")
+        found[name] = (text["status"], "named glyph" in text["reason"], [
+            (item["location"]["font_object_id"], item["location"].get("font_file_object_id"),
+             *map(item["details"].get, ("cid", "glyph_name", "encoding_origin", "readable_token", "representation", "unicode_mapping")))
+            for item in report["findings"] if item["kind"] == "pdf-named-glyph"])
+    # THEN every glyph keeps its own font and name, and no Unicode value is invented
+    unmapped = "glyph-name", "unavailable"
+    assert found == {
+        "same-basefont-distinct-resources": ("complete", True, [(5, 6, 80, "summationtext", "type1-header", "[sum]", *unmapped),
+                                                                (7, 8, 80, "productdisplay", "type1-header", "[product]", *unmapped)]),
+        "explicit-pdf-encoding": ("complete", True, [(5, None, 255, "productdisplay", "pdf-encoding", "[product]", *unmapped)]),
+        "comment-and-string-before-the-encoding": ("complete", True, [(5, 6, 80, "summationtext", "type1-header", "[sum]", *unmapped)]),
+        "named-glyph-without-unicode": ("complete", True, [(5, 6, 80, "bracehtipdownleft", "type1-header", None, *unmapped)]),
+    }, "glyph identity must not mix resources or override an explicit encoding"
 
 
-@pytest.mark.parametrize("program", [type1_program(()), type1_program(((80, "summationtext"), (80, "productdisplay")))],
-                         ids=["undeclared-code", "ambiguous-code"])
-def test_pdf_undeclared_or_ambiguous_glyphs_keep_text_coverage_open(tmp_path, program):
-    # GIVEN a used code that has no unambiguous source encoding identity
-    source = font_identity_pdf((("F1", program),), "", 80)
-    path = tmp_path / "unresolved-source.pdf"
-    path.write_bytes(source)
-    assert source.count(b"\\120") == 1, "the source must use the specific unresolved character code"
-    # WHEN independent inspection considers font names only as declared source evidence
-    report = inspect_document(path)
-    text = next(item for item in report["coverage"] if item["capability"] == "text")
-    glyphs = [item for item in report["findings"] if item["kind"] == "pdf-named-glyph"]
-    # THEN a generic font/CID placeholder cannot turn the missing mapping into completeness
-    assert (text["status"], glyphs) == (
-        "unavailable", [],
-    ), "undeclared and duplicate code assignments must remain explicit incomplete text evidence"
+def test_pdf_undeclared_or_ambiguous_glyphs_keep_text_coverage_open(tmp_path):
+    # GIVEN a used code that its font program names not at all or twice
+    path, found = tmp_path / "unresolved-source.pdf", {}
+    for name, codes in (("undeclared", ()), ("ambiguous", ((80, "summationtext"), (80, "productdisplay")))):
+        path.write_bytes(font_identity_pdf((("F1", type1_program(codes)),), "", 80))
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        found[name] = (next(item["status"] for item in report["coverage"] if item["capability"] == "text"),
+                       [item for item in report["findings"] if item["kind"] == "pdf-named-glyph"])
+    # THEN no name is chosen and the text stays open
+    assert found == {"undeclared": ("unavailable", []), "ambiguous": ("unavailable", [])}, "a missing name is not complete text"
 
 
 def test_pdf_named_glyph_preserves_exact_header_bytes_and_component_provenance(tmp_path):
@@ -404,6 +529,7 @@ def test_pdf_named_glyph_preserves_exact_header_bytes_and_component_provenance(t
     ), "source glyphs must retain exact header bytes and measured locations without claiming Unicode decoding"
 
 
+@pytest.mark.heavy
 @pytest.mark.corpus
 def test_public_dpo_inspection_recovers_all_seventeen_named_font_codes_without_unicode_invention():
     # GIVEN the licensed DPO fixture with a source-declared Computer Modern encoding
@@ -450,193 +576,77 @@ def _script_pdf(script, *, kind="text-string", version="1.4", catalog_version=No
     return _pdf(objects).replace(b"%PDF-1.4", b"%PDF-" + version.encode(), 1)
 
 
-@pytest.mark.parametrize("kind", ["text-string", "text-stream"])
-def test_pdf_javascript_ambiguous_utf8_bytes_use_declared_pdf_text_encoding(tmp_path, kind):
-    # GIVEN PDF 1.4 source bytes that are valid PDFDocEncoding and also happen to form UTF-8
-    script = b"app.alert('\xc3\xa9');"
-    path = tmp_path / "script-encoding.pdf"
-    path.write_bytes(_script_pdf(script, kind=kind))
-    assert script.hex() == "6170702e616c6572742827c3a927293b", "the source must contain the exact ambiguous C3 A9 bytes"
-    # WHEN independent inspection decodes the document's text string or text stream
-    report = inspect_document(path)
-    scripts = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
-    # THEN UTF-8 validity alone cannot change the original program's character sequence
-    assert [item["text"] for item in scripts] == ["app.alert('Ã©');"], (
-        "PDF 1.4 JavaScript must use PDFDocEncoding unless its specified Unicode BOM is present"
-    )
-    assert [(item["details"]["encoding"], item["details"]["pdf_version"],
-             read_document_artifact(path, item["artifact"])) for item in scripts] == [
-        ("PDFDocEncoding", "1.4", script),
-    ], "the interpreted program must retain its exact source bytes and explicit encoding provenance"
+PROOF = "proof('é');".encode()
+ROWS = zlib.compress(b"\x02app.alert('predictor-source');")
+# source bytes, how the file declares and stores them, then text, encoding and where the version comes from
+PROGRAMS = {
+    "utf8-bytes-in-a-string": (b"app.alert('\xc3\xa9');", {}, ("app.alert('Ã©');", "PDFDocEncoding", "header")),
+    "utf8-bytes-in-a-stream": (b"app.alert('\xc3\xa9');", {"kind": "text-stream"}, ("app.alert('Ã©');", "PDFDocEncoding", "header")),
+    "predicted-stream": (b"app.alert('predictor-source');", {
+        "kind": "text-stream", "stream_payload": ROWS, "stream_attributes": b"/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 30 >>"},
+        ("app.alert('predictor-source');", "PDFDocEncoding", "header")),
+    "utf16-mark": (b"\xfe\xff" + "proof('é');".encode("utf-16be"), {}, ("proof('é');", "UTF-16BE", "header")),
+    "little-endian-mark": (b"\xff\xfeA\x00", {}, ("ÿþA\x00", "PDFDocEncoding", "header")),
+    "utf8-mark-in-1.4": (b"\xef\xbb\xbf" + PROOF, {}, ("ï»¿proof('Ã©');", "PDFDocEncoding", "header")),
+    "utf8-mark-in-2.0": (b"\xef\xbb\xbf" + PROOF, {"version": "2.0"}, ("proof('é');", "UTF-8", "header")),
+    "utf8-bytes-in-2.0": (PROOF, {"version": "2.0"}, ("proof('Ã©');", "PDFDocEncoding", "header")),
+    "utf8-mark-with-2.0-in-the-catalog": (b"\xef\xbb\xbf" + PROOF, {"catalog_version": "2.0"}, ("proof('é');", "UTF-8", "catalog")),
+}
 
 
-def test_pdf_xfa_script_artifact_contains_only_decoded_script_source(tmp_path):
-    # GIVEN an XFA XML packet containing one original script body
-    source, _button, _script, _attachment = _features_pdf()
-    path = tmp_path / "xfa-script.pdf"
-    path.write_bytes(source)
-    assert b"/XFA [(template) 14 0 R]" in source, "the source must retain its separate XFA packet reference"
-    # WHEN script retrieval follows the finding's own artifact reference
-    report = inspect_document(path)
-    finding = next(item for item in report["findings"] if item["kind"] == "xfa-script")
-    script = read_document_artifact(path, finding["artifact"])
-    # THEN script bytes are separate from the preserved XML container and retain their source path
-    assert script == b'xfaProof("literal");', "an XFA script artifact must contain exactly its decoded script body"
-    container = read_document_artifact(path, finding["details"]["container_artifact"])
-    assert (finding["details"]["encoding"], finding["location"]["xpath"], len(container)) == (
-        "UTF-8", "/template[1]/subform[1]/event[1]/script[1]", 274,
-    ), "XFA script provenance must preserve its container reference, character encoding and exact source xpath"
+def test_pdf_javascript_keeps_its_characters_and_bytes_under_the_rules_of_its_version(tmp_path):
+    # GIVEN programs whose bytes read differently in PDFDocEncoding, UTF-8 and UTF-16
+    path, found = tmp_path / "script.pdf", {}
+    for name, (script, options, _) in PROGRAMS.items():
+        path.write_bytes(_script_pdf(script, **options))
+        # WHEN the file is inspected
+        found[name] = [(item["text"], item["details"]["encoding"], item["details"]["version_source"], read_document_artifact(path, item["artifact"]))
+                       for item in inspect_document(path)["findings"] if item["kind"] == "pdf-javascript"]
+    # THEN only a mark that the declared version admits changes the characters, and the source bytes stay
+    assert found == {name: [(*expected, script)] for name, (script, _, expected) in PROGRAMS.items()}, "characters, encoding and source"
 
 
-def test_pdf_predictor_javascript_stream_preserves_native_decoded_source(tmp_path):
-    # GIVEN a standard PNG-Up predictor on a JavaScript text stream
-    script = b"app.alert('predictor-source');"
-    encoded = zlib.compress(b"\x02" + script)
-    parameters = {"Predictor": 12, "Columns": len(script), "Colors": 1, "BitsPerComponent": 8}
-    native = PDFStream({"Filter": LIT("FlateDecode"), "DecodeParms": parameters}, encoded).get_data()
-    assert native == script, "the existing PDF decoder must independently recover the original predicted bytes"
-    attributes = ("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns %d "
-                  "/Colors 1 /BitsPerComponent 8 >>" % len(script)).encode()
-    path = tmp_path / "predictor-script.pdf"
-    path.write_bytes(_script_pdf(script, kind="text-stream", stream_payload=encoded, stream_attributes=attributes))
-    # WHEN independent inspection applies bounded declared binary transforms
-    report = inspect_document(path)
-    scripts = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
-    # THEN prediction must neither erase a recoverable program nor manufacture an empty successful source
-    assert [item["text"] for item in scripts] == [script.decode("ascii")], (
-        "standard predictor transforms must recover JavaScript source without code execution or OCR"
-    )
+def test_pdf_javascript_that_cannot_be_read_keeps_its_bytes_and_open_coverage(tmp_path):
+    # GIVEN programs in an unknown version, with half a character or behind an unknown filter
+    files = {
+        "newer-version": (b"\xef\xbb\xbfproof();", {"version": "2.1"}), "version-that-is-no-number": (b"proof();", {"catalog_version": "banana"}),
+        "older-version": (b"proof();", {"version": "1.0"}), "half-a-character": (b"\xfe\xff\x00", {}),
+        "unknown-filter": (b"opaqueProof();", {"kind": "text-stream", "stream_attributes": b"/Filter /UnknownProof"})}
+    path, found = tmp_path / "script.pdf", {}
+    for name, (script, options) in files.items():
+        path.write_bytes(_script_pdf(script, **options))
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        found[name] = ([(item["kind"], item["details"]["encoding"], read_document_artifact(path, item["artifact"]))
+                        for item in report["findings"] if item["kind"].startswith("pdf-javascript")],
+                       next(item["status"] for item in report["coverage"] if item["capability"] == "scripts"))
+    # THEN no empty program is reported and the source bytes stay
+    assert found == {name: ([("pdf-javascript-unavailable", "unavailable", script)], "partial") for name, (script, _) in files.items()}, (
+        "an unreadable program must keep its exact source")
 
 
-@pytest.mark.parametrize("version,catalog,script,expected,encoding,basis", [
-    ("1.4", None, b"\xfe\xff" + "proof('é');".encode("utf-16be"), "proof('é');", "UTF-16BE", "header"),
-    ("1.4", None, b"\xff\xfe" + b"A\x00", "ÿþA\x00", "PDFDocEncoding", "header"),
-    ("1.4", None, b"\xef\xbb\xbf" + "proof('é');".encode(), "ï»¿proof('Ã©');", "PDFDocEncoding", "header"),
-    ("2.0", None, b"\xef\xbb\xbf" + "proof('é');".encode(), "proof('é');", "UTF-8", "header"),
-    ("2.0", None, b"proof('\xc3\xa9');", "proof('Ã©');", "PDFDocEncoding", "header"),
-    ("1.4", "2.0", b"\xef\xbb\xbf" + "proof('é');".encode(), "proof('é');", "UTF-8", "catalog"),
-])
-def test_pdf_javascript_bom_and_version_rules_preserve_exact_program_characters(
-        tmp_path, version, catalog, script, expected, encoding, basis):
-    # GIVEN explicit source bytes and a measured PDF header/catalog version declaration
-    source = _script_pdf(script, version=version, catalog_version=catalog)
-    path = tmp_path / "versioned-script.pdf"
-    path.write_bytes(source)
-    native = PDFDocument(PDFParser(io.BytesIO(source)))
-    assert native.getobj(9)["JS"] == script, "the source PDF decoder must preserve every original text-string byte"
-    # WHEN passive inspection applies only the encoding admitted by the declared version and BOM
-    report = inspect_document(path)
-    finding = next(item for item in report["findings"] if item["kind"] == "pdf-javascript")
-    # THEN marker-free UTF-8 validity and a little-endian-looking prefix cannot override PDF text rules
-    assert (finding["text"], finding["details"]["encoding"], finding["details"]["version_source"],
-            read_document_artifact(path, finding["artifact"])) == (
-        expected, encoding, basis, script,
-    ), "JavaScript characters, raw source bytes and explicit encoding/version provenance must remain exact"
-
-
-@pytest.mark.parametrize("version,catalog,script", [
-    ("2.1", None, b"\xef\xbb\xbfproof();"), ("1.4", "banana", b"proof();"),
-    ("1.0", None, b"proof();"),
-    ("1.4", None, b"\xfe\xff\x00"),
-])
-def test_pdf_javascript_invalid_version_or_unicode_retains_unavailable_source_artifact(tmp_path, version, catalog, script):
-    # GIVEN an unsupported version declaration or a malformed normative Unicode string
-    source = _script_pdf(script, version=version, catalog_version=catalog)
-    path = tmp_path / "invalid-encoding.pdf"
-    path.write_bytes(source)
-    assert source.count(script.hex().encode()) == 1, "the original program bytes must remain in the source text string"
-    # WHEN inspection cannot establish a valid normative character interpretation
-    report = inspect_document(path)
-    valid = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
-    unavailable = next(item for item in report["findings"] if item["kind"] == "pdf-javascript-unavailable")
-    coverage = next(item for item in report["coverage"] if item["capability"] == "scripts")
-    # THEN unknown source characters cannot become an empty successful program
-    assert (valid, unavailable["details"]["encoding"], coverage["status"],
-            read_document_artifact(path, unavailable["artifact"])) == (
-        [], "unavailable", "partial", script,
-    ), "undecodable JavaScript must retain exact source bytes with explicitly incomplete coverage"
-
-
-@pytest.mark.parametrize("predictor,colors,columns,bits,encoded,expected", [
-    (2, 1, 8, 1, b"\xeb", b"\xb2"), (2, 1, 4, 2, b"\x6e", b"\x78"),
-    (2, 1, 3, 2, b"\x6e", b"\x7a"),
-    (2, 1, 2, 4, b"\xa9", b"\xa3"),
-    (2, 3, 2, 8, bytes((10, 20, 30, 5, 255, 10)), bytes((10, 20, 30, 15, 19, 40))),
-    (2, 1, 2, 16, b"\x10\x00\xff\xff", b"\x10\x00\x0f\xff"),
-    (15, 1, 8, 1, b"\x00\xb2", b"\xb2"), (15, 1, 4, 2, b"\x00\x78", b"\x78"),
-    (15, 1, 3, 2, b"\x00\x7a", b"\x7a"),
-    (15, 1, 2, 4, b"\x00\xa3", b"\xa3"),
-    (15, 3, 2, 8, bytes((1, 10, 20, 30, 5, 255, 10)), bytes((10, 20, 30, 15, 19, 40))),
-    (15, 1, 2, 16, b"\x01\x10\x00\xff\xff", b"\x10\x00\x0f\xff"),
-    (12, 1, 3, 8, b"\x00ABC", b"ABC"), (12, 1, 3, 8, b"\x01A\x01\x01", b"ABC"),
-    (12, 1, 3, 8, b"\x02ABC\x02\x01\x01\x01", b"ABCBCD"),
-    (12, 1, 3, 8, b'\x03A""\x03"\x01\x01', b"ABCBCD"),
-    (12, 1, 3, 8, b"\x04A\x01\x01\x04\x01\x01\x01", b"ABCBCD"),
-])
-def test_pdf_predictors_recover_packed_samples_and_all_png_row_tags(predictor, colors, columns, bits, encoded, expected):
-    # GIVEN checked source rows covering packed/16-bit TIFF and every standard PNG byte predictor
-    compressed = zlib.compress(encoded)
-    stream = PDFStream({"Filter": LIT("FlateDecode"), "DecodeParms": {
-        "Predictor": predictor, "Colors": colors, "Columns": columns, "BitsPerComponent": bits,
-    }}, compressed)
-    assert zlib.decompress(compressed) == encoded, "the native compression layer must preserve the exact predicted row bytes"
-    # WHEN both binary transforms share the inspection operation's decoded-byte allowance
-    context = InspectionContext()
-    actual = _decode_stream(stream, context, {"kind": "pdf", "object_id": 1})
-    # THEN packed components, wraparound, byte padding and actual row tags recover deterministic source bytes
-    assert (actual, context.consumed["decoded_bytes"]) == (
-        expected, len(encoded) + len(expected),
-    ), "every supported predictor must preserve exact bytes and charge both admitted transform results"
-
-
-def _literal_lzw(payload):
-    bits = "".join(format(value, "09b") for value in (256, *payload, 257))
-    length = (len(bits) + 7) // 8
-    return int(bits.ljust(length * 8, "0"), 2).to_bytes(length, "big")
-
-
-@pytest.mark.parametrize("codec", ["LZWDecode", "ASCIIHexDecode+FlateDecode"])
-def test_pdf_predictors_follow_lzw_and_chained_filter_order(codec):
-    # GIVEN PNG-Up rows inside a literal LZW stream or an ASCIIHex/Flate chain
-    predicted, expected = b"\x02ABC\x02\x01\x01\x01", b"ABCBCD"
-    parameters = {"Predictor": 12, "Columns": 3, "Colors": 1, "BitsPerComponent": 8}
-    data, attributes = {
-        "LZWDecode": (_literal_lzw(predicted), {"Filter": LIT("LZWDecode"), "DecodeParms": parameters}),
-        "ASCIIHexDecode+FlateDecode": (zlib.compress(predicted).hex().encode() + b">", {
-            "Filter": [LIT("ASCIIHexDecode"), LIT("FlateDecode")], "DecodeParms": [None, parameters],
-        }),
-    }[codec]
-    assert PDFStream(attributes, data).get_data() == expected, "the installed PDF binding must independently verify the encoded filter chain"
-    # WHEN inspection decodes each declared filter and its predictor in source order
-    actual = _decode_stream(PDFStream(attributes, data), InspectionContext(), {"kind": "pdf", "object_id": 1})
-    # THEN prediction applies to the correct intermediate result without fetching or executing code
-    assert actual == expected, "LZW and chained Flate prediction must recover the same exact original source bytes"
-
-
-@pytest.mark.parametrize("parameters,encoded", [
-    ({"Predictor": 12, "Columns": 3}, b"\x02AB"),
-    ({"Predictor": 12, "Columns": 3}, b"\x05ABC"),
-    ({"Predictor": 2, "Columns": 2, "Colors": 3}, b"ABCDE"),
-    ({"Predictor": 12, "Columns": 0}, b"\x00"),
-    ({"Predictor": 12, "Colors": 0}, b"\x00"),
-    ({"Predictor": 12, "BitsPerComponent": 3}, b"\x00"),
-    ({"Predictor": 3}, b"\x00"),
-    ({"Predictor": True}, b"ABC"),
-])
-def test_pdf_malformed_predictors_cannot_be_reused_as_empty_success(parameters, encoded):
-    # GIVEN malformed dimensions, unsupported prediction or incomplete/invalid source rows
-    compressed = zlib.compress(encoded)
-    stream = PDFStream({"Filter": LIT("FlateDecode"), "DecodeParms": parameters}, compressed)
-    assert stream.rawdata == compressed, "the original compressed source must remain available before admission"
-    # WHEN a failed decoder is encountered again after a caller's empty-cache sentinel
-    context, location = InspectionContext(), {"kind": "pdf", "object_id": 1}
-    with pytest.raises(BrewdocError, match="PDF"):
-        _decode_stream(stream, context, location)
-    stream.data = b""
-    with pytest.raises(BrewdocError, match="PDF"):
-        _decode_stream(stream, context, location)
-    # THEN the failed transform retains its original source rather than authorizing an empty script
-    assert stream.rawdata == compressed, "negative decoder caching must preserve the exact original encoded bytes"
+def test_pdf_malformed_predictors_cannot_be_reused_as_empty_success():
+    # GIVEN malformed dimensions, unsupported prediction or incomplete rows
+    place, found = {"kind": "pdf", "object_id": 1}, {}
+    rows = {
+        "short-png-row": ({"Predictor": 12, "Columns": 3}, b"\x02AB"), "unknown-row-tag": ({"Predictor": 12, "Columns": 3}, b"\x05ABC"),
+        "short-tiff-row": ({"Predictor": 2, "Columns": 2, "Colors": 3}, b"ABCDE"), "no-columns": ({"Predictor": 12, "Columns": 0}, b"\x00"),
+        "no-colors": ({"Predictor": 12, "Colors": 0}, b"\x00"), "three-bits": ({"Predictor": 12, "BitsPerComponent": 3}, b"\x00"),
+        "unknown-predictor": ({"Predictor": 3}, b"\x00"), "predictor-that-is-no-number": ({"Predictor": True}, b"ABC")}
+    for name, (parameters, encoded) in rows.items():
+        stream, context = PDFStream({"Filter": LIT("FlateDecode"), "DecodeParms": parameters}, zlib.compress(encoded)), InspectionContext()
+        # WHEN a failed stream is asked for again after a caller stored an empty result
+        with pytest.raises(BrewdocError) as first:
+            _decode_stream(stream, context, place)
+        stream.data = b""
+        with pytest.raises(BrewdocError) as second:
+            _decode_stream(stream, context, place)
+        found[name] = str(first.value), str(second.value), stream.rawdata
+    # THEN it is refused again for the same reason and keeps its source
+    row, size, kind = "PDF predictor row is truncated", "PDF predictor dimensions or BitsPerComponent are invalid", "PDF predictor is unsupported: 3"
+    reasons = (row, "PDF PNG predictor row tag is invalid: 5", row, size, size, size, kind, "PDF Predictor is not an integer")
+    assert found == {name: (reason, reason, zlib.compress(encoded)) for (name, (_, encoded)), reason in zip(rows.items(), reasons, strict=True)}, (
+        "a failed decoder must not become an empty success")
 
 
 def test_pdf_predictor_dimension_bomb_is_refused_before_row_allocation():
@@ -679,22 +689,25 @@ def test_pdf_xfa_unicode_script_artifact_preserves_xml_character_data_and_origin
     ), "XML script retrieval must preserve exact decoded characters and separately retain the original encoded packet"
 
 
-def test_pdf_unsupported_script_filter_preserves_source_without_empty_success(tmp_path):
-    # GIVEN a script stream whose declared filter has no admitted decoder
-    script = b"opaqueProof();"
-    path = tmp_path / "opaque-script.pdf"
-    path.write_bytes(_script_pdf(script, kind="text-stream", stream_attributes=b"/Filter /UnknownProof"))
-    assert path.read_bytes().count(script) == 1, "the undecoded original stream bytes must remain present in the PDF"
-    # WHEN the graph revisits the failed stream after object inventory
-    report = inspect_document(path)
-    valid = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
-    unavailable = next(item for item in report["findings"] if item["kind"] == "pdf-javascript-unavailable")
-    coverage = next(item for item in report["coverage"] if item["capability"] == "scripts")
-    # THEN the exact opaque payload remains retrievable without an invented empty program
-    assert (valid, unavailable["details"]["encoding"], coverage["status"],
-            read_document_artifact(path, unavailable["artifact"])) == (
-        [], "unavailable", "partial", script,
-    ), "unsupported stream transforms must remain incomplete and retain their exact original source payload"
+def test_page_destination_kerned_text_and_jpeg_bytes_are_complete_evidence(tmp_path):
+    # GIVEN a document that opens at a page with kerned text and a JPEG image
+    path = tmp_path / "opening.pdf"
+    path.write_bytes(_pdf({
+        1: b"<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /GoTo /D [3 0 R /Fit] >> >>",
+        2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+        3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >> >>",
+        4: _stream(b"BT /F1 9 Tf [(Har) -20 (vest)] TJ ET /Im1 Do"), 5: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        6: _stream(b"\xff\xd8\xff\xd9", b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray "
+                   b"/BitsPerComponent 8 /Filter /DCTDecode")}))
+    # WHEN the file is inspected
+    report, payloads = _inspect_document(path)
+    # THEN the destination, the words and the encoded image are there and nothing stays open
+    kinds = {kind: [item for item in report["findings"] if item["kind"] == kind] for kind in ("pdf-destination", "pdf-page-text", "pdf-image")}
+    assert ([(item["details"]["destination"][0]["object_id"], item["details"]["destination"][1]) for item in kinds["pdf-destination"]],
+            [item["text"] for item in kinds["pdf-page-text"]],
+            [payloads[item["artifact"]] for item in kinds["pdf-image"]],
+            [item for item in report["coverage"] if item["status"] in ("partial", "unavailable")]) == (
+        [(3, "Fit")], ["Harvest\n"], [b"\xff\xd8\xff\xd9"], []), "a page must keep where it opens, its text and its image"
 
 
 def _revision_catalog(*, generation=0, version=None, action=True):
@@ -786,63 +799,36 @@ def _compressed_revisions(mode="stream", *, header_id=5):
                                 "old_body": old_body, "new_body": new_body, "first": len(header)}
 
 
-@pytest.mark.parametrize("kind", ["literal", "indirect-stream", "versioned"])
+@pytest.mark.parametrize("kind", ["versioned"])
 def test_pdf_incremental_sources_keep_old_new_programs_with_revision_resolution(tmp_path, kind):
-    # GIVEN source revisions whose same-numbered actions or script streams have different meanings
-    old, new = b"oldProof();", b"newProof();"
+    # GIVEN a later revision that only raises the version under which the same script bytes are read
     marker = b"\xef\xbb\xbfproof('\xc3\xa9');"
-    fixtures = {
-        "literal": (_revision_base(old), ((5, 0, b"<< /S /JavaScript /JS <" + new.hex().encode() + b"> >>"),),
-                    ["oldProof();", "newProof();"]),
-        "indirect-stream": (_revision_base(old, indirect=True), ((6, 0, _stream(zlib.compress(new), b"/Filter /FlateDecode")),),
-                            ["oldProof();", "newProof();"]),
-        "versioned": (_revision_base(marker), ((1, 0, _revision_catalog(version="2.0")),
-                      (5, 0, b"<< /S /JavaScript /JS <" + marker.hex().encode() + b"> >>")),
-                      ["ï»¿proof('Ã©');", "proof('é');"]),
-    }
-    original, updates, expected = fixtures[kind]
-    revised, _metadata = _table_revision(original, updates)
+    source, _metadata = _table_revision(_revision_base(marker), (
+        (1, 0, _revision_catalog(version="2.0")), (5, 0, b"<< /S /JavaScript /JS <" + marker.hex().encode() + b"> >>")))
     path = tmp_path / (kind + ".pdf")
-    path.write_bytes(revised)
-    assert (revised[:len(original)], len(PDFDocument(PDFParser(io.BytesIO(revised))).xrefs)) == (
-        original, 2,
-    ), "the input must retain its original bytes and two independently parseable xref revisions"
-    # WHEN original-document inspection visits each retained source occurrence in its own revision view
+    path.write_bytes(source)
+    # WHEN inspection visits each revision in its own view
     report = inspect_document(path)
-    scripts = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
-    # THEN an older dictionary cannot be silently substituted or resolved through the newest script bytes
-    assert sorted({item["text"] for item in scripts}) == sorted(expected), (
-        "both original and current programs must survive, including revision-specific indirect and version semantics"
-    )
-    assert sorted({(item["location"]["revision"], item["text"]) for item in scripts}) == [
-        (0, expected[1]), (1, expected[0]),
-    ], "historical program occurrences must retain their revision instead of acquiring a current-document identity"
+    # THEN each program is read under the version of its own revision
+    assert [(item["location"]["revision"], item["text"]) for item in report["findings"] if item["kind"] == "pdf-javascript"] == [
+        (0, "proof('é');"), (1, "ï»¿proof('Ã©');")], "an older program must not be read with newer rules"
 
 
-@pytest.mark.parametrize("mode", ["stream", "multi-index", "hybrid"])
-def test_pdf_reused_object_stream_ids_preserve_both_compressed_source_occurrences(tmp_path, mode):
-    # GIVEN two valid compressed-object revisions that reuse the same ObjStm container number
-    original, revised, metadata = _compressed_revisions(mode)
-    old = PDFDocument(PDFParser(io.BytesIO(original))).getobj(5)["JS"]
-    new = PDFDocument(PDFParser(io.BytesIO(revised))).getobj(5)["JS"]
-    assert (old, new) == (b"oldCompressed();", b"newCompressed();"), (
-        "independent native source views must verify each original compressed action before inspection"
-    )
-    path = tmp_path / (mode + ".pdf")
-    path.write_bytes(revised)
-    # WHEN inspection resolves each occurrence with a fresh revision-scoped object-stream cache
-    report = inspect_document(path)
-    scripts = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
-    # THEN reused IDs and hybrid/multi-Index layouts cannot discard the older compressed program
-    assert sorted({item["text"] for item in scripts}) == ["newCompressed();", "oldCompressed();"], (
-        "both physical ObjStm occurrences must retain their exact historical source program"
-    )
-    containers = sorted({(item["location"]["revision"], item["location"]["xref_offset"])
-                         for item in report["components"] if item["kind"] == "pdf-stream"
-                         and item["location"].get("object_id") == 6})
-    assert containers == [(0, metadata["new_container"]), (1, metadata["old_container"])], (
-        "compressed source provenance must identify both physical container offsets and their original revisions"
-    )
+def test_pdf_reused_object_stream_ids_preserve_both_compressed_source_occurrences(tmp_path):
+    # GIVEN compressed revisions that reuse the number of their container, in the three layouts of a cross-reference
+    path, found, expected = tmp_path / "reused.pdf", {}, {}
+    for mode in ("stream", "multi-index", "hybrid"):
+        _original, revised, metadata = _compressed_revisions(mode)
+        path.write_bytes(revised)
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        found[mode] = ([(item["location"]["revision"], item["text"]) for item in report["findings"] if item["kind"] == "pdf-javascript"],
+                       sorted({(item["location"]["revision"], item["location"]["xref_offset"]) for item in report["components"]
+                               if item["kind"] == "pdf-stream" and item["location"].get("object_id") == 6}))
+        expected[mode] = ([(0, "newCompressed();"), (1, "oldCompressed();")],
+                          [(0, metadata["new_container"]), (1, metadata["old_container"])])
+    # THEN each revision shows its own program and container
+    assert found == expected, "a reused number must not hide the older program"
 
 
 def test_public_pdf_inline_image_preserves_sample_ending_lf_and_original_source_spans(tmp_path):
@@ -957,30 +943,23 @@ def test_public_pdf_hybrid_nonselected_source_retains_program_and_original_row_i
     ), "deterministic lookup precedence must not erase another fully recoverable physical source occurrence"
 
 
-@pytest.mark.parametrize("shared", [True, False])
-def test_literal_javascript_payload_identity_follows_physical_actions_and_preserves_every_trigger(tmp_path, shared):
-    # GIVEN one physical literal action referenced by two distinct document trigger occurrences
-    original = _revision_base(b"sharedProof();")
-    objects = {int(number): body for number, body in
-               re.findall(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", original)}
-    action_id, physical = {True: (5, 1), False: (6, 2)}[shared]
-    objects.update({True: {}, False: {6: objects[5]}}[shared])
-    objects[1] = objects[1][:-2] + (" /AA << /WC %d 0 R >> >>" % action_id).encode()
-    source = _pdf(objects)
-    path = tmp_path / "shared-script.pdf"
-    path.write_bytes(source)
-    assert source.count(b"/S /JavaScript") == physical, "the original bytes must establish shared versus distinct actual action dictionaries"
-    # WHEN public inspection emits every trigger while retaining original script source through the shared source cache
-    report = inspect_document(path)
-    scripts = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
-    payloads = [item for item in report["artifacts"] if item["kind"] == "script"]
-    # THEN source bytes are stored once while exact trigger and object locations stay distinct
-    assert ([(item["location"]["dictionary_path"], item["location"]["object_id"], item["text"]) for item in scripts],
-            len({item["artifact"] for item in scripts}),
-            [(item["byte_size"], item["sha256"], read_document_artifact(path, item["key"])) for item in payloads]) == (
-        [("Catalog/OpenAction", 5, "sharedProof();"), ("Catalog/AA/WC", action_id, "sharedProof();")], physical,
-        [(14, hashlib.sha256(b"sharedProof();").hexdigest(), b"sharedProof();")] * physical,
-    ), "repeated triggers must share one payload while equal bytes in distinct physical actions stay distinct"
+def test_literal_javascript_payload_identity_follows_physical_actions_and_preserves_every_trigger(tmp_path):
+    # GIVEN two triggers of one action, and two triggers of two equal actions
+    path, found = tmp_path / "shared-script.pdf", {}
+    for action_id in (5, 6):
+        objects = _objects(_revision_base(b"sharedProof();"))
+        objects[action_id] = objects[5]
+        objects[1] = objects[1][:-2] + b" /AA << /WC %d 0 R >> >>" % action_id
+        path.write_bytes(_pdf(objects))
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        scripts = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
+        found[action_id] = ([(item["location"]["dictionary_path"], item["location"]["object_id"], item["text"]) for item in scripts],
+                            len({item["artifact"] for item in scripts}),
+                            [read_document_artifact(path, item["key"]) for item in report["artifacts"] if item["kind"] == "script"])
+    # THEN each physical program is stored once and every trigger stays
+    assert found == {action_id: ([("Catalog/OpenAction", 5, "sharedProof();"), ("Catalog/AA/WC", action_id, "sharedProof();")],
+                                 count, [b"sharedProof();"] * count) for action_id, count in ((5, 1), (6, 2))}, "payloads and triggers"
 
 
 def test_free_action_target_keeps_referring_source_separate_from_target_xref_metadata(tmp_path):
@@ -1056,6 +1035,7 @@ def test_public_revision_reports_and_every_listed_artifact_repeat_exactly(tmp_pa
     ), "source provenance, operation counters and every retrievable representation must repeat byte-for-byte"
 
 
+@pytest.mark.heavy
 @pytest.mark.corpus
 def test_public_linearized_nist_source_keeps_three_revisions_and_completes_valid_content():
     # GIVEN the unchanged public linearized source with its original base and two later updates
@@ -1076,62 +1056,108 @@ def test_public_linearized_nist_source_keeps_three_revisions_and_completes_valid
     ), "valid linearized content and its original container must remain complete and exactly retrievable"
 
 
-@pytest.mark.corpus
-def test_public_eia_historical_free_structure_root_cannot_borrow_current_compressed_object():
-    # GIVEN the unchanged EIA source whose current revision repairs an original free structure-tree target
-    path = Path(__file__).parent / "fixtures" / "pdf" / "eia-steo-table1.pdf"
-    source = path.read_bytes()
-    assert source[136625:136645] == b"0000000020 65535 f\r\n", "the historical object-19 free row must reproduce in exact original bytes"
-    # WHEN public inspection resolves current and historical roots through their own checked tables
+def test_historical_free_target_cannot_borrow_the_current_compressed_object(tmp_path):
+    # GIVEN an action that is free in the original file and stored in a container of two objects by a later revision
+    original = _revision_base()
+    free = b"0000000020 65535 f \n"
+    original = original.replace(b"%010d 00000 n \n" % original.index(b"5 0 obj\n"), free, 1)
+    bodies = b"<< /S /JavaScript /JS (laterProof) >>", b"(other)"
+    header = b"5 0 7 %d " % (len(bodies[0]) + 1)
+    container = _stream(header + b"\n".join(bodies), b"/Type /ObjStm /N 2 /First %d" % len(header))
+    supplement = _stream(_xref_stream_entry(2, 6, 0) + _xref_stream_entry(2, 6, 1),
+                         b"/Type /XRef /Size 9 /Root 1 0 R /W [1 4 2] /Index [5 1 7 1]")
+    source, _metadata = _table_revision(original, ((6, 0, container), (8, 0, supplement)), supplement=8)
+    path = tmp_path / "repaired.pdf"
+    path.write_bytes(source)
+    # WHEN each revision resolves the action through its own rows
     report, payloads = _inspect_document(path)
-    current = next(item for item in report["components"] if item["kind"] == "pdf-object"
-                   and item["location"].get("object_id") == 19 and item["location"].get("revision") == 0)
-    free = next(item for item in report["components"] if item["kind"] == "pdf-xref-entry"
-                and item["location"].get("object_id") == 19 and item["location"].get("revision") == 1)
-    coverage = next(item for item in report["coverage"] if item["capability"] == "inventory")
-    # THEN current compressed evidence remains available while the genuine historical reference stays explicitly incomplete
-    assert (current["location"]["object_stream"], current["location"]["object_stream_index"],
-            free["location"]["generation"], payloads[free["artifact"]], coverage["status"], coverage["reason"],
-            [(item["object_id"], item["revision"], item["xref_entry_kind"],
-              sorted(set(item) & {"byte_start", "byte_end", "byte_basis", "xref_offset"})) for item in coverage["locations"]],
-            [payloads[item["key"]] for item in report["artifacts"] if item["kind"] == "pdf-source"]) == (
-        1532, 8, 65535, source[136625:136645], "unavailable", "PDF reference targets a missing or free object",
-        [(19, 1, "free", [])], [source],
-    ), "historical inspection must disclose the original free reference instead of substituting a later definition"
+    rows = [(item["location"]["revision"], item["kind"], item["location"].get("object_stream"), item["location"].get("object_stream_index"),
+             payloads.get(item["artifact"])) for item in report["components"] if item["location"].get("object_id") == 5]
+    inventory = next(item for item in report["coverage"] if item["capability"] == "inventory")
+    # THEN the current program is found, the older reference stays open and the unlisted bytes of the action are kept
+    assert ([(item["location"]["revision"], item["text"]) for item in report["findings"] if item["kind"] == "pdf-javascript"], rows,
+            inventory["status"], inventory["reason"].split("; "),
+            [(item.get("object_id"), item.get("revision"), item.get("xref_entry_kind"), "byte_start" in item) for item in inventory["locations"]]) == (
+        [(0, "laterProof")],
+        [(0, "pdf-object", 6, 0, bodies[0] + b"\n"), (0, "pdf-xref-entry", 6, 0, None), (1, "pdf-xref-entry", None, None, free),
+         (None, "pdf-unindexed-object", None, None, original[original.index(b"5 0 obj\n"):original.index(b"\nxref\n")])],
+        "unavailable", ["PDF reference targets a missing or free object", "PDF unindexed object has no established revision context"],
+        [(5, 1, "free", False), (None, None, None, True)]), "an older revision must not borrow a later definition"
 
 
-@pytest.mark.parametrize("updated", [False, True])
-def test_distinct_inline_action_members_keep_separate_payloads_across_source_views(tmp_path, updated):
-    # GIVEN two equal literal actions at distinct physical dictionary members of one catalog
+def test_older_revision_cannot_borrow_an_object_that_a_later_one_adds(tmp_path):
+    # GIVEN an action that the original file names without any row for it, and a later revision that adds it
+    objects = _objects(_revision_base())
+    del objects[5]
+    source, _metadata = _table_revision(_pdf(objects), ((5, 0, b"<< /S /JavaScript /JS (laterProof) >>"),))
+    path = tmp_path / "added.pdf"
+    path.write_bytes(source)
+    # WHEN each revision resolves the action through its own rows
+    report = inspect_document(path)
+    inventory = next(item for item in report["coverage"] if item["capability"] == "inventory")
+    # THEN only the later revision shows the program, and the older reference stays a gap without a row
+    assert ([(item["location"]["revision"], item["text"]) for item in report["findings"] if item["kind"] == "pdf-javascript"],
+            inventory["status"], inventory["reason"],
+            [(item["object_id"], item["revision"], item.get("xref_entry_kind")) for item in inventory["locations"]]) == (
+        [(0, "laterProof")], "unavailable", "PDF reference targets a missing or free object", [(5, 1, None)]), (
+        "a missing object must not be filled in from a later revision")
+
+
+def test_stream_as_first_object_does_not_disturb_the_inspection(tmp_path):
+    # GIVEN files whose first object is a stream that ends inside, or runs past, the 1,024 bytes searched for linearization
+    path, found = tmp_path / "first.pdf", {}
+    for size in (10, 2_000):
+        path.write_bytes(_pdf({
+            1: _stream(b" " * size), 2: b"<< /Type /Catalog /Pages 3 0 R >>", 3: b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+            4: b"<< /Type /Page /Parent 3 0 R /MediaBox [0 0 99 99] /Contents 5 0 R /Resources << /Font << /F1 6 0 R >> >> >>",
+            5: _stream(b"BT /F1 9 Tf (Harvest) Tj ET"), 6: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        }).replace(b"/Root 1 0 R", b"/Root 2 0 R"))
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        found[size] = ([item["text"] for item in report["findings"] if item["kind"] == "pdf-page-text"],
+                       [item["reason"] for item in report["coverage"] if item["status"] in ("partial", "unavailable")])
+    # THEN the page is read and no gap is reported
+    assert found == dict.fromkeys((10, 2_000), (["Harvest\n"], [])), "only a linearization dictionary may change how a file is read"
+
+
+NUMBERS = b"[0 7 +1 -0 -12 007 5. .5 -0.0 +.25 -3.75 72.125 2147483648 0.000001]"
+NUMBER_VALUES = "[0, 7, 1, 0, -12, 7, 5.0, 0.5, -0.0, 0.25, -3.75, 72.125, 2147483648, 1e-06]"
+
+
+def test_numbers_keep_their_value_in_objects_and_in_page_content(tmp_path):
+    # GIVEN integers and decimals in every form that PDF allows, as an object and as operands
+    path = tmp_path / "numbers.pdf"
+    path.write_bytes(_pdf(_objects(_revision_base()) | {6: NUMBERS}))
+    # WHEN the report and the content reader read them
+    report = inspect_document(path)
+    entries = next(item["details"]["entries"] for item in report["components"] if item["location"].get("object_id") == 6)
+    record, = iter_content([{"source": {}, "data": NUMBERS + b" TJ"}], InspectionContext(), {"kind": "pdf"},
+                           resolve_color=None, version=(1, 7), decode=None)
+    # THEN both give the same signs, digits and kinds of number
+    assert (repr(entries), repr(record["operands"])) == (NUMBER_VALUES, "[%s]" % NUMBER_VALUES), "a number must keep its exact value"
+
+
+def test_distinct_inline_action_members_keep_separate_payloads_across_source_views(tmp_path):
+    # GIVEN two equal literal actions at distinct members of one catalog, and a later revision that keeps both
     action = rb"<< /S /JavaScript /JS (sameProof\(\);) >>"
-    original = _pdf({
+    source, _metadata = _table_revision(_pdf({
         1: b"<< /Type /Catalog /Pages 2 0 R /OpenAction " + action + b" /AA << /WC " + action + b" >> >>",
         2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R /Resources << >> >>",
         4: _stream(b""),
-    })
-    revised, _metadata = _table_revision(original, ((5, 0, b"null"),))
-    source, views = {False: (original, 1), True: (revised, 2)}[updated]
-    native = PDFDocument(PDFParser(io.BytesIO(source)))
-    assert (source.count(b"/S /JavaScript"), len({id(native.catalog["OpenAction"]), id(native.catalog["AA"]["WC"])})) == (
-        2, 2,
-    ), "native source must establish two distinct inline dictionaries without copying their original storage in the update"
+    }), ((5, 0, b"null"),))
     path = tmp_path / "inline-actions.pdf"
     path.write_bytes(source)
-    # WHEN every checked view inspects its action occurrences and stable original member paths
+    # WHEN both revisions are inspected
     report = inspect_document(path)
     scripts = [item for item in report["findings"] if item["kind"] == "pdf-javascript"]
-    payloads = [item for item in report["artifacts"] if item["kind"] == "script"]
-    # THEN distinct inline members remain distinct while revisiting those same members does not duplicate their payloads
-    assert (len(scripts), len(payloads), len({item["artifact"] for item in scripts}),
-            [(item["location"]["revision"], item["location"]["dictionary_path"], item["text"],
-              item["details"].get("source_member_path")) for item in scripts],
-            [read_document_artifact(path, item["key"]) for item in payloads], report == inspect_document(path)) == (
-        2 * views, 2, 2,
-        [(revision, path, "sameProof();", members) for revision in range(views)
-         for path, members in (("Catalog/OpenAction", ["OpenAction", "JS"]), ("Catalog/AA/WC", ["AA", "WC", "JS"]))],
-        [b"sameProof();", b"sameProof();"], True,
-    ), "physical action members must survive separately without using unstable native IDs as persistent storage keys"
+    # THEN each member keeps one payload of its own, and the second revision adds none
+    assert ([(item["location"]["revision"], item["location"]["dictionary_path"], item["text"],
+              item["details"].get("source_member_path")) for item in scripts], len({item["artifact"] for item in scripts}),
+            [read_document_artifact(path, item["key"]) for item in report["artifacts"] if item["kind"] == "script"]) == (
+        [(revision, place, "sameProof();", members) for revision in (0, 1)
+         for place, members in (("Catalog/OpenAction", ["OpenAction", "JS"]), ("Catalog/AA/WC", ["AA", "WC", "JS"]))],
+        2, [b"sameProof();", b"sameProof();"]), "physical action members must survive separately"
 
 
 def test_nonselected_hybrid_form_inspects_its_root_without_shadowing_canonical_references(tmp_path):
@@ -1165,58 +1191,55 @@ def test_nonselected_hybrid_form_inspects_its_root_without_shadowing_canonical_r
     ), "a nonselected source root cannot replace the checked reference map or manufacture a false resource mismatch"
 
 
-@pytest.mark.parametrize("field", ["Resources", "BBox"])
-def test_malformed_orphan_form_preprocessing_preserves_valid_page_and_later_form_text(tmp_path, field):
-    # GIVEN a readable page and later valid Form beside one malformed orphan source
-    original, _target = _image_button_pdf()
-    objects = {int(number): body for number, body in re.findall(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", original)}
-    bad = {"Resources": b"/BBox [0 0 1 1] /Resources 99 0 R", "BBox": b"/BBox 99 0 R /Resources << >>"}[field]
-    objects[9] = _stream(b"q Q", b"/Type /XObject /Subtype /Form " + bad)
+def test_malformed_orphan_form_preprocessing_preserves_valid_page_and_later_form_text(tmp_path):
+    # GIVEN a readable page and a valid form beside an unused form with a broken reference
+    objects = _objects(_image_button_pdf()[0])
     objects[10] = _stream(b"BT /F1 12 Tf 1 0 0 1 0 0 Tm (later form body) Tj ET",
-                           b"/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /Font << /F1 5 0 R >> >>")
-    path = tmp_path / "malformed-orphan.pdf"
-    path.write_bytes(_pdf(objects))
-    with pdfplumber.open(path) as native:
-        readable = native.pages[0].extract_text()
-    assert readable == "readable body", "the independent native page remains readable despite an unrelated missing Form reference"
-    # WHEN text source preprocessing resolves each orphan inside its own recovery boundary
-    report = inspect_document(path)
-    text = [item for item in report["findings"] if item["kind"] in ("pdf-page-text", "pdf-xobject-text")]
-    coverage = next(item for item in report["coverage"] if item["capability"] == "text")
-    # THEN valid text on both sides of the bad source survives and the malformed source stays explicitly incomplete
-    assert ([(item["kind"], item["location"]["object_id"], item["text"]) for item in text],
-            coverage["status"], "missing or free" in coverage["reason"], "PDF revision unreadable" in coverage["reason"]) == (
-        [("pdf-page-text", 3, "readable body\n"), ("pdf-xobject-text", 10, "later form body\n")], "partial", True, False,
-    ), "an invalid orphan Resources or BBox cannot erase independent page text or later valid Form content"
+                          b"/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /Font << /F1 5 0 R >> >>")
+    path, found = tmp_path / "malformed-orphan.pdf", {}
+    for field, bad in (("Resources", b"/BBox [0 0 1 1] /Resources 99 0 R"), ("BBox", b"/BBox 99 0 R /Resources << >>")):
+        path.write_bytes(_pdf(objects | {9: _stream(b"q Q", b"/Type /XObject /Subtype /Form " + bad)}))
+        # WHEN the file is inspected
+        report = inspect_document(path)
+        coverage = next(item for item in report["coverage"] if item["capability"] == "text")
+        found[field] = ([(item["kind"], item["location"]["object_id"], item["text"]) for item in report["findings"]
+                         if item["kind"] in ("pdf-page-text", "pdf-xobject-text")],
+                        coverage["status"], "missing or free" in coverage["reason"], "PDF revision unreadable" in coverage["reason"])
+    # THEN valid text on both sides of it survives and the text stays open
+    assert found == dict.fromkeys(("Resources", "BBox"), (
+        [("pdf-page-text", 3, "readable body\n"), ("pdf-xobject-text", 10, "later form body\n")], "partial", True, False)), (
+        "an unused broken form must not cost other text")
 
 
 LINK = b"(https://%s.example.invalid/)"
 OLD_FORM = _stream(b"q Q", b"/Type /XObject /Subtype /Form /BBox [0 0 1 1]")
 
 
-@pytest.mark.parametrize(("content", "unused", "older", "records", "expected"), [
-    pytest.param(400, {}, {6: LINK % b"old"}, 4000, (["new", "old"], 0, 0, ["records"]), id="older-link-before-page-content"),
-    pytest.param(1, {8: b"[" + b"1 " * 2000 + b"]"}, {}, 5000, (["new"], 1, 0, []), id="objects-parsed-once"),
-    pytest.param(1, {key: b"[" + b"1 " * 20 + b"]" for key in range(8, 108)} | {108: b"null"}, {108: OLD_FORM}, 8000,
-                 (["new"], 0, 1, ["records"]), id="replaced-object-before-repeated-ones"),
-])
-def test_record_limit_cuts_repeats_and_page_content_before_findings(tmp_path, content, unused, older, records, expected):
+CROWDED = {
+    "older-link-before-page-content": (400, {}, {6: LINK % b"old"}, 4000, (["new", "old"], 0, 0, ["records"])),
+    "objects-parsed-once": (1, {8: b"[" + b"1 " * 2000 + b"]"}, {}, 5000, (["new"], 1, 0, [])),
+    "replaced-object-before-repeated-ones": (1, {key: b"[" + b"1 " * 20 + b"]" for key in range(8, 108)} | {108: b"null"}, {108: OLD_FORM}, 8000,
+        (["new"], 0, 1, ["records"])),
+}
+
+
+def test_record_limit_cuts_repeats_and_page_content_before_findings(tmp_path):
     # GIVEN a link in every revision beside long page content, a large unused object or one replaced object
-    objects = {1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
-               3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R] /Resources << /Font << /F1 7 0 R >> >> >>",
-               4: _stream(b"BT /F1 9 Tf " + b"(AB) Tj " * content + b"ET"),
-               5: b"<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /URI /URI 6 0 R >> >>",
-               6: LINK % b"new", 7: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"} | unused
-    source = _pdf(objects | older)
-    path = tmp_path / "ordered.pdf"
-    path.write_bytes(_table_revision(source, [(key, 0, objects[key]) for key in older])[0] if older else source)
-    # WHEN the shared record limit cannot pay for the whole inspection
-    report, _payloads = _inspect_document(path, _limits={"records": records})
-    kinds = [item["kind"] for item in report["findings"]]
+    path, found = tmp_path / "ordered.pdf", {}
+    for name, (content, unused, older, records, _) in CROWDED.items():
+        objects = {1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>",
+                   3: b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R] /Resources << /Font << /F1 7 0 R >> >> >>",
+                   4: _stream(b"BT /F1 9 Tf " + b"(AB) Tj " * content + b"ET"),
+                   5: b"<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /URI /URI 6 0 R >> >>",
+                   6: LINK % b"new", 7: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"} | unused
+        path.write_bytes(_updated(_pdf(objects | older), {key: objects[key] for key in older}))
+        # WHEN the shared record limit cannot pay for the whole inspection
+        report, _payloads = _inspect_document(path, _limits={"records": records})
+        kinds = [item["kind"] for item in report["findings"]]
+        found[name] = (list(dict.fromkeys(re.search("(new|old)", item["target"])[1] for item in report["findings"] if item["kind"] == "pdf-uri")),
+                       kinds.count("pdf-page-text"), kinds.count("pdf-xobject"), [item["limit"] for item in report["limits"]["exhausted"]])
     # THEN evidence of every revision comes first and objects are not paid for twice
-    assert (list(dict.fromkeys(re.search("(new|old)", item["target"])[1] for item in report["findings"] if item["kind"] == "pdf-uri")),
-            kinds.count("pdf-page-text"), kinds.count("pdf-xobject"),
-            [item["limit"] for item in report["limits"]["exhausted"]]) == expected, "a limit must cut findings last"
+    assert found == {name: expected for name, (*_, expected) in CROWDED.items()}, "a limit must cut findings last"
 
 
 def test_damaged_footer_keeps_findings_of_every_revision(tmp_path):
@@ -1234,14 +1257,7 @@ def test_damaged_footer_keeps_findings_of_every_revision(tmp_path):
         ["https://old.example.invalid/", "https://new.example.invalid/"], {"partial"}), "a damaged footer must not hide sections"
 
 
-@pytest.mark.parametrize(("limits", "newer", "expected"), [
-    pytest.param({"documents": 2}, {1: b"<< /Type /Catalog /Pages 2 0 R >>"}, (["AB\n"] * 2, 4, 2, ["documents"], "partial"),
-                 id="attachments-of-older-revision"),
-    pytest.param({"documents": 2}, {}, (["AB\n"], 2, 2, ["documents"], "partial"), id="attachments-of-current-revision"),
-    pytest.param({"payload_bytes": 20_000}, {1: b"<< /Type /Catalog /Pages 2 0 R >>", 9: b"null"},
-                 (["AB\n"] * 2, 2, 2, ["payload_bytes"], "partial"), id="oversized-stream-of-older-revision"),
-])
-def test_limit_of_an_attachment_keeps_the_text_of_the_current_page(tmp_path, limits, newer, expected):
+def test_limit_of_an_attachment_keeps_the_text_of_the_current_page(tmp_path):
     # GIVEN a page beside two attachments, one more or one larger than the limit admits
     attached = b"<< /Type /Filespec /F (%s.txt) /EF << /F %d 0 R >> >>"
     source = _pdf({1: b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(a) 6 0 R (b) 7 0 R] >> >> >>",
@@ -1250,13 +1266,19 @@ def test_limit_of_an_attachment_keeps_the_text_of_the_current_page(tmp_path, lim
                    4: _stream(b"BT /F1 9 Tf (AB) Tj ET"), 5: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
                    6: attached % (b"a", 8), 7: attached % (b"b", 9), 8: _stream(b"note"),
                    9: _stream(zlib.compress(b" " * 50_000), b"/Filter /FlateDecode")})
-    path = tmp_path / "attached.pdf"
-    path.write_bytes(_table_revision(source, [(key, 0, body) for key, body in newer.items()])[0] if newer else source)
-    # WHEN an attachment passes its limit
-    report, _payloads = _inspect_document(path, _limits=limits)
+    bare, path, found = b"<< /Type /Catalog /Pages 2 0 R >>", tmp_path / "attached.pdf", {}
+    for name, limits, newer in (("attachments-of-older-revision", {"documents": 2}, {1: bare}),
+                                ("attachments-of-current-revision", {"documents": 2}, {}),
+                                ("oversized-stream-of-older-revision", {"payload_bytes": 20_000}, {1: bare, 9: b"null"})):
+        path.write_bytes(_updated(source, newer))
+        # WHEN an attachment passes its limit
+        report, _payloads = _inspect_document(path, _limits=limits)
+        found[name] = ([item["text"] for item in report["findings"] if item["kind"] == "pdf-page-text"],
+                       sum(item["kind"] == "pdf-embedded-file" for item in report["findings"]), len(report["documents"]),
+                       [item["limit"] for item in report["limits"]["exhausted"]],
+                       next(item["status"] for item in report["coverage"] if item["capability"] == "text"))
     # THEN page content that the limit does not concern is still there and coverage stays open
-    assert ([item["text"] for item in report["findings"] if item["kind"] == "pdf-page-text"],
-            sum(item["kind"] == "pdf-embedded-file" for item in report["findings"]), len(report["documents"]),
-            [item["limit"] for item in report["limits"]["exhausted"]],
-            next(item["status"] for item in report["coverage"] if item["capability"] == "text")) == expected, (
+    assert found == {"attachments-of-older-revision": (["AB\n"] * 2, 4, 2, ["documents"], "partial"),
+                     "attachments-of-current-revision": (["AB\n"], 2, 2, ["documents"], "partial"),
+                     "oversized-stream-of-older-revision": (["AB\n"] * 2, 2, 2, ["payload_bytes"], "partial")}, (
         "an attachment must not cost the page its text")

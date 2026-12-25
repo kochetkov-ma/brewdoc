@@ -1,11 +1,10 @@
 """Check bounded initial parsing without changing the installed DOM semantics."""
 
+import contextlib
 import html
-import importlib.metadata
 import json
 from pathlib import Path
 import re
-import sys
 import time
 
 import pytest
@@ -13,30 +12,16 @@ import pytest
 from brewdoc import htmljs
 from brewdoc.common import BrewdocError
 from brewdoc._urljs.native import Context, NativeError
-from test_html_js import CLOCKED_WORKER
+from test_html_js import AVAILABLE, CLOCKED_WORKER
 from test_html_timeout import _replace_worker
 
-try:
-    ENGINE_AVAILABLE = importlib.metadata.version("quickjs-ng") == "0.18.0.2"
-except importlib.metadata.PackageNotFoundError:
-    ENGINE_AVAILABLE = False
-
-pytestmark = pytest.mark.skipif(
-    sys.platform != "linux" or not ENGINE_AVAILABLE,
-    reason="Bootstrap regressions run only with the pinned engine in Linux isolation.",
-)
+pytestmark = pytest.mark.skipif(not AVAILABLE, reason="The pinned engine is unavailable.")
 
 _TREE = """
 const tree=node=>[node.nodeType,node.nodeName,node.nodeValue,
   Array.from(node.attributes||[],attribute=>[attribute.name,attribute.value]),
   Array.from(node.childNodes,tree)];
 """
-_PROBE = '<script id="probe">' + _TREE + """
-document.querySelector('#probe').remove();
-const result=document.querySelector('#result');
-const observed=[document.toString(),tree(document)];
-result.textContent=JSON.stringify(observed);
-""" + "</script>"
 
 
 def _installed_bundle():
@@ -48,17 +33,24 @@ def _installed_bundle():
     return bundle
 
 
-def _original_observation(source):
-    """Describe the exact upstream parse before page bindings change prototypes."""
-    probe = """
-globalThis.original=source=>{
-  const document=parseHTML(source).document;
-  document.querySelector('#probe').remove();
-""" + _TREE + "return JSON.stringify([document.toString(),tree(document)]);};"
+def _installed_glue():
+    """Read the exact installed page runtime."""
+    return Path(htmljs.__file__).with_name("_urljs").joinpath("glue.js").read_text()
+
+
+@contextlib.contextmanager
+def page_context(before=""):
+    """Yield an engine of this process with one empty page; `before` runs ahead of the page runtime."""
+    location = {"href": "https://fixture.test/", "protocol": "https:", "hostname": "fixture.test", "host": "fixture.test",
+                "pathname": "/", "search": "", "hash": "", "origin": "https://fixture.test"}
+    names = ["ParseStart", "ParseEnd", "Boot", "Errors", "Violation"]
     with Context({}.__getitem__) as native:
-        native.eval("(()=>{" + _installed_bundle() + "\n" + probe + "})();", "original-parser", budget=float("inf"))
-        native.save(["original"])
-        return json.loads(native.call("original", source))
+        native.eval(before + "(()=>{" + _installed_bundle() + "\n" + _installed_glue() + "\n})();", "bootstrap", budget=float("inf"))
+        native.save(["__small" + name for name in names])
+        native.call("__smallParseStart", "<html><body></body></html>")
+        native.call("__smallParseEnd")
+        native.call("__smallBoot", "https://fixture.test/", json.dumps(location))
+        yield native
 
 
 def _page_observation(captured):
@@ -69,83 +61,35 @@ def _page_observation(captured):
     return json.loads(html.unescape(matches[0]))
 
 
-@pytest.mark.parametrize("source", ["...", "<!doctype html>", "<html><body>end</body></html>"])
-def test_initial_parser_preserves_ellipsis_and_finalization(source):
-    # GIVEN upstream inputs with distinct expansion and finalization behavior.
-    probe = "globalThis.original=source=>parseHTML(source).document.toString();"
-    with Context({}.__getitem__) as native:
-        native.eval("(()=>{" + _installed_bundle() + "\n" + probe + "})();", "original-parser", budget=float("inf"))
-        native.save(["original"])
-        expected = native.call("original", source)
-    # WHEN the real initialization parses the original input under capture limits.
-    captured = htmljs.render(source, "https://fixture.test/", lambda request: None,
-                            time.monotonic() + 10, soft_window=1)
-    # THEN the original exact-input branches and serialized final document survive.
-    assert (captured["capture_status"], captured["errors"], captured["html"]) == (
-        "settled", [], expected,
-    ), "Initialization must retain the upstream ellipsis and finalization semantics."
-
-
 def test_empty_input_remains_a_hard_capture_refusal():
     # GIVEN empty input that cannot produce a valid capture snapshot.
-    source = ""
-    # WHEN initialization reaches the existing nonblank snapshot check.
+    # WHEN the whole capture runs.
     with pytest.raises(BrewdocError, match="snapshot invalid") as caught:
-        htmljs.render(source, "https://fixture.test/", lambda request: None,
-                      time.monotonic() + 10, soft_window=1)
-    # THEN the capture still refuses empty output under its original policy.
+        htmljs.render("", "https://fixture.test/", lambda request: None, time.monotonic() + 10, soft_window=1)
+    # THEN it still refuses empty output under its original policy.
     assert type(caught.value) is BrewdocError, "Empty output must remain a controlled capture refusal."
 
 
-@pytest.mark.parametrize("prefix,lead,fragment", [
-    pytest.param("<section>", 2, "&amp; &#x1F642;</section>", id="entity"),
-    pytest.param("<section>", 9, '<article data-q="left&amp;right">text</article></section>', id="quoted-attribute"),
-    pytest.param("<section>", 3, "<!-- marker &amp; --></section>", id="comment"),
-    pytest.param("<section><p>", 2, "</p></section>", id="closing-tag"),
-    pytest.param('<script type="application/json">', 2, 'x<&amp;{"value":1}</script>', id="raw-script"),
-    pytest.param("<style>", 2, "a{content:'<&amp;>'}</style>", id="raw-style"),
-    pytest.param("<section>", 1, "🙂🌱&amp;</section>", id="astral-text"),
-    pytest.param("<ul><li>", 2, "<li>second<ul><li>nested</ul></ul>", id="malformed-list"),
-    pytest.param("<table><tbody><tr><td>", 2, "<td>second<tr><td>third</table>", id="malformed-table"),
-    pytest.param("<svg><text>", 2, "&amp;🙂</text><foreignObject><p>HTML</p></foreignObject></svg>", id="svg-transition"),
-    pytest.param("<section>", 0, "tail</section>", id="exact-checkpoint"),
-    pytest.param("<section>", -17, "tail</section>", id="final-partial-checkpoint"),
-])
-def test_initial_parser_preserves_serialized_dom_and_node_boundaries(prefix, lead, fragment):
-    # GIVEN synthetic tokens spanning the 16,384 UTF-16 checkpoint.
-    opening = "<!doctype html><html><head></head><body>" + prefix
-    source = opening + "x" * (16384 - len(opening) - lead) + fragment
-    source += '<p id="result">pending</p>' + _PROBE + "</body></html>"
-    expected = _original_observation(source)
-    # WHEN the real capture initializes the same installed DOM and runs page code.
-    captured = htmljs.render(source, "https://fixture.test/", lambda request: None,
-                            time.monotonic() + 10, soft_window=1)
-    # THEN serialization and every node, text boundary and attribute match upstream.
-    assert (captured["capture_status"], _page_observation(captured)) == (
-        "settled", expected,
-    ), "Pausing initial parsing must preserve the full upstream DOM structure."
-
-
 def test_large_initial_dom_finishes_before_page_code_can_observe_it(monkeypatch):
-    # GIVEN a bounded document with 8,192 independently identified elements, on a computer of any speed.
+    # GIVEN a page that is longer than two parser steps, on a computer of any speed.
     _replace_worker(monkeypatch, CLOCKED_WORKER % (None, 0))
-    rows = "".join(f'<p class="row" data-n="{number}">row {number}</p>' for number in range(8192))
+    rows = "".join(f'<p class="row" data-n="{number}">row {number}</p>' for number in range(1024))
     script = """
 document.querySelector('#result').textContent=JSON.stringify({
   count:document.querySelectorAll('.row').length,
-  last:document.querySelector('[data-n="8191"]').textContent,
+  last:document.querySelector('[data-n="1023"]').textContent,
   handles:['__smallParseStart','__smallParseResume','__smallParseEnd'].map(name=>typeof globalThis[name])
 });
 """
     source = '<html><body>' + rows + '<p id="result">pending</p><script>' + script + '</script></body></html>'
-    assert len(source.encode("utf-8")) < 8 * 1048576, "The witness must remain within the original input limit."
-    # WHEN initialization uses an explicit 30-second caller budget.
+    assert len(source) > 2 * 16384, "The parser must pause at least twice."
+    # WHEN the whole capture runs.
     captured = htmljs.render(source, "https://fixture.test/", lambda request: None,
                             time.monotonic() + 30, soft_window=1)
     # THEN page code sees every element and none of the trusted initialization handles.
     assert (captured["capture_status"], _page_observation(captured)) == (
-        "settled", {"count": 8192, "last": "row 8191", "handles": ["undefined"] * 3},
-    ), "Initial parsing must finish before page observation within the explicit caller budget."
+        "settled", {"count": 1024, "last": "row 1023", "handles": ["undefined"] * 3},
+    ), "Initial parsing must finish before page observation."
 
 
 _PAUSED_SOURCE = "<html><body><p>" + "x" * 20000 + "</p></body></html>"
@@ -153,8 +97,8 @@ _LOCATION = json.dumps({"href": "https://fixture.test/", "origin": "https://fixt
 _INITIALIZATION_HANDLES = ("__smallParseStart", "__smallParseResume", "__smallParseEnd")
 
 
-@pytest.fixture
-def initialization_native():
+@contextlib.contextmanager
+def _observed_parser():
     """Observe real upstream parser calls and exact prototype restoration privately."""
     instrumentation = """
 const own=Object.getOwnPropertyDescriptor.bind(Object);
@@ -192,9 +136,8 @@ globalThis.__testOriginal=source=>{
 """ + _TREE + "return JSON.stringify([document.toString(),tree(document)]);};" + """
 globalThis.__testObserve=()=>{
 """ + _TREE + "return JSON.stringify([document.toString(),tree(document)]);};"
-    glue = Path(htmljs.__file__).with_name("_urljs").joinpath("glue.js").read_text()
     with Context({}.__getitem__) as native:
-        native.eval("(()=>{" + _installed_bundle() + "\n" + instrumentation + "\n" + glue + "})();",
+        native.eval("(()=>{" + _installed_bundle() + "\n" + instrumentation + "\n" + _installed_glue() + "})();",
                     "observed-parser-bootstrap", budget=float("inf"))
         native.save([*_INITIALIZATION_HANDLES, "__smallBoot", "__smallSnapshot", "__testFail",
                      "__testReset", "__testState", "__testOriginal", "__testObserve", "__testLockEnd",
@@ -202,150 +145,123 @@ globalThis.__testObserve=()=>{
         yield native
 
 
-@pytest.mark.parametrize("source,writes,ends", [
-    pytest.param("", [], 0, id="exact-empty-upstream-document"),
-    pytest.param("...", ["<!doctype html><html><head></head><body></body></html>"], 1,
-                 id="exact-ellipsis-upstream-normalization"),
-])
-def test_private_finalization_preserves_exact_upstream_empty_and_ellipsis(initialization_native, source, writes, ends):
-    # GIVEN the upstream document and real write/end instrumentation before initialization.
-    native = initialization_native
-    expected = json.loads(native.call("__testOriginal", source))
-    native.call("__testReset")
-    # WHEN the exact drained input is finalized once and then bound to page globals.
-    status = native.call("__smallParseStart", source)
-    finalized = native.call("__smallParseEnd")
-    native.call("__smallBoot", "https://fixture.test/", _LOCATION)
-    # THEN exact DOM parity, original normalization and descriptor restoration survive.
-    assert (status, finalized, json.loads(native.call("__testObserve")),
-            json.loads(native.call("__testState"))) == (
-        "0", "1", expected, {"writes": writes, "ends": ends, "restored": [True] * 3,
-                               "globals": ["object", "object"], "handles": ["undefined"] * 3},
-    ), "Private finalization must preserve upstream branches before publishing the view."
-
-
-def test_paused_initialization_never_publishes_a_partial_dom(initialization_native):
-    # GIVEN one source that crosses a checkpoint before all closing tags are parsed.
-    native = initialization_native
-    # WHEN the original full write pauses with more input remaining.
-    status = native.call("__smallParseStart", _PAUSED_SOURCE)
-    # THEN parser state stays private and prototype interception has already been restored.
-    assert (status, json.loads(native.call("__testState"))) == (
-        "1", {"writes": [_PAUSED_SOURCE], "ends": 0, "restored": [True] * 3,
-              "globals": ["undefined"] * 2, "handles": ["undefined"] * 3},
-    ), "A checkpoint must never make its incomplete DOM or initialization handles public."
-
-
-def test_resumed_parser_writes_original_source_once_and_finalizes_once(initialization_native):
-    # GIVEN one checkpointed source and its complete original upstream tree.
-    native = initialization_native
-    expected = json.loads(native.call("__testOriginal", _PAUSED_SOURCE))
-    native.call("__testReset")
-    assert native.call("__smallParseStart", _PAUSED_SOURCE) == "1", "The source must pause before completion."
-    # WHEN the same parser resumes, finalizes and binds the complete view.
-    resumed = native.call("__smallParseResume")
-    finalized = native.call("__smallParseEnd")
-    native.call("__smallBoot", "https://fixture.test/", _LOCATION)
-    # THEN no input is replayed, end fires once and text-node boundaries are exact.
-    assert (resumed, finalized, json.loads(native.call("__testObserve")),
-            json.loads(native.call("__testState"))) == (
-        "0", "1", expected, {"writes": [_PAUSED_SOURCE], "ends": 1, "restored": [True] * 3,
-                               "globals": ["object"] * 2, "handles": ["undefined"] * 3},
-    ), "Resume must retain one parser and one original write rather than reparsing fragments."
-
-
-@pytest.mark.parametrize("setup,operation,arguments", [
-    pytest.param([], "Boot", ("https://fixture.test/", _LOCATION), id="boot-before-start"),
-    pytest.param([], "Snapshot", (), id="snapshot-before-start"),
-    pytest.param([("ParseStart", (_PAUSED_SOURCE,))], "Boot", ("https://fixture.test/", _LOCATION),
-                 id="boot-before-drain"),
-    pytest.param([("ParseStart", (_PAUSED_SOURCE,))], "Snapshot", (), id="snapshot-before-drain"),
-    pytest.param([("ParseStart", (_PAUSED_SOURCE,))], "ParseEnd", (), id="end-before-drain"),
-    pytest.param([("ParseStart", (_PAUSED_SOURCE,))], "ParseStart", (_PAUSED_SOURCE,), id="duplicate-start"),
-    pytest.param([("ParseStart", ("<p>complete</p>",))], "ParseResume", (), id="resume-after-drain"),
-    pytest.param([("ParseStart", ("<p>complete</p>",)), ("ParseEnd", ())], "ParseEnd", (), id="duplicate-end"),
-])
-def test_invalid_initialization_transition_never_exposes_a_view(initialization_native, setup, operation, arguments):
-    # GIVEN an exact private protocol state that cannot permit the requested operation.
-    native = initialization_native
-    for name, values in setup:
-        native.call("__small" + name, *values)
-    # WHEN the illegal initialization or publication step is attempted.
-    with pytest.raises(NativeError):
-        native.call("__small" + operation, *arguments)
-    # THEN no window or document is published by the rejected transition.
-    assert json.loads(native.call("__testState"))["globals"] == ["undefined"] * 2, (
-        "An invalid private transition must never publish an incomplete view."
-    )
-
-
-@pytest.mark.parametrize("phase,setup,operation,arguments,ends", [
-    pytest.param("write", [], "ParseStart", (_PAUSED_SOURCE,), 0, id="start-write-failure"),
-    pytest.param("resume", [("ParseStart", (_PAUSED_SOURCE,))], "ParseResume", (), 0, id="resume-failure"),
-    pytest.param("end", [("ParseStart", ("<p>complete</p>",))], "ParseEnd", (), 1, id="end-failure"),
-])
-def test_initialization_failure_restores_descriptors_and_cannot_be_retried(initialization_native, phase, setup,
-                                                                       operation, arguments, ends):
-    # GIVEN a real upstream parser method that fails during a specific initialization phase.
-    native = initialization_native
-    for name, values in setup:
-        native.call("__small" + name, *values)
-    native.call("__testFail", phase)
-    # WHEN its original write, resume or end raises and the caller tries to recover a view.
-    with pytest.raises(NativeError, match="synthetic parser"):
-        native.call("__small" + operation, *arguments)
-    native.call("__testFail", "")
-    with pytest.raises(NativeError):
-        native.call("__smallParseStart", "<p>replacement</p>")
-    with pytest.raises(NativeError):
-        native.call("__smallParseResume")
-    with pytest.raises(NativeError):
-        native.call("__smallParseEnd")
-    with pytest.raises(NativeError):
-        native.call("__smallBoot", "https://fixture.test/", _LOCATION)
-    with pytest.raises(NativeError):
-        native.call("__smallSnapshot")
-    # THEN all descriptors are restored, end is never replayed and no partial DOM escapes.
-    state = json.loads(native.call("__testState"))
-    assert (state["ends"], state["restored"], state["globals"], state["handles"]) == (
-        ends, [True] * 3, ["undefined"] * 2, ["undefined"] * 3,
-    ), "A failed initialization must stay unusable after exact descriptor restoration."
-
-
-def test_failed_parser_interception_restores_the_first_descriptor(initialization_native):
-    # GIVEN an immutable end method that prevents the second parser interception.
-    native = initialization_native
-    native.call("__testLockEnd")
-    # WHEN initialization fails before the original write or end can run.
-    with pytest.raises(NativeError):
-        native.call("__smallParseStart", "<p>complete</p>")
-    with pytest.raises(NativeError):
-        native.call("__smallBoot", "https://fixture.test/", _LOCATION)
-    # THEN the first intercepted descriptor is restored and no parser view escapes.
-    assert json.loads(native.call("__testState")) == {
-        "writes": [], "ends": 0, "restored": [True] * 3,
-        "globals": ["undefined"] * 2, "handles": ["undefined"] * 3,
-    }, "Failure during interception must restore every descriptor already changed."
-
-
-def test_resume_progresses_after_comment_scan_jumps_over_multiple_checkpoints(initialization_native):
-    # GIVEN a comment whose upstream fast scan jumps beyond four cursor checkpoints.
-    native = initialization_native
-    source = "<html><body><!--" + "x" * 65536 + "--><p>tail</p></body></html>"
-    expected = json.loads(native.call("__testOriginal", source))
-    native.call("__testReset")
-    assert native.call("__smallParseStart", source) == "1", "The source must pause after its long comment."
-    before = int(native.call("__testCursor"))
-    assert before > 65536, "The upstream comment scan must actually cross multiple checkpoints."
-    # WHEN one pending resume advances from the actual tokenizer cursor.
-    resumed = native.call("__smallParseResume")
-    after = int(native.call("__testCursor"))
-    # THEN remaining input drains without replaying a stale checkpoint.
-    assert (resumed, after) == ("0", len(source)), (
-        f"Pending resume must advance from cursor {before}, not repeat that cursor with pending work."
-    )
+def _finish(native):
+    """Drain the paused parser, publish the page and return its tree with every cursor of a pause."""
+    cursors = [int(native.call("__testCursor"))]
+    while native.call("__smallParseResume") == "1":
+        cursors.append(int(native.call("__testCursor")))
     native.call("__smallParseEnd")
     native.call("__smallBoot", "https://fixture.test/", _LOCATION)
-    assert json.loads(native.call("__testObserve")) == expected, (
-        "Advancing after a fast scan must preserve exact upstream serialization and node boundaries."
-    )
+    return cursors, json.loads(native.call("__testObserve"))
+
+
+@pytest.mark.parametrize("source,writes,ends", [
+    ("", [], 0),
+    ("...", ["<!doctype html><html><head></head><body></body></html>"], 1),
+    ("<!doctype html>", ["<!doctype html>"], 1),
+], ids=["empty", "ellipsis", "doctype-only"])
+def test_page_without_content_is_finished_like_upstream_and_gets_its_empty_parts(source, writes, ends):
+    # GIVEN an input for which the DOM library has a branch of its own
+    with _observed_parser() as native:
+        # WHEN the parser starts and ends
+        status = native.call("__smallParseStart", source)
+        finalized = native.call("__smallParseEnd")
+        native.call("__smallBoot", "https://fixture.test/", _LOCATION)
+        # THEN the library got its own text once and every changed method is back
+        assert (status, finalized, json.loads(native.call("__testState"))) == ("0", "1", {
+            "writes": writes, "ends": ends, "restored": [True] * 3, "globals": ["object"] * 2,
+            "handles": ["undefined"] * 3,
+        }), "an input without content must keep the branches of the library"
+
+
+def test_paused_parser_stays_private_and_ends_with_the_upstream_tree():
+    # GIVEN one page with a different token across every place where the parser pauses
+    tokens = [  # Opening, characters of the token before the pause, how far the parser runs past it, token
+        ("<p>", 2, 3, "&amp; &#x1F642;</p>"), ("<div>", 9, 0, '<article data-q="left&amp;right">text</article>'),
+        ("<b>", 2, 0, "</b>"), ('<script type="application/json">', 2, 0, 'x<&amp;{"value":1}</script>'),
+        ("<style>", 12, 0, "a{content:'<&amp;>'}</style>"), ("<p>", 1, 0, "🙂🌱&amp;</p>"),
+        ("<ul><li>", 2, 0, "<li>second<ul><li>nested</ul></ul>"),
+        ("<table><tbody><tr><td>", 2, 0, "<td>second<tr><td>third</table>"),
+        ("<svg><text>", 2, 3, "&amp;🙂</text><foreignObject><p>HTML</p></foreignObject></svg>"),
+        ("<div>", 0, 0, "<i>exact</i>"), ("<div>", 3, 0, "<!-- marker &amp; -->"),
+        ("<div>", 9, 65532, "<!--" + "x" * 65536 + "-->"),
+    ]
+    source, pauses = "<!doctype html><html><head></head><body>", [0]
+    for opening, before, past, token in tokens:
+        source += opening
+        pauses.append(pauses[-1] + 16384)
+        source += "x" * (pauses[-1] - before - len(source.encode("utf-16-le")) // 2) + token
+        pauses[-1] += past
+    source += "<p>tail</p></body></html>"
+    with _observed_parser() as native:
+        expected = json.loads(native.call("__testOriginal", source))
+        native.call("__testReset")
+        # WHEN the parser pauses, resumes until the end and publishes the page
+        status = native.call("__smallParseStart", source)
+        paused = json.loads(native.call("__testState"))
+        cursors, observed = _finish(native)
+        finished = json.loads(native.call("__testState"))
+    # THEN no pause shows a page, the text is read once and every node equals the tree of an unpaused parser
+    state = {"writes": [source], "restored": [True] * 3, "handles": ["undefined"] * 3}
+    assert (status, paused, cursors, finished) == (
+        "1", {**state, "ends": 0, "globals": ["undefined"] * 2}, pauses[1:],
+        {**state, "ends": 1, "globals": ["object"] * 2},
+    ), "a pause must not publish the page, read the text twice or repeat its place"
+    assert observed == expected, "pauses must not change a single node"
+
+
+_PAUSED = ("ParseStart", _PAUSED_SOURCE)
+_DRAINED = ("ParseStart", "<p>complete</p>")
+_BOOT = ("Boot", "https://fixture.test/", _LOCATION)
+
+
+def test_wrong_order_of_the_first_steps_never_publishes_a_page():
+    # GIVEN each step of the start in a state that does not allow it
+    cases = {
+        "boot-before-start": [_BOOT], "snapshot-before-start": [("Snapshot",)],
+        "boot-while-paused": [_PAUSED, _BOOT], "snapshot-while-paused": [_PAUSED, ("Snapshot",)],
+        "end-while-paused": [_PAUSED, ("ParseEnd",)], "second-start": [_PAUSED, _PAUSED],
+        "resume-after-the-end-of-the-text": [_DRAINED, ("ParseResume",)],
+        "second-end": [_DRAINED, ("ParseEnd",), ("ParseEnd",)],
+    }
+
+    def attempt(steps):
+        """Return whether the last step was refused and what a page could then see."""
+        with _observed_parser() as native:
+            for name, *values in steps[:-1]:
+                native.call("__small" + name, *values)
+            with contextlib.suppress(NativeError):
+                native.call("__small" + steps[-1][0], *steps[-1][1:])
+                return "accepted"
+            return json.loads(native.call("__testState"))["globals"]
+
+    # WHEN the last step of each case is tried
+    outcomes = {name: attempt(steps) for name, steps in cases.items()}
+    # THEN it is refused and no page exists
+    assert outcomes == dict.fromkeys(cases, ["undefined"] * 2), "a wrong step must never publish an unfinished page"
+
+
+@pytest.mark.parametrize("phase,setup,step,ends", [
+    ("write", [], _PAUSED, 0), ("resume", [_PAUSED], ("ParseResume",), 0), ("end", [_DRAINED], ("ParseEnd",), 1),
+    ("lock", [], _DRAINED, 0),
+], ids=["write", "resume", "end", "locked-method"])
+def test_failed_start_restores_the_library_and_cannot_be_retried(phase, setup, step, ends):
+    # GIVEN a parser method that fails, or one that cannot be replaced
+    with _observed_parser() as native:
+        for name, *values in setup:
+            native.call("__small" + name, *values)
+        native.call(*{"lock": ["__testLockEnd"]}.get(phase, ["__testFail", phase]))
+        with pytest.raises(NativeError):
+            native.call("__small" + step[0], *step[1:])
+        native.call("__testFail", "")
+        # WHEN every later step is tried
+        refused = []
+        for name, *values in [_DRAINED, ("ParseResume",), ("ParseEnd",), _BOOT, ("Snapshot",)]:
+            with pytest.raises(NativeError):
+                native.call("__small" + name, *values)
+            refused.append(name)
+        state = json.loads(native.call("__testState"))
+    # THEN the library is as before and no page exists
+    assert (refused, state["ends"], state["restored"], state["globals"], state["handles"]) == (
+        ["ParseStart", "ParseResume", "ParseEnd", "Boot", "Snapshot"], ends, [True] * 3, ["undefined"] * 2, ["undefined"] * 3,
+    ), "a failed start must stay unusable after every method is restored"

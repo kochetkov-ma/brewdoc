@@ -2,14 +2,15 @@
 
 import json
 import re
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
 
 import brewdoc
-from brewdoc import _inspection_common, _inspection_mail, _inspection_workbook, _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
+from brewdoc import _inspection_common, _inspection_mail, _inspection_workbook
+from brewdoc import _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
 from brewdoc import _urlcss, _urlpolicy, common, eml, epub, htmljs, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
 from brewdoc._vendor import pdfplumber
@@ -37,6 +38,7 @@ def prose(text: str) -> str:
     return re.sub(r"`[^`\n]+`", "", re.sub(r"^(`{3,}).*?^\1$", "", text, flags=re.M | re.S))
 
 
+@cache
 def anchors(path: Path) -> set[str]:
     """Return the names a link can point to: explicit ones and those GitHub makes from headings."""
     text = path.read_text(encoding="utf-8")
@@ -48,23 +50,29 @@ def anchors(path: Path) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize("name", LINKED)
-def test_every_link_leads_to_an_existing_file_and_section(name):
-    # GIVEN the relative links of one page and its links to this repository at a version
-    page = ROOT / name
+def dead_links(page: Path) -> list[str]:
+    """Return the links of a page to this repository whose file or section is missing in this checkout."""
     text = prose(page.read_text(encoding="utf-8"))
     targets = re.findall(r"\]\(([^)\s]+)\)", text) + re.findall(r"^\[[^\]]+\]: (\S+)$", text, re.M)
     local = [(page.parent, target) for target in targets if not re.match(r"[a-z]+:", target)]
     local += [(ROOT, match[1]) for target in targets if (match := REPOSITORY.fullmatch(target))]
-    # WHEN each one is looked up in this checkout
     broken = []
     for base, target in local:
         file, _separator, anchor = unquote(target).partition("#")
         path = (base / file).resolve() if file else page
         if not path.exists() or anchor and anchor not in anchors(path):
             broken.append(target)
-    # THEN the file and the section exist
-    assert broken == [], "a reader must never follow a dead link"
+    return broken
+
+
+def test_every_link_leads_to_an_existing_file_and_section(tmp_path):
+    # GIVEN every page and a control page whose file link and section link are both dead
+    control = tmp_path / "control.md"
+    control.write_text("# Here\n[a](#here) [b](#there) [c](gone.md) `[d](code.md)`\n", encoding="utf-8")
+    # WHEN each link to this repository is looked up in this checkout
+    broken = {name: dead for name in LINKED if (dead := dead_links(ROOT / name))}
+    # THEN only the control page has dead links
+    assert (broken, dead_links(control)) == ({}, ["#there", "gone.md"]), "a reader must never follow a dead link"
 
 
 def test_pages_stay_short_and_complete():
@@ -112,22 +120,22 @@ LIMITS = {
                       number(htmlurl._REQUEST_LIMIT), number(htmlurl._REDIRECT_LIMIT), size(_urlcss.MAX_CSS),
                       "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
-    "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "0.25 s", "45 s", size(htmljs.BYTE_LIMIT), "64 MiB",
-                size(htmljs.PROCESS_LIMIT), "2,000", "200", "200", "200", "64 KiB"],
+    "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "0.25 s", "45 s", size(htmljs.BYTE_LIMIT),
+                "64 MiB", size(htmljs.PROCESS_LIMIT), "2,000", "200", "200", "200", "64 KiB"],
     "Inspection report": [size(REPORT["source_bytes"]), size(REPORT["decoded_bytes"]), number(REPORT["records"]),
                           number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"])],
 }
 
 
-@pytest.mark.parametrize("section", LIMITS)
-def test_the_limits_page_shows_the_limits_in_the_code(section):
-    # GIVEN one section of the limits page
+def test_the_limits_page_shows_the_limits_in_the_code():
+    # GIVEN the sections of the limits page
     text = (DOCS / "limits.md").read_text(encoding="utf-8")
-    part = re.search(r"^## %s$(.*?)(?=^## |^Up:)" % re.escape(section), text, re.M | re.S)[1]
-    # WHEN the values of its tables are read
-    values = re.findall(r"^\| (?!Limit ).+ \| ([^|]+) \|$", part, re.M)
-    # THEN they equal the constants in order
-    assert values == LIMITS[section], "the page must name the limits that the program applies"
+    sections = re.findall(r"^## (.+?)$(.*?)(?=^## |^Up:)", text, re.M | re.S)
+    # WHEN the values of their tables are read
+    values = {name: re.findall(r"^\| (?!Limit ).+ \| ([^|]+) \|$", part, re.M) for name, part in sections}
+    # THEN they equal the constants in order, and no section with values lacks a check
+    assert {name: found for name, found in values.items() if found} == LIMITS, (
+        "the page must name the limits that the program applies")
 
 
 def test_the_command_line_page_shows_the_real_help(monkeypatch):

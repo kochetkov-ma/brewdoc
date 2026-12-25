@@ -2,8 +2,6 @@
 
 import zlib
 
-import pytest
-
 from brewdoc import _inspection_pdf, _pdf_filters
 from brewdoc._pdf_xref import PDFSource
 from brewdoc.inspection import _inspect_document
@@ -48,44 +46,45 @@ def _inspect(path, limits, monkeypatch, caplog, **replaced):
         return (_inspect_document(path, _limits=limits), caplog.messages[:]), (len(programs), len(shown))
 
 
-@pytest.mark.parametrize(("objects", "older", "decoded"), [
-    pytest.param(_objects(), UNRELATED, (3, 3), id="unrelated-object"),
-    pytest.param(_objects(), {1: CATALOG % b"1.6"}, (3, 3), id="other-version"),
-    pytest.param(_objects(), {1: CATALOG % b"9.9"}, (6, 3), id="unsupported-version"),
-    pytest.param(_objects(), {2: PAGES % b"4 0 R 3 0 R"}, (3, 3), id="page-order"),
-    pytest.param(_objects(), {5: _stream(TEXT.replace(b"AB", b"BA"))}, (4, 4), id="changed-content"),
-    pytest.param(_objects(), {9: _stream(UNICODE % b"59")}, (3, 6), id="same-length-unicode-map"),
-    pytest.param(_objects(o8=FONT % b"Encoding 12 0 R", o12=b"<< /Differences [65 /X] >>"),
-                 {12: b"<< /Differences [65 /Y] >>"}, (3, 6), id="referenced-encoding"),
-    pytest.param(_objects(o5=_stream(b"/CS0 cs BT /F1 9 Tf (A) 1 2 3 scn Tj ET")), {10: b"/DeviceCMYK"}, (3, 5),
-                 id="colour-space-operands"),
-    pytest.param(_objects(o3=PAGE % b"[5 0 R 12 0 R]", o12=_stream(b"/Fm0 Do")), {1: CATALOG % b"1.6"}, (3, 6),
-                 id="form-drawn-by-second-stream"),
-    pytest.param(_objects(o3=PAGE % b"[5 0 R 6 0 R]", o12=_stream(TEXT + b"BT /F1 9 Tf (second page) Tj ET")), {3: PAGE % b"12 0 R"},
-                 (4, 6), id="same-bytes-in-one-stream"),
-    pytest.param(_objects(o3=PAGE % b"[5 0 R 12 0 R]", o5=_stream(TEXT[:-4]), o12=_stream(TEXT[-4:])),
-                 {5: _stream(TEXT[:-3]), 12: _stream(TEXT[-3:])}, (4, 3), id="same-bytes-split-inside-operator"),
-    pytest.param(_objects(o7=b"<< /Font << /F1 8 0 R /F2 12 0 R >> >>", o12=FONT % b"Encoding << /Differences [65 /X] >>"),
-                 {7: b"<< /Font << /F2 8 0 R /F1 12 0 R >> >>"}, (3, 6), id="font-names-swapped"),
-    pytest.param(_objects(o3=PAGE % b"[12 0 R 5 0 R]", o12=_stream(b"/Fm0 Do ")), {1: CATALOG % b"1.6"}, (3, 6),
-                 id="form-drawn-by-first-stream"),
-    pytest.param(_objects(o5=_stream(TEXT.hex().encode() + b">", b"/Filter 12 0 R"), o12=b"/ASCIIHexDecode"),
-                 {1: CATALOG % b"1.6"}, (3, 4), id="indirect-filter"),
-    pytest.param(_objects(o5=_stream(b"BI /W 1 /H 1 /CS /CS0 /BPC 8 ID abc EI " + TEXT)), UNRELATED, (4, 3), id="inline-image"),
-    pytest.param(_objects(o5=_stream(TEXT + b" (open")), UNRELATED, (4, 3), id="broken-program"),
-    pytest.param(_objects(o5=_stream(b"/P0 g " + TEXT)), UNRELATED, (3, 4), id="logged-warning"),
-    pytest.param(_objects(o5=_stream(TEXT.replace(b"F1", b"Nope"))), UNRELATED, (3, 4), id="fallback-font"),
-    pytest.param(_objects(o5=_stream(TEXT.replace(b"AB", b"\x01"))), UNRELATED, (3, 4), id="unmapped-glyph"),
-])
-def test_revisions_share_only_content_that_decodes_alike(tmp_path, monkeypatch, caplog, objects, older, decoded):
-    # GIVEN an older revision that differs from the current one in one object
-    path = tmp_path / "revised.pdf"
-    path.write_bytes(_revised(objects, older))
-    expected, _full = _inspect(path, None, monkeypatch, caplog, **UNSHARED)
-    # WHEN inspection may reuse programs and text it already decoded for this file
-    actual, work = _inspect(path, None, monkeypatch, caplog)
+REVISED = {
+    "unrelated-object": (_objects(), UNRELATED, (3, 3)),
+    "other-version": (_objects(), {1: CATALOG % b"1.6"}, (3, 3)),
+    "unsupported-version": (_objects(), {1: CATALOG % b"9.9"}, (6, 3)),
+    "page-order": (_objects(), {2: PAGES % b"4 0 R 3 0 R"}, (3, 3)),
+    "changed-content": (_objects(), {5: _stream(TEXT.replace(b"AB", b"BA"))}, (4, 4)),
+    "same-length-unicode-map": (_objects(), {9: _stream(UNICODE % b"59")}, (3, 6)),
+    "referenced-encoding": (_objects(o8=FONT % b"Encoding 12 0 R", o12=b"<< /Differences [65 /X] >>"), {12: b"<< /Differences [65 /Y] >>"}, (3, 6)),
+    "colour-space-operands": (_objects(o5=_stream(b"/CS0 cs BT /F1 9 Tf (A) 1 2 3 scn Tj ET")), {10: b"/DeviceCMYK"}, (3, 5)),
+    "form-drawn-by-second-stream": (_objects(o3=PAGE % b"[5 0 R 12 0 R]", o12=_stream(b"/Fm0 Do")), {1: CATALOG % b"1.6"}, (3, 6)),
+    "same-bytes-in-one-stream": (_objects(o3=PAGE % b"[5 0 R 6 0 R]", o12=_stream(TEXT + b"BT /F1 9 Tf (second page) Tj ET")), {3: PAGE % b"12 0 R"},
+        (4, 6)),
+    "same-bytes-split-inside-operator": (_objects(o3=PAGE % b"[5 0 R 12 0 R]", o5=_stream(TEXT[:-4]), o12=_stream(TEXT[-4:])),
+        {5: _stream(TEXT[:-3]), 12: _stream(TEXT[-3:])}, (4, 3)),
+    "font-names-swapped": (_objects(o7=b"<< /Font << /F1 8 0 R /F2 12 0 R >> >>", o12=FONT % b"Encoding << /Differences [65 /X] >>"),
+        {7: b"<< /Font << /F2 8 0 R /F1 12 0 R >> >>"}, (3, 6)),
+    "form-drawn-by-first-stream": (_objects(o3=PAGE % b"[12 0 R 5 0 R]", o12=_stream(b"/Fm0 Do ")), {1: CATALOG % b"1.6"}, (3, 6)),
+    "indirect-filter": (_objects(o5=_stream(TEXT.hex().encode() + b">", b"/Filter 12 0 R"), o12=b"/ASCIIHexDecode"), {1: CATALOG % b"1.6"}, (3, 4)),
+    "inline-image": (_objects(o5=_stream(b"BI /W 1 /H 1 /CS /CS0 /BPC 8 ID abc EI " + TEXT)), UNRELATED, (4, 3)),
+    "broken-program": (_objects(o5=_stream(TEXT + b" (open")), UNRELATED, (4, 3)),
+    "logged-warning": (_objects(o5=_stream(b"/P0 g " + TEXT)), UNRELATED, (3, 4)),
+    "fallback-font": (_objects(o5=_stream(TEXT.replace(b"F1", b"Nope"))), UNRELATED, (3, 4)),
+    "unmapped-glyph": (_objects(o5=_stream(TEXT.replace(b"AB", b"\x01"))), UNRELATED, (3, 4)),
+    "colour-profile": (_objects(o5=_stream(b"/CS0 cs BT /F1 9 Tf (A) 1 2 3 scn Tj ET"), o10=b"[/ICCBased 12 0 R]", o12=_stream(b"new", b"/N 3")),
+        {12: _stream(b"old", b"/N 4")}, (3, 5)),
+}
+
+
+def test_revisions_share_only_content_that_decodes_alike(tmp_path, monkeypatch, caplog):
+    # GIVEN files whose older revision differs from the current one in one object
+    path, found = tmp_path / "revised.pdf", {}
+    for name, (objects, older, _) in REVISED.items():
+        path.write_bytes(_revised(objects, older))
+        expected, _full = _inspect(path, None, monkeypatch, caplog, **UNSHARED)
+        # WHEN inspection may reuse programs and text it already decoded for this file
+        actual, work = _inspect(path, None, monkeypatch, caplog)
+        found[name] = actual == expected, work
     # THEN reports, payloads, charges and warnings equal full decoding and only equal content is shared
-    assert (actual, work) == (expected, decoded), "sharing must save work without changing any revision's evidence"
+    assert found == {name: (True, decoded) for name, (*_, decoded) in REVISED.items()}, "sharing must not change any revision's evidence"
 
 
 def test_reused_object_stream_cannot_lend_its_old_font_to_a_later_revision(tmp_path, monkeypatch, caplog):
@@ -106,25 +105,28 @@ def test_reused_object_stream_cannot_lend_its_old_font_to_a_later_revision(tmp_p
     assert (actual, work, texts) == (expected, (3, 9), ["YB\n", "XB\n", "AB\n"]), "equal rows must not imply equal fonts"
 
 
-@pytest.mark.parametrize(("counter", "missing", "decoded"), [
-    pytest.param("records", 1500, (3, 107), id="records-in-text"),
-    pytest.param("decoded_bytes", 1700, (4, 151), id="decoded-bytes-in-text"),
-    pytest.param("records", 1000, (4, 102), id="records-in-unstored-program"),
-    pytest.param("decoded_bytes", 1000, (4, 102), id="decoded-bytes-in-program"),
-    pytest.param("retained_bytes", 63500, (4, 102), id="retained-bytes-in-program"),
-])
-def test_limit_reached_inside_a_replay_stops_where_full_decoding_stops(
-        tmp_path, monkeypatch, caplog, counter, missing, decoded):
-    # GIVEN a limit that the second revision of a long page reaches while its content is replayed
-    path = tmp_path / "limited.pdf"
+STOPS = {
+    "records-in-text": ("records", 1500, (3, 107)),
+    "decoded-bytes-in-text": ("decoded_bytes", 1700, (4, 151)),
+    "records-in-unstored-program": ("records", 1000, (4, 102)),
+    "decoded-bytes-in-program": ("decoded_bytes", 1000, (4, 102)),
+    "retained-bytes-in-program": ("retained_bytes", 63500, (4, 102)),
+}
+
+
+def test_limit_reached_inside_a_replay_stops_where_full_decoding_stops(tmp_path, monkeypatch, caplog):
+    # GIVEN limits that the second revision of a long page reaches while its content is replayed
+    path, found = tmp_path / "limited.pdf", {}
     path.write_bytes(_revised(_objects(o5=_stream(b"BT /F1 9 Tf " + b"(AB) Tj " * 100 + b"ET")), {}))
-    total = _inspect(path, None, monkeypatch, caplog)[0][0][0]["limits"]["consumed"][counter]
-    limits = {counter: total - missing}
-    expected, _full = _inspect(path, limits, monkeypatch, caplog, **UNSHARED)
-    # WHEN the replay cannot be charged as a whole
-    actual, work = _inspect(path, limits, monkeypatch, caplog)
+    total = _inspect(path, None, monkeypatch, caplog)[0][0][0]["limits"]["consumed"]
+    for name, (counter, missing, _) in STOPS.items():
+        limits = {counter: total[counter] - missing}
+        expected, _full = _inspect(path, limits, monkeypatch, caplog, **UNSHARED)
+        # WHEN the replay cannot be charged as a whole
+        actual, work = _inspect(path, limits, monkeypatch, caplog)
+        found[name] = actual == expected, work
     # THEN decoding resumes operator by operator and stops with the same charges, position and evidence
-    assert (actual, work) == (expected, decoded), "a replay must not move the point where a limit stops inspection"
+    assert found == {name: (True, decoded) for name, (*_, decoded) in STOPS.items()}, "a replay must not move the point where a limit stops"
 
 
 def test_four_revisions_are_open_at_once_and_share_their_stream_bytes(tmp_path, monkeypatch):
@@ -165,20 +167,18 @@ def test_changed_object_moves_no_occurrence_of_an_older_revision(tmp_path):
         "work done for another revision must not change what this one shows")
 
 
-@pytest.mark.parametrize(("body", "limits", "reason"), [
-    pytest.param(zlib.compress(b" " * 50_000), {"payload_bytes": 20_000}, "payload_bytes limit exceeded", id="over-the-limit"),
-    pytest.param(zlib.compress(b" " * 50_000)[:-9], None, "Flate stream", id="damaged"),
-])
-def test_unreadable_stream_is_unpacked_once_for_all_revisions(tmp_path, monkeypatch, body, limits, reason):
+def test_unreadable_stream_is_unpacked_once_for_all_revisions(tmp_path, monkeypatch):
     # GIVEN three revisions beside one stream that cannot be unpacked
-    source, unpacked, unpack = _pdf(_objects(o12=_stream(body, b"/Filter /FlateDecode"), o13=b"null")), [], _pdf_filters._filtered
-    for number in (1, 2):
-        source, _metadata = _table_revision(source, [(13, 0, b"%d" % number)])
-    path = tmp_path / "refused.pdf"
-    path.write_bytes(source)
-    monkeypatch.setattr(_pdf_filters, "_filtered", lambda *a: unpacked.append(1) or unpack(*a))
-    # WHEN every revision asks for it
-    report, _payloads = _inspect_document(path, _limits=limits)
-    text = next(item for item in report["coverage"] if item["capability"] == "text")
+    packed, unpack, path, found = zlib.compress(b" " * 50_000), _pdf_filters._filtered, tmp_path / "refused.pdf", {}
+    for body, limits, reason in ((packed, {"payload_bytes": 20_000}, "payload_bytes limit exceeded"), (packed[:-9], None, "Flate stream")):
+        source, unpacked = _pdf(_objects(o12=_stream(body, b"/Filter /FlateDecode"), o13=b"null")), []
+        for number in (1, 2):
+            source, _metadata = _table_revision(source, [(13, 0, b"%d" % number)])
+        path.write_bytes(source)
+        monkeypatch.setattr(_pdf_filters, "_filtered", lambda *a, seen=unpacked: seen.append(1) or unpack(*a))
+        # WHEN every revision asks for it
+        report, _payloads = _inspect_document(path, _limits=limits)
+        text = next(item for item in report["coverage"] if item["capability"] == "text")
+        found[reason] = len(unpacked), reason in text["reason"], text["status"] == "complete"
     # THEN it is refused again from memory and the gap stays named
-    assert (len(unpacked), reason in text["reason"], text["status"] == "complete") == (1, True, False), "a refusal must cost once"
+    assert found == dict.fromkeys(("payload_bytes limit exceeded", "Flate stream"), (1, True, False)), "a refusal must cost once"

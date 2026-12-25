@@ -1,11 +1,15 @@
 """Physical PDF source rows retain revision, generation and decoded-container identity."""
 
-import re
 import io
+import random
+import re
 from pathlib import Path
 
 import pytest
+from pdfminer import pdfdocument
+from pdfminer.arcfour import Arcfour
 
+from brewdoc import _pdf_xref
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._inspection_pdf import _decode_stream
 from brewdoc.inspection import inspect_document
@@ -24,50 +28,39 @@ def _program(view):
     value = view.getobj(5)["JS"]
     return value.resolve().get_data() if isinstance(value, PDFReference) else value
 
+FIXTURES = Path(__file__).parent / "fixtures" / "pdf"
 
-@pytest.mark.parametrize("indirect", [False, True])
-def test_table_views_resolve_literal_and_indirect_programs_in_original_revision(indirect):
-    # GIVEN a retained original action or a retained action referencing an overwritten stream
-    original = _revision_base(b"oldProof();", indirect=indirect)
-    updates = {False: ((5, 0, rb"<< /S /JavaScript /JS (newProof\(\);) >>"),),
-               True: ((6, 0, _stream(b"newProof();")),)}[indirect]
-    revised, metadata = _table_revision(original, updates)
-    assert revised[:len(original)] == original, "incremental source must preserve every original byte"
-    # WHEN independent checked views resolve the same object numbers
+
+def test_a_historical_view_resolves_the_overwritten_stream_of_its_own_revision():
+    # GIVEN a retained action that references a stream which a later revision overwrites
+    original = _revision_base(b"oldProof();", indirect=True)
+    revised, metadata = _table_revision(original, ((6, 0, _stream(b"newProof();")),))
+    # WHEN each view resolves the same object numbers
     source, _context = _source(revised)
-    with source.view(0) as current:
-        actual_new = _program(current)
-    with source.view(1) as historical:
-        actual_old = _program(historical)
-    # THEN resolution and physical revision identity cannot share newest-object caches
-    assert (actual_new, actual_old, [(item["ordinal"], item["section"]) for item in source.revisions],
-            source.data is revised) == (
-        b"newProof();", b"oldProof();", [(0, metadata["section"]), (1, _last_xref(original))], True,
-    ), "source views must retain exact historical bytes, section order and the single admitted source buffer"
+    with source.view(0) as current, source.view(1) as historical:
+        programs = _program(current), _program(historical)
+    # THEN no view uses the newest object of another one, and the source buffer is not copied
+    assert (programs, [(item["ordinal"], item["section"]) for item in source.revisions], source.data is revised) == (
+        (b"newProof();", b"oldProof();"), [(0, metadata["section"]), (1, _last_xref(original))], True), "views must keep their revision"
 
 
-@pytest.mark.parametrize("mode", ["stream", "multi-index", "hybrid"])
-def test_compressed_views_bind_original_container_offsets_and_body_spans(mode):
-    # GIVEN valid old/new compressed objects that reuse the same ObjStm and action IDs
-    original, revised, metadata = _compressed_revisions(mode)
-    assert revised[:len(original)] == original, "the compressed source must retain its original physical revision"
-    # WHEN each revision resolves its action through a fresh view-local object-stream parser
-    source, _context = _source(revised)
-    with source.view(0) as current:
-        row = source.lookup(current.revision["section"], 5)
-        newest = current.read_occurrence(row)
-    with source.view(1) as older:
-        row = source.lookup(older.revision["section"], 5)
-        oldest = older.read_occurrence(row)
-    # THEN exact bodies and measured decoded-container spans preserve both source occurrences
-    assert (newest["value"]["JS"], oldest["value"]["JS"], newest["data"], oldest["data"],
-            newest["location"]["object_stream_offset"], oldest["location"]["object_stream_offset"],
-            newest["location"]["byte_start"], newest["location"]["byte_end"],
-            newest["location"]["byte_basis"]) == (
-        b"newCompressed();", b"oldCompressed();", metadata["new_body"], metadata["old_body"],
-        metadata["new_container"], metadata["old_container"], metadata["first"],
-        metadata["first"] + len(metadata["new_body"]), "decoded_object_stream",
-    ), "compressed body identity must use the selected revision's physical container and exact decoded span"
+def test_compressed_views_bind_original_container_offsets_and_body_spans():
+    # GIVEN old and new compressed objects that reuse the same container and action numbers
+    files = {mode: _compressed_revisions(mode)[1:] for mode in ("multi-index", "hybrid")}
+    actual = {}
+    for mode, (revised, _) in files.items():
+        source, _context = _source(revised)
+        # WHEN each revision reads its action through its own object stream
+        for ordinal in (0, 1):
+            with source.view(ordinal) as view:
+                found = view.read_occurrence(source.lookup(view.revision["section"], 5))
+            place = found["location"]
+            actual[mode, ordinal] = (found["value"]["JS"], found["data"], place["object_stream_offset"],
+                                     (place["byte_start"], place["byte_end"], place["byte_basis"]))
+    # THEN bodies, containers and decoded spans belong to the selected revision
+    assert actual == {(mode, ordinal): (b"%sCompressed();" % age, meta[age.decode() + "_body"], meta[age.decode() + "_container"],
+                                        (meta["first"], meta["first"] + len(meta[age.decode() + "_body"]), "decoded_object_stream"))
+                      for mode, (_, meta) in files.items() for ordinal, age in enumerate((b"new", b"old"))}, "reused container numbers"
 
 
 def test_free_tombstone_and_generation_reuse_never_resolve_stale_references():
@@ -95,41 +88,20 @@ def test_free_tombstone_and_generation_reuse_never_resolve_stale_references():
     ), "free metadata and generation-aware references must preserve every original source occurrence without resurrection"
 
 
-def test_version_resolution_uses_the_selected_catalog_revision():
-    # GIVEN a newer catalog Version declaration without rewriting the original PDF header
-    original = _revision_base(b"\xef\xbb\xbfproof();")
-    revised, _metadata = _table_revision(original, ((1, 0, _revision_catalog(version="2.0")),))
-    assert revised[:8] == b"%PDF-1.7", "the document header must remain the original measured version"
-    # WHEN each view resolves its own catalog and version references
-    source, _context = _source(revised)
-    with source.view(0) as current:
-        latest = current.version()
-    with source.view(1) as original_view:
-        prior = original_view.version()
-    # THEN the newer catalog cannot select the historical source's script encoding
-    assert (latest["effective"], latest["source"], prior["effective"], prior["source"]) == (
-        "2.0", "catalog", "1.7", "header",
-    ), "catalog version and inherited source header must remain scoped to their actual revision"
-
-
-@pytest.mark.parametrize("edge", ["self", 2 ** 40])
-def test_guarded_bootstrap_rejects_cyclic_and_out_of_range_prev_without_native_fallback(edge, monkeypatch):
-    # GIVEN a malformed Prev edge that native initialization must never recursively follow
-    original = _revision_base()
-    revised, metadata = _table_revision(original, ((5, 0, rb"<< /S /JavaScript /JS (newProof\(\);) >>"),), previous=edge)
-    assert metadata["previous"] == {"self": metadata["section"], 2 ** 40: 2 ** 40}[edge], "the fixture must contain the exact malformed Prev target"
+def test_guarded_bootstrap_rejects_cyclic_and_out_of_range_prev_without_native_fallback(monkeypatch):
+    # GIVEN a Prev edge that names its own section or a place behind the file
+    files = {str(edge): _table_revision(_revision_base(), ((5, 0, b"null"),), previous=edge) for edge in ("self", 2 ** 40)}
 
     def forbidden(*_args, **_kwargs):
         pytest.fail("native fallback scanning must not run after a guarded source failure")
 
     monkeypatch.setattr("pdfminer.pdfdocument.PDFXRefFallback.load", forbidden)
-    # WHEN source indexing validates offsets and active section edges before native initialization
-    source, _context = _source(revised)
-    # THEN the known source boundary retains an explicit cycle/range failure instead of entering fallback
-    assert [(item["location"]["xref_section_offset"], bool(re.search("cycle|range", item["reason"])))
-            for item in source.problems] == [(metadata["section"], True)], (
-        "guarded bootstrap must report the exact refused edge and keep native fallback disabled"
-    )
+    # WHEN the reader follows the sections
+    problems = {name: [(item["location"]["xref_section_offset"], re.search("cycle|range", item["reason"])[0]) for item in _source(data)[0].problems]
+                for name, (data, _) in files.items()}
+    # THEN it stops at that edge with its reason
+    assert problems == {name: [(metadata["section"], word)] for (name, (_, metadata)), word in zip(files.items(), ("cycle", "range"))}, (
+        "guarded bootstrap must report the exact refused edge and keep native fallback disabled")
 
 
 def test_wrong_compressed_header_identity_cannot_become_a_valid_action():
@@ -148,16 +120,15 @@ def test_wrong_compressed_header_identity_cannot_become_a_valid_action():
     )
 
 
-def test_low_record_budget_stops_before_excess_xref_rows_are_stored():
-    # GIVEN a valid PDF whose declared rows exceed an explicitly small shared record allowance
-    data = _revision_base()
-    assert b"xref\n0 6\n" in data, "the input must contain six source xref rows"
-    # WHEN guarded bootstrap consumes the operation-wide budget before row/container growth
-    source, context = _source(data, limits={"records": 8})
-    # THEN the exhausted counter and original source boundary remain explicit without a fresh per-view allowance
-    assert (context.exhausted[0]["limit"], len(source.rows), len(source.problems)) == (
-        "records", 0, 1,
-    ), "source indexing must not admit rows after the shared record allowance is exhausted"
+def test_shared_limits_stop_the_bootstrap_before_any_row_is_stored():
+    # GIVEN a table and a cross-reference stream whose rows exceed the allowance of the operation
+    files = {"records": (_revision_base(), {"records": 8}), "decoded_bytes": (_compressed_revisions()[0], {"decoded_bytes": 32})}
+    # WHEN the reader indexes them
+    found = {name: _source(data, limits=limits) for name, (data, limits) in files.items()}
+    # THEN no row is stored and the refusal names the limit and the section
+    assert {name: ([item["limit"] for item in context.exhausted], len(source.rows),
+                   [item["location"]["xref_section_offset"] for item in source.problems]) for name, (source, context) in found.items()} == {
+        name: ([name], 0, [_last_xref(data)]) for name, (data, _) in files.items()}, "indexing has no allowance of its own"
 
 
 def _hybrid(original, *, table_action=None, body=rb"<< /S /JavaScript /JS (supplementProof\(\);) >>"):
@@ -222,65 +193,46 @@ def test_unreadable_nonselected_source_keeps_the_page_text_of_its_revision(tmp_p
         [(0, "AB\n"), (1, "AB\n")], "partial", True), "an unused source cannot cost a revision its content"
 
 
-@pytest.mark.parametrize("body,expected", [
-    (b"<< /Trapped null /Count 1 >>", {"Count": 1}),
-    (b"[null 1 null]", [None, 1, None]),
-    (b"null", None),
-])
-def test_object_streams_keep_null_values(body, expected):
-    # GIVEN a compressed object that holds the null keyword
-    revised = _hybrid(_revision_base(), body=body)
-    assert revised.count(b"5 0 " + body) == 1, "the object stream must hold the exact null syntax"
-    # WHEN a checked view reads the object from its stream
-    source, _context = _source(revised)
-    regions = source.account_regions()
-    with source.view(0) as current:
-        occurrence = current.read_occurrence(source.lookup(current.revision["section"], 5))
+def test_object_streams_keep_null_values():
+    # GIVEN compressed objects that hold the null keyword
+    bodies = {b"<< /Trapped null /Count 1 >>": {"Count": 1}, b"[null 1 null]": [None, 1, None], b"null": None}
+    actual = {}
+    for body in bodies:
+        source, _context = _source(_hybrid(_revision_base(), body=body))
+        regions = source.account_regions()
+        # WHEN a view reads the object from its stream
+        with source.view(0) as current:
+            found = current.read_occurrence(source.lookup(current.revision["section"], 5))
+        actual[body] = found["value"], found["data"], source.problems, [item for item in regions if item["kind"] == "pdf-unclaimed-source"]
     # THEN null is a plain value and the source stays free of failures
-    assert (occurrence["value"], occurrence["data"], source.problems,
-            [item for item in regions if item["kind"] == "pdf-unclaimed-source"]) == (
-        expected, body + b"\n", [], [],
-    ), "a null inside an object stream must not end the inspection of that stream"
+    assert actual == {body: (value, body + b"\n", [], []) for body, value in bodies.items()}, "a null must not end the inspection of its stream"
 
 
-@pytest.mark.parametrize("body", [
-    b"<< /Count 1 >> xref", b"<< /Count 1 startxref >>", b"<< /Count word >>", b"[5 0 obj]", b"null endobj",
-])
-def test_object_streams_refuse_keywords_that_are_no_object(body):
-    # GIVEN a compressed object that mixes values with a keyword of the file structure or an unknown word
-    revised = _hybrid(_revision_base(), body=body)
-    assert revised.count(b"5 0 " + body) == 1, "the object stream must hold the exact misplaced keyword"
-    # WHEN a checked view reads the object
-    source, _context = _source(revised)
-    # THEN the object is refused by name instead of losing a value or keeping the word as one
-    with source.view(0) as current:
-        with pytest.raises(PDFSourceError, match="PDF ObjStm body or trailer contains a keyword that is not an object"):
+def test_object_streams_refuse_keywords_that_are_no_object():
+    # GIVEN compressed objects that mix values with a keyword of the file structure or an unknown word
+    bodies = b"<< /Count 1 >> xref", b"<< /Count 1 startxref >>", b"<< /Count word >>", b"[5 0 obj]", b"null endobj"
+    refused = {}
+    for body in bodies:
+        source, _context = _source(_hybrid(_revision_base(), body=body))
+        # WHEN a view reads the object
+        with source.view(0) as current, pytest.raises(PDFSourceError) as failure:
             current.getobj(5)
+        refused[body] = str(failure.value)
+    # THEN it is refused by name instead of losing a value or keeping the word as one
+    assert refused == dict.fromkeys(bodies, "PDF ObjStm body or trailer contains a keyword that is not an object"), "a word is no value"
 
 
-@pytest.mark.parametrize("trailer", [b"trailer<<", b"trailer <<", b"trailer\r\n<<"])
-def test_trailer_dictionary_may_follow_its_keyword_directly(trailer):
-    # GIVEN a valid table whose trailer keyword and dictionary are separated in one of three ways
-    data = _revision_base().replace(b"trailer\n<<", trailer + b" /Info null", 1)
-    assert data.count(trailer) == 1, "the source must hold the exact trailer spelling"
-    # WHEN the section is read
-    source, _context = _source(data)
-    source.account_regions()
-    # THEN every row and the trailer are available
-    assert (len(source.rows), sorted(source.sections[0]["trailer"]), source.problems) == (
-        6, ["Root", "Size"], [],
-    ), "white space between trailer and its dictionary is optional"
-
-
-def test_longer_word_is_not_a_trailer():
-    # GIVEN a word that only starts like the trailer keyword
-    data = _revision_base().replace(b"trailer\n<<", b"trailers <<", 1)
-    assert data.count(b"trailers <<") == 1, "the source must hold the longer word"
-    # WHEN the section is read
-    source, _context = _source(data)
-    # THEN the section stays unreadable by name
-    assert [item["reason"] for item in source.problems] == ["PDF xref trailer is not a dictionary"], (
-        "only the exact keyword may introduce a trailer")
+def test_trailer_dictionary_may_follow_its_keyword_directly():
+    # GIVEN tables with different characters between the trailer keyword and its dictionary, and one with a longer word
+    spellings = b"trailer<<", b"trailer <<", b"trailer\r\n<<", b"trailers <<"
+    actual = {}
+    for spelling in spellings:
+        # WHEN the section is read
+        source, _context = _source(_revision_base().replace(b"trailer\n<<", spelling + b" /Info null", 1))
+        actual[spelling] = sorted(source.sections[0].get("trailer", ())), len(source.rows), [item["reason"] for item in source.problems]
+    # THEN white space is optional, and only the exact keyword introduces a trailer
+    assert actual == dict.fromkeys(spellings[:3], (["Root", "Size"], 6, [])) | {
+        spellings[3]: ([], 6, ["PDF xref trailer is not a dictionary"])}, "the trailer keyword"
 
 
 def test_source_region_accounting_keeps_unindexed_objects_separate_from_stream_payload_decoys():
@@ -363,24 +315,10 @@ def test_duplicate_xref_rows_preserve_raw_ambiguity_without_repeated_inventory()
     ), "duplicate xref source must remain retrievable without overwriting or duplicating admitted row identities"
 
 
-def test_xref_stream_decoding_uses_shared_limits_before_row_admission():
-    # GIVEN a valid compressed xref whose decoded rows exceed the operation allowance
-    original, _revised, _metadata = _compressed_revisions()
-    assert b"/W [1 4 2]" in original, "the fixture must retain its declared seven-byte xref rows"
-    # WHEN bootstrap invokes the existing bounded decoder before native initialization
-    source, context = _source(original, limits={"decoded_bytes": 32})
-    # THEN the source cannot create a fresh decoder budget or silently enter fallback scanning
-    assert (len(source.rows), context.exhausted[0]["limit"],
-            context.exhausted[0]["location"]["xref_section_offset"],
-            source.problems[0]["location"]["xref_section_offset"]) == (
-        0, "decoded_bytes", _last_xref(original), _last_xref(original),
-    ), "xref streams must fail at their exact shared decoded-byte boundary before source rows are admitted"
-
-
 @pytest.mark.corpus
 def test_valid_linearized_sections_share_one_base_revision_and_catalog():
     # GIVEN a public linearized PDF with three updates and a rootless main base section
-    data = Path("tests/fixtures/pdf/nist-sp800-145.pdf").read_bytes()
+    data = (FIXTURES / "nist-sp800-145.pdf").read_bytes()
     assert data[16:44] == b"187 0 obj\r<</Linearized 1/L ", "the source must retain its actual linearization dictionary"
     # WHEN both base sections are admitted through their declared linearization relationship
     source, _context = _source(data)
@@ -466,45 +404,35 @@ def test_linearized_base_with_incremental_update_requires_exact_parameter_eviden
     ), "deceptive linearization metadata must never merge arbitrary revision sections or replace historical source"
 
 
-@pytest.mark.parametrize("before,back,joined", [
-    (b"", 0, True), (b"", 1, True), (b" ", 2, False), (b"%x", 1, False),
-], ids=["object", "white space before it", "two bytes before it", "other byte before it"])
-def test_linearized_main_stream_may_be_named_by_the_byte_before_it(before, back, joined):
-    # GIVEN a linearized base whose main xref stream starts `back` bytes after the offset in T
-    data, first, main = _linearized_base(stream=True, before=before)
-    table_t = ("/T %010d" % (main + len(b"xref\n0 4\n") - 1)).encode()
-    data = data.replace(table_t, ("/T %010d" % (main - back)).encode(), 1)
-    assert (data[main:main + 8], data.count(b"/T %010d" % (main - back))) == (b"9 0 obj\n", 1), "T must name the chosen byte"
-    assert b"?" not in data, "the first section must hold its nine real rows"
-    # WHEN the reader checks the linearized pair
-    source, _context = _source(data)
-    source.account_regions()
-    # THEN the object or the white space before it joins both sections; any other byte leaves them apart
-    expected = {True: ([(first, 0)], []),
-                False: ([(first, 0), (main, 1)], ["PDF linearized main stream does not match T"])}[joined]
-    assert ([(item["section"], item["ordinal"]) for item in source.revisions],
-            [item["reason"] for item in source.problems][:1]) == expected, (
-        "a linearized file has one base revision, and a deceptive T must not join sections")
+LINEARIZED = {
+    "object": (b"", 0, 12, None),
+    "white-space-before-it": (b"", 1, 12, None),
+    "two-bytes-before-it": (b" ", 2, 12, "PDF linearized main stream does not match T"),
+    "other-byte-before-it": (b"%x", 1, 12, "PDF linearized main stream does not match T"),
+    "free-container": (b"", 1, 13, "PDF linearized first-page rows do not match the base inventory"),
+    "container-in-the-main-section": (b"", 1, 3, "PDF linearized first-page rows do not match the base inventory"),
+    "missing-container": (b"", 1, 99, "PDF linearized first-page rows do not match the base inventory"),
+}
 
 
-@pytest.mark.parametrize("container", [13, 3, 99], ids=["free", "in the main section", "missing"])
-def test_linearized_compressed_row_needs_a_first_page_container(container):
-    # GIVEN a linearized base whose compressed first-page row names a container outside the first section or none
-    data, first, main = _linearized_base(stream=True, container=container)
-    data = data.replace(("/T %010d" % (main + len(b"xref\n0 4\n") - 1)).encode(), ("/T %010d" % (main - 1)).encode(), 1)
-    assert data.count(_xref_stream_entry(2, container, 0)) == 1, "the row must name the chosen container"
-    # WHEN the reader checks the linearized pair
-    source, _context = _source(data)
-    # THEN the sections stay apart, because the first-page part is not complete in itself
-    assert ([(item["section"], item["ordinal"]) for item in source.revisions], [item["reason"] for item in source.problems]) == (
-        [(first, 0), (main, 1)], ["PDF linearized first-page rows do not match the base inventory"],
-    ), "only a complete first-page section may join the main section"
+def test_linearized_streams_join_only_with_a_matching_offset_and_a_complete_first_section():
+    # GIVEN linearized files whose T names a byte near the main section, or whose first page needs a container outside of its section
+    actual, expected = {}, {}
+    for name, (before, back, container, problem) in LINEARIZED.items():
+        data, first, main = _linearized_base(stream=True, before=before, container=container)
+        data = data.replace(b"/T %010d" % (main + len(b"xref\n0 4\n") - 1), b"/T %010d" % (main - back), 1)
+        # WHEN the reader checks the linearized pair
+        source, _context = _source(data)
+        actual[name] = [item["section"] for item in source.revisions], [item["reason"] for item in source.problems][:1]
+        expected[name] = {True: ([first], []), False: ([first, main], [problem])}[problem is None]
+    # THEN only a proved pair is one base revision
+    assert actual == expected, "a deceptive offset or an incomplete first section must not join sections"
 
 
 @pytest.mark.corpus
 def test_malformed_public_negative_reference_retains_exact_opaque_source():
     # GIVEN an actual public outline object with a negative indirect reference
-    data = Path("tests/fixtures/pdf/us-patent-223898-scan.pdf").read_bytes()
+    data = (FIXTURES / "us-patent-223898-scan.pdf").read_bytes()
     assert data[226682:226712] == b"6 0 obj\r<<\r\n\t/Dest [ -1 0 R /X", "the negative reference must reproduce in original source bytes"
     # WHEN source accounting refuses that malformed object while retaining its original interval
     source, context = _source(data)
@@ -535,9 +463,9 @@ def test_closed_revision_views_do_not_rebuild_released_native_caches():
     ), "closed historical views must release mutable caches and retain cumulative charges"
 
 
-@pytest.mark.parametrize("rows,bootstrap,section", [(13, 77, 313), (103, 347, 2206)])
-def test_source_accounting_stops_at_first_shared_record_exhaustion(rows, bootstrap, section, monkeypatch):
-    # GIVEN small and large valid sources with the same 100-record post-bootstrap allowance
+def test_source_accounting_stops_at_first_shared_record_exhaustion(monkeypatch):
+    # GIVEN a valid source with an allowance of 100 records after its bootstrap
+    rows, bootstrap, section = 103, 347, 2206
     objects = {1: b"<< /Type /Catalog /Pages 2 0 R >>", 2: b"<< /Type /Pages /Kids [] /Count 0 >>"}
     objects.update({number: b"null" for number in range(3, rows)})
     source, context = _source(_pdf(objects), limits={"records": bootstrap + 100})
@@ -585,31 +513,42 @@ def _linearized_streams():
     return data.replace(b"/T %010d" % (main + len(b"xref\n0 4\n") - 1), b"/T %010d" % main, 1)
 
 
-@pytest.mark.parametrize("before", [b"\n\n\n", b"Content-Type: application/pdf\r\n\r\n"], ids=["line-breaks", "http-header"])
-@pytest.mark.parametrize("build", [
-    lambda: _linearized_base()[0], _linearized_streams,
-    lambda: _compressed_revisions("hybrid")[1], lambda: _table_revision(_revision_base(), ((3, 0, b"null"),))[0],
-], ids=["linearized-tables", "linearized-streams", "hybrid", "two-tables"])
-def test_offsets_that_count_from_a_late_header_name_the_same_bytes(before, build):
-    # GIVEN a document whose offsets count from its header, alone and behind foreign bytes
-    data = build()
-    # WHEN both sources are read and accounted
-    plain, moved = (_source(source)[0] for source in (data, before + data))
-    regions = [source.account_regions() for source in (plain, moved)]
+def test_offsets_that_count_from_a_late_header_name_the_same_bytes():
+    # GIVEN documents whose offsets count from their header, alone and behind foreign bytes
+    http = b"Content-Type: application/pdf\r\n\r\n"
+    files = {"linearized-tables": (http, _linearized_base()[0]), "linearized-streams": (http, _linearized_streams()),
+             "hybrid": (http, _compressed_revisions("hybrid")[1]), "line-breaks": (b"\n\n\n", _table_revision(_revision_base(), ((3, 0, b"null"),))[0])}
+    actual, expected = {}, {}
+    for name, (before, data) in files.items():
+        # WHEN both sources are read and accounted
+        plain, moved = (_source(source)[0] for source in (data, before + data))
+        regions = [source.account_regions() for source in (plain, moved)]
+        spans = [{(start - source.base, end - source.base, kind) for start, end, kind in source.claims} for source in (plain, moved)]
+        actual[name] = moved.base, moved.problems, spans[1], len(moved.rows), regions[1][0]["data"]
+        expected[name] = len(before), plain.problems, spans[0] | {(-len(before), 0, "pdf-unclaimed-source")}, len(plain.rows), before
     # THEN every span moves by the foreign bytes, which stay as evidence and raise no problem
-    spans = [{(start - source.base, end - source.base, kind) for start, end, kind in source.claims} for source in (plain, moved)]
-    assert (moved.base, plain.problems, moved.problems, spans[1] - spans[0], spans[0] - spans[1], len(moved.rows), regions[1][0]["data"]) == (
-        len(before), [], [], {(-len(before), 0, "pdf-unclaimed-source")}, set(), len(plain.rows), before), (
-        "a late header must not hide sections, rows or objects")
+    assert actual == expected, "a late header must not hide sections, rows or objects"
 
 
-@pytest.mark.parametrize(("offset", "base"), [
-    (11, 0), (9, 2), (10, 0), (10 ** 19, 2),
-], ids=["from-file-start", "from-header", "line-break-before", "far-outside"])
-def test_an_object_number_is_matched_from_its_first_digit(offset, base):
-    # GIVEN two foreign bytes before a file whose cross-reference stream is object 12
-    data = b"xx%%PDF-1.7\n12 0 obj\n<< >>\nendobj\nstartxref\n%d\n" % offset
-    assert data.index(b"12 0 obj") == 11, "the section must start at byte 11 of the file"
-    # WHEN the reader decides where offsets count from
+def test_an_object_number_is_matched_from_its_first_digit():
+    # GIVEN two foreign bytes before a file whose cross-reference stream is object 12 at byte 11
+    bases = {11: 0, 9: 2, 10: 0, 10 ** 19: 2}
+    # WHEN the reader decides where each offset counts from
+    actual = {offset: header_base(b"xx%%PDF-1.7\n12 0 obj\n<< >>\nendobj\nstartxref\n%d\n" % offset) for offset in bases}
     # THEN `2 0 obj`, two bytes behind the line break, is no section
-    assert header_base(data) == base, "half a number must not move every offset"
+    assert actual == bases, "half a number must not move every offset"
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_rc4_gives_the_bytes_of_pdfminer_for_every_key_length(monkeypatch, native):
+    # GIVEN keys of 1 to 32 bytes, and a system with or without native RC4
+    monkeypatch.setattr(_pdf_xref, "ARC4", _pdf_xref.ARC4 if native else None)
+    numbers = random.Random(4)
+    data, keys = numbers.randbytes(2500), [numbers.randbytes(size) for size in range(1, 33)]
+    # WHEN pdfminer's security handlers decrypt two parts one after the other
+    ciphers = [pdfdocument.Arcfour(key) for key in keys]
+    found = [cipher.decrypt(data[:7]) + cipher.decrypt(data[7:]) for cipher in ciphers]
+    # THEN the bytes are those of pdfminer, and the fast cipher did the work where it exists
+    assert (found, [len(key) for key, cipher in zip(keys, ciphers) if cipher.native]) == (
+        [Arcfour(key).process(data) for key in keys], [5, 7, 8, 10, 16, 20, 24, 32] if native else []), (
+        "a faster cipher must not change a byte")

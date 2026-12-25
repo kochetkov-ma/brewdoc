@@ -1332,6 +1332,30 @@ def _unpack_object(source, pdf, row, value, result, location, context, document,
             context.problem(document, CAPABILITIES, str(exc), location)
 
 
+def _decrypt_image(value, context, document, location):
+    """Replace encrypted image bytes by those that its filters describe; what stays encrypted is a gap."""
+    try:
+        filters, parameters = (_resolve(value.attrs.get(key)) for key in ("Filter", "DecodeParms"))
+        filters = [_name(_resolve(item)) for item in (filters if isinstance(filters, list) else [filters])]
+        if "Crypt" in filters:
+            parameters = parameters if isinstance(parameters, list) else [parameters]
+            own = dict(enumerate(map(_resolve, parameters))).get(filters.index("Crypt"))
+            name = _resolve(own.get("Name")) if isinstance(own, dict) else None
+            if name is not None and _name(name) != "Identity":
+                raise BrewdocError("it has a crypt filter of its own")
+            value.decipher = None       # Identity, also the default, leaves the bytes as they are
+            return
+        size, plain = len(value.rawdata), value.decipher(value.objid, value.genno, value.rawdata, value.attrs)
+        # Only AES changes the size: a start block, then whole blocks that end in 1 to 16 bytes of padding.
+        if len(plain) != size and not 1 <= size // 16 * 16 - 16 - len(plain) <= 16:
+            raise BrewdocError("its encrypted bytes are cut")
+        value.rawdata, value.decipher = plain, None
+    except InspectionLimit:
+        raise
+    except (BrewdocError, ValueError) as exc:
+        context.problem(document, ("images", "inventory"), "PDF image was not decrypted: %s" % exc, location)
+
+
 def _admit_pdf_object(source, pdf, row, context, document, inventory, waiting):
     """Link one physical source row to a view-local value without retaining its native graph."""
     occurrence = pdf.read_occurrence(row)
@@ -1340,11 +1364,15 @@ def _admit_pdf_object(source, pdf, row, context, document, inventory, waiting):
     stream = isinstance(value, PDFStream)
     image = stream and _name(value.attrs.get("Subtype")) == "Image"
     kind = "image" if image else "pdf-stream" if stream else "pdf-object"
+    if image and value.decipher and value.rawdata:
+        _decrypt_image(value, context, document, location)
     raw = value.rawdata if stream else original
     identity = ("raw-stream", value._source_span) if stream else (
         "object-source", location["byte_basis"], location.get("object_stream_offset"),
         location["byte_start"], location["byte_end"])
     artifact = source.retain(identity, kind, location, raw)
+    if context.payloads[artifact] != raw:          # another revision reads this image with other encryption
+        artifact = source.retain((*identity, pdf.revision["id"]), kind, location, raw)
     # Several views stay open together, so they share the retained bytes instead of holding copies.
     occurrence["data"] = None
     if stream:

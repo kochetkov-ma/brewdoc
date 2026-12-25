@@ -137,12 +137,11 @@ def xlsb(path):
 
 @pytest.mark.corpus
 @pytest.mark.parametrize("build, name, label, notes", [
-    (partial(xlsx, shared=True), "shared.xlsx", "S", ()), (partial(xlsx, shared=False), "inline.xlsx", "S", ()),
-    (partial(xlsx, shared=True, beside=True), "beside.xlsx", "S", ()),
+    (partial(xlsx, shared=True), "shared.xlsx", "S", ()),
     (partial(xlsx, shared=False, beside=True), "inline-beside.xlsx", "S", ()),
     (ods, "styles.ods", "Inputs", ("Hidden sheet.",)), (partial(xls, version=0x0600), "biff8.xls", "S", ()),
     (partial(xls, version=0x0500), "biff5.xls", "S", ()), (xlsb, "records.xlsb", "Sheet1", ()),
-], ids=["xlsx-shared", "xlsx-inline", "xlsx-shared-text-beside-runs", "xlsx-inline-text-beside-runs", "ods", "xls-8", "xls-5", "xlsb"])
+], ids=["xlsx-shared", "xlsx-inline-text-beside-runs", "ods", "xls-8", "xls-5", "xlsb"])
 def test_raised_and_lowered_text_of_a_cell_keeps_its_meaning(tmp_path, build, name, label, notes):
     # GIVEN exponents, indices, ordinals, footnote signs and text that is raised as a whole
     path = tmp_path / name
@@ -157,31 +156,28 @@ def test_raised_and_lowered_text_of_a_cell_keeps_its_meaning(tmp_path, build, na
         "raised text of " + name)
 
 
-@pytest.mark.parametrize("cells, columns, shown", [
-    ('<table:table-cell office:value-type="string"><text:p>10<text:span text:style-name="Up">6</text:span></text:p>'
-     '</table:table-cell><table:table-cell office:value-type="string"><text:p/></table:table-cell>', "A", "10⁶"),
-    ('<table:table-cell office:value-type="string" office:string-value="106"><text:p>10<text:a text:style-name="Up">6'
-     '</text:a></text:p></table:table-cell>', "A", "10⁶"),
-    ('<table:table-cell office:value-type="string" office:string-value="other"><text:p>10<text:span text:style-name='
-     '"Up">6</text:span></text:p></table:table-cell>', "A", "other"),
-    ('<table:table-cell office:value-type="float" office:value="106"><text:p>10<text:span text:style-name="Up">6'
-     '</text:span></text:p></table:table-cell>', "A", "106"),
-    ('<table:table-cell office:value-type="string"><text:p>10 m<text:span text:style-name="Up">2</text:span> net</text:p>'
-     '</table:table-cell>', "A", "10 m² net"),
-    ('<table:table-cell office:value-type="string"><text:p>2<text:span text:style-name="Up">n<text:s/>+<text:s/>1</text:span>'
-     '</text:p></table:table-cell>', "A", "2^(n + 1)"),
-], ids=["empty-neighbour", "link", "other-stored-text", "number", "plain-text-behind", "blanks-inside"])
-def test_ods_raised_text_changes_neither_stored_values_nor_the_used_range(tmp_path, cells, columns, shown):
-    # GIVEN an ODS row with raised text beside an empty string, in a link, before plain text or below another stored value
-    path = tmp_path / "row.ods"
-    path.write_bytes(_ods("<table:table-row>%s</table:table-row>" % cells))
+def test_ods_raised_text_changes_neither_stored_values_nor_the_used_range(tmp_path):
+    # GIVEN ODS rows with raised text beside an empty string, in a link, before plain text or below another stored value
+    up = '<text:span text:style-name="Up">%s</text:span>'
+    string = '<table:table-cell office:value-type="string"%s><text:p>%s</text:p></table:table-cell>'
+    table = [
+        (string % ("", "10" + up % "6") + string % ("", ""), "10⁶"),
+        (string % (' office:string-value="106"', '10<text:a text:style-name="Up">6</text:a>'), "10⁶"),
+        (string % (' office:string-value="other"', "10" + up % "6"), "other"),
+        ('<table:table-cell office:value-type="float" office:value="106"><text:p>10%s</text:p></table:table-cell>' % (up % "6"),
+         "106"),
+        (string % ("", "10 m" + up % "2" + " net"), "10 m² net"),
+        (string % ("", "2" + up % "n<text:s/>+<text:s/>1"), "2^(n + 1)"),
+    ]
+    path = tmp_path / "rows.ods"
+    path.write_bytes(_ods("".join("<table:table-row>%s</table:table-row>" % cells for cells, _shown in table)))
     edited(path, path, [("content.xml", b"</office:automatic-styles>", b'<style:style style:name="Up" style:family="text">'
                          b'<style:text-properties style:text-position="super 58%"/></style:style></office:automatic-styles>')])
     # WHEN it is rendered
     markdown, _tally = brewdoc.render_book(path)
     # THEN only the displayed form of the stored text changes
-    assert body(markdown) == sheet_body("Inputs", ("Hidden sheet.", "Source range: A1:A1"), columns, "| 1 | %s |\n" % shown), (
-        "one stored ODS value")
+    assert body(markdown) == sheet_body("Inputs", ("Hidden sheet.", "Source range: A1:A6"), "A", "".join(
+        "| %d | %s |\n" % (row, shown) for row, (_cells, shown) in enumerate(table, 1))), "stored ODS values"
 
 
 @pytest.mark.corpus

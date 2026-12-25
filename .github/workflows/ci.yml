@@ -8,64 +8,109 @@ on:
 permissions:
   contents: read
 
+# One group per main commit: a later merge must not cancel the producer run of a release.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
-  scope:
-    name: select smoke checks
-    runs-on: ubuntu-22.04
+  unit:
+    name: unit tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Only jobs that download packages keep a cache. The key holds the system, uv.lock and this job.
+      - &uv-cached
+        uses: astral-sh/setup-uv@v10.4.2
+        id: uv
+        with:
+          version: "0.14.0"
+          python-version: "3.12.16"
+          cache-suffix: ${{ github.job }}
+      - name: Check the versions in the guides
+        run: uv run --no-project --python 3.12.16 python .github/workflows/release_guide.py check
+      - name: Install the locked development tools
+        run: uv sync --locked
+      - name: Run every test that is not marked heavy
+        run: uv run --locked pytest -q -n auto --durations=20
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+      - name: Run the tests of the npm launcher
+        run: node --test npm/test/launcher.test.cjs
+
+  package:
+    name: package
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     outputs:
       smoke: ${{ steps.scope.outputs.smoke }}
     steps:
+      # The scope check of a pull request compares two commits.
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.14.0"
-          python-version: "3.12.16"
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-uv0.14.0-py3.12.16-${{ hashFiles('uv.lock') }}
-      - id: scope
+      - *uv-cached
+      - name: Select the package checks
+        id: scope
         env:
           BREWDOC_BASE: ${{ github.event.pull_request.base.sha }}
           BREWDOC_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py ci-scope --checkout "${{ github.workspace }}" --base "$BREWDOC_BASE" --head "$BREWDOC_HEAD" --github-output "$GITHUB_OUTPUT"
-      - name: Check the versions in the guides
-        run: uv run --no-project --python 3.12.16 python .github/workflows/release_guide.py check
-      - name: Test the documentation of a change without package checks
-        if: steps.scope.outputs.smoke == 'false'
-        run: uv run --locked --group dev pytest -q tests/test_docs.py
+        run: uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py ci-scope --checkout "$GITHUB_WORKSPACE" --base "$BREWDOC_BASE" --head "$BREWDOC_HEAD" --github-output "$GITHUB_OUTPUT"
+      - name: Install the locked development tools
+        if: steps.scope.outputs.smoke == 'true'
+        run: uv sync --locked
+      - name: Build, seal and verify the wheel and sdist outside the checkout
+        if: steps.scope.outputs.smoke == 'true'
+        env:
+          BREWDOC_CACHE_HIT: ${{ steps.uv.outputs.cache-hit }}
+          BREWDOC_CACHE_KEY: ${{ steps.uv.outputs.cache-key }}
+        run: |
+          uv build --no-sources --no-create-gitignore --out-dir dist --verbose
+          uv run --no-project --python 3.12.16 python .github/workflows/verify_install.py prepare --smoke
+          uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py record-inputs --checkout "$GITHUB_WORKSPACE" --output ci-package/producer-inputs.json
+          uv run --no-project --python 3.12.16 python .github/workflows/verify_install.py verify --smoke
+          uv run --no-project --python 3.12.16 python .github/workflows/verify_install.py prepare-runtime
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.scope.outputs.smoke == 'true'
+        with:
+          overwrite: true
+          name: ci-dist
+          compression-level: 0
+          path: |
+            dist/
+            ci-package/
+            ci-runtime/
+          if-no-files-found: error
+          retention-days: 7
 
   standalone:
-    name: standalone (${{ matrix.target }}, Python 3.12.16)
-    needs: [scope, package]
-    if: needs.scope.outputs.smoke == 'true'
+    name: standalone (${{ matrix.target }})
+    needs: package
+    if: needs.package.outputs.smoke == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         include:
           - target: linux-x64
-            os: ubuntu-22.04
-            compatibility-python: "3.13.18"
+            os: ubuntu-26.04
           - target: macos-arm64
             os: macos-15
-            compatibility-python: "3.15.3"
+          - target: windows-x64
+            os: windows-2025
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.14.0"
-          python-version: "3.12.16"
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-uv0.14.0-py3.12.16-${{ hashFiles('uv.lock') }}
-      - uses: actions/download-artifact@v8.0.2
+      - *checkout
+      - *uv-cached
+      - &download-dist
+        uses: actions/download-artifact@v8.0.2
         with:
           name: ci-dist
           path: ${{ runner.temp }}/ci-dist
@@ -74,23 +119,6 @@ jobs:
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_standalone.py build --checkout "${{ github.workspace }}" --bundle "${{ runner.temp }}/ci-dist" --output "${{ runner.temp }}/ci-native-${{ matrix.target }}" --target "${{ matrix.target }}" --smoke
       - name: Verify native CLI and accepted outputs outside the checkout
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_standalone.py verify --checkout "${{ github.workspace }}" --bundle "${{ runner.temp }}/ci-dist" --output "${{ runner.temp }}/ci-native-${{ matrix.target }}" --target "${{ matrix.target }}" --smoke
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version: "24.24.0"
-          package-manager-cache: false
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/npm-downloads/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-node24.24.0-npm12.2.3-${{ hashFiles('uv.lock', 'npm/**', '.github/workflows/build_npm.py') }}
-      - name: Install pinned npm beside the selected Node runtime
-        shell: bash
-        run: |
-          BREWDOC_NPM_PREFIX=$(node -p 'const path = require("node:path"); path.resolve(path.dirname(process.execPath), process.platform === "win32" ? "." : "..")')
-          npm install --global --prefix "$BREWDOC_NPM_PREFIX" npm@12.2.3
-        env:
-          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-downloads
-      - name: Pack the verified platform before native file attributes leave this runner
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py pack --native-dir "${{ runner.temp }}/ci-native-${{ matrix.target }}" --output "${{ runner.temp }}/ci-npm-${{ matrix.target }}"
       - name: Preserve native bundle and runtime evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -105,11 +133,19 @@ jobs:
             ${{ runner.temp }}/ci-native-${{ matrix.target }}/verification.json
           if-no-files-found: warn
           retention-days: 7
-      - name: Verify the same Linux archive on RHEL 8 and 9, Amazon Linux 2023, Debian 12 and Ubuntu 26.04
-        if: matrix.target == 'linux-x64'
-        run: bash .github/workflows/test_linux_systems.sh "$RUNNER_TEMP/ci-dist" "$RUNNER_TEMP/ci-native-linux-x64" --smoke
+      - uses: actions/setup-node@v7.2.0
+        if: matrix.target != 'windows-x64'
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+      - name: Install pinned npm beside the selected Node runtime
+        if: matrix.target != 'windows-x64'
+        run: npm install --global --prefix "$(node -p 'path.resolve(path.dirname(process.execPath), "..")')" npm@12.2.3
+      - name: Pack the verified platform before native file attributes leave this runner
+        if: matrix.target != 'windows-x64'
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py pack --native-dir "${{ runner.temp }}/ci-native-${{ matrix.target }}" --output "${{ runner.temp }}/ci-npm-${{ matrix.target }}"
       - name: Preserve sealed npm platform tarball and admission record
-        if: always()
+        if: matrix.target != 'windows-x64'
         uses: actions/upload-artifact@v7.0.2
         with:
           overwrite: true
@@ -118,84 +154,133 @@ jobs:
           path: |
             ${{ runner.temp }}/ci-npm-${{ matrix.target }}/*.tgz
             ${{ runner.temp }}/ci-npm-${{ matrix.target }}/platform-record.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
 
-      - name: Verify installed packages on CPython ${{ matrix.compatibility-python }}
-        timeout-minutes: 10
-        run: uv run --no-project --python "${{ matrix.compatibility-python }}" python .github/workflows/verify_install.py verify --checkout "${{ github.workspace }}" --bundle "${{ runner.temp }}/ci-dist/ci-runtime" --expected-python "${{ matrix.compatibility-python }}" --target "${{ matrix.target }}"
+  compat:
+    name: installed (${{ matrix.target }}, Python ${{ matrix.python }})
+    needs: package
+    if: needs.package.outputs.smoke == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-26.04
+            python: "3.13.18"
+          - target: macos-arm64
+            os: macos-15
+            python: "3.15.3"
+          - target: windows-x64
+            os: windows-2025
+            python: "3.14.11"
+    steps:
+      - *checkout
+      - *uv-cached
+      - *download-dist
+      - name: Verify the wheel and sdist on another Python version
+        env:
+          BREWDOC_CACHE_HIT: ${{ steps.uv.outputs.cache-hit }}
+          BREWDOC_CACHE_KEY: ${{ steps.uv.outputs.cache-key }}
+        run: uv run --no-project --python "${{ matrix.python }}" python .github/workflows/verify_install.py verify --checkout "${{ github.workspace }}" --bundle "${{ runner.temp }}/ci-dist/ci-runtime" --expected-python "${{ matrix.python }}" --target "${{ matrix.target }}"
       - name: Preserve installed compatibility evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           overwrite: true
-          name: ci-python-compat-${{ matrix.target }}-${{ matrix.compatibility-python }}
+          name: ci-python-compat-${{ matrix.target }}-${{ matrix.python }}
           path: ${{ runner.temp }}/ci-dist/ci-runtime/ci-package/verification-*.json
           if-no-files-found: warn
           retention-days: 7
+      # An empty -m also runs a test that is marked heavy.
+      - name: Check four actual Windows source DNS lifecycle cases
+        if: matrix.target == 'windows-x64'
+        run: uv run --locked pytest -q -m "" tests/test_standalone.py::test_isolated_source_dns_script_works_without_the_package_or_python_environment tests/test_standalone.py::test_windows_production_dns_succeeds_outside_checkout_with_hostile_python_paths tests/test_standalone.py::test_windows_direct_dns_timeout_reaps_the_same_runtime_worker tests/test_standalone.py::test_windows_direct_dns_stops_when_its_logical_owner_exits
 
-  standalone-windows:
-    name: standalone (windows-x64, Python 3.12.16)
-    needs: [scope, standalone]
-    if: needs.scope.outputs.smoke == 'true'
-    runs-on: windows-2025
-    timeout-minutes: 30
+  js:
+    name: js (${{ matrix.system }}, x64)
+    needs: package
+    if: needs.package.outputs.smoke == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: windows
+            os: windows-2025
+            machine: AMD64
+          - system: alpine
+            os: ubuntu-26.04
+            machine: x86_64
+          - system: debian
+            os: ubuntu-26.04
+            machine: x86_64
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.2
+      - *checkout
+      - &uv-plain
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.14.0"
           python-version: "3.12.16"
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-uv0.14.0-py3.12.16-${{ hashFiles('uv.lock') }}
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: ci-dist
-          path: ${{ runner.temp }}/ci-dist
-          digest-mismatch: error
-      - name: Check four actual Windows source DNS lifecycle cases
-        run: |
-          uv sync --locked --python 3.12.16 --group dev --extra render-js
-          uv run --locked --extra render-js pytest -q tests/test_standalone.py::test_isolated_source_dns_script_works_without_the_package_or_python_environment tests/test_standalone.py::test_windows_production_dns_succeeds_outside_checkout_with_hostile_python_paths tests/test_standalone.py::test_windows_direct_dns_timeout_reaps_the_same_runtime_worker tests/test_standalone.py::test_windows_direct_dns_stops_when_its_logical_owner_exits
-      - name: Build the accepted wheel into its native standalone bundle
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_standalone.py build --checkout "${{ github.workspace }}" --bundle "${{ runner.temp }}/ci-dist" --output "${{ runner.temp }}/ci-native-windows-x64" --target windows-x64 --smoke
-      - name: Verify native CLI and accepted outputs outside the checkout
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_standalone.py verify --checkout "${{ github.workspace }}" --bundle "${{ runner.temp }}/ci-dist" --output "${{ runner.temp }}/ci-native-windows-x64" --target windows-x64 --smoke
-      - name: Preserve native bundle and runtime evidence
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          overwrite: true
-          name: ci-native-target-windows-x64
-          compression-level: 0
-          path: |
-            ${{ runner.temp }}/ci-native-windows-x64/*.tar.gz
-            ${{ runner.temp }}/ci-native-windows-x64/*.zip
-            ${{ runner.temp }}/ci-native-windows-x64/manifest.json
-            ${{ runner.temp }}/ci-native-windows-x64/verification.json
-          if-no-files-found: warn
-          retention-days: 7
+          enable-cache: false
+      - *download-dist
+      - name: Install the wheel without extras and render pages with its JavaScript engine
+        shell: bash
+        run: bash .github/workflows/test_js_wheel.sh "$RUNNER_TEMP/ci-dist/dist" "${{ matrix.machine }}" "${{ matrix.system }}"
+
+  linux-systems:
+    name: Linux archive on five systems
+    needs: [package, standalone]
+    if: needs.package.outputs.smoke == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *uv-plain
+      - *download-dist
       - uses: actions/download-artifact@v8.0.2
         with:
           name: ci-native-target-linux-x64
-          path: ${{ runner.temp }}/ci-native-targets/linux-x64
+          path: ${{ runner.temp }}/ci-native-linux-x64
+          digest-mismatch: error
+      - name: Verify the same Linux archive on RHEL 8 and 9, Amazon Linux 2023, Debian 12 and Ubuntu 22.04
+        run: bash .github/workflows/test_linux_systems.sh "$RUNNER_TEMP/ci-dist" "$RUNNER_TEMP/ci-native-linux-x64" --smoke
+
+  assemble:
+    name: assemble release assets
+    needs: [package, standalone]
+    if: needs.package.outputs.smoke == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *uv-plain
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: ci-native-target-*
+          path: ${{ runner.temp }}/ci-native-targets
           digest-mismatch: error
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: ci-native-target-macos-arm64
-          path: ${{ runner.temp }}/ci-native-targets/macos-arm64
+          pattern: ci-npm-target-*
+          path: ${{ runner.temp }}/ci-npm-targets
           digest-mismatch: error
-      # The upload can finish before the artifact list reflects this job's own bundle.
-      - name: Stage verified Windows files locally without a second download
-        shell: bash
-        run: |
-          src="$RUNNER_TEMP/ci-native-windows-x64"
-          dst="$RUNNER_TEMP/ci-native-targets/windows-x64"
-          mkdir -p "$dst"
-          cp "$src"/*.zip "$src/manifest.json" "$src/verification.json" "$dst/"
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+      - &npm
+        name: Install pinned npm beside the selected Node runtime
+        run: npm install --global --prefix "$(node -p 'path.resolve(path.dirname(process.execPath), "..")')" npm@12.2.3
       - name: Admit exactly three verified native target manifests
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_standalone.py aggregate --input "${{ runner.temp }}/ci-native-targets" --output "${{ runner.temp }}/ci-native-assets"
+      - name: Assemble and admit the complete three-package npm set
+        run: |
+          uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py aggregate --input "${{ runner.temp }}/ci-npm-targets" --output "${{ runner.temp }}/ci-npm-release"
+          uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py verify --input "${{ runner.temp }}/ci-npm-release"
       - uses: actions/upload-artifact@v7.0.2
         with:
           overwrite: true
@@ -204,59 +289,6 @@ jobs:
           path: ${{ runner.temp }}/ci-native-assets/
           if-no-files-found: error
           retention-days: 7
-
-      - name: Verify installed packages on CPython 3.14.11
-        timeout-minutes: 10
-        run: uv run --no-project --python 3.14.11 python .github/workflows/verify_install.py verify --checkout "${{ github.workspace }}" --bundle "${{ runner.temp }}/ci-dist/ci-runtime" --expected-python 3.14.11 --target windows-x64
-      - name: Preserve installed compatibility evidence
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          overwrite: true
-          name: ci-python-compat-windows-x64-3.14.11
-          path: ${{ runner.temp }}/ci-dist/ci-runtime/ci-package/verification-*.json
-          if-no-files-found: warn
-          retention-days: 7
-
-  standalone-assets:
-    name: admit complete npm assets
-    needs: [scope, standalone]
-    if: needs.scope.outputs.smoke == 'true'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.14.0"
-          python-version: "3.12.16"
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-uv0.14.0-py3.12.16-${{ hashFiles('uv.lock') }}
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version: "24.24.0"
-          package-manager-cache: false
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/npm-downloads/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-node24.24.0-npm12.2.3-${{ hashFiles('uv.lock', 'npm/**', '.github/workflows/build_npm.py') }}
-      - name: Install pinned npm beside the selected Node runtime
-        shell: bash
-        run: |
-          BREWDOC_NPM_PREFIX=$(node -p 'const path = require("node:path"); path.resolve(path.dirname(process.execPath), process.platform === "win32" ? "." : "..")')
-          npm install --global --prefix "$BREWDOC_NPM_PREFIX" npm@12.2.3
-        env:
-          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-downloads
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: ci-npm-target-*
-          path: ${{ runner.temp }}/ci-npm-targets
-          digest-mismatch: error
-      - name: Assemble the main package from both verified Unix platforms
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py aggregate --input "${{ runner.temp }}/ci-npm-targets" --output "${{ runner.temp }}/ci-npm-release"
-      - name: Admit the complete three-package npm set
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py verify --input "${{ runner.temp }}/ci-npm-release"
       - uses: actions/upload-artifact@v7.0.2
         with:
           overwrite: true
@@ -269,67 +301,43 @@ jobs:
           retention-days: 7
 
   npm-consumer:
-    name: npm consumer (${{ matrix.target }})
-    needs: [scope, standalone-windows, standalone-assets]
-    if: needs.scope.outputs.smoke == 'true'
+    name: npm consumer (${{ matrix.target }}, Node ${{ matrix.node }})
+    needs: [package, assemble]
+    if: needs.package.outputs.smoke == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         include:
           - target: linux-x64
-            os: ubuntu-22.04
+            os: ubuntu-26.04
+            node: "26.15.1"
           - target: macos-arm64
             os: macos-15
+            node: "26.15.1"
+          # The oldest supported Node major.
+          - target: linux-x64
+            os: ubuntu-26.04
+            node: "24.24.0"
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.14.0"
-          python-version: "3.12.16"
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-uv0.14.0-py3.12.16-${{ hashFiles('uv.lock') }}
+      - *checkout
+      - *uv-plain
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: "24.24.0"
+          node-version: ${{ matrix.node }}
           package-manager-cache: false
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ${{ runner.temp }}/npm-downloads/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-node24.24.0-npm12.2.3-${{ hashFiles('uv.lock', 'npm/**', '.github/workflows/build_npm.py') }}
-      - name: Install pinned npm beside the selected Node runtime
-        shell: bash
-        run: |
-          BREWDOC_NPM_PREFIX=$(node -p 'const path = require("node:path"); path.resolve(path.dirname(process.execPath), process.platform === "win32" ? "." : "..")')
-          npm install --global --prefix "$BREWDOC_NPM_PREFIX" npm@12.2.3
-        env:
-          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-downloads
+      - *npm
       - uses: actions/download-artifact@v8.0.2
         with:
           name: ci-npm-release
           path: ${{ runner.temp }}/ci-npm-release
           digest-mismatch: error
       - name: Verify normal npm and npx consumers from the sealed local package set
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py probe --input "${{ runner.temp }}/ci-npm-release" --target "${{ matrix.target }}" --mode local --smoke --output "${{ runner.temp }}/ci-npm-probe-${{ matrix.target }}.json"
-      - uses: actions/setup-node@v7.2.0
-        if: matrix.target == 'linux-x64'
-        with:
-          node-version: "26.15.1"
-          package-manager-cache: false
-      - name: Install the same packages on the newest supported Node major
-        if: matrix.target == 'linux-x64'
-        shell: bash
-        run: |
-          BREWDOC_NPM_PREFIX=$(node -p 'const path = require("node:path"); path.resolve(path.dirname(process.execPath), "..")')
-          npm install --global --prefix "$BREWDOC_NPM_PREFIX" npm@12.2.3
-          uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py probe --input "$RUNNER_TEMP/ci-npm-release" --target linux-x64 --mode local --smoke --node 26.15.1 --output "$RUNNER_TEMP/ci-npm-probe-node26.json"
-        env:
-          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-downloads
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py probe --input "${{ runner.temp }}/ci-npm-release" --target "${{ matrix.target }}" --mode local --smoke --node "${{ matrix.node }}" --output "${{ runner.temp }}/ci-npm-probe-${{ matrix.target }}.json"
+      # The release admits only the reports of the main Node version, so the Node 24 row must not overwrite them.
       - name: Preserve npm consumer observations
-        if: always()
+        if: always() && matrix.node == '26.15.1'
         uses: actions/upload-artifact@v7.0.2
         with:
           overwrite: true
@@ -337,80 +345,3 @@ jobs:
           path: ${{ runner.temp }}/ci-npm-probe-${{ matrix.target }}.json
           if-no-files-found: warn
           retention-days: 7
-
-  package:
-    name: package (Python 3.12)
-    needs: scope
-    if: needs.scope.outputs.smoke == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.2
-        id: uv
-        with:
-          version: "0.14.0"
-          python-version: "3.12.16"
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-uv0.14.0-py3.12.16-${{ hashFiles('uv.lock') }}
-      - run: uv lock --check
-      - run: uv sync --locked --group dev --extra render-js
-      - name: Check the public API and CLI contracts
-        run: >-
-          uv run --locked --extra render-js pytest -q
-          tests/test_contract.py::test_public_api_is_exactly_the_package_exports
-          tests/test_contract.py::test_version_matches_package_metadata
-          tests/test_contract.py::test_cli_stdout_is_the_receipt_line_then_the_exact_out_file_bytes
-          tests/test_contract.py::test_cli_without_a_document_returns_usage_two_on_stdout
-          tests/test_contract.py::test_cli_prints_the_api_refusal_receipt_and_exits_one
-      - run: uv build --no-sources --no-create-gitignore --out-dir dist --verbose
-      - name: Record package identity and installation constraints
-        env:
-          BREWDOC_CACHE_HIT: ${{ steps.uv.outputs.cache-hit }}
-          BREWDOC_CACHE_KEY: ${{ steps.uv.outputs.cache-key }}
-        run: uv run --no-project --python 3.12.16 python .github/workflows/verify_install.py prepare --smoke
-      - name: Record exact producer input and tool identities
-        run: uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py record-inputs --checkout "${{ github.workspace }}" --output ci-package/producer-inputs.json
-      - name: Verify wheel and sdist smoke outside the source checkout
-        run: uv run --no-project --python 3.12.16 python .github/workflows/verify_install.py verify --smoke
-      - name: Seal the same distribution pair for full runtime compatibility
-        run: uv run --no-project --python 3.12.16 python .github/workflows/verify_install.py prepare-runtime
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          overwrite: true
-          name: ci-dist
-          compression-level: 0
-          path: |
-            dist/
-            ci-package/
-            ci-runtime/
-          if-no-files-found: error
-          retention-days: 7
-
-  test:
-    name: test (${{ matrix.platform }}, Python 3.12)
-    if: always()
-    needs: [scope, package, standalone, standalone-windows, standalone-assets, npm-consumer]
-    runs-on: ubuntu-22.04
-    strategy:
-      matrix:
-        platform: [Linux, macOS, Windows]
-    steps:
-      - name: Require every selected smoke lane to finish successfully
-        env:
-          BREWDOC_SCOPE_RESULT: ${{ needs.scope.result }}
-          BREWDOC_SMOKE: ${{ needs.scope.outputs.smoke }}
-          BREWDOC_PACKAGE: ${{ needs.package.result }}
-          BREWDOC_NATIVE: ${{ needs.standalone.result }}
-          BREWDOC_WINDOWS: ${{ needs.standalone-windows.result }}
-          BREWDOC_ASSETS: ${{ needs.standalone-assets.result }}
-          BREWDOC_NPM: ${{ needs.npm-consumer.result }}
-        run: |
-          test "$BREWDOC_SCOPE_RESULT" = success
-          if [ "$BREWDOC_SMOKE" = false ]; then
-            test "$BREWDOC_PACKAGE:$BREWDOC_NATIVE:$BREWDOC_WINDOWS:$BREWDOC_ASSETS:$BREWDOC_NPM" = skipped:skipped:skipped:skipped:skipped
-          else
-            test "$BREWDOC_SMOKE" = true
-            test "$BREWDOC_PACKAGE:$BREWDOC_NATIVE:$BREWDOC_WINDOWS:$BREWDOC_ASSETS:$BREWDOC_NPM" = success:success:success:success:success
-          fi

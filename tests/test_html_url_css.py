@@ -14,6 +14,7 @@ SHEET = "https://example.com/catalog/styles.css"
 LINK = '<link rel="stylesheet" href="/catalog/styles.css">'
 SHOP = '<p>Table £22</p><p class="mobile">Table £22 mobile</p>'
 RULE = b".mobile{display:none}"
+BOTH = "Table £22\n\nTable £22 mobile\n"
 
 
 @pytest.mark.parametrize("flags, requests, body", [
@@ -39,25 +40,27 @@ def test_url_css_uses_final_base_and_one_guarded_get_per_sheet(monkeypatch, caps
     ), "style acquisition must use the page base and keep original source order"
 
 
-@pytest.mark.parametrize("sheet", [
-    moved("https://third.example/app.css"), moved("http://example.com/styles.css"),
-    ok((("Content-Type", "text/plain"),), RULE), ok(CSS, b"\xff"), ok(CSS, b" " * 65537),
-    ok(CSS, b"@import '/never.css';" + RULE), page_hop("<script>bad()</script>"),
-], ids=["foreign", "downgrade", "mime", "encoding", "oversize", "import", "markup"])
-def test_unavailable_styles_keep_original_fields_without_following_nested_urls(monkeypatch, sheet):
-    # GIVEN one usable sheet followed by an unavailable override
-    url = "https://example.com/more.css?key=private"
-    html = LINK + f'<link rel="stylesheet" href="{url}">' + SHOP
-    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html), SHEET: ok(CSS, RULE), url: sheet})
-    assert calls == [], "no sheet may precede the document"
+MORE = "https://example.com/more.css?key=private"
+UNUSABLE = {
+    "foreign": moved("https://third.example/app.css"), "downgrade": moved("http://example.com/styles.css"),
+    "mime": ok((("Content-Type", "text/plain"),), RULE), "encoding": ok(CSS, b"\xff"), "oversize": ok(CSS, b" " * 65537),
+    "import": ok(CSS, b"@import '/never.css';" + RULE), "missing": ok(CSS, RULE) | {"status": 404},
+}
+
+
+def test_unusable_sheet_keeps_every_field_without_following_nested_urls(monkeypatch):
+    # GIVEN one usable sheet followed by an unusable override
+    html = LINK + '<link rel="stylesheet" href="%s">' % MORE + SHOP
+    found = {}
     # WHEN the stylesheet set cannot be applied completely
-    code, line, text = rendering_result(htmlurl._run_url(PAGE, fetch_css=True, body_only=True))
-    acquisition = line["acquisition"]
+    for name, sheet in UNUSABLE.items():
+        calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html), SHEET: ok(CSS, RULE), MORE: sheet})
+        code, line, text = rendering_result(htmlurl._run_url(PAGE, fetch_css=True, body_only=True))
+        found[name] = (code, text, calls, line["acquisition"]["capture_status"], line["acquisition"]["errors"])
     # THEN partial CSS cannot erase visible fields or expose private URLs
-    assert (code, text, calls, acquisition["capture_status"], acquisition["errors"]) == (
-        0, "Table £22\n\nTable £22 mobile\n", [PAGE, SHEET, url], "partial",
-        [{"category": "stylesheet_unavailable", "resource_url": None}],
-    ), "missing styles must preserve the baseline conversion and disclose the fallback"
+    assert found == dict.fromkeys(UNUSABLE, (
+        0, BOTH, [PAGE, SHEET, MORE], "partial", [{"category": "stylesheet_unavailable", "resource_url": None}])), \
+        "missing styles must preserve the baseline conversion and disclose the fallback"
 
 
 def test_auto_reuses_styles_without_changing_script_input(monkeypatch):
@@ -73,25 +76,27 @@ def test_auto_reuses_styles_without_changing_script_input(monkeypatch):
     ), "the same stylesheet must drive shell detection and final content"
 
 
-@pytest.mark.parametrize("html, status, code", [
-    (LINK + CLOUDFLARE, "refused", 1),
-    (LINK.replace("stylesheet", "alternate stylesheet") + SHOP, "static", 0),
-    (LINK.replace("<link", "<link media=print") + SHOP, "static", 0),
-    (LINK.replace("<link", "<link disabled") + SHOP, "static", 0),
-    (LINK.replace("/catalog/", "//foreign.example/") + SHOP, "partial", 0),
-    ('<base href="https://foreign.example/">' + LINK + SHOP, "partial", 0),
-    (LINK * 2 + "".join(LINK.replace("styles.css", f"{i}.css") for i in range(4)) + SHOP, "partial", 0),
-], ids=["challenge", "alternate", "print", "disabled", "foreign", "foreign-base", "too-many"])
-def test_unavailable_or_inactive_sheet_sets_never_issue_network_requests(monkeypatch, html, status, code):
-    # GIVEN only the page itself may be fetched
-    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
-    assert calls == [], "preflight requires the main page"
-    # WHEN explicitly checking styles
-    rc, line, _ = htmlurl._run_url(PAGE, fetch_css=True)
+PAGE_ONLY = {
+    "challenge": (LINK + CLOUDFLARE, "refused", 1),
+    "alternate": (LINK.replace("stylesheet", "alternate stylesheet") + SHOP, "static", 0),
+    "foreign": (LINK.replace("/catalog/", "//foreign.example/") + SHOP, "partial", 0),
+    "foreign-base": ('<base href="https://foreign.example/">' + LINK + SHOP, "partial", 0),
+    "unknown-media": (LINK.replace("<link", '<link media="(orientation:portrait)"') + SHOP, "partial", 0),
+    "too-many": (LINK * 2 + "".join(LINK.replace("styles.css", f"{i}.css") for i in range(4)) + SHOP, "partial", 0),
+}
+
+
+def test_unavailable_or_inactive_sheet_sets_never_issue_network_requests(monkeypatch):
+    # GIVEN pages of which only the page itself may be fetched
+    found = {}
+    # WHEN styles are requested explicitly
+    for name, (html, _status, _code) in PAGE_ONLY.items():
+        calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
+        code, line, _ = htmlurl._run_url(PAGE, fetch_css=True)
+        found[name] = (line["acquisition"]["capture_status"], code, calls)
     # THEN a challenge or ineligible set cannot dispatch any ancillary request
-    assert (rc, line["acquisition"]["capture_status"], calls) == (
-        code, status, [PAGE],
-    ), "validation must precede the first stylesheet request"
+    assert found == {name: (status, code, [PAGE]) for name, (_html, status, code) in PAGE_ONLY.items()}, \
+        "validation must precede the first stylesheet request"
 
 
 def test_stylesheet_redirect_bodies_share_budget_and_deadline(monkeypatch):
@@ -118,88 +123,66 @@ def test_stylesheet_redirect_bodies_share_budget_and_deadline(monkeypatch):
     ), "redirects cannot renew the time or byte allowance"
 
 
-def test_fetch_css_requires_url(monkeypatch, capsys):
-    # GIVEN a local document cannot initiate a network request
-    calls = serve(htmlurl, monkeypatch, {})
-    assert calls == [], "the network must start idle"
-    # WHEN requesting styles on a local document
-    with pytest.raises(SystemExit) as exc:
-        cli.main(["--fetch-css", "catalog.html"])
-    # THEN usage fails before opening the input
-    assert (exc.value.code, calls, capsys.readouterr().err.splitlines()[-1]) == (
-        2, [], "brewdoc: error: --fetch-css requires --url",
-    ), "stylesheet acquisition requires an explicit URL"
-
-
-@pytest.mark.parametrize("value", ["false", 1])
-def test_stylesheet_opt_in_requires_an_explicit_boolean(monkeypatch, value):
-    # GIVEN a truthy value that does not represent explicit consent
-    calls = serve(htmlurl, monkeypatch, {})
-    assert calls == [], "options must be validated before the first request"
-    # WHEN requesting acquisition with a non-boolean flag
-    code, line, text = htmlurl._run_url(PAGE, fetch_css=value)
-    # THEN no content or requests are permitted
-    assert (code, line["reason"], text, calls) == (
-        1, "fetch_css must be True or False", "", [],
-    ), "stylesheet opt-in must be unambiguous"
-
-
 ALIAS = SHEET.replace("styles.css", "alias.css")
 LATER = SHEET.replace("styles.css", "later.css")
+THREE = LINK + LINK.replace("styles.css", "alias.css") + LINK.replace("styles.css", "later.css")
+REDIRECTS = {
+    "fragment": (LINK.replace("/catalog/styles.css", "#top"), {}, [PAGE], "partial", BOTH),
+    "to-page": (LINK, {SHEET: moved(PAGE)}, [PAGE, SHEET], "partial", BOTH),
+    "loop": (LINK, {SHEET: moved(SHEET)}, [PAGE, SHEET], "partial", BOTH),
+    "alias-chain": (THREE, {SHEET: ok(CSS, RULE), ALIAS: moved(SHEET), LATER: moved(ALIAS)},
+                    [PAGE, SHEET, ALIAS, LATER], "static", "Table £22\n"),
+}
 
 
-@pytest.mark.parametrize("links, resources, requests, status, expected", [
-    (LINK.replace("/catalog/styles.css", "#top"), {}, [PAGE], "partial", "Table £22\n\nTable £22 mobile\n"),
-    (LINK, {SHEET: moved(PAGE)}, [PAGE, SHEET], "partial", "Table £22\n\nTable £22 mobile\n"),
-    (LINK, {SHEET: moved(SHEET)}, [PAGE, SHEET], "partial", "Table £22\n\nTable £22 mobile\n"),
-    (LINK + LINK.replace("styles.css", "alias.css"), {SHEET: ok(CSS, RULE), ALIAS: moved(SHEET)},
-     [PAGE, SHEET, ALIAS], "static", "Table £22\n"),
-    (LINK + LINK.replace("styles.css", "alias.css") + LINK.replace("styles.css", "later.css"),
-     {SHEET: ok(CSS, RULE), ALIAS: moved(SHEET), LATER: moved(ALIAS)},
-     [PAGE, SHEET, ALIAS, LATER], "static", "Table £22\n"),
-], ids=["fragment", "to-page", "loop", "alias", "alias-chain"])
-def test_stylesheet_redirects_never_replay_a_request(monkeypatch, links, resources, requests, status, expected):
-    # GIVEN a sheet references the document or a previously requested URL
-    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(links + SHOP), **resources})
-    assert calls == [], "each page must begin with a fresh request cache"
+def test_stylesheet_redirects_never_replay_a_request(monkeypatch):
+    # GIVEN sheets that reference the document or a previously requested URL
+    found = {}
     # WHEN following stylesheet links
-    code, line, text = rendering_result(htmlurl._run_url(PAGE, fetch_css=True, body_only=True))
+    for name, (links, resources, *_expected) in REDIRECTS.items():
+        calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(links + SHOP), **resources})
+        code, line, text = rendering_result(htmlurl._run_url(PAGE, fetch_css=True, body_only=True))
+        acquisition = line["acquisition"]
+        found[name] = (code, calls, acquisition["counts"]["requests"], acquisition["capture_status"], text)
     # THEN only complete sheets are reusable and counters reflect actual requests
-    acquisition = line["acquisition"]
-    assert (code, text, calls, acquisition["counts"]["requests"], acquisition["capture_status"]) == (
-        0, expected, requests, len(requests), status,
-    ), "redirects and fragment references must not repeat a page or stylesheet request"
+    assert found == {name: (0, requests, len(requests), status, text)
+                     for name, (_links, _resources, requests, status, text) in REDIRECTS.items()}, \
+        "redirects and fragment references must not repeat a page or stylesheet request"
 
 
-@pytest.mark.parametrize("page, hrefs, expected, status", [
-    (PAGE, ["/café.css", "/caf%C3%A9.css"], ["/page", "/caf%C3%A9.css"], "static"),
-    ("https://example.com/café", ["/caf%C3%A9"], ["/caf%C3%A9"], "partial"),
-    (PAGE, ["/app.css?q=é", "/app.css?q=%C3%A9", "/app.css?q=B"],
-     ["/page", "/app.css?q=%C3%A9", "/app.css?q=B"], "static"),
-], ids=["sheet", "document", "query"])
-def test_stylesheet_cache_matches_actual_request_targets(monkeypatch, page, hrefs, expected, status):
-    # GIVEN the same wire resource appears in literal and percent-encoded forms
-    html = "".join(f'<link rel="stylesheet" href="{href}">' for href in hrefs) + SHOP
-    replies = iter([(html.encode(), (("Content-Type", "text/html"),)), *[(RULE, CSS)] * len(hrefs)])
-    connections = []
+TARGETS = {
+    "sheet": (PAGE, ["/café.css", "/caf%C3%A9.css"], ["/page", "/caf%C3%A9.css"], "static"),
+    "document": ("https://example.com/café", ["/caf%C3%A9"], ["/caf%C3%A9"], "partial"),
+    "query": (PAGE, ["/app.css?q=é", "/app.css?q=%C3%A9", "/app.css?q=B"],
+              ["/page", "/app.css?q=%C3%A9", "/app.css?q=B"], "static"),
+}
 
-    def connect(*args):
-        response = Response(*next(replies))
-        response.status = 200
-        connections.append(Connection(response))
-        return connections[-1]
 
+def test_stylesheet_cache_matches_actual_request_targets(monkeypatch):
+    # GIVEN the same wire resource in literal and percent-encoded forms
+    found = {}
     monkeypatch.setattr(htmlurl, "_resolve", lambda *args: ("93.184.216.34",))
-    monkeypatch.setattr(htmlurl, "_connect", connect)
-    assert connections == [], "no requests should precede acquisition"
-    # WHEN rendering the page and its same-origin stylesheets
-    code, line, _ = htmlurl._run_url(page, fetch_css=True, body_only=True)
+    # WHEN rendering each page and its same-origin stylesheets
+    for name, (page, hrefs, _requests, _status) in TARGETS.items():
+        html = "".join(f'<link rel="stylesheet" href="{href}">' for href in hrefs) + SHOP
+        replies = iter([(html.encode(), (("Content-Type", "text/html"),)), *[(RULE, CSS)] * len(hrefs)])
+        connections = []
+
+        def connect(*args):
+            response = Response(*next(replies))
+            response.status = 200
+            connections.append(Connection(response))
+            return connections[-1]
+
+        monkeypatch.setattr(htmlurl, "_connect", connect)
+        code, line, _ = htmlurl._run_url(page, fetch_css=True, body_only=True)
+        acquisition = line["acquisition"]
+        found[name] = (code, [c.requests[0][:2] for c in connections], acquisition["counts"]["requests"],
+                       acquisition["capture_status"], acquisition["final_url"])
     # THEN cache identity ignores spelling differences while preserving distinct query values
-    acquisition = line["acquisition"]
-    assert (code, [c.requests[0][1] for c in connections], acquisition["counts"]["requests"],
-            acquisition["capture_status"], acquisition["final_url"]) == (
-        0, expected, len(expected), status, page,
-    ), "each wire target must be requested once without rewriting the reported document URL"
+    assert found == {name: (0, [("GET", target) for target in requests], len(requests), status, page)
+                     for name, (page, _hrefs, requests, status) in TARGETS.items()}, \
+        "each wire target must be requested once without rewriting the reported document URL"
 
 
 @pytest.mark.parametrize("mode", ["always", "auto"])

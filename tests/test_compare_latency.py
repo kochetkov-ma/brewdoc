@@ -55,34 +55,40 @@ def make_block(latency, variant, loads, limit, seconds, instructions=100, conten
         for sample, value in enumerate(seconds)], limit)
 
 
-@pytest.mark.parametrize("selected", [(), ("scale-docx-1000", "md-calamine-readme")], ids=["everything", "two-ids"])
-def test_lists_follow_the_revision_and_the_manifest(latency, tmp_path, selected):
-    # GIVEN the package files in Git and the documents in the manifest
+def test_an_exported_revision_is_the_one_that_is_measured(latency, tmp_path):
+    # GIVEN the package files of a revision in Git
     listed = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", "HEAD", "src/brewdoc"],
                                      cwd=latency.ROOT, text=True).splitlines()
-    documents = json.loads((BENCHMARKS / "corpus.json").read_text(encoding="utf-8"))["documents"]
-    available = sorted([*(item["id"] for item in documents), *SCALE_PAYLOADS])
     assert "src/brewdoc/__init__.py" in listed, "Git must list the package"
-    # WHEN the comparison exports that revision and selects its inputs
+    # WHEN the comparison exports that revision and asks a child for its version
     tree = latency.export_tree("HEAD", tmp_path / "A")
-    cases = latency.select_inputs(tmp_path / "inputs", selected)
-    # THEN no fixed module or input count decides what is measured
+    version = latency.imported_version(tmp_path / "A")
+    # THEN files and version come from the export, and BrewDoc is no dependency of itself
+    source = (tmp_path / "A/src/brewdoc/__init__.py").read_text(encoding="utf-8")
+    declared = source.split('__version__ = "')[1].split('"')[0]
     own = [name for name in tree["dependencies"] if name.startswith("brewdoc==")]
-    assert (sorted(tree["files"]), [case["id"] for case in cases], latency.imported_version(tmp_path / "A"), own) == (
-        sorted(listed), sorted(selected) or available, tree_version(tmp_path / "A"), []), "lists must match sources"
+    assert (sorted(tree["files"]), version, own) == (sorted(listed), declared, []), (
+        "the measured code must be the revision")
 
 
-def tree_version(root):
-    """Read the declared version without importing the package."""
-    text = (root / "src/brewdoc/__init__.py").read_text(encoding="utf-8")
-    return text.split('__version__ = "')[1].split('"')[0]
+def test_inputs_come_from_the_manifest_and_from_pinned_recipes(latency, tmp_path, monkeypatch):
+    # GIVEN the documents of the manifest and the generated ones
+    documents = json.loads((BENCHMARKS / "corpus.json").read_text(encoding="utf-8"))["documents"]
+    cases = latency.select_inputs(tmp_path / "inputs")
+    scale = [case for case in cases if case["id"] in SCALE_PAYLOADS]
+    # WHEN two of them are chosen by name
+    monkeypatch.setattr(latency, "generate_inputs", lambda _work: scale)
+    chosen = latency.select_inputs(tmp_path, ("scale-docx-1000", "md-calamine-readme"))
+    # THEN no input is missing, a choice keeps only its names and every recipe gives its pinned content
+    assert ([case["id"] for case in cases], [case["id"] for case in chosen],
+            {case["id"]: payload_hash(Path(case["path"])) for case in scale}) == (
+        sorted([*(item["id"] for item in documents), *SCALE_PAYLOADS]), ["md-calamine-readme", "scale-docx-1000"],
+        SCALE_PAYLOADS), "results must stay comparable between releases"
 
 
-@pytest.mark.parametrize("change,message", [
-    (lambda case: Path(case["path"]).write_bytes(b"other!"), "Input changed: doc"),
-    (lambda case: case.update(size_bytes=7), "Input changed: doc"),
-], ids=["equal-size-bytes", "recorded-size"])
-def test_changed_input_is_refused(latency, tmp_path, change, message):
+@pytest.mark.parametrize("change", [lambda case: Path(case["path"]).write_bytes(b"other!"),
+                                    lambda case: case.update(size_bytes=7)], ids=["equal-size-bytes", "recorded-size"])
+def test_changed_input_is_refused(latency, tmp_path, change):
     # GIVEN a recorded document that no longer has its recorded identity
     source = tmp_path / "doc.txt"
     source.write_bytes(b"before")
@@ -93,26 +99,13 @@ def test_changed_input_is_refused(latency, tmp_path, change, message):
     with pytest.raises(ValueError) as error:
         latency.verify_inputs([case])
     # THEN the run stops and names the document
-    assert str(error.value) == message, "the refusal must name the changed document"
-
-
-def test_scale_documents_keep_their_content(latency, tmp_path):
-    # GIVEN the pinned content of every generated document
-    assert len(SCALE_PAYLOADS) == 9, "every recipe must be pinned"
-    # WHEN the documents are generated
-    cases = latency.generate_inputs(tmp_path / "inputs")
-    # THEN results stay comparable between releases
-    assert {case["id"]: payload_hash(Path(case["path"])) for case in cases} == SCALE_PAYLOADS, "recipes must not drift"
+    assert str(error.value) == "Input changed: doc", "the refusal must name the changed document"
 
 
 @pytest.mark.parametrize("code,seconds,outcome,returncode,instructions,outputs", [
     (CONVERTED, 60, "converted", 0, 1234, (b'{"file_ok": true}\n', b"", b"body")),
-    ("""print('{"file_ok": false}'); raise SystemExit(1)""", 60, "refused", 1, 1234,
-     (b'{"file_ok": false}\n', b"", None)),
-    ("print('reason'); raise SystemExit(1)", 60, "failed", 1, 1234, (b"reason\n", b"", None)),
-    ("""print('{"file_ok": true}')""", 60, "failed", 0, 1234, (b'{"file_ok": true}\n', b"", None)),
-    ("import signal; signal.alarm(20); signal.pause()", 0.2, "timeout", -9, None, (b"", b"", None)),
-], ids=["converted", "refused", "no-receipt", "no-markdown", "deadline"])
+    ("import signal; signal.pause()", 0.2, "timeout", -9, None, (b"", b"", None)),
+], ids=["converted", "deadline"])
 def test_process_record_keeps_cost_outcome_and_output(latency, tmp_path, code, seconds, outcome, returncode,
                                                       instructions, outputs):
     # GIVEN a command under an instruction counter with a known report
@@ -127,28 +120,51 @@ def test_process_record_keeps_cost_outcome_and_output(latency, tmp_path, code, s
         outcome, returncode, instructions, outputs, [float, float, int]), "the record must describe this process"
 
 
-@pytest.mark.parametrize("loads,limit,seconds_a,seconds_b,instructions_b,last_b,expected", [
-    ((1.0, 1.5, 1.2), 2.5, (2.0, 2.0), (1.0, 1.0), 50, "converted", ([False] * 4, 4, "faster")),
-    ((1.0, 1.5, 1.2), 2.5, (1.0, 1.0), (2.0, 2.0), 200, "converted", ([False] * 4, 4, "slower")),
-    ((1.0, 1.5, 1.2), 2.5, (2.0, 2.0), (1.0, 1.0), 101, "converted", ([False] * 4, 4, "unproven")),
-    ((1.0, 1.5, 1.2), 2.5, (2.0, 2.0), (1.0, 2.0), 50, "converted", ([False] * 4, 4, "unproven")),
-    ((1.0, 2.6, 1.2), 2.5, (2.0, 2.0), (1.0, 1.0), 50, "converted", ([False, True, False, False], 2, "unproven")),
-    ((90.0, 90.0, 90.0), 0, (2.0, 2.0), (1.0, 1.0), 50, "converted", ([False] * 4, 4, "faster")),
-    ((1.0, 1.5, 1.2), 2.5, (2.0, 2.0), (1.0, 1.0, 1.0), 50, "failed", ([False] * 4, 4, "unproven")),
-], ids=["faster", "slower", "instructions-disagree", "noisy", "busy-inside-block", "limit-off", "one-failed-run"])
-def test_only_quiet_blocks_of_conversions_prove_a_change(latency, loads, limit, seconds_a, seconds_b, instructions_b,
-                                                         last_b, expected):
-    # GIVEN blocks A, B, B, A where the first B block saw the given load
-    quiet = (0.5, 0.5)
-    blocks = [make_block(latency, "A", quiet, limit, seconds_a),
-              make_block(latency, "B", loads, limit, seconds_b, instructions_b, last=last_b),
-              make_block(latency, "B", quiet, limit, seconds_b, instructions_b, last=last_b),
-              make_block(latency, "A", quiet, limit, seconds_a)]
-    # WHEN the run is summarized
-    record, = latency.summarize(blocks, {"doc": {"format": "txt", "group": "core"}})
+def test_only_a_receipt_that_agrees_with_code_and_file_counts_as_an_outcome(latency, tmp_path):
+    # GIVEN stdout, exit code and Markdown file of processes that agree or contradict each other
+    here, absent = tmp_path / "document.md", tmp_path / "absent.md"
+    here.write_bytes(b"body")
+    cases = {("converted", '{"file_ok": true}\n# Text', 0, here), ("refused", '{"file_ok": false}', 1, absent),
+             ("failed", "reason", 1, absent), ("failed", "[]", 0, here), ("failed", '{"file_ok": true}', 0, absent),
+             ("failed", '{"file_ok": true}', 1, here), ("failed", '{"file_ok": false}', 1, here)}
+    # WHEN each one is judged
+    judged = set()
+    for number, (_expected, printed, code, markdown) in enumerate(cases):
+        stdout = tmp_path / ("stdout-%d.txt" % number)
+        stdout.write_text(printed, encoding="utf-8")
+        judged.add((latency.read_outcome(code, {"stdout": stdout, "markdown": markdown}), printed, code, markdown))
+    # THEN any contradiction is a failure
+    assert judged == cases, "a broken run must never count as a conversion"
+
+
+def test_only_quiet_blocks_of_conversions_prove_a_change(latency):
+    # GIVEN runs A, B, B, A whose first B block saw a load, and a limit for that load
+    busy, limit, slow, fast = (1.0, 1.5, 1.2), 2.5, (2.0, 2.0), (1.0, 1.0)
+    runs = {
+        "faster": (busy, limit, slow, fast, 50, "converted"),
+        "slower": (busy, limit, fast, slow, 200, "converted"),
+        "instructions-disagree": (busy, limit, slow, fast, 101, "converted"),
+        "noisy": (busy, limit, slow, (1.0, 2.0), 50, "converted"),
+        "busy-inside-block": ((1.0, 2.6, 1.2), limit, slow, fast, 50, "converted"),
+        "limit-off": ((90.0, 90.0, 90.0), 0, slow, fast, 50, "converted"),
+        "one-failed-run": (busy, limit, slow, (1.0, 1.0, 1.0), 50, "failed"),
+    }
+    # WHEN each run is summarized
+    judged = {}
+    for name, (loads, highest, seconds_a, seconds_b, instructions, last) in runs.items():
+        blocks = [make_block(latency, "A", (0.5, 0.5), highest, seconds_a),
+                  make_block(latency, "B", loads, highest, seconds_b, instructions, last=last),
+                  make_block(latency, "B", (0.5, 0.5), highest, seconds_b, instructions, last=last),
+                  make_block(latency, "A", (0.5, 0.5), highest, seconds_a)]
+        summary, = latency.summarize(blocks, {"doc": {"format": "txt", "group": "core"}})
+        judged[name] = [block["discarded"] for block in blocks], summary["cpu_seconds"]["B"]["n"], summary["speed"]
     # THEN discarded samples leave the statistics and cannot prove a change
-    assert ([block["discarded"] for block in blocks], record["cpu_seconds"]["B"]["n"], record["speed"]) == expected, \
-        "only accepted conversions may support a speed claim"
+    kept = [False] * 4
+    assert judged == {
+        "faster": (kept, 4, "faster"), "slower": (kept, 4, "slower"), "instructions-disagree": (kept, 4, "unproven"),
+        "noisy": (kept, 4, "unproven"), "busy-inside-block": ([False, True, False, False], 2, "unproven"),
+        "limit-off": (kept, 4, "faster"), "one-failed-run": (kept, 4, "unproven"),
+    }, "only accepted conversions may support a speed claim"
 
 
 def test_summary_reports_changed_output_without_a_counter(latency):

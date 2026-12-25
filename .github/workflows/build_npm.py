@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
@@ -12,7 +13,6 @@ import os
 from pathlib import Path, PurePosixPath
 import posixpath
 import platform
-import queue
 import re
 import shutil
 import signal
@@ -26,14 +26,15 @@ import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = "https://registry.npmjs.org"
 # Issue #53 measured registry lag up to 16m24s; 20 minutes adds 3m36s of margin.
 REGISTRY_VISIBILITY_TIMEOUT = 20 * 60
 REGISTRY_POLL_INTERVAL = 15
-NODE_VERSION = "24.24.0"
-NPM_VERSION = "12.2.3"
+TOOLS = json.loads((ROOT / ".github/distribution.json").read_text(encoding="utf-8"))["npm"]
+NODE_VERSION, NPM_VERSION = TOOLS["node"], TOOLS["npm"]
 # Reviewed growth over the native archive: manifests add 0.23 MB and npm's own compression about 0.5 MB.
 PACKAGE_OVERHEAD = 900_000
 PACKAGES = {"linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}
@@ -48,6 +49,12 @@ PUBLISH_CAUSES = {"E400": "bad-request", "E401": "authentication-rejected", "E40
                   "ENOTFOUND": "transport-error", "EAI_AGAIN": "transport-error",
                   "E500": "registry-unavailable", "E502": "registry-unavailable",
                   "E503": "registry-unavailable", "E504": "registry-unavailable"}
+# After these failures npm may hold the package, also from an earlier run: only its public bytes decide.
+UNCERTAIN_CAUSES = {"transport-error", "registry-unavailable", "version-conflict", "unclassified"}
+
+
+class UploadUncertain(RuntimeError):
+    """npm did not say whether it holds the package."""
 
 
 def digest(payload: bytes) -> str:
@@ -60,10 +67,8 @@ def integrity(payload: bytes) -> str:
     return "sha512-" + base64.b64encode(hashlib.sha512(payload).digest()).decode("ascii")
 
 
-def packed_mode(mode: int, executable: bool = False, *, target: str | None = None) -> int:
-    """Use npm's Windows file modes or POSIX bits, then normalize declared bin entries."""
-    if target == "windows-x64":
-        mode = 0o644
+def packed_mode(mode: int, executable: bool = False) -> int:
+    """Return the POSIX mode that npm writes for a packed file."""
     return (mode | (0o111 if executable else 0) | 0o600) & ~0o022
 
 
@@ -155,7 +160,7 @@ def terminal_file(name: str, inventory: dict) -> str:
     return name
 
 
-def stage_native(native: Path, inventory: dict, output: Path, *, target: str | None = None) -> dict:
+def stage_native(native: Path, inventory: dict, output: Path) -> dict:
     """Validate the full native tree before materializing npm-only file aliases."""
     if native.is_symlink() or not native.is_dir() or output.exists():
         raise ValueError("Native input or npm staging directory is invalid")
@@ -184,7 +189,7 @@ def stage_native(native: Path, inventory: dict, output: Path, *, target: str | N
             relative = "binary/" + name.removeprefix("brewdoc/")
             mappings[relative] = {"link": entry["target"], "terminal": terminal,
                                   "sha256": expected["sha256"], "mode": expected["mode"],
-                                  "packed_mode": packed_mode(expected["mode"], target=target)}
+                                  "packed_mode": packed_mode(expected["mode"])}
         elif kind == "file" and stat.S_ISREG(observed.st_mode):
             source, expected = path, entry
         else:
@@ -352,7 +357,8 @@ def run_npm(arguments: list[str], cwd: Path, environment: dict, timeout: int = 1
         if arguments[0] == "publish":
             code, cause = publish_failure(result.stdout)
             store_publication_diagnostic(result.stdout, publication, environment)
-            raise RuntimeError(f"npm publish failed ({result.returncode}); code={code}; cause={cause}; authenticated output was suppressed")
+            failure = UploadUncertain if cause in UNCERTAIN_CAUSES else RuntimeError
+            raise failure(f"npm publish failed ({result.returncode}); code={code}; cause={cause}; authenticated output was suppressed")
         raise RuntimeError(f"npm command failed ({result.returncode}): {arguments[0]}\n"
                            + (result.stdout + result.stderr).decode("utf-8", errors="replace"))
     return result
@@ -366,12 +372,11 @@ def check_tools(environment: dict, cwd: Path, node_version: str = NODE_VERSION) 
         raise ValueError(f"npm tooling must be Node {node_version} and npm {NPM_VERSION}")
 
 
-def file_inventory(folder: Path, *, target: str | None = None) -> dict:
+def file_inventory(folder: Path) -> dict:
     """Record every package file before packing, including native licenses."""
     bins = set(read_json(folder / "package.json").get("bin", {}).values())
     return {path.relative_to(folder).as_posix(): {"bytes": path.stat().st_size,
-            "sha256": digest(path.read_bytes()), "mode": packed_mode(path.stat().st_mode & 0o777,
-                                       path.relative_to(folder).as_posix() in bins, target=target)}
+            "sha256": digest(path.read_bytes()), "mode": packed_mode(path.stat().st_mode & 0o777, path.relative_to(folder).as_posix() in bins)}
             for path in sorted(folder.rglob("*")) if path.is_file()}
 
 
@@ -414,11 +419,11 @@ def verify_tarball(path: Path, record: dict, *, inspection: dict | None = None) 
                 identity = native["inventory"][terminal]
                 destination = "binary/" + name.removeprefix("brewdoc/")
                 binary_files[destination] = {"bytes": identity["bytes"], "sha256": identity["sha256"],
-                                             "mode": packed_mode(identity["mode"], target=native["target"])}
+                                             "mode": packed_mode(identity["mode"])}
                 if entry["kind"] == "symlink":
                     mappings[destination] = {"link": entry["target"], "terminal": terminal,
                                              "sha256": identity["sha256"], "mode": identity["mode"],
-                                             "packed_mode": packed_mode(identity["mode"], target=native["target"])}
+                                             "packed_mode": packed_mode(identity["mode"])}
             if ({name: value for name, value in observed.items() if name.startswith("binary/")} != binary_files
                     or record["links"] != mappings):
                 raise ValueError("npm native files or materialized link identities differ")
@@ -443,7 +448,7 @@ def pack_directory(folder: Path, output: Path, extra: dict) -> dict:
     payload = path.read_bytes()
     record = {**extra, "filename": filename, "bytes": len(payload), "sha256": digest(payload),
               "integrity": integrity(payload), "metadata": read_json(folder / "package.json"),
-              "files": file_inventory(folder, target=extra.get("target"))}
+              "files": file_inventory(folder)}
     if packed[name]["integrity"] != record["integrity"]:
         raise ValueError("npm pack integrity differs from archive bytes")
     verify_tarball(path, record)
@@ -470,7 +475,7 @@ def pack_native(native_dir: Path, output: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="brewdoc-npm-stage-") as temporary:
         folder = Path(temporary) / "package"
         write_package(folder, package_metadata(version, target))
-        mappings = stage_native(native_dir / "bundle/brewdoc", manifest["inventory"], folder / "binary", target=target)
+        mappings = stage_native(native_dir / "bundle/brewdoc", manifest["inventory"], folder / "binary")
         write_json(folder / "native-manifest.json", manifest)
         write_json(folder / "native-verification.json", verification)
         record = pack_directory(folder, output, {"target": target, "version": version, "source_sha": manifest["source_sha"],
@@ -542,7 +547,11 @@ def registry_read(url: str, timeout: float, limit: int | None = None) -> bytes |
     """Read one registry response; None means a 404, which the CDN may cache after publish."""
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
-            return response.read(limit)
+            body = response.read(limit)
+            # Python reports a lost connection by itself only for a read without a limit.
+            if limit is not None and len(body) < limit and response.length:
+                raise IncompleteRead(body, response.length)
+            return body
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return None
@@ -567,7 +576,9 @@ def public_record(record: dict, *, deadline: float | None = None) -> bool:
     if public["dist"]["integrity"] != record["integrity"]:
         raise ValueError("Existing npm version integrity differs")
     timeout = 60 if deadline is None else min(60, deadline - time.monotonic())
-    if timeout <= 0 or (payload := registry_read(location.geturl(), timeout, record["bytes"] + 1)) is None:
+    # The CDN caches a missing tarball for 5 minutes per URL, so an early read must not use the URL of npm users.
+    unique = location._replace(query="check=" + uuid.uuid4().hex).geturl()
+    if timeout <= 0 or (payload := registry_read(unique, timeout, record["bytes"] + 1)) is None:
         return False
     if (len(payload), digest(payload), integrity(payload), public["dist"]["integrity"]) != (
             record["bytes"], record["sha256"], record["integrity"], record["integrity"]):
@@ -575,40 +586,58 @@ def public_record(record: dict, *, deadline: float | None = None) -> bool:
     return True
 
 
-def wait_public_record(record: dict) -> bool:
-    """Poll missing metadata until the deadline; refuse conflicting records immediately."""
+def wait_public_record(record: dict) -> str | None:
+    """Return None once the exact package is public, else its name and the last registry error at the deadline."""
     deadline = time.monotonic() + REGISTRY_VISIBILITY_TIMEOUT
+    missing = record["metadata"]["name"]
     while time.monotonic() < deadline:
-        admitted = public_record(record, deadline=deadline)
+        admitted = False
+        try:
+            admitted = public_record(record, deadline=deadline)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code != 429 and error.code < 500:
+                raise
+            missing = f"{record['metadata']['name']} (last registry error: {error!r})"
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            return False
+            return missing
         if admitted:
-            return True
+            return None
         time.sleep(min(REGISTRY_POLL_INTERVAL, remaining))
-    return False
+    return missing
 
 
 def publish(input_dir: Path) -> None:
-    """Publish verified platform archives first, with exact identity-only retry admission."""
+    """Publish both missing platforms, wait until npm shows them, then do the same for the main package."""
     manifest = verify_release(input_dir)
     with tempfile.TemporaryDirectory(prefix="brewdoc-npm-version-") as temporary:
         check_tools(isolated_environment(Path(temporary)), input_dir)
-    existing = [public_record(record) for record in manifest["packages"]]
-    for record, admitted in zip(manifest["packages"], existing, strict=True):
-        if not admitted:
-            run_npm(["publish", str((input_dir / record["filename"]).resolve()), "--ignore-scripts", "--access", "public", "--provenance", "--json"],
-                    input_dir, os.environ.copy(), publication=record)
-        if not wait_public_record(record):
-            raise ValueError("Published npm version is absent from the registry")
+    # Every existing version is compared first, so a conflict stops the release before any upload.
+    missing = [record for record in manifest["packages"] if not public_record(record)]
+    for main in (False, True):
+        sent, doubt = [], None
+        try:
+            for record in missing:
+                if (record["metadata"]["name"] == "brewdoc") is main:
+                    try:
+                        run_npm(["publish", str((input_dir / record["filename"]).resolve()), "--ignore-scripts", "--access", "public", "--provenance", "--json"],
+                                input_dir, os.environ.copy(), publication=record)
+                    except (UploadUncertain, subprocess.TimeoutExpired) as error:
+                        doubt = error
+                    sent.append(record)
+        finally:
+            # Also after a refused upload: a rerun must not publish over a version that npm still processes.
+            absent = [unseen for record in sent if (unseen := wait_public_record(record))]
+        if absent:
+            raise ValueError("Published npm version is absent from the registry: " + ", ".join(absent)) from doubt
 
 
 def check_public(input_dir: Path, output: Path | None = None) -> None:
     """Require every public version and tarball to match the admitted release."""
     manifest = verify_release(input_dir)
     for record in manifest["packages"]:
-        if not wait_public_record(record):
-            raise ValueError(f"Public npm version is missing: {record['metadata']['name']}")
+        if unseen := wait_public_record(record):
+            raise ValueError(f"Public npm version is missing: {unseen}")
     if output is not None:
         write_json(output, {"schema": 1, "verdict": "PASS", "version": manifest["version"],
                            "source_sha": manifest["source_sha"], "verification_scope": verification_scope(manifest),
@@ -666,12 +695,8 @@ def installed_identity(folder: Path, record: dict, dependencies: bool = False) -
 
 def cli_result(arguments: list[str], suffix: list[str], work: Path, environment: dict,
                timeout: int = 90) -> subprocess.CompletedProcess:
-    """Exercise npm's installed bin links or Windows command shims with inherited bytes."""
-    command = [*arguments, *suffix]
-    if os.name == "nt" and command[0].endswith(".cmd"):
-        interpreter = subprocess.list2cmdline([os.environ["COMSPEC"], "/d", "/s", "/c"])
-        command = interpreter + ' "' + subprocess.list2cmdline(command) + '"'
-    return subprocess.run(command, cwd=work, env=environment, capture_output=True, timeout=timeout)
+    """Run npm's installed command and keep its exact output bytes."""
+    return subprocess.run([*arguments, *suffix], cwd=work, env=environment, capture_output=True, timeout=timeout)
 
 
 def consumer_probe(arguments: list[str], work: Path, environment: dict, native: dict,
@@ -724,13 +749,6 @@ def consumer_probe(arguments: list[str], work: Path, environment: dict, native: 
 
 def process_snapshot() -> dict:
     """Read process identities without persisting unrelated process commands."""
-    if os.name == "nt":
-        result = subprocess.run([shutil.which("powershell"), "-NoProfile", "-Command",
-            "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine,ExecutablePath) | ConvertTo-Json -Compress"],
-            capture_output=True, check=True, timeout=10)
-        return {int(row["ProcessId"]): {"parent": int(row["ParentProcessId"]),
-                "start": row["CreationDate"], "command": row["CommandLine"] or "", "executable": row["ExecutablePath"] or ""}
-                for row in json.loads(result.stdout)}
     result = subprocess.run([shutil.which("ps"), "-axo", "pid=,ppid=,lstart=,command="],
                             capture_output=True, check=True, timeout=5)
     rows = {}
@@ -741,103 +759,10 @@ def process_snapshot() -> dict:
     return rows
 
 
-def windows_cancellation_probe(launcher: Path, binary: Path, work: Path, environment: dict) -> dict:
-    """Cancel offline HTML output only after a receipt and live native identity."""
-    source = work / "cancellation.html"
-    source.write_bytes(b"<html><body><p>" + b"x" * (1024 * 1024) + b"</p></body></html>")
-    child = subprocess.Popen([npm_command([])[0], str(launcher), str(source)], cwd=work, env=environment,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-    received = queue.Queue()
-    def read_receipt():
-        """Read one bounded line without draining the blocking Markdown output."""
-        try:
-            received.put(child.stdout.readline(65537))
-        except OSError as error:
-            received.put(error)
-    reader = threading.Thread(target=read_receipt, daemon=True)
-    observed = {}
-    def observe() -> dict:
-        """Record current descendants before termination can remove parent links."""
-        rows = process_snapshot()
-        owned, previous = {child.pid}, set()
-        while owned != previous:
-            previous = owned.copy()
-            owned.update(pid for pid, row in rows.items() if row["parent"] in owned)
-        observed.update({pid: rows[pid] for pid in owned - {child.pid} if pid in rows})
-        return {pid: row for pid, row in observed.items() if pid in rows
-                and (rows[pid]["start"], rows[pid]["command"]) == (row["start"], row["command"])}
-    try:
-        reader.start()
-        try:
-            line = received.get(timeout=10)
-        except queue.Empty as error:
-            raise ValueError("Windows npm HTML receipt was not ready") from error
-        if isinstance(line, OSError):
-            raise ValueError("Windows npm HTML receipt could not be read") from line
-        if len(line) > 65536 or not line.endswith(b"\n"):
-            raise ValueError("Windows npm HTML receipt exceeds its bound")
-        receipt = json.loads(line)
-        if {key: receipt.get(key) for key in ("file_ok", "route", "source", "out")} != {
-                "file_ok": True, "route": "html", "source": source.name, "out": None}:
-            raise ValueError("Windows npm HTML capture did not succeed")
-        live = observe()
-        if child.poll() is not None or not any(row["executable"].casefold() == str(binary.resolve()).casefold() for row in live.values()):
-            raise ValueError("Windows npm admitted native child was not alive")
-        child.send_signal(signal.CTRL_BREAK_EVENT)
-        child.wait(timeout=10)
-        if child.returncode == 0:
-            raise ValueError("Windows npm natural zero exit is not nonzero cancellation")
-        deadline = time.monotonic() + 5
-        while observe() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        if observe():
-            raise ValueError("Windows npm native child survived cancellation")
-        return {"native_observed": True, "native_terminated": True, "javascript": "unsupported",
-                "dns_observed": False, "owned_processes": len(observed),
-                "trigger": "offline-html-output", "launcher_exit": "nonzero"}
-    finally:
-        cleanup_failed = True
-        try:
-            for pid in observe():
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-            cleanup_failed = False
-        finally:
-            try:
-                if child.poll() is None:
-                    try:
-                        if cleanup_failed:
-                            subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"],
-                                           capture_output=True, check=True, timeout=5)
-                    finally:
-                        child.kill()
-            finally:
-                try:
-                    child.wait(timeout=5)
-                    child.communicate(timeout=5)
-                finally:
-                    child.stdout.close()
-                    if reader.ident is not None:
-                        reader.join(timeout=1)
-        if observe():
-            raise ValueError("Windows npm failure cleanup left an owned child")
-
-
-def cancellation_probe(launcher: Path, work: Path, environment: dict, javascript: bool,
-                       native_binary: Path | None = None) -> dict:
+def cancellation_probe(launcher: Path, work: Path, environment: dict) -> dict:
     """Observe owned native and separate-session JS children before cancellation."""
-    if os.name == "nt":
-        if native_binary is None:
-            raise ValueError("Windows npm cancellation requires an admitted native binary")
-        return windows_cancellation_probe(launcher, native_binary, work, environment)
-    arguments = [npm_command([])[0], str(launcher), "--url", "https://example.org/", "--timeout", "30"]
-    if javascript:
-        arguments.append("--render-js")
-    child = subprocess.Popen(arguments, cwd=work, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
+    arguments = [npm_command([])[0], str(launcher), "--url", "https://example.org/", "--timeout", "30", "--render-js"]
+    child = subprocess.Popen(arguments, cwd=work, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     observed = {}
     try:
         deadline = time.monotonic() + 35
@@ -850,13 +775,13 @@ def cancellation_probe(launcher: Path, work: Path, environment: dict, javascript
                 previous = owned.copy()
                 owned.update(pid for pid, row in rows.items() if row["parent"] in owned)
             observed.update({pid: rows[pid] for pid in owned - {child.pid} if pid in rows})
-            if observed and (not javascript or any("--brewdoc-internal js " in row["command"] for row in observed.values())):
+            if any("--brewdoc-internal js " in row["command"] for row in observed.values()):
                 ready = True
                 break
             time.sleep(0.02)
         if not ready:
             raise ValueError("npm native/JS child was not observed before cancellation")
-        child.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
+        child.send_signal(signal.SIGTERM)
         child.communicate(timeout=10)
         deadline = time.monotonic() + 5
         surviving = observed
@@ -868,10 +793,10 @@ def cancellation_probe(launcher: Path, work: Path, environment: dict, javascript
                 time.sleep(0.02)
         if surviving:
             raise ValueError("Owned native or separate-session JS child survived npm cancellation")
-        if os.name != "nt" and child.returncode != -signal.SIGTERM:
+        if child.returncode != -signal.SIGTERM:
             raise ValueError("npm launcher did not preserve SIGTERM status")
         return {"native_observed": True, "native_terminated": True,
-                "javascript": "observed-and-terminated" if javascript else "unsupported",
+                "javascript": "observed-and-terminated",
                 "dns_observed": any("--brewdoc-internal dns " in row["command"] for row in observed.values()),
                 "owned_processes": len(observed)}
     finally:
@@ -881,7 +806,7 @@ def cancellation_probe(launcher: Path, work: Path, environment: dict, javascript
         rows = process_snapshot()
         for pid, row in observed.items():
             if pid in rows and (rows[pid]["start"], rows[pid]["command"]) == (row["start"], row["command"]):
-                os.kill(pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+                os.kill(pid, signal.SIGKILL)
 
 
 def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = False,
@@ -922,8 +847,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
             environment["NPM_CONFIG_REGISTRY"] = f"http://127.0.0.1:{server.server_port}" if server else REGISTRY
             node = npm_command([])[0]
             environment["PATH"] = str(Path(node).parent)
-            if os.name != "nt":
-                environment["NPM_CONFIG_SCRIPT_SHELL"] = str(Path(shutil.which("sh")).resolve())
+            environment["NPM_CONFIG_SCRIPT_SHELL"] = str(Path(shutil.which("sh")).resolve())
             package = f"brewdoc@{manifest['version']}"
             global_prefix, local_prefix = work / "global", work / "local"
             run_npm(["install", "--global", "--prefix", str(global_prefix), "--ignore-scripts", package], work, environment)
@@ -937,8 +861,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
             npx_packages = list((work / "config/cache/_npx").glob("*/node_modules/brewdoc"))
             if len(npx_packages) != 1:
                 raise ValueError("npx did not install exactly one isolated main package")
-            global_modules = global_prefix / ("node_modules" if os.name == "nt" else "lib/node_modules")
-            packages = {"global": global_modules / "brewdoc"}
+            packages = {"global": global_prefix / "lib/node_modules/brewdoc"}
             if not smoke:
                 packages["local"] = local_prefix / "node_modules/brewdoc"
             packages["npx"] = npx_packages[0]
@@ -953,8 +876,6 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
                     raise ValueError("npm resolved a native package outside the isolated installation")
                 installed_identity(platform_package, selected)
                 native = read_json(platform_package / "native-manifest.json")
-                if name == ("global" if smoke else "local"):
-                    cancellation_binary = platform_package / TARGETS[target]["executable"]
                 if (native["source_sha"], native["version"], native["target"], native["archive"]) != (
                         manifest["source_sha"], manifest["version"], target, selected["native_archive"]):
                     raise ValueError("Installed npm native source identity differs")
@@ -964,8 +885,8 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
                                                            source_sha=manifest["source_sha"])
                 consumer_work = work / ("consumer-" + name)
                 consumer_work.mkdir()
-                bin_paths = {"global": global_prefix / ("brewdoc.cmd" if os.name == "nt" else "bin/brewdoc"),
-                             "local": local_prefix / "node_modules/.bin" / ("brewdoc.cmd" if os.name == "nt" else "brewdoc")}
+                bin_paths = {"global": global_prefix / "bin/brewdoc",
+                             "local": local_prefix / "node_modules/.bin/brewdoc"}
                 arguments = [str(bin_paths[name])] if name != "npx" else []
                 if name == "npx":
                     arguments = npm_command(["--yes", f"--package={package}", "brewdoc"], npx=True)
@@ -975,8 +896,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
                         consumers[name]["inspection"] = helper.probe_inspection_cli(arguments, consumer_work, environment, packet)
                 else:
                     consumers[name] = consumer_probe(arguments, consumer_work, environment, native, selected["metadata"]["name"])
-            cancellation = cancellation_probe(packages["global" if smoke else "local"] / "bin/brewdoc.cjs", work, environment,
-                                              target != "windows-x64", native_binary=cancellation_binary)
+            cancellation = cancellation_probe(packages["global" if smoke else "local"] / "bin/brewdoc.cjs", work, environment)
             signatures = None
             if mode == "public":
                 audit_prefix = packages["npx"].parents[1] if smoke else local_prefix

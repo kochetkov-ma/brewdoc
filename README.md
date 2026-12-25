@@ -2,7 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/brewdoc)](https://pypi.org/project/brewdoc/)
 [![CI](https://github.com/kochetkov-ma/brewdoc/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kochetkov-ma/brewdoc/actions/workflows/ci.yml)
-[![MIT](https://img.shields.io/github/license/kochetkov-ma/brewdoc)](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/LICENSE)
+[![MIT](https://img.shields.io/github/license/kochetkov-ma/brewdoc)](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/LICENSE)
 
 **BrewDoc converts a document or a web page to Markdown and tells you what it left out.**
 
@@ -11,7 +11,7 @@ It is a command line program and a Python library, made for people and for langu
 ## Install
 
 ```sh
-python -m pip install "brewdoc==0.12.0"
+python -m pip install "brewdoc==0.12.1"
 ```
 
 You need Python 3.12 or newer. If pip refuses with `externally-managed-environment`, use [a folder of its own][install] or uv. With [uv](https://docs.astral.sh/uv/), pipx, npm, Homebrew or a download without Python: [all ways to install][install].
@@ -97,28 +97,28 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 - **Look it up:** [Receipt][receipt] · [Limits][limits] · [Scripts on web pages][js] · [Changes by version][changes]
 - **For AI agents:** [llms.txt][llms]
 
-Problems and questions: [issues](https://github.com/kochetkov-ma/brewdoc/issues). License: [MIT](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/LICENSE).
+Problems and questions: [issues](https://github.com/kochetkov-ma/brewdoc/issues). License: [MIT](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/LICENSE).
 
 Related projects: [BrewPage](https://brewpage.app) publishes HTML, Markdown and files under a link · [its MCP server](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server) · [claude-brewcode](https://github.com/kochetkov-ma/claude-brewcode), plugins for Claude Code (its brewdoc plugin is a different tool) · [brewcode.app](https://brewcode.app) · [Yasna](https://yasna.bot), an assistant for Telegram and MAX
 
-[install]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/INSTALL.md
-[cli]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/cli.md
-[web]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/web.md
-[js]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/web-javascript.md
-[formats]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/README.md
-[pdf]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/pdf.md
-[word]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/word.md
-[slides]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/slides.md
-[sheets]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/spreadsheets.md
-[odt]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/opendocument.md
-[html]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/html.md
-[epub]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/epub.md
-[mail]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/formats/mail-and-text.md
-[api]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/python-api.md
-[receipt]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/receipt.md
-[summary]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/receipt.md#source-summary
-[limits]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/limits.md
-[results]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/benchmarks.md
-[comparison]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/docs/comparison.md
-[changes]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/CHANGELOG.md
-[llms]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.0/llms.txt
+[install]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/INSTALL.md
+[cli]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/cli.md
+[web]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/web.md
+[js]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/web-javascript.md
+[formats]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/README.md
+[pdf]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/pdf.md
+[word]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/word.md
+[slides]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/slides.md
+[sheets]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/spreadsheets.md
+[odt]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/opendocument.md
+[html]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/html.md
+[epub]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/epub.md
+[mail]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/mail-and-text.md
+[api]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/python-api.md
+[receipt]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/receipt.md
+[summary]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/receipt.md#source-summary
+[limits]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/limits.md
+[results]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/benchmarks.md
+[comparison]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/comparison.md
+[changes]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/CHANGELOG.md
+[llms]: https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/llms.txt

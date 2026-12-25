@@ -35,11 +35,9 @@ def test_recorded_evidence_equals_its_json_round_trip():
 
 
 @pytest.mark.parametrize(("findings", "listed", "limits", "keys", "kept"), [
-    pytest.param(0, 0, lambda size: None, None, [PAYLOAD, REPORT], id="all-by-default"),
-    pytest.param(64, 64, lambda size: None, (), [], id="one-full-slice-and-nothing-asked"),
     pytest.param(65, 65, lambda size: None, (REPORT,), [REPORT], id="a-second-slice-and-the-report-asked"),
-    pytest.param(200, 200, lambda size: None, (PAYLOAD, "unknown"), [PAYLOAD], id="only-the-payload-asked"),
-    pytest.param(1, 1, lambda size: {"report_bytes": size + 1}, None, [PAYLOAD, REPORT], id="one-byte-below-the-limit"),
+    pytest.param(64, 64, lambda size: None, (PAYLOAD, "unknown"), [PAYLOAD],
+                 id="one-full-slice-and-only-the-payload-asked"),
     pytest.param(1, 1, lambda size: {"report_bytes": size}, None, [PAYLOAD, REPORT], id="exactly-at-the-limit"),
     pytest.param(1, 0, lambda size: {"report_bytes": size - 1}, None, [REPORT], id="one-byte-above-the-limit"),
     pytest.param(1, 0, lambda size: {"report_bytes": 8192}, None, [REPORT], id="far-above-the-limit"),

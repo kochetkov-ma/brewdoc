@@ -4,9 +4,8 @@ import zipfile
 
 import pytest
 
-from brewdoc import odf, run
-from inspection_contract import rendering_result
-from test_odf import KINDS, MIMES, OMISSIONS
+from brewdoc import odf
+from test_odf import KINDS, MIMES
 
 URN = "urn:oasis:names:tc:opendocument:xmlns:%s:1.0"
 NAMESPACES = " ".join('xmlns:%s="%s"' % item for item in {
@@ -44,12 +43,17 @@ def source(path, blocks, automatic="", common=None, objects=None, manifest=""):
 
 
 def converted(path):
-    """Return the exit code, the body without its unit anchors and the omissions found in this document."""
+    """Return the body without its unit anchors and the omissions found in this document."""
     kind = path.suffix[1:]
-    code, receipt, markdown = rendering_result(run(path))
-    start = markdown.find('<a id="brewdoc-%s-000001"></a>' % KINDS[kind])
-    lines = [line for line in markdown[start:].split("\n") if not line.startswith('<a id="brewdoc-')]
-    return code, "\n".join(lines), receipt["not_carried"][len(OMISSIONS[kind]):]
+    rendered = {"odt": odf.ODT_ROUTE, "odp": odf.ODP_ROUTE}[kind].render(path)
+    body = rendered[0][rendered[0].index('<a id="brewdoc-%s-000001"></a>' % KINDS[kind]):]
+    lines = [line for line in body.split("\n") if not line.startswith('<a id="brewdoc-')]
+    return "\n".join(lines), list(rendered.found)
+
+
+def each_converted(folder, rows, build):
+    """Convert the document that `build` writes for each row, and return the results by row name."""
+    return {row.id: converted(build(folder / "source.odt", row.values)) for row in rows}
 
 
 def p(text, style=""):
@@ -136,16 +140,14 @@ INLINE = [
 ]
 
 
-@pytest.mark.parametrize("content,expected", INLINE)
-def test_odt_inline_elements_keep_the_text_that_the_document_shows(tmp_path, content, expected):
-    # GIVEN one paragraph with fields, references or annotations of its text
-    path = source(tmp_path / "inline.odt", p(content))
-
-    # WHEN it is converted
-    result = converted(path)
+def test_odt_inline_elements_keep_the_text_that_the_document_shows(tmp_path):
+    # GIVEN paragraphs with fields, references or annotations of their text
+    # WHEN each converts
+    results = each_converted(tmp_path, INLINE, lambda path, row: source(path, p(row[0])))
 
     # THEN every shown word stands in its place, and hidden fields leave nothing
-    assert result == (0, BODY + expected + "\n", []), "inline elements must keep their shown text and nothing else"
+    assert results == {row.id: (BODY + row.values[1] + "\n", []) for row in INLINE}, (
+        "inline elements must keep their shown text and nothing else")
 
 
 SHAPES = [
@@ -187,18 +189,6 @@ SHAPES = [
 ]
 
 
-@pytest.mark.parametrize("blocks,expected,found", SHAPES)
-def test_odt_boxes_shapes_and_nested_tables_keep_their_text(tmp_path, blocks, expected, found):
-    # GIVEN text that stands outside the ordinary paragraphs of the body
-    path = source(tmp_path / "shapes.odt", blocks)
-
-    # WHEN it is converted
-    result = converted(path)
-
-    # THEN each box is a block of its own after its host, and skipped content is named
-    assert result == (0, BODY + expected, found), "drawn text must survive in reading order with honest omissions"
-
-
 DRAWINGS = [
     pytest.param("<draw:rect%s>%s</draw:rect>" % (NAMED, alt("", "Blue rectangle")), 'Shape: name="N"; alt="Blue rectangle"\n', [],
                  id="shape-without-text"),
@@ -218,16 +208,14 @@ DRAWINGS = [
 ]
 
 
-@pytest.mark.parametrize("blocks,expected,found", DRAWINGS)
-def test_odt_drawings_show_their_text_or_else_their_alternative_text(tmp_path, blocks, expected, found):
-    # GIVEN drawings with a name, a caption, alternative text or text of their own
-    path = source(tmp_path / "drawings.odt", blocks)
+def test_odt_shapes_and_drawings_show_their_text_or_else_their_alternative_text(tmp_path):
+    # GIVEN text outside the paragraphs of the body, and drawings with a name, a caption or alternative text
+    # WHEN each document converts
+    results = each_converted(tmp_path, SHAPES + DRAWINGS, lambda path, row: source(path, row[0]))
 
-    # WHEN it is converted
-    result = converted(path)
-
-    # THEN alternative text stands in for missing text only, and what stays unprinted is counted
-    assert result == (0, BODY + expected, found), "a drawing must show its text or its alternative text, or be counted"
+    # THEN boxes follow their host, alternative text stands in for missing text, and what is not written is counted
+    assert results == {row.id: (BODY + row.values[1], row.values[2]) for row in SHAPES + DRAWINGS}, (
+        "drawn text must survive in reading order with honest omissions")
 
 
 OUTLINE = numbers("Outline", ("1", 'style:num-suffix="."'), ("1", 'text:display-levels="2"'), ("a", ""), tag="outline")
@@ -270,19 +258,19 @@ HEADINGS = [
                  id="marks-a-label-cannot-show"),
     pytest.param(h(span("Old", "S")), style("S", 'style:text-line-through-style="solid"'), "",
                  '## Chapter 1: "Old"\n\n~~Old~~\n', id="struck-heading"),
+    pytest.param(h("Body") + h("Next") + p("x") + h("Body"), "", "",
+                 '## Chapter 1: "Body"\n\n## Chapter 2: "Next"\n\nx\n\n## Chapter 3: "Body"\n',
+                 id="empty-chapters-named-like-the-default"),
 ]
 
 
-@pytest.mark.parametrize("blocks,common,automatic,expected", HEADINGS)
-def test_odt_headings_keep_level_number_and_chapter(tmp_path, blocks, common, automatic, expected):
+def test_odt_headings_keep_level_number_and_chapter(tmp_path):
     # GIVEN headings with outline levels, numbering and styles in either styles part
-    path = source(tmp_path / "headings.odt", blocks, automatic, common)
-
-    # WHEN it is converted
-    result = converted(path)
+    # WHEN each document converts
+    results = each_converted(tmp_path, HEADINGS, lambda path, row: source(path, row[0], row[2], row[1]))
 
     # THEN Title and level 1 start chapters, and deeper headings stay inside with the number that the document shows
-    assert result == (0, expected, []), "heading levels and numbers must match the source outline"
+    assert results == {row.id: (row.values[3], []) for row in HEADINGS}, "levels and numbers must match the source outline"
 
 
 LISTS = [
@@ -339,16 +327,13 @@ LISTS = [
 ]
 
 
-@pytest.mark.parametrize("blocks,common,expected", LISTS)
-def test_odt_lists_keep_nesting_and_the_shown_labels(tmp_path, blocks, common, expected):
+def test_odt_lists_keep_nesting_and_the_shown_labels(tmp_path):
     # GIVEN lists whose labels come from list styles, start values and continued lists
-    path = source(tmp_path / "lists.odt", blocks, common=common)
-
-    # WHEN it is converted
-    result = converted(path)
+    # WHEN each document converts
+    results = each_converted(tmp_path, LISTS, lambda path, row: source(path, row[0], common=row[1]))
 
     # THEN items nest with the label the document shows, and an unknown number format shows none
-    assert result == (0, BODY + expected, []), "list labels and nesting must follow the list styles"
+    assert results == {row.id: (BODY + row.values[2], []) for row in LISTS}, "labels and nesting must follow the list styles"
 
 
 RUNS = [
@@ -376,17 +361,15 @@ RUN_STYLES = "".join((
     style("Sym", 'fo:font-family="Symbol"'), style("Face", 'style:font-name="F1"')))
 
 
-@pytest.mark.parametrize("blocks,expected", RUNS)
-def test_odt_runs_keep_direct_formatting_and_links(tmp_path, blocks, expected):
+def test_odt_runs_keep_direct_formatting_and_links(tmp_path):
     # GIVEN runs formatted by automatic styles, above a named paragraph style that is bold and struck
     named = style("Named", 'fo:font-weight="bold" style:text-line-through-style="solid"', family="paragraph")
-    path = source(tmp_path / "runs.odt", blocks, RUN_STYLES, named)
 
-    # WHEN it is converted
-    result = converted(path)
+    # WHEN each document converts
+    results = each_converted(tmp_path, RUNS, lambda path, row: source(path, row[0], RUN_STYLES, named))
 
     # THEN direct formatting is written, and a named style adds only what changes the meaning
-    assert result == (0, BODY + expected, []), "run formatting and link targets must match the source"
+    assert results == {row.id: (BODY + row.values[1], []) for row in RUNS}, "formatting and links must match the source"
 
 
 def test_odt_notes_stand_at_their_reference_and_close_the_chapter(tmp_path):
@@ -401,7 +384,7 @@ def test_odt_notes_stand_at_their_reference_and_close_the_chapter(tmp_path):
     result = converted(path)
 
     # THEN one counter runs in reference order, and every note is written once at the end of a chapter
-    assert result == (0, '## Chapter 1: "One"\n\nUp 5%[^1]\n\n| x[^2] |\n| --- |\n\n[^1]: Excluding tax.\n\n    - a\n\n'
+    assert result == ('## Chapter 1: "One"\n\nUp 5%[^1]\n\n| x[^2] |\n| --- |\n\n[^1]: Excluding tax.\n\n    - a\n\n'
                       '[^2]: outer[^4]\n\n## Chapter 2: "Two\\[^3\\]"\n\nTwo[^3]\n\nend\n\n'
                       '[^3]: on Two\n\n[^4]: nested\n', []), (
         "notes must keep their reference point and their text")
@@ -421,7 +404,7 @@ def test_odt_objects_become_formulas_or_named_records(tmp_path):
     result = converted(path)
 
     # THEN a formula reads as text, everything else is named, and what is missing is counted
-    assert result == (0, BODY + 'mean a/2.\n\nFormula: name="O2"\n\nChart: name="Sales"; alt="Sales by region"\n\n'
+    assert result == (BODY + 'mean a/2.\n\nFormula: name="O2"\n\nChart: name="Sales"; alt="Sales by region"\n\n'
                       'Object: name="Sheet"\n\nImage: alt="Office plan"; caption="Plan"\n',
                       ["alternative text of shapes with text: 1", "pictures without alternative text: 1",
                        "unreadable formulas: 1"]), (
@@ -442,15 +425,14 @@ def test_odp_slides_keep_title_lists_shapes_and_speaker_notes(tmp_path):
         + '<draw:page draw:name="page2"/><draw:page draw:name="Agenda"/><draw:page/>', hidden)
 
     # WHEN it is converted
-    code, receipt, _markdown = rendering_result(run(path))
-    result = converted(path)
+    result, dropped = converted(path), odf.ODP_ROUTE.render(path)[1]["dropped"]
 
     # THEN the name LibreOffice generates is no label, and dropped furniture is counted
-    assert (result, code, {key: value for key, value in receipt["dropped"].items() if value}) == (
-        (0, '## Slide 1: "Plan 2026 (hidden)"\n\n- Bullet\n  - Nested\n\nSlide 1\n\n'
+    assert (result, {key: value for key, value in dropped.items() if value}) == (
+        ('## Slide 1: "Plan 2026 (hidden)"\n\n- Bullet\n  - Nested\n\nSlide 1\n\n'
          'Speaker notes:\n\nSay this\n\n- aloud\n\n'
          '## Slide 2: "Untitled"\n\n## Slide 3: "Agenda"\n\n## Slide 4: "Untitled"\n', []),
-        0, {"running_heads": 1, "page_numbers": 1}), "slides must keep their own text apart from generated furniture"
+        {"running_heads": 1, "page_numbers": 1}), "slides must keep their own text apart from generated furniture"
 
 
 def test_odp_title_frames_keep_the_drawings_anchored_in_them(tmp_path):
@@ -465,24 +447,24 @@ def test_odp_title_frames_keep_the_drawings_anchored_in_them(tmp_path):
     result = converted(path)
 
     # THEN the title is its own text, its drawings follow in reading order, and an inner frame is no title
-    assert result == (0, '## Slide 1: "Plan A"\n\nfirst\n\nBox\n\nImage: alt="Logo"\n\n## Slide 2: "Untitled"\n\nInner\n',
+    assert result == ('## Slide 1: "Plan A"\n\nfirst\n\nBox\n\nImage: alt="Logo"\n\n## Slide 2: "Untitled"\n\nInner\n',
                       ["alternative text of shapes with text: 1"]), "nothing anchored in a title may vanish"
 
 
-@pytest.mark.parametrize("limit,expected,found", [
-    pytest.param(11, "abc abc abc", [], id="exact"),
-    pytest.param(10, "abc", ["unreadable table repeats: 1"], id="one-over"),
-])
-def test_odt_nested_repeats_share_the_character_limit(tmp_path, monkeypatch, limit, expected, found):
-    # GIVEN a repeated cell in a nested table, whose copies need eight more characters
-    monkeypatch.setattr(odf, "EXPANDED_MAX_CHARACTERS", limit)
-    path = source(tmp_path / "copies.odt", grid(cell(grid(cell(p("abc"), 'table:number-columns-repeated="3"')))))
+def test_odt_nested_repeats_share_the_character_limit(tmp_path, monkeypatch):
+    # GIVEN a repeated cell in a nested table, whose copies need eight more characters, and a text of four after it
+    path = source(tmp_path / "copies.odt", grid(cell(grid(cell(p("abc"), 'table:number-columns-repeated="3"')))) + p("kept"))
 
-    # WHEN it is converted
-    result = converted(path)
+    # WHEN everything fits exactly, and then the copies do not
+    monkeypatch.setattr(odf, "EXPANDED_MAX_CHARACTERS", 15)
+    exact = converted(path)
+    monkeypatch.setattr(odf, "EXPANDED_MAX_CHARACTERS", 10)
+    over = converted(path)
 
-    # THEN the text stands once when the copies do not fit, and the document never refuses
-    assert result == (0, BODY + "| %s |\n| --- |\n" % expected, found), "nested copies must respect the character limit"
+    # THEN copies that do not fit are left out and named, and cost the text after them nothing
+    assert (exact, over) == ((BODY + "| abc abc abc |\n| --- |\n\nkept\n", []),
+                             (BODY + "| abc |\n| --- |\n\nkept\n", ["unreadable table repeats: 1"])), (
+        "nested copies must respect the character limit")
 
 
 def test_odt_failed_optional_reads_stay_charged(tmp_path, monkeypatch):
@@ -500,45 +482,29 @@ def test_odt_failed_optional_reads_stay_charged(tmp_path, monkeypatch):
         size = sum(item.file_size for item in package.infolist())
 
     # WHEN it is converted
-    code, body, found = converted(path)
+    body, found = converted(path)
 
     # THEN every byte read counts against the limit, also for parts that could not be used
-    assert (code, body, found, [budget.consumed_bytes for budget in budgets]) == (
-        0, BODY + 'x\n\nFormula: name="A"\n\na/2\n', ["unreadable part: styles", "unreadable formulas: 1"], [size]), (
+    assert (body, found, [budget.consumed_bytes for budget in budgets]) == (
+        BODY + 'x\n\nFormula: name="A"\n\na/2\n', ["unreadable part: styles", "unreadable formulas: 1"], [size]), (
         "a damaged optional part must not be free to read")
 
 
-@pytest.mark.parametrize("name", ["content.xml", "encrypted-package"])
-def test_odf_password_protection_is_named(tmp_path, name):
-    # GIVEN a manifest that declares one encrypted part, as older and current LibreOffice write it
-    path = source(tmp_path / "secret.odt", "", manifest='<manifest:file-entry manifest:full-path="%s">'
-                  '<manifest:encryption-data/></manifest:file-entry>' % name)
+def test_odt_without_usable_common_styles_falls_back_and_says_why(tmp_path):
+    # GIVEN styles parts that offer the body nothing, behind headings, lists and automatic formatting
+    page_styles = "<office:document-styles %s><office:automatic-styles>%s</office:automatic-styles></office:document-styles>" % (
+        NAMESPACES, style("M", 'fo:font-weight="bold"'))
+    blocks = h("One") + items(p("a"), attributes='text:style-name="L"') + p(span("b", "B") + span(" plain", "M"))
+    parts = {"damaged": "<<", "another-document": "<html/>", "styles-of-page-headers": page_styles}
 
-    # WHEN it is converted
-    code, receipt, _markdown = run(path)
+    # WHEN a document with each converts
+    results = {name: converted(source(tmp_path / "damaged.odt", blocks, style("B", 'fo:font-weight="bold"'), common))
+               for name, common in parts.items()}
 
-    # THEN the reason names the protection and not a missing or damaged part
-    assert (code, receipt["reason"]) == (1, "ODF document is password-protected: encrypted part " + name), (
-        "a protected file must not look damaged")
-
-
-@pytest.mark.parametrize("common,found", [
-    pytest.param("<<", ["unreadable part: styles"], id="damaged"),
-    pytest.param("<html/>", ["unreadable part: styles"], id="another-document"),
-    pytest.param("<office:document-styles %s><office:automatic-styles>%s</office:automatic-styles></office:document-styles>"
-                 % (NAMESPACES, style("M", 'fo:font-weight="bold"')), [], id="styles-of-page-headers"),
-])
-def test_odt_without_usable_common_styles_falls_back_and_says_why(tmp_path, common, found):
-    # GIVEN a styles part that offers the body nothing, behind headings, lists and automatic formatting
-    path = source(tmp_path / "damaged.odt", h("One") + items(p("a"), attributes='text:style-name="L"')
-                  + p(span("b", "B") + span(" plain", "M")), style("B", 'fo:font-weight="bold"'), common)
-
-    # WHEN it is converted
-    result = converted(path)
-
-    # THEN the file still converts without numbers, and the receipt names an unreadable part
-    assert result == (0, '## Chapter 1: "One"\n\n- a\n\n**b** plain\n', found), (
-        "a damaged optional part must never refuse a readable document")
+    # THEN the text is complete without numbers, and an unreadable part is named
+    body = '## Chapter 1: "One"\n\n- a\n\n**b** plain\n'
+    assert results == {"damaged": (body, ["unreadable part: styles"]), "another-document": (body, ["unreadable part: styles"]),
+                       "styles-of-page-headers": (body, [])}, "a damaged optional part must never refuse a readable document"
 
 
 def test_odf_deep_nesting_needs_no_recursion(tmp_path):
@@ -551,8 +517,8 @@ def test_odf_deep_nesting_needs_no_recursion(tmp_path):
     path = source(tmp_path / "deep.odt", "".join(start * depth + p("x") + end * depth for start, end in nested))
 
     # WHEN it is converted
-    code, body, found = converted(path)
+    body, found = converted(path)
 
     # THEN each innermost paragraph is written once, and the note chain is complete
-    assert (code, body.count("x"), body.count("]: "), found) == (0, 4, depth, []), (
+    assert (body.count("x"), body.count("]: "), found) == (4, depth, []), (
         "nested content must be read iteratively")

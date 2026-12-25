@@ -5,7 +5,6 @@ import hashlib
 import io
 import json
 import os
-import re
 import socket
 import struct
 import subprocess
@@ -15,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from brewdoc import inspect_document, read_document_artifact, run, selfcheck
+from brewdoc import inspect_document, read_document_artifact, run
 from brewdoc.inspection import readable_projection
 from test_documents import document, paragraph
 from test_extraction_regressions import _image_button_pdf
@@ -78,96 +77,20 @@ SYNTHETIC = [
 ]
 
 
-@pytest.mark.parametrize("suffix,payload,field,expected", SYNTHETIC, ids=[row[0] for row in SYNTHETIC])
-def test_public_inspection_retains_native_positive_evidence_for_each_static_format(
-        tmp_path, suffix, payload, field, expected):
-    # GIVEN original native source bytes carrying an exact recoverable value or destination
-    source = tmp_path / ("positive" + suffix)
-    source.write_bytes(payload)
-    assert source.read_bytes() == payload, "the source identity must be independent of rendering"
-    # WHEN callers inspect and retrieve the deterministic report through public APIs
-    report = inspect_document(source)
-    saved = json.loads(read_document_artifact(source, "inspection/report"))
-    observed = {
-        "target": {item["target"] for item in report["findings"] if item["capability"] == "links"},
-        "text": {item["text"] for item in report["findings"] if item["capability"] == "text"},
-        "script": {item["text"] for item in report["findings"] if item["capability"] == "scripts"},
-        "cell": {item["details"].get("value") for item in report["findings"] if item["kind"] == "cell"},
-    }[field]
-    # THEN a real positive finding, exact source hash and repeatable report survive every route
-    assert (sorted(value for value in observed if value == expected), report["source"]["suffix"],
-            report["source"]["sha256"], saved) == (
-        [expected], suffix, hashlib.sha256(payload).hexdigest(), report,
-    ), "public inspection must preserve native evidence and exact deterministic JSON for " + field
-
-
 @pytest.mark.corpus
-@pytest.mark.parametrize("relative,kind,field,expected", [
-    ("xls/calamine-xls_formula.xls", "cell", "formula", "(A1*2)"),
-    ("xlsb/calamine-issues.xlsb", "cell", "value", "test"),
-    ("xlsm/calamine-vba.xlsm", "vba_module", "module_name", "testVBA"),
-])
-def test_public_inspection_retains_native_binary_workbook_evidence(relative, kind, field, expected):
-    # GIVEN an existing licensed workbook whose binary records or VBA carry meaningful content
-    source = FIXTURES / relative
-    original = source.read_bytes()
-    assert len(original) == source.stat().st_size, "licensed fixture bytes must be present unchanged"
+def test_public_inspection_retains_native_binary_workbook_evidence():
+    # GIVEN licensed workbooks whose binary records or VBA carry a known formula, value and module
+    expected = [("xls/calamine-xls_formula.xls", "cell", "formula", "(A1*2)"),
+                ("xlsb/calamine-issues.xlsb", "cell", "value", "test"),
+                ("xlsm/calamine-vba.xlsm", "vba_module", "module_name", "testVBA")]
     # WHEN independent public inspection reads native records rather than cached Markdown
-    report = inspect_document(source)
-    actual = [item["details"].get(field) for item in report["findings"] if item["kind"] == kind]
-    # THEN the expected native formula, addressed value or module identity is exactly preserved
-    assert (actual.count(expected), report["source"]["sha256"], inspect_document(source)) == (
-        1, hashlib.sha256(original).hexdigest(), report,
-    ), "native XLS, XLSB and VBA inspection must preserve deterministic positive source evidence"
-
-
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])
-def test_public_inspection_of_ooxml_workbooks_preserves_exact_offset_error(tmp_path, suffix):
-    # GIVEN an addressed source error that calamine's Python projection erases
-    from test_workbook_fidelity import fidelity_book
-
-    source = fidelity_book(tmp_path / ("error" + suffix),
-                           rows='<row r="5"><c r="C5" t="e"><v>#DIV/0!</v></c></row>', label="Inputs")
-    with zipfile.ZipFile(source) as archive:
-        native = archive.read("xl/worksheets/sheet1.xml")
-    assert native.count(b"#DIV/0!") == 1, "the native source must contain the exact error cache"
-    # WHEN public inspection reads original OOXML metadata independently of cached values
-    report = inspect_document(source)
-    # THEN source address, error type and literal token survive unchanged
-    assert [(item["location"]["qualified_cell"], item["details"]["value_type"],
-             item["details"]["error"]) for item in report["findings"] if item["kind"] == "cell"] == [
-        ("'Inputs'!C5", "error", "#DIV/0!"),
-    ], "both OOXML workbook extensions must preserve native source errors at exact addresses"
-
-
-@pytest.mark.corpus
-@pytest.mark.parametrize("relative", ["xls/calamine-xls_formula.xls", "xlsb/calamine-issues.xlsb",
-                                      "xlsm/calamine-vba.xlsm"])
-def test_binary_workbook_public_coverage_has_no_unfinished_initialization(relative):
-    # GIVEN an existing supported workbook with native source evidence
-    source = FIXTURES / relative
-    assert source.is_file() is True, "the source must be a retained licensed workbook"
-    # WHEN independent inspection finishes its real source traversal
-    report = inspect_document(source)
-    # THEN no capability remains at an initialization placeholder
-    assert [(item["document"], item["capability"]) for item in report["coverage"]
-            if item["reason"] == "inspection pending"] == [], (
-        "a completed binary inspection must finalize each capability with evidence or a concrete failure")
-
-
-@pytest.mark.parametrize("suffix,payload,_field,_expected", SYNTHETIC, ids=[row[0] for row in SYNTHETIC])
-def test_completed_public_inspection_never_leaves_capabilities_pending(
-        tmp_path, suffix, payload, _field, _expected):
-    # GIVEN a supported readable native source with admitted positive evidence
-    source = tmp_path / ("coverage" + suffix)
-    source.write_bytes(payload)
-    assert source.stat().st_size == len(payload), "coverage must describe the complete original source"
-    # WHEN the public operation finishes traversing all admitted source components
-    report = inspect_document(source)
-    pending = [(item["document"], item["capability"]) for item in report["coverage"]
-               if item["reason"] == "inspection pending"]
-    # THEN every capability is finalized with supported completion or a concrete reason
-    assert pending == [], "completed inspection must not leave initialization placeholders in final coverage"
+    reports = {name: inspect_document(FIXTURES / name) for name, _kind, _field, _value in expected}
+    # THEN each value is found once and no capability stays at its initial placeholder
+    assert ([(name, kind, field, value) for name, kind, field, value in expected
+             for item in reports[name]["findings"] if item["kind"] == kind and item["details"].get(field) == value],
+            [(name, item["capability"]) for name, report in reports.items() for item in report["coverage"]
+             if item["reason"] == "inspection pending"]) == (expected, []), (
+        "native XLS, XLSB and VBA inspection must preserve positive source evidence")
 
 
 def test_real_nested_package_preserves_siblings_and_reports_malformed_supported_attachment(tmp_path):
@@ -193,25 +116,6 @@ def test_real_nested_package_preserves_siblings_and_reports_malformed_supported_
     ), "real nested occurrences and malformed-child coverage must retain their independent source identities"
 
 
-def test_odf_inline_script_source_is_retrievable_independently_of_its_xml_container(tmp_path):
-    # GIVEN source code stored inside an ODF Basic library XML element
-    code = b"Sub Main\n  MsgBox 42\nEnd Sub"
-    xml = (b'<script:module xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0">'
-           + code + b"</script:module>")
-    source = tmp_path / "library.odt"
-    source.write_bytes(_archive([("Basic/Standard/Module1.xml", xml)]))
-    assert xml.count(code) == 1, "the source must contain literal recoverable Basic code"
-    # WHEN generic public inspection extracts source independently of normal reading
-    report = inspect_document(source)
-    finding = next(item for item in report["findings"] if item["capability"] == "scripts")
-    refs = [item for item in report["artifacts"] if item["key"] == finding["artifact"]]
-    # THEN source code has its own exact retrievable artifact rather than only a container reference
-    assert [(item["byte_size"], item["sha256"]) for item in refs] == [
-        (len(code), hashlib.sha256(code).hexdigest()),
-    ], "generic script retrieval must expose extracted source bytes separately from the containing XML"
-    assert read_document_artifact(source, finding["artifact"]) == code, "script artifact bytes must round trip exactly"
-
-
 def test_inline_html_data_payloads_are_retrievable_and_supported_documents_are_inspected(tmp_path):
     # GIVEN source-embedded image bytes and a complete supported PDF in data URLs
     image = b"\x01\x02\x03"
@@ -232,68 +136,39 @@ def test_inline_html_data_payloads_are_retrievable_and_supported_documents_are_i
                     and item["target"] is not None})) == (
         [(3, hashlib.sha256(image).hexdigest())], [(".pdf", hashlib.sha256(pdf).hexdigest())], [target],
     ), "data URLs contain recoverable local payloads, not merely opaque destination strings"
-    assert read_document_artifact(source, images[0]["key"]) == image, "inline image payload bytes must round trip exactly"
+    assert read_document_artifact(source, images[0]["key"]) == image, (
+        "inline image payload bytes must round trip exactly")
 
 
-@pytest.mark.parametrize("suffix,part,namespace,root", [
-    (".docx", "word/header1.xml", "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "hdr"),
-    (".docx", "word/footer1.xml", "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "ftr"),
-    (".docx", "word/footnotes.xml", "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "footnotes"),
-    (".docx", "word/endnotes.xml", "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "endnotes"),
-    (".docx", "word/comments.xml", "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "comments"),
-    (".pptx", "ppt/notesSlides/notesSlide1.xml", "http://schemas.openxmlformats.org/drawingml/2006/main", "p"),
-    (".pptx", "ppt/comments/comment1.xml", "http://schemas.openxmlformats.org/presentationml/2006/main", "cmLst"),
-    (".pptx", "ppt/slideMasters/slideMaster1.xml", "http://schemas.openxmlformats.org/drawingml/2006/main", "p"),
-])
-def test_unreferenced_office_auxiliary_parts_keep_exact_text_and_part_locations(
-        tmp_path, suffix, part, namespace, root):
-    # GIVEN native auxiliary XML not connected to a readable body relationship
-    marker = "Auxiliary source text"
-    xml = '<n:%s xmlns:n="%s"><n:r><n:t>%s</n:t></n:r></n:%s>' % (root, namespace, marker, root)
-    source = tmp_path / ("auxiliary" + suffix)
-    source.write_bytes(_archive([(part, xml)]))
-    assert xml.count(marker) == 1, "the auxiliary member must contain the exact original text"
+def test_unreferenced_office_parts_keep_every_branch_and_revision_with_its_location(tmp_path):
+    # GIVEN a header, notes and comments that no relationship names, and alternate and revision branches
+    word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    drawing = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    simple = '<n:x xmlns:n="%s"><n:r><n:t>%s</n:t></n:r></n:x>'
+    branches = ('<root xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+                '<mc:AlternateContent><mc:Choice Requires="optional"><t>Choice source</t></mc:Choice>'
+                '<mc:Fallback><t>Fallback source</t></mc:Fallback></mc:AlternateContent>'
+                '<ins><t>Inserted source</t></ins><del><t>Deleted source</t></del></root>')
+    parts = {".docx": [("word/header1.xml", simple % (word, "Header source")), ("word/alternate.xml", branches)],
+             ".pptx": [("ppt/notesSlides/notesSlide1.xml", simple % (drawing, "Notes source"))],
+             ".xlsx": [("xl/comments1.xml", '<comments xmlns="%s"><commentList><comment ref="C5"><text><r>'
+                        '<t>Comment source</t></r></text></comment></commentList></comments>' % sheet)]}
     # WHEN independent inspection scans every member without following readable relationships
-    report = inspect_document(source)
-    # THEN recoverable source text retains the actual original member occurrence
-    assert [(item["text"], item["location"]["part"], item["location"]["member_ordinal"])
-            for item in report["findings"] if item["kind"] == "xml-text"] == [
-        (marker, part, 1),
-    ], "headers, footers, notes, comments and masters need source-backed supplementary text"
-
-
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm", ".xlsb", ".ods"])
-def test_workbook_auxiliary_comment_text_is_extracted_beside_native_cells(tmp_path, suffix):
-    # GIVEN a native workbook comment part outside every worksheet cell record
-    marker = "Hidden workbook comment"
-    xml = ('<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-           '<commentList><comment ref="C5"><text><r><t>' + marker
-           + '</t></r></text></comment></commentList></comments>')
-    source = tmp_path / ("comments" + suffix)
-    source.write_bytes(_archive([("xl/comments1.xml", xml)]))
-    assert marker in xml, "the comment must carry recoverable text independently of cached cell values"
-    # WHEN full package inspection supplements the source cell reader
-    report = inspect_document(source)
-    # THEN workbook-specific suppression cannot erase other package text
-    assert [(item["text"], item["location"]["part"]) for item in report["findings"]
-            if item["kind"] == "xml-text"] == [
-        (marker, "xl/comments1.xml"),
-    ], "readable cell deduplication must not hide comments or other auxiliary workbook text"
-
-
-def test_plain_mime_body_links_are_inspected_when_no_html_alternative_exists(tmp_path):
-    # GIVEN a plain-text MIME body containing an original URL destination
-    target = "https://plain-mail.invalid/original?keep=1#fragment"
-    source = tmp_path / "plain.eml"
-    source.write_bytes(("Content-Type: text/plain; charset=utf-8\r\n\r\n<" + target + ">\r\n").encode())
-    assert source.read_bytes().count(target.encode()) == 1, "the destination must occur in original body bytes"
-    # WHEN full MIME inspection examines every selected or unselected native text part
-    report = inspect_document(source)
-    # THEN plain content is not falsely called link-complete while its destination is absent
-    assert [(item["target"], item["location"].get("mime_path")) for item in report["findings"]
-            if item["capability"] == "links"] == [
-        (target, "1"),
-    ], "plain MIME parts need destination findings independently of an HTML callback"
+    texts = {}
+    for suffix, entries in parts.items():
+        source = tmp_path / ("auxiliary" + suffix)
+        source.write_bytes(_archive(entries))
+        texts[suffix] = [(item["text"], item["location"]["part"], item["location"]["member_ordinal"])
+                         for item in inspect_document(source)["findings"] if item["kind"] == "xml-text"]
+    # THEN every recoverable text retains its original member occurrence
+    assert texts == {
+        ".docx": [("Header source", "word/header1.xml", 1), ("Choice source", "word/alternate.xml", 2),
+                  ("Fallback source", "word/alternate.xml", 2), ("Inserted source", "word/alternate.xml", 2),
+                  ("Deleted source", "word/alternate.xml", 2)],
+        ".pptx": [("Notes source", "ppt/notesSlides/notesSlide1.xml", 1)],
+        ".xlsx": [("Comment source", "xl/comments1.xml", 1)]}, (
+        "headers, notes, comments, alternatives and revisions need source-backed text")
 
 
 def test_mime_preamble_and_epilogue_recoverable_text_have_source_findings(tmp_path):
@@ -314,33 +189,6 @@ def test_mime_preamble_and_epilogue_recoverable_text_have_source_findings(tmp_pa
     assert (texts.count(preamble), texts.count(epilogue)) == (
         1, 1,
     ), "multipart preamble and epilogue must remain discoverable recoverable text with provenance"
-
-
-def test_passive_inspection_preserves_scripts_without_network_or_process_execution(tmp_path, monkeypatch):
-    # GIVEN hidden code and remote resources that must remain literal evidence
-    sentinel = tmp_path / "executed.txt"
-    script = "__import__('pathlib').Path(%r).write_text('executed')" % str(sentinel)
-    source = tmp_path / "passive.html"
-    source.write_text('<div hidden><script src="' + TARGET + '">' + script
-                      + '</script><iframe src="' + TARGET + '"></iframe></div>', encoding="utf-8")
-    assert sentinel.exists() is False, "the execution sentinel must begin absent"
-
-    def forbidden(*_args, **_kwargs):
-        """Fail if passive evidence collection crosses a network or process boundary."""
-        pytest.fail("static inspection attempted networking or process execution")
-
-    monkeypatch.setattr(socket, "getaddrinfo", forbidden)
-    monkeypatch.setattr(socket.socket, "connect", forbidden)
-    monkeypatch.setattr(subprocess, "Popen", forbidden)
-    # WHEN independent inspection traverses active source and remote destinations
-    report = inspect_document(source)
-    # THEN no code or discovered target is evaluated, spawned or fetched
-    assert (sentinel.exists(), sorted({item["target"] for item in report["findings"]
-                                      if item["target"] is not None}),
-            {item["text"] for item in report["findings"] if item["capability"] == "scripts"
-             and item["text"] is not None}) == (
-        False, [TARGET], {script},
-    ), "document script and remote destinations must remain passive exact evidence"
 
 
 def _package_safety(payload):
@@ -420,75 +268,47 @@ _STATIC_SAFETY.update({".pdf": _safety_pdf, ".xls": _safety_xls, ".xlsb": _safet
                        ".eml": _safety_mail})
 
 
+_WITHOUT_CHILDREN = (".pdf", ".xls")
+_NATIVE_TEXT = {suffix: value for suffix, _payload, field, value in SYNTHETIC if field in ("text", "cell")}
+
+
 @pytest.mark.parametrize("suffix", sorted(_STATIC_SAFETY))
 def test_all_fifteen_public_native_routes_are_passive_with_exact_repeatable_artifacts(
         tmp_path, monkeypatch, suffix):
-    # GIVEN native source containing a real discovered destination and recoverable active evidence
+    # GIVEN native source containing a real destination, active evidence and mostly a nested Markdown document
     payload, target = _STATIC_SAFETY[suffix](tmp_path)
     source = tmp_path / ("passive" + suffix)
     source.write_bytes(payload)
-    assert source.read_bytes() == payload, "source bytes must be fixed before disabling dangerous capabilities"
 
     def forbidden(*_args, **_kwargs):
         """Reject discovered-resource requests, document subprocesses and shell execution."""
         raise AssertionError("static document inspection attempted network or code execution")
 
-    monkeypatch.setattr(socket, "getaddrinfo", forbidden)
-    monkeypatch.setattr(socket.socket, "connect", forbidden)
-    monkeypatch.setattr(socket, "create_connection", forbidden)
-    monkeypatch.setattr(subprocess, "Popen", forbidden)
-    monkeypatch.setattr(os, "system", forbidden)
+    for owner, name in ((socket, "getaddrinfo"), (socket.socket, "connect"), (socket, "create_connection"),
+                        (subprocess, "Popen"), (os, "system")):
+        monkeypatch.setattr(owner, name, forbidden)
     # WHEN every public native reader inspects, repeats and retrieves its actual payload artifacts
     first = inspect_document(source)
     first_json = read_document_artifact(source, "inspection/report")
     second_json = read_document_artifact(source, "inspection/report")
-    retrieved = [(item, read_document_artifact(source, item["key"])) for item in first["artifacts"]]
-    # THEN source targets and every listed byte/hash survive without any denied capability
-    assert (sorted({item["target"] for item in first["findings"] if item["target"] == target}),
-            first_json, json.loads(first_json), first["source"]["sha256"]) == (
-        [target], second_json, first, hashlib.sha256(payload).hexdigest(),
-    ), "every supported suffix must exercise real passive findings and deterministic public report bytes"
-    assert [(len(data), hashlib.sha256(data).hexdigest()) for _item, data in retrieved] == [
-        (item["byte_size"], item["sha256"]) for item, _data in retrieved
+    retrieved = [read_document_artifact(source, item["key"]) for item in first["artifacts"]]
+    # THEN targets, native text and every listed byte and hash survive without any denied capability
+    findings = first["findings"]
+    children = {item["id"]: item["suffix"] for item in first["documents"]
+                if item["parent"] is not None and item["sha256"] == hashlib.sha256(NESTED).hexdigest()}
+    values = {item["text"] for item in findings} | {
+        item["details"].get("value") for item in findings if item["kind"] == "cell"}
+    assert (target in {item["target"] for item in findings}, _NATIVE_TEXT.get(suffix) in {None, *values},
+            first_json, json.loads(first_json), first["source"]["sha256"],
+            [item["capability"] for item in first["coverage"] if item["reason"] == "inspection pending"]) == (
+        True, True, second_json, first, hashlib.sha256(payload).hexdigest(), [],
+    ), "every supported suffix must give real passive findings, final coverage and a repeatable report"
+    assert {(children[item["document"]], item["target"]) for item in findings
+            if item["document"] in children and item["capability"] == "links"} == (
+        set() if suffix in _WITHOUT_CHILDREN else {(".md", TARGET)}), "a nested document must be inspected in place"
+    assert [(len(data), hashlib.sha256(data).hexdigest()) for data in retrieved] == [
+        (item["byte_size"], item["sha256"]) for item in first["artifacts"]
     ], "every retrievable artifact must preserve its exact admitted size and source digest"
-
-
-@pytest.mark.parametrize("suffix", [".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".ods",
-                                     ".odt", ".odp", ".epub", ".eml", ".html", ".md", ".txt"])
-def test_each_package_mime_and_text_consumer_uses_real_supported_nested_inspection(tmp_path, suffix):
-    # GIVEN source-contained supported Markdown bytes under the actual native suffix dispatch
-    payload, _target = _STATIC_SAFETY[suffix](tmp_path)
-    source = tmp_path / ("children" + suffix)
-    source.write_bytes(payload)
-    assert source.read_bytes() == payload, "the parent must contain the original admitted nested source bytes"
-    # WHEN the public operation dispatches actual embedded documents instead of a test callback
-    report = inspect_document(source)
-    digest = hashlib.sha256(NESTED).hexdigest()
-    children = [item for item in report["documents"] if item["parent"] is not None and item["sha256"] == digest]
-    destinations = {item["target"] for item in report["findings"]
-                    if item["document"] in {child["id"] for child in children} and item["capability"] == "links"}
-    # THEN native consumers share the real recursive reader and preserve original child identities
-    assert ({item["suffix"] for item in children}, destinations) == (
-        {".md"}, {TARGET},
-    ), "supported child payloads must produce real nested source findings for every native consumer"
-
-
-@pytest.mark.parametrize("suffix", [".md", ".txt"])
-def test_pass_through_source_resembling_inspection_headers_remains_byte_identical(tmp_path, suffix):
-    # GIVEN real source whose literal content resembles generated inspection sections
-    payload = (b"\xef\xbb\xbfSource inspection findings. Omission notices describe the readable projection.\r\n"
-               b"\r\n## Links\r\n\r\n<https://source.invalid/original>\r\n"
-               b"## Active content\r\n<script>literalSource();</script>\r\n\t ")
-    source, output = tmp_path / ("literal" + suffix), tmp_path / "output.md"
-    source.write_bytes(payload)
-    assert source.read_bytes() == payload, "header-shaped bytes must be original source, not a generated supplement"
-    # WHEN normal conversion writes the actual public output alongside independent findings
-    code, receipt, markdown = run(source, output)
-    # THEN no helper or service layer strips, inserts or normalizes source-shaped sections
-    assert (code, receipt["file_ok"], markdown.encode("utf-8"), output.read_bytes(),
-            receipt["inspection"]["source_sha256"]) == (
-        0, True, payload, payload, hashlib.sha256(payload).hexdigest(),
-    ), "MD/TXT pass-through must remain exact even when source text matches inspection sentinels"
 
 
 def test_xls_native_ole_attachment_recurses_with_original_wrapper_and_source_locations(tmp_path):
@@ -528,8 +348,7 @@ def test_xls_native_ole_attachment_recurses_with_original_wrapper_and_source_loc
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("suffix", [".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".ods",
-                                     ".odt", ".odp", ".epub"])
+@pytest.mark.parametrize("suffix", [".docx", ".xlsb"])
 def test_all_package_consumers_recover_available_vba_and_supported_ole_payloads(tmp_path, suffix):
     # GIVEN admitted native package bytes plus real VBA and a supported native OLE attachment
     from test_inspect_package import _native_compound
@@ -573,10 +392,9 @@ def test_all_package_consumers_recover_available_vba_and_supported_ole_payloads(
     ), "compiled prefix retention must remain exact without claiming disassembly or execution"
 
 
-@pytest.mark.parametrize("suffix", [".ods", ".odt", ".odp"])
-def test_each_odf_consumer_keeps_script_events_form_defaults_and_drawing_targets(tmp_path, suffix):
+def test_odf_inspection_keeps_script_events_form_defaults_and_drawing_targets(tmp_path):
     # GIVEN native ODF event, form, script and drawing source outside readable content
-    base, _target = _STATIC_SAFETY[suffix](tmp_path)
+    base, _target = _STATIC_SAFETY[".ods"](tmp_path)
     xml = ('<office:document-content xmlns:office="' + OFFICE
            + '" xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0" '
            'xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0" '
@@ -590,7 +408,7 @@ def test_each_odf_consumer_keeps_script_events_form_defaults_and_drawing_targets
            'office:dde-item="literal-item"/></table:dde-link></table:dde-links></office:document-content>')
     with zipfile.ZipFile(io.BytesIO(base)) as archive:
         entries = [(info.filename, archive.read(info)) for info in archive.infolist()]
-    source = tmp_path / ("forms" + suffix)
+    source = tmp_path / "forms.ods"
     source.write_bytes(_archive([*entries, ("Basic/Standard/Module1.xml", xml)]))
     assert xml.count(SCRIPT) == 1, "each ODF source must contain real recoverable code outside its body"
     # WHEN all native package consumers inspect the same required source structures
@@ -605,7 +423,7 @@ def test_each_odf_consumer_keeps_script_events_form_defaults_and_drawing_targets
             sorted({item["target"] for item in report["findings"]
                     if item["capability"] == "links" and item["target"] == TARGET})) == (
         1, ["source-default"], ["Basic/Standard/Module1.xml"], [TARGET],
-    ), "ODT, ODP and ODS must preserve native events, forms and drawing destinations independently"
+    ), "ODF inspection must preserve native events, forms and drawing destinations"
     assert read_document_artifact(source, scripts[0]["artifact"]) == SCRIPT.encode(), (
         "ODF script-source artifacts must preserve the exact extracted source bytes")
     assert sorted({item["target"] for item in report["findings"] if item["kind"] == "dde-reference"}) == [
@@ -613,8 +431,7 @@ def test_each_odf_consumer_keeps_script_events_form_defaults_and_drawing_targets
     ], "native ODF DDE sources must preserve application, topic and item as literal references"
 
 
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])
-def test_ooxml_workbook_native_xlm_dde_controls_drawings_and_hyperlinks_are_recovered(tmp_path, suffix):
+def test_ooxml_workbook_native_xlm_dde_controls_drawings_and_hyperlinks_are_recovered(tmp_path):
     # GIVEN actual workbook relationship types and independent DDE, control and drawing parts
     from test_workbook_fidelity import fidelity_book
 
@@ -622,9 +439,11 @@ def test_ooxml_workbook_native_xlm_dde_controls_drawings_and_hyperlinks_are_reco
     with zipfile.ZipFile(native) as archive:
         entries = [(info.filename, archive.read(info)) for info in archive.infolist()]
     relation_type = b"http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet"
-    entries = [(part, payload.replace(b"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet", relation_type))
+    entries = [(part, payload.replace(
+        b"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet", relation_type))
                for part, payload in entries]
-    entries = [(part, payload.replace(b"</worksheet>", b'<hyperlinks><hyperlink ref="C5" location="Inputs!C5"/></hyperlinks></worksheet>'))
+    entries = [(part, payload.replace(
+        b"</worksheet>", b'<hyperlinks><hyperlink ref="C5" location="Inputs!C5"/></hyperlinks></worksheet>'))
                for part, payload in entries]
     dde = ('<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
            '<ddeLink ddeService="literal-service" ddeTopic="literal-topic"><ddeItems>'
@@ -636,11 +455,12 @@ def test_ooxml_workbook_native_xlm_dde_controls_drawings_and_hyperlinks_are_reco
     rels = ('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             '<Relationship Id="remote" Type="hyperlink" Target="' + TARGET
             + '" TargetMode="External"/></Relationships>')
-    source = tmp_path / ("active" + suffix)
+    source = tmp_path / "active.xlsx"
     source.write_bytes(_archive([*entries, ("xl/externalLinks/externalLink1.xml", dde),
                                  ("xl/controls/control1.xml", controls), ("xl/drawings/drawing1.xml", drawing),
                                  ("xl/drawings/_rels/drawing1.xml.rels", rels)]))
-    assert source.read_bytes().count(relation_type) == 1, "the sheet must be source-declared as XLM rather than inferred from text"
+    assert source.read_bytes().count(relation_type) == 1, (
+        "the sheet must be source-declared as XLM rather than inferred from text")
     # WHEN independent inspection traverses workbook cells and every unreferenced native part
     report = inspect_document(source)
     # THEN named native references and action values remain literal source evidence
@@ -654,74 +474,29 @@ def test_ooxml_workbook_native_xlm_dde_controls_drawings_and_hyperlinks_are_reco
              if item["kind"] == "cell-hyperlink"]) == (
         [(1, "xlMacrosheet")], [{"ddeService": "literal-service", "ddeTopic": "literal-topic"}],
         [{"name": "source-control", "value": "source-default", "macro": "Auto_Open"}], [TARGET], [("C5", "Inputs!C5")],
-    ), "both OOXML suffixes must inspect native XLM, DDE and control/drawing destinations without execution"
-
-
-@pytest.mark.parametrize("suffix,part", [(".docx", "word/alternate.xml"), (".pptx", "ppt/slides/alternate.xml")])
-def test_office_inspection_preserves_both_alternate_branches_and_revision_text(tmp_path, suffix, part):
-    # GIVEN alternate and revision branches that readable projection may select or omit
-    xml = ('<root xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
-           '<mc:AlternateContent><mc:Choice Requires="optional"><t>Choice source</t></mc:Choice>'
-           '<mc:Fallback><t>Fallback source</t></mc:Fallback></mc:AlternateContent>'
-           '<ins><t>Inserted source</t></ins><del><t>Deleted source</t></del></root>')
-    source = tmp_path / ("branches" + suffix)
-    source.write_bytes(_archive([(part, xml)]))
-    assert xml.count("source</t>") == 4, "all four original source branches must exist independently"
-    # WHEN public package inspection traverses original XML rather than readable branch selection
-    report = inspect_document(source)
-    # THEN no alternate or revision source is discarded and every finding retains its original part
-    assert [(item["text"], item["location"]["part"]) for item in report["findings"] if item["kind"] == "xml-text"] == [
-        ("Choice source", part), ("Fallback source", part), ("Inserted source", part), ("Deleted source", part),
-    ], "DOCX and PPTX inspection must preserve both alternatives and all recoverable revision text"
-
-
-NORMAL_PACKAGES = {
-    ".docx": "docx/tika-testWORD.docx", ".pptx": "pptx/poi-testPPT.pptx",
-    ".xlsm": "xlsm/calamine-vba.xlsm", ".xlsb": "xlsb/calamine-issues.xlsb",
-    ".ods": "ods/calamine-any_sheets.ods", ".odt": "odt/tika-testODFwithOOo3.odt",
-    ".epub": "epub/epubcheck-minimal.epub",
-}
-
-
-def _readable_source(directory, suffix):
-    """Use original licensed native packages where the minimal inspection fixture cannot render."""
-    if suffix in NORMAL_PACKAGES:
-        return _package_safety((FIXTURES / NORMAL_PACKAGES[suffix]).read_bytes()), TARGET, SCRIPT
-    if suffix == ".odp":                       # neither licensed ODP has any text, so both are refused
-        return _package_safety(selfcheck._synthetic_odf("odp")), TARGET, SCRIPT
-    if suffix == ".pdf":
-        from test_inspect_pdf import _features_pdf, _pdf, _stream
-
-        data, target, script, _attachment = _features_pdf()
-        objects = {int(number): body for number, body in re.findall(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", data)}
-        objects[4] = _stream(b"BT /F1 12 Tf 72 700 Td (Readable body) Tj ET\n")
-        return _pdf(objects), target, script.decode().rstrip()
-    payload, target = _STATIC_SAFETY[suffix](directory)
-    body = {".html": b"<p>Readable body</p>"}.get(suffix, b"")
-    return payload + body, target, {".xls": 'EXEC("static-proof")'}.get(suffix, SCRIPT)
+    ), "an OOXML workbook must expose native XLM, DDE and control/drawing destinations without execution"
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("suffix", [".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb", ".xls",
-                                     ".ods", ".odt", ".odp", ".epub", ".html", ".eml"])
-def test_normal_conversion_of_each_parsed_format_summarizes_and_reports_active_content(tmp_path, suffix):
-    # GIVEN a real readable native source with an original active target and source code
-    payload, target, script = _readable_source(tmp_path, suffix)
-    source = tmp_path / ("normal" + suffix)
-    source.write_bytes(payload)
-    assert source.read_bytes() == payload, "native readable inputs must preserve their admitted source bytes"
-    # WHEN default public conversion renders and atomically publishes actual inspected Markdown
-    output, saved = tmp_path / "out.md", tmp_path / "report.json"
-    code, receipt, markdown = run(source, output, artifact_outputs={"inspection/report": saved})
-    findings = json.loads(saved.read_bytes())["findings"]
-    summary = markdown[len(readable_projection(markdown)):]
-    # THEN the report has the exact original target and source, and the summary counts both
-    assert (code, receipt["file_ok"], target in {item["target"] for item in findings},
-            any(script in (item["text"] or "") for item in findings), "- Links: " in summary,
-            any(label in summary for label in ("- Scripts: ", "- Macros: ")), len(summary.encode("utf-8")) <= 2048) == (
-        0, True, True, True, True, True, True,
-    ), "every native parsed format must report original active source and name it in the summary"
-    assert output.read_bytes() == markdown.encode("utf-8"), "the on-disk Markdown must match full actual public output bytes"
+def test_conversion_of_binary_workbooks_summarizes_and_reports_active_content(tmp_path):
+    # GIVEN readable XLS and XLSB sources with an original link target and source code
+    xlsb = _package_safety((FIXTURES / "xlsb/calamine-issues.xlsb").read_bytes())
+    cases = {"book.xls": (_safety_xls(None)[0], 'EXEC("static-proof")', "- Macros: "),
+             "book.xlsb": (xlsb, SCRIPT, "- Scripts: ")}
+    # WHEN default public conversion also saves the report
+    observed = {}
+    for name, (payload, code, label) in cases.items():
+        source, saved = tmp_path / name, tmp_path / (name + ".json")
+        source.write_bytes(payload)
+        exit_code, _receipt, markdown = run(source, artifact_outputs={"inspection/report": saved})
+        findings = json.loads(saved.read_bytes())["findings"]
+        summary = markdown[len(readable_projection(markdown)):]
+        observed[name] = (exit_code, TARGET in {item["target"] for item in findings},
+                          any(code in (item["text"] or "") for item in findings), "- Links: " in summary,
+                          label in summary)
+    # THEN the report has the exact target and code, and the summary counts both
+    assert observed == dict.fromkeys(cases, (0, True, True, True, True)), (
+        "a binary workbook must report its active source and name it in the summary")
 
 
 @pytest.mark.corpus

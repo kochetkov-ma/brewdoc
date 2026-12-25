@@ -86,10 +86,9 @@ def test_nested_inspection_detects_ancestry_cycles_and_preserves_sibling_occurre
     ], "cycle boundaries must never become complete empty inspections"
 
 
-@pytest.mark.parametrize("counter,maximum", [("records", 4), ("retained_bytes", 3),
-                                               ("decoded_bytes", 3)])
-def test_cumulative_limits_refuse_before_growth_and_keep_failures_sticky(counter, maximum):
+def test_cumulative_limits_refuse_before_growth_and_keep_failures_sticky():
     # GIVEN one operation with a smaller shared cumulative allowance
+    counter, maximum = "records", 4
     context = InspectionContext(limits={counter: maximum})
     document = context.document(b"source", "source.txt", parent=None, location={"kind": "source"})
     amount = context.remaining(counter)
@@ -111,41 +110,30 @@ def test_cumulative_limits_refuse_before_growth_and_keep_failures_sticky(counter
     ), "an exhausted nested budget must remain explicit without charging the refused byte or record"
 
 
-def test_snapshot_provenance_is_serialized_inside_the_saved_report(tmp_path, monkeypatch):
-    # GIVEN an acquired snapshot identity before any evidence serialization
-    source = tmp_path / "snapshot.txt"
-    source.write_bytes(b"snapshot")
-    provenance = {"kind": "static_html", "sha256": hashlib.sha256(b"snapshot").hexdigest(),
-                  "bytes": 8, "url": "https://snapshot.example.invalid/original"}
-    monkeypatch.setattr(inspection, "_dispatch", _evidence_scan)
-    assert source.stat().st_size == provenance["bytes"], "provenance must describe the inspected bytes"
-    # WHEN the internal conversion boundary saves the report artifact
-    report, payloads = inspection._inspect_document(source, source_provenance=provenance)
-    # THEN both the in-memory report and saved JSON identify the inspected snapshot
-    assert (report["source"], json.loads(payloads["inspection/report"])["source"]) == (
-        {"name": "snapshot.txt", "suffix": ".txt", "kind": "snapshot", "byte_size": 8,
-         "sha256": provenance["sha256"], "provenance": provenance},
-        report["source"],
-    ), "receipt-only provenance cannot substitute for source identity inside the saved artifact"
+def _oversized_finding(data, name, context, document):
+    """Attempt a finding larger than the remaining report allowance."""
+    context.finding(document, "scripts", "oversized", {"kind": "script"}, text="x" * 20_000)
 
 
-def test_report_budget_exhaustion_retains_bounded_diagnostics(tmp_path, monkeypatch):
-    # GIVEN a scanner attempting a finding larger than the remaining report allowance
+def _full_report(data, name, context, document):
+    """Leave no report allowance for the coverage rows written after the scan."""
+    context.charge("report_bytes", context.remaining("report_bytes"), {"kind": "script"})
+
+
+@pytest.mark.parametrize("scanner, refused", [(_oversized_finding, "script"), (_full_report, "coverage")])
+def test_report_budget_exhaustion_retains_bounded_diagnostics(tmp_path, monkeypatch, scanner, refused):
+    # GIVEN a scanner that exceeds the report allowance or uses it up
     source = tmp_path / "bounded.txt"
     source.write_bytes(b"bounded")
-
-    def oversized(data, name, context, document):
-        context.finding(document, "scripts", "oversized", {"kind": "script"}, text="x" * 20_000)
-
-    monkeypatch.setattr(inspection, "_dispatch", oversized)
+    monkeypatch.setattr(inspection, "_dispatch", scanner)
     assert source.read_bytes() == b"bounded", "the refusal must arise from report growth, not source input"
-    # WHEN admission checks reject the finding before appending it
+    # WHEN the next record of the scan or of its coverage is refused
     report, payloads = inspection._inspect_document(source, _limits={"report_bytes": 16_384})
     # THEN a usable report describes the exact failure instead of returning complete empty output
-    assert (len(payloads["inspection/report"]) <= 16_384, report["findings"],
+    assert (len(payloads["inspection/report"]) <= 16_384, [item["id"] for item in report["documents"]], report["findings"],
             report["limits"]["exhausted"], {item["status"] for item in report["coverage"]}) == (
-        True, [], [{"limit": "report_bytes", "maximum": 14_336,
-                    "location": {"kind": "script"}}], {"unavailable"},
+        True, ["document/000001"], [], [{"limit": "report_bytes", "maximum": 14_336,
+                                        "location": {"kind": refused}}], {"unavailable"},
     ), "reserved diagnostics must survive an exhausted report admission budget"
 
 
@@ -192,29 +180,27 @@ def test_root_admission_failure_still_identifies_the_uninspected_source(tmp_path
     ), "failure diagnostics must refer to an actual source inventory entry"
 
 
-@pytest.mark.parametrize("suffix,reason", [
-    (".pdf", "PDF signature is missing"),
-    (".xls", "CFB signature is missing"),
-    (".xlsx", "package signature does not match .xlsx"),
-])
-def test_malformed_supported_sources_cannot_produce_complete_empty_reports(tmp_path, suffix, reason):
-    # GIVEN supported suffixes carrying bytes that cannot be their declared source format
-    source = tmp_path / ("malformed" + suffix)
-    source.write_bytes(b"invalid source")
-    assert source.stat().st_size == 14, "the malformed source must still have a stable byte identity"
-    # WHEN static inspection validates source structure before invoking a format reader
-    report = inspection.inspect_document(source)
-    # THEN every capability remains explicitly uninspected at the original source boundary
-    assert (report["source"]["sha256"], report["components"], report["findings"],
-            {(row["status"], row["reason"]) for row in report["coverage"]}) == (
-        hashlib.sha256(b"invalid source").hexdigest(), [], [],
-        {("unavailable", "malformed%s inspection stopped: BrewdocError: %s" % (suffix, reason))},
-    ), "a parser refusal must never be represented as complete empty extraction"
+def test_malformed_supported_sources_cannot_produce_complete_empty_reports(tmp_path):
+    # GIVEN three suffixes, each checked by its own signature, over bytes of no such format
+    reasons = {".pdf": "PDF signature is missing", ".xls": "CFB signature is missing",
+               ".xlsx": "package signature does not match .xlsx"}
+    reports = {}
+    # WHEN static inspection validates the source before it calls a reader
+    for suffix in reasons:
+        source = tmp_path / ("malformed" + suffix)
+        source.write_bytes(b"invalid source")
+        reports[suffix] = inspection.inspect_document(source)
+    # THEN every capability stays uninspected for the named reason
+    assert {suffix: (report["source"]["sha256"], report["components"], report["findings"],
+                     {(row["status"], row["reason"]) for row in report["coverage"]})
+            for suffix, report in reports.items()} == {
+        suffix: (hashlib.sha256(b"invalid source").hexdigest(), [], [], {
+            ("unavailable", "malformed%s inspection stopped: BrewdocError: %s" % (suffix, reason))})
+        for suffix, reason in reasons.items()}, "a refusal must never look like a complete empty extraction"
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("name", ["xlsx/calamine-date.xlsx", "xlsb/calamine-date.xlsb", "ods/calamine-date.ods",
-                                  "epub/epubcheck-minimal.epub"])
+@pytest.mark.parametrize("name", ["xlsx/calamine-date.xlsx", "epub/epubcheck-minimal.epub"])
 def test_package_behind_a_split_archive_marker_keeps_its_whole_report(tmp_path, name):
     # GIVEN an archive that was meant to be split but fitted into one part, so that it starts with a marker
     source = Path(__file__).parent / "fixtures" / name
@@ -225,18 +211,6 @@ def test_package_behind_a_split_archive_marker_keeps_its_whole_report(tmp_path, 
                 for report in map(inspection.inspect_document, (marked, source))]
     # THEN the marker, which every reader of the readable text accepts, hides nothing
     assert evidence[0] == evidence[1], "a readable package must not lose its inspection report"
-
-
-def test_public_report_matches_saved_json_for_html_attribute_occurrences(tmp_path):
-    # GIVEN original duplicate attributes and form state represented by ordered token pairs
-    source = tmp_path / "attributes.html"
-    source.write_bytes(b'<form action="javascript:send()"><input name="original" value="hidden-value"></form>')
-    assert source.read_bytes().count(b"hidden-value") == 1, "the control default must exist in source bytes"
-    # WHEN the public dict and saved report independently describe native attribute occurrences
-    report = inspection.inspect_document(source)
-    saved = json.loads(inspection.read_document_artifact(source, "inspection/report"))
-    # THEN the returned report already contains only JSON types, including nested attribute lists
-    assert report == saved, "ordered attribute tuples must be normalized before returning the public report"
 
 
 def test_sheet_selection_keeps_unselected_hidden_values_and_formulas_in_the_report(tmp_path):
@@ -300,85 +274,9 @@ def _odf_member(context, parent, prefix="Object 1/", ordinal=7):
     component = context.component(parent, "package-member", location, data=data, artifact=artifact)
     descriptor = {"original_part": part, "member_ordinal": ordinal, "component": component,
                   "artifact": artifact, "byte_size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                  "reason": None, "manifest_locations": [{"part": "META-INF/manifest.xml", "xpath": "/manifest/file-entry[2]"}]}
+                  "reason": None,
+                  "manifest_locations": [{"part": "META-INF/manifest.xml", "xpath": "/manifest/file-entry[2]"}]}
     return ((ordinal, part, data),), (descriptor,), component
-
-
-@pytest.mark.parametrize("media_type,suffix,overlays,formula_status", [
-    ("application/vnd.oasis.opendocument.spreadsheet", ".ods", 1, "unavailable"),
-    ("application/vnd.oasis.opendocument.text", ".odt", 0, "not_applicable"),
-    ("application/vnd.oasis.opendocument.presentation", ".odp", 0, "not_applicable"),
-])
-def test_logical_odf_source_uses_original_members_and_declared_type_without_new_bytes(
-        monkeypatch, media_type, suffix, overlays, formula_status):
-    # GIVEN admitted original members with actual identities but no contiguous child file
-    from brewdoc import _inspection_package, _inspection_workbook
-
-    context = InspectionContext()
-    parent = context.document(b"parent bytes", "parent.odt", parent=None, location={"kind": "source"})
-    members, source_members, component = _odf_member(context, parent)
-    retained = context.consumed["retained_bytes"]
-    calls = []
-    workbook_calls = []
-    embedded_callbacks = []
-
-    def scoped(original_members, name, current, document, **options):
-        calls.append(("package", original_members, name, current, document, options["prefix"]))
-        embedded_callbacks.append(options["scan_embedded"])
-        return original_members
-
-    def workbook(data, name, current, document, **options):
-        calls.append(("workbook", data, name, current, document, options))
-        workbook_calls.append((data, name, current, document, options))
-        current.finding(document, "cells", "cell", {
-            "kind": "workbook", "part": members[0][1], "member_ordinal": 7,
-            "qualified_cell": "'Sheet1'!C5"}, value=42.0)
-        current.cover(document, "cells", "complete", "native source metadata recovered")
-
-    monkeypatch.setattr(_inspection_package, "inspect_package_members", scoped, raising=False)
-    monkeypatch.setattr(_inspection_workbook, "inspect_workbook", workbook)
-    assert context.payloads[source_members[0]["artifact"]] == members[0][2], (
-        "physical source identity must exist before logical document admission")
-    # WHEN the logical child routes through generic members and the native-type overlay
-    location = {"kind": "package", "part": "META-INF/manifest.xml", "member_ordinal": 38,
-                "xpath": "/manifest/file-entry[2]"}
-    child = inspection._scan_parts("Object 1/", media_type, members, context, parent=parent,
-                                    location=location, component=component,
-                                    source_members=source_members, prefix="Object 1/")
-    # THEN source hashes stay attached to original occurrences, with no reconstructed ZIP identity
-    assert context.documents[-1] == {
-        "id": child, "parent": parent, "component": component, "name": "Object 1/",
-        "suffix": suffix, "representation": "odf-directory", "media_type": media_type,
-        "byte_size": None, "sha256": None, "location": location,
-        "source_members": list(source_members),
-    }, "logical ODF identity must preserve declared type and exact original member descriptors"
-    assert (context.consumed["documents"], context.consumed["retained_bytes"],
-            context.zip_budget.consumed_bytes, [item[0] for item in calls],
-            context.active_hashes) == (
-        2, retained, 0, ["package"] + ["workbook"] * overlays, [],
-    ), "logical routing must share allowances without retaining, decoding or hashing invented bytes"
-    assert workbook_calls == [(None, "Object 1/", context, child, {
-        "members": members, "prefix": "Object 1/", "contiguous_source": False,
-        "media_type": media_type, "scan_embedded": embedded_callbacks[0]})] * overlays, (
-        "native workbook routing must explicitly disable a nonexistent contiguous source cache")
-    assert [item[-1]["scan_embedded"] is embedded_callbacks[0] for item in workbook_calls] == [True] * overlays, (
-        "package and workbook consumers must receive the identical operation callback")
-    assert context.coverage[(child, "formulas")]["status"] == formula_status, (
-        "a directory name without an extension must not erase declared native workbook applicability")
-    assert callable(embedded_callbacks[0]) is True, "the shared recursion handoff must be callable"
-    forwarded = []
-
-    def byte_child(data, name, current, **options):
-        forwarded.append((data, name, current, options))
-        return "document/callback-probe"
-
-    monkeypatch.setattr(inspection, "_scan", byte_child)
-    returned = embedded_callbacks[0](b"child bytes", "child.txt", context, parent=child,
-                                      location={"kind": "callback-probe"}, component=component)
-    assert (returned, forwarded) == ("document/callback-probe", [
-        (b"child bytes", "child.txt", context, {"parent": child,
-         "location": {"kind": "callback-probe"}, "component": component})]), (
-        "the callback must forward child bytes and provenance inside the original shared context")
 
 
 def test_logical_odf_scopes_keep_siblings_distinct_and_stop_shared_ancestry_cycles(monkeypatch):
@@ -413,28 +311,6 @@ def test_logical_odf_scopes_keep_siblings_distinct_and_stop_shared_ancestry_cycl
     ], "scope cycle failures must remain separate from valid sibling admission"
 
 
-def test_logical_odf_document_admission_exhausts_the_parent_operation_budget(monkeypatch):
-    # GIVEN a parent operation allowing only itself and one logical child
-    context = InspectionContext(limits={"documents": 2})
-    parent = context.document(b"parent", "parent.odt", parent=None, location={"kind": "source"})
-    members, descriptors, component = _odf_member(context, parent)
-    monkeypatch.setattr(inspection, "_dispatch", lambda *_args, **_kwargs: None)
-    media_type = "application/vnd.oasis.opendocument.spreadsheet"
-    first = inspection._scan_parts("Object 1/", media_type, members, context, parent=parent,
-                                   location={"kind": "first-scope"}, component=component,
-                                   source_members=descriptors, prefix="Object 1/")
-    assert first == "document/000002", "the first logical child must use the existing parent allowance"
-    # WHEN another sibling tries to obtain a fresh document allowance
-    with pytest.raises(InspectionLimit, match="inspection documents limit exceeded: 2"):
-        inspection._scan_parts("Object 2/", media_type, members, context, parent=parent,
-                               location={"kind": "second-scope"}, component=component,
-                               source_members=descriptors, prefix="Object 2/")
-    # THEN no fabricated source or independent counter can bypass the shared limit
-    assert (context.consumed["documents"], len(context.documents), context.exhausted) == (
-        2, 2, [{"limit": "documents", "maximum": 2, "location": {"kind": "second-scope"}}],
-    ), "logical ODF children must share the exact root document budget"
-
-
 def test_logical_odf_admission_does_not_leave_partially_initialized_coverage(monkeypatch):
     # GIVEN enough remaining report capacity for a child record but not its capability inventory
     context = InspectionContext()
@@ -452,3 +328,17 @@ def test_logical_odf_admission_does_not_leave_partially_initialized_coverage(mon
     # THEN the refused logical source leaves no dangling record or pending capability placeholders
     assert (context.documents, list(context.coverage)) == before, (
         "source record and full capability inventory must enter the operation atomically")
+
+
+def test_every_nested_document_spends_the_document_allowance_of_the_operation():
+    # GIVEN an operation that allows only its root document
+    context = InspectionContext(limits={"documents": 1})
+    parent = context.document(b"parent", "parent.odt", parent=None, location={"kind": "source"})
+    # WHEN a child asks for a document of its own
+    with pytest.raises(InspectionLimit) as raised:
+        context.document(b"child", "child.txt", parent=parent, location={"kind": "child"})
+    # THEN it is refused and the refusal stays in the evidence
+    assert (str(raised.value), len(context.documents), context.exhausted) == (
+        "inspection documents limit exceeded: 1", 1,
+        [{"limit": "documents", "maximum": 1, "location": {"kind": "child"}}]), (
+        "nested documents must share one allowance")

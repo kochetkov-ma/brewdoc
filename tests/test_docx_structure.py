@@ -1,5 +1,6 @@
 """DOCX structure: controls, formulas, symbols, changes, headings, lists, runs, notes and records."""
 
+from functools import reduce
 from pathlib import Path
 import zipfile
 
@@ -8,6 +9,8 @@ import pytest
 import brewdoc
 from brewdoc import docx
 from inspection_contract import rendering_result
+from table_contract import outcomes
+from test_documents import OMISSIONS
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -22,10 +25,6 @@ NAMESPACES = " ".join('xmlns:%s="%s"' % item for item in {
     "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
     "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main"}.items())
-STATIC = ["images, charts, diagrams and embedded objects - only names and alternative text",
-          "deleted and moved-away text, comments, page headers and footers",
-          "text styling other than bold, italic, strikethrough, superscript and subscript",
-          "a table's own formatting - only its cells, row by row"]
 CONTENTS = "contents and figure lists, which repeat headings and captions"
 
 
@@ -383,61 +382,66 @@ def expected(blocks: list[str]) -> tuple[str, int]:
     return "\n\n".join(out) + "\n", count
 
 
-@pytest.mark.parametrize("strict", [False, True], ids=["transitional", "strict"])
-@pytest.mark.parametrize("name", CASES)
-def test_docx_structure_reaches_markdown(tmp_path, name, strict):
-    # GIVEN one construct in a Word package of either namespace family
-    source, parts, blocks, found = CASES[name]
-    path = word(tmp_path / "sample.docx", source, **parts)
-    if strict:
+@pytest.mark.parametrize("namespaces", [{}, STRICT], ids=["transitional", "strict"])
+def test_docx_structure_reaches_markdown(tmp_path, namespaces):
+    # GIVEN each construct in a Word package of either namespace family
+
+    def converted(source, parts):
+        path = word(tmp_path / "sample.docx", source, **parts)
         with zipfile.ZipFile(path) as package:
             members = {member: package.read(member).decode() for member in package.namelist()}
         with zipfile.ZipFile(path, "w") as package:
             for member, text in members.items():
-                for old, new in STRICT.items():
-                    text = text.replace(old, new)
-                package.writestr(member, text)
+                package.writestr(member, reduce(lambda text, names: text.replace(*names), namespaces.items(), text))
+        code, receipt, markdown = rendering_result(brewdoc.run(path))
+        return code, receipt["units"], receipt["not_carried"], markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):]
+
     # WHEN the public service renders it
-    code, receipt, markdown = rendering_result(brewdoc.run(path))
-    # THEN the whole body, the chapter count and the omissions of this document match
-    body, count = expected(blocks)
-    start = markdown.index('<a id="brewdoc-chapter-000001"></a>')
-    assert (code, receipt["units"], receipt["not_carried"], markdown[start:]) == (0, count, STATIC + found, body), (
-        "%s must keep its text, structure and named omissions" % name)
+    actual, wanted = outcomes({name: (*row[:2], (0, expected(row[2])[1], OMISSIONS + row[3], expected(row[2])[0]))
+                               for name, row in CASES.items()}, converted)
+    # THEN the whole body, the chapter count and the omissions of every document match
+    assert actual == wanted, "every construct must keep its text, structure and named omissions"
 
 
 WHOLE = {"styles": style("kop", "heading 1"), "numbering": LISTS, "footnotes": note("footnote", 1, par("Aside")),
          "links": (("web", "https://example.org/"),)}
+SITE = "[Site](https://example.org/)"
 
 
-@pytest.mark.parametrize("part,blocks,found", [
-    ("word/styles.xml", ["Kop", "1. Item[^1]", "[Site](https://example.org/)", "[^1]: Aside"], ()),
-    ("word/numbering.xml", ["## Kop", "Item[^1]", "[Site](https://example.org/)", "[^1]: Aside"], ()),
-    ("word/footnotes.xml", ["## Kop", "1. Item", "[Site](https://example.org/)"], ("notes without text: 1",)),
-    ("word/_rels/document.xml.rels", ["Kop", "Item", "Site"], ("notes without text: 1",)),
-], ids=["styles", "numbering", "footnotes", "relationships"])
-@pytest.mark.parametrize("damage", ["<broken", None, "deep"], ids=["malformed", "missing", "over-limit"])
-def test_a_damaged_optional_part_costs_its_structure_and_is_named(tmp_path, request, part, blocks, found, damage):
-    # GIVEN a document whose named optional part cannot be read
-    path = word(tmp_path / "sample.docx", styled("Kop", "kop") + listed(run("Item") + cite("footnote", 1), 1)
-                + par('<w:hyperlink r:id="web">%s</w:hyperlink>' % run("Site")), **WHOLE)
-    with zipfile.ZipFile(path) as package:
+DAMAGES = {
+    "malformed-styles": ("word/styles.xml", b"<broken", ["Kop", "1. Item[^1]", SITE, "[^1]: Aside"], ("unreadable part: styles",)),
+    "missing-styles": ("word/styles.xml", None, ["Kop", "1. Item[^1]", SITE, "[^1]: Aside"], ("unreadable part: styles",)),
+    "malformed-numbering": ("word/numbering.xml", b"<broken", ["## Kop", "Item[^1]", SITE, "[^1]: Aside"],
+                            ("unreadable part: numbering",)),
+    "numbering-over-a-limit": ("word/numbering.xml", b"<a>" * 20000 + b"</a>" * 20000,
+                               ["## Kop", "Item[^1]", SITE, "[^1]: Aside"], ("unreadable part: numbering",)),
+    "malformed-footnotes": ("word/footnotes.xml", b"<broken", ["## Kop", "1. Item", SITE],
+                            ("unreadable part: footnotes", "notes without text: 1")),
+    "malformed-relationships": ("word/_rels/document.xml.rels", b"<broken", ["Kop", "Item", "Site"],
+                                ("unreadable part: relationships", "notes without text: 1")),
+    "undeclared-relationships": ("word/_rels/document.xml.rels", None, ["Kop", "Item", "Site"], ("notes without text: 1",)),
+}
+
+
+def test_a_damaged_optional_part_costs_its_structure_and_is_named(tmp_path):
+    # GIVEN a document whose named optional part is malformed, missing or over a limit
+    whole = word(tmp_path / "whole.docx", styled("Kop", "kop") + listed(run("Item") + cite("footnote", 1), 1)
+                 + par('<w:hyperlink r:id="web">%s</w:hyperlink>' % run("Site")), **WHOLE)
+    with zipfile.ZipFile(whole) as package:
         members = {name: package.read(name) for name in package.namelist()}
-    assert part in members, "the damaged part must exist in the whole document"
-    members[part] = {"<broken": b"<broken", None: None, "deep": b"<a>" * 20000 + b"</a>" * 20000}[damage]
-    with zipfile.ZipFile(path, "w") as package:
-        for name, payload in members.items():
-            if payload is not None:
-                package.writestr(name, payload)
+
+    def converted(part, damage):
+        path = tmp_path / "sample.docx"
+        with zipfile.ZipFile(path, "w") as package:
+            for name in [name for name, payload in {**members, part: damage}.items() if payload is not None]:
+                package.writestr(name, {**members, part: damage}[name])
+        markdown, tally, *_references = rendered = docx._render_doc(path)
+        return (markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):], tally["chapters"]), rendered.found
+
     # WHEN the adapter reads it
-    markdown, tally, _keys, _artifacts = rendered = docx._render_doc(path)
+    actual, wanted = outcomes({name: (*row[:2], (expected(row[2]), row[3])) for name, row in DAMAGES.items()}, converted)
     # THEN the text converts, and a part that the package declares is named as unreadable
-    body, count = expected(blocks)
-    undeclared = damage is None and part.endswith(".rels")
-    name = request.node.callspec.id.rpartition("-")[2]
-    assert (markdown[markdown.index('<a id="brewdoc-chapter-000001"></a>'):], tally["chapters"], rendered.found) == (
-        body, count, (() if undeclared else ("unreadable part: " + name,)) + found), (
-        "%s must fall back to plain text and never refuse" % part)
+    assert actual == wanted, "a damaged optional part must fall back to plain text and never refuse"
 
 
 def test_ascii_output_keeps_the_value_of_formulas(tmp_path):

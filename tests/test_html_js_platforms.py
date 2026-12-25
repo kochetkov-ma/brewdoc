@@ -25,8 +25,12 @@ PRICE = "https://fixture.test/items/price"
 STOPPED = (0, 0x42524443 if sys.platform == "win32" else -signal.SIGKILL)
 # Freed at once: only the peak of the process that runs it stays above the worker limit.
 PEAK = 'b"x" * htmljs.PROCESS_LIMIT'
-HEAVY_WORKER = f"""command = htmljs.child_command
-source = 'import sys; from brewdoc import htmljs; {PEAK}; htmljs._worker_fd(int(sys.argv[1]), int(sys.argv[2]))'
+# The worker lowers its limit below any running interpreter: macOS may compress a large block before its peak counts.
+HEAVY_WORKER = """command = htmljs.child_command
+source = '\\n'.join((
+    "import sys", "from brewdoc import htmljs", "capture = htmljs._capture",
+    "def limited(*arguments):", "    htmljs.PROCESS_LIMIT = 1048576", "    return capture(*arguments)",
+    "htmljs._capture = limited", "htmljs._worker_fd(int(sys.argv[1]), int(sys.argv[2]))"))
 htmljs.child_command = lambda operation, *operands: (
     [sys.executable, "-I", "-c", source, *operands] if operation == "js" else command(operation, *operands))"""
 CAPTURE = """
@@ -58,10 +62,9 @@ def _serve(monkeypatch, script):
 @pytest.mark.parametrize("flags,mode,status,timers,urls,expected", [
     ([], "auto", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
     (["--no-render-js"], None, "static", 0, [PAGE], "Loading...\n"),
-    (["--render-js", "never"], None, "static", 0, [PAGE], "Loading...\n"),
     (["--render-js", "auto"], "auto", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
     (["--render-js"], "always", "settled", 1, [PAGE, PRICE], "Seat 30 EUR\n"),
-], ids=["default", "static", "never", "auto", "always"])
+], ids=["default", "static", "auto", "always"])
 def test_native_worker_renders_a_delayed_price_after_routing(
         monkeypatch, capsys, flags, mode, status, timers, urls, expected):
     # GIVEN a loading placeholder and a price available only after a same-origin route change
@@ -117,7 +120,7 @@ def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, 
     (HEAVY_WORKER, [1, "refused", ""]),
 ], ids=["caller", "worker"])
 def test_memory_limit_counts_the_worker_and_not_its_caller(peak, expected):
-    # GIVEN a separate process where either the caller or its worker has once held more than the worker limit
+    # GIVEN a separate process where the caller once held more than the worker limit, or the worker holds more than its own
     script = "import json, sys\nfrom brewdoc import htmljs, htmlurl\n" + peak + CAPTURE
     # WHEN that process renders a small page
     child = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)

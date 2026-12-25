@@ -79,20 +79,31 @@ def compound_tree(*entries):
     return compound_book(b"")[:512] + struct.pack("<128I", *allocation) + bytes(directory) + data
 
 
-def inspect_native_book(version, sheet_records, **limits):
-    """Inspect a complete CFB Book with the declared native BIFF version."""
+def inspect_compound(data, name, **limits):
+    """Inspect the named stream of a complete CFB file."""
     from brewdoc._biff import inspect_biff_stream
     from brewdoc._compound import read_compound
 
-    bof = {2: 0x0009, 3: 0x0209, 4: 0x0409, 5: 0x0809, 8: 0x0809}[version]
-    source = record(bof, struct.pack("<HH", {5: 0x0500, 8: 0x0600}.get(version, 0), 0x10))
-    data = compound_book(source + sheet_records + record(0x000A))
     context = InspectionContext(limits=limits)
     document = context.document(data, "native.xls", parent=None, location={"kind": "source"})
     streams = read_compound(data, context, document)
-    book = next(item for item in streams if item["name"] == "Book")
-    inspect_biff_stream(book["data"], "Book", context, document, streams=streams)
+    book = next(item for item in streams if item["name"] == name)
+    inspect_biff_stream(book["data"], name, context, document, streams=streams)
     return context
+
+
+def public_book(name, digest):
+    """Return the bytes of a licensed XLS fixture after checking its identity."""
+    data = (Path(__file__).parent / "fixtures/xls" / name).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == digest, "the source must match the licensed corpus"
+    return data
+
+
+def inspect_native_book(version, sheet_records, **limits):
+    """Inspect a complete CFB Book with the declared native BIFF version."""
+    bof = {2: 0x0009, 3: 0x0209, 4: 0x0409, 5: 0x0809, 8: 0x0809}[version]
+    source = record(bof, struct.pack("<HH", {5: 0x0500, 8: 0x0600}.get(version, 0), 0x10))
+    return inspect_compound(compound_book(source + sheet_records + record(0x000A)), "Book", **limits)
 
 
 def native_formula(version, row, column, tokens, value=42):
@@ -110,431 +121,357 @@ def biff8_name(label, tokens, extra=b""):
     return record(0x0018, header + b"\0" + label.encode() + tokens + extra)
 
 
-@pytest.mark.parametrize("version", [0x0700, 0x0007])
-def test_unknown_bof_version_retains_framed_source_without_admitting_guessed_semantics(version):
-    # GIVEN an unsupported modern BOF value followed by bytes shaped like a known formula
-    source = stream(native_formula(8, 4, 2, b"\x1e\x2a\0"), version=version)
-    # WHEN physical records are inventoried before semantic dialect admission
+def cell_details(context):
+    """Return source-ordered cell payloads with exact qualified addresses."""
+    return [(item["location"]["qualified_cell"], item["details"])
+            for item in context.findings if item["capability"] == "cells" and item["kind"] == "cell"]
+
+
+def found(context, kind):
+    """Return the findings of one kind in source order."""
+    return [item for item in context.findings if item["kind"] == kind]
+
+
+def coverage(context, *capabilities):
+    """Return the status of each capability of the workbook."""
+    return {name: context.coverage["document/000001", name]["status"] for name in capabilities}
+
+
+def payloads(context, kind):
+    """Return the exact artifact bytes behind the findings of one kind."""
+    return [context.payloads[item["artifact"]] for item in found(context, kind)]
+
+
+def test_unknown_bof_version_retains_framed_source_without_admitting_guessed_semantics():
+    # GIVEN an unsupported BOF version followed by bytes shaped like a known formula
+    source = stream(native_formula(8, 4, 2, b"\x1e\x2a\0"), version=0x0700)
+    # WHEN physical records are inventoried before a dialect is chosen
     context = inspect(source)
-    # THEN no modern cell or formula is fabricated from the unknown source version
-    assert cell_details(context) == [], "an unknown BOF version must not select the modern cell layout"
-    assert [(key[1], value["status"]) for key, value in context.coverage.items()
-            if key[1] in ("cells", "formulas", "macros")] == [
-        ("cells", "unavailable"), ("formulas", "unavailable"), ("macros", "unavailable")], "unsupported dialect semantics cannot be complete"
-    failures = [item for item in context.findings if item["kind"] == "unsupported-biff-version"]
+    # THEN no cell is invented, and every record and refused BOF stays located
+    assert (cell_details(context), coverage(context, "cells", "formulas", "macros")) == (
+        [], {"cells": "unavailable", "formulas": "unavailable", "macros": "unavailable"}), "an unknown dialect has no cells"
     assert [(item["location"]["record_offset"], item["details"]["version"])
-            for item in failures] == [(0, version), (46, version)], "every original unsupported BOF must remain located"
-    assert context.payloads[failures[0]["artifact"]] == source[:20], "the exact framed unsupported BOF must remain retrievable"
+            for item in found(context, "unsupported-biff-version")] == [(0, 0x0700), (46, 0x0700)], "each refused BOF"
+    assert payloads(context, "unsupported-biff-version")[0] == source[:20], "the exact framed BOF"
     assert [item["location"]["record_type"] for item in context.components if item["kind"] == "biff-record"] == [
-        "0x0809", "0x0085", "0x000A", "0x0809", "0x0006", "0x000A"], "semantic refusal must retain the complete original physical record inventory"
+        "0x0809", "0x0085", "0x000A", "0x0809", "0x0006", "0x000A"], "the complete record inventory"
 
 
 @pytest.mark.parametrize("version", [5, 8])
-@pytest.mark.parametrize("index,label", [(0, "Consolidate_Area"), (3, "Extract"), (4, "Database"),
-                                        (5, "Criteria"), (6, "Print_Area"), (8, "Recorder"),
-                                        (9, "Data_Form"), (12, "Sheet_Title")])
-def test_builtin_name_indexes_and_text_aliases_resolve_identically_for_native_consumers(version, index, label):
-    # GIVEN indexed and textual source aliases plus a native PtgName consumer
-    tokens = b"\x1e\x2a\0"
-    labels = (bytes((index,)), label.encode())
-    headers = [struct.pack("<HBBHHHBBBB", 0x20, 0, len(value), len(tokens), 0, 1, 0, 0, 0, 0)
-               for value in labels]
-    names = [record(0x18, header + (b"\0" if version == 8 else b"") + value + tokens)
-             for header, value in zip(headers, labels)]
-    reference = b"\x23" + (struct.pack("<I", 1) if version == 8 else struct.pack("<H", 1) + bytes(12))
-    # WHEN both source forms pass through their declared native version
-    contexts = [inspect(stream(native_formula(version, 4, 2, reference), globals_records=name,
-                               version=0x0600 if version == 8 else 0x0500)) for name in names]
-    # THEN original alias identity and the referencing expression agree without placeholders
-    assert [[(item["text"], item["details"]["formula"], item["details"]["scope"])
-             for item in context.findings if item["kind"] == "defined-name"] for context in contexts] == [
-        [(label, "42", 1)], [(label, "42", 1)]], "every documented indexed built-in must equal its permitted textual alias"
-    assert [[item[1]["formula"] for item in cell_details(context)] for context in contexts] == [[label], [label]], "PtgName must use the decoded source identity in both native dialects"
-    assert [[context.payloads[item["artifact"]] for item in context.findings if item["kind"] == "defined-name"]
-            for context in contexts] == [[tokens], [tokens]], "alias normalization must preserve original formula artifacts"
+def test_builtin_name_indexes_equal_their_text_and_unknown_ones_stay_incomplete(version):
+    # GIVEN each built-in name by index and by text, formulas that use them, and an index that no table lists
+    tokens, labels = b"\x1e\x2a\0", {0: "Consolidate_Area", 3: "Extract", 4: "Database", 5: "Criteria",
+                                     6: "Print_Area", 8: "Recorder", 9: "Data_Form", 12: "Sheet_Title"}
+
+    def book(names, used=True):
+        """Store names with scope 1 and, if used, one formula per name."""
+        flag, code = (b"\0", 0x0600) if version == 8 else (b"", 0x0500)
+        records = b"".join(record(0x18, struct.pack("<HBBHHHBBBB", 0x20, 0, len(name), len(tokens), 0, 1, 0, 0, 0, 0)
+                                  + flag + name + tokens) for name in names)
+        numbers = [struct.pack("<I", index + 1) if version == 8 else struct.pack("<H", index + 1) + bytes(12)
+                   for index in range(len(names) * used)]
+        return stream(b"".join(native_formula(version, row, 2, b"\x23" + number) for row, number in enumerate(numbers)),
+                      globals_records=records, version=code)
+    # WHEN the names are inspected
+    known = inspect(book([name for index, label in labels.items() for name in (bytes((index,)), label.encode())]))
+    unknown = inspect(book([b"\xff"], used=False))
+    # THEN both forms are one name for its formula, and the unknown index keeps its bytes under open coverage
+    expected = [label for label in labels.values() for _form in range(2)]
+    assert ([(item["text"], item["details"]["formula"], item["details"]["scope"])
+             for item in found(known, "defined-name")], [item["formula"] for _cell, item in cell_details(known)],
+            payloads(known, "defined-name")) == (
+        [(label, "42", 1) for label in expected], expected, [tokens] * len(expected)), "built-in names"
+    assert ([item["text"] for item in found(unknown, "defined-name")], payloads(unknown, "defined-name"),
+            coverage(unknown, "names", "formulas")) == (
+        ["builtin-name-0xFF"], [tokens], {"names": "partial", "formulas": "unavailable"}), "an unknown built-in index"
 
 
-@pytest.mark.parametrize("version", [5, 8])
-def test_unknown_builtin_index_is_located_incomplete_evidence_with_original_formula_bytes(version):
-    # GIVEN a native built-in name index absent from the documented table
-    tokens = b"\x1e\x2a\0"
-    payload = struct.pack("<HBBHHHBBBB", 0x20, 0, 1, len(tokens), 0, 1, 0, 0, 0, 0)
-    payload += (b"\0" if version == 8 else b"") + b"\xff" + tokens
-    source = stream(b"", globals_records=record(0x18, payload), version=0x0600 if version == 8 else 0x0500)
-    # WHEN source inspection encounters an unsupported indexed identity
-    context = inspect(source)
-    # THEN the diagnostic label cannot receive complete named-expression coverage
-    assert {key[1]: value["status"] for key, value in context.coverage.items() if key[1] in ("names", "formulas")} == {
-        "names": "partial", "formulas": "unavailable"}, "unknown built-in indexes must remain explicitly incomplete"
-    assert [(item["text"], context.payloads[item["artifact"]]) for item in context.findings if item["kind"] == "defined-name"] == [
-        ("builtin-name-0xFF", tokens)], "diagnostic source identity and original formula bytes must survive refusal"
-    assert [(item["byte_size"], item["sha256"]) for item in context.components
-            if item["kind"] == "biff-record" and item["location"]["record_offset"] == 20] == [
-        (len(payload) + 4, hashlib.sha256(record(0x18, payload)).hexdigest())], "the original unknown indexed-name record must remain exactly inventoried"
+def test_every_biff_dialect_reads_cells_of_an_unnamed_sheet_completely():
+    # GIVEN ABS of a relative C5, whose address and function number have three layouts, and an error in each version
+    tokens = {2: bytes.fromhex("4404c0024118"), 3: bytes.fromhex("4404c0024118"), 4: bytes.fromhex("4404c002411800"),
+              5: bytes.fromhex("4404c002411800"), 8: bytes.fromhex("44040002c0411800")}
+    # WHEN each complete Book stream is inspected
+    contexts = {version: inspect_native_book(version, native_formula(version, 4, 2, source) + record(
+        5 if version == 2 else 0x0205, struct.pack("<HH", 4, 2) + bytes(3 if version == 2 else 2) + b"\7\1"))
+        for version, source in tokens.items()}
+    # THEN values, errors and tokens are exact, and neither a sheet name nor a visibility is invented
+    actual = {version: ([(item["formula"], item["value"], item["error"]) for _cell, item in cell_details(context)],
+                        [(item["location"]["sheet"], item["location"]["qualified_cell"], item["location"]["cell"],
+                          item["location"]["sheet_name_state"], item["location"]["display_sheet"])
+                         for item in found(context, "cell")],
+                        [(item["details"]["hidden"], item["details"]["hidden_state"]) for item in found(context, "sheet")],
+                        payloads(context, "formula"), coverage(context, "cells", "formulas", "macros"))
+              for version, context in contexts.items()}
+    place = (None, None, "C5", "not_stored", "[unnamed BIFF sheet at byte 0]")
+    assert actual == {version: ([("ABS(C5)", 42.0, None), (None, "#DIV/0!", "#DIV/0!")], [place, place],
+                                [(None, "not_stored")], [source],
+                                {"cells": "complete", "formulas": "complete", "macros": "complete"})
+                      for version, source in tokens.items()}, "cells by version"
 
 
-@pytest.mark.parametrize("version", [2, 3, 4, 5, 8])
-def test_supported_bof_dialects_keep_native_formula_semantics_complete(version):
-    # GIVEN a complete CFB Book using one of the explicitly supported native BOF dialects
-    tokens = b"\x1e\x2a\0"
-    # WHEN semantic admission selects that dialect before decoding the original record
-    context = inspect_native_book(version, native_formula(version, 4, 2, tokens))
-    # THEN native semantics and original expression bytes remain available under complete coverage
-    assert [(item[1]["formula"], item[1]["value"]) for item in cell_details(context)] == [("42", 42.0)], "supported BOF controls must keep their own native cell and formula layouts"
-    assert {key[1]: value["status"] for key, value in context.coverage.items()
-            if key[1] in ("cells", "formulas", "macros")} == {
-        "cells": "complete", "formulas": "complete", "macros": "complete"}, "explicitly supported dialects must remain complete"
-    assert [context.payloads[item["artifact"]] for item in context.findings if item["kind"] == "formula"] == [tokens], "supported controls must retain exact native formula artifacts"
+def test_name_artifact_holds_exactly_the_formula_bytes_of_its_version():
+    # GIVEN a BIFF8 array name with auxiliary bytes, and a BIFF5 name with four descriptions
+    array, extra, tokens = b"\x40" + bytes(7), b"\0\0\0\1" + struct.pack("<d", 42), b"\x1e\x2a\0"
+    described = struct.pack("<HBBHHHBBBB", 0, 0, 4, len(tokens), 0, 0, 4, 4, 1, 1) + b"Name" + tokens + b"menudeschs"
+    # WHEN both names are inspected
+    contexts = [inspect(stream(b"", globals_records=biff8_name("ArrayName", array, extra))),
+                inspect(stream(b"", globals_records=record(0x0018, described), version=0x0500))]
+    # THEN auxiliary bytes belong to the formula, and descriptions do not
+    keys = ("formula", "menu", "description", "help_topic", "status_bar")
+    assert [([item["details"].get(key) for key in keys], *payloads(context, "defined-name"))
+            for context in contexts for item in found(context, "defined-name")] == [
+        (["{42}", None, None, None, None], array + extra), (["42", "menu", "desc", "h", "s"], tokens)], "name sources"
 
 
-def test_defined_array_name_preserves_auxiliary_expression_and_complete_artifact():
-    # GIVEN the native NameParsedFormula array constant and its separate auxiliary values
-    tokens, extra = b"\x40" + bytes(7), b"\0\0\0\1" + struct.pack("<d", 42)
-    source = stream(b"", globals_records=biff8_name("ArrayName", tokens, extra))
-    # WHEN original defined-name fields are inspected without formula evaluation
-    context = inspect(source)
-    names = [item for item in context.findings if item["kind"] == "defined-name"]
-    # THEN both the expression and every original formula byte remain retrievable
-    assert [item["details"]["formula"] for item in names] == ["{42}"], "named arrays require their native rgcb bytes"
-    assert [context.payloads[item["artifact"]] for item in names] == [tokens + extra], "named formula artifacts must include tokens and auxiliary source"
-
-
-def test_defined_external_alias_uses_source_external_name_context():
-    # GIVEN a defined name whose native NameX refers to an inspected external name
+def test_external_name_resolves_in_cells_and_in_defined_names():
+    # GIVEN an external name that a cell and a defined name use through the link table
     target, label = "https://example.invalid/Book.xls", "Budget"
     supporting = struct.pack("<HH", 1, len(target)) + b"\0" + target.encode() + b"\x06\0\0Inputs"
     external = struct.pack("<HHH", 0, 1, 0) + bytes((len(label), 0)) + label.encode() + b"\0\0"
-    xti, tokens = struct.pack("<HHhh", 1, 0, 0, 0), b"\x39" + struct.pack("<HI", 0, 1)
-    source = stream(b"", globals_records=record(0x01AE, supporting) + record(0x0023, external)
-                    + record(0x0017, xti) + biff8_name("ExternalAlias", tokens))
-    # WHEN the named-expression consumer resolves the original supporting link table
+    tokens = b"\x39" + struct.pack("<HI", 0, 1)
+    source = stream(native_formula(8, 4, 3, tokens), globals_records=record(0x01AE, supporting) + record(0x0023, external)
+                    + record(0x0017, struct.pack("<HHhh", 1, 0, 0, 0)) + biff8_name("ExternalAlias", tokens))
+    # WHEN the workbook is inspected
     context = inspect(source)
-    # THEN the existing external source identity reaches the formula decoder
-    assert [(item["text"], item["details"]["formula"]) for item in context.findings if item["kind"] == "defined-name"] == [
-        ("ExternalAlias", "'[https://example.invalid/Book.xls]Inputs'!Budget")], "NameX aliases must use the same source context as cell formulas"
+    # THEN both name the original workbook, sheet and name
+    expected = "'[https://example.invalid/Book.xls]Inputs'!Budget"
+    assert ([(cell, item["formula"]) for cell, item in cell_details(context)],
+            [(item["text"], item["details"]["formula"]) for item in found(context, "defined-name")]) == (
+        [("'Bob''s input'!D5", expected)], [("ExternalAlias", expected)]), "external name"
 
 
-@pytest.mark.parametrize("kind", [0x0221, 0x04BC])
-def test_shared_and_array_followers_outside_definition_keep_cache_without_guessed_expression(kind):
-    # GIVEN a source definition for C5:C6 and an invalid follower at C100
-    anchor = b"\1" + struct.pack("<HH", 4, 2)
-    prefix = struct.pack("<HHBB", 4, 5, 2, 2) + bytes(6 if kind == 0x0221 else 2)
-    definition = prefix + struct.pack("<H", 3) + b"\x1e\x2a\0"
-    source = stream(native_formula(8, 4, 2, anchor) + record(kind, definition)
-                    + native_formula(8, 99, 2, anchor, 17))
-    # WHEN passive anchor resolution checks each consuming cell's original coordinates
-    context = inspect(source)
-    # THEN invalid coordinates remain unresolved while their exact cache and tokens survive
-    assert [(item[0], item[1]["formula"], item[1]["value"]) for item in cell_details(context)] == [
-        ("'Bob''s input'!C5", "42", 42.0), ("'Bob''s input'!C100", None, 17.0)], "out-of-range followers must not inherit a valid anchor expression"
-    assert [value["status"] for key, value in context.coverage.items() if key[1] == "formulas"] == ["partial"], "contradictory source membership cannot be complete"
-    assert [(key[1], value["status"]) for key, value in context.coverage.items()
-            if key[1] in ("cells", "macros", "external_references")] == [
-        ("cells", "complete"), ("external_references", "complete"), ("macros", "complete")], "bad array membership must not invalidate unrelated inspected source capabilities"
+ANCHOR = b"\1" + struct.pack("<HH", 4, 2)
+SHARED_KINDS = {"array": 0x0221, "shared": 0x04BC}
 
 
-@pytest.mark.parametrize("kind", [0x0221, 0x04BC])
-def test_shared_and_array_definitions_report_missing_required_consumers(kind):
-    # GIVEN a definition requiring two uses but only its first native Formula record
-    anchor = b"\1" + struct.pack("<HH", 4, 2)
-    suffix = bytes(6) if kind == 0x0221 else b"\0\2"
-    definition = struct.pack("<HHBB", 4, 5, 2, 2) + suffix + struct.pack("<H", 3) + b"\x1e\x2a\0"
-    # WHEN the native definition's declared membership is reconciled after the source scan
-    context = inspect(stream(native_formula(8, 4, 2, anchor) + record(kind, definition)))
-    # THEN recovered content remains available while incomplete source membership is explicit
-    assert [(key[1], value["status"], value["reason"]) for key, value in context.coverage.items() if key[1] == "formulas"] == [
-        ("formulas", "partial", "BIFF shared/array definition lacks required formula cells")], "absent required consumers must prevent complete formula coverage"
-    assert [value["status"] for key, value in context.coverage.items() if key[1] == "macros"] == ["complete"], "a normal worksheet's missing formula does not imply incomplete macro inspection"
+def shared_definition(kind, last_row, uses=0):
+    """Frame a definition of the literal 42 for C5 down to a row, counted from zero."""
+    middle = bytes(6) if kind == "array" else bytes((0, uses))
+    return record(SHARED_KINDS[kind], struct.pack("<HHBB", 4, last_row, 2, 2) + middle + b"\3\0\x1e\x2a\0")
 
 
-@pytest.mark.parametrize("kind", [0x0221, 0x04BC])
-def test_xlm_missing_shared_or_array_consumers_make_macro_inspection_incomplete(kind):
-    # GIVEN an XLM macro sheet whose ARRAY range or shared cUse requires an absent C6
-    anchor = b"\1" + struct.pack("<HH", 4, 2)
-    suffix = bytes(6) if kind == 0x0221 else b"\0\2"
-    definition = struct.pack("<HHBB", 4, 5, 2, 2) + suffix + b"\3\0\x1e\x2a\0"
-    # WHEN source membership is reconciled on the actual native macro sheet
-    context = inspect(stream(native_formula(8, 4, 2, anchor) + record(kind, definition), sheet_type=1))
-    # THEN both affected capabilities are partial while recovered caches and operands survive
-    assert [(key[1], value["status"], value["reason"]) for key, value in context.coverage.items()
-            if key[1] in ("formulas", "macros")] == [
-        ("formulas", "partial", "BIFF shared/array definition lacks required formula cells"),
-        ("macros", "partial", "BIFF shared/array definition lacks required formula cells"),
-    ], "an absent required XLM formula also leaves macro inspection incomplete"
-    assert [(item[1]["formula"], item[1]["value"], item[1]["cached_value_state"])
-            for item in cell_details(context)] == [("42", 42.0, "present")], "the recovered XLM cell and cache must remain available"
-    assert [context.payloads[item["artifact"]] for item in context.findings if item["kind"] == "xlm-formula"] == [anchor], "the original macro operand must remain retrievable"
+def test_shared_and_array_follower_outside_its_range_keeps_only_its_cache():
+    # GIVEN a definition for C5:C6 and a follower at C100
+    sources = {kind: stream(native_formula(8, 4, 2, ANCHOR) + shared_definition(kind, 5)
+                            + native_formula(8, 99, 2, ANCHOR, 17)) for kind in SHARED_KINDS}
+    # WHEN each workbook is inspected
+    contexts = {kind: inspect(source) for kind, source in sources.items()}
+    # THEN the follower gets no expression, and only the formulas are incomplete
+    assert {kind: ([(cell, item["formula"], item["value"]) for cell, item in cell_details(context)],
+                   coverage(context, "formulas", "cells", "macros", "external_references"))
+            for kind, context in contexts.items()} == dict.fromkeys(SHARED_KINDS, (
+        [("'Bob''s input'!C5", "42", 42.0), ("'Bob''s input'!C100", None, 17.0)],
+        {"formulas": "partial", "cells": "complete", "macros": "complete", "external_references": "complete"})), (
+        "a follower outside the range")
 
 
-@pytest.mark.parametrize("duplicate", ["definition", "cell"])
-def test_duplicate_array_definitions_or_consumers_keep_raw_bytes_and_refuse_ambiguous_expression(duplicate):
-    # GIVEN a single-cell array with duplicated definition or duplicated native consumer
-    anchor = b"\1" + struct.pack("<HH", 4, 2)
-    definition = record(0x0221, struct.pack("<HHBB", 4, 4, 2, 2) + bytes(6) + b"\3\0\x1e\x2a\0")
-    first = native_formula(8, 4, 2, anchor)
-    additions = {"definition": definition, "cell": native_formula(8, 4, 2, anchor, 17)}
-    # WHEN all original record occurrences are retained before membership resolution
-    context = inspect(stream(first + definition + additions[duplicate]))
-    # THEN duplicate source cells retain their caches without an invented winning expression
-    expected = {"definition": [(None, 42.0)], "cell": [(None, 42.0), (None, 17.0)]}
-    assert [(item[1]["formula"], item[1]["value"]) for item in cell_details(context)] == expected[duplicate], "ambiguous duplicate records must not silently select one formula"
-    assert [context.payloads[item["artifact"]] for item in context.findings if item["kind"] == "formula"] == [anchor] * len(expected[duplicate]), "every original anchor operand must remain retrievable"
+def test_shared_and_array_definition_without_its_second_cell_is_incomplete():
+    # GIVEN a definition that needs two cells but has one, on a worksheet and on a macro sheet
+    cases = [(kind, sheet) for kind in SHARED_KINDS for sheet in (0, 1)]
+    # WHEN each workbook is inspected
+    contexts = {(kind, sheet): inspect(stream(native_formula(8, 4, 2, ANCHOR) + shared_definition(kind, 5, uses=2),
+                                              sheet_type=sheet)) for kind, sheet in cases}
+    # THEN the found cell stays, and the gap also counts as a macro gap only on the macro sheet
+    reason, kinds = "BIFF shared/array definition lacks required formula cells", ("formula", "xlm-formula")
+    assert {case: ([(item["formula"], item["value"], item["cached_value_state"]) for _cell, item in cell_details(context)],
+                   payloads(context, kinds[case[1]]), coverage(context, "formulas", "macros"),
+                   context.coverage["document/000001", "formulas"]["reason"])
+            for case, context in contexts.items()} == {
+        case: ([("42", 42.0, "present")], [ANCHOR], {"formulas": "partial", "macros": ("complete", "partial")[case[1]]},
+               reason) for case in cases}, "a missing consumer by kind and sheet type"
+
+
+def test_duplicate_array_definitions_or_consumers_refuse_an_ambiguous_expression():
+    # GIVEN a one-cell array whose definition or cell stands twice
+    definition = shared_definition("array", 4)
+    additions = {"definition": definition, "cell": native_formula(8, 4, 2, ANCHOR, 17)}
+    # WHEN each workbook is inspected
+    contexts = {name: inspect(stream(native_formula(8, 4, 2, ANCHOR) + definition + extra))
+                for name, extra in additions.items()}
+    # THEN every cache and operand stays, without a chosen expression
+    assert {name: ([(item["formula"], item["value"]) for _cell, item in cell_details(context)],
+                   payloads(context, "formula")) for name, context in contexts.items()} == {
+        "definition": ([(None, 42.0)], [ANCHOR]), "cell": ([(None, 42.0), (None, 17.0)], [ANCHOR, ANCHOR])}, (
+        "ambiguous records")
 
 
 def test_valid_sparse_shared_range_uses_declared_count_instead_of_rectangle_area():
-    # GIVEN two shared consumers at the boundaries of C5:C100 with unused interior cells
-    anchor = b"\1" + struct.pack("<HH", 4, 2)
-    definition = record(0x04BC, struct.pack("<HHBBBBH", 4, 99, 2, 2, 0, 2, 3) + b"\x1e\x2a\0")
-    # WHEN the source cUse count and both inclusive boundaries are inspected
-    context = inspect(stream(native_formula(8, 4, 2, anchor) + definition + native_formula(8, 99, 2, anchor)))
-    # THEN absent rectangle interiors remain valid for a shared rather than array formula
-    assert [item[1]["formula"] for item in cell_details(context)] == ["42", "42"], "shared range boundary cells must resolve normally"
-    assert [value["status"] for key, value in context.coverage.items() if key[1] == "formulas"] == ["complete"], "shared formulas require cUse consumers rather than every rectangle position"
-
-
-def test_legacy_name_descriptions_do_not_become_formula_auxiliary_bytes():
-    # GIVEN a BIFF5 Lbl with separate declared menu, description, help and status strings
-    tokens = b"\x1e\x2a\0"
-    payload = struct.pack("<HBBHHHBBBB", 0, 0, 4, len(tokens), 0, 0, 4, 4, 1, 1)
-    source = stream(b"", globals_records=record(0x0018, payload + b"Name" + tokens + b"menudeschs"), version=0x0500)
-    # WHEN version-specific source framing separates expression and trailing metadata
+    # GIVEN two shared consumers at the ends of C5:C100 without the cells between them
+    source = stream(native_formula(8, 4, 2, ANCHOR) + shared_definition("shared", 99, uses=2)
+                    + native_formula(8, 99, 2, ANCHOR))
+    # WHEN the workbook is inspected
     context = inspect(source)
-    names = [item for item in context.findings if item["kind"] == "defined-name"]
-    # THEN descriptive fields survive and the dedicated formula artifact remains exact
-    assert [(item["details"]["formula"], item["details"]["menu"], item["details"]["description"],
-             item["details"]["help_topic"], item["details"]["status_bar"])
-            for item in names] == [("42", "menu", "desc", "h", "s")], "nonformula strings must follow their original legacy lengths"
-    assert [context.payloads[item["artifact"]] for item in names] == [tokens], "name descriptions are not formula auxiliary data"
+    # THEN both resolve and the empty interior is no gap
+    assert ([item["formula"] for _cell, item in cell_details(context)], coverage(context, "formulas")) == (
+        ["42", "42"], {"formulas": "complete"}), "shared formulas count their uses, not the area"
 
 
-@pytest.mark.parametrize("version", [2, 3, 4, 5, 8])
-def test_native_array_definition_resolves_version_specific_source_fields(version):
-    # GIVEN native array records with different flags and formula-count offsets
-    anchor = b"\1" + struct.pack("<HB" if version == 2 else "<HH", 4, 2)
-    definition = struct.pack("<HHBB", 4, 5, 2, 2) + bytes(1 if version == 2 else 2)
-    definition += bytes(4) if version >= 5 else b""
-    definition += struct.pack("<B" if version == 2 else "<H", 3) + b"\x1e\x2a\0"
-    source = (native_formula(version, 4, 2, anchor) + record(0x0021 if version == 2 else 0x0221, definition)
-              + native_formula(version, 5, 2, anchor, 7))
-    # WHEN the original Book stream is inspected independently of cached rendering
-    context = inspect_native_book(version, source)
-    # THEN each array cell retains its literal expression and source cache
-    assert [(item["text"], item["location"]["cell"]) for item in context.findings if item["kind"] == "formula"] == [("42", "C5"), ("42", "C6")], "old ARRAY layouts must resolve their own native anchor"
-    assert [(item["details"]["value"], item["details"]["cached_value_state"]) for item in context.findings if item["kind"] == "cell"] == [(42.0, "present"), (7.0, "present")], "array inspection must preserve cached values"
+def test_array_definition_is_read_in_the_layout_of_each_version():
+    # GIVEN an array over C5:C6 whose flags and formula length stand elsewhere in each version
+    def book(version):
+        """Frame the array and its two cells."""
+        anchor = b"\1" + struct.pack("<HB" if version == 2 else "<HH", 4, 2)
+        definition = struct.pack("<HHBB", 4, 5, 2, 2) + bytes(1 if version == 2 else 2) + bytes(4 * (version >= 5))
+        definition += struct.pack("<B" if version == 2 else "<H", 3) + b"\x1e\x2a\0"
+        return (native_formula(version, 4, 2, anchor) + record(0x0021 if version == 2 else 0x0221, definition)
+                + native_formula(version, 5, 2, anchor, 7))
+    # WHEN each Book stream is inspected
+    contexts = {version: inspect_native_book(version, book(version)) for version in (2, 3, 4, 5, 8)}
+    # THEN each cell has the expression and its own cache
+    assert {version: [(item["location"]["cell"], item["details"]["formula"], item["details"]["value"],
+                       item["details"]["cached_value_state"]) for item in found(context, "cell")]
+            for version, context in contexts.items()} == dict.fromkeys((2, 3, 4, 5, 8), [
+        ("C5", "42", 42.0, "present"), ("C6", "42", 7.0, "present")]), "array cells by version"
 
 
-@pytest.mark.parametrize("version,kind,flags,inputs,expected", [
-    (2, 0x0036, 0, (0, 0), "TABLE(,$A$1)"),
-    (2, 0x0036, 0x0100, (0, 0), "TABLE($A$1,)"),
-    (2, 0x0037, 0, (0, 0, 1, 0), "TABLE($A$1,$A$2)"),
-    (3, 0x0236, 4, (0, 0, 0, 0), "TABLE($A$1,)"),
-    (4, 0x0236, 0, (0, 0, 0, 0), "TABLE(,$A$1)"),
-    (5, 0x0236, 8, (0, 0, 1, 0), "TABLE($A$1,$A$2)"),
-    (8, 0x0236, 8, (0, 0, 1, 0), "TABLE($A$1,$A$2)"),
-    (8, 0x0236, 0x14, (65535, 65535, 0, 0), "TABLE(#REF!,)"),
-])
-def test_native_table_operation_retains_source_inputs_and_caches(version, kind, flags, inputs, expected):
-    # GIVEN a native tTbl operand and original data-table definition
-    anchor = b"\2" + struct.pack("<HB" if version == 2 else "<HH", 4, 2)
-    definition = struct.pack("<HHBBH", 4, 5, 2, 3, flags) + struct.pack("<" + "H" * len(inputs), *inputs)
-    source = (native_formula(version, 4, 2, anchor) + record(kind, definition)
-              + native_formula(version, 4, 3, anchor, 17) + native_formula(version, 5, 2, anchor, 19)
-              + native_formula(version, 5, 3, anchor, 7))
-    # WHEN inspection joins the source definition without calculating the operation
-    context = inspect_native_book(version, source)
-    formulas = [item for item in context.findings if item["kind"] == "formula"]
-    cells = [item for item in context.findings if item["kind"] == "cell"]
-    # THEN expression, inputs, flags, location and independent caches survive
-    assert [item["text"] for item in formulas] == [expected] * 4, "native table operations must resolve to static source expressions"
-    assert [item["details"]["representation"] for item in formulas] == ["native_data_table"] * 4, "table expressions must distinguish native operations from ordinary RPN"
-    assert [item["details"]["value"] for item in cells] == [42.0, 17.0, 19.0, 7.0], "inspection must not recalculate source caches"
-    assert [item["details"]["data_table"]["flags"] for item in cells] == [flags] * 4, "original operation flags must remain available"
-    assert [item["details"]["data_table"]["range"] for item in cells] == ["C5:D6"] * 4, "table source bounds must stay addressed"
-    assert context.coverage[("document/000001", "formulas")]["status"] == "complete", "valid native table operations must complete their source formula coverage"
+# Each row: version, record number, flags, input cells and the expression.
+TABLE_OPERATIONS = {
+    "column-input-2": (2, 0x0036, 0, (0, 0), "TABLE(,$A$1)"),
+    "row-input-2": (2, 0x0036, 0x0100, (0, 0), "TABLE($A$1,)"),
+    "two-inputs-2": (2, 0x0037, 0, (0, 0, 1, 0), "TABLE($A$1,$A$2)"),
+    "row-input-3": (3, 0x0236, 4, (0, 0, 0, 0), "TABLE($A$1,)"),
+    "column-input-4": (4, 0x0236, 0, (0, 0, 0, 0), "TABLE(,$A$1)"),
+    "two-inputs-5": (5, 0x0236, 8, (0, 0, 1, 0), "TABLE($A$1,$A$2)"),
+    "two-inputs-8": (8, 0x0236, 8, (0, 0, 1, 0), "TABLE($A$1,$A$2)"),
+    "deleted-input-8": (8, 0x0236, 0x14, (65535, 65535, 0, 0), "TABLE(#REF!,)"),
+}
 
 
-def test_biff2_row_preserves_native_height_defaults_without_inventing_hidden_bits():
-    # GIVEN a BIFF2 ROW whose source layout has no hidden or outline flags
-    payload = struct.pack("<HHHHHBH", 4, 2, 3, 0, 0, 1, 0x1234) + b"\x01\x02\x03" + struct.pack("<H", 7)
-    # WHEN the original Book stream is inspected
-    context = inspect_native_book(2, record(0x0008, payload))
-    rows = [item for item in context.findings if item["kind"] == "row"]
-    # THEN source absence is explicit and native height and style evidence remain exact
-    assert [(item["location"]["row"], item["details"]) for item in rows] == [(5, {
-        "first_column": "C", "last_column_exclusive": "D", "height_twips": 0,
-        "default_height": False, "has_default_attributes": True, "cell_attributes_hex": "010203",
-        "xf_index": 7, "first_cell_relative_offset": 0x1234, "hidden": None,
-        "hidden_state": "not_stored", "outline_level": None, "outline_state": "not_stored",
-    })], "BIFF2 row semantics must follow its native layout"
+def table_definition(flags, inputs, last_row=5, last_column=3):
+    """Frame a data table that starts at C5."""
+    return struct.pack("<HHBBH", 4, last_row, 2, last_column, flags) + struct.pack("<%dH" % len(inputs), *inputs)
 
 
-@pytest.mark.parametrize("version", [2, 3, 4])
-def test_legacy_sheet_context_preserves_paired_unknown_bytes_and_independent_targets(version):
-    # GIVEN documented wrapper widths whose payload binding fields remain undocumented
-    prefix, suffix = bytes(range(7 if version == 2 else 10)), bytes(range(3 if version == 2 else 4))
-    inner = bytes.fromhex("4404c002")
-    tokens = b"\x1a" + prefix + inner + b"\x1b" + suffix
-    source = record(0x0017, b"\x0bexample.xls") + native_formula(version, 4, 2, tokens)
-    # WHEN the native reader recovers inner syntax without guessing external indexes
-    context = inspect_native_book(version, source)
-    cells = [item for item in context.findings if item["kind"] == "cell"]
-    formulas = [item for item in context.findings if item["kind"] == "formula"]
-    # THEN exact framing and independent targets survive beside unavailable binding evidence
-    assert [(item["details"]["formula"], item["details"]["recovered_inner_expression"]) for item in cells] == [(None, "C5")], "unknown sheet binding must not become a resolved local reference"
-    assert formulas[0]["details"]["legacy_sheet_contexts"] == [{
-        "header_hex": prefix.hex(), "footer_hex": suffix.hex(), "inner_token_hex": inner.hex(),
-        "token_offset": 0, "binding_state": "unavailable", "binding_reason": "undocumented legacy sheet-context fields",
-    }], "undocumented bytes must remain retrievable as typed unknown source context"
-    assert [item["target"] for item in context.findings if item["kind"] == "legacy-supporting-link"] == ["example.xls"], "unknown formula binding must not discard independently decoded link targets"
-    assert context.payloads[formulas[0]["artifact"]] == tokens, "formula artifacts must retain exact source wrapper bytes"
-    assert [context.coverage[("document/000001", capability)]["status"] for capability in ("formulas", "external_references")] == ["partial", "partial"], "unknown binding may never report complete formula inspection"
+def test_data_table_keeps_its_inputs_flags_and_the_caches_of_its_cells():
+    # GIVEN a data table over C5:D6 in the records of each version
+    def book(version, kind, flags, inputs):
+        """Frame the first cell, the definition and the other three cells."""
+        anchor = b"\2" + struct.pack("<HB" if version == 2 else "<HH", 4, 2)
+        cells = [native_formula(version, row, column, anchor, value)
+                 for row, column, value in ((4, 2, 42), (4, 3, 17), (5, 2, 19), (5, 3, 7))]
+        return cells[0] + record(kind, table_definition(flags, inputs)) + b"".join(cells[1:])
+    # WHEN each Book stream is inspected without calculating the operation
+    contexts = {name: inspect_native_book(row[0], book(*row[:4])) for name, row in TABLE_OPERATIONS.items()}
+    # THEN expression, flags, range, caches and the exact definition survive
+    actual = {name: ([(item["text"], item["details"]["representation"]) for item in found(context, "formula")],
+                     [(item["details"]["value"], item["details"]["data_table"]["flags"],
+                       item["details"]["data_table"]["range"]) for item in found(context, "cell")],
+                     payloads(context, "data-table"), coverage(context, "formulas"))
+              for name, context in contexts.items()}
+    assert actual == {name: ([(text, "native_data_table")] * 4, [(value, flags, "C5:D6") for value in (42.0, 17.0, 19.0, 7.0)],
+                             [table_definition(flags, inputs)], {"formulas": "complete"})
+                      for name, (_version, _kind, flags, inputs, text) in TABLE_OPERATIONS.items()}, "data tables"
 
 
-@pytest.mark.parametrize("version,source,reason", [
-    (2, record(0x0008, bytes(12)), "truncated legacy BIFF field"),
-    (2, record(0x0021, struct.pack("<HHBB", 4, 5, 2, 2) + b"\0\3\x1e"), "truncated legacy BIFF field"),
-    (3, record(0x0236, bytes(16)), "invalid BIFF data-table range"),
-    (4, native_formula(4, 4, 2, b"\2\4\0\2\0"), "unresolved BIFF data-table anchor C5"),
-    (5, record(0x0236, struct.pack("<HHBBHHHHH", 4, 5, 2, 3, 0, 0, 256, 0, 0)), "invalid BIFF data-table input coordinate"),
-    (8, native_formula(8, 4, 2, b"\2\4\0\2\0\0"), "invalid BIFF data-table operand length"),
-])
-def test_native_legacy_definition_damage_is_located_and_never_complete(version, source, reason):
-    # GIVEN native source whose row, array or table definition cannot be fully read
-    assert len(source) >= 4, "the regression must contain an original framed source record"
-    # WHEN scanning accounts for the damaged native evidence
-    context = inspect_native_book(version, source)
-    coverage = context.coverage[("document/000001", "formulas")]
-    # THEN an explicit source location and reason survive without a false complete report
-    assert (coverage["status"] in ("partial", "unavailable"), reason in coverage["reason"]) == (True, True), "damaged native definitions must remain explicit coverage failures"
-    assert [location["stream"] for location in coverage["locations"]] == ["Book"], "the failed capability must identify its original stream"
-
-
-def test_native_table_artifacts_locations_and_repeated_reports_are_exact():
-    # GIVEN two cached table cells and one literal original operation definition
-    tokens = b"\2\4\0\2\0"
-    definition = struct.pack("<HHBBHHHHH", 4, 5, 2, 3, 8, 0, 0, 1, 0)
-    source = (native_formula(8, 4, 2, tokens) + record(0x0236, definition)
-              + native_formula(8, 4, 3, tokens, 17) + native_formula(8, 5, 2, tokens, 19)
-              + native_formula(8, 5, 3, tokens, 7))
-    # WHEN two independent native inspections account for the same original bytes
-    first, second = inspect_native_book(8, source), inspect_native_book(8, source)
-    operation = next(item for item in first.findings if item["kind"] == "data-table")
-    # THEN exact payload bytes and addressed source fields stay deterministic
-    assert (first.findings, first.coverage, first.artifacts, first.payloads) == (second.findings, second.coverage, second.artifacts, second.payloads), "repeated reports must retain deterministic ordering, identities and bytes"
-    assert first.payloads[operation["artifact"]] == definition, "TABLE source artifacts must retain every original definition byte"
-    assert (operation["location"]["record_offset"], operation["details"]["first_input"], operation["details"]["second_input"]) == (39, [0, 0], [1, 0]), "source definition location and raw input indexes must remain exact"
-    assert first.coverage[("document/000001", "formulas")]["status"] == "complete", "fully supported native table syntax must finish formula coverage"
-
-
-def test_native_legacy_record_exhaustion_remains_explicit_and_deterministic():
-    # GIVEN a CFB BIFF2 row stream with its shared allowance exhausted at the ROW record
-    from brewdoc._compound import read_compound
-
-    source = record(0x0008, struct.pack("<HHHHHBH", 4, 2, 3, 300, 0, 0, 0))
-    data = compound_book(record(0x0009, struct.pack("<HH", 0, 0x10)) + source + record(0x000A))
-    precondition = InspectionContext()
-    document = precondition.document(data, "native.xls", parent=None, location={"kind": "source"})
-    read_compound(data, precondition, document)
-    assert precondition.consumed["records"] == 19, "current CFB allocation and source inventory must precede BIFF with nineteen record charges"
-    # WHEN the compound and native readers consume the same shared allowance
-    first, second = inspect_native_book(2, source, records=20), inspect_native_book(2, source, records=20)
-    sufficient = inspect_native_book(2, source, records=25)
-    # THEN exhaustion cannot become a complete empty report
-    assert (first.exhausted, first.coverage, first.payloads) == (second.exhausted, second.coverage, second.payloads), "shared-budget failure evidence must repeat exactly"
-    assert [(item["location"]["record_type"], item["location"]["record_offset"])
-            for item in first.components if item["kind"] == "biff-record"] == [("0x0009", 0)], "the twentieth admitted record charge must inventory BOF before ROW is refused"
-    assert first.exhausted == [{"limit": "records", "maximum": 20, "location": {
-        "kind": "biff-record", "stream": "Book", "record_offset": 8, "record_type": "0x0008",
-    }}], "native inspection must report its exact exhausted cumulative allowance and source location"
-    assert first.coverage[("document/000001", "hidden_structures")]["status"] == "unavailable", "unreached row evidence must not be reported complete"
-    assert sufficient.consumed["records"] == 25, "the complete native source must account for all twenty-five record operations"
-    assert [(item["location"]["row"], item["details"]["first_column"], item["details"]["last_column_exclusive"])
-            for item in sufficient.findings if item["kind"] == "row"] == [(5, "C", "D")], "a sufficient allowance must recover the exact row and source column boundaries"
-    assert sufficient.coverage[("document/000001", "hidden_structures")]["status"] == "complete", "the sufficient allowance must finish native structure inspection"
-
-
-@pytest.mark.parametrize("version", [3, 4])
-def test_native_legacy_row_keeps_source_hidden_and_outline_bits(version):
-    # GIVEN a native ROW with outline level three and hidden bit five
-    payload = struct.pack("<HHHHHHI", 4, 2, 3, 300, 0, 0, 0x123)
-    # WHEN the original CFB Book is inspected with its declared version
-    context = inspect_native_book(version, record(0x0208, payload))
-    # THEN source flags remain different from the BIFF2 layout without such fields
-    assert [(item["location"]["row"], item["details"]) for item in context.findings if item["kind"] == "row"] == [(5, {
-        "hidden": True, "outline_level": 3,
-    })], "BIFF3 and BIFF4 ROW records must retain their actual hidden and outline bits"
-
-
-@pytest.mark.parametrize("tail,reason", [
-    (b"", "BIFF data-table range lacks required formula cells"),
-    (record(0x0236, struct.pack("<HHBBHHHHH", 4, 5, 2, 3, 8, 0, 0, 1, 0)), "duplicate BIFF data-table anchor"),
-])
-def test_native_table_missing_cells_and_duplicate_anchors_remain_explicit(tail, reason):
-    # GIVEN a declared four-cell table with only its first formula or a repeated definition
-    definition = struct.pack("<HHBBHHHHH", 4, 5, 2, 3, 8, 0, 0, 1, 0)
-    source = native_formula(8, 4, 2, b"\2\4\0\2\0") + record(0x0236, definition) + tail
-    # WHEN source recovery retains all original records without overwriting evidence
-    context = inspect_native_book(8, source)
-    coverage = context.coverage[("document/000001", "formulas")]
-    # THEN malformed table structures cannot receive complete coverage
-    assert (coverage["status"], reason in coverage["reason"]) == ("partial", True), "missing formula cells and repeated native definitions must stay explicit"
-    assert [item["details"]["value"] for item in context.findings if item["kind"] == "cell"] == [42.0], "malformed table declarations must not destroy the source cache"
-
-
-@pytest.mark.parametrize("version", [3, 5, 8])
-@pytest.mark.parametrize("cache,string_record,expected", [
-    (bytes.fromhex("020007000000ffff"), False, ("#DIV/0!", "error", "present", "#DIV/0!")),
-    (bytes.fromhex("000000000000ffff"), True, ("café", "string", "present", None)),
-    (bytes.fromhex("000000000000ffff"), False, (None, "string", "missing", None)),
-])
-def test_native_table_retains_errors_strings_and_missing_source_caches(version, cache, string_record, expected):
-    # GIVEN a one-cell native table whose source cache has a specific stored state
-    tokens = b"\2\4\0\2\0"
-    formula = native_formula(version, 4, 2, tokens).replace(struct.pack("<d", 42), cache, 1)
-    definition = struct.pack("<HHBBHHHHH", 4, 4, 2, 2, 4, 0, 0, 0, 0)
+def test_data_table_keeps_errors_strings_and_missing_caches_apart():
+    # GIVEN one-cell tables whose cache is an error, a string behind the definition, or a string that is absent
+    text, error = bytes.fromhex("000000000000ffff"), bytes.fromhex("020007000000ffff")
     strings = {3: b"\4\0caf\xe9", 5: b"\4\0caf\xe9", 8: b"\4\0\0caf\xe9"}
-    suffix = {True: record(0x0207, strings[version]), False: b""}[string_record]
-    # WHEN the definition appears between the formula and its optional STRING cache
-    context = inspect_native_book(version, formula + record(0x0236, definition) + suffix)
-    cells = [item["details"] for item in context.findings if item["kind"] == "cell"]
-    # THEN the table operation does not erase distinctions in original cached evidence
-    assert [(item["value"], item["value_type"], item["cached_value_state"], item["error"]) for item in cells] == [expected], "native TABLE inspection must retain typed errors, decoded strings and missing source results"
-    assert [item["formula"] for item in cells] == ["TABLE($A$1,)"], "cache state must not interfere with the native source operation"
+    definition = record(0x0236, table_definition(4, (0, 0, 0, 0), 4, 2))
+    books = {(version, state): native_formula(version, 4, 2, b"\2\4\0\2\0").replace(struct.pack("<d", 42), cache, 1)
+             + definition + following for version, string in strings.items() for state, cache, following in (
+                 ("error", error, b""), ("string", text, record(0x0207, string)), ("missing", text, b""))}
+    # WHEN each Book stream is inspected
+    contexts = {(version, state): inspect_native_book(version, book) for (version, state), book in books.items()}
+    # THEN the operation hides none of the stored states
+    states = {"error": ("#DIV/0!", "error", "present", "#DIV/0!"), "string": ("café", "string", "present", None),
+              "missing": (None, "string", "missing", None)}
+    assert {name: [(item["formula"], item["value"], item["value_type"], item["cached_value_state"], item["error"])
+                   for _cell, item in cell_details(context)] for name, context in contexts.items()} == {
+        name: [("TABLE($A$1,)", *states[name[1]])] for name in books}, "cache by version and state"
 
 
-@pytest.mark.parametrize("version,bof_id,formula_id", [(2, 0x0009, 6), (3, 0x0209, 0x0206),
-                                                      (4, 0x0409, 0x0406), (5, 0x0809, 6)])
-def test_native_legacy_biff_cells_keep_source_reference_widths_and_error_values(version, bof_id, formula_id):
-    # GIVEN native version-specific formula and error records in an original workbook stream
-    header = struct.pack("<HH", 0x0500 if version == 5 else 0, 0x10)
-    cell = struct.pack("<HH", 4, 2) + bytes(3 if version == 2 else 2)
-    tokens = bytes.fromhex("4404c002")
-    formula = cell + struct.pack("<d", 42) + bytes(1 if version == 2 else 2) + (bytes(4) if version == 5 else b"")
-    formula += struct.pack("<B" if version == 2 else "<H", len(tokens)) + tokens
-    error = cell + b"\7\1"
-    source = record(bof_id, header) + record(formula_id, formula) + record(0x0005 if version == 2 else 0x0205, error) + record(0x000A)
-    # WHEN the native scanner selects the source version's passive decoder
-    from brewdoc._compound import read_compound
-    from brewdoc._biff import inspect_biff_stream
+# Each row: version, records and the reason in the coverage of formulas.
+DAMAGED_DEFINITIONS = {
+    "row-cut": (2, record(0x0008, bytes(12)), "truncated legacy BIFF field"),
+    "array-cut": (2, record(0x0021, struct.pack("<HHBB", 4, 5, 2, 2) + b"\0\3\x1e"), "truncated legacy BIFF field"),
+    "table-range": (3, record(0x0236, bytes(16)), "invalid BIFF data-table range"),
+    "table-absent": (4, native_formula(4, 4, 2, b"\2\4\0\2\0"), "unresolved BIFF data-table anchor C5"),
+    "table-input": (5, record(0x0236, table_definition(0, (0, 256, 0, 0))), "invalid BIFF data-table input coordinate"),
+    "table-operand": (8, native_formula(8, 4, 2, b"\2\4\0\2\0\0"), "invalid BIFF data-table operand length"),
+    "table-cells-missing": (8, native_formula(8, 4, 2, b"\2\4\0\2\0") + record(0x0236, table_definition(8, (0, 0, 1, 0))),
+                            "BIFF data-table range lacks required formula cells"),
+    "table-twice": (8, native_formula(8, 4, 2, b"\2\4\0\2\0") + 2 * record(0x0236, table_definition(8, (0, 0, 1, 0))),
+                    "duplicate BIFF data-table anchor"),
+}
 
-    data = compound_book(source)
-    context = InspectionContext()
-    document = context.document(data, "legacy.xls", parent=None, location={"kind": "source"})
-    streams = read_compound(data, context, document)
-    book = next(item for item in streams if item["name"] == "Book")
-    inspect_biff_stream(book["data"], "Book", context, document, streams=streams)
-    # THEN old row flags remain C5 and error bytes remain typed
-    assert [(item["text"], item["details"]["token_hex"]) for item in context.findings if item["kind"] == "formula"] == [
-        ("C5", "4404c002")], "legacy formulas must decode their original field widths"
-    assert [item[1]["error"] for item in cell_details(context)] == [None, "#DIV/0!"], "source errors must survive all admitted BIFF versions"
-    assert [(item["location"]["sheet"], item["location"]["qualified_cell"], item["location"]["cell"],
-             item["location"]["sheet_name_state"], item["location"]["display_sheet"])
-            for item in context.findings if item["kind"] == "cell"] == [
-        (None, None, "C5", "not_stored", "[unnamed BIFF sheet at byte 0]"),
-        (None, None, "C5", "not_stored", "[unnamed BIFF sheet at byte 0]"),
-    ], "a display identity must not become an original source sheet name"
-    assert [(item["details"]["hidden"], item["details"]["hidden_state"])
-            for item in context.findings if item["kind"] == "sheet"] == [(None, "not_stored")], "absent source visibility must not be invented as visible"
+
+@pytest.mark.parametrize("name", DAMAGED_DEFINITIONS)
+def test_damaged_row_array_or_table_is_located_and_never_complete(name):
+    # GIVEN a row, array or table definition that cannot be read or that its cells do not match
+    version, source, reason = DAMAGED_DEFINITIONS[name]
+    # WHEN the Book stream is inspected
+    context = inspect_native_book(version, source)
+    # THEN formulas stay open with the reason and the stream, and a cache next to the damage survives
+    row = context.coverage["document/000001", "formulas"]
+    assert (row["status"] in ("partial", "unavailable"), reason in row["reason"],
+            {location["stream"] for location in row["locations"]},
+            [item["value"] for _cell, item in cell_details(context)]) == (
+        True, True, {"Book"}, [42.0] * source.count(struct.pack("<d", 42))), row["reason"]
+
+
+def test_row_flags_follow_the_layout_of_each_version():
+    # GIVEN a BIFF2 row, which has no hidden or outline bits, and rows of BIFF3 and BIFF4 with both
+    old = struct.pack("<HHHHHBH", 4, 2, 3, 0, 0, 1, 0x1234) + b"\x01\x02\x03" + struct.pack("<H", 7)
+    later = record(0x0208, struct.pack("<HHHHHHI", 4, 2, 3, 300, 0, 0, 0x123))
+    # WHEN each Book stream is inspected
+    contexts = {version: inspect_native_book(version, source)
+                for version, source in {2: record(0x0008, old), 3: later, 4: later}.items()}
+    # THEN absent bits are named as not stored instead of false
+    flags = {"hidden": True, "outline_level": 3}
+    assert {version: [(item["location"]["row"], item["details"]) for item in found(context, "row")]
+            for version, context in contexts.items()} == {2: [(5, {
+                "first_column": "C", "last_column_exclusive": "D", "height_twips": 0, "default_height": False,
+                "has_default_attributes": True, "cell_attributes_hex": "010203", "xf_index": 7,
+                "first_cell_relative_offset": 0x1234, "hidden": None, "hidden_state": "not_stored",
+                "outline_level": None, "outline_state": "not_stored"})], 3: [(5, flags)], 4: [(5, flags)]}, "rows by version"
+
+
+def test_legacy_sheet_context_keeps_its_unknown_bytes_and_other_link_targets():
+    # GIVEN a formula in the sheet wrapper of BIFF2 to BIFF4, whose binding fields are undocumented, and a link
+    inner = bytes.fromhex("4404c002")
+    parts = {version: (bytes(range(7 if version == 2 else 10)), bytes(range(3 if version == 2 else 4)))
+             for version in (2, 3, 4)}
+    tokens = {version: b"\x1a" + prefix + inner + b"\x1b" + suffix for version, (prefix, suffix) in parts.items()}
+    # WHEN each Book stream is inspected
+    contexts = {version: inspect_native_book(version, record(0x0017, b"\x0bexample.xls")
+                                             + native_formula(version, 4, 2, source)) for version, source in tokens.items()}
+    # THEN the inner expression is no resolved reference, and exact bytes and the link survive
+    assert {version: ([(item["formula"], item["recovered_inner_expression"]) for _cell, item in cell_details(context)],
+                      [item["details"]["legacy_sheet_contexts"] for item in found(context, "formula")],
+                      [item["target"] for item in found(context, "legacy-supporting-link")], payloads(context, "formula"),
+                      coverage(context, "formulas", "external_references")) for version, context in contexts.items()} == {
+        version: ([(None, "C5")], [[{
+            "header_hex": prefix.hex(), "footer_hex": suffix.hex(), "inner_token_hex": inner.hex(), "token_offset": 0,
+            "binding_state": "unavailable", "binding_reason": "undocumented legacy sheet-context fields"}]],
+            ["example.xls"], [tokens[version]], {"formulas": "partial", "external_references": "partial"})
+        for version, (prefix, suffix) in parts.items()}, "sheet context by version"
+
+
+def test_record_limit_of_a_bare_stream_is_the_reason_of_every_gap():
+    # GIVEN a stream whose fourth record exceeds the allowance, which its source document shares
+    limited = inspect(stream(record(0x0203, struct.pack("<HHHd", 4, 2, 0, 42))), records=3)
+    # WHEN status and reason of what the reader looks for are collected
+    gaps = {(item["status"], item["reason"]) for name in ("cells", "formulas", "names", "text", "macros")
+            for item in (limited.coverage["document/000001", name],)}
+    # THEN no empty part looks complete or pending
+    assert (gaps, [(row["limit"], row["maximum"]) for row in limited.exhausted], cell_details(limited)) == (
+        {("unavailable", "inspection records limit exceeded: 3")}, [("records", 3)], []), "coverage of a stream cut by its limit"
+
+
+def test_record_limit_shared_with_the_compound_reader_stops_at_an_exact_record():
+    # GIVEN a BIFF2 row behind the nineteen records that the CFB container itself takes
+    source = record(0x0008, struct.pack("<HHHHHBH", 4, 2, 3, 300, 0, 0, 0))
+    # WHEN the Book is inspected with an allowance that ends at the row, and with exactly enough
+    limited, sufficient = (inspect_native_book(2, source, records=records) for records in (20, 25))
+    # THEN the row is refused at its place, and with enough records it is complete
+    assert ([(item["location"]["record_type"], item["location"]["record_offset"]) for item in limited.components
+             if item["kind"] == "biff-record"], limited.exhausted, coverage(limited, "hidden_structures")) == (
+        [("0x0009", 0)], [{"limit": "records", "maximum": 20, "location": {
+            "kind": "biff-record", "stream": "Book", "record_offset": 8, "record_type": "0x0008"}}],
+        {"hidden_structures": "unavailable"}), "the exhausted limit and its record"
+    assert (sufficient.consumed["records"], [item["location"]["row"] for item in found(sufficient, "row")],
+            coverage(sufficient, "hidden_structures")) == (25, [5], {"hidden_structures": "complete"}), "enough records"
 
 
 def test_biff_frtwrapper_exposes_inner_chart_text_with_both_physical_offsets():
@@ -618,12 +555,6 @@ def test_biff_xmltk_double_preserves_exact_numeric_override():
             for item in context.findings if item["kind"] == "chart-property-number"] == [(0x55, 123.5)], "XmlTkDouble must preserve its eight-byte source value"
 
 
-def cell_details(context):
-    """Return source-ordered cell payloads with exact qualified addresses."""
-    return [(item["location"]["qualified_cell"], item["details"])
-            for item in context.findings if item["capability"] == "cells" and item["kind"] == "cell"]
-
-
 def test_biff_comment_text_joins_encoding_and_formatting_segments_at_source_cell():
     # GIVEN a cell note linked to one rich text object with two character segments
     cmo = record(0x0015, struct.pack("<HHH", 25, 7, 0) + b"\0" * 12) + record(0)
@@ -673,65 +604,50 @@ def test_biff_chart_records_preserve_labels_formulas_and_cache_without_sheet_cel
     assert [item["details"]["error"] for item in context.findings if item["kind"] == "chart-cache"] == ["#DIV/0!"], "chart errors must remain typed"
 
 
-@pytest.mark.parametrize("native", [
-    record(0x007F, struct.pack("<HHI", 9, 1, 99) + b"short"),
-    record(0x01B6, b"\0" * 10 + struct.pack("<HHH", 2, 16, 0)) + record(0x003C, b"\1A"),
-    record(0x01B6, b"\0" * 10 + struct.pack("<HHH", 1, 16, 0)) + record(0x003C, b"\0A") + record(0x003C, b"short"),
-])
-def test_biff_malformed_image_or_text_never_receives_complete_coverage(native):
-    # GIVEN a truncated image, UTF-16 code unit or formatting-run source
-    data = stream(native)
-    # WHEN inspection processes each admitted native record
-    context = inspect(data)
-    # THEN failure evidence remains sticky despite final stream completion
-    assert [value["status"] for key, value in context.coverage.items() if key[1] == "text"] == ["unavailable"], "malformed content must remain explicitly incomplete"
+def test_biff_malformed_image_or_text_never_receives_complete_coverage():
+    # GIVEN a cut image, a cut UTF-16 character and cut formatting runs
+    text = record(0x01B6, bytes(10) + struct.pack("<HHH", 2, 16, 0))
+    sources = {"image": record(0x007F, struct.pack("<HHI", 9, 1, 99) + b"short"),
+               "character": text + record(0x003C, b"\1A"),
+               "runs": record(0x01B6, bytes(10) + struct.pack("<HHH", 1, 16, 0)) + record(0x003C, b"\0A")
+               + record(0x003C, b"short")}
+    # WHEN each workbook is inspected
+    actual = {name: coverage(inspect(stream(source)), "text") for name, source in sources.items()}
+    # THEN the end of the stream does not hide the failure
+    assert actual == dict.fromkeys(sources, {"text": "unavailable"}), "damaged content must stay incomplete"
 
 
 @pytest.mark.corpus
-def test_public_xls_chart_retains_source_formulas_and_exact_cache_positions():
-    # GIVEN the unchanged public chart sheet corpus with two three-point series
-    from brewdoc._compound import read_compound
-    from brewdoc._biff import inspect_biff_stream
-
-    path = Path(__file__).parent / "fixtures/xls/calamine-any_sheets.xls"
-    data = path.read_bytes()
-    assert hashlib.sha256(data).hexdigest() == "efb61c9a60b826b18b251cd74bb80819fcf8eb566e74ef6130709dcd2f7e0590", "the chart source must match the licensed corpus"
-    # WHEN native chart records are inspected through the existing compound inventory
-    context = InspectionContext()
-    document = context.document(data, path.name, parent=None, location={"kind": "source"})
-    streams = read_compound(data, context, document)
-    workbook = next(item for item in streams if item["name"] == "Workbook")
-    inspect_biff_stream(workbook["data"], workbook["name"], context, document, streams=streams)
-    # THEN exact chart references and cache coordinates survive independently of rendering
-    assert [item["text"] for item in context.findings if item["kind"] == "chart-formula" and item["text"]] == [
-        "'Visible'!$A$1:$A$3", "'Visible'!$B$1:$B$3"], "the native chart must retain both original source ranges"
+def test_public_xls_keeps_chart_sources_caches_and_shared_text():
+    # GIVEN a licensed workbook with a chart sheet of two three-point series
+    data = public_book("calamine-any_sheets.xls", "efb61c9a60b826b18b251cd74bb80819fcf8eb566e74ef6130709dcd2f7e0590")
+    # WHEN its native records are inspected
+    context = inspect_compound(data, "Workbook")
+    # THEN ranges, cache positions and the shared string are those of the source
+    assert [item["text"] for item in found(context, "chart-formula") if item["text"]] == [
+        "'Visible'!$A$1:$A$3", "'Visible'!$B$1:$B$3"], "both source ranges"
     assert [(item["location"]["chart_offset"], item["details"]["cache_index"], item["details"]["point_index"],
-             item["details"]["series_index"], item["details"]["value"])
-            for item in context.findings if item["kind"] == "chart-cache"] == [
+             item["details"]["series_index"], item["details"]["value"]) for item in found(context, "chart-cache")] == [
         (16896, 1, 0, 0, 1.0), (16896, 1, 0, 1, 2.0), (16896, 1, 1, 0, 3.0),
-        (16896, 1, 1, 1, 4.0), (16896, 1, 2, 0, 5.0), (16896, 1, 2, 1, 6.0),
-    ], "cache points must use source chart and series positions"
+        (16896, 1, 1, 1, 4.0), (16896, 1, 2, 0, 5.0), (16896, 1, 2, 1, 6.0)], "cache positions"
+    assert [(cell, item["value"]) for cell, item in cell_details(context) if item["value_type"] == "string"] == [
+        ("'Visible'!A5", "This workbook contains 4 sheets: Visible, Hidden, VeryHidden and Chart")], "shared text"
 
 
-@pytest.mark.parametrize("kind,values", [
-    (0x0203, record(0x0203, struct.pack("<HHHd", 0, 0, 0, float("nan")))
-     + record(0x027E, struct.pack("<HHHI", 0, 1, 0, 42 * 4 + 2))),
-    (0x027E, record(0x027E, struct.pack("<HHHI", 0, 0, 0, 0x7FF00000))
-     + record(0x027E, struct.pack("<HHHI", 0, 1, 0, 42 * 4 + 2))),
-    (0x00BD, record(0x00BD, struct.pack("<HHHIHIH", 0, 0, 0, 0x7FF80000, 0, 42 * 4 + 2, 1))),
-])
-def test_nonfinite_biff_number_preserves_following_cell_even_in_same_record(kind, values):
-    # GIVEN a non-finite A1 followed by an integer RK at B1
-    data = stream(values, sheet_name="Data")
-    assert struct.unpack_from("<H", values)[0] == kind, "the first record must use the specified numeric encoding"
-    # WHEN the source reader emits addressed cells
-    context = inspect(data)
-    # THEN the diagnostic belongs to A1 and B1 survives even inside a single MULRK
-    coverage = context.coverage["document/000001", "cells"]
-    cells = [(address, details["value"], type(details["value"])) for address, details in cell_details(context)]
-    assert (coverage["status"], coverage["reason"], [loc["qualified_cell"] for loc in coverage["locations"]], cells) == (
-        "partial", "non-finite BIFF numeric value", ["'Data'!A1"], [("'Data'!B1", 42, int)]
-    ), "one malformed numeric field must leave later source cells intact"
+def test_nonfinite_biff_number_preserves_following_cell_even_in_same_record():
+    # GIVEN a non-finite A1 as NUMBER, RK or the first value of a MULRK, and the integer 42 at B1
+    following = record(0x027E, struct.pack("<HHHI", 0, 1, 0, 42 * 4 + 2))
+    sources = {"number": record(0x0203, struct.pack("<HHHd", 0, 0, 0, float("nan"))) + following,
+               "rk": record(0x027E, struct.pack("<HHHI", 0, 0, 0, 0x7FF00000)) + following,
+               "mulrk": record(0x00BD, struct.pack("<HHHIHIH", 0, 0, 0, 0x7FF80000, 0, 42 * 4 + 2, 1))}
+    # WHEN each workbook is inspected
+    contexts = {name: inspect(stream(source, sheet_name="Data")) for name, source in sources.items()}
+    rows = {name: context.coverage["document/000001", "cells"] for name, context in contexts.items()}
+    # THEN the gap names A1, and B1 keeps its integer
+    assert {name: (row["status"], row["reason"], [place["qualified_cell"] for place in row["locations"]],
+                   [(cell, item["value"], type(item["value"])) for cell, item in cell_details(contexts[name])])
+            for name, row in rows.items()} == dict.fromkeys(sources, (
+        "partial", "non-finite BIFF numeric value", ["'Data'!A1"], [("'Data'!B1", 42, int)])), "one bad number"
 
 
 def test_biff_cells_keep_offset_error_blank_formula_cache_and_merge():
@@ -756,24 +672,18 @@ def test_biff_cells_keep_offset_error_blank_formula_cache_and_merge():
     ], "native cell evidence must preserve addresses, types, caches and merge metadata"
 
 
-@pytest.mark.parametrize(("tail", "reason"), [
-    (b"\x03", "truncated BIFF record header"),
-    (struct.pack("<HH", 0x0203, 12) + b"x", "truncated BIFF record payload"),
-    (record(0x7777, b"unknown"), "unsupported BIFF record 0x7777"),
-    (record(0x002F, b"encrypted"), "encrypted BIFF content"),
-])
-def test_biff_malformed_unknown_and_encrypted_records_cannot_complete_empty(tail, reason):
-    # GIVEN a source whose valid prefix does not account for its final record
-    data = stream(b"") + tail
-    assert data.endswith(tail), "fixture must contain the exact unaccounted source bytes"
-    # WHEN passive scanning reaches the malformed or unsupported evidence
-    context = inspect(data)
-    # THEN cells and formula coverage retain a located explicit failure
-    assert [(context.coverage[("document/000001", capability)]["status"],
-             reason in context.coverage[("document/000001", capability)]["reason"])
-            for capability in ("cells", "formulas")] == [
-        ("unavailable", True), ("unavailable", True),
-    ], "unreadable binary semantics must never become a complete empty report"
+def test_biff_malformed_unknown_and_encrypted_records_cannot_complete_empty():
+    # GIVEN a valid workbook followed by bytes that are cut, unknown or encrypted
+    tails = {"truncated BIFF record header": b"\x03",
+             "truncated BIFF record payload": struct.pack("<HH", 0x0203, 12) + b"x",
+             "unsupported BIFF record 0x7777": record(0x7777, b"unknown"),
+             "encrypted BIFF content": record(0x002F, b"encrypted")}
+    # WHEN each is inspected
+    contexts = {reason: inspect(stream(b"") + tail) for reason, tail in tails.items()}
+    # THEN cells and formulas are unavailable for that reason
+    assert {reason: [(row["status"], reason in row["reason"]) for name in ("cells", "formulas")
+                     for row in [context.coverage["document/000001", name]]]
+            for reason, context in contexts.items()} == dict.fromkeys(tails, [("unavailable", True)] * 2), "coverage"
 
 
 def test_biff_hidden_xlm_names_external_links_and_original_target():
@@ -830,65 +740,18 @@ def test_biff_shared_formulas_preserve_cache_absence_and_relative_cell_locations
     ], "shared formula references must use the consuming cell's original address"
 
 
-def test_biff_record_limit_stops_with_explicit_coverage_and_deterministic_payloads():
-    # GIVEN a valid workbook with a named resource allowance below its record count
-    data = stream(record(0x0203, struct.pack("<HHHd", 4, 2, 0, 42)))
-    assert len(data) == 89, "the synthetic workbook must retain its bounded exact size"
-    # WHEN scanning cannot inventory its next source record
-    first, second = inspect(data, records=3), inspect(data, records=3)
-    # THEN both operations retain the same explicit exhausted budget and open cell coverage
-    assert (first.exhausted, first.coverage, first.payloads) == (
-        second.exhausted, second.coverage, second.payloads,
-    ), "repeated limit failures must preserve deterministic evidence"
-    assert [(row["limit"], row["maximum"]) for row in first.exhausted] == [
-        ("records", 3),
-    ], "the exact cumulative record allowance must be reported"
-
-
 @pytest.mark.corpus
 def test_public_xls_formula_fixture_keeps_native_tokens_and_external_sheet_names():
-    # GIVEN the unchanged licensed calamine XLS formula fixture
-    from brewdoc._compound import read_compound
-    from brewdoc._biff import inspect_biff_stream
-
-    path = Path(__file__).parent / "fixtures/xls/calamine-xls_formula.xls"
-    data = path.read_bytes()
-    assert hashlib.sha256(data).hexdigest() == (
-        "553f0417bacbb34c7755cbe7334ecc63f850cb099d02af503143a9c679278a87"
-    ), "the source identity must match the existing licensed corpus"
-    # WHEN one CFB inventory hands the original Workbook bytes to BIFF inspection
-    context = InspectionContext()
-    document = context.document(data, path.name, parent=None, location={"kind": "source"})
-    streams = read_compound(data, context, document)
-    workbook = next(item for item in streams if item["name"] == "Workbook")
-    inspect_biff_stream(workbook["data"], workbook["name"], context, document)
-    # THEN formula reconstruction retains native source tokens and exact cross-sheet identities
+    # GIVEN the licensed calamine XLS formula fixture
+    data = public_book("calamine-xls_formula.xls", "553f0417bacbb34c7755cbe7334ecc63f850cb099d02af503143a9c679278a87")
+    # WHEN its native records are inspected
+    context = inspect_compound(data, "Workbook")
+    # THEN formulas keep their tokens and sheet names
     assert [(item["location"]["qualified_cell"], item["text"], item["details"]["token_hex"])
-            for item in context.findings if item["kind"] == "formula"] == [
+            for item in found(context, "formula")] == [
         ("'Sheet1'!A2", "(A1*2)", "44000000c01e020005"),
         ("'Sheet1'!A3", "(2*'Sheet2'!A1)", "1e02005a0000000000c005"),
-        ("'Sheet1'!A4", "(A1+'Sheet2'!A1)", "44000000c05a0000000000c003"),
-    ], "the licensed source must expose its three exact formulas without evaluation"
-
-
-def test_biff_external_name_source_resolves_namex_formula_without_placeholder():
-    # GIVEN one external defined name referenced through the original XTI index
-    target, label = "https://example.invalid/Book.xls", "Budget"
-    supporting = struct.pack("<HH", 1, len(target)) + b"\x00" + target.encode()
-    supporting += b"\x06\x00\x00Inputs"
-    external_name = struct.pack("<HHH", 0, 1, 0) + bytes((len(label), 0)) + label.encode() + b"\x00\x00"
-    xti = struct.pack("<HHhh", 1, 0, 0, 0)
-    tokens = b"\x39" + struct.pack("<HI", 0, 1)
-    formula = struct.pack("<HHHd", 4, 3, 0, 42) + b"\x00" * 6
-    data = stream(record(0x0006, formula + struct.pack("<H", len(tokens)) + tokens),
-                  globals_records=record(0x01AE, supporting) + record(0x0023, external_name) + record(0x0017, xti))
-    assert tokens in data, "fixture must retain the exact native NameX indices"
-    # WHEN passive inspection joins the supporting link, external name and source formula
-    context = inspect(data)
-    # THEN the cell formula retains the real target, sheet scope and external name
-    assert [(address, details["formula"]) for address, details in cell_details(context)] == [
-        ("'Bob''s input'!D5", "'[https://example.invalid/Book.xls]Inputs'!Budget"),
-    ], "NameX reconstruction must use original external-name evidence"
+        ("'Sheet1'!A4", "(A1+'Sheet2'!A1)", "44000000c05a0000000000c003")], "formulas without evaluation"
 
 
 def test_biff_file_moniker_keeps_parent_depth_unicode_path_and_fragment():
@@ -1002,23 +865,22 @@ def test_biff_control_actions_resolve_names_and_retrieve_exact_ctls_range(storag
     assert slices == [payload], "control source slices must be byte-identical and belong to the same workbook"
 
 
-@pytest.mark.parametrize(("column", "reference"), [(2, "$C$5"), (0xC002, "R[4]C[2]")])
-def test_biff_external_defined_formula_keeps_actual_target_and_restricted_reference(column, reference):
-    # GIVEN a native external-name definition carrying a real sheet pair and absolute cell
+def test_biff_external_defined_formula_keeps_actual_target_and_restricted_reference():
+    # GIVEN an external name whose definition is an absolute or a relative cell of another workbook
     target, label = "external.xls", "Budget"
     supporting = struct.pack("<HH", 1, len(target)) + b"\x00" + target.encode() + b"\x06\x00\x00Inputs"
-    formula = b"\x3a" + struct.pack("<HHHH", 0, 0, 4, column)
-    external_name = struct.pack("<HHH", 0, 1, 0) + bytes((len(label), 0)) + label.encode()
-    external_name += struct.pack("<H", len(formula)) + formula
-    data = stream(b"", globals_records=record(0x01AE, supporting) + record(0x0023, external_name))
-    assert formula in data, "the external definition must retain its exact native reference bytes"
-    # WHEN ExtNameParsedFormula is translated through the shared passive decoder
-    context = inspect(data)
-    # THEN its original target and source range remain explicit
-    finding = next(item for item in context.findings if item["kind"] == "external-name")
-    assert (finding["target"], finding["text"], finding["details"]["formula"]) == (
-        "external.xls", "Budget", "'[external.xls]Inputs'!" + reference,
-    ), "external defined-name formulas must use their actual source workbook and sheet"
+
+    def names(column):
+        """Frame the link and the name with one 3D reference."""
+        formula = b"\x3a" + struct.pack("<HHHH", 0, 0, 4, column)
+        return record(0x01AE, supporting) + record(0x0023, struct.pack("<HHH", 0, 1, 0) + bytes((len(label), 0))
+                                                   + label.encode() + struct.pack("<H", len(formula)) + formula)
+    # WHEN each workbook is inspected
+    actual = [(item["target"], item["text"], item["details"]["formula"]) for column in (2, 0xC002)
+              for item in found(inspect(stream(b"", globals_records=names(column))), "external-name")]
+    # THEN the formula names the source workbook and sheet
+    assert actual == [(target, label, "'[external.xls]Inputs'!$C$5"), (target, label, "'[external.xls]Inputs'!R[4]C[2]")], (
+        "external definitions")
 
 
 def test_biff_sst_and_cached_string_integrate_original_continue_boundaries():

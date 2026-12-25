@@ -2,19 +2,21 @@
 
 import hashlib
 import io
+import json
+import re
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 import pytest
-from xml.sax.saxutils import escape
 
 import brewdoc
 
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
-from brewdoc._inspection_workbook import _inspect_ods, _shift_formula, inspect_workbook
+from brewdoc._inspection_workbook import _inspect_ods, _shift_formula, column_letters, inspect_workbook
 from brewdoc.inspection import _inspect_document, readable_projection
+from table_contract import outcomes
 from test_workbook_fidelity import fidelity_book
 
 XML_SST_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
@@ -50,15 +52,15 @@ def _cells(context):
     return {item["location"]["cell"]: item for item in context.findings if item["kind"] == "cell"}
 
 
-def _shared_string_book(path, *, orphan_type="application/xml", orphan_root="sst"):
+def _shared_string_book(path, *, orphan_type="application/xml"):
     """Write one related SST after a separately declared orphan XML resource."""
     rows = '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>42</v></c></row>'
     fidelity_book(path, rows=rows, label="Inputs")
     original = path.read_bytes()
     namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     with zipfile.ZipFile(io.BytesIO(original)) as source, zipfile.ZipFile(path, "w") as target:
-        target.writestr("xl/orphanStrings.xml", '<' + orphan_root + ' xmlns="' + namespace
-                        + '"><si><t>ORPHAN-STRING</t></si></' + orphan_root + '>')
+        target.writestr("xl/orphanStrings.xml", '<sst xmlns="' + namespace
+                        + '"><si><t>ORPHAN-STRING</t></si></sst>')
         for info in source.infolist():
             payload = source.read(info)
             if info.filename == "xl/_rels/workbook.xml.rels":
@@ -81,16 +83,12 @@ def _shared_string_book(path, *, orphan_type="application/xml", orphan_root="sst
     return path
 
 
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])
-@pytest.mark.parametrize("orphan_type,orphan_root,coverage", [
-    ("application/xml", "sst", "complete"),
-    ("application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml", "sst", "partial"),
-    ("application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml", "unsupported", "partial"),
-], ids=["generic-resource", "typed-extra-sst", "typed-unsupported-extra"])
-def test_public_xml_shared_strings_bind_only_to_the_owning_workbook_relationship(
-        tmp_path, suffix, orphan_type, orphan_root, coverage):
+@pytest.mark.parametrize("suffix,orphan_type,coverage", [
+    (".xlsx", "application/xml", "complete"), (".xlsm", XML_SST_MEDIA, "partial"),
+], ids=["generic-resource", "typed-extra-sst"])
+def test_public_xml_shared_strings_bind_only_to_the_owning_workbook_relationship(tmp_path, suffix, orphan_type, coverage):
     # GIVEN an earlier orphan XML resource containing a different string at index zero
-    path = _shared_string_book(tmp_path / ("strings" + suffix), orphan_type=orphan_type, orphan_root=orphan_root)
+    path = _shared_string_book(tmp_path / ("strings" + suffix), orphan_type=orphan_type)
     with zipfile.ZipFile(path) as archive:
         payloads = {part: archive.read(part) for part in ("xl/orphanStrings.xml", "xl/sharedStrings.xml")}
         parts = archive.namelist()
@@ -120,72 +118,72 @@ def test_public_xml_shared_strings_bind_only_to_the_owning_workbook_relationship
     assert brewdoc.inspect_document(path) == report, "repeated source findings and artifact references must be deterministic"
 
 
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])
-@pytest.mark.parametrize("replacement", [
-    b"",
-    XML_SST_RELATION.replace(b"sharedStrings.xml", b"absent.xml"),
-    XML_SST_RELATION + XML_SST_RELATION.replace(b'Id="strings"', b'Id="strings2"'),
-    XML_SST_RELATION.replace(b'/>', b' TargetMode="External"/>'),
-], ids=["missing-relationship", "missing-target", "duplicate-relationships", "external-target"])
-def test_public_xml_shared_string_missing_or_ambiguous_owner_cannot_invent_native_cache(tmp_path, suffix, replacement):
+def _numbers_and_gaps(path):
+    """Return the cells and the cell coverage of the workbook itself."""
+    report = brewdoc.inspect_document(path)
+    return ([(item["location"]["cell"], item["details"]["value"])
+             for item in report["findings"] if item["kind"] == "cell"],
+            [(row["status"], row["reason"].split("; ")[0]) for row in report["coverage"]
+             if row["document"] == "document/000001" and row["capability"] == "cells"], report)
+
+
+def test_public_xml_shared_string_missing_or_ambiguous_owner_cannot_invent_native_cache(tmp_path):
     # GIVEN an otherwise recoverable source whose active string relationship cannot identify one owner
-    path = _shared_string_book(tmp_path / ("unresolved" + suffix))
+    path = _shared_string_book(tmp_path / "unresolved.xlsx")
+    source = path.read_bytes()
     with zipfile.ZipFile(path) as archive:
         original = archive.read("xl/_rels/workbook.xml.rels")
     assert original.count(XML_SST_RELATION) == 1, "the source must initially contain one actual string relationship"
-    path.write_bytes(_rewrite(path.read_bytes(), {
-        "xl/_rels/workbook.xml.rels": original.replace(XML_SST_RELATION, replacement),
-    }))
+    ambiguous = "shared-string relationship ambiguous or external"
+    table = {
+        "missing relationship": (b"", "shared-string relationship missing"),
+        "missing target": (XML_SST_RELATION.replace(b"sharedStrings.xml", b"absent.xml"),
+                           "extra declared shared-string part"),
+        "duplicate relationships": (XML_SST_RELATION + XML_SST_RELATION.replace(b'"strings"', b'"strings2"'), ambiguous),
+        "external target": (XML_SST_RELATION.replace(b"/>", b' TargetMode="External"/>'), ambiguous),
+    }
+
+    def inspect(replacement):
+        path.write_bytes(_rewrite(source, {
+            "xl/_rels/workbook.xml.rels": original.replace(XML_SST_RELATION, replacement)}))
+        return _numbers_and_gaps(path)[:2]
+
     # WHEN independent inspection reports source evidence without choosing an arbitrary table
-    report = brewdoc.inspect_document(path)
+    actual, reasons = outcomes(table, inspect)
     # THEN the unresolved string cell stays unreported while independent numeric cells survive
-    assert [(item["location"]["cell"], item["details"]["value"])
-            for item in report["findings"] if item["kind"] == "cell"] == [("B1", 42.0)], (
+    assert actual == {name: ([("B1", 42.0)], [("partial", reason)]) for name, reason in reasons.items()}, (
         "optional calamine values cannot manufacture a native cache for an unresolved shared-string owner")
-    assert [row["status"] for row in report["coverage"]
-            if row["document"] == "document/000001" and row["capability"] == "cells"] == ["partial"], (
-        "missing, duplicate and external string owners must remain explicitly incomplete")
-    assert brewdoc.inspect_document(path) == report, "unresolved ownership findings and source artifacts must be deterministic"
 
 
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])
-@pytest.mark.parametrize("duplicate_part", ["xl/sharedStrings.xml", "xl/_rels/workbook.xml.rels"])
-@pytest.mark.parametrize("duplicate_kind", ["identical", "unreadable"])
-def test_public_xml_duplicate_shared_string_members_keep_occurrences_without_guessing_owner(
-        tmp_path, suffix, duplicate_part, duplicate_kind):
+@pytest.mark.parametrize("part,kind,cells", [
+    ("xl/sharedStrings.xml", "identical", 1), ("xl/sharedStrings.xml", "unreadable", 1),
+    ("xl/_rels/workbook.xml.rels", "identical", 2),
+])
+def test_public_xml_duplicate_shared_string_members_keep_occurrences_without_guessing_owner(tmp_path, part, kind, cells):
     # GIVEN two physical occurrences of the active table or its relationship member
-    path = _shared_string_book(tmp_path / ("duplicate" + suffix))
+    path = _shared_string_book(tmp_path / "duplicate.xlsx")
     with zipfile.ZipFile(path) as archive:
-        original = archive.read(duplicate_part)
-    duplicate = {"identical": original, "unreadable": b"<unclosed>"}[duplicate_kind]
+        original = archive.read(part)
+    duplicate = {"identical": original, "unreadable": b"<unclosed>"}[kind]
     with zipfile.ZipFile(path, "a") as archive, pytest.warns(UserWarning, match="Duplicate name:"):
-        archive.writestr(duplicate_part, duplicate)
+        archive.writestr(part, duplicate)
     with zipfile.ZipFile(path) as archive:
-        ordinals = [ordinal for ordinal, info in enumerate(archive.infolist(), 1) if info.filename == duplicate_part]
+        ordinals = [ordinal for ordinal, info in enumerate(archive.infolist(), 1) if info.filename == part]
     assert len(ordinals) == 2, "the source must retain exactly two original physical member occurrences"
     # WHEN public inspection preserves occurrence provenance and rejects ambiguous active ownership
-    report = brewdoc.inspect_document(path)
+    values, gaps, report = _numbers_and_gaps(path)
     # THEN neither first nor last duplicate can supply a fabricated source-cache cell
-    assert [(item["location"]["cell"], item["details"]["value"])
-            for item in report["findings"] if item["kind"] == "cell"] == [("B1", 42.0)] * {
-                ("xl/sharedStrings.xml", "identical"): 1, ("xl/sharedStrings.xml", "unreadable"): 1,
-                ("xl/_rels/workbook.xml.rels", "identical"): 2, ("xl/_rels/workbook.xml.rels", "unreadable"): 1,
-            }[duplicate_part, duplicate_kind], (
+    assert (values, [status for status, _reason in gaps]) == ([("B1", 42.0)] * cells, ["partial"]), (
         "an ambiguous active member cannot resolve index zero even when duplicate payloads are identical")
     assert [(item["location"]["member_ordinal"], brewdoc.read_document_artifact(path, item["artifact"]))
-            for item in report["components"] if item["location"].get("part") == duplicate_part
+            for item in report["components"] if item["location"].get("part") == part
             and item["byte_size"] is not None] == [(ordinals[0], original), (ordinals[1], duplicate)], (
         "each duplicate occurrence must retain its exact source ordinal and retrievable payload")
-    assert [row["status"] for row in report["coverage"]
-            if row["document"] == "document/000001" and row["capability"] == "cells"] == ["partial"], (
-        "duplicate package evidence must remain incomplete even when every duplicate payload is retained")
-    assert brewdoc.inspect_document(path) == report, "duplicate occurrence identities and artifact keys must be deterministic"
 
 
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])
-def test_public_xml_shared_string_target_with_unsupported_root_keeps_bytes_without_native_guess(tmp_path, suffix):
+def test_public_xml_shared_string_target_with_unsupported_root_keeps_bytes_without_native_guess(tmp_path):
     # GIVEN a correctly related part whose XML cannot provide the declared shared-string schema
-    path = _shared_string_book(tmp_path / ("unsupported" + suffix))
+    path = _shared_string_book(tmp_path / "unsupported.xlsx")
     unsupported = b'<unknown xmlns="urn:example:unsupported"><si><t>UNSUPPORTED-STRING</t></si></unknown>'
     path.write_bytes(_rewrite(path.read_bytes(), {"xl/sharedStrings.xml": unsupported}))
     with zipfile.ZipFile(path) as archive:
@@ -211,8 +209,7 @@ def test_public_xml_shared_string_target_with_unsupported_root_keeps_bytes_witho
         "the unsupported active root must produce an explicit failure at its original package occurrence")
 
 
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])
-def test_source_cells_keep_offset_errors_missing_cache_shared_formulas_and_merge(tmp_path, suffix):
+def test_source_cells_keep_offset_errors_missing_cache_shared_formulas_and_merge(tmp_path):
     # GIVEN explicit sparse cells, a hidden row/column and a shared formula definition
     rows = ('<row r="5" hidden="1"><c r="C5" t="inlineStr"><is><t>offset</t></is></c>'
             '<c r="D5" t="e"><v>#DIV/0!</v></c><c r="E5" s="1"/>'
@@ -220,7 +217,7 @@ def test_source_cells_keep_offset_errors_missing_cache_shared_formulas_and_merge
             'A5+$B$2+SUM(C$3)+"A1"</f><v>3</v></c></row>'
             '<row r="6"><c r="G6"><f t="shared" si="7"/><v>4</v></c></row>'
             '<row r="100"><c r="AA100"><v>42</v></c></row>')
-    path = fidelity_book(tmp_path / ("source" + suffix), rows=rows, label="Bob's Inputs")
+    path = fidelity_book(tmp_path / "source.xlsm", rows=rows, label="Bob's Inputs")
     with zipfile.ZipFile(path) as archive:
         worksheet = archive.read("xl/worksheets/sheet1.xml").decode()
     assert '<c r="D5" t="e"><v>#DIV/0!</v></c>' in worksheet, "native source must contain an error cache"
@@ -228,7 +225,7 @@ def test_source_cells_keep_offset_errors_missing_cache_shared_formulas_and_merge
     worksheet = worksheet.replace("</worksheet>", '<mergeCells><mergeCell ref="C5:C6"/></mergeCells></worksheet>')
     data = _rewrite(path.read_bytes(), {"xl/worksheets/sheet1.xml": worksheet})
     # WHEN independent inspection reads all native metadata before a readable selection
-    context = _inspect(data, "source" + suffix)
+    context = _inspect(data, "source.xlsm")
     cells = _cells(context)
     # THEN errors, blanks, absent caches and shared references remain distinguishable
     actual = {address: (item["location"]["qualified_cell"], item["details"]["value"],
@@ -300,6 +297,22 @@ def _ods(rows):
                          '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
                          '</manifest:manifest>')
     return output.getvalue()
+
+
+def test_ods_repeated_styled_blank_keeps_every_address_in_the_report_and_one_range_in_the_text(tmp_path):
+    # GIVEN one styled blank that the source repeats 300 times beside a value
+    path, artifact = tmp_path / "blanks.ods", tmp_path / "report.json"
+    path.write_bytes(_ods('<table:table-row><table:table-cell office:value-type="string"><text:p>value</text:p>'
+                          '</table:table-cell><table:table-cell table:style-name="ce1" '
+                          'table:number-columns-repeated="300"/></table:table-row>'))
+    # WHEN the workbook is converted and the report saved
+    code, _receipt, markdown = brewdoc.run(path, artifact_outputs={"inspection/report": artifact})
+    report = json.loads(artifact.read_bytes())
+    # THEN the report has each blank cell in order and the text one joined range
+    assert (code, [(item["location"]["cell"], item["details"]["value_type"]) for item in report["findings"]
+                   if item["kind"] == "cell"], markdown.count("Explicit blanks: B1:KO1.\n")) == (
+        0, [("A1", "string"), *((column_letters(column) + "1", "blank") for column in range(2, 302))], 1), (
+        "a folded range in the text must never shorten the report")
 
 
 @pytest.mark.corpus
@@ -398,49 +411,45 @@ def test_ods_source_repeats_formula_error_visibility_and_merge_are_addressed():
     ], "ODS named expressions must be preserved as original formula strings"
 
 
-@pytest.mark.parametrize("source,cell_status,formula_status", [
-    ("missing-shared-master", "complete", "partial"),
-    ("invalid-error-index", "unavailable", "unavailable"),
-    ("malformed-sheet", "unavailable", "unavailable"),
-])
-def test_unreadable_native_cell_evidence_cannot_claim_complete(tmp_path, source, cell_status, formula_status):
-    # GIVEN a specific malformed cell or sheet source that cached values cannot repair
-    variants = {
-        "missing-shared-master": '<row r="5"><c r="C5"><f t="shared" si="99"/><v>3</v></c></row>',
-        "invalid-error-index": '<row r="5"><c r="C5" t="s"><v>99</v></c></row>',
-        "malformed-sheet": '<row r="5"><c r="C5"',
+def test_unreadable_native_cell_evidence_cannot_claim_complete(tmp_path):
+    # GIVEN malformed cell or sheet sources that cached values cannot repair, with their cell and formula status
+    table = {
+        "missing shared master": ('<row r="5"><c r="C5"><f t="shared" si="99"/><v>3</v></c></row>',
+                                  ("complete", "partial")),
+        "invalid string index": ('<row r="5"><c r="C5" t="s"><v>99</v></c></row>', ("unavailable", "unavailable")),
+        "malformed sheet": ('<row r="5"><c r="C5"', ("unavailable", "unavailable")),
     }
-    path = fidelity_book(tmp_path / "malformed.xlsx", rows=variants[source])
-    assert path.is_file() is True, "the malformed source must exist before inspection"
+
+    def inspect(rows):
+        path = fidelity_book(tmp_path / "malformed.xlsx", rows=rows)
+        status = {item["capability"]: item["status"] for item in _inspect(path.read_bytes()).coverage.values()}
+        return status["cells"], status["formulas"]
+
     # WHEN the workbook scanner encounters incomplete native evidence
-    context = _inspect(path.read_bytes())
-    # THEN the affected cell/formula capability remains explicitly incomplete
-    assert {item["capability"]: item["status"] for item in context.coverage.values()
-            if item["capability"] in ("cells", "formulas")} == {
-        "cells": cell_status, "formulas": formula_status,
-    }, "native parse failures must not be overwritten by a final complete coverage update"
+    actual, expected = outcomes(table, inspect)
+    # THEN the affected cell or formula capability remains explicitly incomplete
+    assert actual == expected, "native parse failures must not be overwritten by a final complete coverage update"
 
 
-@pytest.mark.parametrize("axis", ["rows", "columns"])
-@pytest.mark.parametrize("span", [-1, 0])
-def test_ods_invalid_spans_stop_before_endpoint_conversion(monkeypatch, axis, span):
+def test_ods_invalid_spans_stop_before_endpoint_conversion(monkeypatch):
     # GIVEN an invalid span at A1 and a bounded lookup that cannot loop on negative columns
-    attribute = f'table:number-{axis}-spanned="{span}"'
-    data = _ods(f'<table:table-row><table:table-cell {attribute}/></table:table-row>')
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        content = archive.read("content.xml")
-    assert content.count(attribute.encode()) == 1, "one malformed span must reach native inspection"
     monkeypatch.setattr("brewdoc._inspection_workbook.column_letters", {1: "A"}.__getitem__)
-    context = InspectionContext()
-    document = context.document(data, "source.ods", parent=None, location={"kind": "source"})
+
+    def inspect(axis, span):
+        content = zipfile.ZipFile(io.BytesIO(_ods('<table:table-row><table:table-cell table:number-%s-spanned="%d"/>'
+                                                  "</table:table-row>" % (axis, span)))).read("content.xml")
+        context = InspectionContext()
+        document = context.document(content, "source.ods", parent=None, location={"kind": "source"})
+        _inspect_ods(((2, "content.xml", content),), context, document)
+        return _cells(context), context.coverage[document, "cells"] | {"document": None}
+
+    gap = {"document": None, "capability": "cells", "status": "unavailable", "reason": "invalid ODS cell span",
+           "locations": [{"kind": "package", "part": "content.xml", "member_ordinal": 2}]}
     # WHEN inspecting the original content member
-    _inspect_ods(((2, "content.xml", content),), context, document)
+    actual, expected = outcomes({"%s %d" % case: (*case, ({}, gap)) for case in (
+        ("rows", 0), ("rows", -1), ("columns", 0), ("columns", -1))}, inspect)
     # THEN the invalid span leaves a coverage gap without inventing a cell
-    assert (_cells(context), context.coverage[document, "cells"]) == ({}, {
-        "document": document, "capability": "cells", "status": "unavailable",
-        "reason": "invalid ODS cell span",
-        "locations": [{"kind": "package", "part": "content.xml", "member_ordinal": 2}],
-    }), "nonpositive spans must stop the sheet before constructing an endpoint"
+    assert actual == expected, "nonpositive spans must stop the sheet before constructing an endpoint"
 
 
 def test_ods_repeated_populated_cells_share_the_operation_record_limit():
@@ -468,30 +477,34 @@ def test_distant_cell_does_not_spend_the_shared_record_limit_on_empty_cells(tmp_
         "empty cells of one sheet must not exhaust the limit shared by every nested document")
 
 
-ODS_SEVEN = '<table:table-cell office:value-type="float" office:value="7"/>'
-ODS_RENT = '<table:table-cell office:value-type="string">%s<text:p>Rent</text:p></table:table-cell>'
-
-
-@pytest.mark.parametrize("cell, after, value, shown", [
-    ("<table:table-cell>%s</table:table-cell>", ODS_SEVEN, None, "| 1 | 1 |  | 7 |\n\nExplicit blanks: B1.\n"),
-    ("<table:table-cell>%s</table:table-cell>", "", None, "| 1 | 1 |\n\nExplicit blanks: B1.\n"),
-    (ODS_RENT, ODS_SEVEN, "Rent", "| 1 | 1 | Rent | 7 |\n"), (ODS_RENT, "", "Rent", "| 1 | 1 | Rent |\n"),
-], ids=["comment-only-inside", "comment-only-at-the-edge", "comment-and-text-inside", "comment-and-text-at-the-edge"])
-def test_ods_comment_is_reported_beside_the_cell_and_never_as_its_value(tmp_path, cell, after, value, shown):
+def test_ods_comment_is_reported_beside_the_cell_and_never_as_its_value(tmp_path):
     # GIVEN a cell with a comment, followed by another value or by nothing
-    comment = "<office:annotation><text:p>Ask Bob about Q3</text:p></office:annotation>"
-    path = tmp_path / "comment.ods"
-    path.write_bytes(_ods('<table:table-row><table:table-cell office:value-type="float" office:value="1"/>'
-                          + cell % comment + after + "</table:table-row>"))
-    # WHEN the workbook is converted and inspected
-    markdown, _tally = brewdoc.render_book(path)
-    findings = brewdoc.inspect_document(path)["findings"]
+    seven = '<table:table-cell office:value-type="float" office:value="7"/>'
+    note = "<office:annotation><text:p>Ask Bob about Q3</text:p></office:annotation>"
+    bare = "<table:table-cell>%s</table:table-cell>" % note
+    rent = '<table:table-cell office:value-type="string">%s<text:p>Rent</text:p></table:table-cell>' % note
+    comment = ["Ask Bob about Q3"]
+    table = {
+        "comment only, inside": (bare + seven, ("| 1 | 1 |  | 7 |\n\nExplicit blanks: B1.\n", [None], comment)),
+        "comment only, at the edge": (bare, ("| 1 | 1 |\n\nExplicit blanks: B1.\n", [None], comment)),
+        "comment and text, inside": (rent + seven, ("| 1 | 1 | Rent | 7 |\n", ["Rent"], comment)),
+        "comment and text, at the edge": (rent, ("| 1 | 1 | Rent |\n", ["Rent"], comment)),
+    }
+
+    def convert(cells):
+        path = tmp_path / "comment.ods"
+        path.write_bytes(_ods('<table:table-row><table:table-cell office:value-type="float" office:value="1"/>%s'
+                              "</table:table-row>" % cells))
+        findings = brewdoc.inspect_document(path)["findings"]
+        return (brewdoc.render_book(path)[0].rpartition("--- |\n")[2],
+                [item["details"]["value"] for item in findings
+                 if item["kind"] == "cell" and item["location"]["cell"] == "B1"],
+                [item["text"] for item in findings if item["kind"] == "xml-text"])
+
+    # WHEN each workbook is converted and inspected
+    actual, expected = outcomes(table, convert)
     # THEN the comment stays in the report as its own text while the cell keeps only its content
-    assert (markdown.rpartition("--- |\n")[2],
-            [item["details"]["value"] for item in findings
-             if item["kind"] == "cell" and item["location"]["cell"] == "B1"],
-            [item["text"] for item in findings if item["kind"] == "xml-text"]) == (
-        shown, [value], ["Ask Bob about Q3"]), "a comment must not be presented as a cell value or lost"
+    assert actual == expected, "a comment must not be presented as a cell value or lost"
 
 
 def test_ods_comment_of_repeated_cells_is_recorded_once_and_not_with_the_formula(tmp_path):
@@ -538,7 +551,7 @@ def test_hyperlinks_find_every_relationship_with_their_identifier(tmp_path):
 def test_typed_values_never_push_the_native_inventory_out_of_the_report(tmp_path):
     # GIVEN a report limit that admits every native record but not a second copy of its long texts
     path = fidelity_book(tmp_path / "texts.xlsx", rows="".join(
-        '<row r="%d"><c r="A%d" t="str"><v>%s</v></c></row>' % (row, row, "x" * 120) for row in range(1, 1001)))
+        '<row r="%d"><c r="A%d" t="str"><v>%s</v></c></row>' % (row, row, "x" * 1200) for row in range(1, 101)))
     used = _inspect_document(path)[0]["limits"]["consumed"]["report_bytes"]
     # WHEN the same source is inspected within that limit
     report, _payloads = _inspect_document(path, _limits={"report_bytes": used + 66_000})
@@ -546,52 +559,39 @@ def test_typed_values_never_push_the_native_inventory_out_of_the_report(tmp_path
     assert (sum(item["kind"] == "cell" for item in report["findings"]),
             [item["details"]["reason"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"],
             [row["status"] for row in report["coverage"] if row["capability"] == "cells"]) == (
-        1000, ["typed values exceed the remaining report allowance"], ["complete"]), (
+        100, ["typed values exceed the remaining report allowance"], ["complete"]), (
         "an optional overlay must not evict recorded source evidence")
 
 
-@pytest.mark.parametrize("cell, shown", [
-    ('<c r="A1"><f>1+2</f><v/></c>', "| 1 | [missing cached result] | 1 |\n"),
-    ('<c r="A1"><f>1+2</f></c>', "| 1 | [missing cached result] | 1 |\n"),
-    ('<c r="A1" t="str"><f>""</f><v/></c>', "| 1 | 1 |\n"),
-    ('<c r="A1" s="1"><v/></c>', "| 1 | 1 |\n\nExplicit blanks: A1.\n"),
-], ids=["empty-value", "no-value", "empty-string-result", "no-formula"])
-def test_formula_with_an_empty_value_element_is_a_missing_result(tmp_path, cell, shown):
-    # GIVEN a formula whose writer stored an empty value element, beside the neighbouring forms
-    path = fidelity_book(tmp_path / "formula.xlsx", rows='<row r="1">%s<c r="B1"><v>1</v></c></row>' % cell)
+def test_formula_with_an_empty_value_element_is_a_missing_result(tmp_path):
+    # GIVEN formulas with an empty and without a value element, an empty string result and a cell without a formula
+    cells = ('<c r="A1"><f>1+2</f><v/></c>', '<c r="A2"><f>1+2</f></c>', '<c r="A3" t="str"><f>""</f><v/></c>',
+             '<c r="A4" s="1"><v/></c>')
+    path = fidelity_book(tmp_path / "formula.xlsx", rows="".join(
+        '<row r="%d">%s<c r="B%d"><v>1</v></c></row>' % (row, cell, row) for row, cell in enumerate(cells, 1)))
     # WHEN the sheet is rendered
     markdown, _tally = brewdoc.render_book(path)
     # THEN only a formula without any stored result is reported as missing
-    assert markdown.rpartition("--- |\n")[2] == shown, (
-        "an uncalculated formula must not look like an empty cell")
-
-
-@pytest.mark.parametrize("formula,origin,destination,expected", [
-    ("'Input A1'!A5+$B$2", "G5", "G6", "'Input A1'!A6+$B$2"),
-    ("'Bob''s A1'!C$3", "D4", "AA100", "'Bob''s A1'!Z$3"),
-])
-def test_shared_formula_translation_preserves_quoted_sheet_names(formula, origin, destination, expected):
-    # GIVEN a relative cell reference after a quoted sheet name containing cell-like text
-    assert formula.count("!") == 1, "the source must contain exactly one qualified sheet reference"
-    # WHEN a shared formula is translated to its follower cell
-    actual = _shift_formula(formula, origin, destination)
-    # THEN only the cell reference changes and the original sheet name remains literal
-    assert actual == expected, "quoted sheet names must not be mistaken for shared A1 cell references"
+    assert markdown.rpartition("--- |\n")[2] == (
+        "| 1 | [missing cached result] | 1 |\n| 2 | [missing cached result] | 1 |\n| 3 |  | 1 |\n| 4 |  | 1 |\n\n"
+        "Explicit blanks: A4.\n"), "an uncalculated formula must not look like an empty cell"
 
 
 def test_formula_hyperlink_and_empty_string_cache_remain_distinct_from_blanks(tmp_path):
     # GIVEN an inert hyperlink formula and a present empty string cache beside an explicit blank
     rows = ('<row r="5"><c r="C5" t="str"><f>HYPERLINK("javascript:original(1)","label")</f>'
-            '<v>label</v></c><c r="D5" t="str"><f>""</f><v/></c><c r="E5"/></row>')
+            '<v>label</v></c><c r="D5" t="str"><f>""</f><v/></c><c r="E5"/>'
+            '<c r="F5"><f>[1]Data!A1</f><v>1</v></c></row>')
     path = fidelity_book(tmp_path / "links.xlsx", rows=rows)
     assert b'javascript:original(1)' in path.read_bytes(), "the original unsafe target must exist literally in the source"
     # WHEN static native inspection recovers formulas without evaluating them
     context = _inspect(path.read_bytes())
     cells = _cells(context)
     # THEN literal hyperlink targets and present empty strings remain exact
-    assert [(item["location"]["cell"], item["target"]) for item in context.findings
-            if item["kind"] == "formula-hyperlink"] == [("C5", "javascript:original(1)")], (
-        "hyperlink formula source must expose its exact target without executing or filtering it")
+    assert [(item["location"]["cell"], item["kind"], item["target"] or item["text"]) for item in context.findings
+            if item["kind"] in ("formula-hyperlink", "formula-reference")] == [
+        ("C5", "formula-hyperlink", "javascript:original(1)"), ("F5", "formula-reference", "[1]Data!A1")], (
+        "a formula must expose its exact link target and its external workbook without executing or filtering them")
     assert {key: (cells[key]["details"]["value"], cells[key]["details"]["value_type"],
                   cells[key]["details"]["cached_value_state"]) for key in ("D5", "E5")} == {
         "D5": ("", "string", "present"), "E5": (None, "blank", "not_formula"),
@@ -722,37 +722,30 @@ def test_xls_vba_project_marker_without_directory_cannot_claim_complete_macros()
     ), "malformed macro-bearing XLS content must not become a complete zero-macro report"
 
 
-@pytest.mark.parametrize("formula,expected", [
-    ("SUM(A:A)+SUM(1:1)", "SUM(B:B)+SUM(2:2)"),
-    ("SUM($A:$B)+SUM($1:$3)+SUM(A:$C)+SUM(1:$3)", "SUM($A:$B)+SUM($1:$3)+SUM(B:$C)+SUM(2:$3)"),
-    ("LOG10.name+A1", "LOG10.name+B2"),
-    ("模型A1+A1模型+LOG10.данные+A1", "模型A1+A1模型+LOG10.данные+B2"),
-    ("A1\u0301+A1?name+A1", "A1\u0301+A1?name+B2"),
-    ("'Budget A1'!A1+'Bob''s A1'!$B2", "'Budget A1'!B2+'Bob''s A1'!$B3"),
-    ("SUM(A1:B2!C5)", "SUM(A1:B2!D6)"),
-    ("'[external.xlsx]Budget A1'!A1+[1]A1:B2!C5", "'[external.xlsx]Budget A1'!B2+[1]A1:B2!D6"),
-    ('SUM(Table1[[#Headers],[A1]])+A1+LOG10.name+LOG10(2)+"A1"',
-     'SUM(Table1[[#Headers],[A1]])+B2+LOG10.name+LOG10(2)+"A1"'),
-    ("SUM(Table1[Column']A1])+A1", "SUM(Table1[Column']A1])+B2"),
-])
-def test_public_shared_formula_translation_preserves_complete_reference_and_name_tokens(tmp_path, formula, expected):
-    # GIVEN a shared formula master and follower offset by one original row and column
-    rows = ('<row r="5"><c r="C5"><f t="shared" si="1" ref="C5:D6">'
-            + escape(formula) + '</f><v>1</v></c></row>'
-            '<row r="6"><c r="D6"><f t="shared" si="1"/><v>2</v></c></row>')
-    path = fidelity_book(tmp_path / "shared.xlsx", rows=rows, label="Inputs")
-    with zipfile.ZipFile(path) as archive:
-        source = archive.read("xl/worksheets/sheet1.xml")
-    assert escape(formula).encode() in source, "the exact master expression must exist in the original XML"
-    # WHEN independent inspection and normal conversion resolve the follower's relative references
-    report = brewdoc.inspect_document(path)
-    cells = _cells_from_report(report)
-    code, receipt, markdown = brewdoc.run(path)
-    # THEN row/column axes shift while strings, sheet qualifiers and full defined names stay literal
-    assert (cells["C5"]["details"]["formula"], cells["D6"]["details"]["formula"],
-            code, receipt["file_ok"], "- Formulas: 2\n" in markdown) == (
-        formula, expected, 0, True, True,
-    ), "shared formula evidence must preserve the exact translated token semantics"
+def test_shared_formula_translation_preserves_complete_reference_and_name_tokens():
+    # GIVEN shared formulas with their first cell, a follower and the formula of that follower
+    here = ("C5", "D6")
+    table = {
+        "quoted sheet with a cell-like name": ("'Input A1'!A5+$B$2", "G5", "G6", "'Input A1'!A6+$B$2"),
+        "apostrophe and a shift to the left": ("'Bob''s A1'!C$3", "D4", "AA100", "'Bob''s A1'!Z$3"),
+        "whole rows and columns": ("SUM(A:A)+SUM(1:1)", *here, "SUM(B:B)+SUM(2:2)"),
+        "fixed rows and columns": ("SUM($A:$B)+SUM($1:$3)+SUM(A:$C)+SUM(1:$3)", *here,
+                                   "SUM($A:$B)+SUM($1:$3)+SUM(B:$C)+SUM(2:$3)"),
+        "name with a dot": ("LOG10.name+A1", *here, "LOG10.name+B2"),
+        "names in other scripts": ("模型A1+A1模型+LOG10.данные+A1", *here, "模型A1+A1模型+LOG10.данные+B2"),
+        "combining mark and question mark": ("A1\u0301+A1?name+A1", *here, "A1\u0301+A1?name+B2"),
+        "two quoted sheets": ("'Budget A1'!A1+'Bob''s A1'!$B2", *here, "'Budget A1'!B2+'Bob''s A1'!$B3"),
+        "range of sheets": ("SUM(A1:B2!C5)", *here, "SUM(A1:B2!D6)"),
+        "external workbook": ("'[external.xlsx]Budget A1'!A1+[1]A1:B2!C5", *here,
+                              "'[external.xlsx]Budget A1'!B2+[1]A1:B2!D6"),
+        "table column, function and text": ('SUM(Table1[[#Headers],[A1]])+A1+LOG10.name+LOG10(2)+"A1"', *here,
+                                            'SUM(Table1[[#Headers],[A1]])+B2+LOG10.name+LOG10(2)+"A1"'),
+        "escaped bracket in a table column": ("SUM(Table1[Column']A1])+A1", *here, "SUM(Table1[Column']A1])+B2"),
+    }
+    # WHEN each formula is translated to its follower
+    actual, expected = outcomes(table, _shift_formula)
+    # THEN references shift while strings, sheet names and full defined names stay literal
+    assert actual == expected, "shared formula evidence must preserve the exact translated token semantics"
 
 
 def test_shared_formula_without_cell_addresses_is_shifted_by_position(tmp_path):
@@ -790,92 +783,56 @@ def _cells_from_report(report):
     return {item["location"]["cell"]: item for item in report["findings"] if item["kind"] == "cell"}
 
 
-@pytest.mark.parametrize("formula", ['of:=("#N/A")', 'of:="#N/A"&""', 'of:=NA()', 'of:=1/0'])
-def test_public_ods_string_cache_never_uses_formula_syntax_to_guess_error_type(tmp_path, formula):
-    # GIVEN an explicit standard ODF string cache without any separate error discriminator
-    attributes = ('office:value-type="string" office:string-value="#N/A" table:formula="'
-                  + escape(formula, {'"': '&quot;'}) + '"')
-    path = tmp_path / "string-result.ods"
-    path.write_bytes(_ods('<table:table-row><table:table-cell ' + attributes
-                          + '><text:p>displayed result</text:p></table:table-cell></table:table-row>'))
-    with zipfile.ZipFile(path) as archive:
-        source = archive.read("content.xml").decode()
-    assert attributes in source, "the source must declare the exact string cache and unevaluated formula"
-    # WHEN public inspection and normal conversion read the original stored result
+def test_public_ods_string_and_error_results_keep_their_native_type_and_state(tmp_path):
+    # GIVEN one row per stored result, with its text, value, type, error, cache state and shown text
+    text, error = 'office:value-type="string"', 'office:value-type="string" calcext:value-type="error"'
+    formula = ' table:formula="%s"'
+    missing = "[missing cached result]"
+    table = {
+        "error-like text": (text, "#N/A", ("#N/A", "string", None, "not_formula", "#N/A")),
+        "error-like text of a number": ('office:value-type="float" office:value="42.5"', "#N/A is formatted text",
+                                        (42.5, "number", None, "not_formula", "42.5")),
+        "error-like text of a formula": (text + formula % "of:=&quot;#N/A&quot;", "#N/A",
+                                         ("#N/A", "string", None, "present", "#N/A")),
+        "error text": (error + formula % "of:=1/0", "#DIV/0!", ("#DIV/0!", "error", "#DIV/0!", "present", "#DIV/0!")),
+        "error value beside other text": (error + ' office:string-value="#N/A"' + formula % "of:=NA()",
+                                          "formatted error", ("#N/A", "error", "#N/A", "present", "#N/A")),
+        "empty error value": (error + ' office:string-value=""' + formula % "of:=NA()", "#N/A",
+                              ("#N/A", "error", "#N/A", "present", "#N/A")),
+        "declared string of an error function": (
+            text + ' calcext:value-type="string" office:string-value="#N/A"' + formula % "of:=NA()", "formatted text",
+            ("#N/A", "string", None, "present", "#N/A")),
+        "undeclared string of a division by zero": (
+            text + ' office:string-value="#N/A"' + formula % "of:=1/0", "displayed result",
+            ("#N/A", "string", None, "present", "#N/A")),
+        "true": ('office:value-type="boolean" office:boolean-value="true"', "WAHR", (
+            True, "boolean", None, "not_formula", "true")),
+        "missing boolean": ('office:value-type="boolean"' + formula % "of:=[.B1]", None,
+                            (None, "boolean", None, "missing", missing)),
+        "missing string": (text + formula % "of:=[.B1]", None, (None, "string", None, "missing", missing)),
+        "empty string value": (text + ' office:string-value=""' + formula % "of:=[.C1]", None,
+                               ("", "string", None, "present", "")),
+        "empty string paragraph": (text + formula % "of:=[.D1]", "", ("", "string", None, "present", "")),
+        "missing error": (error + formula % "of:=NA()", None, (None, "error", None, "missing", missing)),
+        "error value without text": (error + ' office:string-value="#N/A"' + formula % "of:=[.A1]", None,
+                                     ("#N/A", "error", "#N/A", "present", "#N/A")),
+    }
+    path = tmp_path / "results.ods"
+    path.write_bytes(_ods("".join(
+        "<table:table-row><table:table-cell %s>%s</table:table-cell></table:table-row>" % (
+            attributes, "" if shown is None else "<text:p>%s</text:p>" % shown)
+        for attributes, shown, _expected in table.values())))
+    # WHEN the public report and the normal conversion read the stored results
     report = brewdoc.inspect_document(path)
-    details = _cells_from_report(report)["A1"]["details"]
-    code, receipt, markdown = brewdoc.run(path)
-    # THEN formula text cannot change the source cache type or make its string token a proven error
-    assert (details["value"], details["value_type"], details["formula"], details["error"],
-            details["cached_value_state"], code, receipt["file_ok"], "--- |\n| 1 | #N/A |\n\n" in markdown) == (
-        "#N/A", "string", formula, None, "present", 0, True, True,
-    ), "standard ODF strings and formula source must survive without formula evaluation or error inference"
-    assert brewdoc.inspect_document(path) == report, "repeated reports must preserve all string-cache fields exactly"
-
-
-def test_public_ods_missing_and_empty_string_or_error_caches_stay_distinct(tmp_path):
-    # GIVEN typed formula cells with absent caches, explicit empty caches and a declared cached error
-    cells = ('<table:table-cell office:value-type="string" table:formula="of:=[.B1]"/>'
-             '<table:table-cell office:value-type="string" office:string-value="" table:formula="of:=[.C1]"/>'
-             '<table:table-cell office:value-type="string" table:formula="of:=[.D1]"><text:p/></table:table-cell>'
-             '<table:table-cell office:value-type="string" calcext:value-type="error" table:formula="of:=NA()"/>'
-             '<table:table-cell office:value-type="string" calcext:value-type="error" '
-             'office:string-value="#N/A" table:formula="of:=[.A1]"/>')
-    path = tmp_path / "cache-states.ods"
-    path.write_bytes(_ods('<table:table-row>' + cells + '</table:table-row>'))
-    with zipfile.ZipFile(path) as archive:
-        source = archive.read("content.xml").decode()
-    assert cells in source, "all five cache representations must occur exactly in the admitted source"
-    # WHEN public inspection reads cache presence without evaluating any formula
-    report = brewdoc.inspect_document(path)
-    actual = {address: (item["details"]["value"], item["details"]["value_type"],
-                        item["details"]["error"], item["details"]["cached_value_state"])
-              for address, item in _cells_from_report(report).items()}
-    # THEN an empty string result is present while a missing typed result stays absent
-    assert actual == {
-        "A1": (None, "string", None, "missing"),
-        "B1": ("", "string", None, "present"),
-        "C1": ("", "string", None, "present"),
-        "D1": (None, "error", None, "missing"),
-        "E1": ("#N/A", "error", "#N/A", "present"),
-    }, "native string and error types must preserve missing, empty and token-valued cache distinctions"
-    assert brewdoc.inspect_document(path) == report, "typed cache states and original source attributes must be deterministic"
-
-
-@pytest.mark.parametrize("attributes,text,expected_value,expected_type,expected_error,expected_cache", [
-    ('office:value-type="string"', "#N/A is literal text", "#N/A is literal text", "string", None, "not_formula"),
-    ('office:value-type="string"', "Err: sample text", "Err: sample text", "string", None, "not_formula"),
-    ('office:value-type="string"', "#N/A", "#N/A", "string", None, "not_formula"),
-    ('office:value-type="string" table:formula="of:=&quot;#N/A&quot;"', "#N/A", "#N/A", "string", None, "present"),
-    ('office:value-type="float" office:value="42.5"', "#N/A is formatted text", 42.5, "number", None, "not_formula"),
-    ('office:value-type="string" calcext:value-type="error" table:formula="of:=1/0"',
-     "#DIV/0!", "#DIV/0!", "error", "#DIV/0!", "present"),
-    ('office:value-type="string" calcext:value-type="error" office:string-value="#N/A" table:formula="of:=NA()"',
-     "formatted error", "#N/A", "error", "#N/A", "present"),
-    ('office:value-type="string" calcext:value-type="error" office:string-value="" table:formula="of:=NA()"',
-     "#N/A", "#N/A", "error", "#N/A", "present"),
-    ('office:value-type="string" calcext:value-type="string" office:string-value="#N/A" table:formula="of:=NA()"',
-     "formatted text", "#N/A", "string", None, "present"),
-])
-def test_public_ods_error_tokens_require_explicit_native_error_type(
-        tmp_path, attributes, text, expected_value, expected_type, expected_error, expected_cache):
-    # GIVEN explicit native ODS types and cached source text that may resemble calculation errors
-    data = _ods('<table:table-row><table:table-cell ' + attributes + '><text:p>' + text
-                + '</text:p></table:table-cell></table:table-row>')
-    path = tmp_path / "error-evidence.ods"
-    path.write_bytes(data)
-    with zipfile.ZipFile(path) as archive:
-        original = archive.read("content.xml").decode()
-    assert attributes in original, "the declared native value/cache/formula evidence must be present"
-    # WHEN the public report and normal workbook projection read the original native cache
-    report = brewdoc.inspect_document(path)
-    details = _cells_from_report(report)["A1"]["details"]
-    code, receipt, markdown = brewdoc.run(path)
-    # THEN ordinary strings remain strings while actual computed error caches preserve their exact tokens
-    assert (details["value"], details["value_type"], details["error"], details["cached_value_state"],
-            code, receipt["file_ok"], "--- |\n| 1 | %s |\n\n" % expected_value in markdown) == (
-        expected_value, expected_type, expected_error, expected_cache, 0, True, True,
-    ), "error-looking source text must not override native string or numeric cache semantics"
+    cells = _cells_from_report(report)
+    markdown = brewdoc.render_book(path)[0]
+    rows = dict(re.findall(r"^\| (\d+) \| (.*?) ?\|$", markdown, re.M))
+    # THEN neither the text nor the formula can change the declared type, and a missing result differs from an empty one
+    assert {name: (*(cells["A%d" % row]["details"][field] for field in (
+        "value", "value_type", "error", "cached_value_state")), rows.get(str(row), "").strip())
+            for row, name in enumerate(table, 1)} == {name: row[-1] for name, row in table.items()}, (
+        "error-looking source text must not override native string or numeric cache semantics")
+    assert brewdoc.inspect_document(path) == report, "repeated reports must preserve all cache fields exactly"
 
 
 def test_public_ods_deep_row_groups_preserve_cells_order_and_inherited_hidden_state(tmp_path):

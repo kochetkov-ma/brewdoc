@@ -1,4 +1,4 @@
-"""Rebuild and compare with uv run --no-project --python 3.12.16 python .github/workflows/build_linkedom.py and Node 24."""
+"""Rebuild and compare: uv run --no-project --python 3.12.16 .github/workflows/build_linkedom.py with Node 26.15.1."""
 
 import hashlib
 import io

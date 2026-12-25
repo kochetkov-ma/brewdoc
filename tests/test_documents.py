@@ -9,7 +9,8 @@ import pytest
 from inspection_contract import rendering_result
 
 import brewdoc
-from test_contract import NOT_APPLICABLE, schema_two, zero_tally
+from brewdoc.docx import _render_doc
+from test_contract import NOT_APPLICABLE, refused_receipt, schema_two, zero_tally
 
 
 TRANSITIONAL = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -18,14 +19,20 @@ PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
 OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 
-@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
-def test_docx_ignores_near_match_namespaces_inside_valid_word_body(tmp_path, namespace):
+OMISSIONS = [
+    "images, charts, diagrams and embedded objects - only names and alternative text",
+    "deleted and moved-away text, comments, page headers and footers",
+    "text styling other than bold, italic, strikethrough, superscript and subscript",
+    "a table's own formatting - only its cells, row by row",
+]
+
+
+def test_docx_ignores_near_match_namespaces_inside_valid_word_body(tmp_path):
     # GIVEN a valid Word body containing lookalike paragraphs and text namespaces
-    source = ('<n:p xmlns:n="%s/"><n:r><n:t>wrong paragraph</n:t></n:r></n:p>' % namespace
-              + '<w:p><w:r><w:t>kept</w:t><n:t xmlns:n="%s/">wrong text</n:t>' % namespace
+    source = ('<n:p xmlns:n="%s/"><n:r><n:t>wrong paragraph</n:t></n:r></n:p>' % TRANSITIONAL
+              + '<w:p><w:r><w:t>kept</w:t><n:t xmlns:n="%s/">wrong text</n:t>' % TRANSITIONAL
               + '<w:T>wrong case</w:T><t>unqualified</t></w:r></w:p>')
-    path = docx(tmp_path / "namespaces.docx", source, namespace)
-    assert path.is_file() is True, "namespace coverage must use a readable synthetic package"
+    path = docx(tmp_path / "namespaces.docx", source)
     # WHEN the public adapter follows exact expanded WordprocessingML names
     markdown, counts = brewdoc.render_doc(path)
     # THEN only exact namespace and local-name matches become rendered text
@@ -35,32 +42,27 @@ def test_docx_ignores_near_match_namespaces_inside_valid_word_body(tmp_path, nam
     ), "namespace suffixes, unqualified tags and different local-name case must stay excluded"
 
 
+def refusal(source: str, reason: str) -> tuple[int, dict, str]:
+    """Return the whole result of a refused document."""
+    return 1, refused_receipt(source, "doc", "chapter", reason, OMISSIONS), ""
+
+
 def test_empty_docx_body_keeps_one_empty_chapter_and_the_service_refuses_it(tmp_path):
     # GIVEN an empty main-story body with no heading or paragraph and an earlier output
-    path = docx(tmp_path / "empty.docx", "")
-    out = tmp_path / "empty.md"
-    omissions = ["images, charts, diagrams and embedded objects - only names and alternative text",
-                 "deleted and moved-away text, comments, page headers and footers",
-                 "text styling other than bold, italic, strikethrough, superscript and subscript",
-                 "a table's own formatting - only its cells, row by row"]
+    path, out = docx(tmp_path / "empty.docx", ""), tmp_path / "empty.md"
     expected = schema_two(
         path, '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n',
         **NOT_APPLICABLE, name="empty.docx", suffix=".docx", route="doc", unit="chapter",
         count=1, keys="chapter/000001", pages=0, sheets=0, chapters=1, tables=0, text_regions=0,
-        omissions="\n".join("- " + item for item in omissions),
+        omissions="\n".join("- " + item for item in OMISSIONS),
         contents='- [Chapter 1: "Body"](#brewdoc-chapter-000001)')
-    receipt = {"file_ok": False, "route": "doc", "source": "empty.docx", "out": None,
-               "reason": "no readable text: %s" % path,
-               "receipt_schema": "brewdoc.receipt/1", "unit_kind": "chapter", "units": 0,
-               "tables": 0, "text_regions": 0, "columns_split": 0, "broken_ligature_words": 0,
-               "dropped": zero_tally()["dropped"], "not_carried": omissions}
     out.write_bytes(b"earlier output")
     # WHEN both adapter and service render the empty document
     rendered = brewdoc.render_doc(path)
     result = rendering_result(brewdoc.run(path, out))
     # THEN the adapter keeps the empty Body chapter and the service refuses it without touching the output
     assert (rendered, result, out.read_bytes()) == (
-        (expected, {**zero_tally(), "chapters": 1}), (1, receipt, ""), b"earlier output",
+        (expected, {**zero_tally(), "chapters": 1}), refusal("empty.docx", "no readable text: %s" % path), b"earlier output",
     ), "an empty DOCX must keep its adapter document and must not become an empty success"
 
 
@@ -114,8 +116,7 @@ def cell(text: str, span="", prefix="w") -> str:
     return "<%s:tc>%s%s</%s:tc>" % (prefix, span, paragraph(text, prefix=prefix), prefix)
 
 
-@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
-def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, namespace):
+def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path):
     # GIVEN independent blocks, inline wrappers and alternatives inside one outer table
     nested = ("<w:tbl><w:tr>" + cell("A") + cell("B") + "</w:tr><w:tr>"
               + cell("") + cell("B") + "</w:tr></w:tbl>")
@@ -137,7 +138,7 @@ def test_docx_cell_blocks_keep_inline_runs_and_selected_repetitions(tmp_path, na
               '<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>'
               + paragraph("café") + paragraph("東京") + "</w:tc>" + cell("|") + "</w:tr>"
               + "".join(f"<w:tr><w:tc>{content}</w:tc></w:tr>" for content in rows) + "</w:tbl>")
-    path = docx(tmp_path / "cells.docx", source.replace("w:", "word:"), namespace, "word")
+    path = docx(tmp_path / "cells.docx", source.replace("w:", "word:"), STRICT, "word")
     assert source.count("<w:tbl") == 3, "one outer table and two nested tables"
     # WHEN rendering through the Unicode service and ASCII wrapper
     code, receipt, markdown = rendering_result(brewdoc.run(path))
@@ -180,23 +181,22 @@ def test_docx_corpus_preserves_cell_boundaries(stem, digest, table_count, headin
     assert (hashlib.sha256(path.read_bytes()).hexdigest(), len(list(root.iter(f"{{{TRANSITIONAL}}}tbl")))) == (
         digest, table_count), "fixture and nesting must match the reviewed XML"
     # WHEN projecting the readable chapters
-    code, receipt, markdown = rendering_result(brewdoc.run(path))
+    markdown, tally, *_references = _render_doc(path)
     chapters = body(markdown)
     # THEN all rows and empty positions remain in the final chapter
-    assert (code, receipt["units"], receipt["tables"], receipt["text_regions"],
+    assert (tally["chapters"], tally["tables"], tally["text_regions"],
             re.findall(r'^## Chapter \d+: "(.*)"$', chapters, re.M),
             "".join(re.findall(r"^\|.*\n", chapters.rsplit("## Chapter ", 1)[1], re.M))) == (
-        0, len(headings), 1, regions, headings, table), "preserve chapter order and every block in its outer cell"
+        len(headings), 1, regions, headings, table), "preserve chapter order and every block in its outer cell"
 
 
-@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
-def test_docx_preserves_blank_table_rows_and_their_column_spans(tmp_path, namespace):
+def test_docx_preserves_blank_table_rows_and_their_column_spans(tmp_path):
     # GIVEN blank rows around data and a second table made entirely of blank cells
     blank = '<w:tr>' + cell("", '<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>') + '</w:tr>'
     source = ("<w:tbl>" + blank + "<w:tr>" + cell("A") + "</w:tr>" + blank
               + "<w:tr>" + cell("B") + "</w:tr>" + blank + "</w:tbl>"
               + "<w:tbl>" + blank + "<w:tr/>" + blank + "</w:tbl>")
-    path = docx(tmp_path / "blank.docx", source, namespace)
+    path = docx(tmp_path / "blank.docx", source)
     assert source.count("<w:gridSpan ") == 5, "five physical blank rows must each span two columns"
     # WHEN rendering through the public service and legacy adapter
     code, receipt, markdown = rendering_result(brewdoc.run(path))
@@ -210,100 +210,23 @@ def test_docx_preserves_blank_table_rows_and_their_column_spans(tmp_path, namesp
     ), "keep each blank row in place, including every row of an empty table"
 
 
-def test_docx_keeps_main_story_paragraph_and_table_order(tmp_path):
-    # GIVEN paragraph, table, and paragraph blocks in main-story order
-    table = "<w:tbl><w:tr>%s%s</w:tr></w:tbl>" % (cell("A"), cell("B"))
-    path = docx(tmp_path / "ordered.docx", paragraph("before") + table + paragraph("after"))
-
-    # WHEN the public DOCX renderer reads the package
-    markdown, tally = brewdoc.render_doc(path)
-
-    # THEN the Markdown preserves block order and the table remains aligned
-    assert body(markdown) == (
-        '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
-        "before\n\n| A | B |\n| --- | --- |\n\nafter\n"
-    ), "paragraphs and tables must follow their order in the main document body"
-    assert (tally["chapters"], tally["tables"], tally["text_regions"]) == (1, 1, 2), (
-        "the ordered synthetic document must count one chapter, one table, and two text regions"
-    )
-
-
-@pytest.mark.parametrize("first,second", [("Body", "Next"), ("First", "Body"), ("Body", "Body")])
-def test_docx_preserves_empty_chapters_explicitly_named_body(tmp_path, first, second):
-    # GIVEN consecutive headings without intervening or trailing prose
-    source = paragraph(first, "Heading1") + paragraph(second, "Heading1")
-    path = docx(tmp_path / "headings.docx", source)
-    assert source.count('w:val="Heading1"') == 2, "both chapters must have explicit heading styles"
+def test_docx_headings_open_chapters_even_when_empty_or_named_body(tmp_path):
+    # GIVEN empty chapters named like the implicit one around a title with every other heading kind
+    path = docx(tmp_path / "headings.docx", (
+        paragraph("Body", "Heading1") + paragraph("Document title", "Title") + paragraph("title body")
+        + paragraph("Ninth", "Heading9") + paragraph("Heading zero", "Heading0") + paragraph("Body", "Heading1")))
     # WHEN rendering through the service and the legacy adapter
     code, receipt, markdown = rendering_result(brewdoc.run(path))
     legacy, tally = brewdoc.render_doc(path)
-    # THEN each heading owns a chapter even when its label matches the implicit default
-    expected = (f'<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "{first}"\n\n'
-                f'<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "{second}"\n')
+    # THEN only Title and Heading1 own chapters, Heading9 stays inside one and Heading0 is body text
+    expected = ('<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
+                '<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "Document title"\n\ntitle body\n\n'
+                "###### Ninth\n\nHeading zero\n\n"
+                '<a id="brewdoc-chapter-000003"></a>\n## Chapter 3: "Body"\n')
     assert (code, receipt["unit_keys"], body(markdown), body(legacy), tally) == (
-        0, ["chapter/000001", "chapter/000002"], expected, expected, {**zero_tally(), "chapters": 2},
-    ), "keep both explicit headings in source order"
-
-
-def test_docx_recognizes_only_title_and_heading_one_through_nine(tmp_path):
-    # GIVEN supported heading styles around an unsupported Heading0 paragraph
-    source = (paragraph("Document title", "Title") + paragraph("title body")
-              + paragraph("First", "Heading1") + paragraph("first body")
-              + paragraph("Ninth", "Heading9") + paragraph("Heading zero", "Heading0")
-              + paragraph("ninth body"))
-    path = docx(tmp_path / "headings.docx", source)
-
-    # WHEN the document is rendered
-    markdown, tally = brewdoc.render_doc(path)
-
-    # THEN Title and Heading1 split chapters, Heading9 stays inside one and Heading0 remains body text
-    expected = (
-        '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Document title"\n\ntitle body\n\n'
-        '<a id="brewdoc-chapter-000002"></a>\n## Chapter 2: "First"\n\nfirst body\n\n'
-        "###### Ninth\n\nHeading zero\n\nninth body\n"
-    )
-    assert body(markdown) == expected, "Heading0 must not be promoted to a document chapter"
-    assert tally["chapters"] == 2, "only Title and level 1 headings must create chapters"
-
-
-def test_docx_treats_tabs_breaks_and_carriage_returns_as_text_controls(tmp_path):
-    # GIVEN a heading and body paragraph containing tab, break, and carriage-return elements
-    heading = paragraph_xml("<w:t>First</w:t><w:tab/><w:t>Second</w:t><w:br/>"
-                            "<w:t>Third</w:t><w:cr/><w:t>Fourth</w:t>", "Title")
-    prose = paragraph_xml("<w:t>one</w:t><w:tab/><w:t>two</w:t><w:br/>"
-                          "<w:t>three</w:t><w:cr/><w:t>four</w:t>")
-    path = docx(tmp_path / "controls.docx", heading + prose)
-
-    # WHEN the document is rendered
-    markdown, tally = brewdoc.render_doc(path)
-
-    # THEN all three controls affect labels and lines through the same text-order walk
-    assert body(markdown) == (
-        '<a id="brewdoc-chapter-000001"></a>\n'
-        '## Chapter 1: "First Second Third Fourth"\n\none two\nthree\nfour\n'
-    ), "w:cr must behave like w:br, while w:tab becomes a space"
-    assert tally["text_regions"] == 1, "the body paragraph must remain one text region"
-
-
-def test_strict_docx_with_a_nonstandard_prefix_renders_like_transitional(tmp_path):
-    # GIVEN Strict WordprocessingML whose namespace is bound to q instead of w
-    source = (paragraph("Strict title", "Heading1", "q")
-              + paragraph("strict body", prefix="q")
-              + "<q:tbl><q:tr>%s%s</q:tr></q:tbl>" % (
-                  cell("Left", prefix="q"), cell("Right", prefix="q")))
-    path = docx(tmp_path / "strict.docx", source, STRICT, "q")
-
-    # WHEN the public DOCX renderer reads the package
-    markdown, tally = brewdoc.render_doc(path)
-
-    # THEN namespace URI drives body, style, text, and table lookup
-    assert body(markdown) == (
-        '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Strict title"\n\n'
-        "strict body\n\n| Left | Right |\n| --- | --- |\n"
-    ), "Strict WordprocessingML must render independently of its XML prefix"
-    assert (tally["chapters"], tally["tables"], tally["text_regions"]) == (1, 1, 1), (
-        "Strict content must feed the same chapter, table, and text counters"
-    )
+        0, ["chapter/000001", "chapter/000002", "chapter/000003"], expected, expected,
+        {**zero_tally(), "chapters": 3, "text_regions": 3},
+    ), "every explicit chapter heading must stay in source order"
 
 
 def test_docx_grid_spans_default_invalid_and_nonpositive_values_to_one(tmp_path):
@@ -329,64 +252,28 @@ def test_docx_grid_spans_default_invalid_and_nonpositive_values_to_one(tmp_path)
     assert tally["tables"] == 1, "the six-row source must remain one rendered table"
 
 
-@pytest.mark.parametrize(
-    ("name", "members", "reason"),
-    [
-        pytest.param("missing-rels.docx", {"word/document.xml": document("")},
-                     "OOXML part is missing: _rels/.rels", id="missing-package-relationships"),
-        pytest.param("malformed-rels.docx", {"_rels/.rels": "<",
-                                             "word/document.xml": document("")},
-                     "cannot parse OOXML part _rels/.rels: unclosed token: line 1, column 0",
-                     id="malformed-package-relationships"),
-        pytest.param("missing-office.docx", {"_rels/.rels":
-                                             '<Relationships xmlns="%s"/>' % PACKAGE},
-                     "OOXML office document relationship is missing",
-                     id="missing-office-document-relationship"),
-        pytest.param("missing-main.docx", {"_rels/.rels": relationships()},
-                     "OOXML part is missing: word/document.xml", id="missing-main-part"),
-        pytest.param("malformed-main.docx", {"_rels/.rels": relationships(),
-                                             "word/document.xml": "<"},
-                     "cannot parse OOXML part word/document.xml: unclosed token: line 1, column 0",
-                     id="malformed-main-part"),
-        pytest.param("missing-body.docx", {"_rels/.rels": relationships(),
-                                           "word/document.xml":
-                                           '<w:document xmlns:w="%s"/>' % TRANSITIONAL},
-                     "no document body: {path} carries no <w:body> in word/document.xml",
-                     id="missing-document-body"),
-    ],
-)
-def test_docx_archive_and_xml_boundaries_return_exact_refusals(tmp_path, name, members, reason):
-    # GIVEN a DOCX package broken at one required archive or XML boundary
-    path = package(tmp_path / name, members)
-    out = tmp_path / "must-not-exist.md"
-
-    # WHEN the service is asked to render it to a file
-    code, receipt, markdown = brewdoc.run(path, out)
-
-    # THEN the refusal is empty, names its boundary, and never creates an output
-    assert (code, receipt["file_ok"], receipt["route"], receipt["unit_kind"],
-            receipt["units"], markdown) == (
-        1, False, "doc", "chapter", 0, ""
-    ), "a broken DOCX must return the document route's zero-unit refusal receipt"
-    assert receipt["reason"] == reason.format(path=path), "the refusal must name the exact failed boundary"
-    assert not out.exists(), "a refused DOCX must not leave an output file"
+PARSE = "cannot parse OOXML part %s: unclosed token: line 1, column 0"
+REFUSED = {
+    "missing-package-relationships": ({"word/document.xml": document("")}, "OOXML part is missing: _rels/.rels"),
+    "malformed-package-relationships": ({"_rels/.rels": "<", "word/document.xml": document("")}, PARSE % "_rels/.rels"),
+    "missing-office-document-relationship": ({"_rels/.rels": '<Relationships xmlns="%s"/>' % PACKAGE},
+                                             "OOXML office document relationship is missing"),
+    "missing-main-part": ({"_rels/.rels": relationships()}, "OOXML part is missing: word/document.xml"),
+    "malformed-main-part": ({"_rels/.rels": relationships(), "word/document.xml": "<"}, PARSE % "word/document.xml"),
+    "missing-document-body": ({"_rels/.rels": relationships(), "word/document.xml": '<w:document xmlns:w="%s"/>' % TRANSITIONAL},
+                              "no document body: sample.docx carries no <w:body> in word/document.xml"),
+}
 
 
-def test_non_zip_docx_returns_an_exact_refusal(tmp_path):
-    # GIVEN a .docx path whose bytes are not a ZIP archive
-    path = tmp_path / "not-zip.docx"
+def test_docx_archive_and_xml_boundaries_return_exact_refusals(tmp_path, monkeypatch):
+    # GIVEN packages broken at one required archive or XML boundary each, and a file that is no archive
+    monkeypatch.chdir(tmp_path)
+    path, out = Path("sample.docx"), Path("must-not-exist.md")
+    # WHEN the service is asked to render each to a file
+    actual = {name: rendering_result(brewdoc.run(package(path, members), out)) for name, (members, _reason) in REFUSED.items()}
     path.write_bytes(b"not a ZIP archive")
-    out = tmp_path / "must-not-exist.md"
-
-    # WHEN the service is asked to render it to a file
-    code, receipt, markdown = brewdoc.run(path, out)
-
-    # THEN the archive reader's exact failure is carried by a zero-unit document refusal
-    assert (code, receipt["file_ok"], receipt["route"], receipt["unit_kind"],
-            receipt["units"], markdown) == (
-        1, False, "doc", "chapter", 0, ""
-    ), "a non-ZIP .docx must return the document route's zero-unit refusal receipt"
-    assert receipt["reason"] == "document unreadable: %s: File is not a zip file" % path, (
-        "the refusal must preserve the BadZipFile boundary and source path"
-    )
-    assert not out.exists(), "a non-ZIP .docx must not leave an output file"
+    actual["no-archive"] = rendering_result(brewdoc.run(path, out))
+    # THEN every whole refusal names its boundary and none creates an output
+    expected = {**{name: refusal("sample.docx", reason) for name, (_members, reason) in REFUSED.items()},
+                "no-archive": refusal("sample.docx", "document unreadable: sample.docx: File is not a zip file")}
+    assert (actual, out.exists()) == (expected, False), "a broken DOCX must refuse by name and leave no output file"

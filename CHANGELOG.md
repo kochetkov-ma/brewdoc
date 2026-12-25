@@ -2,7 +2,12 @@
 
 What changed for users in each version of BrewDoc, newest first.
 
-Every version number links to its full release notes and downloads.
+Every version number from 0.5.0 on links to its full release notes and downloads. Older versions share one link.
+
+## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
+
+- Pictures saved from an encrypted PDF that opens without a password are now decrypted, and large ones no longer take minutes.
+- A readable web page is no longer refused when its scripts hit a limit or run out of time on a slow computer. You get a partial result.
 
 ## [0.12.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.0) (2026-12-22)
 
@@ -122,14 +127,14 @@ Every version number links to its full release notes and downloads.
 
 - New formats: ODT, ODP, EML, Markdown and text.
 
-## 0.4.1 and earlier
+## [0.4.1 and earlier](https://github.com/kochetkov-ma/brewdoc/releases)
 
-- [0.4.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.4.1) (2026-10-13): limits for Office packages.
-- [0.4.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.4.0) (2026-10-13): `--article`.
-- [0.3.3](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.3.3) (2026-10-13): package description only.
-- [0.3.2](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.3.2) (2026-10-12): npm packages, installation guide.
-- [0.3.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.3.1) (2026-10-11): downloads for Windows, macOS and Linux.
-- [0.3.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.3.0) (2026-10-11): EPUB and `--url`.
-- [0.2.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.2.0) (2026-10-11): PDF, Word, PowerPoint, workbooks and HTML.
+- 0.4.1 (2026-10-13): limits for Office packages.
+- 0.4.0 (2026-10-13): `--article`.
+- 0.3.3 (2026-10-13): package description only.
+- 0.3.2 (2026-10-12): npm packages, installation guide.
+- 0.3.1 (2026-10-11): downloads for Windows, macOS and Linux.
+- 0.3.0 (2026-10-11): EPUB and `--url`.
+- 0.2.0 (2026-10-11): PDF, Word, PowerPoint, workbooks and HTML.
 
 Up: [BrewDoc](README.md) · Next: [Installation](INSTALL.md)

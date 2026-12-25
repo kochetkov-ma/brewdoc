@@ -7,265 +7,170 @@ import pytest
 from brewdoc._biff_legacy import (legacy_cached_values, legacy_codepage, legacy_defined_name, legacy_external_name,
                                  legacy_extern_sheet, legacy_formula, parse_legacy_cell)
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
+from table_contract import outcomes, refusal
+
+VERSIONS = (2, 3, 4, 5)
+VALUE = b"\x1e\x2a\0"
+MINUS_ONE = b"\x2c" + struct.pack("<HB", 0xFFFF, 0xFF)
+NUMBER_AND_TEXT = struct.pack("<BHBd", 2, 1, 1, 7) + b"\2\4caf\xe9"
+NAMEX = b"\x39%s" + bytes(8) + struct.pack("<H", 1) + bytes(12)
+
+# Each row: tokens, auxiliary bytes, options besides version 5 and CP1252, source text.
+FORMULAS = {
+    **{("text-and-row-flags", version): (
+        b"\x17\4caf\xe9\x44" + struct.pack("<HB", 0xC004, 2) + b"\x08", b"", {"version": version}, '("café"&C5)')
+        for version in VERSIONS},
+    **{("one-up-and-left-of-D6", version): (MINUS_ONE, b"", {"version": version, "row": 5, "column": 3}, "C5")
+       for version in VERSIONS},
+    **{("one-up-and-left-of-A1", version): (MINUS_ONE, b"", {"version": version}, "IV16384") for version in VERSIONS},
+    **{("array", version): (b"\x20" + bytes(6 if version == 2 else 7), NUMBER_AND_TEXT, {"version": version},
+                            '{7,"café"}') for version in VERSIONS},
+    "surrogate-pair": (b"\x17\4" + "𝄞".encode(), b"", {"codepage": legacy_codepage(65001)}, '"𝄞"'),
+    "surrogate-pair-in-array": (b"\x20" + bytes(7), b"\1\1\0\2\4" + "𝄞".encode(),
+                                {"codepage": legacy_codepage(65001)}, '{"𝄞"}'),
+    "cell-on-a-sheet": (b"\x3a" + struct.pack("<h", -1) + bytes(8) + struct.pack("<HHHB", 1, 1, 0xC004, 2), b"",
+                        {"sheets": ("Main", "Bob's input")}, "'Bob''s input'!C5"),
+    "external-name": (NAMEX % struct.pack("<h", 1), b"", {"external_names": {(0, 1): "'[book.xls]Inputs'!Rate"}},
+                      "'[book.xls]Inputs'!Rate"),
+    "name-of-a-sheet": (NAMEX % struct.pack("<h", -1), b"", {"names": ("Rate",), "external": ("'Inputs'",)},
+                        "'Inputs'!Rate"),
+}
+
+REFUSALS = {
+    "sheet-start-cut-2": (lambda: formula(b"\x1a" + bytes(6), version=2, sheet_contexts=[]),
+                          "truncated legacy BIFF field at byte 1"),
+    "sheet-start-alone-3": (lambda: formula(b"\x1a" + bytes(10) + VALUE, version=3, sheet_contexts=[]),
+                            "unmatched legacy BIFF tSheet"),
+    "sheet-end-alone-4": (lambda: formula(b"\x1b" + bytes(4), version=4, sheet_contexts=[]),
+                          "unmatched legacy BIFF tEndSheet"),
+    "sheet-end-cut-2": (lambda: formula(b"\x1a" + bytes(7) + VALUE + b"\x1b" + bytes(2), version=2, sheet_contexts=[]),
+                        "truncated legacy BIFF field at byte 12"),
+    "sheet-nobody-asked-about": (lambda: formula(b"\x1a" + bytes(7) + VALUE + b"\x1b" + bytes(3), version=2),
+                                 "legacy BIFF sheet-context binding is undocumented"),
+    "cell-cut": (lambda: formula(b"\x44\1"), "truncated legacy BIFF field at byte 1"),
+    "output-limit": (lambda: formula(VALUE, max_characters=2), "legacy BIFF normalized formula size limit exceeded"),
+    "unknown-token": (lambda: formula(b"\x77"), "unsupported BIFF5 formula token 0x77"),
+    "name-size": (lambda: legacy_defined_name(bytes((0, 0, 0, 1, 1)) + b"N\x16\2", 2, "cp1252"),
+                  "inconsistent BIFF2 defined-name formula length"),
+    "link-tail": (lambda: legacy_extern_sheet(b"\3abcZ", 5, "cp1252"), "unvisited legacy BIFF bytes at byte 4"),
+    "label-cut": (lambda: parse_legacy_cell(0x0004, bytes(7) + b"\4a", 2, "cp1252"),
+                  "truncated legacy BIFF field at byte 8"),
+}
 
 
-@pytest.mark.parametrize("version,tokens,reason", [
-    (2, b"\x1a" + bytes(6), "truncated legacy BIFF field"),
-    (3, b"\x1a" + bytes(10) + b"\x1e\x2a\0", "unmatched legacy BIFF tSheet"),
-    (4, b"\x1b" + bytes(4), "unmatched legacy BIFF tEndSheet"),
-    (2, b"\x1a" + bytes(7) + b"\x1e\x2a\0\x1b" + bytes(2), "truncated legacy BIFF field"),
-])
-def test_legacy_sheet_context_rejects_truncation_and_unpaired_framing(version, tokens, reason):
-    # GIVEN a native context wrapper whose declared pairing cannot be accounted for
-    assert tokens[0] in (0x1A, 0x1B), "the fixture must contain an original legacy wrapper token"
-    # WHEN the passive decoder checks source structure
-    with pytest.raises(ValueError, match=reason):
-        legacy_formula(tokens, version=version, codepage="cp1252", sheet_contexts=[])
-    # THEN source framing is refused before any resolved binding can be returned
-    assert tokens.hex().startswith(("1a", "1b")), "the decoder must leave its immutable source intact"
+def formula(tokens, extra=b"", **options):
+    """Read one formula as BIFF5 with CP1252 text unless options differ."""
+    return legacy_formula(tokens, extra, **{"version": 5, "codepage": "cp1252", **options})
 
 
-def test_legacy_sheet_context_requires_explicit_unknown_binding_consumer():
-    # GIVEN a paired legacy wrapper with no verified interpretation of its binding bytes
-    source = b"\x1a" + bytes(7) + b"\x1e\x2a\0\x1b" + bytes(3)
-    # WHEN a caller requests a resolved formula without accepting unknown context evidence
-    with pytest.raises(ValueError, match="sheet-context binding is undocumented"):
-        legacy_formula(source, version=2, codepage="cp1252")
-    # THEN an implicit local formula cannot replace its original unresolved scope
-    assert len(source) == 15, "the refusal must concern the complete paired source wrapper"
+def test_legacy_formula_keeps_text_addresses_and_scopes_of_its_version():
+    # GIVEN tokens whose field widths, flags and grid differ from BIFF8
+    # WHEN each is read without evaluation
+    actual, expected = outcomes(FORMULAS, lambda tokens, extra, options: formula(tokens, extra, **options))
+    # THEN text, 14-bit rows, 16,384-row wrapping, array sizes and embedded sheet numbers are exact
+    assert actual == expected, "source text by formula and version"
 
 
-@pytest.mark.parametrize("identifier,source,expected", [
-    (1252, b"caf\xe9", "café"), (10000, b"caf\x8e", "café"),
-    (32768, b"caf\x8e", "café"), (32769, b"caf\xe9", "café"),
-    (932, b"\x93\x8c\x8b\x9e", "東京"), (28591, b"caf\xe9", "café"),
-])
-def test_legacy_declared_codepages_use_excel_aliases_without_silent_fallback(identifier, source, expected):
-    # GIVEN an original native string with a declared Excel codepage
-    assert source.hex() in ("636166e9", "6361668e", "938c8b9e"), "the fixture must retain exact encoded source bytes"
-    # WHEN the declared numeric codepage selects its standard-library codec
-    actual = source.decode(legacy_codepage(identifier))
-    # THEN Macintosh aliases and multibyte text retain their original characters
-    assert actual == expected, "unsupported cp10000-style Python aliases must not discard recoverable text"
+def test_legacy_malformed_unknown_or_oversized_source_is_refused_with_its_reason():
+    # GIVEN cut, unpaired, unknown and oversized source fields
+    # WHEN each is read
+    actual, expected = outcomes(REFUSALS, refusal)
+    # THEN none becomes an empty value or a guessed local reference
+    assert actual == expected, "reason by damage"
 
 
-@pytest.mark.parametrize("version", [2, 3, 4, 5])
-def test_legacy_formula_decodes_byte_strings_and_reference_flag_locations(version):
-    # GIVEN source CP1252 text and a relative C5 reference in the legacy row flags
-    tokens = b"\x17\x04caf\xe9\x44" + struct.pack("<HB", 0xC004, 2) + b"\x08"
-    assert tokens[2:6] == b"caf\xe9", "the source must contain original codepage bytes"
-    # WHEN a legacy formula is normalized without evaluation
-    result = legacy_formula(tokens, version=version, codepage="cp1252")
-    # THEN text and original cell flags remain exact
-    assert result == '("café"&C5)', "legacy references must not use the BIFF8 column flag layout"
+def test_legacy_codepages_use_excel_aliases_without_silent_fallback():
+    # GIVEN native strings with the code page number that Excel declares
+    source = [(1252, b"caf\xe9"), (10000, b"caf\x8e"), (32768, b"caf\x8e"), (32769, b"caf\xe9"),
+              (932, b"\x93\x8c\x8b\x9e"), (28591, b"caf\xe9")]
+    # WHEN the number selects the codec
+    actual = [(number, data.decode(legacy_codepage(number))) for number, data in source]
+    # THEN Macintosh aliases and multibyte text keep their characters
+    assert actual == [(1252, "café"), (10000, "café"), (32768, "café"), (32769, "café"), (932, "東京"),
+                      (28591, "café")], "text by code page"
 
 
-@pytest.mark.parametrize("tokens,extra,expected", [
-    (b"\x17\x04\xf0\x9d\x84\x9e", b"", '"𝄞"'),
-    (b"\x20" + bytes(7), b"\x01\x01\x00\x02\x04\xf0\x9d\x84\x9e", '{"𝄞"}'),
-])
-def test_legacy_formula_preserves_surrogate_pairs_in_strings_and_arrays(tokens, extra, expected):
-    # GIVEN one supplementary character stored as four UTF-8 bytes
-    assert (tokens + extra)[-4:] == "𝄞".encode(), "source bytes must encode the entire musical symbol"
-    # WHEN legacy tokens are converted to BIFF8 Unicode fields
-    actual = legacy_formula(tokens, extra, version=5, codepage=legacy_codepage(65001))
-    # THEN both UTF-16 code units belong to the same literal
-    assert actual == expected, "the decoded literal must retain the full character"
+def test_legacy_names_preserve_version_headers_and_descriptive_fields():
+    # GIVEN one name with the header of each version, and the descriptions that only BIFF5 stores
+    plain = struct.pack("<HBBH", 9, 0, 4, 3)
+    sources = {2: bytes((2, 2, 0, 4, 3)) + b"Name" + VALUE + b"\3", 3: plain + b"Name" + VALUE,
+               4: plain + b"Name" + VALUE,
+               5: struct.pack("<HBBHHHBBBB", 9, 0, 4, 3, 2, 1, 4, 4, 1, 1) + b"Name" + VALUE + b"menudeschs"}
+    # WHEN they are read by version
+    actual = {version: legacy_defined_name(source, version, "cp1252") for version, source in sources.items()}
+    # THEN descriptions and formula tokens stay apart
+    common = {"name": "Name", "flags": 9, "macro_type": 0, "shortcut": 0, "scope": 0, "extern_index": 0,
+              "tokens": VALUE, "menu": "", "description": "", "help_topic": "", "status_bar": ""}
+    assert actual == {2: {**common, "flags": 2, "macro_type": 2}, 3: common, 4: common, 5: {
+        **common, "scope": 1, "extern_index": 2, "menu": "menu", "description": "desc", "help_topic": "h",
+        "status_bar": "s"}}, "name by version"
 
 
-@pytest.mark.parametrize("version", [2, 3, 4, 5])
-def test_legacy_relative_shared_references_sign_extend_native_row_and_column_widths(version):
-    # GIVEN native negative row and column offsets from cell D6
-    tokens = b"\x2c" + struct.pack("<HB", 0xFFFF, 0xFF)
-    assert len(tokens) == 4, "legacy cell references use three payload bytes"
-    # WHEN the source relative reference is reconstructed
-    result = legacy_formula(tokens, version=version, codepage="cp1252", row=5, column=3)
-    # THEN both signed source offsets resolve against the consuming address
-    assert result == "C5", "relative offsets must use 14-bit rows and 8-bit columns"
+def test_legacy_external_sheet_and_name_keep_original_text_and_static_target():
+    # GIVEN link-table items and external names of several versions
+    sheets = [(b"\6\3Inputs", 5), (b"\1\2", 5), (b"\1:", 5), (b"\x0d\1sub\3book.xls", 4)]
+    names = [(b"\4Rate", 2), (b"\2\0\4Rate", 3), (b"\2\0\1\0\0\0\4Rate", 5)]
+    definition = b"\3\0" + VALUE
+    # WHEN they are read by version
+    links = [legacy_extern_sheet(source, version, "cp1252") for source, version in sheets]
+    found = [legacy_external_name(source + definition, version, "cp1252") for source, version in names]
+    # THEN a link that depends on its caller gets no target, and a name keeps its scope and definition bytes
+    assert links == [
+        {"kind": "internal-sheet", "target": None, "sheet": "Inputs", "original": "\3Inputs"},
+        {"kind": "caller-sheet", "target": None, "sheet": None, "original": "\2"},
+        {"kind": "add-in", "target": None, "sheet": None, "original": ":"},
+        {"kind": "external", "target": "sub\\book.xls", "sheet": None, "original": "\1sub\3book.xls"},
+    ], "link-table items"
+    assert [(item["name"], item["flags"], item["scope"], item["definition"]) for item in found] == [
+        ("Rate", 0, 0, definition), ("Rate", 2, 0, definition), ("Rate", 2, 1, definition)], "external names"
 
 
-@pytest.mark.parametrize("version", [2, 3, 4, 5])
-def test_legacy_relative_references_wrap_at_the_original_grid_not_biff8_rows(version):
-    # GIVEN a relative source offset one row and column before A1
-    tokens = b"\x2c" + struct.pack("<HB", 0xFFFF, 0xFF)
-    assert tokens.hex() == "2cffffff", "both original signed offset fields must contain minus one"
-    # WHEN the reference is interpreted at the top-left source cell
-    actual = legacy_formula(tokens, version=version, codepage="cp1252", row=0, column=0)
-    # THEN wrapping uses the legacy 16384-row and 256-column grid
-    assert actual == "IV16384", "legacy wrapping must not manufacture BIFF8 row 65536"
-
-
-@pytest.mark.parametrize("version,tail", [(2, b"\x03"), (3, b""), (4, b""), (5, b"menudeschs")])
-def test_legacy_names_preserve_version_headers_and_descriptive_fields(version, tail):
-    # GIVEN a name header for its declared version and a three-byte integer formula
-    tokens = b"\x1e\x2a\x00"
-    heads = {
-        2: bytes((2, 2, 0, 4, 3)),
-        3: struct.pack("<HBBH", 9, 0, 4, 3),
-        4: struct.pack("<HBBH", 9, 0, 4, 3),
-        5: struct.pack("<HBBHHHBBBB", 9, 0, 4, 3, 2, 1, 4, 4, 1, 1),
-    }
-    source = heads[version] + b"Name" + tokens + tail
-    assert source.endswith(tokens + tail), "the source must retain exact native formula and suffix bytes"
-    # WHEN name fields are decoded by source version
-    actual = legacy_defined_name(source, version, "cp1252")
-    # THEN descriptive fields and the original token bytes remain separate
-    expected = {
-        "name": "Name", "flags": 2 if version == 2 else 9, "macro_type": 2 if version == 2 else 0,
-        "shortcut": 0, "scope": 1 if version == 5 else 0, "extern_index": 2 if version == 5 else 0,
-        "tokens": tokens, "menu": "menu" if version == 5 else "",
-        "description": "desc" if version == 5 else "", "help_topic": "h" if version == 5 else "",
-        "status_bar": "s" if version == 5 else "",
-    }
-    assert actual == expected, "legacy names must not consume the BIFF8 fourteen-byte header in every version"
-
-
-@pytest.mark.parametrize("payload,version,expected", [
-    (b"\x06\x03Inputs", 5, {"kind": "internal-sheet", "target": None, "sheet": "Inputs", "original": "\x03Inputs"}),
-    (b"\x01\x02", 5, {"kind": "caller-sheet", "target": None, "sheet": None, "original": "\x02"}),
-    (b"\x01:", 5, {"kind": "add-in", "target": None, "sheet": None, "original": ":"}),
-    (b"\x0d\x01sub\x03book.xls", 4, {"kind": "external", "target": "sub\\book.xls", "sheet": None,
-                                        "original": "\x01sub\x03book.xls"}),
-])
-def test_legacy_external_sheet_retains_original_encoding_and_static_target(payload, version, expected):
-    # GIVEN one original byte-counted local link-table item
-    assert payload[1:].decode("cp1252") == expected["original"], "the source reference bytes must match the declared original encoding"
-    # WHEN its declared legacy link representation is decoded
-    actual = legacy_extern_sheet(payload, version, "cp1252")
-    # THEN original evidence remains beside any statically decoded target
-    assert actual == expected, "caller-dependent references must not acquire an invented workbook path"
-
-
-def test_biff5_3d_and_external_name_tokens_keep_embedded_source_indices():
-    # GIVEN BIFF5 internal sheet and external name tokens with their native padding
-    internal = b"\x3a" + struct.pack("<h", -1) + bytes(8) + struct.pack("<HHHB", 1, 1, 0xC004, 2)
-    external = b"\x39" + struct.pack("<h", 1) + bytes(8) + struct.pack("<H", 1) + bytes(12)
-    assert (len(internal), len(external)) == (18, 25), "the native token widths must match BIFF5"
-    # WHEN original sheet and external-name tables provide exact source identities
-    actual = (
-        legacy_formula(internal, version=5, codepage="cp1252", sheets=("Main", "Bob's input")),
-        legacy_formula(external, version=5, codepage="cp1252", external_names={(0, 1): "'[book.xls]Inputs'!Rate"}),
-    )
-    # THEN formulas retain the original scope and apostrophe escaping
-    assert actual == ("'Bob''s input'!C5", "'[book.xls]Inputs'!Rate"), "BIFF5 must not decode name padding as BIFF8 token data"
-
-
-def test_biff5_internal_namex_keeps_explicit_sheet_instead_of_global_guess():
-    # GIVEN an explicitly scoped internal name and a native negative sheet-table index
-    tokens = b"\x39" + struct.pack("<h", -1) + bytes(8) + struct.pack("<H", 1) + bytes(12)
-    assert len(tokens) == 25, "the BIFF5 internal name token must retain its native field widths"
-    # WHEN source sheet and defined-name tables provide their identities
-    actual = legacy_formula(tokens, version=5, codepage="cp1252", names=("Rate",), external=("'Inputs'",))
-    # THEN explicit scope remains in the reconstructed source expression
-    assert actual == "'Inputs'!Rate", "internal NameX must not silently become an unqualified global name"
-
-
-@pytest.mark.parametrize("version", [2, 3, 4, 5])
-def test_legacy_dde_cache_preserves_typed_values_native_dimensions_and_shared_limit(version):
-    # GIVEN source DDE results containing a number, codepage text, error and explicit blank
-    source = b"\x04\x01\x00\x01" + struct.pack("<d", 42) + b"\x02\x04caf\xe9"
-    source += b"\x10\x07" + bytes(7) + b"\x00" + bytes(8)
-    context = InspectionContext()
-    assert source[:3] == b"\x04\x01\x00", "legacy DDE dimensions must retain four columns and one row"
-    # WHEN the cached source is decoded without contacting its service
-    actual = legacy_cached_values(source, version, "cp1252", context=context)
-    # THEN all value types and exact error tokens survive independently
-    assert actual == [[
-        {"value": 42.0, "value_type": "number", "error": None},
-        {"value": "café", "value_type": "string", "error": None},
-        {"value": "#DIV/0!", "value_type": "error", "error": "#DIV/0!"},
-        {"value": None, "value_type": "blank", "error": None},
-    ]], "legacy cache metadata must not use decremented BIFF8 dimensions"
-    assert (context.consumed["records"], context.consumed["decoded_bytes"]) == (
-        4, 5,
-    ), "cache expansion and decoded text must charge the shared operation"
+def test_legacy_dde_cache_preserves_typed_values_and_charges_the_shared_limit():
+    # GIVEN a DDE result of four columns with a number, text, an error and a blank
+    source = (b"\4\1\0\1" + struct.pack("<d", 42) + b"\2\4caf\xe9" + b"\x10\7" + bytes(7) + bytes(9))
+    contexts = {version: InspectionContext() for version in VERSIONS}
+    # WHEN the cache is read in each version
+    actual = {version: legacy_cached_values(source, version, "cp1252", context=context)
+              for version, context in contexts.items()}
+    # THEN the types survive, and four records and five text bytes are charged
+    row = [{"value": 42.0, "value_type": "number", "error": None},
+           {"value": "café", "value_type": "string", "error": None},
+           {"value": "#DIV/0!", "value_type": "error", "error": "#DIV/0!"},
+           {"value": None, "value_type": "blank", "error": None}]
+    assert actual == dict.fromkeys(VERSIONS, [row]), "cached values by version"
+    assert {version: (context.consumed["records"], context.consumed["decoded_bytes"])
+            for version, context in contexts.items()} == dict.fromkeys(VERSIONS, (4, 5)), "charges by version"
 
 
 def test_legacy_dde_cache_refuses_before_expanding_beyond_shared_record_budget():
-    # GIVEN a source cache with two values and allowance for only one semantic record
-    source = b"\x02\x01\x00\x00" + bytes(8) + b"\x00" + bytes(8)
+    # GIVEN a cache of two values and an allowance of one record
     context = InspectionContext(limits={"records": 1})
-    assert context.consumed["records"] == 0, "the shared counter must start unused"
-    # WHEN the native dimensions would exceed the cumulative allowance
+    # WHEN it is read
     with pytest.raises(InspectionLimit, match="records limit exceeded"):
-        legacy_cached_values(source, 5, "cp1252", context=context)
-    # THEN refusal occurs before a semantic cache value is admitted
-    assert context.consumed["records"] == 0, "oversized cache dimensions must not partially allocate their record set"
+        legacy_cached_values(b"\2\1\0" + bytes(18), 5, "cp1252", context=context)
+    # THEN no value was admitted
+    assert context.consumed["records"] == 0, "an oversized cache must not be read in part"
 
 
-@pytest.mark.parametrize("version", [2, 3, 4, 5])
-def test_legacy_array_dimensions_and_codepage_strings_are_not_biff8_counts(version):
-    # GIVEN a two-column one-row array containing a number and a codepage string
-    tokens = b"\x20" + bytes(6 if version == 2 else 7)
-    extra = struct.pack("<BH", 2, 1) + b"\x01" + struct.pack("<d", 7) + b"\x02\x04caf\xe9"
-    assert extra[:3] == b"\x02\x01\x00", "legacy dimensions store actual counts rather than decremented counts"
-    # WHEN the array is recovered without evaluating its enclosing formula
-    actual = legacy_formula(tokens, extra, version=version, codepage="cp1252")
-    # THEN the original dimensions and decoded characters remain exact
-    assert actual == '{7,"café"}', "array source counts and native text must survive normalization"
-
-
-@pytest.mark.parametrize("version,kind", [(2, 0x0006), (3, 0x0206), (4, 0x0406), (5, 0x0006)])
-def test_legacy_formula_cells_keep_cache_and_version_specific_token_start(version, kind):
-    # GIVEN an AA100 formula with native cell attributes and a cached numeric result
-    tokens = b"\x1e\x2a\x00"
-    source = struct.pack("<HH", 99, 26) + bytes(3 if version == 2 else 2) + struct.pack("<d", 42)
-    source += bytes(1 if version == 2 else 2) + (bytes(4) if version == 5 else b"")
-    source += (bytes((len(tokens),)) if version == 2 else struct.pack("<H", len(tokens))) + tokens
-    assert source.endswith(tokens), "the native formula token source must remain exact"
-    # WHEN the declared record layout is read
-    actual = parse_legacy_cell(kind, source, version, "cp1252")
-    # THEN source address, numeric cache and token bytes remain distinct
-    assert actual == {
-        "row": 99, "column": 26, "value": 42.0, "value_type": "number", "formula": None,
-        "cached_value_state": "present", "error": None, "tokens": tokens, "extra": b"",
-    }, "legacy cell layouts must not infer missing caches from an incorrect token offset"
-
-
-@pytest.mark.parametrize("version", [2, 3, 4, 5])
-def test_legacy_values_keep_error_blank_and_non_ascii_strings_separate(version):
-    # GIVEN addressed native errors, explicit blank cells and a CP1252 label
-    prefix = struct.pack("<HH", 4, 2) + bytes(3 if version == 2 else 2)
-    label = prefix + (b"\x04" if version == 2 else b"\x04\x00") + b"caf\xe9"
-    assert prefix[:4] == b"\x04\x00\x02\x00", "the source address must remain C5"
-    # WHEN each source cell is decoded before cached-value coercion
-    actual = [parse_legacy_cell(kind, payload, version, "cp1252") for kind, payload in (
-        (0x0005, prefix + b"\x07\x01"), (0x0001, prefix), (0x0004, label))]
-    # THEN blanks, errors and literal text retain different source states
-    assert [(item["value"], item["value_type"], item["error"], item["cached_value_state"])
-            for item in actual] == [
-        ("#DIV/0!", "error", "#DIV/0!", "not_formula"), (None, "blank", None, "blank"),
-        ("café", "string", None, "not_formula"),
-    ], "legacy cell evidence must preserve error identity and explicit source blanks"
-
-
-@pytest.mark.parametrize("payload,version,expected", [
-    (b"\x04Rate\x03\x00\x1e\x2a\x00", 2, ("Rate", 0, 0, b"\x03\x00\x1e\x2a\x00")),
-    (b"\x02\x00\x04Rate\x03\x00\x1e\x2a\x00", 3, ("Rate", 2, 0, b"\x03\x00\x1e\x2a\x00")),
-    (b"\x02\x00\x01\x00\x00\x00\x04Rate\x03\x00\x1e\x2a\x00", 5,
-     ("Rate", 2, 1, b"\x03\x00\x1e\x2a\x00")),
-])
-def test_legacy_external_names_keep_definition_or_cache_bytes_without_utf16_flags(payload, version, expected):
-    # GIVEN a byte-string external name and its original following definition
-    assert payload.endswith(b"\x1e\x2a\x00"), "the source definition must retain its exact integer token"
-    # WHEN the record is read using its version-specific prefix
-    actual = legacy_external_name(payload, version, "cp1252")
-    # THEN scope, flags and undecorated source bytes remain available to the caller
-    assert (actual["name"], actual["flags"], actual["scope"], actual["definition"]) == expected, "external name parsing must not consume a nonexistent Unicode flags byte"
-
-
-@pytest.mark.parametrize("operation,reason", [
-    (lambda: legacy_formula(b"\x44\x01", version=5, codepage="cp1252"), "truncated"),
-    (lambda: legacy_formula(b"\x1e\x2a\x00", version=5, codepage="cp1252", max_characters=2), "size limit"),
-    (lambda: legacy_defined_name(bytes((0, 0, 0, 1, 1)) + b"N\x16\x02", 2, "cp1252"), "inconsistent"),
-    (lambda: legacy_extern_sheet(b"\x03abcZ", 5, "cp1252"), "unvisited"),
-    (lambda: parse_legacy_cell(0x0004, bytes(7) + b"\x04a", 2, "cp1252"), "truncated"),
-    (lambda: legacy_formula(b"\x77", version=5, codepage="cp1252"), "unsupported"),
-])
-def test_legacy_malformed_unknown_and_exhausted_input_refuses_instead_of_empty_success(operation, reason):
-    # GIVEN a source operation with an invalid or exhausted explicit boundary
-    assert callable(operation) is True, "the fixture must provide one bounded source operation"
-    # WHEN the reader reaches that exact boundary
-    with pytest.raises(ValueError, match=reason):
-        operation()
-    # THEN no successful empty recovered value can escape the refusal
+def test_legacy_cells_keep_caches_errors_blanks_and_text_apart():
+    # GIVEN a formula with a cached 42, an error, a blank and a label in the cell layout of each version
+    def cells(version):
+        """Frame AA100 and three values at C5."""
+        size = "<B" if version == 2 else "<H"
+        blank = struct.pack("<HH", 4, 2) + bytes(3 if version == 2 else 2)
+        calculated = (struct.pack("<HH", 99, 26) + blank[4:] + struct.pack("<d", 42) + bytes(1 if version == 2 else 2)
+                      + bytes(4 if version == 5 else 0) + struct.pack(size, len(VALUE)) + VALUE)
+        return ({3: 0x0206, 4: 0x0406}.get(version, 6), calculated), (5, blank + b"\7\1"), (1, blank), (
+            4, blank + struct.pack(size, 4) + b"caf\xe9")
+    # WHEN each cell is read
+    actual = {version: [parse_legacy_cell(kind, payload, version, "cp1252") for kind, payload in cells(version)]
+              for version in VERSIONS}
+    # THEN address, cache, error, blank and formula tokens are exact in every version
+    place = {"row": 4, "column": 2, "formula": None, "error": None, "tokens": None, "extra": b""}
+    assert actual == dict.fromkeys(VERSIONS, [
+        {**place, "row": 99, "column": 26, "value": 42.0, "value_type": "number", "cached_value_state": "present",
+         "tokens": VALUE},
+        {**place, "value": "#DIV/0!", "value_type": "error", "error": "#DIV/0!", "cached_value_state": "not_formula"},
+        {**place, "value": None, "value_type": "blank", "cached_value_state": "blank"},
+        {**place, "value": "café", "value_type": "string", "cached_value_state": "not_formula"},
+    ]), "cells by version"

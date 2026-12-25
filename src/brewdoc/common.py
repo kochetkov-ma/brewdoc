@@ -230,11 +230,8 @@ def _xml_preflight(data: bytes, part: str, budget: _ZipBudget) -> None:
         budget.charge("total_characters", characters, part)
 
 
-def _xml_part(package: zipfile.ZipFile, part: str,
-              budget: _ZipBudget | None = None) -> ET.Element:
+def _xml_part(package: zipfile.ZipFile, part: str, budget: _ZipBudget) -> ET.Element:
     """Read one bounded XML part and preserve missing or malformed diagnostics."""
-    if budget is None:
-        budget = _ZipBudget()
     data = _zip_member_bytes(package, part, budget)
     try:
         _xml_preflight(data, part, budget)

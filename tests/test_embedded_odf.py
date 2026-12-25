@@ -10,6 +10,7 @@ from pathlib import Path
 import brewdoc
 import pytest
 
+from brewdoc.inspection import _inspect_document
 from test_inspect_workbook import _ods
 from test_odf import members as odf_members
 
@@ -18,23 +19,22 @@ ODS_MEDIA = "application/vnd.oasis.opendocument.spreadsheet"
 FIXTURE = Path(__file__).parent / "fixtures/odt/tika-testODFwithOOo3.odt"
 
 
+@pytest.mark.corpus
 def test_public_odt_recovers_embedded_workbook_as_its_own_original_member_scope():
     # GIVEN a licensed ODT containing a manifest-declared spreadsheet directory
     with zipfile.ZipFile(FIXTURE) as archive:
-        source = archive.read("Object 1/content.xml")
-        ordinal = next(index for index, info in enumerate(archive.infolist(), 1)
-                       if info.filename == "Object 1/content.xml")
-    assert (ordinal, len(source), b"one embedded" in source) == (7, 4105, True), (
-        "public fixture must contain the original spreadsheet XML and expected source occurrence")
+        sources = [(ordinal, info.filename, archive.read(info)) for ordinal, info in enumerate(archive.infolist(), 1)
+                   if info.filename.startswith("Object 1/")]
+    assert (sources[0][:2], len(sources[0][2]), b"one embedded" in sources[0][2]) == (
+        (7, "Object 1/content.xml"), 4105, True), "the public fixture must keep its recorded embedded member"
     # WHEN complete inspection walks the original package and embedded document scopes
-    report = brewdoc.inspect_document(FIXTURE)
+    report, payloads = _inspect_document(FIXTURE)
     children = [item for item in report["documents"] if item.get("media_type") == ODS_MEDIA]
-    # THEN a logical child retains original member provenance and all eight native cells
-    assert len(children) == 1, "the manifest-declared embedded spreadsheet must become a separate inspected child"
+    # THEN one logical child has its own identity and never the hash of a fabricated workbook file
+    assert [(item["name"], item["suffix"], item["representation"], item["byte_size"], item["sha256"])
+            for item in children] == [("Object 1/", ".ods", "odf-directory", None, None)], (
+        "the manifest-declared embedded spreadsheet must become a separate inspected child")
     child = children[0]
-    assert (child["name"], child["representation"], child["byte_size"], child["sha256"]) == (
-        "Object 1/", "odf-directory", None, None,
-    ), "a directory source must never be relabelled as a fabricated contiguous workbook file"
     assert [(item["location"]["cell"], item["details"]["value"],
              item["location"]["part"], item["location"]["member_ordinal"])
             for item in report["findings"] if item["document"] == child["id"] and item["kind"] == "cell"] == [
@@ -48,12 +48,13 @@ def test_public_odt_recovers_embedded_workbook_as_its_own_original_member_scope(
             and item["capability"] in ("cells", "formulas", "names")} == {
         "cells": "not_applicable", "formulas": "not_applicable", "names": "not_applicable",
     }, "embedded workbook evidence must not change the native capabilities of its ODT parent"
-    descriptors = [item for item in child["source_members"] if item["original_part"] == "Object 1/content.xml"]
-    assert [(item["member_ordinal"], item["byte_size"], item["sha256"]) for item in descriptors] == [
-        (7, len(source), hashlib.sha256(source).hexdigest()),
-    ], "logical child sources must identify original admitted bytes rather than a rebuilt ZIP"
-    assert brewdoc.read_document_artifact(FIXTURE, descriptors[0]["artifact"]) == source, (
-        "retrieval must return exact original embedded member bytes without rebuilding a workbook ZIP")
+    components = {item["id"]: item["artifact"] for item in report["components"]}
+    assert [(item["member_ordinal"], item["original_part"], item["byte_size"], item["sha256"],
+             payloads[item["artifact"]], payloads[components[item["component"]]])
+            for item in child["source_members"]] == [
+        (ordinal, part, len(source), hashlib.sha256(source).hexdigest(), source, source)
+        for ordinal, part, source in sources
+    ], "logical child sources must identify and return every original member rather than a rebuilt ZIP"
 
 
 def _container(kind, children):

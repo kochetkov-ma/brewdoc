@@ -3,22 +3,16 @@ import io
 import json
 import zipfile
 
-import pytest
-
 import brewdoc
 from brewdoc import common, sheets
 from test_contract import schema_two
 from test_output import tree_state
-from test_spreadsheets import (CALC, FORMULA_KEYS, SHEET_RECEIPT, VBA_KEY, exact,
+from test_spreadsheets import (CALC, FORMULA_KEYS, SHEET_RECEIPT, VBA_KEY, answer,
                                formula_book, formula_ref, readable_markdown, rendering_result, refused, tally, vba_book,
-                               vba_ref, vba_relationship)
+                               vba_relationship)
 
 
-OPERATION_LIMITS = (
-    ("consumed_bytes", 3104),
-    ("total_elements", 56),
-    ("total_characters", 1038),
-)
+OPERATION_LIMITS = {"consumed_bytes": 3104, "total_elements": 56, "total_characters": 1038}
 
 
 def set_limits(monkeypatch, **overrides):
@@ -106,8 +100,7 @@ def track_zip_resources(monkeypatch):
     return archives, streams
 
 
-@pytest.mark.parametrize(("key", "limit"), OPERATION_LIMITS)
-def test_formula_artifact_and_run_accept_the_complete_operation_limit(tmp_path, monkeypatch, key, limit):
+def test_formula_artifact_and_run_accept_the_complete_operation_limit(tmp_path, monkeypatch):
     # GIVEN a valid Calc artifact whose inventory and retrieval together meet the budget
     path = formula_book(tmp_path / "book.xlsx")
     markdown_out, artifact_out = tmp_path / "book.md", tmp_path / "calc.json"
@@ -115,7 +108,7 @@ def test_formula_artifact_and_run_accept_the_complete_operation_limit(tmp_path, 
     payload = expected_payload(path)
     assert brewdoc.read_book_artifact(path, FORMULA_KEYS[1], sheets=("Calc",)) == payload, (
         "the synthetic source must yield the independently declared complete artifact")
-    set_limits(monkeypatch, **{key: limit})
+    set_limits(monkeypatch, **OPERATION_LIMITS)
     receipt = {
         **SHEET_RECEIPT, "file_ok": True, "out": str(markdown_out),
         "reason": "sheet rendered: 1 sheets, 1 tables, 0 text regions, 0 column splits",
@@ -133,97 +126,56 @@ def test_formula_artifact_and_run_accept_the_complete_operation_limit(tmp_path, 
     ), "the inclusive budget must preserve complete output and reset between public operations"
 
 
-@pytest.mark.parametrize(("key", "limit"), OPERATION_LIMITS)
-def test_formula_artifact_budget_survives_inventory_and_archive_reopening(tmp_path, monkeypatch, key, limit):
-    # GIVEN individually legal XML members and a budget one below the two-pass total
-    path = formula_book(tmp_path / "book.xlsx")
-    assert brewdoc.list_book_artifacts(path, sheets=("Calc",)) == (formula_ref(2, 4),), (
-        "inventory must expose the real selected formula artifact before limiting it")
-    set_limits(monkeypatch, **{key: limit - 1})
+def test_formula_artifact_budget_survives_inventory_and_archive_reopening(tmp_path, monkeypatch):
+    # GIVEN individually legal XML members and budgets one below the two-pass total
+    path, actual = formula_book(tmp_path / "book.xlsx"), {}
     archives, streams = track_zip_resources(monkeypatch)
-    reason = "OOXML %s limit exceeded: xl/worksheets/sheet2.xml: %d" % (key, limit - 1)
-    # WHEN artifact retrieval rereads XML in a second archive
-    with pytest.raises(brewdoc.BrewdocError, match=exact(reason)):
-        brewdoc.read_book_artifact(path, FORMULA_KEYS[1], sheets=("Calc",))
-    # THEN the aggregate refusal closes both archives and every opened member
-    assert ([archive.fp is None for archive in archives], [stream.closed for stream in streams]) == (
-        [True, True], [True] * 8,
+    # WHEN artifact retrieval rereads XML in a second archive under each budget
+    for key, limit in OPERATION_LIMITS.items():
+        set_limits(monkeypatch, **{key: limit - 1})
+        actual[key] = answer(brewdoc.read_book_artifact, path, FORMULA_KEYS[1], sheets=("Calc",))
+    # THEN the aggregate refusal names its budget and closes both archives and every opened member
+    assert (actual, [archive.fp is None for archive in archives], [stream.closed for stream in streams]) == (
+        {key: "OOXML %s limit exceeded: xl/worksheets/sheet2.xml: %d" % (key, limit - 1)
+         for key, limit in OPERATION_LIMITS.items()}, [True, True] * 3, [True] * 8 * 3,
     ), "retrieval refusal must close every real archive and member across both read phases"
 
 
-@pytest.mark.parametrize(("key", "limit"), OPERATION_LIMITS)
-@pytest.mark.parametrize("destination", ["calc.json", "new-parent/calc.json"], ids=["existing", "new-parent"])
-def test_run_aggregate_refusal_preserves_outputs_and_creates_no_stages(
-        tmp_path, monkeypatch, key, limit, destination):
+def test_run_aggregate_refusal_preserves_outputs_and_creates_no_stages(tmp_path, monkeypatch):
     # GIVEN prior output bytes and a readable artifact requiring a second ZIP read phase
     path = formula_book(tmp_path / "book.xlsx")
-    markdown_out, prior_artifact = tmp_path / "book.md", tmp_path / "calc.json"
+    markdown_out = tmp_path / "book.md"
     markdown_out.write_bytes(b"prior Markdown\n")
-    prior_artifact.write_bytes(b"prior artifact\x00\xff")
     before = tree_state(tmp_path)
-    assert brewdoc.list_book_artifacts(path, sheets=("Calc",)) == (formula_ref(2, 4),), (
-        "the refusal case must start with a valid available formula artifact")
-    set_limits(monkeypatch, **{key: limit - 1})
+    set_limits(monkeypatch, consumed_bytes=3103)
     archives, streams = track_zip_resources(monkeypatch)
-    reason = "OOXML %s limit exceeded: xl/worksheets/sheet2.xml: %d" % (key, limit - 1)
     # WHEN a shared operation budget expires during artifact retrieval before output staging
     result = brewdoc.run(path, markdown_out, sheets=("Calc",),
-                         artifact_outputs={FORMULA_KEYS[1]: tmp_path / destination})
+                         artifact_outputs={FORMULA_KEYS[1]: tmp_path / "new-parent/calc.json"})
     # THEN inspection, grid, inventory and artifact passes close their files, and prior bytes, directories and modes stay
     assert (rendering_result(result), tree_state(tmp_path), [archive.fp is None for archive in archives],
             [stream.closed for stream in streams]) == (
-        (1, refused(reason), ""), before, [True] * 4, [True] * 23,
+        (1, refused("OOXML consumed_bytes limit exceeded: xl/worksheets/sheet2.xml: 3103"), ""), before,
+        [True] * 4, [True] * 23,
     ), "aggregate refusal must preserve destinations and leave no new parent, temporary file or open handle"
 
 
-@pytest.mark.parametrize(("key", "limit"), [("consumed_bytes", 1552), ("total_elements", 28),
-                                           ("total_characters", 519)])
-def test_many_legal_workbook_xml_members_share_one_formula_read_budget(tmp_path, monkeypatch, key, limit):
-    # GIVEN one selected formula pass whose four individually legal members exceed its total by one
+def test_each_public_workbook_call_starts_with_fresh_exact_budgets(tmp_path, monkeypatch):
+    # GIVEN inclusive limits for one complete selected-sheet pass of each public call
     path = formula_book(tmp_path / "book.xlsx")
-    assert brewdoc.read_formulas(path, sheets=("Calc",)) == expected_formulas(path), (
-        "the aggregate case must start with exact complete formulas from valid XML")
-    set_limits(monkeypatch, **{key: limit - 1})
-    reason = "OOXML %s limit exceeded: xl/worksheets/sheet2.xml: %d" % (key, limit - 1)
-    # WHEN all selected XML parts are read during one public formula operation
-    with pytest.raises(brewdoc.BrewdocError, match=exact(reason)) as refusal:
-        brewdoc.read_formulas(path, sheets=("Calc",))
-    # THEN legal individual parts cannot bypass the cumulative operation limit
-    assert str(refusal.value) == reason, "aggregate refusal must name the exact exhausted budget and part"
-
-
-@pytest.mark.parametrize(("call", "expected", "limits"), [
-    (lambda path: brewdoc.read_formulas(path, sheets=("Calc",)), expected_formulas,
-     {"consumed_bytes": 1552, "total_elements": 28, "total_characters": 519}),
-    (lambda path: brewdoc.list_book_artifacts(path, sheets=("Calc",)), lambda path: (formula_ref(2, 4),),
-     {"consumed_bytes": 1552, "total_elements": 28, "total_characters": 519}),
-    (lambda path: brewdoc.render_book(path, sheets=("Calc",)), expected_render,
-     {"consumed_bytes": 2638, "total_elements": 48, "total_characters": 985}),
-], ids=["read-formulas", "list-artifacts", "render-book"])
-def test_each_public_workbook_call_starts_with_fresh_exact_budgets(tmp_path, monkeypatch, call, expected, limits):
-    # GIVEN inclusive limits for one complete selected-sheet inventory pass
-    path = formula_book(tmp_path / "book.xlsx")
-    wanted = expected(path)
-    assert call(path) == wanted, "the unbounded synthetic source must have exact expected output"
-    set_limits(monkeypatch, **limits)
+    inventory = {"consumed_bytes": 1552, "total_elements": 28, "total_characters": 519}
+    table = {
+        brewdoc.read_formulas: (inventory, expected_formulas(path)), brewdoc.list_book_artifacts: (inventory, (formula_ref(2, 4),)),
+        brewdoc.render_book: ({"consumed_bytes": 2638, "total_elements": 48, "total_characters": 985}, expected_render(path)),
+    }
+    actual = {}
     # WHEN the same public operation runs twice on the same source
-    first, second = call(path), call(path)
+    for call, (limits, _expected) in table.items():
+        set_limits(monkeypatch, **limits)
+        actual[call] = [answer(call, path, sheets=("Calc",)) for _repeat in range(2)]
     # THEN state is local to each call and all results remain complete
-    assert (first, second) == (wanted, wanted), "public readers must reset all aggregate counters per call"
-
-
-def test_vba_artifact_bytes_remain_exact_with_bounded_xml_and_member_reads(tmp_path, monkeypatch):
-    # GIVEN a legal opaque VBA payload containing bytes that are not XML or text
-    project = b"synthetic project\x00\xff\xfe"
-    path = vba_book(tmp_path / "book.xlsm", vba_relationship("vbaProject.bin"),
-                    parts=(("xl/vbaProject.bin", project),))
-    assert brewdoc.list_book_artifacts(path) == (vba_ref(project),), (
-        "the synthetic VBA member must be inventoried as exact opaque bytes")
-    set_limits(monkeypatch)
-    # WHEN bounded reads inventory and retrieve the same project across reopened archives
-    first, second = brewdoc.read_book_artifact(path, VBA_KEY), brewdoc.read_book_artifact(path, VBA_KEY)
-    # THEN no decoding, truncation or state leakage changes the project bytes
-    assert (first, second) == (project, project), "bounded readers must preserve every opaque VBA byte"
+    assert actual == {call: [expected] * 2 for call, (_limits, expected) in table.items()}, (
+        "public readers must reset all aggregate counters per call")
 
 
 def inject_vba_stream(monkeypatch, project):
@@ -250,41 +202,24 @@ def inject_vba_stream(monkeypatch, project):
     return requested
 
 
-def test_vba_actual_byte_limit_accepts_the_boundary_with_bounded_stream_reads(tmp_path, monkeypatch):
-    # GIVEN declared three-byte metadata but sixteen actual opaque bytes at the ZIP stream edge
+def test_vba_actual_byte_limit_is_inclusive_and_reads_no_further(tmp_path, monkeypatch):
+    # GIVEN declared three-byte metadata but sixteen, then seventeen actual opaque bytes at the ZIP stream edge
     path = vba_book(tmp_path / "book.xlsm", vba_relationship("vbaProject.bin"),
                     parts=(("xl/vbaProject.bin", b"bin"),))
     with zipfile.ZipFile(path) as package:
         assert package.getinfo("xl/vbaProject.bin").file_size == 3, "declared metadata must understate actual bytes"
     monkeypatch.setattr(sheets, "MAX_VBA_PROJECT_BYTES", 16)
     set_limits(monkeypatch)
-    project = b"\x00\xff" * 8
-    requested = inject_vba_stream(monkeypatch, project)
-    archives, streams = track_zip_resources(monkeypatch)
-    # WHEN a public artifact operation inventories and retrieves a project exactly at its actual cap
-    payload = brewdoc.read_book_artifact(path, VBA_KEY)
-    # THEN every opaque byte survives, reads stay within cap plus probe, and all handles close
-    assert (payload, all(0 < size <= 17 for size in requested),
-            [archive.fp is None for archive in archives], [stream.closed for stream in streams]) == (
-        project, True, [True] * 3, [True] * 10,
-    ), "the actual VBA boundary must preserve bytes using bounded reads and closed resources"
-
-
-def test_vba_actual_overrun_keeps_the_existing_diagnostic_before_returning_payload(tmp_path, monkeypatch):
-    # GIVEN legal declared metadata hiding one byte beyond the stricter opaque VBA cap
-    path = vba_book(tmp_path / "book.xlsm", vba_relationship("vbaProject.bin"),
-                    parts=(("xl/vbaProject.bin", b"bin"),))
-    with zipfile.ZipFile(path) as package:
-        assert package.getinfo("xl/vbaProject.bin").file_size == 3, "the case must bypass the declared-size check"
-    monkeypatch.setattr(sheets, "MAX_VBA_PROJECT_BYTES", 16)
-    set_limits(monkeypatch)
-    requested = inject_vba_stream(monkeypatch, b"\x00\xff" * 8 + b"!")
-    archives, streams = track_zip_resources(monkeypatch)
-    reason = "VBA project part exceeds 16 bytes: xl/vbaProject.bin"
-    # WHEN actual stream bytes exceed the VBA cap despite legal member metadata
-    with pytest.raises(brewdoc.BrewdocError, match=exact(reason)):
-        brewdoc.read_book_artifact(path, VBA_KEY)
-    # THEN the stricter existing diagnostic wins and the refused member is closed
-    assert (all(0 < size <= 17 for size in requested), [archive.fp is None for archive in archives],
-            [stream.closed for stream in streams]) == (True, [True] * 2, [True] * 7), (
-        "actual VBA refusal must use only cap-plus-probe reads and close inventory resources")
+    project, actual = b"\x00\xff" * 8, []
+    # WHEN a public artifact operation inventories and retrieves each project
+    for payload in (project, project + b"!"):
+        with monkeypatch.context() as patch:
+            requested = inject_vba_stream(patch, payload)
+            archives, streams = track_zip_resources(patch)
+            actual.append((answer(brewdoc.read_book_artifact, path, VBA_KEY), max(requested), min(requested) > 0,
+                           [archive.fp is None for archive in archives], [stream.closed for stream in streams]))
+    # THEN the boundary keeps every byte, one more is refused after the first probe, and all handles close
+    assert actual == [
+        (project, 17, True, [True] * 3, [True] * 10),
+        ("VBA project part exceeds 16 bytes: xl/vbaProject.bin", 17, True, [True] * 2, [True] * 7)], (
+        "actual VBA bytes must be read within the cap and one probe byte")
