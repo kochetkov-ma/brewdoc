@@ -10,7 +10,6 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 
 from brewdoc._vendor import pdfplumber
-import pytest
 
 from brewdoc import inspect_document, run
 from test_documents import OFFICE, PACKAGE, document, package, paragraph, relationships
@@ -127,21 +126,14 @@ def script_sources(path):
     return sorted({item["text"] for item in inspect_document(path)["findings"] if item["capability"] == "scripts"})
 
 
-@pytest.mark.parametrize("article", [False, True], ids=["normal", "article"])
-def test_hidden_script_source_is_counted_in_the_summary_and_kept_in_the_report(tmp_path, article):
-    # GIVEN literal script source hidden outside the readable main subtree
-    script = "hiddenExtractionProof('original-source');"
-    source = ("<html><body><main><p>Readable harmless text.</p></main>"
-              "<div hidden><script>" + script + "</script></div></body></html>")
-    path = tmp_path / "hidden.html"
-    path.write_text(source, encoding="utf-8")
-    assert path.read_text(encoding="utf-8") == source, "inspection must receive the original hidden script"
-    # WHEN normal or article conversion chooses its readable projection
-    code, receipt, markdown = run(path, article=article)
-    # THEN inspection source survives regardless of hidden content or article filtering
-    assert (code, receipt["file_ok"], script_sources(path), "- Scripts: 1 (`line 1`)\n" in markdown) == (
-        0, True, [script], True,
-    ), "a hidden script outside the chosen article must be counted and kept"
+def test_hidden_script_source_is_counted_in_the_summary_and_kept_in_the_report(tmp_path):
+    # GIVEN a script outside the readable main part of a page
+    script, path = "hiddenExtractionProof('original-source');", tmp_path / "hidden.html"
+    path.write_text("<html><body><main><p>Readable harmless text.</p></main><div hidden><script>" + script + "</script></div></body></html>", encoding="utf-8")
+    # WHEN the page is converted whole or as an article
+    actual = {article: (code, "- Scripts: 1 (`line 1`)\n" in markdown) for article in (False, True) for code, _, markdown in [run(path, article=article)]}
+    # THEN the summary counts the script in both, and the report holds its source
+    assert (actual, script_sources(path)) == ({False: (0, True), True: (0, True)}, [script]), "a filter for reading may not hide a script"
 
 
 def test_a_script_in_the_unselected_html_alternative_is_counted_and_kept_in_the_report(tmp_path):
@@ -165,22 +157,21 @@ def test_a_script_in_the_unselected_html_alternative_is_counted_and_kept_in_the_
     ), "a harmless selected plain part must not hide an active HTML alternative"
 
 
-@pytest.mark.parametrize("address,value,expected", [
-    ("C5", '<c r="C5" t="inlineStr"><is><t>offset value</t></is></c>', "| Row | C |\n| --- | --- |\n| 5 | offset value |"),
-    ("AA100", '<c r="AA100"><v>42</v></c>', "| Row | AA |\n| --- | --- |\n| 100 | 42 |"),
-    ("D5", '<c r="D5" t="e"><v>#DIV/0!</v></c>', "| Row | D |\n| --- | --- |\n| 5 | #DIV/0! |"),
-], ids=["offset-C5-first-row-is-data", "column-AA-row-100", "error-token"])
-def test_normal_workbook_output_preserves_original_cell_addresses(tmp_path, address, value, expected):
-    # GIVEN one populated offset cell whose original location is explicit in XML
-    row = re.search(r"\d+$", address).group()
-    rows = '<row r="%s">%s</row>' % (row, value)
-    path = fidelity_book(tmp_path / "offset.xlsx", rows=rows, label="Inputs")
-    with zipfile.ZipFile(path) as archive:
-        original = archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
-    assert re.findall(re.escape(value), original) == [value], "the exact addressed source cell must be present"
-    # WHEN normal workbook conversion emits the first occupied row as data
-    code, receipt, markdown = run(path)
-    # THEN the column letter and the row number of the source lead to the original value or error
-    assert (code, receipt["file_ok"], sorted(set(re.findall(re.escape(expected), markdown)))) == (
-        0, True, [expected],
-    ), "workbook Markdown must preserve source addresses and error tokens without treating data as headers"
+CELL = "<c r=\"%s\"%s</c>"
+ADDRESSED = {
+    "C5": (' t="inlineStr"><is><t>offset value</t></is>', "| Row | C |\n| --- | --- |\n| 5 | offset value |"),
+    "AA100": ("><v>42</v>", "| Row | AA |\n| --- | --- |\n| 100 | 42 |"), "D5": (' t="e"><v>#DIV/0!</v>', "| Row | D |\n| --- | --- |\n| 5 | #DIV/0! |"),
+}
+
+
+def test_normal_workbook_output_preserves_original_cell_addresses(tmp_path):
+    # GIVEN workbooks with one cell each, far from the first row and column
+    actual = {}
+    for address, (value, expected) in ADDRESSED.items():
+        row = re.search(r"\d+$", address).group()
+        path = fidelity_book(tmp_path / (address + ".xlsx"), rows='<row r="%s">%s</row>' % (row, CELL % (address, value)), label="Inputs")
+        # WHEN the workbook is converted
+        code, _, markdown = run(path)
+        actual[address] = code, expected in markdown
+    # THEN the letter and the number of the source lead to its value or error
+    assert actual == dict.fromkeys(ADDRESSED, (0, True)), "a value without its address cannot be found in the workbook"

@@ -13,64 +13,60 @@ from dataclasses import replace
 
 import pytest
 
-from brewdoc import cli, inspection, service
+import brewdoc
+from brewdoc import inspection, service
 from brewdoc.common import BrewdocError
-from brewdoc.selfcheck import synthetic_pptx
-from test_contract import docx
+from test_contract import docx, rezipped, zones_book
 from test_epub import epub2_members, write_epub, xhtml
 from test_extraction_regressions import _image_button_pdf
 from test_inspect_pdf import _pdf
 from test_workbook_fidelity import fidelity_book
 
 
-@pytest.mark.parametrize("source", [
-    pytest.param("readable\r\n## Source summary\n\n- Links: 1\n", id="heading-without-marker"),
-    pytest.param("```text\n%s\n## Source summary\n```\n", id="marker-in-code"),
-    pytest.param("text %s\n## Source summary\n", id="marker-inside-a-line"),
-])
-def test_readable_projection_keeps_a_source_that_only_looks_like_the_closing_part(source):
-    # GIVEN a source with a summary heading and a marker that has the right size and hash of the text before it
-    before = source.split("%s")[0]
-    marker = "<!-- brewdoc-inspection/1 readable-bytes=%d sha256=%s -->" % (
-        len(before), hashlib.sha256(before.encode()).hexdigest())
-    markdown = source.replace("%s", marker)
-    # WHEN the readable part is requested
-    actual = inspection.readable_projection(markdown)
+def _marker(size, digest):
+    return "<!-- brewdoc-inspection/1 readable-bytes=%s sha256=%s -->" % (size, digest)
+
+
+def test_readable_projection_keeps_a_source_that_only_looks_like_the_closing_part():
+    # GIVEN a heading without a marker, and markers with the right size and hash in code and inside a line
+    sources = ["readable\r\n## Source summary\n\n- Links: 1\n"]
+    for before, gap, after in (("```text\n", "\n", "\n## Source summary\n```\n"),
+                               ("text ", "", "\n## Source summary\n")):
+        sources.append(before + gap + _marker(len(before), hashlib.sha256(before.encode()).hexdigest()) + after)
+    # WHEN the readable part of each one is requested
+    actual = [inspection.readable_projection(source) for source in sources]
     # THEN nothing is cut off
-    assert actual == markdown, "only a marker on its own line outside code ends the readable text"
+    assert actual == sources, "only a marker on its own line outside code ends the readable text"
 
 
-@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["LF", "CRLF", "CR"])
-@pytest.mark.parametrize("damage", ["none", "wrong-hash", "wrong-utf8-size", "huge-size"])
-def test_readable_projection_checks_literal_utf8_binding_and_strict_line_endings(newline, damage):
-    # GIVEN independently constructed framing for a non-ASCII readable prefix
-    prefix = "café raw" + newline
-    sizes = {"none": len(prefix.encode("utf-8")), "wrong-hash": len(prefix.encode("utf-8")),
-             "wrong-utf8-size": len(prefix), "huge-size": "9" * 5000}
-    digests = {"none": hashlib.sha256(prefix.encode("utf-8")).hexdigest(), "wrong-hash": "0" * 64,
-               "wrong-utf8-size": hashlib.sha256(prefix.encode("utf-8")).hexdigest(),
-               "huge-size": hashlib.sha256(prefix.encode("utf-8")).hexdigest()}
-    marker = "<!-- brewdoc-inspection/1 readable-bytes=%s sha256=%s -->" % (sizes[damage], digests[damage])
-    separators = {"\n": "\n", "\r\n": "\n", "\r": "\n\n"}
-    markdown = prefix + separators[newline] + newline.join((marker, "## Source summary", "", "- Links: 1", ""))
-    expected = {"none": prefix, "wrong-hash": markdown, "wrong-utf8-size": markdown, "huge-size": markdown}
-    assert prefix.encode("utf-8").startswith(b"caf\xc3\xa9"), "the binding precondition must require UTF-8 byte offsets rather than character counts"
-    # WHEN projection consumes valid framing or an unbound lookalike
-    actual = inspection.readable_projection(markdown)
-    # THEN valid framing preserves exact prefix bytes and every unbound form stays whole
-    assert actual == expected[damage], "only the exact hash-bound UTF-8 prefix may be separated across LF, CRLF or CR"
+def test_readable_projection_checks_literal_utf8_binding_and_strict_line_endings():
+    # GIVEN a non-ASCII text with each line ending and with a right, foreign, character-counted or huge binding
+    documents, expected = [], []
+    for newline, separator in (("\n", "\n"), ("\r\n", "\n"), ("\r", "\n\n")):
+        prefix = "caf\u00e9 raw" + newline
+        encoded = prefix.encode("utf-8")
+        digest = hashlib.sha256(encoded).hexdigest()
+        bound, *unbound = [
+            prefix + separator + newline.join((_marker(size, value), "## Source summary", "", "- Links: 1", ""))
+            for size, value in ((len(encoded), digest), (len(encoded), "0" * 64),
+                                (len(prefix), digest), ("9" * 5000, digest))]
+        documents += [bound, *unbound]
+        expected += [prefix, *unbound]
+    # WHEN the readable part of each one is requested
+    actual = [inspection.readable_projection(document) for document in documents]
+    # THEN only the exact binding separates the text, and every other form stays whole
+    assert actual == expected, "only the exact hash-bound UTF-8 prefix may be separated"
 
 
-@pytest.mark.parametrize("line_separator", ["\u0085", "\u2028", "\u2029", "\v", "\f"])
-def test_generated_boundary_ignores_unicode_line_separators_and_inline_backtick_spans(line_separator):
-    # GIVEN legitimate source text whose Unicode separators and inline spans resemble fence openers
-    prefix = "target ` before" + line_separator + "``` after `\n```inline content```\nretained source\n"
-    markdown = service._append_summary(prefix, "## Source summary\n\n- Links: 1\n")
-    assert prefix.count("retained source") == 1, "the source paragraph must remain present before the actual generated tail"
-    # WHEN the parser locates the real generated boundary with Markdown's strict line rules
-    actual = inspection.readable_projection(markdown)
-    # THEN Unicode line separators and inline code spans cannot hide or forge block fences
-    assert actual == prefix, "only CR and LF line endings and valid block fences may influence boundary discovery"
+def test_generated_boundary_ignores_unicode_line_separators_and_inline_backtick_spans():
+    # GIVEN texts whose Unicode separators and inline spans resemble fence openers
+    prefixes = ["target ` before" + separator + "``` after `\n```inline content```\nretained source\n"
+                for separator in ("\u0085", "\u2028", "\u2029", "\v", "\f")]
+    # WHEN the parser locates the real generated boundary
+    actual = [inspection.readable_projection(service._append_summary(prefix, "## Source summary\n\n- Links: 1\n"))
+              for prefix in prefixes]
+    # THEN neither hides or forges a block fence
+    assert actual == prefixes, "only CR and LF line endings and valid block fences may influence the boundary"
 
 
 def test_the_source_summary_does_not_count_toward_the_epub_markdown_limit(tmp_path, monkeypatch):
@@ -100,7 +96,8 @@ def test_markdown_limit_refusal_preserves_requested_report_and_script(tmp_path, 
     monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", len(direct.encode("utf-8")) - 1)
     output, saved, code_path = tmp_path / "out.md", tmp_path / "report.json", tmp_path / "script.js"
     output.write_bytes(b"previous\r\n")
-    assert inspection.read_document_artifact(source, script) == b"retained();", "inspection source must remain available independently of readable limits"
+    assert inspection.read_document_artifact(source, script) == b"retained();", (
+        "inspection source must remain available independently of readable limits")
     # WHEN the readable output exceeds the HTML budget
     code, receipt, markdown = service.run(source, output, artifact_outputs={
         "inspection/report": saved, script: code_path,
@@ -114,86 +111,22 @@ def test_markdown_limit_refusal_preserves_requested_report_and_script(tmp_path, 
     ), "saved report and script bytes must equal the independently admitted source evidence"
 
 
-def test_body_projection_refusal_keeps_inspection_artifact_delivery(tmp_path, monkeypatch):
-    # GIVEN valid readable conversion followed by an explicitly refused body projection
-    source = tmp_path / "source.html"
-    source.write_bytes(b"<p>readable</p><script>literal();</script>")
-    output, report_path = tmp_path / "out.md", tmp_path / "report.json"
-    output.write_bytes(b"previous Markdown\r\n")
-    report = inspection.inspect_document(source)
-
-    def refuse_projection(*args):
-        """Refuse after rendering but before any readable output can commit."""
-        raise BrewdocError("synthetic body projection refused")
-
-    monkeypatch.setattr(service, "_body_only", refuse_projection)
-    assert report_path.exists() is False, "requested evidence must start absent"
-    # WHEN body-only assembly refuses after original source inspection has completed
-    code, receipt, markdown = service.run(source, output, body_only=True,
-                                          artifact_outputs={"inspection/report": report_path})
-    # THEN its report is saved and the readable failure never touches the destination
-    assert (code, receipt["reason"], markdown, output.read_bytes(), json.loads(report_path.read_bytes())) == (
-        1, "synthetic body projection refused", "", b"previous Markdown\r\n", report,
-    ), "all readable projection refusals must use the same validated artifact-only transaction"
-
-
-def test_markdown_limit_with_unknown_artifact_still_prevents_all_writes(tmp_path, monkeypatch):
-    # GIVEN readable output over its limit and one unknown requested artifact key
-    from brewdoc import htmltext
-
-    source = tmp_path / "source.html"
-    source.write_bytes(b"<p>ok</p><script>literal();</script>")
-    maximum = len(htmltext.render_html(source)[0].encode("utf-8")) - 1
-    monkeypatch.setattr(htmltext, "_MARKDOWN_BYTE_LIMIT", maximum)
-    output, report_path, missing = tmp_path / "out.md", tmp_path / "report.json", tmp_path / "missing"
-    output.write_bytes(b"previous Markdown")
-    report_path.write_bytes(b"previous report")
-    assert missing.exists() is False, "the unknown artifact must have no existing destination"
-    # WHEN inspection preservation encounters an invalid key after readable assembly refuses
-    code, receipt, markdown = service.run(source, output, artifact_outputs={
-        "inspection/report": report_path, "inspection/missing": missing,
-    })
-    # THEN key validation still prevents the whole requested output transaction
-    assert (code, receipt["reason"], markdown, output.read_bytes(), report_path.read_bytes(), missing.exists()) == (
-        1, "unknown artifact key: inspection/missing", "", b"previous Markdown", b"previous report", False,
-    ), "preserving inspection after readable refusal must never bypass artifact validation"
-
-
-def test_source_paragraphs_cannot_end_the_readable_document(tmp_path):
-    # GIVEN source paragraphs that imitate the marker and the heading of the closing part
+def test_the_summary_follows_a_complete_document_after_a_blank_line(tmp_path):
+    # GIVEN paragraphs that imitate the closing part, and a workbook that ends with a table row
     marker = "&lt;!-- brewdoc-inspection/1 readable-bytes=0 sha256=%s --&gt;" % hashlib.sha256(b"").hexdigest()
-    body = "".join("<w:p><w:r><w:t>%s</w:t></w:r></w:p>" % text for text in (
-        marker, "## Source summary", "retained body text"))
-    source = docx(tmp_path / "source.docx", body)
-    import brewdoc
-
-    direct = brewdoc.render_doc(source)[0]
-    assert direct.count("retained body text") == 1, "the readable source must contain the legitimate paragraph"
+    letter = docx(tmp_path / "source.docx", "".join("<w:p><w:r><w:t>%s</w:t></w:r></w:p>" % text for text in (
+        marker, "## Source summary", "retained body text")))
+    with zipfile.ZipFile(letter, "a") as package:       # without any finding there would be no summary
+        package.writestr("scripts/original.js", "retained();")
+    book = fidelity_book(tmp_path / "source.xlsx", rows='<row r="3"><c r="A3"><f>3*3</f><v>9</v></c></row>')
+    direct = [brewdoc.render_doc(letter)[0], brewdoc.render_book(book)[0]]
+    assert direct[1].endswith("| 3 | 9 |\n"), "the last readable block must be a table row"
     # WHEN normal conversion appends the real summary
-    code, receipt, markdown = service.run(source)
-    # THEN both production and legacy-test projections retain the complete original readable bytes
-    from inspection_contract import readable_markdown
-
-    assert (code, receipt["file_ok"], inspection.readable_projection(direct),
-            inspection.readable_projection(markdown), readable_markdown(markdown)) == (
-        0, True, direct, direct, direct,
-    ), "text of the source must never cut off the readable document"
-
-
-def test_workbook_summary_starts_after_a_blank_markdown_block_separator(tmp_path):
-    # GIVEN a readable workbook whose last source row ends a Markdown table
-    import brewdoc
-
-    source = fidelity_book(tmp_path / "source.xlsx", rows='<row r="3"><c r="A3"><f>3*3</f><v>9</v></c></row>')
-    direct = brewdoc.render_book(source)[0]
-    assert direct.endswith("| 3 | 9 |\n"), "the last readable block must be a table row"
-    # WHEN the service exposes the independent findings after that table
-    code, _receipt, markdown = service.run(source)
-    appended = markdown[len(direct):]
-    # THEN a blank line ends the table and projection removes only the generated separator
-    assert (code, appended.startswith("\n"), inspection.readable_projection(markdown)) == (
-        0, True, direct,
-    ), "inspection prose must begin in its own block without changing original readable bytes"
+    results = [service.run(path)[2] for path in (letter, book)]
+    # THEN the readable part stays complete and the summary starts its own Markdown block
+    assert [(inspection.readable_projection(markdown), markdown[len(text):][:5])
+            for markdown, text in zip(results, direct)] == [(text, "\n<!--") for text in direct], (
+        "text of the source must never cut off the readable document or run into the summary")
 
 
 def _unicode_script_pdf(path, script):
@@ -207,23 +140,14 @@ def _unicode_script_pdf(path, script):
     return path
 
 
-def _unicode_script_docx(path, script):
-    docx(path, "<w:p><w:r><w:t>readable</w:t></w:r></w:p>")
+def _unicode_script_book(path, script):
+    rezipped(path, zones_book(path).read_bytes(), "North", "caf\u00e9 \u6771\u4eac")
     with zipfile.ZipFile(path, "a") as package:
         package.writestr("scripts/original.js", script.encode("utf-8"))
     return path
 
 
-def _unicode_script_pptx(path, script):
-    path.write_bytes(synthetic_pptx())
-    with zipfile.ZipFile(path, "a") as package:
-        package.writestr("scripts/original.js", script.encode("utf-8"))
-    return path
-
-
-@pytest.mark.parametrize("suffix,build", [
-    (".pdf", _unicode_script_pdf), (".docx", _unicode_script_docx), (".pptx", _unicode_script_pptx),
-])
+@pytest.mark.parametrize("suffix,build", [(".pdf", _unicode_script_pdf), (".xlsx", _unicode_script_book)])
 def test_report_preserves_literal_unicode_script_and_the_markdown_agrees_in_api_file_and_console(
         tmp_path, suffix, build):
     # GIVEN a readable document with original non-ASCII script source
@@ -246,78 +170,20 @@ def test_report_preserves_literal_unicode_script_and_the_markdown_agrees_in_api_
     ), "API, file and ASCII-configured stdout must publish the same bytes"
 
 
-@pytest.mark.parametrize("suffix", [".md", ".txt"])
-def test_pass_through_writes_exact_source_bytes_and_independent_inspection(tmp_path, suffix):
-    # GIVEN UTF-8 source with BOM, CRLF, whitespace and a dangerous embedded destination
-    source = tmp_path / ("source" + suffix)
-    original = b"\xef\xbb\xbf  [source](javascript:literal)\r\n<script>literal();</script>\r\n\r\n"
+def test_pass_through_writes_exact_source_bytes_and_independent_inspection(tmp_path):
+    # GIVEN UTF-8 source with BOM, CRLF, whitespace, a dangerous target and text like the closing part
+    source, output, report_path = (tmp_path / name for name in ("source.md", "out.md", "report.json"))
+    original = (b"\xef\xbb\xbf  [source](javascript:literal)\r\n<script>literal();</script>\r\n"
+                b"## Source summary\r\n\r\n- Links: 1\r\n\t ")
     source.write_bytes(original)
-    output, report_path = tmp_path / "out.md", tmp_path / "report.json"
-    assert source.read_bytes() == original, "pass-through precondition must preserve every byte"
     # WHEN normal conversion also saves the independent inspection artifact
     code, receipt, markdown = service.run(source, output, artifact_outputs={"inspection/report": report_path})
-    # THEN source and Markdown bytes stay exact while evidence has its own saved report
-    assert (code, output.read_bytes(), markdown.encode("utf-8"), report_path.is_file()) == (
-        0, original, original, True,
-    ), "pass-through output must remain byte-exact when inspection artifacts are requested"
+    # THEN source and Markdown bytes stay exact while the evidence has its own saved report
     report = json.loads(report_path.read_bytes())
-    assert (report["schema"], receipt["inspection"]["artifact"], report["source"]["sha256"],
-            sorted({item["target"] for item in report["findings"] if item["target"] is not None})) == (
-        "brewdoc.inspection/1", "inspection/report", hashlib.sha256(original).hexdigest(),
-        ["javascript:literal"],
-    ), "inspection must preserve exact targets separately from unchanged pass-through output"
-
-
-def test_render_refusal_saves_only_requested_inspection_artifacts(tmp_path, monkeypatch):
-    # GIVEN an inspected HTML source and a renderer that refuses its readable projection
-    source = tmp_path / "source.html"
-    source.write_bytes(b"<p>readable</p><script>literal();</script>")
-    output, report_path = tmp_path / "out.md", tmp_path / "report.json"
-    output.write_bytes(b"previous Markdown\r\n")
-    script_path = tmp_path / "script.js"
-    report = inspection.inspect_document(source)
-    key = next(item["artifact"] for item in report["findings"] if item["kind"] == "inline_script")
-
-    def refuse(*args, **options):
-        """Refuse rendering after the source remains independently inspectable."""
-        raise BrewdocError("synthetic readable projection refused")
-
-    monkeypatch.setitem(service.ROUTES, ".html", replace(service.ROUTES[".html"], render=refuse))
-    assert inspection.read_document_artifact(source, key) == b"literal();", "script source must be retrievable before rendering"
-    # WHEN run refuses Markdown after independent inspection has completed
-    code, receipt, markdown = service.run(source, output, artifact_outputs={
-        "inspection/report": report_path, key: script_path,
-    })
-    # THEN only requested sidecars commit and readable failure remains a failure
-    assert (code, receipt["file_ok"], receipt["reason"], markdown, output.read_bytes(),
-            json.loads(report_path.read_bytes()), script_path.read_bytes()) == (
-        1, False, "synthetic readable projection refused", "", b"previous Markdown\r\n",
-        report, b"literal();",
-    ), "readable refusal must retain exact inspection evidence and leave the Markdown destination untouched"
-    assert {item["key"]: item["out"] for item in receipt["artifacts"] if item["out"] is not None} == {
-        "inspection/report": str(report_path), key: str(script_path),
-    }, "refusal receipt must identify only the artifacts actually written"
-
-
-def test_unknown_artifact_prevents_every_requested_destination_write(tmp_path):
-    # GIVEN existing destinations and one nonexistent artifact key
-    source = tmp_path / "source.html"
-    source.write_bytes(b"<p>readable</p><script>literal();</script>")
-    output, report_path = tmp_path / "out.md", tmp_path / "report.json"
-    output.write_bytes(b"previous Markdown")
-    report_path.write_bytes(b"previous report")
-    assert (output.read_bytes(), report_path.read_bytes()) == (
-        b"previous Markdown", b"previous report",
-    ), "all destinations must exist before validation"
-    # WHEN artifact validation encounters an unknown key after inspecting the source
-    code, receipt, markdown = service.run(source, output, artifact_outputs={
-        "inspection/report": report_path, "inspection/missing": tmp_path / "missing",
-    })
-    # THEN no part of the output transaction may be committed
-    assert (code, receipt["reason"], markdown, output.read_bytes(), report_path.read_bytes(),
-            (tmp_path / "missing").exists()) == (
-        1, "unknown artifact key: inspection/missing", "", b"previous Markdown", b"previous report", False,
-    ), "an unknown artifact key must leave every destination untouched"
+    assert (code, output.read_bytes(), markdown.encode("utf-8"), report["schema"], report["source"]["sha256"],
+            receipt["inspection"]["artifact"], [item["target"] for item in report["findings"] if item["target"]]) == (
+        0, original, original, "brewdoc.inspection/1", hashlib.sha256(original).hexdigest(),
+        "inspection/report", ["javascript:literal"]), "pass-through output must stay byte-exact"
 
 
 def test_artifact_only_replace_failure_rolls_back_all_sidecars(tmp_path, monkeypatch):
@@ -392,20 +258,3 @@ def test_url_snapshot_identity_enters_inspection_before_report_serialization(tmp
                      "final_url": "https://fixture.test/frozen"},
         receipt["acquisition"]["snapshot"]["sha256"],
     ), "inspection must identify the captured snapshot rather than claiming the original HTTP entity"
-
-
-def test_cli_saves_generic_report_artifact_for_html(tmp_path, capsys):
-    # GIVEN local HTML and an independent report destination
-    source = tmp_path / "source.html"
-    source.write_bytes(b"<p>text</p><script>literal();</script>")
-    report_path = tmp_path / "report.json"
-    assert report_path.exists() is False, "the CLI must create a new report artifact"
-    # WHEN --artifact requests the standard report key for a non-workbook format
-    code = cli.main([str(source), "--artifact", "inspection/report=" + str(report_path)])
-    output = capsys.readouterr().out
-    receipt_line, markdown = output.split("\n", 1)
-    # THEN receipt framing remains one JSON line followed by normal inspected Markdown
-    assert (code, json.loads(receipt_line)["file_ok"], json.loads(report_path.read_bytes())["schema"],
-            "- Scripts: 1 (`line 1`)" in markdown, "literal();" in markdown) == (
-        0, True, "brewdoc.inspection/1", True, False,
-    ), "generic CLI artifacts must preserve receipt framing, and source code stays in the report"

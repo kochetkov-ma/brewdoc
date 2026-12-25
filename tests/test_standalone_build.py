@@ -1,10 +1,10 @@
-"""Artifact admission rejects unsafe paths and stale native acceptance."""
+"""The bundle builder and verifier refuse unsafe archives, changed seals and incomplete evidence."""
 
-import importlib.util
 import base64
 import contextlib
 import gzip
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -15,781 +15,876 @@ import tarfile
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import pytest
 
+from test_install_smoke import console
+from test_install_verification import (CHECKOUT, change_manifest, complete_inspection_packet, damage_fixture_authority, pack_script,
+                                       refusal, run_oracle, sealed_pair)
 
-CHECKOUT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('standalone_build', CHECKOUT / '.github/workflows/build_standalone.py')
-BUILDER = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(BUILDER)
-
-
-def character_map_sources(folder):
-    """Copy one real pdfminer map per script family and its license."""
-    upstream = Path(importlib.util.find_spec('pdfminer').origin).with_name('cmap')
-    folder.mkdir()
-    for name in ('ETen-B5-H.json.gz', 'GBK-EUC-V.json.gz', 'KSCms-UHC-H.json.gz', 'to-unicode-Adobe-Japan1.json.gz', 'README.txt'):
-        (folder / name).write_bytes((upstream / name).read_bytes())
-    return folder
+BUILDER = pack_script("build_standalone")
+VERIFIER = BUILDER.verifier()
+SHA = {name: name * 64 for name in "abc"}
 
 
-@pytest.mark.parametrize('damage,expected', [
-    ('none', (0, '4', '')),
-    ('changed-map', (1, '', 'Packed character map differs from pdfminer: ETen-B5-H')),
-    ('changed-method', (1, '', 'pdfminer CMapDB changed: review brewdoc._standalone before updating its hash')),
-])
-def test_build_admits_only_packed_character_maps_that_load_like_pdfminer(tmp_path, damage, expected):
-    # GIVEN four real maps packed from every script family, then one possible upstream difference
-    source, packed = character_map_sources(tmp_path / 'cmap'), tmp_path / 'character-maps'
+def run_cli(arguments, *, cwd, **options):
+    """Run the real command line in this process inside the given folder."""
+    with contextlib.chdir(cwd):
+        return console(arguments, **options)
+
+
+# Admission of the Python package and of the fixture code
+
+
+def test_native_build_refuses_a_changed_package_before_the_first_command(tmp_path, monkeypatch):
+    # GIVEN the accepted package and its runtime copy, each with one change
+    checkout, bundle, _modules, _manifest = sealed_pair(tmp_path)
+    lock, module, biff = (checkout / name for name in ("uv.lock", "src/brewdoc/new_reader.py", "tests/test_biff.py"))
+    seal, runtime = bundle / "ci-package/manifest.json", bundle / "ci-runtime"
+    policy = {"uv": "0.14.0"}
+    monkeypatch.setattr(BUILDER, "facts", lambda *unused: policy)
+    monkeypatch.setattr(BUILDER, "command", lambda *unused, **options: pytest.fail("a changed package reached a command"))
+    rows = {
+        "archive": (bundle, lambda: (bundle / "dist/brewdoc.whl").write_bytes(b"changed"), "Artifact bytes changed: dist/brewdoc.whl"),
+        "module": (bundle, lambda: module.write_bytes(b"new=True\n"), "Current package module sources differ from the producer"),
+        "fixtures": (bundle, lambda: damage_fixture_authority(checkout, bundle, "missing-and-changed"),
+                     "Inspection fixture authority source seal is missing or invalid"),
+        "pair": (runtime, lambda: damage_fixture_authority(checkout, bundle, "foreign"),
+                 "Compatibility fixture authority differs from the smoke pair"),
+        "packet": (bundle, lambda: change_manifest(bundle, lambda data: data.pop("inspection")),
+                   "Required package inspection packet is missing"),
+        "builder": (bundle, lambda: biff.write_bytes(b"changed"), "Inspection builder authority differs from the producer checkout"),
+        "uv": (bundle, lambda: policy.update(uv="0.13.0"), "Standalone build tooling differs from the accepted producer")}
+    changed = (lock, biff, checkout / VERIFIER.INSPECTION_AUTHORITY, bundle / "dist/brewdoc.whl", seal)
+    original = {path: path.read_bytes() for path in changed}
+    actual = {}
+    for name, (folder, damage, _message) in rows.items():
+        damage()
+        # WHEN the native build admits its input
+        actual[name] = refusal(BUILDER.build, checkout, folder, tmp_path / "native", "macos-arm64", smoke=True)
+        module.unlink(missing_ok=True)
+        for path, payload in original.items():
+            path.write_bytes(payload)
+    # THEN each change stops it by name and no build folder exists
+    assert (actual, (tmp_path / "native").exists()) == ({name: row[-1] for name, row in rows.items()}, False), (
+        "a bundle may hold only the accepted package")
+
+
+def test_fixture_code_enters_the_builder_only_as_reviewed(tmp_path):
+    # GIVEN the fixture sources with one function missing, doubled or importing something
+    path = tmp_path / VERIFIER.INSPECTION_AUTHORITY
+    path.parent.mkdir(parents=True)
+    for name in VERIFIER.INSPECTION_SOURCE_FILES:
+        (tmp_path / name).write_bytes((CHECKOUT / name).read_bytes())
+    source, start = path.read_text(encoding="utf-8"), "def _safety_markup(_directory):\n"
+    assert (source.count(start), source.count("_STATIC_SAFETY.update(")) == (1, 1), "both edited places exist once"
+    changes = {"missing": source.replace(start, "def _other(_directory):\n"), "doubled": source + "\n\n" + start + "    return b''\n",
+               "import": source.replace(start, start + "    import pytest\n"),
+               "dynamic import": source.replace(start, start + "    __import__('pytest')\n"),
+               "import outside functions": source.replace("_STATIC_SAFETY.update(", "_STATIC_SAFETY.update(__import__('pytest') and "),
+               "other update": source.replace("_STATIC_SAFETY.update(", "_STATIC_SAFETY.setdefault(")}
+    actual = {}
+    for name, text in changes.items():
+        path.write_text(text, encoding="utf-8")
+        # WHEN both builders select their functions
+        actual[name] = (refusal(BUILDER.inspection_cases, tmp_path, tmp_path / "sources"), refusal(BUILDER.inspection_api_case, tmp_path))
+    # THEN unreviewed code is refused before it runs or writes a file
+    lost, api = "Inspection builder authority is missing or duplicated", "Inspection fixture authority is missing or duplicated"
+    dynamic = "Inspection builder has an unreviewed dynamic import or execution"
+    assert actual == {
+        "missing": (lost, api), "doubled": (lost, api),
+        "import": ("Inspection builder imports differ from reviewed bindings", "Inspection fixture authority has unexpected bindings or imports"),
+        "dynamic import": (dynamic, "accepted"), "import outside functions": (dynamic, "accepted"),
+        "other update": ("Inspection builder has an unknown source update", "accepted")}, "the packing scripts run without pytest"
+    assert (tmp_path / "sources").exists() is False, "a refused builder writes nothing"
+
+
+def test_packed_character_maps_must_load_exactly_like_pdfminer(tmp_path, monkeypatch, capsys):
+    # GIVEN one real map per script family, packed as the build does
+    from pdfminer import cmapdb
+
+    source, packed = tmp_path / "cmap", tmp_path / "character-maps"
+    source.mkdir()
+    names = ("ETen-B5-H.json.gz", "GBK-EUC-V.json.gz", "KSCms-UHC-H.json.gz", "to-unicode-Adobe-Japan1.json.gz", "README.txt")
+    for name in names:
+        (source / name).write_bytes((Path(cmapdb.__file__).with_name("cmap") / name).read_bytes())
     BUILDER.pack_character_maps(source, packed)
     assert sorted(path.name for path in packed.iterdir()) == [
-        'README.txt', 'chinese-simplified.xz', 'chinese-traditional.xz', 'index.json', 'japanese.xz', 'korean.xz'], \
-        'the bundle folder holds four families, their index and the Adobe license'
-    path = source / 'ETen-B5-H.json.gz'
-    changed = {'changed-map': (b'"IS_VERTICAL":false', b'"IS_VERTICAL":true')}.get(damage, (b'', b''))
-    path.write_bytes(gzip.compress(gzip.decompress(path.read_bytes()).replace(*changed, 1)))
-    reviewed = {'changed-method': '0' * 64}.get(damage, BUILDER.CMAPDB_SHA256)
-    # WHEN the build compares the packed loader with the installed pdfminer in a fresh interpreter
-    result = subprocess.run([sys.executable, '-c', BUILDER.CHARACTER_MAP_CODE, str(source), str(packed), reviewed],
-                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
-    # THEN only complete equality with the reviewed loader lets the build continue
-    assert (result.returncode, result.stdout.strip(), result.stderr.strip()) == expected, 'any changed map or method must stop the build by name'
+        "README.txt", "chinese-simplified.xz", "chinese-traditional.xz", "index.json", "japanese.xz", "korean.xz"], "the license is kept"
+
+    def compare(reviewed=BUILDER.CMAPDB_SHA256):
+        """Run the comparison of the build and return what it prints or why it stops."""
+        with monkeypatch.context() as patch:
+            patch.setattr(cmapdb.CMapDB, "_load_data", cmapdb.CMapDB.__dict__["_load_data"])
+            patch.setattr(cmapdb, "__file__", cmapdb.__file__)
+            patch.setenv("CMAP_PATH", "")
+            patch.setattr(sys, "argv", ["-c", str(source), str(packed), reviewed])
+            try:
+                exec(BUILDER.CHARACTER_MAP_CODE, {"__name__": "maps"})  # noqa: S102
+            except SystemExit as stop:
+                return stop.code
+        return capsys.readouterr().out
+
+    # WHEN the build compares equal maps, another pdfminer method and one changed map
+    actual = [compare(), compare("0" * 64)]
+    path = source / names[0]
+    path.write_bytes(gzip.compress(gzip.decompress(path.read_bytes()).replace(b'"IS_VERTICAL":false', b'"IS_VERTICAL":true', 1)))
+    actual.append(compare())
+    # THEN only complete equality lets it continue
+    assert actual == ["4\n", "pdfminer CMapDB changed: review brewdoc._standalone before updating its hash",
+                      "Packed character map differs from pdfminer: ETen-B5-H"], "East Asian text depends on these maps"
 
 
-def test_bundle_guard_refuses_unused_packages_sources_and_metadata_only():
-    # GIVEN names of files that conversions need and files that only add download size
-    expected = {'pycparser-3.12.dist-info/RECORD': True,
-                'cffi/__init__.py': True, 'pdfminer/cmap/H.json.gz': True, 'selectolax/lexbor.c': True, 'selectolax/lexbor.pyi': True,
-                'selectolax/parser.cpython-312-darwin.so': True, 'cryptography-51.0.1.dist-info/METADATA': True,
-                'ucrtbase': True, 'ucrtbase.dll': True, 'api-ms-win-crt-heap-l1-1-0.dll': True, 'libgcc_s.so.1': True,
-                'VCRUNTIME140.dll': False, 'python312.dll': False, '_cffi_backend.cpython-312-darwin.so': False, 'character-maps/japanese.xz': False,
-                'selectolax/lexbor.cpython-312-darwin.so': False, 'selectolax/lexbor.cp312-win_amd64.pyd': False,
-                'pdfminer_six-20260107.dist-info/METADATA': False, 'quickjs_ng-0.18.0.2.dist-info/METADATA': False,
-                'cryptography/hazmat/bindings/_rust.abi3.so': False, 'brewdoc/licenses/installed/cffi/LICENSE': False}
-    # WHEN the shared bundle rule classifies each path
-    actual = {name: bool(BUILDER.UNUSED_FILES.match(name)) for name in expected}
-    # THEN it drops exactly the unused files and keeps native engines, run-time metadata and licenses
-    assert actual == expected, 'the spec filter and the inventory guard share this exact boundary'
+# Runs the real entry as a frozen bundle whose pdfminer has no map files; a text file comes first.
+FROZEN_ENTRY = """import os,sys
+from brewdoc import _standalone
+exists=os.path.exists
+os.path.exists=lambda path: not str(path).endswith('.json.gz') and exists(path)
+sys.frozen,sys._MEIPASS=True,sys.argv[1]
+note=os.path.join(sys.argv[1],'note.txt')
+if _standalone.main([note]) or 'pdfminer' in sys.modules: sys.exit('a text file loaded pdfminer')
+sys.exit(_standalone.main(sys.argv[2:]))
+"""
 
 
-@pytest.mark.parametrize('change,outcome', [
-    ({}, contextlib.nullcontext()),
-    ({'units': 99}, pytest.raises(ValueError, match='^Standalone EPUB oracle differs from independently reviewed output$')),
-], ids=['reviewed', 'changed-receipt'])
-def test_full_verification_matches_reviewed_epub_receipts_that_also_carry_inspection(change, outcome):
-    # GIVEN a reviewed EPUB receipt sealed together with its later inspection summary and artifact
-    records = json.loads((CHECKOUT / 'tests/fixtures/receipts.json').read_text(encoding='utf-8'))
-    accepted = records['epub/epubcheck-minimal.epub']['accepted_output']
-    receipt = {**accepted['receipt'], **change, 'inspection': {'schema': 'brewdoc.inspection/1'},
-               'artifacts': [{'key': 'inspection/report'}, *accepted['receipt']['artifacts']]}
-    # WHEN full native verification compares the sealed row with the review
-    # THEN inspection data is no difference, but any reviewed receipt field still is
-    with outcome:
-        assert BUILDER.check_reviewed_row({'source_sha256': accepted['source_sha256'], 'receipt': receipt}, accepted) is None, (
-            'the reviewed receipt fields must match exactly')
+def test_frozen_entry_reads_east_asian_text_through_its_packed_maps_and_loads_them_only_for_a_pdf(tmp_path, monkeypatch):
+    # GIVEN a bundle folder with the packed maps of the four-script page
+    upstream, source = Path(importlib.util.find_spec("pdfminer").origin).with_name("cmap"), tmp_path / "cmap"
+    source.mkdir()
+    (tmp_path / "note.txt").write_bytes(b"plain text")
+    for name in ["README.txt", *(name + ".json.gz" for collection, encoding, _codec, _text in BUILDER.EAST_ASIAN_LINES
+                                 for name in (encoding, "to-unicode-Adobe-" + collection))]:
+        (source / name).write_bytes((upstream / name).read_bytes())
+    BUILDER.pack_character_maps(source, tmp_path / "character-maps")
+    # WHEN the frozen entry converts a text file and then that page
+    # THEN the page is readable in every script and the text file needs no PDF library
+    assert BUILDER.east_asian_probe([sys.executable, "-c", FROZEN_ENTRY, str(tmp_path)], tmp_path, os.environ.copy()) is None, (
+        "Python's own codecs confirm the text")
+    monkeypatch.setattr(BUILDER, "command", lambda *unused, **options: SimpleNamespace(stdout="中文字符 繁體中文 한국어문".encode()))
+    assert refusal(BUILDER.east_asian_probe, ["brewdoc"], tmp_path, {}) == "Standalone character maps lost East Asian text: Japan1", (
+        "a lost script family is named")
 
 
-FREEZE_REPORT = """missing module named msvcrt - imported by subprocess (optional), getpass (optional)
+def test_bundle_drops_unused_files_and_keeps_engines_metadata_and_licenses():
+    # GIVEN paths that conversions need and paths that only add download size
+    unused = ["pycparser-3.12.dist-info/RECORD", "cffi/__init__.py", "pdfminer/cmap/H.json.gz", "selectolax/lexbor.c", "selectolax/lexbor.pyi",
+              "selectolax/parser.cpython-312-darwin.so", "cryptography-51.0.1.dist-info/METADATA", "ucrtbase", "ucrtbase.dll",
+              "api-ms-win-crt-heap-l1-1-0.dll", "libgcc_s.so.1"]
+    needed = ["VCRUNTIME140.dll", "python312.dll", "_cffi_backend.cpython-312-darwin.so", "character-maps/japanese.xz",
+              "selectolax/lexbor.cpython-312-darwin.so", "selectolax/lexbor.cp312-win_amd64.pyd", "pdfminer_six-20260107.dist-info/METADATA",
+              "quickjs_ng-0.18.0.2.dist-info/METADATA", "cryptography/hazmat/bindings/_rust.abi3.so", "brewdoc/licenses/installed/cffi/LICENSE"]
+    # WHEN the shared rule of the freeze and the inventory reads them
+    actual = [name for name in unused + needed if BUILDER.UNUSED_FILES.match(name)]
+    # THEN it drops exactly the unused ones
+    assert actual == unused, "a dropped engine or license would break the bundle"
+
+
+def test_freeze_report_admits_only_reviewed_importers_of_excluded_modules(monkeypatch):
+    # GIVEN the five reviewed rows of a real PyInstaller report and one possible difference
+    report = """missing module named msvcrt - imported by subprocess (optional), getpass (optional)
 missing module named 'xmlrpc.client' - imported by multiprocessing.connection (delayed)
 excluded module named _pydecimal - imported by decimal (optional)
 excluded module named _pydatetime - imported by datetime (optional)
 excluded module named tarfile - imported by shutil (delayed)
 excluded module named unittest - imported by pdfminer.ccitt (delayed, conditional)
 """
+    review = "Review the importers of excluded modules: "
+    rows = {"reviewed": ("", report, "accepted"),
+            "new importer": ("", report.replace("shutil (delayed)", "shutil (delayed), brewdoc.epub (top-level)"), review + "tarfile"),
+            "lost importer": ("", report.replace("excluded module named unittest", "missing module named other"), review + "unittest"),
+            "strip": ("WARNING: Failed to run strip on 'libpython3.12.dylib'!", report, "PyInstaller could not strip every native library")}
+    # WHEN the build reads each report
+    actual = {name: refusal(BUILDER.check_freeze, log, text) for name, (log, text, _message) in rows.items()}
+    monkeypatch.setattr(BUILDER, "UNUSED_MODULES", (*BUILDER.UNUSED_MODULES, "msvcrt"))
+    actual["new exclusion"] = refusal(BUILDER.check_freeze, "", report)
+    # THEN a module that conversions could miss stops the build by name
+    assert actual == {**{name: row[-1] for name, row in rows.items()}, "new exclusion": review + "msvcrt"}, "exclusions must stay harmless"
 
 
-def refusal(message):
-    """Expect the build to stop with exactly this reason."""
-    return pytest.raises(ValueError, match='^' + message + '$')
-
-
-@pytest.mark.parametrize('excluded,log,changed,outcome', [
-    ((), '', ('', ''), contextlib.nullcontext()),
-    ((), '', ('shutil (delayed)', 'shutil (delayed), brewdoc.epub (top-level)'),
-     refusal('Review the importers of excluded modules: tarfile')),
-    ((), '', ('excluded module named unittest', 'missing module named other'),
-     refusal('Review the importers of excluded modules: unittest')),
-    (('truststore',), '', ('missing module named msvcrt', 'excluded module named truststore'),
-     refusal('Review the importers of excluded modules: truststore')),
-    ((), "WARNING: Failed to run strip on '/cache/libpython3.12.dylib'!", ('', ''),
-     refusal('PyInstaller could not strip every native library')),
-], ids=['reviewed', 'new-importer', 'lost-importer', 'new-exclusion', 'strip-failed'])
-def test_freeze_admits_only_reviewed_imports_of_excluded_modules_and_stripped_libraries(monkeypatch, excluded, log, changed, outcome):
-    # GIVEN the five reviewed rows of a real PyInstaller report and one possible difference
-    monkeypatch.setattr(BUILDER, 'UNUSED_MODULES', (*BUILDER.UNUSED_MODULES, *excluded))
-    assert FREEZE_REPORT.count('excluded module named') + FREEZE_REPORT.count("module named '") == 5, 'the sample holds every reviewed row'
-    # WHEN the build checks its own freeze evidence before it copies anything else
-    # THEN a missing module that conversions could need stops the build by name
-    with outcome:
-        assert BUILDER.check_freeze(log, FREEZE_REPORT.replace(*changed, 1)) is None, 'the reviewed report must pass'
-
-
-def native_record(tmp_path, target='linux-x64'):
-    """Create a bounded real archive and its sealed admission record."""
-    directory = tmp_path / target
-    directory.mkdir()
-    root = directory / 'bundle/brewdoc'
-    root.mkdir(parents=True)
-    executable = root / ('brewdoc.exe' if target == 'windows-x64' else 'brewdoc')
-    executable.write_bytes(b'fixture executable identity')
-    filename = f'brewdoc-0.3.0-{target}.' + ('zip' if target == 'windows-x64' else 'tar.gz')
-    asset = directory / filename
-    records = BUILDER.archive_bundle(root, asset, 'zip' if target == 'windows-x64' else 'tar.gz')
-    rows = [{'path': f'tests/fixtures/input-{number}.pdf', 'source_sha256': 'a' * 64,
-             'code': 0, 'receipt': {'out': None}, 'markdown_bytes': 1, 'markdown_sha256': 'b' * 64}
-            for number in range(11)]
-    manifest = {'schema': 1, 'source_sha': 'a' * 40, 'version': '0.3.0', 'python': '3.12.16',
-                'target': target, 'wheel_sha256': 'b' * 64, 'lock_sha256': 'c' * 64,
-                'executable': 'brewdoc/' + executable.name, 'inventory': records, 'oracle': rows,
-                'archive': {'filename': filename, 'bytes': asset.stat().st_size, 'sha256': BUILDER.digest(asset)},
-                'probes': [{'probe': kind, 'path': 'tests/fixtures/fixture.xlsx'}
-                           for kind in ('sheet-order', 'vba', 'epub2', 'formula')]}
-    verification = {'verdict': 'PASS', 'source_sha': manifest['source_sha'], 'version': '0.3.0',
-                    'target': target, 'archive_sha256': manifest['archive']['sha256']}
-    BUILDER.write_json(directory / 'manifest.json', manifest)
-    BUILDER.write_json(directory / 'verification.json', verification)
-    return directory, manifest
-
-
-@pytest.mark.parametrize('payload,outcome', [
-    (b'\x7fELF\0GLIBC_2.2.5\0GLIBC_2.28\0', contextlib.nullcontext()),
-    (b'text that names GLIBC_2.99\0', contextlib.nullcontext()),
-    (b'\x7fELF\0GLIBC_2.4\0GLIBC_2.34\0', refusal(r'engine\.so needs GLIBC_2\.34, but the archive promises glibc 2\.28')),
-    (b'\x7fELF\0GLIBC_ABI_DT_RELR\0', refusal(r'engine\.so needs GLIBC_ABI_DT_RELR, but the archive promises glibc 2\.28')),
-], ids=['promised', 'no-program', 'newer', 'newer-linker'])
-def test_linux_bundle_refuses_a_native_file_that_needs_a_newer_glibc(tmp_path, payload, outcome):
-    # GIVEN one file somewhere below the bundle root
-    path = tmp_path / '_internal/package/engine.so'
+def test_linux_bundle_keeps_its_promised_glibc(tmp_path, monkeypatch):
+    # GIVEN native files with different needs, and hosts with different C libraries
+    path = tmp_path / "_internal/package/engine.so"
     path.parent.mkdir(parents=True)
-    path.write_bytes(payload)
-    # WHEN the build compares its needs with the promise of the archive
-    # THEN any system between the promised and the needed version would refuse the file, so the build stops
-    with outcome:
-        assert BUILDER.check_glibc(tmp_path, '2.28') is None, 'older or equal needs must pass'
+    promise = "but the archive promises glibc 2.28"
+    files = {b"\x7fELF\0GLIBC_2.2.5\0GLIBC_2.28\0": "accepted", b"text that names GLIBC_2.99\0": "accepted",
+             b"\x7fELF\0GLIBC_2.4\0GLIBC_2.34\0": "engine.so needs GLIBC_2.34, " + promise,
+             b"\x7fELF\0GLIBC_ABI_DT_RELR\0": "engine.so needs GLIBC_ABI_DT_RELR, " + promise}
+    refused = "Linux standalone requires glibc 2.28"
+    hosts = {("glibc", "2.28"): "accepted", ("glibc", "2.5"): refused, ("", ""): refused}
+    # WHEN the build checks each file and each host
+    needs, admitted = {}, {}
+    for payload in files:
+        path.write_bytes(payload)
+        needs[payload] = refusal(BUILDER.check_glibc, tmp_path, "2.28")
+    for library in hosts:
+        monkeypatch.setattr(BUILDER, "platform", SimpleNamespace(
+            system=lambda: "Linux", machine=lambda: "x86_64", libc_ver=lambda library=library: library))
+        admitted[library] = refusal(BUILDER.facts, CHECKOUT, "linux-x64")
+    # THEN nothing newer than the promise enters, and versions compare as numbers
+    assert (needs, admitted) == (files, hosts), "the archive must start on every system that it names"
 
 
-@pytest.mark.parametrize('observed,outcome', [
-    (('glibc', '2.28'), contextlib.nullcontext()),
-    (('glibc', '2.5'), refusal(r'Linux standalone requires glibc 2\.28')),
-    (('', ''), refusal(r'Linux standalone requires glibc 2\.28')),
-], ids=['promised', 'older', 'musl'])
-def test_linux_target_runs_from_the_promised_glibc(monkeypatch, observed, outcome):
-    # GIVEN an x64 Linux host with one C library
-    monkeypatch.setattr(BUILDER, 'platform', SimpleNamespace(
-        system=lambda: 'Linux', machine=lambda: 'x86_64', libc_ver=lambda: observed))
-    # WHEN the reviewed target table admits the host
-    # THEN its single glibc value decides
-    with outcome:
-        assert BUILDER.facts(CHECKOUT, 'linux-x64')['targets']['linux-x64']['minimum_glibc'] == '2.28', 'the promise of 0.12.0'
+# Notices of the build tools
 
 
-def runtime_hook_fixture(tmp_path, monkeypatch):
-    """Model two installed tool owners while retaining real original runtime-hook files."""
-    environment = tmp_path / 'environment'
-    paths = {'pyinstaller': 'lib/site-packages/PyInstaller/hooks/rthooks/pyi_rth_inspect.py',
-             'pyinstaller-hooks-contrib': 'lib/site-packages/_pyinstaller_hooks_contrib/rthooks/pyi_rth_cryptography_openssl.py'}
-    versions = {'pyinstaller': '6.22.3', 'pyinstaller-hooks-contrib': '2026.11'}
+def hook_sources(tmp_path, monkeypatch):
+    """Install two tools with one runtime hook each and return what the freeze reports."""
+    environment = tmp_path / "environment"
+    paths = {"pyinstaller": "lib/site-packages/PyInstaller/hooks/rthooks/pyi_rth_inspect.py",
+             "pyinstaller-hooks-contrib": "lib/site-packages/_pyinstaller_hooks_contrib/rthooks/pyi_rth_cryptography_openssl.py"}
+    versions = {"pyinstaller": "6.22.3", "pyinstaller-hooks-contrib": "2026.11"}
     packages, scripts = {}, []
     for component, name in paths.items():
         source = environment / name
         source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_bytes(('Original full hook source, copyright 2024: ' + component + '\n').encode())
+        source.write_bytes(b"hook, copyright 2024: " + component.encode())
         packages[component] = SimpleNamespace(version=versions[component], files=[name], locate_file=lambda item: environment / item)
-        scripts.append((source.stem, str(source), 'PYSOURCE'))
-    monkeypatch.setattr(BUILDER.importlib.metadata, 'distribution', packages.__getitem__)
+        scripts.append((source.stem, str(source), "PYSOURCE"))
+    monkeypatch.setattr(BUILDER.importlib.metadata, "distribution", packages.__getitem__)
     return environment, scripts, versions, packages
 
 
-def test_actual_included_hook_sources_keep_full_original_attribution_and_pinned_tool_identity(tmp_path, monkeypatch):
-    # GIVEN Analysis-selected hook sources installed inside the isolated pinned build environment
-    environment, scripts, versions, _packages = runtime_hook_fixture(tmp_path, monkeypatch)
-    assert len(scripts) == 2, 'the fixture distinguishes core and contributed runtime-hook owners'
-    # WHEN the collector captures before EXE and retains unchanged full source files before archiving
+def test_bundle_keeps_the_complete_source_of_every_included_hook(tmp_path, monkeypatch):
+    # GIVEN the hooks of both pinned tools
+    environment, scripts, versions, _packages = hook_sources(tmp_path, monkeypatch)
+    # WHEN the build captures them before the freeze and keeps them afterwards
     captured = BUILDER.capture_native_sources([], scripts, environment, versions)
-    root = tmp_path / 'brewdoc'
-    retained, hooks = BUILDER.collect_runtime_hook_notices(root, captured['hooks'])
-    # THEN every copied notice keeps complete source bytes and exact installed-tool provenance
-    assert [(root / row['path']).read_bytes() for row in retained] == [Path(row[1]).read_bytes() for row in sorted(scripts)], (
-        'runtime hook attribution retains original full file contents including the contributed 2024 header')
-    assert [(row['component'], row['version']) for row in hooks] == [('pyinstaller-hooks-contrib', '2026.11'), ('pyinstaller', '6.22.3')], (
-        'both installed tool versions stay attached to their actual captured hook sources')
+    retained, hooks = BUILDER.collect_runtime_hook_notices(tmp_path / "brewdoc", captured["hooks"])
+    # THEN each notice holds the whole file and names its tool, without a path of the build machine
     expected = []
-    for name, component, version in [('pyi_rth_cryptography_openssl.py', 'pyinstaller-hooks-contrib', '2026.11'),
-                                     ('pyi_rth_inspect.py', 'pyinstaller', '6.22.3')]:
-        payload = ('Original full hook source, copyright 2024: ' + component + '\n').encode()
-        expected.append({'name': name, 'component': component, 'version': version, 'bytes': len(payload),
-                         'sha256': hashlib.sha256(payload).hexdigest(), 'notice': {
-                             'path': 'licenses/installed/runtime-hooks/' + name, 'bytes': len(payload),
-                             'sha256': hashlib.sha256(payload).hexdigest()}})
-    assert hooks == expected, 'full original hook source and retained notice identities are bound to each exact installed tool'
-    assert (str(environment) in json.dumps(hooks)) is False, 'shipped runtime metadata contains no private host source paths'
+    for name, component, version in [("pyi_rth_cryptography_openssl.py", "pyinstaller-hooks-contrib", "2026.11"),
+                                     ("pyi_rth_inspect.py", "pyinstaller", "6.22.3")]:
+        payload = b"hook, copyright 2024: " + component.encode()
+        identity = {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
+        notice = {"path": "licenses/installed/runtime-hooks/" + name, **identity}
+        assert (tmp_path / "brewdoc" / notice["path"]).read_bytes() == payload, "the license asks for the original text"
+        expected.append({"name": name, "component": component, "version": version, **identity, "notice": notice})
+    assert (hooks, retained) == (expected, [row["notice"] for row in expected]), "each notice is bound to its tool"
 
 
-def test_library_of_the_build_machine_never_enters_the_bundle(tmp_path, monkeypatch):
-    # GIVEN native files from the build environment, its interpreter and the operating system
-    environment, scripts, versions, _packages = runtime_hook_fixture(tmp_path, monkeypatch)
-    owned = [('engine.so', str(environment / 'engine.so'), 'EXTENSION'),
-             ('libpython.so', str(Path(sys.base_prefix) / 'lib/libpython.so'), 'BINARY')]
-    assert set(BUILDER.capture_native_sources(owned, scripts, environment, versions)) == {'hooks'}, 'pinned files must pass'
-    # WHEN the capture also meets a library without a reviewed notice
-    # THEN it names that library
-    with refusal(r'Libraries of the build machine entered the standalone bundle: libz\.so\.1'):
-        BUILDER.capture_native_sources([*owned, ('libz.so.1', str(tmp_path / 'usr/lib/libz.so.1'), 'BINARY')],
-                                       scripts, environment, versions)
+def test_foreign_libraries_and_unknown_hooks_never_enter_the_bundle(tmp_path, monkeypatch):
+    # GIVEN reported files with one foreign library or one hook that no pinned tool owns
+    environment, scripts, versions, packages = hook_sources(tmp_path, monkeypatch)
+    contributed, wrong_folder = scripts[1], environment / "lib/site-packages/pyi_rth_inspect.py"
+    outside = tmp_path / "pyi_rth_inspect.py"
+    for path in (outside, wrong_folder):
+        path.write_bytes(b"hook")
+    packages["pyinstaller"].files.append("lib/site-packages/pyi_rth_inspect.py")
+    own = [("engine.so", str(environment / "engine.so"), "EXTENSION"), ("libpython.so", str(Path(sys.base_prefix) / "lib/libpython.so"), "BINARY")]
+    source = "Runtime hook Analysis source is missing, duplicated or outside its environment"
+    rows = {
+        "pinned files": (own, scripts, versions, "accepted"),
+        "system library": ([*own, ("libz.so.1", str(tmp_path / "usr/lib/libz.so.1"), "BINARY")], scripts, versions,
+                           "Libraries of the build machine entered the standalone bundle: libz.so.1"),
+        "tool version": ([], scripts, {**versions, "pyinstaller": "6.22.2"}, "Runtime hook build-tool versions differ from the pinned source"),
+        "outside": ([], [("", str(outside), ""), contributed], versions, source), "doubled": ([], [contributed, contributed], versions, source),
+        "wrong folder": ([], [("", str(wrong_folder), "")], versions, "Runtime hook source is outside the installed runtime-hook directory"),
+        "none": ([], [], versions, "Runtime hook Analysis evidence is empty")}
+    # WHEN the build captures each report
+    actual = {name: refusal(BUILDER.capture_native_sources, libraries, hooks, environment, pinned)
+              for name, (libraries, hooks, pinned, _message) in rows.items()}
+    packages["pyinstaller"].files.clear()
+    actual["no owner"] = refusal(BUILDER.capture_native_sources, [], scripts, environment, versions)
+    # THEN only files of the pinned build environment and its interpreter pass
+    assert actual == {**{name: row[-1] for name, row in rows.items()}, "no owner": "Runtime hook has no unique installed build-tool owner"}, (
+        "a file without a reviewed notice must not be distributed")
 
 
-@pytest.mark.parametrize('change', ['changed', 'missing', 'duplicate', 'unsafe-name', 'empty'])
-def test_runtime_hook_retention_refuses_changed_missing_or_unsafe_captured_sources(tmp_path, monkeypatch, change):
-    # GIVEN an exact pre-EXE capture of installed runtime-hook sources
-    environment, scripts, versions, _packages = runtime_hook_fixture(tmp_path, monkeypatch)
-    captured = BUILDER.capture_native_sources([], scripts, environment, versions)['hooks']
-    assert next(row['bytes'] for row in captured if row['component'] == 'pyinstaller') == 55, 'the core captured source has the exact authored byte count'
-    changes = {'changed': lambda: Path(captured[0]['source']).write_bytes(b'changed hook source'),
-               'missing': lambda: Path(captured[0]['source']).unlink(), 'duplicate': lambda: captured.append(captured[0]),
-               'unsafe-name': lambda: captured[0].update(name='../pyi_rth_bad.py'), 'empty': captured.clear}
-    changes[change]()
-    # WHEN post-freeze retention compares source/name identities before writing any notice
-    with pytest.raises(ValueError, match='Runtime hook'):
-        BUILDER.collect_runtime_hook_notices(tmp_path / 'brewdoc', captured)
-    # THEN refused hook evidence cannot become a distributable notice set
-    assert (tmp_path / 'brewdoc/licenses').exists() is False, 'all hooks are admitted before the first notice write'
+def test_changed_hook_evidence_writes_no_notice(tmp_path, monkeypatch):
+    # GIVEN captured hooks that change before the notices are written
+    environment, scripts, versions, _packages = hook_sources(tmp_path, monkeypatch)
+    hooks = BUILDER.capture_native_sources([], scripts, environment, versions)["hooks"]
+    changed = "Runtime hook source changed after Analysis or has an unsafe name"
+    rows = {"doubled": ([*hooks, hooks[0]], changed), "unsafe name": ([{**hooks[0], "name": "../pyi_rth_bad.py"}], changed),
+            "other bytes": ([{**hooks[0], "sha256": SHA["a"]}], changed), "none": ([], "Runtime hook source evidence is empty")}
+    # WHEN the notices are collected
+    actual = {name: refusal(BUILDER.collect_runtime_hook_notices, tmp_path / "brewdoc", records) for name, (records, _message) in rows.items()}
+    # THEN all hooks are checked before the first file is written
+    assert (actual, (tmp_path / "brewdoc").exists()) == ({name: row[-1] for name, row in rows.items()}, False), "a notice must match its hook"
 
 
-@pytest.mark.parametrize('change', ['outside-environment', 'wrong-version', 'duplicate', 'wrong-directory'])
-def test_runtime_hook_capture_requires_unique_installed_pinned_owners_inside_the_build_environment(tmp_path, monkeypatch, change):
-    # GIVEN a real hook file and the exact installed build-tool package file lists
-    environment, scripts, versions, packages = runtime_hook_fixture(tmp_path, monkeypatch)
-    assert scripts[0][0] == 'pyi_rth_inspect', 'the control source is the normal core runtime hook'
-    relocated = tmp_path / 'pyi_rth_inspect.py'
-    relocated.write_bytes(Path(scripts[0][1]).read_bytes())
-    wrong_folder = environment / 'lib/site-packages/pyi_rth_inspect.py'
-    wrong_folder.write_bytes(relocated.read_bytes())
-    changes = {'outside-environment': lambda: scripts.__setitem__(0, (scripts[0][0], str(relocated), 'PYSOURCE')),
-               'wrong-version': lambda: setattr(packages['pyinstaller'], 'version', '6.22.2'),
-               'duplicate': lambda: scripts.append(scripts[0]),
-               'wrong-directory': lambda: (scripts.__setitem__(0, (scripts[0][0], str(wrong_folder), 'PYSOURCE')),
-                   setattr(packages['pyinstaller'], 'files', ['lib/site-packages/pyi_rth_inspect.py']))}
-    changes[change]()
-    # WHEN capture checks the actual files and pinned package ownership before EXE
-    with pytest.raises(ValueError, match='Runtime hook'):
-        BUILDER.capture_native_sources([], scripts, environment, versions)
-    # THEN invalid attribution never writes a build-local source sidecar
-    assert (tmp_path / 'native-notice-sources.json').exists() is False, 'the caller writes evidence only after capture succeeds'
+# Archives
 
 
-@pytest.mark.parametrize('name', ['../brewdoc/file', '/brewdoc/file', 'brewdoc/../file',
-                                 'brewdoc\\file', 'brewdoc//file', 'brewdoc/file\x00', 'brewdoc/C:file'])
-def test_archive_names_reject_escape_aliases_and_controls(name):
-    # GIVEN an archive name outside the supported single-directory shape
-    assert isinstance(name, str) is True, 'the adversarial archive name is text'
-    # WHEN the consumer admits that member before extraction
-    with pytest.raises(ValueError, match='Unsafe standalone path'):
-        BUILDER.relative_name(name)
-    # THEN the same fixed validator accepts its ordinary counterpart
-    assert BUILDER.relative_name('brewdoc/file') == 'brewdoc/file', 'ordinary members remain supported'
+def write_members(asset, members):
+    """Write a TAR or ZIP from (name, type, mode, bytes or link target) rows without any check."""
+    if asset.suffix == ".zip":
+        with zipfile.ZipFile(asset, "w") as archive:
+            for name, kind, mode, body in members:
+                info = zipfile.ZipInfo(name + ("/" if kind == stat.S_IFDIR else ""))
+                info.create_system, info.external_attr = 3, (kind | mode) << 16
+                archive.writestr(info, body)
+        return
+    kinds = {stat.S_IFDIR: tarfile.DIRTYPE, stat.S_IFREG: tarfile.REGTYPE, stat.S_IFLNK: tarfile.SYMTYPE, stat.S_IFIFO: tarfile.FIFOTYPE}
+    with tarfile.open(asset, "w:gz") as archive:
+        for name, kind, mode, body in members:
+            info = tarfile.TarInfo(name)
+            info.type, info.mode = kinds[kind], mode
+            if kind == stat.S_IFLNK:
+                info.linkname = body
+            else:
+                info.size = len(body)
+            archive.addfile(info, io.BytesIO(b"" if kind == stat.S_IFLNK else body))
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX native archives retain internal symbolic links')
-def test_archive_roundtrip_retains_internal_links_and_all_file_hashes(tmp_path):
-    # GIVEN a regular payload and one relative internal link
-    root = tmp_path / 'bundle/brewdoc'
+LIBRARY = b"native payload"
+ROOT_ROW, FILE_ROW = ("brewdoc", stat.S_IFDIR, 0o755, b""), ("brewdoc/library", stat.S_IFREG, 0o644, LIBRARY)
+LINK_ROW = ("brewdoc/alias", stat.S_IFLNK, 0o777, "library")
+SEALED = {"brewdoc": {"kind": "directory", "mode": 0o755},
+          "brewdoc/library": {"kind": "file", "mode": 0o644, "bytes": 14, "sha256": hashlib.sha256(LIBRARY).hexdigest()}}
+SEALED_LINK = {"brewdoc/alias": {"kind": "symlink", "mode": 0o777, "target": "library"}}
+
+
+def test_archive_names_stay_inside_the_single_bundle_folder():
+    # GIVEN names that leave the folder, hide an alias or hold a control character
+    unsafe = ["", "../brewdoc/file", "/brewdoc/file", "brewdoc/../file", "brewdoc\\file", "brewdoc//file", "brewdoc/file\x00", "brewdoc/C:file",
+              "other/file", "brewdoc/./file", "brewdoc/file\x7f"]
+    # WHEN each name is admitted
+    actual = {name: refusal(BUILDER.relative_name, name) for name in [*unsafe, "brewdoc/file"]}
+    # THEN only the ordinary one passes
+    assert actual == {**{name: "Unsafe standalone path: " + name for name in unsafe}, "brewdoc/file": "accepted"}, "no name may escape"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="A Windows bundle has no symbolic links")
+def test_archive_round_trip_keeps_files_modes_and_links_below_an_aliased_folder(tmp_path):
+    # GIVEN a bundle with one internal link and a target folder that is reached through a link
+    root = tmp_path / "bundle/brewdoc"
     root.mkdir(parents=True)
-    (root / 'library').write_bytes(b'native payload')
-    (root / 'alias').symlink_to('library')
-    assert os.readlink(root / 'alias') == 'library', 'the test link remains inside its bundle'
-    # WHEN the complete real tar archive is admitted and extracted
-    asset = tmp_path / 'bundle.tar.gz'
-    expected = BUILDER.archive_bundle(root, asset, 'tar.gz')
-    actual = BUILDER.extract_archive(asset, tmp_path / 'consumer', expected)
-    # THEN bytes, types, permissions and relative link targets remain identical
-    assert BUILDER.inventory(actual) == expected, 'extraction preserves the whole admitted inventory'
+    (root / "library").write_bytes(LIBRARY)
+    (root / "alias").symlink_to("library")
+    (tmp_path / "real").mkdir()
+    (tmp_path / "temporary").symlink_to(tmp_path / "real")
+    asset = tmp_path / "bundle.tar.gz"
+    # WHEN it is archived and extracted
+    records = BUILDER.archive_bundle(root, asset, "tar.gz")
+    actual = BUILDER.extract_archive(asset, tmp_path / "temporary/consumer", records)
+    # THEN the complete inventory survives, and a link out of the bundle never reaches an archive
+    assert (sorted(records), records["brewdoc/alias"]["target"], BUILDER.inventory(actual)) == (
+        ["brewdoc", "brewdoc/alias", "brewdoc/library"], "library", records), "an archive must hold the bundle exactly"
+    assert refusal(BUILDER.archive_bundle, root, tmp_path / "bundle.zip", "zip") == "Windows standalone ZIP cannot contain symbolic links"
+    (tmp_path / "bundle/outside").write_bytes(b"")
+    (root / "escape").symlink_to("../outside")
+    assert refusal(BUILDER.archive_bundle, root, asset, "tar.gz") == "Standalone link escapes its bundle: brewdoc/escape", (
+        "a bundle must not depend on files of the build machine")
 
 
-def symlink_tar(tmp_path, link_mode):
-    """Write a synthetic TAR with explicit sealed modes and an internal link."""
-    payload = b'native payload'
-    expected = {'brewdoc': {'kind': 'directory', 'mode': 0o755},
-                'brewdoc/library': {'kind': 'file', 'mode': 0o644, 'bytes': len(payload),
-                                    'sha256': hashlib.sha256(payload).hexdigest()},
-                'brewdoc/alias': {'kind': 'symlink', 'mode': link_mode, 'target': 'library'}}
-    asset = tmp_path / 'bundle.tar.gz'
-    directory = tarfile.TarInfo('brewdoc')
-    directory.type, directory.mode = tarfile.DIRTYPE, 0o755
-    library = tarfile.TarInfo('brewdoc/library')
-    library.mode, library.size = 0o644, len(payload)
-    alias = tarfile.TarInfo('brewdoc/alias')
-    alias.type, alias.mode, alias.linkname = tarfile.SYMTYPE, link_mode, 'library'
-    with tarfile.open(asset, 'w:gz') as archive:
-        archive.addfile(directory)
-        archive.addfile(library, io.BytesIO(payload))
-        archive.addfile(alias)
-    return asset, expected
+@pytest.mark.skipif(os.name == "nt", reason="A TAR holds symbolic links")
+def test_extraction_takes_link_modes_from_the_archive_header(tmp_path):
+    # GIVEN a seal whose link mode is impossible on this host
+    asset, sealed = tmp_path / "bundle.tar.gz", {**SEALED, "brewdoc/alias": {**SEALED_LINK["brewdoc/alias"], "mode": 0o751}}
+    write_members(asset, [ROOT_ROW, FILE_ROW, (*LINK_ROW[:2], 0o751, "library")])
+    # WHEN it is extracted
+    root = BUILDER.extract_archive(asset, tmp_path / "consumer", sealed)
+    # THEN the archive is accepted although the host sets another link mode
+    assert (os.readlink(root / "alias"), (root / "alias").read_bytes(), sealed["brewdoc/alias"]["mode"]) == ("library", LIBRARY, 0o751), (
+        "an archive of one system must open on another")
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX TAR links acquire the extracting host mode')
-def test_extraction_admits_sealed_symlink_mode_from_another_host(tmp_path):
-    # GIVEN a real TAR whose accepted link mode differs from this host's link mode
-    probe = tmp_path / 'probe'
-    probe.symlink_to('library')
-    host_mode = stat.S_IMODE(probe.lstat().st_mode)
-    archived_mode = host_mode ^ 0o022
-    assert archived_mode ^ host_mode == 0o022, 'the sealed mode differs from the actual host mode'
-    asset, expected = symlink_tar(tmp_path, archived_mode)
-    sealed = json.loads(json.dumps(expected))
-    with tarfile.open(asset) as archive:
-        assert archive.getmember('brewdoc/alias').mode == archived_mode, 'the real header matches the sealed link mode'
-    # WHEN strict header admission extracts the archive onto this host
-    actual = BUILDER.extract_archive(asset, tmp_path / 'consumer', expected)
-    # THEN only observed link permissions differ, while the sealed record stays unchanged
-    observed = {**sealed, 'brewdoc/alias': {'kind': 'symlink', 'mode': host_mode, 'target': 'library'}}
-    assert BUILDER.inventory(actual) == observed, 'file bytes, file/directory modes and link targets survive extraction'
-    assert expected == sealed, 'admission must preserve the original sealed evidence'
+def test_extraction_refuses_every_difference_from_the_seal_before_it_writes(tmp_path):
+    # GIVEN archives with one unsafe member or one value that differs from the seal
+    renamed = {"brewdoc": SEALED["brewdoc"], "brewdoc/other": SEALED["brewdoc/library"]}
+    linked, escape = {**SEALED, **SEALED_LINK}, "../../outside"
+    fifo, link = ("brewdoc/library", stat.S_IFIFO, 0o644, b""), ("brewdoc/library", stat.S_IFLNK, 0o644, "x")
+    tar, archive = "Standalone tar ", "Standalone ZIP "
+    header, doubled = "declared size or mode changed", "Duplicate or unsupported standalone tar member"
+    zipped = "Duplicate, encrypted or linked standalone ZIP member"
+    rows = {
+        "a.tar.gz": ([ROOT_ROW, ROOT_ROW], SEALED, doubled), "b.tar.gz": ([ROOT_ROW, fifo], SEALED, doubled),
+        "c.tar.gz": ([ROOT_ROW], SEALED, tar + "inventory is incomplete"), "d.tar.gz": ([ROOT_ROW, FILE_ROW], renamed, tar + "inventory changed"),
+        "e.tar.gz": ([ROOT_ROW, link], SEALED, tar + "inventory changed"),
+        "f.tar.gz": ([ROOT_ROW, (*FILE_ROW[:2], 0o755, LIBRARY)], SEALED, tar + header),
+        "g.tar.gz": ([(*ROOT_ROW[:2], 0o700, b""), FILE_ROW], SEALED, tar + header),
+        "h.tar.gz": ([ROOT_ROW, (*FILE_ROW[:3], LIBRARY + b"!")], SEALED, tar + header),
+        "i.tar.gz": ([ROOT_ROW, (*FILE_ROW[:3], b"native pay1oad")], SEALED, tar + "file bytes changed"),
+        "j.tar.gz": ([ROOT_ROW, FILE_ROW, (*LINK_ROW[:2], 0o755, "library")], linked, tar + header),
+        "k.tar.gz": ([ROOT_ROW, FILE_ROW, (*LINK_ROW[:3], "./library")], linked, "Standalone link target changed"),
+        "l.tar.gz": ([ROOT_ROW, FILE_ROW, (*LINK_ROW[:3], escape)],
+                     {**SEALED, "brewdoc/alias": {**SEALED_LINK["brewdoc/alias"], "target": escape}}, "Standalone archive link escapes its bundle"),
+        "m.tar.gz": ([("../brewdoc", *ROOT_ROW[1:])], SEALED, "Unsafe standalone path: ../brewdoc"),
+        "a.zip": ([ROOT_ROW, fifo], SEALED, "Unsupported special standalone ZIP member"), "b.zip": ([ROOT_ROW, link], SEALED, zipped),
+        "c.zip": ([ROOT_ROW], SEALED, archive + "inventory is incomplete"), "d.zip": ([ROOT_ROW, FILE_ROW], renamed, archive + "inventory changed"),
+        "e.zip": ([ROOT_ROW, (*FILE_ROW[:2], 0o755, LIBRARY)], SEALED, archive + header),
+        "f.zip": ([ROOT_ROW, (*FILE_ROW[:3], b"native pay1oad")], SEALED, archive + "file bytes changed"),
+        "g.zip": ([("../brewdoc", *ROOT_ROW[1:])], SEALED, "Unsafe standalone path: ../brewdoc")}
+    # WHEN each archive is opened
+    actual, written = {}, []
+    for name, (members, sealed, _message) in rows.items():
+        write_members(tmp_path / name, members)
+        actual[name] = refusal(BUILDER.extract_archive, tmp_path / name, tmp_path / ("consumer of " + name), sealed)
+        written += (tmp_path / ("consumer of " + name)).iterdir()
+    # THEN it is refused by name and nothing is written
+    assert (actual, written) == ({name: row[-1] for name, row in rows.items()}, []), "headers and bytes are checked first"
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='Windows bundles forbid symbolic links')
-@pytest.mark.parametrize('name,delta,reason', [
-    ('brewdoc/alias', {'mode': 0o755}, 'Standalone tar declared size or mode changed'),
-    ('brewdoc/alias', {'target': './library'}, 'Standalone link target changed'),
-    ('brewdoc/library', {'mode': 0o755}, 'Standalone tar declared size or mode changed'),
-    ('brewdoc', {'mode': 0o700}, 'Standalone tar declared size or mode changed'),
-], ids=['link-mode', 'link-target', 'file-mode', 'directory-mode'])
-def test_extraction_refuses_tar_headers_that_differ_from_sealed_evidence(tmp_path, name, delta, reason):
-    # GIVEN real TAR headers with one conflicting sealed mode or link target
-    asset, expected = symlink_tar(tmp_path, 0o777)
-    with tarfile.open(asset) as archive:
-        assert archive.getmember(name).mode == expected[name]['mode'], 'the original sealed mode matches the raw header'
-    expected[name].update(delta)
-    # WHEN admission compares raw headers before any payload is written
-    with pytest.raises(ValueError, match='^' + reason + '$'):
-        BUILDER.extract_archive(asset, tmp_path / 'consumer', expected)
-    # THEN host link permission handling cannot bypass raw archive integrity
-    assert list((tmp_path / 'consumer').iterdir()) == [], 'conflicting headers refuse before extraction'
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no POSIX modes")
+def test_extraction_refuses_files_that_changed_on_disk(tmp_path, monkeypatch):
+    # GIVEN a correct archive and a file system that changes one extracted entry
+    asset, sealed, inventory = tmp_path / "bundle.tar.gz", {**SEALED, **SEALED_LINK}, BUILDER.inventory
+    write_members(asset, [ROOT_ROW, FILE_ROW, LINK_ROW])
+    changes = {"mode": lambda root: (root / "library").chmod(0o755), "bytes": lambda root: (root / "library").write_bytes(b"native pay1oad"),
+               "folder": lambda root: root.chmod(0o700), "link": lambda root: ((root / "alias").unlink(), (root / "alias").symlink_to("./library")),
+               "extra": lambda root: (root / "extra").write_bytes(b""), "none": lambda root: None}
+    actual = {}
+    for name, change in changes.items():
+        monkeypatch.setattr(BUILDER, "inventory", lambda root, change=change: (change(root), inventory(root))[1])
+        # WHEN the result is compared with the seal
+        actual[name] = refusal(BUILDER.extract_archive, asset, tmp_path / name, sealed)
+    # THEN only the unchanged bundle may start
+    changed = "Extracted standalone bytes, modes or link targets changed"
+    assert actual == {**dict.fromkeys(changes, changed), "none": "accepted"}, "a check of the archive alone is not enough"
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX native archives contain symbolic links')
-@pytest.mark.parametrize('mutate', [
-    lambda root: (root / 'library').chmod(0o755),
-    lambda root: root.chmod(0o700),
-    lambda root: ((root / 'alias').unlink(), (root / 'alias').symlink_to('./library')),
-    lambda root: ((root / 'alias').unlink(), (root / 'alias').write_bytes(b'native payload')),
-    lambda root: (root / 'library').write_bytes(b'changed payload'),
-    lambda root: (root / 'library').write_bytes(b'changed bytes!'),
-], ids=['file-mode', 'directory-mode', 'link-target', 'link-kind', 'file-size', 'file-hash'])
-def test_extraction_refuses_changes_to_extracted_files_directories_and_link_identity(tmp_path, monkeypatch, mutate):
-    # GIVEN an admitted real TAR and a filesystem change before final inventory
-    asset, expected = symlink_tar(tmp_path, 0o777)
-    sealed = json.loads(json.dumps(expected))
-    original_inventory = BUILDER.inventory
-    assert expected['brewdoc/library']['bytes'] == 14, 'the file-size and same-size hash cases start with 14 bytes'
-
-    def changed_inventory(root):
-        """Change actual extracted state at the final observation boundary."""
-        mutate(root)
-        return original_inventory(root)
-
-    monkeypatch.setattr(BUILDER, 'inventory', changed_inventory)
-    # WHEN final admission observes the changed filesystem
-    with pytest.raises(ValueError, match='^Extracted standalone bytes, modes or link targets changed$'):
-        BUILDER.extract_archive(asset, tmp_path / 'consumer', expected)
-    # THEN accepting host link permissions does not alter the original seal
-    assert expected == sealed, 'file, directory and link integrity failures preserve accepted evidence'
+# Seals of one target
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX temporary roots may use an internal filesystem alias')
-def test_archive_internal_link_is_admitted_under_a_symlinked_temporary_parent(tmp_path):
-    # GIVEN a safe archive and a consumer parent reached through a filesystem alias
-    root = tmp_path / 'bundle/brewdoc'
+def smoke_probes():
+    """Seal the two synthetic sources of a smoke build."""
+    rows = []
+    for name, path, route in (("epub2", "sample.epub", "epub"), ("formula", "formulas.xlsx", "sheet")):
+        payload = name.encode()
+        rows.append({"probe": name, "path": path, "receipt": {"out": None, "route": route}, "code": 0, "markdown_bytes": 1,
+                     "markdown_sha256": SHA["b"], "bytes_base64": base64.b64encode(payload).decode(),
+                     "source_sha256": hashlib.sha256(payload).hexdigest()})
+    rows[1]["artifact"] = {"key": "formula/sheet/000002", "bytes": 1, "sha256": SHA["c"]}
+    return rows
+
+
+def native_manifest(version, target="linux-x64", **change):
+    """Describe one smoke archive; `change` replaces complete fields."""
+    windows = target == "windows-x64"
+    executable = "brewdoc/brewdoc" + (".exe" if windows else "")
+    return {"schema": 1, "source_sha": "a" * 40, "version": version, "python": "3.12.16", "target": target,
+            "wheel_sha256": SHA["b"], "lock_sha256": SHA["c"], "verification_scope": "smoke", "executable": executable,
+            "archive": {"filename": f"brewdoc-{version}-{target}.{'zip' if windows else 'tar.gz'}", "bytes": 7, "sha256": SHA["a"]},
+            "inventory": {"brewdoc": {"kind": "directory", "mode": 0o755},
+                          executable: {"kind": "file", "mode": 0o755, "bytes": 1, "sha256": SHA["a"]}},
+            "oracle": [], "probes": smoke_probes(), **change}
+
+
+def full_fields(suffixes, encodings=True):
+    """Return the fields of a full build with one corpus row per suffix."""
+    routes = {".xlsx": "sheet", ".xlsm": "sheet", ".xls": "sheet", ".xlsb": "sheet", ".ods": "sheet", ".md": "text", ".txt": "text"}
+    rows = []
+    for number, suffix in enumerate(suffixes):
+        route = routes.get(suffix, suffix[1:])
+        encoding = "utf-8" if route in VERIFIER.UNICODE_ROUTES else "ascii"
+        rows.append({"path": f"tests/fixtures/{number:02d}{suffix}", "source_sha256": SHA["a"], "code": 0, "markdown_bytes": 1,
+                     "markdown_sha256": SHA["b"], "receipt": {"out": None, "route": route}, **({"markdown_encoding": encoding} if encodings else {})})
+    return {"oracle": rows, "verification_scope": "full", "probes": [
+        {"probe": name, "path": "tests/fixtures/book.xlsx"} for name in ("sheet-order", "vba", "epub2", "formula")]}
+
+
+OLD_SUFFIXES = (".pdf", ".docx", ".pptx", ".html", ".epub", ".xlsx", ".xlsm", ".xls", ".xlsb", ".ods", ".epub")
+SUFFIXES = (*OLD_SUFFIXES, ".odt", ".odp", ".eml", ".md", ".txt")
+
+
+def test_manifest_accepts_only_complete_seals_of_reviewed_targets():
+    # GIVEN every accepted form of a manifest, also of published releases, and one damage per copy
+    file = {"kind": "file", "mode": 0o644, "bytes": 1, "sha256": SHA["a"]}
+    probe, artifact, full = "Invalid standalone synthetic smoke probe", "Invalid standalone synthetic formula artifact", full_fields(SUFFIXES)
+    identity, count = "Invalid standalone manifest identity", "Standalone oracle differs from its verification scope"
+    missing = "Required inspection packet is missing"
+
+    def changed(rows, number, **fields):
+        """Replace fields of one sealed row."""
+        return [{**row, **(fields if index == number else {})} for index, row in enumerate(rows)]
+
+    def oracle(number, **fields):
+        """Change one row of a full build."""
+        return "0.7.1", {**full, "oracle": changed(full["oracle"], number, **fields)}
+
+    def inventory(**records):
+        """Add records to the inventory."""
+        return "0.7.1", {"inventory": {**native_manifest("0.7.1")["inventory"], **records}}
+
+    rows = {
+        "smoke": (("0.7.1", {}), "accepted"), "old smoke": (("0.3.1", {}), "accepted"), "full": (("0.7.1", full), "accepted"),
+        "old full": (("0.3.1", {**full_fields(OLD_SUFFIXES, False), "python": "3.12.14"}), "accepted"),
+        "target": (("0.7.1", {"target": "linux-arm64"}), identity), "python": (("0.7.1", {"python": "3.12.3"}), identity),
+        "old python": (("0.12.0", {"python": "3.12.14"}), identity), "version": (("0.07.1", {}), identity),
+        "source": (("0.7.1", {"source_sha": "f" * 39}), "Invalid standalone source or artifact hash"),
+        "archive": (("0.7.1", {"archive": {"filename": "../external", "bytes": 1, "sha256": SHA["a"]}}), "Invalid standalone archive identity"),
+        "executable": (("0.7.1", {"executable": "brewdoc/other"}), "Invalid standalone executable path"),
+        "no root": (("0.7.1", {"inventory": {"brewdoc/brewdoc": file}}), "Standalone inventory has no root directory"),
+        "no executable": (("0.7.1", {"inventory": {"brewdoc": {"kind": "directory", "mode": 0o755}}}), "Standalone inventory has no executable"),
+        "alias": (inventory(**{"brewdoc/a": file, "brewdoc/A": file}), "Ambiguous standalone inventory or invalid mode"),
+        "mode": (inventory(**{"brewdoc/a": {**file, "mode": 0o4755}}), "Ambiguous standalone inventory or invalid mode"),
+        "file": (inventory(**{"brewdoc/a": {**file, "sha256": "x"}}), "Invalid standalone file identity"),
+        "link": (inventory(**{"brewdoc/a": {"kind": "symlink", "mode": 0o777, "target": "/etc/passwd"}}), "Invalid standalone link target"),
+        "device": (inventory(**{"brewdoc/a": {"kind": "fifo", "mode": 0o644}}), "Unsupported standalone inventory kind"),
+        "path": (inventory(**{"brewdoc/../a": file}), "Unsafe standalone path: brewdoc/../a"),
+        "scope": (("0.7.1", {"verification_scope": "other"}), "Unknown standalone verification scope"),
+        "scope without rows": (("0.7.1", {"verification_scope": "full"}), count), "rows in smoke": (("0.7.1", {"oracle": full["oracle"]}), count),
+        "format": (oracle(15, path="tests/fixtures/15.pdf"), "Standalone oracle differs from its format coverage"),
+        "encoding": (oracle(15, markdown_encoding="ascii"), "Standalone Markdown encoding differs from its route"),
+        "no encoding": (("0.7.1", full_fields(SUFFIXES, False)), "Standalone Markdown encoding is missing"),
+        "row": (oracle(0, code=1), "Invalid standalone sealed oracle"), "row path": (oracle(0, path="tests/fixtures/../a.pdf"), "Invalid standalone sealed oracle"),
+        "no probes": (("0.7.1", {"probes": []}), "Standalone supplementary probes are incomplete"),
+        "probe bytes": (("0.7.1", {"probes": changed(smoke_probes(), 0, bytes_base64="AAAA")}), probe),
+        "probe route": (("0.7.1", {"probes": changed(smoke_probes(), 1, receipt={"out": None, "route": "epub"})}), probe),
+        "probe artifact": (("0.7.1", {"probes": changed(smoke_probes(), 1, artifact={})}), artifact),
+        "generated path": (("0.7.1", {**full, "probes": changed(full["probes"], 0, bytes_base64="")}), "Invalid generated standalone probe path"),
+        "corpus path": (("0.7.1", {**full, "probes": changed(full["probes"], 0, path="../book.xlsx")}), "Invalid standalone supplementary source path"),
+        "no inspection": (("0.8.0", {}), missing), "no inspection later": (("0.10.0", {}), missing),
+        "unknown inspection": (("0.7.1", {"inspection": {"schema": "foreign/9"}}), "Invalid inspection packet identity or format coverage")}
+    # WHEN each manifest is admitted
+    actual = {name: refusal(BUILDER.validate_manifest, native_manifest(number, **change)) for name, ((number, change), _message) in rows.items()}
+    # THEN every damage has its own refusal
+    assert actual == {name: message for name, (_case, message) in rows.items()}, "later steps trust an admitted manifest"
+
+
+def native_record(folder, target="linux-x64", version="0.7.1", *, inspection=None, **change):
+    """Write one real archive with its manifest and the report of its native check."""
+    windows = target == "windows-x64"
+    root = folder / target / "bundle/brewdoc"
     root.mkdir(parents=True)
-    (root / 'library').write_bytes(b'native payload')
-    (root / 'alias').symlink_to('library')
-    real_parent = tmp_path / 'real-parent'
-    real_parent.mkdir()
-    parent_alias = tmp_path / 'parent-alias'
-    parent_alias.symlink_to(real_parent, target_is_directory=True)
-    assert parent_alias.resolve() == real_parent, 'the temporary parent alias resolves to the intended directory'
-    asset = tmp_path / 'bundle.tar.gz'
-    expected = BUILDER.archive_bundle(root, asset, 'tar.gz')
-    # WHEN archive admission resolves its internal link below that aliased parent
-    actual = BUILDER.extract_archive(asset, parent_alias / 'consumer', expected)
-    # THEN a safe filesystem alias does not masquerade as a bundle escape
-    assert BUILDER.inventory(actual) == expected, 'the admitted inventory survives relocation through an alias'
+    (root / ("brewdoc.exe" if windows else "brewdoc")).write_bytes(b"x")
+    manifest = native_manifest(version, target, **change, **({"inspection": inspection} if inspection else {}))
+    asset = folder / target / manifest["archive"]["filename"]
+    manifest["inventory"] = BUILDER.archive_bundle(root, asset, "zip" if windows else "tar.gz")
+    manifest["archive"].update(bytes=asset.stat().st_size, sha256=BUILDER.digest(asset))
+    report = {"schema": 1, "verdict": "PASS", "source_sha": manifest["source_sha"], "version": version, "target": target,
+              "archive_sha256": manifest["archive"]["sha256"], "verification_scope": manifest["verification_scope"], "self_check": 38,
+              "fixtures": [], "probes": ["epub2", "formula"],
+              **({"inspection": VERIFIER.expected_inspection_result(inspection)} if inspection else {})}
+    BUILDER.write_json(folder / target / "manifest.json", manifest)
+    BUILDER.write_json(folder / target / "verification.json", report)
+    return manifest, report
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='Windows bundles forbid symbolic links')
-def test_inventory_refuses_an_existing_external_link_before_archiving(tmp_path):
-    # GIVEN a link to a real file outside the bundle
-    root = tmp_path / 'brewdoc'
-    root.mkdir()
-    outside = tmp_path / 'outside'
-    outside.write_bytes(b'external')
-    (root / 'link').symlink_to('../outside')
-    assert (root / 'link').resolve() == outside, 'the precondition is an actual outside link'
-    # WHEN inventory runs before any archive is written
-    with pytest.raises(ValueError, match='link escapes'):
-        BUILDER.inventory(root)
-    # THEN the original external payload is untouched
-    assert outside.read_bytes() == b'external', 'refusal does not mutate referenced files'
-
-
-def test_extraction_refuses_duplicate_archive_members_before_payload_write(tmp_path):
-    # GIVEN an otherwise admitted archive with duplicate root declarations
-    directory, manifest = native_record(tmp_path)
-    asset = directory / manifest['archive']['filename']
-    with tarfile.open(asset, 'w:gz') as archive:
-        member = tarfile.TarInfo('brewdoc')
-        member.type = tarfile.DIRTYPE
-        member.mode = manifest['inventory']['brewdoc']['mode']
-        archive.addfile(member)
-        archive.addfile(member)
-    with tarfile.open(asset) as archive:
-        assert len(archive.getmembers()) == 2, 'the archive has exactly the intended duplicate'
-    # WHEN the consumer validates the complete member set
-    with pytest.raises(ValueError, match='Duplicate'):
-        BUILDER.extract_archive(asset, tmp_path / 'consumer', manifest['inventory'])
-    # THEN no executable payload has been extracted
-    assert list((tmp_path / 'consumer').iterdir()) == [], 'preflight occurs before payload extraction'
-
-
-def test_zip_special_file_type_is_refused_before_extraction(tmp_path):
-    # GIVEN a real ZIP whose executable member declares a FIFO instead of a regular file
-    directory, manifest = native_record(tmp_path, 'windows-x64')
-    asset = directory / manifest['archive']['filename']
-    with zipfile.ZipFile(asset) as archive:
-        members = {member.filename: member for member in archive.infolist()}
-        payloads = {name: archive.read(name) for name in members}
-    member = members['brewdoc/brewdoc.exe']
-    member.create_system = 3
-    member.external_attr = (stat.S_IFIFO | manifest['inventory']['brewdoc/brewdoc.exe']['mode']) << 16
-    with zipfile.ZipFile(asset, 'w') as archive:
-        for name, info in members.items():
-            archive.writestr(info, payloads[name])
-    assert stat.S_IFMT(member.external_attr >> 16) == stat.S_IFIFO, 'the malicious header preserves a concrete FIFO type'
-    # WHEN archive admission checks types before allocating payload files
-    with pytest.raises(ValueError, match='special'):
-        BUILDER.extract_archive(asset, tmp_path / 'consumer', manifest['inventory'])
-    # THEN no member is extracted as a regular-file substitute
-    assert list((tmp_path / 'consumer').iterdir()) == [], 'the special entry refuses during preflight'
-
-
-@pytest.mark.parametrize('delta,reason', [
-    ({'target': 'linux-arm64'}, 'manifest identity'),
-    ({'python': '3.12.3'}, 'manifest identity'),
-    ({'version': '0.12.0', 'python': '3.12.14'}, 'manifest identity'),
-    ({'source_sha': 'f' * 39}, 'source or artifact hash'),
-    ({'archive': {'filename': '../external', 'bytes': 1, 'sha256': 'a' * 64}}, 'archive identity'),
-    ({'oracle': []}, 'oracle differs'),
-])
-def test_manifest_rejects_unreviewed_target_interpreter_identity_and_archive_path(tmp_path, delta, reason):
-    # GIVEN a valid sealed artifact record and one unsupported change
-    _directory, manifest = native_record(tmp_path)
-    BUILDER.validate_manifest(manifest)
-    altered = {**manifest, **delta}
-    assert altered.keys() == manifest.keys(), 'the failure changes a value rather than omitting unrelated keys'
-    # WHEN manifest admission occurs before artifact access
-    with pytest.raises(ValueError, match=reason):
-        BUILDER.validate_manifest(altered)
-    # THEN the original record is still admitted
-    assert BUILDER.validate_manifest(manifest) is None, 'the supported manifest remains valid'
-
-
-@pytest.mark.parametrize('delta', [{'verdict': 'FAIL'}, {'source_sha': 'd' * 40}])
-def test_native_admission_rejects_stale_verification(tmp_path, delta):
-    # GIVEN an admitted actual archive and its matching native receipt
-    directory, manifest = native_record(tmp_path)
-    assert BUILDER.admit_manifest(directory / 'manifest.json') == manifest, 'the baseline is independently admissible'
-    # WHEN one public-delivery identity is altered
-    record = json.loads((directory / 'verification.json').read_text())
-    BUILDER.write_json(directory / 'verification.json', {**record, **delta})
-    # THEN admission refuses the mismatch without publishing a replacement
-    with pytest.raises(ValueError, match='changed|matching native acceptance'):
-        BUILDER.admit_manifest(directory / 'manifest.json')
-
-
-def test_native_admission_rejects_changed_archive_bytes(tmp_path):
-    # GIVEN actual admitted bytes and a successful native verification receipt
-    directory, manifest = native_record(tmp_path)
-    assert BUILDER.admit_manifest(directory / 'manifest.json') == manifest, 'the baseline archive is admitted'
-    # WHEN the archive payload is changed without updating accepted evidence
-    (directory / manifest['archive']['filename']).write_bytes(b'altered archive')
-    # THEN the byte identity check refuses it before delivery
-    with pytest.raises(ValueError, match='accepted archive changed'):
-        BUILDER.admit_manifest(directory / 'manifest.json')
-
-
-def test_aggregation_requires_all_targets_with_one_source_identity(tmp_path):
-    # GIVEN only two native targets with successful independent receipts
-    native_record(tmp_path, 'linux-x64')
-    native_record(tmp_path, 'windows-x64')
-    assert len(list(tmp_path.glob('*/manifest.json'))) == 2, 'the missing target is the only denominator gap'
-    # WHEN release aggregation requires the whole reviewed matrix
-    with pytest.raises(ValueError, match='three native targets'):
-        BUILDER.aggregate(tmp_path, tmp_path / 'release')
-    # THEN no release assets are staged before all targets pass
-    assert (tmp_path / 'release').exists() is False, 'the failed aggregate has no publishable output'
-
-
-@pytest.mark.parametrize('host_newline', ['\n', '\r\n'], ids=['lf-host', 'crlf-host'])
-def test_native_aggregation_checksum_bytes_use_lf_on_every_host(tmp_path, monkeypatch, host_newline):
-    # GIVEN three admitted archives and real text I/O using the selected host's default newline
-    records = [smoke_record(tmp_path, target)[1] for target in ('linux-x64', 'macos-arm64', 'windows-x64')]
-    write_text = Path.write_text
-
-    def host_write_text(path, data, encoding=None, errors=None, newline=None):
-        """Use actual text translation while retaining explicit newline choices."""
-        return write_text(path, data, encoding=encoding, errors=errors,
-                          newline={None: host_newline}.get(newline, newline))
-
-    monkeypatch.setattr(Path, 'write_text', host_write_text)
-    control = tmp_path / 'host-newline.txt'
-    control.write_text('control\n', encoding='ascii')
-    assert control.read_bytes() == ('control' + host_newline).encode('ascii'), 'real text I/O must reproduce the host newline'
-    lines = [record['archive']['sha256'] + '  ' + record['archive']['filename'] for record in records]
-    expected = ('\n'.join(sorted(lines)) + '\n').encode('ascii')
-    # WHEN the native aggregate writes checksums for the complete admitted target set
-    output = tmp_path / 'release'
-    BUILDER.aggregate(tmp_path, output)
-    # THEN checksum bytes retain canonical ordering, every archive identity and LF line endings
-    assert (output / 'SHA256SUMS').read_bytes() == expected, 'checksum bytes must be identical on LF and CRLF hosts'
-
-
-@pytest.mark.parametrize('refusal', [(0, b'["127.0.0.1"]\n', b''), (1, b'output', b''),
-                                   (1, b'', b'warning'), (2, b'', b'')])
-def test_windows_frozen_dns_gate_rejects_inexact_exited_owner_refusal(tmp_path, monkeypatch, refusal):
-    # GIVEN a live-owner DNS success and a real exited owner retained by its Popen object
-    binary = tmp_path / 'brewdoc.exe'
-    environment = BUILDER.consumer_environment(tmp_path)
-    owners = []
-    original_popen = subprocess.Popen
-
-    def owner_process(*arguments, **options):
-        """Keep the actual owner available for the admission precondition."""
-        owner = original_popen(*arguments, **options)
-        owners.append(owner)
-        return owner
-
-    def exited_dns(arguments, **options):
-        """Simulate the binary response after the retained owner has exited."""
-        assert owners[0].poll() == 0, 'the actual owner has exited before frozen DNS starts'
-        assert arguments == [str(binary), '--brewdoc-internal', 'dns', 'localhost', '80', str(owners[0].pid)], \
-            'the admitted executable receives exactly the exited owner PID'
-        return subprocess.CompletedProcess(arguments, *refusal)
-
-    monkeypatch.setattr(BUILDER, 'sys', SimpleNamespace(platform='win32', _base_executable=sys._base_executable))
-    monkeypatch.setattr(BUILDER, 'command', lambda *args, **kwargs: subprocess.CompletedProcess([], 0, b'["127.0.0.1"]', b''))
-    monkeypatch.setattr(BUILDER.subprocess, 'Popen', owner_process)
-    monkeypatch.setattr(BUILDER.subprocess, 'run', exited_dns)
-    assert owners == [], 'no owner process exists before the gate executes'
-    # WHEN the Windows gate receives an inexact refusal from the frozen child
-    with pytest.raises(ValueError, match='Frozen DNS child admitted an exited owner'):
-        BUILDER.child_checks(binary, tmp_path, environment, javascript=False)
-    # THEN the actual owner was reaped and retained throughout child admission
-    assert [owner.returncode for owner in owners] == [0], 'the isolated owner exited successfully and was waited'
-
-
-def test_windows_frozen_dns_gate_records_exact_exited_owner_refusal(tmp_path, monkeypatch):
-    # GIVEN successful loopback DNS and an exact exited-owner refusal
-    binary = tmp_path / 'brewdoc.exe'
-    environment = BUILDER.consumer_environment(tmp_path)
-    monkeypatch.setattr(BUILDER, 'sys', SimpleNamespace(platform='win32', _base_executable=sys._base_executable))
-    monkeypatch.setattr(BUILDER, 'command', lambda *args, **kwargs: subprocess.CompletedProcess([], 0, b'["127.0.0.1"]', b''))
-    monkeypatch.setattr(BUILDER.subprocess, 'run', lambda arguments, **options: subprocess.CompletedProcess(arguments, 1, b'', b''))
-    assert binary.exists() is False, 'the unit check substitutes only the frozen binary response'
-    # WHEN the Windows gate waits for its actual isolated owner and admits the child response
-    result = BUILDER.child_checks(binary, tmp_path, environment, javascript=False)
-    # THEN the receipt retains live-owner DNS and records only the observed exited-owner result
-    assert result == {'dns': ['127.0.0.1'], 'exited_owner': {'code': 1, 'stdout_bytes': 0, 'stderr_bytes': 0}}, \
-        'the exact refusal is recorded without changing the existing DNS field'
-
-
-def smoke_record(tmp_path, target='linux-x64'):
-    """Seal synthetic source identities without any licensed document input."""
-    directory, manifest = native_record(tmp_path, target)
-    probes = []
-    for name, path, route in [('epub2', 'sample.epub', 'epub'), ('formula', 'formulas.xlsx', 'sheet')]:
-        payload = name.encode('ascii')
-        probes.append({'probe': name, 'path': path, 'receipt': {'out': None, 'route': route}, 'code': 0,
-                       'bytes_base64': base64.b64encode(payload).decode('ascii'),
-                       'source_sha256': BUILDER.hashlib.sha256(payload).hexdigest(),
-                       'markdown_bytes': 1, 'markdown_sha256': 'b' * 64})
-    probes[1]['artifact'] = {'key': 'formula/sheet/000002', 'bytes': 1, 'sha256': 'c' * 64}
-    manifest.update(verification_scope='smoke', oracle=[], probes=probes)
-    BUILDER.write_json(directory / 'manifest.json', manifest)
-    verification = json.loads((directory / 'verification.json').read_text())
-    BUILDER.write_json(directory / 'verification.json', {**verification, 'verification_scope': 'smoke',
-                       'schema': 1, 'self_check': 38, 'fixtures': [], 'probes': ['epub2', 'formula']})
-    return directory, manifest
-
-
-def inspection_native_record(tmp_path, target='linux-x64'):
-    """Extend the real bounded archive fixture with one complete independently sealed packet."""
-    from test_install_verification import complete_inspection_packet
-
-    directory, manifest = smoke_record(tmp_path, target)
+def test_archive_is_accepted_only_with_the_complete_report_of_its_native_check(tmp_path):
+    # GIVEN the archive of a release without and with inspection data
     packet = complete_inspection_packet()
-    old = directory / manifest['archive']['filename']
-    filename = 'brewdoc-' + packet['version'] + '-' + target + ('.zip' if target == 'windows-x64' else '.tar.gz')
-    old.rename(directory / filename)
-    manifest.update(version=packet['version'], source_sha=packet['source_sha'], inspection=packet)
-    manifest['archive']['filename'] = filename
-    report = json.loads((directory / 'verification.json').read_bytes())
-    report.update(version=packet['version'], source_sha=packet['source_sha'],
-                  inspection=BUILDER.verifier().expected_inspection_result(packet))
-    BUILDER.write_json(directory / 'manifest.json', manifest)
-    BUILDER.write_json(directory / 'verification.json', report)
-    return directory, manifest
+    current = {"version": packet["version"], "source_sha": packet["source_sha"], "inspection": packet}
+    cases = {"old": native_record(tmp_path / "old"), "current": native_record(tmp_path / "current", **current)}
+    foreign, incomplete = "Standalone artifact lacks matching native acceptance", "Standalone synthetic smoke verification is incomplete"
+    evidence = "Consumer inspection evidence differs from its sealed packet"
+    rows = {"verdict": ("old", {"verdict": "FAIL"}, foreign), "source": ("old", {"source_sha": "d" * 40}, foreign),
+            "archive": ("old", {"archive_sha256": SHA["b"]}, foreign), "self-check": ("old", {"self_check": 37}, incomplete),
+            "corpus": ("old", {"fixtures": [{"path": "corpus.pdf"}]}, incomplete), "probe": ("old", {"probes": ["epub2"]}, incomplete),
+            "scope": ("old", {"verification_scope": "full"}, "Standalone verification scope differs from its manifest"),
+            "unexpected inspection": ("old", {"inspection": {}}, "Unexpected inspection verification without a sealed packet"),
+            "no inspection": ("current", {"inspection": None}, evidence),
+            "other inspection": ("current", {"inspection": {**cases["current"][1]["inspection"], "cases": []}}, evidence)}
+    accepted = [BUILDER.admit_manifest(tmp_path / name / "linux-x64/manifest.json") for name in cases]
+    assert accepted == [manifest for manifest, _report in cases.values()], "both undamaged archives are accepted"
+    # WHEN the report or the archive changes
+    actual = {}
+    for name, (case, change, _message) in rows.items():
+        folder, (_manifest, report) = tmp_path / case / "linux-x64", cases[case]
+        BUILDER.write_json(folder / "verification.json", {**report, **change})
+        actual[name] = refusal(BUILDER.admit_manifest, folder / "manifest.json")
+        BUILDER.write_json(folder / "verification.json", report)
+    (tmp_path / "old/linux-x64" / cases["old"][0]["archive"]["filename"]).write_bytes(b"other archive")
+    actual["bytes"] = refusal(BUILDER.admit_manifest, tmp_path / "old/linux-x64/manifest.json")
+    # THEN nothing is delivered without its own proof
+    assert actual == {**{name: row[-1] for name, row in rows.items()}, "bytes": "Standalone accepted archive changed"}, "a PASS alone proves nothing"
 
 
-def test_actual_native_archive_admission_keeps_complete_inspection_beside_the_old_two_probes(tmp_path):
-    # GIVEN a bounded real archive with complete modern packet and native observation
-    directory, manifest = inspection_native_record(tmp_path)
-    # WHEN actual archive admission binds the manifest, verification and bytes
-    actual = BUILDER.admit_manifest(directory / 'manifest.json')
-    # THEN the additive profile retains every exact old smoke rule and fifteen case identities
-    assert (actual, len(actual['inspection']['cases']), [row['probe'] for row in actual['probes']], actual['oracle']) == (
-        manifest, 15, ['epub2', 'formula'], [],
-    ), 'modern native admission must preserve source/byte seals and exactly the existing two probes'
+def test_release_needs_all_three_targets_of_one_source(tmp_path, monkeypatch):
+    # GIVEN three accepted archives, written on a host with Windows line ends
+    records = {target: native_record(tmp_path / "complete", target) for target in ("linux-x64", "macos-arm64", "windows-x64")}
+    write = Path.write_text
+    monkeypatch.setattr(Path, "write_text", lambda path, text, encoding=None, errors=None, newline=None: write(
+        path, text, encoding=encoding, errors=errors, newline=newline or "\r\n"))
+    # WHEN they become one release
+    release = tmp_path / "release"
+    BUILDER.aggregate(tmp_path / "complete", release)
+    # THEN it holds the archives, their reports, one index and checksums with plain line ends
+    archives = {manifest["archive"]["filename"]: manifest["archive"]["sha256"] for manifest, _report in records.values()}
+    assert sorted(path.relative_to(release).as_posix() for path in release.rglob("*") if path.is_file()) == sorted(
+        ["SHA256SUMS", "binaries.json", *archives, *(f"verification/{target}.json" for target in records)]), "nothing else is published"
+    assert (release / "SHA256SUMS").read_bytes() == "".join(sorted(f"{sha}  {name}\n" for name, sha in archives.items())).encode(), (
+        "the list must be the same on every host")
+    assert json.loads((release / "binaries.json").read_bytes()) == {
+        "schema": 1, "source_sha": "a" * 40, "version": "0.7.1", "verification_scope": "smoke",
+        "targets": {target: manifest for target, (manifest, _report) in records.items()}}, "the index binds every archive"
 
 
-@pytest.mark.parametrize('damage', ['missing-packet', 'unknown-packet', 'missing-result', 'second-report', 'payload', 'order'])
-def test_real_native_archive_admission_refuses_missing_or_corrupt_inspection_evidence(tmp_path, damage):
-    # GIVEN an admitted complete packet plus exactly one damaged manifest or observed result
-    directory, manifest = inspection_native_record(tmp_path)
-    assert BUILDER.admit_manifest(directory / 'manifest.json') == manifest, 'the entire modern archive fixture must pass first'
-    report = json.loads((directory / 'verification.json').read_bytes())
-    changes = {'missing-packet': lambda: manifest.pop('inspection'),
-               'unknown-packet': lambda: manifest['inspection'].update(schema='unknown/9'),
-               'missing-result': lambda: report.pop('inspection'),
-               'second-report': lambda: report['inspection']['cases'][0].update(repeat_report_sha256='0' * 64),
-               'payload': lambda: report['inspection']['cases'][0].update(payload_size=0),
-               'order': lambda: report['inspection']['cases'].reverse()}
-    changes[damage]()
-    BUILDER.write_json(directory / 'manifest.json', manifest)
-    BUILDER.write_json(directory / 'verification.json', report)
-    # WHEN the real archive admission rechecks its original producer/evidence objects
-    # THEN whole packet/result identity cannot be replaced by a PASS string or matching old fields
-    with pytest.raises(ValueError, match='[Ii]nspection'):
-        BUILDER.admit_manifest(directory / 'manifest.json')
+def test_release_refuses_a_missing_repeated_or_foreign_target(tmp_path):
+    # GIVEN folders in which one target is missing, repeated or of another source
+    full = full_fields(OLD_SUFFIXES + (".odt", ".odp", ".eml", ".md", ".txt"))
+    folders = {"missing": [{}, {}], "source": [{}, {}, {"source_sha": "b" * 40}], "scope": [{}, {}, full], "wheel": [{}, {}, {"wheel_sha256": SHA["a"]}]}
+    for name, changes in folders.items():
+        for target, change in zip(("linux-x64", "macos-arm64", "windows-x64"), changes, strict=False):
+            native_record(tmp_path / name, target, **change)
+    native_record(tmp_path / "repeated/first")
+    native_record(tmp_path / "repeated/second")
+    # WHEN each folder becomes a release
+    actual = {name: refusal(BUILDER.aggregate, tmp_path / name, tmp_path / "release") for name in (*folders, "repeated")}
+    # THEN nothing is prepared for publication
+    one = "Standalone release requires three native targets with one source identity"
+    assert (actual, (tmp_path / "release").exists()) == (
+        {**dict.fromkeys(folders, one), "repeated": "Unknown or duplicated standalone target"}, False), "a release is complete or absent"
 
 
-def test_native_aggregation_refuses_three_matching_old_identities_with_a_foreign_profile(tmp_path):
-    # GIVEN all three real target archives with matching source/tool/old smoke fields
-    source = tmp_path / 'targets'
-    source.mkdir()
-    records = [inspection_native_record(source, target) for target in ('linux-x64', 'windows-x64', 'macos-arm64')]
-    directory, foreign = records[-1]
-    foreign['inspection']['module_sources_sha256'] = '0' * 64
-    report = json.loads((directory / 'verification.json').read_bytes())
-    report['inspection'] = BUILDER.verifier().expected_inspection_result(foreign['inspection'])
-    BUILDER.write_json(directory / 'manifest.json', foreign)
-    BUILDER.write_json(directory / 'verification.json', report)
-    assert BUILDER.admit_manifest(directory / 'manifest.json') == foreign, 'self-consistent foreign evidence must reach cross-target admission'
-    # WHEN actual aggregation compares the three admitted target identities
-    # THEN a foreign but mutually agreeing target packet/result cannot claim the same producer packet
-    with pytest.raises(ValueError, match='Standalone release requires three native targets with one source identity'):
-        BUILDER.aggregate(source, tmp_path / 'aggregate')
+def test_reviewed_epub_receipt_may_only_gain_inspection_data():
+    # GIVEN a reviewed receipt sealed together with its later inspection summary
+    records = json.loads((CHECKOUT / "tests/fixtures/receipts.json").read_text(encoding="utf-8"))
+    accepted = records["epub/epubcheck-minimal.epub"]["accepted_output"]
+    row = {"source_sha256": accepted["source_sha256"], "receipt": {
+        **accepted["receipt"], "inspection": {"schema": "brewdoc.inspection/1"}, "artifacts_total": 9,
+        "artifacts": [{"key": "inspection/report"}, *accepted["receipt"]["artifacts"]]}}
+    rows = [row, {**row, "receipt": {**row["receipt"], "units": 99}}, {**row, "source_sha256": SHA["a"]}]
+    # WHEN the sealed row is compared with the review
+    actual = [refusal(BUILDER.check_reviewed_row, value, accepted) for value in rows]
+    # THEN every reviewed field still counts
+    assert actual == ["accepted", *["Standalone EPUB oracle differs from independently reviewed output"] * 2], "a review must stay valid"
 
 
-def test_explicit_native_smoke_admits_only_two_sealed_synthetic_probes(tmp_path):
-    # GIVEN two generated source payloads and a complete archive identity
-    directory, manifest = smoke_record(tmp_path)
-    assert manifest['oracle'] == [], 'native smoke contains no licensed oracle rows'
-    # WHEN native admission verifies bytes and explicit smoke scope
-    actual = BUILDER.admit_manifest(directory / 'manifest.json')
-    # THEN synthetic-only evidence is admitted without being labeled full
-    assert (actual['verification_scope'], [row['probe'] for row in actual['probes']]) == (
-        'smoke', ['epub2', 'formula']), 'the exact two-probe scope remains explicit'
+# Checks of the finished program
 
 
-@pytest.mark.parametrize('delta', [{'verification_scope': 'unknown'}, {'verification_scope': 'full'},
-                                  {'probes': []}, {'oracle': [{'path': 'tests/fixtures/corpus.pdf'}]}])
-def test_native_smoke_rejects_wrong_scope_or_missing_synthetic_coverage(tmp_path, delta):
-    # GIVEN an admissible synthetic-only native seal
-    directory, manifest = smoke_record(tmp_path)
-    assert BUILDER.admit_manifest(directory / 'manifest.json') == manifest, 'the complete smoke seal passes first'
-    # WHEN required scope or probe coverage is altered
-    manifest.update(delta)
-    # THEN admission fails before any replay or archive access
-    with pytest.raises(ValueError, match='scope|oracle|probes'):
-        BUILDER.validate_manifest(manifest)
+def test_real_cli_reproduces_the_packet_of_all_formats_and_every_changed_file_is_refused(tmp_path, monkeypatch):
+    # GIVEN the packet of the current source and the real command line, recorded once
+    packet, recorded, damages = complete_inspection_packet(), {}, {}
+
+    def process(arguments, *, cwd, **options):
+        """Convert each source once, repeat the same files for the second run, then apply the selected damage."""
+        folder, name = Path(cwd), arguments[1]
+        if name not in recorded:
+            result = run_cli(arguments, cwd=cwd)
+            recorded[name] = (result, {path.name: path.read_bytes() for path in folder.iterdir()})
+        result, files = recorded[name]
+        files = {**files, **{path: change(files[path]) for path, change in damages.get((name, folder.name), {}).items() if path in files}}
+        for path, payload in files.items():
+            (folder / path).write_bytes(payload)
+        for path in damages.get((name, folder.name), {}).get("lost", ()):
+            (folder / path).unlink()
+        stdout, stderr = damages.get((name, folder.name), {}).get("streams", lambda *streams: streams)(result.stdout, result.stderr)
+        return subprocess.CompletedProcess(arguments, result.returncode, stdout, stderr)
+
+    monkeypatch.setattr(BUILDER.subprocess, "run", process)
+    # One worker, because the folder and the streams belong to the whole process.
+    monkeypatch.setattr(BUILDER.os, "cpu_count", lambda: 1)
+    # WHEN the shared check of bundle, npm and npx reads the results
+    observed = BUILDER.probe_inspection_cli(["brewdoc"], tmp_path, {}, packet)
+    assert (observed, len(recorded)) == (VERIFIER.expected_inspection_result(packet), 15), "all formats give the sealed bytes twice"
+    refused = next(case["path"] for case in packet["cases"] if case["readable"]["code"] == 1)
+    streams, linked = "receipt, stdout framing, exit or stderr differs", "artifacts are missing or linked"
+    content, markdown = "report or selected payload bytes differ", "Markdown bytes differ"
+    rows = {"payload": ("passive.docx", "0", {"payload.bin": lambda data: data[:-1] + b"!"}, content),
+            "second report": ("passive.docx", "1", {"report.json": lambda data: data + b" "}, content),
+            "second run without files": ("passive.docx", "1", {"lost": ["report.json"]}, linked),
+            "receipt": ("passive.docx", "0", {"streams": lambda out, err: (out.replace(b"passive.docx", b"foreign.docx"), err)}, streams),
+            "stderr": ("passive.docx", "0", {"streams": lambda out, err: (out, b"warning")}, streams),
+            "line ends": ("passive.txt", "0", {"markdown.md": lambda data: data.replace(b"\r\n", b"\n")}, markdown),
+            "existing file": (refused, "0", {"markdown.md": lambda data: b"overwritten"}, "refusal changed its Markdown sentinel")}
+    # WHEN one run changes one file or stream
+    actual = {}
+    for name, (source, run, damage, _message) in rows.items():
+        damages.clear()
+        damages[source, run] = damage
+        actual[name] = refusal(BUILDER.probe_inspection_cli, ["brewdoc"], tmp_path, {}, packet)
+    # THEN the program is refused
+    assert actual == {name: "Inspection CLI " + row[-1] for name, row in rows.items()}, "an installed program must give the exact bytes"
 
 
-@pytest.mark.parametrize('version', ['0.8.0', '0.10.0', '1.0.0'])
-def test_current_native_manifest_requires_the_inspection_profile(tmp_path, version):
-    # GIVEN otherwise complete historical smoke fields rebound to a current release
-    _directory, manifest = smoke_record(tmp_path)
-    manifest['version'] = version
-    manifest['archive']['filename'] = 'brewdoc-' + version + '-linux-x64.tar.gz'
-    assert manifest['probes'][0]['probe'] in {'epub2', 'formula'}, 'existing smoke probes must remain present'
-    # WHEN real native manifest admission sees no inspection profile
-    # THEN numeric current versions cannot use historical omission rules
-    with pytest.raises(ValueError, match='inspection'):
-        BUILDER.validate_manifest(manifest)
+def test_output_check_compares_exact_bytes_and_normalizes_only_old_ascii_seals(tmp_path, monkeypatch):
+    # GIVEN Windows output of a new UTF-8 seal and of an old seal without an encoding
+    monkeypatch.setattr(BUILDER.os, "linesep", "\r\n")
+    body, old, written = "café 東京\r\nraw".encode(), b"| old value |\n", tmp_path / "out.md"
+
+    def seal(payload, route, **fields):
+        """Seal one conversion."""
+        return {"code": 0, "receipt": {"route": route, "out": None}, "markdown_bytes": len(payload),
+                "markdown_sha256": hashlib.sha256(payload).hexdigest(), **fields}
+
+    def check(row, payload, *, code=0, stderr=b"", output=None):
+        """Check one process result."""
+        line = json.dumps({**row["receipt"], "out": output and str(output)}, sort_keys=True).encode() + b"\r\n"
+        return refusal(BUILDER.check_output, subprocess.CompletedProcess([], code, line + payload, stderr), row, output)
+
+    new, sheet = seal(body, "text", markdown_encoding="utf-8"), seal(old, "sheet")
+    written.write_bytes(body)
+    # WHEN each result is checked
+    actual = {"new": check(new, body), "old": check(sheet, old.replace(b"\n", b"\r\n")), "file": check(new, b"", output=written),
+              "changed line ends": check(new, body.replace(b"\r\n", b"\n")), "stderr": check(new, body, stderr=b"warning"),
+              "exit": check(new, body, code=1), "file and stdout": check(new, body, output=written),
+              "encoding": check({**new, "markdown_encoding": "utf-16"}, body)}
+    # THEN only the published form of old releases may differ in line ends
+    engine = "Standalone receipt, exit or stderr differs from the sealed engine"
+    assert actual == {"new": "accepted", "old": "accepted", "file": "accepted", "stderr": engine, "exit": engine,
+                      "changed line ends": "Standalone Markdown differs from the sealed engine",
+                      "file and stdout": "Standalone --out also emitted Markdown to stdout", "encoding": "Invalid standalone Markdown encoding"}, (
+        "a changed byte is a defect")
 
 
-@pytest.mark.parametrize('version', ['0.7.1', '0.8.0'])
-def test_native_manifest_never_accepts_an_unknown_present_inspection_profile(tmp_path, version):
-    # GIVEN a complete smoke manifest with a present but unknown inspection schema
-    _directory, manifest = smoke_record(tmp_path)
-    manifest['version'] = version
-    manifest['archive']['filename'] = 'brewdoc-' + version + '-linux-x64.tar.gz'
-    manifest['inspection'] = {'schema': 'foreign.inspection/9'}
-    # WHEN the real validator admits original manifest fields
-    # THEN historical optionality cannot excuse a malformed present block
-    with pytest.raises(ValueError, match='inspection'):
-        BUILDER.validate_manifest(manifest)
+def test_member_limit_probe_accepts_only_the_exact_refusal_and_an_untouched_file(tmp_path, monkeypatch):
+    # GIVEN the refusals of the real command line and of a release before 0.8.0
+    source, output, expected = BUILDER.zip_xml_refusal_case(tmp_path)
+    _source, _output, old = BUILDER.zip_xml_refusal_case(tmp_path, current=False)
+    report, sentinel, calls = tmp_path / "zip-member-inspection.json", b"preserve existing output\n", []
+    with zipfile.ZipFile(source) as package:
+        assert len(package.infolist()) == 4097, "the file has one member more than the limit"
+    result = run_cli(["brewdoc", str(source), "--out", str(output), "--artifact", f"inspection/report={report}"], cwd=tmp_path)
+    raw, old_line = report.read_bytes(), json.dumps(old, sort_keys=True).encode() + os.linesep.encode()
+    accepted = {"code": 1, "stdout": result.stdout, "stderr": result.stderr, "output": output.read_bytes(), "report": raw}
+
+    def probe(current, **change):
+        """Give the probe one recorded answer, with an optional damage."""
+        answer = {**accepted, **({} if current else {"stdout": old_line}), **change}
+
+        def run(arguments, **options):
+            """Answer as the program does."""
+            calls.append(arguments)
+            output.write_bytes(answer["output"])
+            report.write_bytes(answer["report"])
+            return subprocess.CompletedProcess(arguments, answer["code"], answer["stdout"], answer["stderr"])
+
+        output.write_bytes(sentinel)
+        monkeypatch.setattr(BUILDER, "zip_xml_refusal_case", lambda *unused, **options: (source, output, dict(expected if current else old)))
+        monkeypatch.setattr(BUILDER.subprocess, "run", run)
+        return refusal(BUILDER.zip_xml_refusal_probe, ["brewdoc"], tmp_path, {}, inspection=current, current=current)
+
+    # WHEN each answer is checked
+    actual = {"current": probe(True), "old": probe(False), "exit": probe(False, code=0), "receipt": probe(False, stdout=old_line.replace(b"4096", b"4095")),
+              "more stdout": probe(False, stdout=old_line + b"text"), "stderr": probe(False, stderr=b"Traceback"),
+              "output": probe(False, output=b"replaced"), "current output": probe(True, output=b"replaced"),
+              "report": probe(True, report=raw.replace(b"members limit exceeded", b"members limit forgotten"))}
+    # THEN the limit, the reason and the existing file are all part of the proof
+    assert actual == {**dict.fromkeys(actual, "ZIP/XML member refusal changed its receipt or existing output"),
+                      "current": "accepted", "old": "accepted"}, "a crash must not pass as a refusal"
+    assert calls[1] == ["brewdoc", str(source), "--out", str(output)], "an old release knows no inspection artifact"
 
 
-def test_native_smoke_rejects_legacy_full_verification_for_a_smoke_manifest(tmp_path):
-    # GIVEN a smoke manifest paired with old full evidence lacking an explicit scope
-    directory, manifest = smoke_record(tmp_path)
-    report = json.loads((directory / 'verification.json').read_text())
-    report.pop('verification_scope')
-    BUILDER.write_json(directory / 'verification.json', report)
-    assert BUILDER.verification_scope(report) == 'full', 'missing scope deliberately means legacy full coverage'
-    # WHEN smoke archive admission compares the report and manifest
-    with pytest.raises(ValueError, match='scope differs'):
-        BUILDER.admit_manifest(directory / 'manifest.json')
-    # THEN the explicit smoke manifest retains its original scope
-    assert manifest['verification_scope'] == 'smoke', 'legacy evidence is never silently relabeled smoke'
+def tls_answer(stage, code=1):
+    """Return the output of one frozen --url run."""
+    receipt = {"file_ok": code == 0, "acquisition": {"refusal_stage": stage, "capture_status": "static"}, "reason": "private remote text"}
+    return subprocess.CompletedProcess([], code, json.dumps(receipt).encode() + b"\n", b"private stderr")
 
 
-def test_native_aggregation_exports_uniform_smoke_reports_without_duplicate_archives(tmp_path):
-    # GIVEN one admitted smoke bundle for each target
-    for target in ('linux-x64', 'windows-x64', 'macos-arm64'):
-        smoke_record(tmp_path, target)
-    assert len(list(tmp_path.glob('*/manifest.json'))) == 3, 'all three target seals exist'
-    # WHEN aggregation stages the single complete archive set and compact reports
-    output = tmp_path / 'release'
-    BUILDER.aggregate(tmp_path, output)
-    # THEN downstream release admission receives scope-bound evidence beside unchanged archives
-    aggregate = json.loads((output / 'binaries.json').read_text())
-    assert aggregate['verification_scope'] == 'smoke', 'aggregation binds one verification scope'
-    assert sorted(path.name for path in (output / 'verification').iterdir()) == [
-        'linux-x64.json', 'macos-arm64.json', 'windows-x64.json'], 'compact reports replace duplicate archive downloads'
+def test_tls_probe_accepts_only_a_tls_refusal_and_logs_no_remote_text(tmp_path, monkeypatch, caplog):
+    # GIVEN answers of the first website and, where it is unreachable, of the second one
+    unreachable = "Frozen TLS probe could not reach TLS: refusal_stage=%s; trying backup"
+    failed, tls = "Frozen TLS probe failed: exit=%d refusal_stage=%s", tls_answer("tls")
+    rows = {"refused": ([tls], []), "timeout": ([tls_answer("timeout"), tls], [unreachable % "timeout"]),
+            "connect": ([tls_answer("connect"), tls], [unreachable % "connect"]),
+            "both down": ([tls_answer("dns"), tls_answer("connect")], [unreachable % "dns", failed % (1, "connect")]),
+            "accepted certificate": ([tls_answer("tls", 0)], [failed % (0, "tls")]), "status": ([tls_answer("status")], [failed % (1, "status")]),
+            "foreign stage": ([tls_answer("token\nInjected")], [failed % (1, "invalid")])}
+    actual, left = {}, []
+    for name, (answers, _messages) in rows.items():
+        queue = list(answers)
+        monkeypatch.setattr(BUILDER.subprocess, "run", lambda *unused, queue=queue, **options: queue.pop(0))
+        caplog.clear()
+        # WHEN the bundle opens a page with an invalid certificate
+        message = refusal(BUILDER.invalid_tls_probe, tmp_path / "brewdoc", tmp_path, {})
+        actual[name], left = (message, list(caplog.messages)), left + queue
+    # THEN only a refusal at TLS proves the check, and the log holds fixed words
+    refused = "Frozen invalid TLS certificate was not refused at TLS"
+    passed = {"refused", "timeout", "connect"}
+    assert (actual, left) == ({name: ("accepted" if name in passed else refused, messages) for name, (_answers, messages) in rows.items()}, []), (
+        "a network problem must not look like a verified certificate")
 
 
-def test_native_aggregation_rejects_mixed_full_and_smoke_targets(tmp_path):
-    # GIVEN matching source identities but different conversion coverage on one target
-    smoke_record(tmp_path, 'linux-x64')
-    smoke_record(tmp_path, 'windows-x64')
-    native_record(tmp_path, 'macos-arm64')
-    assert len(list(tmp_path.glob('*/manifest.json'))) == 3, 'the complete matrix differs only in verification scope'
-    # WHEN release aggregation compares the target seals
-    with pytest.raises(ValueError, match='one source identity'):
-        BUILDER.aggregate(tmp_path, tmp_path / 'release')
-    # THEN mixed coverage cannot be published as one accepted smoke set
-    assert (tmp_path / 'release').exists() is False, 'scope disagreement fails before staging any archive'
+def test_website_outage_never_fails_an_extra_system_but_a_defect_does(tmp_path, monkeypatch, caplog):
+    # GIVEN what a plain request gets when the bundle cannot read the public page
+    def website(outcome):
+        """Open the page, or raise."""
+        def request(*unused, **options):
+            """Answer the plain request."""
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        return request
+
+    down = "https://example.org/ is down, HTTPS is not verified here: "
+    defect, answers = "Command failed: brewdoc", [tls_answer(None, 0)]
+    rows = {"no connection": (OSError("no route"), "accepted", [down + "no route"]),
+            "server error": (HTTPError("", 503, "busy", None, None), "accepted", [down + "HTTP Error 503: busy"]),
+            "refused": (HTTPError("", 403, "no", None, None), defect, []), "readable": (io.BytesIO(), defect, [])}
+
+    def command(*unused, **options):
+        """Read the page once, then fail."""
+        if answers:
+            return answers.pop()
+        raise ValueError(defect)
+
+    monkeypatch.setattr(BUILDER, "command", command)
+    # WHEN one more system checks HTTPS
+    actual = {"works": (refusal(BUILDER.extra_system_probe, tmp_path / "brewdoc", tmp_path, {}), list(caplog.messages))}
+    for name, (outcome, _message, _log) in rows.items():
+        monkeypatch.setattr(BUILDER.urllib.request, "urlopen", website(outcome))
+        caplog.clear()
+        actual[name] = (refusal(BUILDER.extra_system_probe, tmp_path / "brewdoc", tmp_path, {}), list(caplog.messages))
+    # THEN an outage is visible but stops no release, and a page that others can read makes it a defect
+    assert actual == {"works": ("accepted", []), **{name: row[1:] for name, row in rows.items()}}, "the log must say what was not verified"
 
 
-@pytest.mark.parametrize('delta', [{'self_check': 37}, {'fixtures': [{'path': 'corpus.pdf'}]}, {'probes': ['epub2']}])
-def test_native_smoke_refuses_incomplete_consumer_coverage(tmp_path, delta):
-    # GIVEN an admitted complete synthetic consumer report
-    directory, manifest = smoke_record(tmp_path)
-    report = json.loads((directory / 'verification.json').read_text())
-    assert BUILDER.validate_verification(manifest, report) is None, 'the full synthetic consumer report is accepted'
-    # WHEN an essential recorded result is missing or claims corpus replay
-    report.update(delta)
-    # THEN native and packed npm admission reject incomplete smoke evidence
-    with pytest.raises(ValueError, match='verification is incomplete'):
-        BUILDER.validate_verification(manifest, report)
+def test_windows_bundle_must_refuse_dns_for_an_owner_that_has_ended(tmp_path, monkeypatch):
+    # GIVEN a bundle that resolves for a living owner, and its answers for an owner that ended
+    owner = SimpleNamespace(pid=4711, wait=lambda timeout: 0, poll=lambda: 0)
+    monkeypatch.setattr(BUILDER, "sys", SimpleNamespace(platform="win32", _base_executable="python.exe"))
+    monkeypatch.setattr(BUILDER, "command", lambda *unused, **options: subprocess.CompletedProcess([], 0, b'["127.0.0.1"]', b""))
+    monkeypatch.setattr(BUILDER.subprocess, "Popen", lambda *unused, **options: owner)
+    calls, results, messages = [], [], []
+    for answer in ((1, b"", b""), (0, b'["127.0.0.1"]\n', b""), (1, b"output", b""), (1, b"", b"warning")):
+        monkeypatch.setattr(BUILDER.subprocess, "run", lambda arguments, answer=answer, **options: (
+            calls.append(arguments[1:]), subprocess.CompletedProcess(arguments, *answer))[1])
+        # WHEN the native check starts the child for the ended owner
+        messages.append(refusal(lambda: results.append(BUILDER.child_checks(tmp_path / "brewdoc.exe", tmp_path, {}, javascript=False))))
+    # THEN only a silent exit 1 is accepted and recorded
+    assert messages == ["accepted", *["Frozen DNS child admitted an exited owner"] * 3], "an orphan could run forever"
+    assert (results, calls) == ([{"dns": ["127.0.0.1"], "exited_owner": {"code": 1, "stdout_bytes": 0, "stderr_bytes": 0}}],
+                                [["--brewdoc-internal", "dns", "localhost", "80", "4711"]] * 4), "the ended owner is named to the child"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The bundle of this test is a POSIX program")
+def test_verified_archive_runs_every_check_and_its_report_admits_the_release(tmp_path, monkeypatch):
+    # GIVEN an archive sealed by the real producer check, with the command line of this source as its program
+    output, bundle, sources = (tmp_path / name for name in ("output", "bundle", "sources"))
+    sources.mkdir()
+    (bundle / "ci-package").mkdir(parents=True)
+    identity = {"version": "0.7.1", "source_sha": "a" * 40, "python": "3.12.16", "target": "macos-arm64"}
+    BUILDER.write_json(sources / "inputs.json", BUILDER.synthetic_cases(CHECKOUT, sources))
+    observed = json.loads(run_oracle([CHECKOUT / ".github/workflows/verify_install.py", CHECKOUT, sources / "inputs.json", "smoke"]))
+    root = tmp_path / "bundle-files/brewdoc"
+    root.mkdir(parents=True)
+    (root / "brewdoc").write_bytes(b"program")
+    BUILDER.write_json(root / "version.json", identity)
+    output.mkdir()
+    manifest = native_manifest("0.7.1", "macos-arm64", probes=observed["probes"])
+    asset = output / manifest["archive"]["filename"]
+    manifest["inventory"] = BUILDER.archive_bundle(root, asset, "tar.gz")
+    manifest["archive"].update(bytes=asset.stat().st_size, sha256=BUILDER.digest(asset))
+    BUILDER.write_json(output / "manifest.json", manifest)
+    BUILDER.write_json(bundle / "ci-package/manifest.json", {"version": "0.7.1", "checkout_sha": "a" * 40})
+    settled = subprocess.CompletedProcess([], 0, b'{"acquisition": {"capture_status": "settled"}}\n', b"")
+    fixed = {("--self-check",): subprocess.CompletedProcess([], 0, ("self-check: ok (38 checks)" + os.linesep).encode(), b""),
+             ("--url", BUILDER.PUBLIC_PAGE, "--timeout", "30"): tls_answer(None, 0),
+             ("--url", "https://self-signed.badssl.com/", "--timeout", "30"): tls_answer("tls"),
+             ("--url", BUILDER.PUBLIC_PAGE, "--render-js", "--timeout", "5"): settled}
+    calls = []
+
+    def process(arguments, *, cwd, **options):
+        """Answer network calls and convert files with the real command line."""
+        calls.append(arguments[1:])
+        return fixed.get(tuple(arguments[1:])) or run_cli(arguments, cwd=cwd)
+
+    monkeypatch.setattr(BUILDER, "facts", lambda *unused: {"python": "3.12.16", "targets": {"macos-arm64": {"render_js": True}}})
+    monkeypatch.setattr(BUILDER, "child_checks", lambda *unused: {"dns": ["127.0.0.1"]})
+    monkeypatch.setattr(BUILDER, "zip_xml_refusal_probe", lambda *unused: calls.append(["member limit"]))
+    monkeypatch.setattr(BUILDER, "platform", SimpleNamespace(platform=lambda: "macOS-15"))
+    monkeypatch.setattr(BUILDER.subprocess, "run", process)
+    # WHEN the archive is verified
+    BUILDER.verify(CHECKOUT, bundle, output, "macos-arm64", smoke=True)
+    # THEN all checks ran, both formats were converted twice, and the report admits the archive
+    report = json.loads((output / "verification.json").read_bytes())
+    assert [Path(call[0]).name for call in calls] == [
+        "--self-check", "sample.epub", "sample.epub", "formulas.xlsx", "formulas.xlsx", "malformed.epub", "member limit", "east-asian.pdf",
+        "--url", "--url", "--url"], "no check may be skipped"
+    assert (BUILDER.admit_manifest(output / "manifest.json"), report["invalid_tls"]["acquisition"]["refusal_stage"], report["children"]) == (
+        manifest, "tls", {"dns": ["127.0.0.1"]}), "the release reads this report"
+    # WHEN the request, the producer or the archive differs, THEN nothing starts
+    calls.clear()
+    actual = [refusal(BUILDER.verify, CHECKOUT, bundle, output, "macos-arm64")]
+    BUILDER.write_json(bundle / "ci-package/manifest.json", {"version": "0.7.1", "checkout_sha": "b" * 40})
+    actual.append(refusal(BUILDER.verify, CHECKOUT, bundle, output, "macos-arm64", smoke=True))
+    BUILDER.write_json(bundle / "ci-package/manifest.json", {"version": "0.7.1", "checkout_sha": "a" * 40})
+    asset.write_bytes(b"other archive")
+    actual.append(refusal(BUILDER.verify, CHECKOUT, bundle, output, "macos-arm64", smoke=True))
+    assert (actual, calls) == (["Requested standalone verification scope differs from its manifest",
+                                "Standalone source, target, version or interpreter identity changed",
+                                "Standalone archive identity changed"], []), "a foreign archive must not run"

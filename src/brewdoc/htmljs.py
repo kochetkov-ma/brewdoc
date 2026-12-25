@@ -538,11 +538,19 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             process.wait(1)
         except subprocess.TimeoutExpired:
             _cut(parent)
+    def was_cancelled():
+        """Wait for a kill in progress, because its effect can be visible before it is recorded."""
+        with cancellation_lock:
+            return cancelled
+    def tell(record):
+        """Write to the worker; if it is gone, the next read finds the reason."""
+        with contextlib.suppress(OSError):
+            _send(parent, record)
     watchdog = threading.Timer(max(0, recovery_deadline - time.monotonic()), expire)
     watchdog.start()
     try:
-        _send(parent, {'source': source, 'url': final_url, 'soft_window': soft_window,
-                       'deadline': deadline, 'content_targets': content_targets})
+        tell({'source': source, 'url': final_url, 'soft_window': soft_window,
+              'deadline': deadline, 'content_targets': content_targets})
         while True:
             now = time.monotonic()
             timing_stop = timing_stop or now >= deadline
@@ -551,7 +559,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     # The worker may have answered and exited after the empty poll. Read until its pipe is spent.
                     if _poll(parent, 0):
                         continue
-                    if cancelled:
+                    if was_cancelled():
                         fallback = True
                         return _initial_capture(source, soft_window, parent_errors, parent_error_count)
                     raise BrewdocError('JS child crash refused')
@@ -567,7 +575,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             try:
                 message = _receive(parent)
             except BrewdocError as exc:
-                if cancelled and isinstance(exc.__cause__, (EOFError, ConnectionResetError)):
+                if isinstance(exc.__cause__, (EOFError, ConnectionResetError)) and was_cancelled():
                     fallback = True
                     return _initial_capture(source, soft_window, parent_errors, parent_error_count)
                 raise
@@ -587,7 +595,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     if isinstance(exc, URLQuotaError):
                         # Only the worker knows whether the page also broke a hard rule, so let it stop itself.
                         quota = exc
-                        _send(parent, {'quota': exc.quota})
+                        tell({'quota': exc.quota})
                         continue
                     if isinstance(exc, (URLPolicyError, URLResourceError)):
                         raise
@@ -603,13 +611,13 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                                               _page_url(request_base, str(request.get('url', '')))})
                 if timing_stop:
                     response = {'timing': True}
-                _send(parent, response)
+                tell(response)
             elif message.get('kind') == 'base':
                 value = message.get('value')
                 if not isinstance(value, str):
                     raise BrewdocError('JS resource base IPC invalid')
                 base = _page_url(final_url, value)
-                _send(parent, {'timing': True} if timing_stop else {'base': base or ''})
+                tell({'timing': True} if timing_stop else {'base': base or ''})
             elif message.get('kind') == 'timing':
                 offered = message.get('recovery_deadline')
                 if (set(message) != {'kind', 'recovery_deadline'} or type(offered) not in (int, float)
@@ -1038,9 +1046,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     except (NativeError, URLTimeoutError) as exc:
         if isinstance(exc, NativeError) and not exc.timing:
             if booted and exc.fallback:
-                # One trusted read more, because no stop may hide a hard violation.
+                # One trusted read more, because no stop may hide a hard violation. A slow computer must not fail
+                # it: the read has its own processor budget, and the parent ends the worker at the deadline.
                 native.heap_exhausted = native.snapshot_refused = False
-                native.recovery_deadline = time.monotonic() + 1
+                native.recovery_deadline = math.inf
                 try:
                     reached_limit()
                 except (NativeError, URLTimeoutError) as unread:

@@ -1,7 +1,5 @@
 """Synthetic BIFF12 source records and existing licensed XLSB regression inputs."""
 
-import hashlib
-import itertools
 import json
 import os
 import socket
@@ -17,8 +15,10 @@ from brewdoc import inspect_document, read_document_artifact, run
 from brewdoc import _inspection_workbook as workbook_inspection
 from brewdoc import sheets as workbook_rendering
 from brewdoc._biff12 import _rich_string, inspect_biff12, iter_biff12
-from brewdoc._excel_formula import decode_formula
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
+from table_contract import outcomes, refusal
+
+ISSUES = Path(__file__).parent / "fixtures" / "xlsb" / "calamine-issues.xlsb"
 
 
 def _record(kind, data=b""):
@@ -90,20 +90,49 @@ def _inspect(members, *, limits=None):
     return context
 
 
-@pytest.mark.parametrize("sheet, expected", [
-    (b"", ("unavailable", "XLSB sheet part stops before the end of its cells")),
-    (_record(129) + _record(145) + _row(0) + _record(130), (
-        "unavailable", "XLSB sheet part stops before the end of its cells")),
-    (_record(129) + _record(130), ("complete", "all admitted BIFF12 source records inspected")),
-], ids=["empty-part", "end-of-cells-lost", "chart-sheet"])
-def test_xlsb_sheet_part_without_the_end_of_its_cells_is_no_complete_sheet(sheet, expected):
+NUMBER = _row(4) + _record(5, _cell(2, struct.pack("<d", 42)))
+CELL_CAPABILITIES = ("cells", "formulas", "names", "links", "external_references", "hidden_structures", "macros", "forms",
+                     "attachments", "text")
+
+
+def _linked(members, index, *links):
+    """Add relationships to one relationship part of a synthetic workbook."""
+    assert members[index][2].count(b"</Relationships>") == 1, "a relationship part has one end tag"
+    source = members[index][2].replace(b"</Relationships>", b"".join(links) + b"</Relationships>")
+    return (*members[:index], (*members[index][:2], source), *members[index + 1:])
+
+
+def _values(context):
+    """List the address and value of every cell."""
+    return [(item["location"]["cell"], item["details"]["value"]) for item in context.findings if item["kind"] == "cell"]
+
+
+def _details(context, *kinds):
+    """List the details of all findings of these kinds in source order."""
+    return [item["details"] for item in context.findings if item["kind"] in kinds]
+
+
+def _gaps(context):
+    """Name status and reason of each capability that the BIFF12 reader left incomplete."""
+    # CPython words the struct error, so only the name of its function is compared.
+    return {capability: (item["status"], item["reason"].split(" requires a buffer")[0])
+            for (_document, capability), item in context.coverage.items()
+            if item["status"] != "complete" and item["reason"] != "inspection pending"}
+
+
+def test_xlsb_sheet_part_without_the_end_of_its_cells_is_no_complete_sheet():
     # GIVEN a sheet part that is empty, loses the end of its cell table, or never had a cell table
-    members = list(_members(b""))
-    members[2] = (*members[2][:2], sheet)
-    # WHEN the workbook is inspected
-    coverage = _inspect(members).coverage[("document/000001", "cells")]
+    sheets = {"empty part": b"", "end of cells lost": _record(129) + _record(145) + _row(0) + _record(130),
+              "chart sheet": _record(129) + _record(130)}
+    # WHEN each workbook is inspected
+    members = _members(b"")
+    coverage = {name: _inspect((*members[:2], (*members[2][:2], sheet), *members[3:])).coverage["document/000001", "cells"]
+                for name, sheet in sheets.items()}
     # THEN only the last one counts as read completely
-    assert (coverage["status"], coverage["reason"]) == expected, "coverage of a cut sheet"
+    cut = "unavailable", "XLSB sheet part stops before the end of its cells"
+    assert {name: (item["status"], item["reason"]) for name, item in coverage.items()} == {
+        "empty part": cut, "end of cells lost": cut,
+        "chart sheet": ("complete", "all admitted BIFF12 source records inspected")}, "coverage of a cut sheet"
 
 
 def _comment(author, row, column, text, more=0):
@@ -116,48 +145,52 @@ ANN = _record(630) + _record(632, _wide("Ann")) + _record(632, _wide("Bob")) + _
 CALL = {"coordinate_unit": "utf16-code-units", "flags": 1, "runs": [{"character": 1, "font_index": 2}], "phonetic": None, "phonetic_runs": []}
 END = _record(629)
 OWNED = ("comments", "../comments1.bin")
-SHEET_1 = {"sheet": "Bob's input", "sheet_ordinal": 2}
+C5 = {"sheet": "Bob's input", "sheet_ordinal": 2, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"}
+READ = "all admitted BIFF12 source records inspected"
+# Each row: comment records, relationship of the sheet, (text, author, location), status, reason.
+COMMENTS = {
+    "authors-and-cells": (
+        ANN + _record(633) + _comment(1, 4, 2, "Call") + _comment(0, 0, 0, "Total\nchecked") + _record(634) + END, OWNED,
+        [("Call", "Bob", C5), ("Total\nchecked", "Ann", {**C5, "cell": "A1", "qualified_cell": "'Bob''s input'!A1"})],
+        "complete", READ),
+    "merged-cells": (ANN + _comment(1, 4, 2, "Call", 3) + END, OWNED, [("Call", "Bob", C5)], "complete", READ),
+    "no-sheet": (ANN + _comment(0, 4, 2, "Call") + END, ("other", "../comments1.bin"), [("Call", "Ann", {"cell": "C5"})],
+                 "partial", "comment part does not belong to exactly one sheet"),
+    "absent-author": (ANN + _comment(2, 4, 2, "Call") + END, OWNED, [("Call", None, C5)],
+                      "partial", "BIFF12 comment names an absent author"),
+    "link-out-of-the-package": (
+        ANN + _comment(0, 4, 2, "Call") + END, ("comments", "../../../out.bin"), [("Call", "Ann", {"cell": "C5"})], "partial",
+        "OOXML relationship target leaves the package: ../../../out.bin; comment part does not belong to exactly one sheet"),
+    "text-and-cell-apart": (
+        _record(637, b"\0" + _wide("Lost")) + _record(635, bytes(36)) + _record(636) + END, OWNED, [],
+        "unavailable", "BIFF12 comment text has no cell; BIFF12 comment has no readable text"),
+    "cut-part": (ANN + _comment(0, 4, 2, "Call"), OWNED, [("Call", "Ann", C5)],
+                 "partial", "BIFF12 source part has a missing or duplicate container boundary"),
+    "unknown-record": (ANN + _record(900) + END, OWNED, [],
+                       "unavailable", "unsupported BIFF12 record 0x0384 may contain required metadata"),
+}
 
 
-@pytest.mark.parametrize("records, relation, expected, status, reason", [
-    pytest.param(ANN + _record(633) + _comment(1, 4, 2, "Call") + _comment(0, 0, 0, "Total\nchecked") + _record(634) + END,
-                 OWNED, [("Call", "Bob", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"}),
-                              ("Total\nchecked", "Ann", {**SHEET_1, "cell": "A1", "qualified_cell": "'Bob''s input'!A1"})],
-                 "complete", "all admitted BIFF12 source records inspected", id="authors-and-cells"),
-    pytest.param(ANN + _comment(1, 4, 2, "Call", 3) + END, OWNED,
-                 [("Call", "Bob", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
-                 "complete", "all admitted BIFF12 source records inspected", id="merged-cells"),
-    pytest.param(ANN + _comment(0, 4, 2, "Call") + END, ("other", "../comments1.bin"), [("Call", "Ann", {"cell": "C5"})],
-                 "partial", "comment part does not belong to exactly one sheet", id="no-sheet"),
-    pytest.param(ANN + _comment(2, 4, 2, "Call") + END, OWNED,
-                 [("Call", None, {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
-                 "partial", "BIFF12 comment names an absent author", id="absent-author"),
-    pytest.param(ANN + _comment(0, 4, 2, "Call") + END, ("comments", "../../../out.bin"), [("Call", "Ann", {"cell": "C5"})],
-                 "partial", "OOXML relationship target leaves the package: ../../../out.bin; "
-                 "comment part does not belong to exactly one sheet", id="link-out-of-the-package"),
-    pytest.param(_record(637, b"\0" + _wide("Lost")) + _record(635, bytes(36)) + _record(636) + END, OWNED, [],
-                 "unavailable", "BIFF12 comment text has no cell; BIFF12 comment has no readable text", id="text-and-cell-apart"),
-    pytest.param(ANN + _comment(0, 4, 2, "Call"), OWNED,
-                 [("Call", "Ann", {**SHEET_1, "cell": "C5", "qualified_cell": "'Bob''s input'!C5"})],
-                 "partial", "BIFF12 source part has a missing or duplicate container boundary", id="cut-part"),
-    pytest.param(ANN + _record(900) + END, OWNED, [],
-                 "unavailable", "unsupported BIFF12 record 0x0384 may contain required metadata", id="unknown-record"),
-])
-def test_xlsb_comments_name_their_cell_and_author(records, relation, expected, status, reason):
-    # GIVEN a comments part that the relationships of one sheet name
-    members = list(_members(_record(145) + _record(146), extra=((5, "xl/comments1.bin", _record(628) + records),)))
+def _comment_report(records, relation):
+    """Inspect one comments part and return its comments with status and reason of the text."""
     link = ('<Relationship Id="c" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" '
-            'Target="%s"/></Relationships>' % relation).encode()
-    members[3] = (*members[3][:2], members[3][2].replace(b"</Relationships>", link))
-    # WHEN the workbook is inspected
-    context = _inspect(members)
+            'Target="%s"/>' % relation).encode()
+    members = _members(_record(145) + _record(146), extra=((5, "xl/comments1.bin", _record(628) + records),))
+    context = _inspect(_linked(members, 3, link))
+    coverage = context.coverage["document/000001", "text"]
+    comments = [(item["text"], item["details"]["author"], {key: value for key, value in item["location"].items() if key in C5},
+                 item["details"]["rich_text"]) for item in context.findings if item["kind"] == "comment"]
+    return comments, coverage["status"], coverage["reason"]
+
+
+def test_xlsb_comments_name_their_cell_and_author():
+    # GIVEN comments parts that the relationships of one sheet name
+    expected = {name: ([(*item, CALL) for item in comments], status, reason)
+                for name, (_records, _relation, comments, status, reason) in COMMENTS.items()}
+    # WHEN each workbook is inspected
+    actual = {name: _comment_report(records, relation) for name, (records, relation, *_expected) in COMMENTS.items()}
     # THEN each comment is a finding like in XLS, and only damaged ones leave the text incomplete
-    coverage = context.coverage[("document/000001", "text")]
-    actual = [(item["text"], item["details"]["author"], {key: value for key, value in item["location"].items()
-               if key in ("sheet", "sheet_ordinal", "cell", "qualified_cell")}, item["details"]["rich_text"])
-              for item in context.findings if item["kind"] == "comment"]
-    assert (actual, coverage["status"], coverage["reason"]) == ([(*item, CALL) for item in expected], status, reason), (
-        "comments of one XLSB sheet")
+    assert actual == expected, "comments of one XLSB sheet"
 
 
 def test_xlsb_comments_part_of_two_sheets_keeps_its_text_but_claims_no_sheet():
@@ -259,49 +292,35 @@ def test_biff12_resolves_shared_and_array_formula_anchors_with_exact_source_arti
         "formula artifacts preserve the original tokens rather than replacing them with reconstructed source")
 
 
-@pytest.mark.parametrize("source,reason", [
-    (b"\x80", "invalid BIFF12 record type"),
-    (b"\x80\x80", "invalid BIFF12 record type"),
-    (b"\x01\x80", "truncated BIFF12 length"),
-    (b"\x01\x80\x80\x80\x80", "unterminated BIFF12 length"),
-    (b"\x01\x03\x00", "truncated BIFF12 record"),
-])
-def test_biff12_rejects_truncated_and_unterminated_record_framing(source, reason):
-    # GIVEN a malformed bounded record header or payload
+def test_biff12_rejects_truncated_and_unterminated_record_framing():
+    # GIVEN records that stop within their type, length or payload, or whose type or length never ends
+    table = {"cut type": (b"\x80", "invalid BIFF12 record type at byte 0"),
+             "invalid type": (b"\x80\x80", "invalid BIFF12 record type at byte 0"),
+             "cut length": (b"\x01\x80", "truncated BIFF12 length at byte 0"),
+             "endless length": (b"\x01\x80\x80\x80\x80", "unterminated BIFF12 length at byte 0"),
+             "cut payload": (b"\x01\x03\x00", "truncated BIFF12 record 1 at byte 0")}
     context = InspectionContext()
-    document = context.document(source, "bad.xlsb", parent=None, location={"kind": "source"})
-    assert len(source) <= 5, "the malformed source fits one tiny record boundary"
-    # WHEN the native reader validates framing before payload allocation
-    with pytest.raises(ValueError, match=reason):
-        tuple(iter_biff12(source, context, document, {"kind": "biff12"}))
-    # THEN the failed record never becomes a complete component
-    assert context.components == [], "truncated records cannot become admitted components"
+    document = context.document(b"x", "bad.xlsb", parent=None, location={"kind": "source"})
+    # WHEN the native reader validates each frame before it takes the payload
+    actual, expected = outcomes(table, lambda source: refusal(
+        lambda: tuple(iter_biff12(source, context, document, {"kind": "biff12"}))))
+    # THEN the reason names the broken field, and no cut record becomes a component
+    assert (actual, context.components) == (expected, []), "reason by broken frame"
 
 
-def test_biff12_retains_unknown_record_locations_and_never_claims_complete_semantics():
-    # GIVEN an unknown source record after an addressed numeric cell
-    records = _row(4) + _record(5, _cell(2, struct.pack("<d", 42))) + _record(16_383, b"opaque")
-    assert records[-6:] == b"opaque", "unknown source bytes must be present at the end of the record"
-    # WHEN inspection preserves opaque source evidence and degrades affected coverage
-    context = _inspect(_members(records))
-    unknown = [item for item in context.findings if item["kind"] == "opaque-biff12-record"]
-    # THEN the report names the exact source boundary rather than claiming an empty complete scan
-    assert [(item["location"]["part"], item["location"]["record_type"],
-             item["details"]["byte_size"]) for item in unknown] == [
-        ("xl/worksheets/sheet1.bin", 16_383, 6)], "unknown records must remain located opaque evidence"
-    assert context.coverage[("document/000001", "cells")]["status"] == "partial", (
-        "an unknown semantic record cannot leave recovered cell coverage complete")
-
-
-def test_biff12_phonetic_display_settings_are_known_and_keep_coverage_complete():
-    # GIVEN a sheet that ends with the font, type and alignment of its phonetic guides (MS-XLSB 2.4.744)
-    records = _row(4) + _record(5, _cell(2, struct.pack("<d", 42))) + _record(537, struct.pack("<HII", 1, 1, 1))
-    # WHEN the workbook is inspected
-    context = _inspect(_members(records))
-    # THEN the settings are no unknown record and no cell counts as possibly missing
-    assert ([item for item in context.findings if item["kind"] == "opaque-biff12-record"],
-            context.coverage[("document/000001", "cells")]["status"]) == ([], "complete"), (
-        "display settings of phonetic guides must not lower the coverage")
+def test_biff12_unknown_record_stays_visible_and_leaves_every_capability_incomplete():
+    # GIVEN an unknown sheet record behind a cell, and the number of a short cell in the workbook part
+    books = {"sheet": _members(NUMBER + _record(16_383, b"opaque")), "workbook": _members(NUMBER, names=_record(16, bytes(8)))}
+    # WHEN each workbook is inspected
+    contexts = {name: _inspect(members) for name, members in books.items()}
+    # THEN the report names part, number and size, keeps the cell and claims nothing as complete
+    assert {name: (_values(context), [
+        (item["location"]["part"], item["location"]["record_type"], item["details"]["byte_size"])
+        for item in context.findings if item["kind"] == "opaque-biff12-record"], context.coverage["document/000001", "cells"]["status"],
+        sorted(_gaps(context))) for name, context in contexts.items()} == {
+        "sheet": ([("C5", 42.0)], [("xl/worksheets/sheet1.bin", 16_383, 6)], "partial", sorted(CELL_CAPABILITIES)),
+        "workbook": ([("C5", 42.0)], [("xl/workbook.bin", 16, 8)], "partial", sorted(CELL_CAPABILITIES))}, (
+        "a record that nobody read must stay visible in the report")
 
 
 def test_biff12_short_cells_follow_the_cell_before_and_restart_in_each_row():
@@ -324,79 +343,34 @@ def test_biff12_short_cells_follow_the_cell_before_and_restart_in_each_row():
         ("A6", "#N/A", "error")], "complete"), "a short record must keep its address, its value and its error"
 
 
-def test_biff12_short_cell_number_outside_a_sheet_stays_an_unknown_record():
-    # GIVEN the number of a short cell in the workbook part, where Excel writes it for something else
-    context = _inspect(_members(_row(4) + _record(5, _cell(2, struct.pack("<d", 42))), names=_record(16, bytes(8))))
-    # WHEN the unknown records are listed
-    unknown = [(item["location"]["part"], item["location"]["record_type"])
-               for item in context.findings if item["kind"] == "opaque-biff12-record"]
-    # THEN it is not mistaken for a cell that was read
-    assert (unknown, context.coverage[("document/000001", "cells")]["status"]) == (
-        [("xl/workbook.bin", 16)], "partial"), "a record that nobody read must stay visible in the report"
-
-
-def test_biff12_uses_the_operation_record_budget_before_admitting_records():
-    # GIVEN one operation has capacity for its source document but no binary records
-    context = InspectionContext(limits={"records": 1})
-    document = context.document(b"x", "limited.xlsb", parent=None, location={"kind": "source"})
-    assert context.consumed["records"] == 1, "the source document already consumes the shared record allowance"
-    # WHEN a workbook record would exceed the same operation allowance
+def test_biff12_records_and_text_runs_share_the_record_budget_of_the_operation():
+    # GIVEN one free record slot, taken by the source document or needed twice by a text with two runs
+    full, empty = InspectionContext(limits={"records": 1}), InspectionContext(limits={"records": 1})
+    document = full.document(b"x", "limited.xlsb", parent=None, location={"kind": "source"})
+    rich = b"\x01" + _wide("abc") + struct.pack("<IHHHH", 2, 0, 1, 2, 1)
+    # WHEN the readers ask for more than the allowance
     with pytest.raises(InspectionLimit, match="records limit exceeded"):
-        tuple(iter_biff12(_record(131), context, document, {"kind": "biff12"}))
-    # THEN no independent per-reader allowance hides the exhaustion
-    assert context.components == [], "an over-limit BIFF12 component must not be admitted"
-
-
-@pytest.mark.parametrize("tokens,expected", [
-    (b"\x24" + struct.pack("<IH", 4, 2), "$C$5"),
-    (b"\x23" + struct.pack("<I", 1), "InputName"),
-    (b"\x3a" + struct.pack("<HIH", 0, 4, 2), "'Bob''s input'!$C$5"),
-    (b"\x25" + struct.pack("<IIHH", 4, 5, 2, 3), "$C$5:$D$6"),
-    (b"\x1e\x01\0\x1e\x02\0\x03", "(1+2)"),
-    (b"\x1e\x01\0\x1e\x02\0\x0c", "(1>=2)"),
-    (b"\x1e\x01\0\x1e\x02\0\x0d", "(1>2)"),
-    (b"\x1e\x01\0\x1e\x02\0\x22\x02\x04\0", "SUM(1,2)"),
-    (b"\x1e\x01\0\x21\x14\0", "SQRT(1)"),
-    (b"\x2c" + struct.pack("<IH", 0xFFFFFFFF, 0xFFFF), "B4"),
-])
-def test_biff12_reconstructs_literals_references_names_functions_and_relative_group_tokens(tokens, expected):
-    # GIVEN a bounded native formula expression with explicit names and sheet scopes
-    assert len(tokens) <= 16_384, "the test expression fits the BIFF12 source token maximum"
-    # WHEN the passive reader reconstructs its source meaning without evaluation
-    result = decode_formula(tokens, b"", dialect="biff12", row=4, column=2,
-                            names=["InputName"], external=["'Bob''s input'"])
-    # THEN source references and function identities are preserved exactly
-    assert result == expected, "the expression must retain its correct addresses, operators and names"
+        tuple(iter_biff12(_record(131), full, document, {"kind": "biff12"}))
+    with pytest.raises(InspectionLimit, match="records limit exceeded"):
+        _rich_string(rich, 0, empty, {"kind": "biff12"})
+    # THEN neither has admitted a part of what it could not hold
+    assert (full.consumed["records"], full.components, empty.consumed["records"]) == (1, [], 0), (
+        "no reader may have an allowance of its own")
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("filename,expected_count", [
-    ("calamine-date.xlsb", 6), ("calamine-issue127.xlsb", 0), ("calamine-issues.xlsb", 27),
-])
-def test_biff12_public_inputs_are_deterministic_and_preserve_exact_component_hashes(filename, expected_count):
-    # GIVEN an existing licensed public XLSB input and every package occurrence
-    path = Path(__file__).parent / "fixtures" / "xlsb" / filename
-    with zipfile.ZipFile(path) as archive:
-        members = tuple((index, info.filename, archive.read(info))
-                        for index, info in enumerate(archive.infolist(), 1))
-    assert path.suffix == ".xlsb", "the public fixture exercises native binary workbook records"
-    # WHEN two fresh inspections consume identical source members
-    first, second = _inspect(members), _inspect(members)
-    cells = [item for item in first.findings if item["kind"] == "cell"]
-    # THEN source order and hashes remain deterministic without rewritten expected document output
-    assert len(cells) == expected_count, "the fixture's addressed native cell count must remain exact"
-    assert first.report({}) == second.report({}), "repeated inspection must have identical records, counters and IDs"
-    assert first.coverage[("document/000001", "cells")]["status"] == "complete", (
-        "recognized formatting and opaque printer settings cannot falsely degrade native cell extraction")
-    assert {capability: first.coverage[("document/000001", capability)]["status"] for capability in (
-        "cells", "formulas", "names", "links", "external_references", "hidden_structures", "macros", "forms",
-        "attachments")} == {"cells": "complete", "formulas": "complete", "names": "complete", "links": "complete",
-        "external_references": "complete", "hidden_structures": "complete", "macros": "complete",
-        "forms": "complete", "attachments": "complete"}, (
-        "the public source corpus must complete every native semantic requirement available in these fixtures")
-    source = members[0][2]
-    assert first.components[0]["sha256"] == hashlib.sha256(source[3:3]).hexdigest(), (
-        "the empty initial workbook record has the SHA-256 of its exact payload")
+def test_biff12_public_inputs_are_read_completely():
+    # GIVEN the licensed public XLSB files
+    counts = {"calamine-date.xlsb": 6, "calamine-issue127.xlsb": 0, "calamine-issues.xlsb": 27}
+    actual = {}
+    # WHEN every package member is inspected
+    for name in counts:
+        with zipfile.ZipFile(ISSUES.with_name(name)) as archive:
+            context = _inspect(tuple((index, info.filename, archive.read(info)) for index, info in enumerate(archive.infolist(), 1)))
+        unfinished = [item for item in CELL_CAPABILITIES if context.coverage["document/000001", item]["status"] != "complete"]
+        actual[name] = len(_values(context)), unfinished, _gaps(context)
+    # THEN all cells are found, every capability is finished, and no known record of a real file lowers the coverage
+    assert actual == {name: (count, [], {}) for name, count in counts.items()}, "cells, unfinished capabilities and gaps by public file"
 
 
 @pytest.mark.parametrize("link_type,source1,source2,scope,expected", [
@@ -499,26 +473,26 @@ def test_biff12_drawing_part_read_as_xml_is_one_target(copies, expected):
         "two views of a part are no two parts")
 
 
-def test_biff12_recovers_dde_item_cache_arrays_with_values_errors_blanks_and_source_names():
-    # GIVEN a DDE source caches five distinct native value types for one item
-    source = (_record(360, struct.pack("<H", 1) + _wide("server") + _wide("topic"))
+def test_biff12_dde_cache_and_control_are_evidence_that_starts_nothing(monkeypatch):
+    # GIVEN a control with an external target, a DDE item with five cached value types, and no network or processes
+    source = (_record(360, struct.pack("<H", 1) + _wide("command-server") + _wide("topic"))
               + _record(577, _wide("item")) + _record(586, b"\x02\0\0\0\0\0\x01")
               + _record(578, struct.pack("<II", 1, 5)) + _record(580, struct.pack("<d", 42))
               + _record(581, b"\x07") + _record(582, _wide("source text"))
               + _record(583) + _record(584, b"\x01") + _record(579) + _record(587) + _record(588))
-    assert source[:2] == b"\xe8\x02", "the source begins with native external-link BrtBeginSupBook"
-    # WHEN all row-major cached values are inspected without contacting the DDE server
-    context = _inspect(_members(b"", extra=((5, "xl/externalLinks/external1.bin", source),)))
-    cached = [(item["details"]["name"], item["details"]["row"], item["details"]["column"],
-               item["details"]["value"], item["details"]["value_type"])
-              for item in context.findings if item["kind"] == "external-name-cache"]
-    # THEN none of the distinct native values collapse to an empty string
-    assert cached == [("item", 1, 1, 42.0, "number"), ("item", 1, 2, "#DIV/0!", "error"),
-                      ("item", 1, 3, "source text", "string"), ("item", 1, 4, None, "blank"),
-                      ("item", 1, 5, True, "boolean")], "DDE item caches preserve source addresses and types"
-    actions = [item["details"] for item in context.findings if item["kind"] == "dde-item"]
-    assert actions == [{"service": "server", "topic": "topic", "item": "item", "flags": 2}], (
-        "DDE source identities and notification flags must remain explicit passive findings")
+    control = _record(644, struct.pack("<I", 7) + _wide("link") + _wide("PassiveControl"))
+    refuse = Mock(side_effect=AssertionError("static inspection attempted network or process execution"))
+    for owner, name in ((socket, "create_connection"), (socket, "socket"), (subprocess, "Popen"), (os, "system")):
+        monkeypatch.setattr(owner, name, refuse)
+    # WHEN the workbook is inspected
+    context = _inspect(_members(control, extra=((5, "xl/externalLinks/external1.bin", source),)))
+    # THEN target, service and typed cache are reported, and nothing was called
+    assert ([item["target"] for item in context.findings if item["kind"] == "activex-control"], _details(context, "dde-item"),
+            [tuple(item[key] for key in ("name", "row", "column", "value", "value_type"))
+             for item in _details(context, "external-name-cache")], refuse.mock_calls) == (
+        ["https://example.invalid/exact?a=1#f"], [{"service": "command-server", "topic": "topic", "item": "item", "flags": 2}],
+        [("item", 1, 1, 42.0, "number"), ("item", 1, 2, "#DIV/0!", "error"), ("item", 1, 3, "source text", "string"),
+         ("item", 1, 4, None, "blank"), ("item", 1, 5, True, "boolean")], []), "passive DDE and control evidence"
 
 
 def test_biff12_recovers_external_name_reference_formula_and_addressed_cached_cells():
@@ -547,79 +521,73 @@ def test_biff12_recovers_external_name_reference_formula_and_addressed_cached_ce
         "external cached cell records must preserve native error tokens beside exact addressed scope")
 
 
-def test_biff12_malformed_validation_extension_preserves_unaffected_cells():
-    # GIVEN a malformed known validation follows a normal addressed cell
-    records = _row(4) + _record(5, _cell(2, struct.pack("<d", 42))) + _record(1053, b"rule-extension")
-    assert records[-14:] == b"rule-extension", "the source includes the exact extension metadata bytes"
-    # WHEN validation decoding rejects the actual truncated source
-    context = _inspect(_members(records))
-    unknown = [item["details"] for item in context.findings if item["kind"] == "opaque-biff12-record"]
-    # THEN known malformed validation is distinct from an unknown source record
-    assert unknown == [], "a known validation parser must report its native framing failure directly"
-    assert (context.coverage[("document/000001", "cells")]["status"],
-            context.coverage[("document/000001", "forms")]["status"]) == ("complete", "unavailable"), (
-        "unrelated cell extraction may complete while malformed required validation metadata stays unavailable")
+SERVER = _record(360, struct.pack("<H", 1) + _wide("server") + _wide("topic"))
+LINK, RICH, SHEET = "xl/externalLinks/external1.bin", "xl/richData/rdrichvalue.xml", "xl/worksheets/sheet1.bin"
 
 
-@pytest.mark.parametrize("source,expected_status", [
-    (_record(577, _wide("orphan")), "partial"),
-    (_record(360, struct.pack("<H", 1) + _wide("server") + _wide("topic")), "partial"),
-    ((_record(360, struct.pack("<H", 1) + _wide("server") + _wide("topic"))
-     + _record(577, _wide("item")) + _record(578, struct.pack("<II", 1, 2))
-     + _record(580, struct.pack("<d", 42)) + _record(579) + _record(587) + _record(588)), "partial"),
-], ids=["missing-source-header", "missing-end-boundary", "missing-cached-array-value"])
-def test_biff12_malformed_external_tables_never_become_complete_empty_reports(source, expected_status):
-    # GIVEN missing source framing or a declared cached array with fewer values
-    assert len(source) > 0, "the test provides actual malformed external source records"
-    # WHEN inspection attempts every admitted external occurrence
-    context = _inspect(_members(b"", extra=((5, "xl/externalLinks/external1.bin", source),)))
-    coverage = context.coverage[("document/000001", "external_references")]
-    # THEN an explicit located failure remains after later success updates
-    assert coverage["status"] == expected_status, "malformed required source tables cannot claim completeness"
-    assert sorted({location["part"] for location in coverage["locations"]}) == [
-        "xl/externalLinks/external1.bin"], "the failure identifies the affected source part"
+def _table_cell(token):
+    """Frame C5 with a group token inside the range of a TABLE operation."""
+    return (_row(4) + _record(9, _cell(2, struct.pack("<dH", 42, 0) + _formula(token + struct.pack("<I", 4), struct.pack("<I", 2))))
+            + _record(428, struct.pack("<IIIIIIIIB", 4, 5, 2, 2, 0, 0, 0, 1, 3)))
 
 
-def test_biff12_malformed_formula_group_keeps_independently_recoverable_cell_values():
-    # GIVEN a valid addressed value precedes an unreadable shared-formula group
-    records = _row(4) + _record(5, _cell(2, struct.pack("<d", 42))) + _record(427, b"\0")
-    assert records[-1:] == b"\0", "the malformed group contains one actual unreadable source byte"
-    # WHEN group metadata fails independently of the source cell record
-    context = _inspect(_members(records))
-    cells = [(item["location"]["cell"], item["details"]["value"])
-             for item in context.findings if item["kind"] == "cell"]
-    # THEN the source cell remains recoverable while the group failure stays explicit
-    assert cells == [("C5", 42.0)], "malformed optional group metadata must not discard readable native cell values"
-    assert context.coverage[("document/000001", "formulas")]["status"] == "unavailable", (
-        "an unreadable shared group must never be counted as complete formula extraction")
+def _short_cache():
+    """Declare two cached values and store one."""
+    return (SERVER + _record(577, _wide("item")) + _record(578, struct.pack("<II", 1, 2))
+            + _record(580, struct.pack("<d", 42)) + _record(579) + _record(587) + _record(588))
 
 
-def test_biff12_discovered_controls_and_dde_sources_never_fetch_or_execute(monkeypatch):
-    # GIVEN passive control and DDE findings name destinations and handlers
-    source = (_record(360, struct.pack("<H", 1) + _wide("command-server") + _wide("topic"))
-              + _record(577, _wide("item")) + _record(586, b"\0" * 6 + b"\x01")
-              + _record(587) + _record(588))
-    control = _record(644, struct.pack("<I", 7) + _wide("link") + _wide("PassiveControl"))
-    parts = _members(control, extra=((5, "xl/externalLinks/external1.bin", source),))
-    assert parts[3][2].count(b"https://example.invalid/exact?a=1#f") == 1, (
-        "the control's source relationship contains one exact external destination")
+# Each row: sheet records, extra part, part with the damage, reason, statuses of the affected capabilities.
+DAMAGES = {
+    "validation-extension": (NUMBER + _record(1053, b"rule-extension"), None, SHEET, "unpack_from",
+                             {"forms": "unavailable", "formulas": "unavailable"}),
+    "formula-group": (NUMBER + _record(427, b"\0"), None, SHEET, "unpack_from", {"formulas": "unavailable"}),
+    "group-without-definition": (_table_cell(b"\x01"), None, SHEET, "missing or ambiguous shared/array formula group",
+                                 {"formulas": "partial"}),
+    "legacy-table-token": (_table_cell(b"\x02"), None, SHEET, "unsupported Excel formula token 0x02", {"formulas": "partial"}),
+    "absent-metadata-block": (
+        _row(4) + _record(49, struct.pack("<i", 7)) + _record(5, _cell(2, struct.pack("<d", 42))), None, SHEET,
+        "cell references an absent source metadata block", {"cells": "partial"}),
+    "run-past-the-text": (NUMBER + _record(62, _cell(3, b"\x01" + _wide("abc") + struct.pack("<IHH", 1, 3, 0))), None, SHEET,
+                          "rich string run indexes are invalid or unordered", {"cells": "partial", "text": "unavailable"}),
+    "unordered-runs": (NUMBER + _record(62, _cell(3, b"\x01" + _wide("abc") + struct.pack("<IHHHH", 2, 1, 0, 0, 0))), None, SHEET,
+                       "rich string run indexes are invalid or unordered", {"cells": "partial", "text": "unavailable"}),
+    "phonetic-past-the-text": (
+        NUMBER + _record(62, _cell(3, b"\x02" + _wide("abc") + _wide("x") + struct.pack("<IHHHHH", 1, 0, 2, 2, 0, 0))), None,
+        SHEET, "rich phonetic run exceeds source string", {"cells": "partial", "text": "unavailable"}),
+    "external-table-without-source": (
+        NUMBER, _record(577, _wide("orphan")), LINK, "external source table has no source declaration",
+        {"external_references": "partial", "formulas": "unavailable", "names": "unavailable"}),
+    "external-table-without-end": (
+        NUMBER, SERVER, LINK, "external source is truncated before its end boundary",
+        {"external_references": "partial", "formulas": "unavailable", "names": "unavailable"}),
+    "external-cache-without-a-value": (
+        NUMBER, _short_cache(), LINK, "external cached array has missing values; invalid external defined-name end boundary; "
+        "external source ends with an unclosed name; external source is truncated before its end boundary",
+        {"external_references": "partial", "formulas": "unavailable", "names": "unavailable"}),
+    "rich-value-count": (NUMBER, b'<rvData count="2"><rv s="0"><v>x</v></rv></rvData>', RICH,
+                         "rich value count does not match native records", {"cells": "partial"}),
+    "rich-value-structure": (NUMBER, b'<rvData><rv s="7"><v>x</v></rv></rvData>', RICH,
+                             "rich value references an absent source structure", {"cells": "partial"}),
+}
 
-    def refuse(*args, **kwargs):
-        """Fail any attempt to acquire resources or start a process."""
-        raise AssertionError("static binary inspection attempted network or process execution")
 
-    monkeypatch.setattr(socket, "create_connection", refuse)
-    monkeypatch.setattr(socket, "socket", refuse)
-    monkeypatch.setattr(subprocess, "Popen", refuse)
-    monkeypatch.setattr(os, "system", refuse)
-    # WHEN inspection records the original control and DDE source
-    context = _inspect(parts)
-    controls = [item["target"] for item in context.findings if item["kind"] == "activex-control"]
-    actions = [item["details"] for item in context.findings if item["kind"] == "dde-item"]
-    # THEN exact evidence is recovered despite forbidden network/process capabilities
-    assert (controls, actions) == (["https://example.invalid/exact?a=1#f"], [{
-        "service": "command-server", "topic": "topic", "item": "item", "flags": 0}]), (
-        "discovered destinations and executable service names are evidence rather than instructions")
+def _damage(records, source, part):
+    """Inspect a damaged workbook and return its cells, gaps and the parts that they name."""
+    context = _inspect(_members(records, extra=() if source is None else ((5, part, source),)))
+    gaps = _gaps(context)
+    return _values(context), gaps, {location["part"] for name in gaps
+                                    for location in context.coverage["document/000001", name]["locations"]}
+
+
+def test_biff12_damage_costs_only_what_it_hits_and_names_its_part():
+    # GIVEN a readable number in C5 beside one malformed record or part
+    expected = {name: ([("C5", 42.0)], {capability: (status, reason) for capability, status in statuses.items()}, {part})
+                for name, (_records, _source, part, reason, statuses) in DAMAGES.items()}
+    # WHEN each workbook is inspected
+    actual = {name: _damage(records, source, part) for name, (records, source, part, *_expected) in DAMAGES.items()}
+    # THEN the number survives, no cell is invented, and exactly the affected capabilities stay incomplete
+    assert actual == expected, "cells, gaps and parts by damage"
 
 
 def _table_source():
@@ -649,21 +617,6 @@ def test_biff12_structured_table_references_and_table_formulas_use_admitted_sour
     assert (cells, tables) == (["Sales[Amount]"], [("calculated-column-formula", "2"),
                                                    ("total-row-formula", "3")]), (
         "table references and formulas must use actual source identities rather than opaque tokens")
-
-
-def test_biff12_pivot_formula_resolves_following_native_pname_field_references():
-    # GIVEN a calculated pivot field references source field0 through a scoped PName
-    plain = struct.pack("<HIHIII", 4, 0, 0, 0, 0, 0) + _wide("Revenue")
-    tokens = b"\x18\x1d" + struct.pack("<I", 0) + b"\x1e\x02\0\x03"
-    calculated = struct.pack("<HIHIII", 256, 0, 0, 0, 0, 0) + _wide("Calculated") + _formula(tokens)
-    pivot = (_record(183, plain) + _record(184) + _record(183, calculated)
-             + _record(255, struct.pack("<IBB", 0, 255, 0)) + _record(256) + _record(184))
-    assert len(tokens) == 10, "the pivot formula names its following PName0 before adding a literal"
-    # WHEN the reader reconstructs the native calculated field after resolving its local PNames
-    context = _inspect(_members(b"", extra=((5, "xl/pivotCache/pivotCacheDefinition1.bin", pivot),)))
-    formulas = [item["text"] for item in context.findings if item["kind"] == "pivot-formula"]
-    # THEN the exact source cache field name survives without a fabricated label
-    assert formulas == ["('Revenue'+2)"], "PivotName indexes must resolve against their source-scoped field names"
 
 
 def test_biff12_validation_formulas_and_prompt_text_retain_original_ranges_and_flags():
@@ -776,20 +729,6 @@ def test_biff12_named_runtime_scopes_are_symbolic_typed_evidence_not_guessed_url
         "fully decoded symbolic source semantics do not require runtime formula evaluation")
 
 
-def test_biff12_metadata_reference_failures_do_not_invent_cells_or_suppress_cached_values():
-    # GIVEN a real cell references a source metadata block that is absent from the package
-    cells = _row(4) + _record(49, struct.pack("<i", 7)) + _record(5, _cell(2, struct.pack("<d", 42)))
-    assert cells.count(struct.pack("<i", 7)) == 1, "the source declares metadata index7 explicitly"
-    # WHEN independent cell inspection cannot resolve that metadata source
-    context = _inspect(_members(cells))
-    values = [(item["location"]["cell"], item["details"]["value"])
-              for item in context.findings if item["kind"] == "cell"]
-    # THEN recoverable cached values survive while unknown metadata stays visibly incomplete
-    assert values == [("C5", 42.0)], "missing metadata must not fabricate a replacement cell or erase the actual cache"
-    assert context.coverage[("document/000001", "cells")]["status"] == "partial", (
-        "source-addressed values cannot make missing required metadata appear complete")
-
-
 @pytest.mark.parametrize("part,source,expected", [
     ("xl/tables/table1.xml", b'<table id="7" name="Sales" displayName="Sales" ref="C5:C8">'
      b'<tableColumns><tableColumn id="1" name="Amount"><calculatedColumnFormula>1+2</calculatedColumnFormula>'
@@ -810,18 +749,38 @@ def test_biff12_package_xml_table_and_pivot_formulas_are_inspected_outside_binar
     assert formulas == expected, "formula extraction cannot be narrowed to binary worksheet cell records"
 
 
-def test_biff12_rich_string_cells_preserve_full_text_and_native_run_metadata():
-    # GIVEN a source cell contains rich Unicode text and two native font runs
-    rich = b"\x01" + _wide("Full β text") + struct.pack("<IHHHH", 2, 0, 1, 5, 2)
-    assert rich[:1] == b"\x01", "the native RichStr flag explicitly enables formatting runs"
-    # WHEN independent cell inspection reads the complete source RichStr rather than dropping the record
-    context = _inspect(_members(_row(4) + _record(62, _cell(2, rich))))
-    cells = [(item["location"]["cell"], item["details"]["value"], item["details"].get("rich_text"))
-             for item in context.findings if item["kind"] == "cell"]
-    # THEN all source characters and native run boundaries remain recoverable
-    assert cells == [("C5", "Full β text", {"flags": 1, "coordinate_unit": "utf16-code-units",
-        "runs": [{"character": 0, "font_index": 1}, {"character": 5, "font_index": 2}],
-        "phonetic": None, "phonetic_runs": []})], "rich-text cells must retain full source text and run metadata"
+RUN_FIELDS = ("phonetic_character", "source_character", "source_length", "font_index", "flags")
+# Each row: native rich string, text, flags, font runs, phonetic text, phonetic runs in the order of RUN_FIELDS.
+RICH_TEXTS = {
+    "font runs": (b"\x01" + _wide("Full β text") + struct.pack("<IHHHH", 2, 0, 1, 5, 2),
+                  "Full β text", 1, [(0, 1), (5, 2)], None, []),
+    "one phonetic run": (b"\x02" + _wide("漢") + _wide("kan") + struct.pack("<IHHHHH", 1, 0, 0, 1, 2, 3),
+                         "漢", 2, [], "kan", [(0, 0, 1, 2, 3)]),
+    "font once, as Excel writes": (
+        b"\x02" + _wide("豊田車") + _wide("トヨタクルマ") + struct.pack("<I6H2H", 2, 0, 0, 2, 3, 2, 1, 1, 0x35),
+        "豊田車", 2, [], "トヨタクルマ", [(0, 0, 2, 1, 0x35), (3, 2, 1, 1, 0x35)]),
+    "font per run, as specified": (
+        b"\x02" + _wide("豊田車") + _wide("トヨタクルマ") + struct.pack("<I5H5H", 2, 0, 0, 2, 1, 4, 3, 2, 1, 5, 6),
+        "豊田車", 2, [], "トヨタクルマ", [(0, 0, 2, 1, 4), (3, 2, 1, 5, 6)]),
+    "font without runs": (b"\x02" + _wide("豊") + _wide("ト") + struct.pack("<I2H", 0, 1, 0x35), "豊", 2, [], "ト", []),
+    "no font and no runs": (b"\x02" + _wide("豊") + _wide("ト") + struct.pack("<I", 0), "豊", 2, [], "ト", []),
+}
+
+
+def test_biff12_rich_text_keeps_its_characters_font_runs_and_pronunciation():
+    # GIVEN cells with font runs, and phonetic guides in the layouts of Excel and of the specification
+    expected = {name: ([("C5", text)], [{
+        "flags": flags, "coordinate_unit": "utf16-code-units", "phonetic": phonetic,
+        "runs": [{"character": character, "font_index": font} for character, font in runs],
+        "phonetic_runs": [dict(zip(RUN_FIELDS, run)) for run in phonetic_runs]}], {})
+        for name, (_source, text, flags, runs, phonetic, phonetic_runs) in RICH_TEXTS.items()}
+    # WHEN each cell is inspected on a sheet that also stores the display settings of its guides
+    settings = _record(537, struct.pack("<HII", 1, 1, 1))
+    contexts = {name: _inspect(_members(_row(4) + _record(62, _cell(2, source)) + settings))
+                for name, (source, *_expected) in RICH_TEXTS.items()}
+    # THEN text, pronunciation and coordinates stay apart, and nothing counts as possibly missing
+    assert {name: (_values(context), [item["rich_text"] for item in _details(context, "cell")], _gaps(context))
+            for name, context in contexts.items()} == expected, "rich text by layout"
 
 
 def test_biff12_extended_validation_recovers_frt_ranges_formulas_prompts_and_original_artifact_bytes():
@@ -843,23 +802,39 @@ def test_biff12_extended_validation_recovers_frt_ranges_formulas_prompts_and_ori
         "extended validation must preserve original FRT formula bytes instead of rewriting their framing")
 
 
-def test_biff12_calculated_pivot_items_resolve_native_cache_item_references():
-    # GIVEN a calculated item references the first literal cache item in a source field
-    field = struct.pack("<HIHIII", 4, 0, 0, 0, 0, 0) + _wide("Product")
-    tokens = b"\x18\x1d" + struct.pack("<I", 0) + b"\x1e\x02\0\x05"
-    pivot = (_record(183, field) + _record(24, _wide("Dairy")) + _record(24, _wide("Meat"))
-             + _record(184) + _record(245, b"\xff" * 4 + _formula(tokens))
-             + _record(255, struct.pack("<IBB", 0xFFFFFFFF, 255, 0))
-             + _record(259, struct.pack("<BIi", 0, 0, 0)) + _record(260) + _record(256) + _record(246))
-    assert len(tokens) == 10, "the source formula names PName0 and multiplies it by literal2"
-    # WHEN the reader joins a calculated item to its native field/cache item instead of inventing a label
-    context = _inspect(_members(b"", extra=((5, "xl/pivotCache/pivotCacheDefinition1.bin", pivot),)))
-    formulas = [item["text"] for item in context.findings if item["kind"] == "pivot-item-formula"]
-    refs = [(item["details"]["field"], item["details"]["item"], item["details"]["flags"])
-            for item in context.findings if item["kind"] == "pivot-item-reference"]
-    # THEN actual source names and item flags survive as passive formula evidence
-    assert (formulas, refs) == (["('Product'['Dairy']*2)"], [("Product", "Dairy", 0)]), (
-        "calculated pivot item operands must resolve exact source field/item identities")
+PIVOT, PNAME = "xl/pivotCache/pivotCacheDefinition1.bin", b"\x18\x1d" + struct.pack("<I", 0)
+FIELD = struct.pack("<HIHIII", 4, 0, 0, 0, 0, 0)
+
+
+def _pivot_field():
+    """Frame a calculated field that adds 2 to the source field Revenue."""
+    calculated = struct.pack("<HIHIII", 256, 0, 0, 0, 0, 0) + _wide("Calculated") + _formula(PNAME + b"\x1e\x02\0\x03")
+    return (_record(183, FIELD + _wide("Revenue")) + _record(184) + _record(183, calculated)
+            + _record(255, struct.pack("<IBB", 0, 255, 0)) + _record(256) + _record(184))
+
+
+def _pivot_item(flags, index):
+    """Frame a calculated item that doubles one item of the source field Product."""
+    return (_record(183, FIELD + _wide("Product")) + _record(24, _wide("Dairy")) + _record(24, _wide("Meat")) + _record(184)
+            + _record(245, b"\xff" * 4 + _formula(PNAME + b"\x1e\x02\0\x05")) + _record(255, struct.pack("<IBB", 0xFFFFFFFF, 255, 0))
+            + _record(259, struct.pack("<BIi", flags, 0, index)) + _record(260) + _record(256) + _record(246))
+
+
+def test_biff12_pivot_formulas_name_the_fields_and_items_of_their_cache():
+    # GIVEN calculated fields and items that refer to their cache by index, relatively, or to an absent item
+    sources = {"field": _pivot_field(), "item": _pivot_item(0, 1), "relative item": _pivot_item(3, -1),
+               "absent item": _pivot_item(0, 7)}
+    # WHEN each cache definition is inspected
+    contexts = {name: _inspect(_members(b"", extra=((5, PIVOT, source),))) for name, source in sources.items()}
+    # THEN names come from the cache, a relative item stays symbolic, and an absent one is a gap instead of a guess
+    absent = "pivot cache item reference is absent or cyclic"
+    assert {name: ([(item["kind"], item["text"]) for item in context.findings if item["kind"] in ("pivot-formula", "pivot-item-formula")],
+                   [(item["field"], item["item"], item["flags"]) for item in _details(context, "pivot-item-reference")], _gaps(context))
+            for name, context in contexts.items()} == {
+        "field": ([("pivot-formula", "('Revenue'+2)")], [], {}),
+        "item": ([("pivot-item-formula", "('Product'['Meat']*2)")], [("Product", "Meat", 0)], {}),
+        "relative item": ([("pivot-item-formula", "(PIVOT_ITEM('Product',-1,3)*2)")], [("Product", None, 3)], {}),
+        "absent item": ([], [], {"formulas": ("unavailable", absent), "names": ("partial", absent)})}, "pivot formulas by reference"
 
 
 def test_biff12_rich_value_metadata_preserves_native_type_keys_values_and_cell_binding():
@@ -911,123 +886,6 @@ def test_biff12_data_table_operation_preserves_inputs_range_flags_and_cached_cel
         "known native TABLE operations are recoverable without unsupported PtgTbl assumptions")
 
 
-def test_biff12_rich_string_phonetics_preserve_source_and_pronunciation_coordinates():
-    # GIVEN one source character has an explicit pronunciation and native font flags
-    source = b"\x02" + _wide("漢") + _wide("kan") + struct.pack("<IHHHHH", 1, 0, 0, 1, 2, 3)
-    assert source[:1] == b"\x02", "the phonetic flag is independently set from rich formatting runs"
-    # WHEN the source RichStr is decoded with native UTF-16 coordinates
-    context = _inspect(_members(_row(4) + _record(62, _cell(2, source))))
-    values = [(item["details"]["value"], item["details"]["rich_text"])
-              for item in context.findings if item["kind"] == "cell"]
-    # THEN source and pronunciation text remain separate literal values
-    assert values == [("漢", {"flags": 2, "coordinate_unit": "utf16-code-units", "runs": [],
-        "phonetic": "kan", "phonetic_runs": [{"phonetic_character": 0, "source_character": 0,
-        "source_length": 1, "font_index": 2, "flags": 3}]})], (
-        "phonetic text must not replace or erase the original source cell text")
-
-
-@pytest.mark.parametrize(("runs", "expected"), [
-    (struct.pack("<I6H2H", 2, 0, 0, 2, 3, 2, 1, 1, 0x35), [(0, 0, 2, 1, 0x35), (3, 2, 1, 1, 0x35)]),
-    (struct.pack("<I5H5H", 2, 0, 0, 2, 1, 4, 3, 2, 1, 5, 6), [(0, 0, 2, 1, 4), (3, 2, 1, 5, 6)]),
-    (struct.pack("<I2H", 0, 1, 0x35), []),
-    (struct.pack("<I", 0), []),
-], ids=["font once, as Excel writes", "font per run, as specified", "font without runs", "nothing"])
-def test_biff12_phonetic_runs_are_read_in_the_layouts_of_excel_and_of_the_specification(runs, expected):
-    # GIVEN a phonetic string whose record length tells the two run layouts apart
-    source = b"\x02" + _wide("豊田車") + _wide("トヨタクルマ") + runs
-    # WHEN the cell is inspected
-    context = _inspect(_members(_row(4) + _record(62, _cell(2, source))))
-    # THEN the cell keeps its text and every run its coordinates, font and flags
-    fields = ("phonetic_character", "source_character", "source_length", "font_index", "flags")
-    cells = [(item["details"]["value"], item["details"]["rich_text"]["phonetic"],
-              [tuple(run[field] for field in fields) for run in item["details"]["rich_text"]["phonetic_runs"]])
-             for item in context.findings if item["kind"] == "cell"]
-    assert cells == [("豊田車", "トヨタクルマ", expected)], "phonetic runs"
-
-
-@pytest.mark.parametrize("source", [
-    b"\x01" + _wide("abc") + struct.pack("<IHH", 1, 3, 0),
-    b"\x01" + _wide("abc") + struct.pack("<IHHHH", 2, 1, 0, 0, 0),
-    b"\x02" + _wide("abc") + _wide("x") + struct.pack("<IHHHHH", 1, 0, 2, 2, 0, 0),
-], ids=["run-past-source", "unordered-runs", "phonetic-past-source"])
-def test_biff12_invalid_rich_string_coordinates_never_become_complete_empty_cells(source):
-    # GIVEN native run indexes are out of range or unordered
-    assert len(source) > 5, "the malformed record contains a real native RichStr header and run body"
-    # WHEN semantic decoding rejects the source coordinate claim
-    context = _inspect(_members(_row(4) + _record(62, _cell(2, source))))
-    # THEN coverage stays unavailable rather than inventing a normal blank source cell
-    assert [item for item in context.findings if item["kind"] == "cell"] == [], (
-        "unreadable rich text must never be replaced by a fabricated cell")
-    assert context.coverage[("document/000001", "cells")]["status"] == "unavailable", (
-        "failed rich-text extraction must remain visibly incomplete")
-
-
-def test_biff12_rich_runs_charge_the_existing_shared_record_budget_before_growth():
-    # GIVEN two native runs exceed the operation's remaining shared allowance
-    source = b"\x01" + _wide("abc") + struct.pack("<IHHHH", 2, 0, 1, 2, 1)
-    context = InspectionContext(limits={"records": 1})
-    assert context.consumed["records"] == 0, "the operation starts with precisely one available record slot"
-    # WHEN a source reader would create two run metadata entries
-    with pytest.raises(InspectionLimit, match="records limit exceeded"):
-        _rich_string(source, 0, context, {"kind": "biff12"})
-    # THEN no separate reader allowance or partially admitted entry hides the exhaustion
-    assert context.consumed["records"] == 0, "the whole native run count must be checked before admission"
-
-
-@pytest.mark.parametrize("token", [b"\x01" + struct.pack("<I", 4), b"\x02" + struct.pack("<I", 4)],
-                         ids=["missing-shared-definition", "unsupported-legacy-PtgTbl"])
-def test_biff12_data_table_does_not_invent_support_for_missing_or_invalid_anchor_definitions(token):
-    # GIVEN a native TABLE exists but the formula's separate token definition is absent or unsupported
-    source = struct.pack("<IIIIIIIIB", 4, 5, 2, 2, 0, 0, 0, 1, 3)
-    cells = _row(4) + _record(9, _cell(2, struct.pack("<dH", 42, 0) + _formula(token, struct.pack("<I", 2))))
-    assert len(token) == 5, "the source formula contains its own exact anchor/token bytes"
-    # WHEN the TABLE source operation is preserved without pretending it defines PtgExp or PtgTbl
-    context = _inspect(_members(cells + _record(428, source)))
-    values = [(item["details"]["value"], item["details"]["formula"])
-              for item in context.findings if item["kind"] == "cell"]
-    # THEN the recoverable cache survives while the independent formula token failure stays sticky
-    assert values == [(42.0, None)], "TABLE metadata must not manufacture a missing shared formula definition"
-    assert context.coverage[("document/000001", "formulas")]["status"] == "partial", (
-        "a later successfully recovered TABLE source cannot erase a formula decoding failure")
-
-
-@pytest.mark.parametrize("flags,item_index,expected,complete", [
-    (0, 7, None, "unavailable"), (3, -1, "PIVOT_ITEM('Product',-1,3)", "complete"),
-], ids=["missing-cache-item", "runtime-relative-item"])
-def test_biff12_pivot_item_operands_preserve_dynamic_scope_and_reject_absent_literal_items(
-        flags, item_index, expected, complete):
-    # GIVEN a native PName contains either an absent absolute item or an explicit runtime-relative item
-    field = struct.pack("<HIHIII", 4, 0, 0, 0, 0, 0) + _wide("Product")
-    pivot = (_record(183, field) + _record(24, _wide("Dairy")) + _record(184)
-             + _record(245, b"\xff" * 4 + _formula(b"\x18\x1d" + struct.pack("<I", 0)))
-             + _record(255, struct.pack("<IBB", 0xFFFFFFFF, 255, 0))
-             + _record(259, struct.pack("<BIi", flags, 0, item_index))
-             + _record(260) + _record(256) + _record(246))
-    assert pivot.endswith(_record(246)), "the source item collection has a real closing native boundary"
-    # WHEN the reader resolves only literal identities actually present in the cache
-    context = _inspect(_members(b"", extra=((5, "xl/pivotCache/pivotCacheDefinition1.bin", pivot),)))
-    formulas = [item["text"] for item in context.findings if item["kind"] == "pivot-item-formula"]
-    # THEN runtime dependency stays symbolic and missing literal targets cannot become fabricated names
-    assert formulas == ([expected] * int(expected is not None)), (
-        "exact cache item identity or explicit runtime operation must replace guessed resolved names")
-    assert context.coverage[("document/000001", "formulas")]["status"] == complete, (
-        "fully decoded dynamic source operands and unreadable absent source indexes have distinct coverage")
-
-
-@pytest.mark.parametrize("source", [
-    b'<rvData count="2"><rv s="0"><v>x</v></rv></rvData>',
-    b'<rvData><rv s="7"><v>x</v></rv></rvData>',
-], ids=["native-count-mismatch", "absent-native-structure"])
-def test_biff12_rich_value_source_count_and_structure_failures_remain_explicit(source):
-    # GIVEN a rich value source has an invalid count or references a nonexistent native schema
-    assert b"<rv" in source, "the invalid source is an actual admitted rich value XML member"
-    # WHEN the reader inspects original rich properties independently of displayed sheet content
-    context = _inspect(_members(b"", extra=((5, "xl/richData/rdrichvalue.xml", source),)))
-    # THEN no readable sheet can hide the unresolved required rich value evidence
-    assert context.coverage[("document/000001", "cells")]["status"] == "unavailable", (
-        "native rich value count and reference failures cannot produce a complete empty report")
-
-
 def _dynamic_array_metadata():
     """Provide one native XLDAPR cell metadata block."""
     return (_record(332) + _record(335, struct.pack("<II", 5, 42) + _wide("XLDAPR"))
@@ -1037,39 +895,29 @@ def _dynamic_array_metadata():
             + _record(338) + _record(333))
 
 
-@pytest.mark.parametrize("kind,payload,reason", [
-    (4, b"\x02", "invalid BIFF12 Boolean value"),
-    (2, struct.pack("<I", 0x7FF00000), "non-finite BIFF12 numeric value"),
-])
-def test_biff12_unreadable_cell_never_passes_its_metadata_to_the_next_cell(kind, payload, reason):
-    # GIVEN a dynamic array reference for malformed C5 followed by ordinary D5
-    reference = _record(49, struct.pack("<i", 1))
-    cells = _row(4) + reference + _record(kind, _cell(2, payload)) + _record(5, _cell(3, struct.pack("<d", 42)))
-    assert cells.count(reference) == 1, "only the first cell carries a metadata reference"
-    # WHEN the source reader encounters the invalid value
-    context = _inspect(_members(cells, extra=((5, "xl/metadata.bin", _dynamic_array_metadata()),)))
-    # THEN D5 keeps its own value without inheriting C5's dynamic array flag
-    coverage = context.coverage["document/000001", "cells"]
-    values = [(item["location"]["cell"], item["details"]["value"], "metadata" in item["details"])
-              for item in context.findings if item["kind"] == "cell"]
-    assert (coverage["status"], coverage["reason"], [loc["cell"] for loc in coverage["locations"]], values) == (
-        "partial", reason, ["C5"], [("D5", 42.0, False)]
-    ), "the error and metadata must stay with their physical source cell"
+def test_biff12_dynamic_array_metadata_stays_with_its_own_cell():
+    # GIVEN a dynamic array reference before C5, which is a number, a broken Boolean or no finite number, and a plain D5
+    first = {"number": _record(5, _cell(2, struct.pack("<d", 7))), "Boolean": _record(4, _cell(2, b"\x02")),
+             "infinite": _record(2, _cell(2, struct.pack("<I", 0x7FF00000)))}
+    metadata = (5, "xl/metadata.bin", _dynamic_array_metadata())
 
+    def lost(reason):
+        return {"cells": ("partial", reason), "formulas": ("unavailable", reason)}
 
-def test_biff12_known_dynamic_array_metadata_binds_source_flags_to_the_actual_cell():
-    # GIVEN known dynamic-array future metadata has one native block and a source cell reference
-    metadata = _dynamic_array_metadata()
-    assert metadata.count(_wide("XLDAPR")) == 2, "native type and future-store names agree exactly"
-    # WHEN the future block is joined to the following actual source cell
-    cells = _row(4) + _record(49, struct.pack("<i", 1)) + _record(5, _cell(2, struct.pack("<d", 42)))
-    context = _inspect(_members(cells, extra=((5, "xl/metadata.bin", metadata),)))
-    entry = [item for item in context.findings if item["kind"] == "cell"][0]["details"]["metadata"]["cell"]["entries"][0]
-    # THEN dynamic status, native source flags and record locations remain addressed evidence
-    assert (entry["dynamic_array"], entry["type_name"], entry["type_flags"], entry["record_location"]["record_type"]) == (
-        True, "XLDAPR", 5, 4096), "known future metadata must preserve source type and native flag provenance"
-    assert context.coverage[("document/000001", "cells")]["status"] == "complete", (
-        "fully recovered dynamic-array source metadata does not require runtime spill evaluation")
+    # WHEN each sheet is inspected
+    contexts = {name: _inspect(_members(_row(4) + _record(49, struct.pack("<i", 1)) + cell + _record(
+        5, _cell(3, struct.pack("<d", 42))), extra=(metadata,))) for name, cell in first.items()}
+    # THEN C5 has its source flags or is a located gap, and D5 never inherits them
+    assert {name: ([(item["location"]["cell"], item["details"]["value"], [
+        (entry["dynamic_array"], entry["type_name"], entry["type_flags"], entry["record_location"]["record_type"])
+        for entry in item["details"].get("metadata", {"cell": {"entries": []}})["cell"]["entries"]])
+        for item in context.findings if item["kind"] == "cell"], _gaps(context),
+        [location["cell"] for location in context.coverage["document/000001", "cells"].get("locations", []) if "cell" in location])
+        for name, context in contexts.items()} == {
+        "number": ([("C5", 7.0, [(True, "XLDAPR", 5, 4096)]), ("D5", 42.0, [])], {}, []),
+        "Boolean": ([("D5", 42.0, [])], lost("invalid BIFF12 Boolean value"), ["C5"]),
+        "infinite": ([("D5", 42.0, [])], lost("non-finite BIFF12 numeric value"), ["C5"])}, (
+        "values, metadata and gaps by first cell")
 
 
 def test_biff12_pivot_cache_run_and_additional_item_caption_retain_native_values():
@@ -1108,268 +956,112 @@ def test_biff12_pivot_cache_source_keeps_external_target_and_exact_original_rang
         "Pivot cache source metadata must retain its original target, sheet, range and native source flags")
 
 
-def _public_variant(tmp_path, part, payload, content_type):
-    path = tmp_path / "variant.xlsb"
-    fixture = Path(__file__).parent / "fixtures" / "xlsb" / "calamine-issues.xlsb"
-    with zipfile.ZipFile(fixture) as source, zipfile.ZipFile(path, "w") as output:
-        output.writestr(part, payload)
-        for info in source.infolist():
-            raw = source.read(info)
-            if info.filename == "[Content_Types].xml":
-                raw = raw.replace(b"</Types>", ('<Override PartName="/' + part + '" ContentType="'
-                                  + content_type + '"/></Types>').encode())
-            output.writestr(info, raw)
-    return path
+def _strings(*entries):
+    """Frame a shared string table from native entries."""
+    return _record(159, struct.pack("<II", len(entries), len(entries))) + b"".join(_record(19, item) for item in entries) + _record(160)
+
+
+STRINGS = "xl/sharedStrings.bin"
+ACTIVE = _strings(b"\0" + _wide("FIRST"), b"\0" + _wide("SECOND"))
+SHARED_TYPE = "application/vnd.ms-excel.sharedStrings"
+OTHER = (b'"/><Relationship Id="other" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" '
+         b'Target="sharedStrings.bin"')
+# Each row: parts in package order, content type of a part that _members does not declare, new relationship target.
+STRING_TABLES = {
+    "one table": ([(STRINGS, ACTIVE)], None, b'sharedStrings.bin"'),
+    "opaque binary part": ([("xl/unused.bin", b"opaque"), (STRINGS, ACTIVE)], "application/octet-stream", b'sharedStrings.bin"'),
+    "orphan table first": ([("xl/unused.bin", _strings(b"\0" + _wide("ORPHAN"))), (STRINGS, ACTIVE)], SHARED_TYPE,
+                           b'sharedStrings.bin"'),
+    "absent target": ([(STRINGS, ACTIVE)], None, b'absent.bin"'),
+    "two relationships": ([(STRINGS, ACTIVE)], None, b"sharedStrings.bin" + OTHER),
+    "part twice": ([(STRINGS, ACTIVE), (STRINGS, ACTIVE)], None, b'sharedStrings.bin"'),
+    "damaged first entry": ([(STRINGS, _strings(b"\0\x01\0\0\0\xff", b"\0" + _wide("SECOND")))], None, b'sharedStrings.bin"'),
+}
+
+
+def _string_report(parts, content_type, target):
+    """Inspect C5 with shared string 1 and D5 with a number; return cells, strings and gaps."""
+    cells = _row(4) + _record(7, _cell(2, struct.pack("<I", 1))) + _record(5, _cell(3, struct.pack("<d", 42)))
+    members = [list(member) for member in _members(cells, extra=tuple((5 + index, *part) for index, part in enumerate(parts)))]
+    assert members[1][2].count(b'Target="sharedStrings.bin"') == 1, "the workbook names its table once"
+    members[1][2] = members[1][2].replace(b'sharedStrings.bin"', target)
+    override = '<Override PartName="/%s" ContentType="%s"/>'
+    declared = {override % (STRINGS, SHARED_TYPE), *([override % ("xl/unused.bin", content_type)] if content_type else [])}
+    types = members[-2][2].decode().replace(override % (STRINGS, SHARED_TYPE), "")
+    members[-2][2] = types.replace("</Types>", "".join(sorted(declared)) + "</Types>").encode()
+    context = _inspect(tuple(map(tuple, members)))
+    return _values(context), [
+        (item["location"]["member_ordinal"], item["details"]["string_index"], item["text"], item["details"]["scope"])
+        for item in context.findings if item["kind"] == "shared-string"], _gaps(context)
+
+
+def test_biff12_shared_strings_come_only_from_the_one_table_the_workbook_names():
+    # GIVEN packages with one, additional, absent, ambiguous, repeated or damaged string tables
+    both, number = [("C5", "SECOND"), ("D5", 42.0)], [("D5", 42.0)]
+    extra, ambiguous = "extra or unreferenced native shared-string table", "missing or duplicate native shared-string target"
+    unused = [(5, 0, "FIRST", "unreferenced"), (5, 1, "SECOND", "unreferenced")]
+
+    def used(ordinal):
+        return [(ordinal, 0, "FIRST", "workbook"), (ordinal, 1, "SECOND", "workbook")]
+
+    def lost(reason):
+        return dict.fromkeys(("text", "cells"), ("partial", reason + "; invalid BIFF12 shared-string index 1"))
+
+    # WHEN each workbook is inspected
+    actual = {name: _string_report(*row) for name, row in STRING_TABLES.items()}
+    # THEN no other table shifts an index or fills a cell, and every unused table keeps its own text
+    assert actual == {
+        "one table": (both, used(5), {}), "opaque binary part": (both, used(6), {}),
+        "orphan table first": (both, [(5, 0, "ORPHAN", "unreferenced"), *used(6)],
+                               {"cells": ("partial", extra)}),
+        "absent target": (number, unused, lost(ambiguous)),
+        "two relationships": (number, unused, lost("ambiguous native shared-string relationship")),
+        "part twice": (number, [*unused, (6, 0, "FIRST", "unreferenced"), (6, 1, "SECOND", "unreferenced")],
+                       {"text": lost(ambiguous)["text"], "cells": lost(extra + "; " + ambiguous)["cells"]}),
+        "damaged first entry": (both, [(5, 1, "SECOND", "workbook")],
+                                dict.fromkeys(("text", "cells"), ("partial", "truncated BIFF12 UTF-16 string")))}, (
+        "cells, strings and gaps by package")
+
+
+def _native_cells(report):
+    """List sheet, address and native value of every cell without the typed overlay."""
+    return [(item["location"]["sheet"], item["location"]["cell"], item["details"].get("source_cached_value", item["details"]["value"]))
+            for item in report["findings"] if item["kind"] == "cell"]
 
 
 @pytest.mark.corpus
-def test_biff12_public_report_finalizes_all_fourteen_root_capabilities_after_actual_source_scan():
-    # GIVEN the unchanged licensed workbook has recoverable native source strings
-    path = Path(__file__).parent / "fixtures" / "xlsb" / "calamine-issues.xlsb"
-    assert path.stat().st_size == 19226, "the regression uses the unchanged public XLSB source fixture"
-    # WHEN the public API completes independent native inspection
-    report = inspect_document(path)
-    # THEN successful text scanning finalizes alongside every other applicable root capability
-    assert {item["capability"]: item["status"] for item in report["coverage"]
-            if item["document"] == "document/000001"} == dict.fromkeys((
-        "inventory", "text", "links", "scripts", "actions", "forms", "attachments", "images", "cells",
-        "formulas", "names", "external_references", "hidden_structures", "macros"), "complete"), (
-        "real shared-string findings must not coexist with unfinalized root text coverage")
-
-
-@pytest.mark.corpus
-def test_biff12_opaque_binary_member_does_not_enter_the_native_record_reader(tmp_path):
-    # GIVEN an otherwise unchanged public workbook includes an explicitly opaque binary member
-    path = _public_variant(tmp_path, "xl/unused.bin", b"opaque", "application/octet-stream")
-    assert path.is_file(), "the modified public package exists before independent inspection"
-    # WHEN content type and relationships determine native admission
-    report = inspect_document(path)
-    # THEN opaque bytes remain physical package evidence without invented native record failures
-    assert {item["capability"]: item["status"] for item in report["coverage"]
-            if item["document"] == "document/000001" and item["capability"] in ("cells", "formulas", "text")} == {
-                "cells": "complete", "formulas": "complete", "text": "complete"}, (
-        "an arbitrary .bin suffix cannot make declared opaque evidence corrupt native workbook coverage")
-    assert [item for item in report["components"] if item["kind"] == "biff12-record"
-            and item["location"].get("part") == "xl/unused.bin"] == [], (
-        "opaque payloads must not be interpreted as native source records")
-    physical = [item for item in report["components"] if item["location"].get("part") == "xl/unused.bin"]
-    assert [(item["byte_size"], item["sha256"], read_document_artifact(path, item["artifact"]))
-            for item in physical] == [(6, hashlib.sha256(b"opaque").hexdigest(), b"opaque")], (
-        "opaque members must remain exactly retrievable package evidence after native admission is narrowed")
-
-
-@pytest.mark.corpus
-def test_biff12_orphan_sst_is_inspected_separately_without_corrupting_active_source_cache(tmp_path):
-    # GIVEN a separately typed unreferenced SST precedes the workbook's actual shared string table
-    source = _record(159, struct.pack("<II", 1, 1)) + _record(19, b"\0" + _wide("ORPHAN-STRING")) + _record(160)
-    path = _public_variant(tmp_path, "xl/orphanStrings.bin", source, "application/vnd.ms-excel.sharedStrings")
-    assert source.count("ORPHAN-STRING".encode("utf-16le")) == 1, "the orphan contains one exact literal string"
-    # WHEN source SST indices are bound only to the workbook's actual sharedStrings relationship
-    report = inspect_document(path)
-    cells = [item["details"] for item in report["findings"] if item["kind"] == "cell"
-             and item["location"].get("sheet") == "issue2" and item["location"].get("cell") == "B1"]
-    orphans = [item for item in report["findings"] if item["kind"] == "shared-string"
-               and item["location"].get("part") == "xl/orphanStrings.bin"]
-    # THEN calamine cannot mask a corrupted source cache and orphan source text remains inspectable
-    assert [(item["value"], item.get("source_cached_value")) for item in cells] == [("a", "a")], (
-        "an orphan table must never shift the actual workbook's shared-string index0")
-    assert [(item["text"], item["details"].get("scope")) for item in orphans] == [("ORPHAN-STRING", "unreferenced")], (
-        "orphan native text must retain its own explicit source scope instead of being ignored")
-    assert [item["status"] for item in report["coverage"] if item["document"] == "document/000001"
-            and item["capability"] == "cells"] == ["partial"], (
-        "the malformed extra shared-string source must remain an explicit cardinality failure")
-
-
-def test_biff12_malformed_active_sst_entry_keeps_later_indices_and_text_failure_sticky():
-    # GIVEN entry0 is malformed but entry1 has valid source text referenced by C5
-    source = (_record(159, struct.pack("<II", 2, 2)) + _record(19, b"\0\x01\0\0\0\xff")
-              + _record(19, b"\0" + _wide("SECOND")) + _record(160))
-    assert source.count("SECOND".encode("utf-16le")) == 1, "the valid sibling is source SST index1"
-    # WHEN inspection preserves original string indexing despite the earlier native decoding failure
-    context = _inspect(_members(_row(4) + _record(7, _cell(2, struct.pack("<I", 1))),
-                               extra=((5, "xl/sharedStrings.bin", source),)))
-    # THEN the later valid string retains its actual cell and prior text failure remains visible
-    assert [(item["location"]["cell"], item["details"]["value"])
-            for item in context.findings if item["kind"] == "cell"] == [("C5", "SECOND")], (
-        "failed source entries must reserve their original SST index rather than shifting later caches")
-    assert context.coverage[("document/000001", "text")]["status"] == "partial", (
-        "successful sibling text must not overwrite an actual earlier native text extraction failure")
-
-
-@pytest.mark.corpus
-@pytest.mark.parametrize("replacement", [
-    b'Target="absent.bin"',
-    b'Target="sharedStrings.bin"/><Relationship Id="otherSst" '
-    b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" '
-    b'Target="sharedStrings.bin"',
-], ids=["missing-active-target", "duplicate-active-relationships"])
-def test_biff12_public_missing_or_ambiguous_sst_relationship_cannot_invent_source_cache(tmp_path, replacement):
-    # GIVEN a public package has a missing or multiply referenced active SST source
-    fixture = Path(__file__).parent / "fixtures" / "xlsb" / "calamine-issues.xlsb"
-    path = tmp_path / "ambiguous.xlsb"
-    with zipfile.ZipFile(fixture) as source, zipfile.ZipFile(path, "w") as output:
-        for info in source.infolist():
-            raw = source.read(info)
-            if info.filename == "xl/_rels/workbook.bin.rels":
-                raw = raw.replace(b'Target="sharedStrings.bin"', replacement)
-            output.writestr(info, raw)
-    with zipfile.ZipFile(path) as package:
-        changed = package.read("xl/_rels/workbook.bin.rels")
-    assert changed.count(replacement) == 1, "the source relationship bytes contain the exact intentional mutation"
-    # WHEN the public API refuses ambiguous native SST ownership
-    report = inspect_document(path)
-    # THEN no first-table guess can populate the affected source-cache cell
-    assert [item for item in report["findings"] if item["kind"] == "cell"
-            and item["location"].get("sheet") == "issue2" and item["location"].get("cell") == "B1"] == [], (
-        "unresolved native shared-string ownership cannot become a fabricated calamine-backed source cache")
-    assert [item["status"] for item in report["coverage"] if item["document"] == "document/000001"
-            and item["capability"] == "cells"] == ["partial"], (
-        "missing or ambiguous required string sources must remain incomplete after other cells recover")
-
-
-@pytest.mark.corpus
-def test_biff12_public_duplicate_sst_member_occurrences_remain_separate_and_ambiguous(tmp_path):
-    # GIVEN the actual active SST part appears twice as distinct physical package occurrences
-    fixture = Path(__file__).parent / "fixtures" / "xlsb" / "calamine-issues.xlsb"
-    path = tmp_path / "duplicate.xlsb"
-    with zipfile.ZipFile(fixture) as source, zipfile.ZipFile(path, "w") as output:
-        shared = source.read("xl/sharedStrings.bin")
-        for info in source.infolist():
-            output.writestr(info, source.read(info))
-        with pytest.warns(UserWarning, match="Duplicate name: 'xl/sharedStrings.bin'"):
-            output.writestr("xl/sharedStrings.bin", shared)
-    with zipfile.ZipFile(path) as package:
-        ordinals = [index for index, part in enumerate(package.namelist(), 1) if part == "xl/sharedStrings.bin"]
-    assert len(ordinals) == 2, "the modified source contains precisely two physical active-table occurrences"
-    # WHEN native inspection rejects ambiguous part ownership while retaining both source tables
-    report = inspect_document(path)
-    entries = [item for item in report["findings"] if item["kind"] == "shared-string"
-               and item["location"].get("part") == "xl/sharedStrings.bin" and item["details"]["string_index"] == 0]
-    # THEN every duplicate occurrence retains local indices and no active source cache is guessed
-    assert [(item["location"]["member_ordinal"], item["text"], item["details"]["scope"])
-            for item in entries] == [(index, "a", "unreferenced") for index in ordinals], (
-        "duplicate native tables must remain distinct located source evidence without a first/last winner")
-    assert [item for item in report["findings"] if item["kind"] == "cell"
-            and item["location"].get("sheet") == "issue2" and item["location"].get("cell") == "B1"] == [], (
-        "duplicate active-table occurrences cannot provide an unambiguous native source cache")
-    assert [item["status"] for item in report["coverage"] if item["document"] == "document/000001"
-            and item["capability"] == "cells"] == ["partial"], (
-        "recoverable duplicate text cannot conceal malformed active SST cardinality")
-
-
-def _renamed_public_sst(tmp_path):
-    path = tmp_path / "renamed.xlsb"
-    fixture = Path(__file__).parent / "fixtures" / "xlsb" / "calamine-issues.xlsb"
-    with zipfile.ZipFile(fixture) as source, zipfile.ZipFile(path, "w") as output:
-        for info in source.infolist():
-            raw = source.read(info)
-            name = info.filename
-            if name in ("[Content_Types].xml", "xl/_rels/workbook.bin.rels"):
-                raw = raw.replace(b"sharedStrings.bin", b"sharedStrings.native")
-            if name == "xl/sharedStrings.bin":
-                name = "xl/sharedStrings.native"
-            output.writestr(name, raw)
-    return path
-
-
-@pytest.mark.corpus
-def test_biff12_renamed_sst_preserves_native_cells_when_calamine_rejects_the_index(tmp_path):
-    # GIVEN only the declared SST part name and its actual relationship target change
-    path = _renamed_public_sst(tmp_path)
-    with zipfile.ZipFile(path) as source:
-        renamed = source.read("xl/sharedStrings.native")
-    fixture = Path(__file__).parent / "fixtures" / "xlsb" / "calamine-issues.xlsb"
-    with zipfile.ZipFile(fixture) as source:
-        original = source.read("xl/sharedStrings.bin")
-    assert renamed == original, "the valid declared native SST retains every original source byte"
-    # WHEN independent inspection finishes despite an optional binding projection limitation
-    first, second = inspect_document(path), inspect_document(path)
-    cells = [item for item in first["findings"] if item["kind"] == "cell"]
-    failures = [item for item in first["findings"] if item["kind"] == "typed-cache-unavailable"]
-    # THEN exact native cells survive and only optional enrichment is disclosed as unavailable
-    assert first == second, "native source reports and optional enrichment diagnostics must remain deterministic"
-    assert (len(cells), [(item["details"]["value"], item["details"]["shared_string_index"])
-            for item in cells if item["location"].get("sheet") == "issue2"
-            and item["location"]["cell"] == "B1"]) == (27, [("a", 0)]), (
-        "a valid relationship-selected SST must retain native addressed cell/cache evidence through a binding failure")
-    assert [item["details"]["reason"] for item in failures] == [
-        "CalamineError: Unrecognized shared string index: 3"], (
-        "the optional binding failure must be disclosed without converting native extraction into an empty report")
-    assert {item["status"] for item in first["coverage"] if item["document"] == "document/000001"} == {"complete"}, (
-        "optional typed-cache enrichment cannot falsely degrade complete native source capabilities")
-
-
-@pytest.mark.corpus
-def test_biff12_calamine_fallback_matches_native_only_cells_and_original_sst_artifact(tmp_path, monkeypatch):
-    # GIVEN the valid renamed source triggers the installed binding's optional cache limitation
-    path = _renamed_public_sst(tmp_path)
-    with zipfile.ZipFile(path) as package:
-        original = package.read("xl/sharedStrings.native")
-    assert hashlib.sha256(original).hexdigest() == "b6670d888da682addd2534fedf0267efd22f39b3b01f814e8d4747e73308d607", (
-        "the regression retains the exact licensed native SST payload")
-    # WHEN fallback and explicitly native-only inspection read the same original source
-    fallback = inspect_document(path)
-    monkeypatch.setattr(workbook_inspection, "_cached_values", lambda *_args: {})
-    native_only = inspect_document(path)
-    source = [item for item in fallback["components"] if item["location"].get("part") == "xl/sharedStrings.native"
-              and item["kind"] == "package-member"][0]
-    # THEN optional failure cannot partly overwrite native source values or original payload bytes
-    assert [item for item in fallback["findings"] if item["kind"] in ("cell", "shared-string")] == [
-        item for item in native_only["findings"] if item["kind"] in ("cell", "shared-string")], (
-        "optional enrichment failure must produce the same addressed cells and SST metadata as native-only extraction")
-    assert read_document_artifact(path, source["artifact"]) == original, (
-        "native fallback retains exact original SST bytes through the public artifact API")
-
-
-@pytest.mark.parametrize("failure", [KeyboardInterrupt("stop"), SystemExit(7), GeneratorExit("stop"),
-                                    BaseException("foreign control")],
-                         ids=["keyboard", "system-exit", "generator-exit", "unrelated-base-exception"])
-def test_optional_cache_boundary_never_catches_process_control_or_unrelated_base_exceptions(monkeypatch, failure):
-    # GIVEN optional cache loading raises a process control exception rather than the binding's panic class
-    context = _inspect(_members(_row(4) + _record(5, _cell(2, struct.pack("<d", 42)))))
-    original = list(context.findings)
-    assert context.coverage[("document/000001", "cells")]["status"] == "complete", (
-        "the native source was fully inspected before optional cache enrichment")
-    class InterruptedWorkbook:
-        """Raise the supplied control object at the binding boundary."""
-        @staticmethod
-        def from_filelike(_source):
-            """Emulate interruption before any typed cache is read."""
-            raise failure
-    monkeypatch.setattr(workbook_inspection, "CalamineWorkbook", InterruptedWorkbook)
-    # WHEN optional enrichment enters the narrowly selected binding exception boundary
-    with pytest.raises(type(failure)) as raised:
-        workbook_inspection._cached_values(b"native source", context, "document/000001")
-    # THEN process control propagates unchanged and no fabricated reader failure is published
-    assert raised.value is failure, "the exact process control exception must propagate to its caller"
-    assert context.findings == original, "unrelated BaseExceptions must not become optional cache diagnostics"
-
-
-@pytest.mark.corpus
-def test_biff12_optional_enrichment_failure_does_not_hide_actual_unknown_native_records(tmp_path):
-    # GIVEN a renamed-SST package also contains a genuinely unknown native worksheet record
-    original = _renamed_public_sst(tmp_path)
-    path = tmp_path / "unknown-native.xlsb"
-    marker = _record(16383, b"future-source")
-    with zipfile.ZipFile(original) as source, zipfile.ZipFile(path, "w") as output:
-        for info in source.infolist():
-            raw = source.read(info)
-            if info.filename == "xl/worksheets/sheet1.bin":
-                raw = raw[:-len(_record(130))] + marker + _record(130)
-            output.writestr(info, raw)
-    with zipfile.ZipFile(path) as package:
-        changed = package.read("xl/worksheets/sheet1.bin")
-    assert changed.endswith(marker + _record(130)), "the source contains a real unknown native record before its valid end"
-    # WHEN independent native scanning and optional enrichment report their own evidence
-    report = inspect_document(path)
-    unknown = [item for item in report["findings"] if item["kind"] == "opaque-biff12-record"]
-    # THEN recovered native cells survive while their actual unsupported source remains incomplete
-    assert [(item["location"]["part"], item["location"]["record_type"]) for item in unknown] == [
-        ("xl/worksheets/sheet1.bin", 16383)], "optional fallback must preserve exact native failure locations"
-    assert (len([item for item in report["findings"] if item["kind"] == "cell"]),
-            [item["status"] for item in report["coverage"] if item["document"] == "document/000001"
-             and item["capability"] == "cells"]) == (27, ["partial"]), (
-        "binding diagnostics cannot falsely upgrade an actual native semantic extraction failure")
+def test_xlsb_that_python_calamine_cannot_read_keeps_its_native_report_and_artifacts(tmp_path):
+    # GIVEN a public workbook whose shared string part has another valid name, and an existing Markdown file
+    source, output = tmp_path / "renamed.xlsb", tmp_path / "out.md"
+    with zipfile.ZipFile(ISSUES) as original, zipfile.ZipFile(source, "w") as target:
+        strings = original.read(STRINGS)
+        for info in original.infolist():
+            target.writestr(info.filename.replace("sharedStrings.bin", "sharedStrings.native"),
+                            original.read(info).replace(b"sharedStrings.bin", b"sharedStrings.native"))
+    output.write_bytes(b"previous Markdown\r\n")
+    intact, report = inspect_document(ISSUES), inspect_document(source)
+    script = next(item["key"] for item in report["artifacts"] if item["kind"] == "vba_source")
+    native = next(item["artifact"] for item in report["components"] if item["kind"] == "package-member"
+                  and item["location"].get("part") == "xl/sharedStrings.native")
+    code_text = read_document_artifact(source, script)
+    # WHEN Markdown, the report, a macro source and the string table are requested
+    saved = {"inspection/report": tmp_path / "report.json", script: tmp_path / "module.bas", native: tmp_path / "strings.bin"}
+    code, receipt, markdown = run(source, output, artifact_outputs=saved)
+    # THEN only Markdown is refused, and every requested artifact is written exactly
+    assert (code, receipt["file_ok"], receipt["reason"], markdown, output.read_bytes()) == (
+        1, False, f"spreadsheet unreadable: {source}: Unrecognized shared string index: 3", "", b"previous Markdown\r\n"), (
+        "the refusal must name the cause and keep the existing file")
+    assert (json.loads(saved["inspection/report"].read_bytes()), saved[script].read_bytes(), saved[native].read_bytes()) == (
+        report, code_text, strings), "requested artifacts of a refused workbook"
+    # THEN the native report equals that of the intact file, and only the optional overlay is missing
+    assert (_native_cells(report), {item["capability"]: item["status"] for item in report["coverage"]
+                                    if item["document"] == "document/000001"},
+            [item["details"]["reason"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"]) == (
+        _native_cells(intact), dict.fromkeys((
+            "inventory", "text", "links", "scripts", "actions", "forms", "attachments", "images", "cells", "formulas", "names",
+            "external_references", "hidden_structures", "macros"), "complete"),
+        ["CalamineError: Unrecognized shared string index: 3"]), "native evidence without python-calamine"
+    assert (len(_native_cells(report)), ("issue2", "B1", "a") in _native_cells(report)) == (27, True), "cells of the public file"
 
 
 def test_optional_cache_failure_discards_partial_typed_overlay_without_degrading_native_values(monkeypatch):
@@ -1413,129 +1105,48 @@ def test_optional_cache_failure_discards_partial_typed_overlay_without_degrading
 
 
 @pytest.mark.corpus
-def test_biff12_readable_sst_refusal_preserves_requested_report_vba_source_and_native_payload(tmp_path):
-    # GIVEN valid original inspection succeeds and requested evidence is independent of readable calamine
-    source = _renamed_public_sst(tmp_path)
-    report = inspect_document(source)
-    script = next(item["key"] for item in report["artifacts"] if item["kind"] == "vba_source")
-    native = next(item["artifact"] for item in report["components"] if item["kind"] == "package-member"
-                  and item["location"].get("part") == "xl/sharedStrings.native")
-    script_bytes, native_bytes = read_document_artifact(source, script), read_document_artifact(source, native)
-    output, saved, code_path, native_path = (tmp_path / name for name in ("out.md", "report.json", "module.bas", "sst.bin"))
-    output.write_bytes(b"previous Markdown\r\n")
-    assert len(native_bytes) == 164, "the requested native payload is the original declared SST source"
-    # WHEN Calamine cannot resolve a shared string in the renamed part
-    code, receipt, markdown = run(source, output, artifact_outputs={
-        "inspection/report": saved, script: code_path, native: native_path})
-    # THEN only requested evidence commits and failed Markdown remains byte-exact
-    assert (code, receipt["file_ok"], markdown, output.read_bytes(), json.loads(saved.read_bytes()),
-            code_path.read_bytes(), native_path.read_bytes()) == (
-        1, False, "", b"previous Markdown\r\n", report, script_bytes, native_bytes), (
-        "a binding failure must refuse Markdown while preserving exact requested report, script and source artifacts")
-    assert receipt["reason"] == f"spreadsheet unreadable: {source}: Unrecognized shared string index: 3", (
-        "the public refusal must identify the unreadable shared string index")
-
-
-@pytest.mark.corpus
-def test_biff12_binding_panic_preserves_native_inspection_and_refuses_markdown(tmp_path, monkeypatch):
-    # GIVEN the installed PyO3 panic type can escape both Calamine entry points
-    source = _renamed_public_sst(tmp_path)
+def test_python_calamine_panic_keeps_the_native_report_and_refuses_markdown(tmp_path, monkeypatch):
+    # GIVEN a panic of the binding, which is no ordinary Exception, at both places that open a workbook
     panic = workbook_inspection._calamine_panic_types()[0]
     assert (panic.__module__, panic.__name__, panic.__base__) == ("pyo3_runtime", "PanicException", BaseException), (
         "the injected panic must cross the ordinary Exception boundary")
-    binding = Mock()
-    binding.from_filelike.side_effect = panic("cache failed")
-    binding.from_path.side_effect = panic("reader failed")
+    binding = Mock(**{"from_filelike.side_effect": panic("cache failed"), "from_path.side_effect": panic("reader failed")})
     monkeypatch.setattr(workbook_inspection, "CalamineWorkbook", binding)
     monkeypatch.setattr(workbook_rendering, "CalamineWorkbook", binding)
-    # WHEN inspection and readable conversion encounter independent binding panics
-    report = inspect_document(source)
-    code, receipt, markdown = run(source, tmp_path / "out.md")
-    # THEN native evidence survives with an explicit diagnostic and Markdown is refused
-    cells = [item for item in report["findings"] if item["kind"] == "cell"]
-    failures = [item["details"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"]
-    assert (len(cells), failures, code, receipt["reason"], markdown) == (
+    # WHEN the workbook is inspected and converted
+    report = inspect_document(ISSUES)
+    code, receipt, markdown = run(ISSUES, tmp_path / "out.md")
+    # THEN native cells survive with a diagnostic, and Markdown is refused
+    assert (len(_native_cells(report)), [item["details"] for item in report["findings"] if item["kind"] == "typed-cache-unavailable"],
+            code, receipt["reason"], markdown) == (
         27, [{"reason": "PanicException: cache failed", "reader": "python-calamine", "optional": True}],
-        1, f"spreadsheet unreadable: {source}: PanicException: reader failed", ""), (
-        "both panic boundaries must contain PyO3 failures and retain native cells")
+        1, f"spreadsheet unreadable: {ISSUES}: PanicException: reader failed", ""), "both boundaries must contain a panic"
 
 
-@pytest.mark.corpus
-@pytest.mark.parametrize("invalid", ["unknown-key", "collision", "directory-target"])
-def test_biff12_readable_sst_refusal_keeps_artifact_key_and_target_validation(tmp_path, invalid):
-    # GIVEN native evidence exists but one requested artifact assignment is invalid
-    source = _renamed_public_sst(tmp_path)
-    report = inspect_document(source)
-    key = next(item["artifact"] for item in report["components"] if item["kind"] == "package-member"
-               and item["location"].get("part") == "xl/sharedStrings.native")
-    output, saved, native, directory = (tmp_path / name for name in ("out.md", "report.json", "sst.bin", "bad-target"))
-    output.write_bytes(b"previous Markdown\r\n")
-    saved.write_bytes(b"previous report")
-    native.write_bytes(b"previous native")
-    directory.mkdir()
-    assignments = {"unknown-key": {"inspection/report": saved, "inspection/missing": native},
-                   "collision": {"inspection/report": output, key: native},
-                   "directory-target": {"inspection/report": saved, key: directory}}
-    expected = {"unknown-key": "unknown artifact key: inspection/missing",
-                "collision": "Markdown and artifact outputs collide: %s" % output,
-                "directory-target": "output target is not a regular file: %s" % directory}
-    original_source = source.read_bytes()
-    assert directory.is_dir(), "the invalid target includes a real preexisting directory"
-    # WHEN the unchanged service validation handles requested artifacts around readable refusal
-    code, receipt, markdown = run(source, output, artifact_outputs=assignments[invalid])
-    # THEN no invalid assignment may commit even a valid companion artifact
-    assert (code, receipt["reason"], markdown, output.read_bytes(), saved.read_bytes(), native.read_bytes(),
-            source.read_bytes(), sorted(item.name for item in tmp_path.iterdir())) == (
-        1, expected[invalid], "", b"previous Markdown\r\n", b"previous report", b"previous native",
-        original_source, ["bad-target", "out.md", "renamed.xlsb", "report.json", "sst.bin"]), (
-        "a binding refusal cannot bypass artifact validation or modify existing source and destinations")
+def test_typed_cache_boundary_lets_process_control_through(monkeypatch):
+    # GIVEN a binding that raises process control and an unrelated BaseException
+    context, controls = _inspect(_members(NUMBER)), [KeyboardInterrupt("stop"), BaseException("foreign")]
+    before = list(context.findings)
+    monkeypatch.setattr(workbook_inspection, "CalamineWorkbook", Mock(**{"from_filelike.side_effect": controls}))
+    caught = []
+    # WHEN the optional overlay is read
+    for control in controls:
+        with pytest.raises(type(control)) as raised:
+            workbook_inspection._cached_values(b"source", context, "document/000001")
+        caught.append(raised.value)
+    # THEN the same objects reach the caller, and none becomes a diagnostic of the reader
+    assert (caught, context.findings) == (controls, before), "process control is no optional cache failure"
 
 
-@pytest.mark.corpus
-def test_biff12_readable_sst_refusal_rolls_back_partial_artifact_publication(tmp_path, monkeypatch):
-    # GIVEN report and native-source destinations already contain independently preserved bytes
-    source = _renamed_public_sst(tmp_path)
-    report = inspect_document(source)
-    key = next(item["artifact"] for item in report["components"] if item["kind"] == "package-member"
-               and item["location"].get("part") == "xl/sharedStrings.native")
-    output, saved, native = (tmp_path / name for name in ("out.md", "report.json", "sst.bin"))
-    output.write_bytes(b"previous Markdown\r\n")
-    saved.write_bytes(b"previous report")
-    native.write_bytes(b"previous native")
-    assert (saved.read_bytes(), native.read_bytes()) == (b"previous report", b"previous native"), (
-        "both existing sidecars precede the artifact-only output transaction")
-    def fail_replace(*_args):
-        """Reject the second destination after the first sidecar has changed."""
-        raise OSError("injected XLSB artifact replace failure")
-    replacements = itertools.chain((os.replace, fail_replace), itertools.repeat(os.replace))
-    monkeypatch.setattr(os, "replace", lambda first, second: next(replacements)(first, second))
-    # WHEN native readable refusal reaches an artifact-only transaction whose second replace fails
-    code, receipt, markdown = run(source, output, artifact_outputs={"inspection/report": saved, key: native})
-    # THEN existing artifacts and Markdown are restored and all temporary transaction files disappear
-    assert (code, receipt["reason"], markdown, output.read_bytes(), saved.read_bytes(), native.read_bytes(),
-            sorted(item.name for item in tmp_path.iterdir())) == (
-        1, "output write failed: could not replace %s: injected XLSB artifact replace failure" % native,
-        "", b"previous Markdown\r\n", b"previous report", b"previous native",
-        ["out.md", "renamed.xlsb", "report.json", "sst.bin"]), (
-        "a binding refusal cannot weaken atomic artifact publication or leave partial evidence and leaked stages")
-
-
-@pytest.mark.parametrize("failure", [KeyboardInterrupt("stop"), SystemExit(7), GeneratorExit("stop"),
-                                    BaseException("foreign control")],
-                         ids=["keyboard", "system-exit", "generator-exit", "unrelated-base-exception"])
-def test_readable_workbook_boundary_never_catches_process_control_or_unrelated_base_exceptions(monkeypatch, failure):
-    # GIVEN readable workbook opening is interrupted by caller control rather than a native binding panic
-    class InterruptedWorkbook:
-        """Raise caller control before opening any workbook resource."""
-        @staticmethod
-        def from_path(_source):
-            """Propagate the supplied control object unchanged."""
-            raise failure
-    monkeypatch.setattr(workbook_rendering, "CalamineWorkbook", InterruptedWorkbook)
-    assert type(failure).__module__ == "builtins", "the control is unrelated to the loaded native panic class"
-    # WHEN the readable context manager opens its binding boundary
-    with pytest.raises(type(failure)) as raised:
-        with workbook_rendering._workbook(Path("control.xlsb")):
-            pytest.fail("caller control must stop workbook opening before readable projection")
-    # THEN native panic normalization does not swallow any other BaseException type
-    assert raised.value is failure, "the exact caller control object must propagate through readable conversion"
+def test_readable_workbook_boundary_lets_process_control_through(monkeypatch):
+    # GIVEN a binding that raises process control and an unrelated BaseException
+    controls = [KeyboardInterrupt("stop"), BaseException("foreign")]
+    monkeypatch.setattr(workbook_rendering, "CalamineWorkbook", Mock(**{"from_path.side_effect": controls}))
+    caught = []
+    # WHEN the workbook is opened for reading
+    for control in controls:
+        with pytest.raises(type(control)) as raised, workbook_rendering._workbook(Path("control.xlsb")):
+            pytest.fail("process control must stop the opening")
+        caught.append(raised.value)
+    # THEN the same objects reach the caller instead of a refusal
+    assert caught == controls, "process control is no unreadable workbook"

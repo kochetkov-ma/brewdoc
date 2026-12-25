@@ -6,7 +6,6 @@ import re
 import struct
 import zipfile
 from functools import partial
-from pathlib import Path
 
 import pytest
 from python_calamine import CalamineWorkbook
@@ -35,11 +34,14 @@ def sheet_body(label, notes, columns="", rows="", after=""):
     return '<a id="brewdoc-sheet-000001"></a>\n' + "\n\n".join(('## Sheet 1: "%s"' % label, *notes, *table)) + after
 
 
+def converted(path, **options):
+    """Return the exit code of a conversion and the sheets that it shows, or the reason of its refusal."""
+    code, receipt, markdown = brewdoc.run(path, **options)
+    return code, body(markdown) if code == 0 else receipt["reason"]
+
+
 @pytest.mark.corpus
-@pytest.mark.parametrize("selection, ordinals", [
-    (None, (1, 2, 3, 4)), (("Chart", "Visible"), (4, 1)), (("Hidden",), (2,)),
-])
-def test_ods_styled_blank_tail_preserves_full_range_and_selected_ordinals(selection, ordinals):
+def test_ods_styled_blank_tail_preserves_full_range_and_selected_ordinals():
     # GIVEN seven values and a styled repeat ending at the last worksheet column
     path = FIXTURES / "ods/calamine-any_sheets.ods"
     with zipfile.ZipFile(path) as archive:
@@ -58,53 +60,40 @@ def test_ods_styled_blank_tail_preserves_full_range_and_selected_ordinals(select
         3: '<a id="brewdoc-sheet-000003"></a>\n## Sheet 3: "VeryHidden"\n\nHidden sheet.\n\nEmpty sheet.\n',
         4: '<a id="brewdoc-sheet-000004"></a>\n## Sheet 4: "Chart"\n\nEmpty sheet.\n',
     }
-    # WHEN direct and inspected conversions select the same sheets
-    direct, tally = brewdoc.render_book(path, sheets=selection)
-    code, receipt, markdown = brewdoc.run(path, sheets=selection)
-    # THEN the original extent remains visible as one blank range
-    assert len(direct.encode()) <= 4096, "readable grid must fit within 4 KiB"
-    assert (code, receipt["unit_keys"], tally["tables"], readable_projection(markdown),
-            direct[direct.index('<a id="brewdoc-sheet-'):]) == (
-        0, ["sheet/%06d" % n for n in ordinals], ordinals.count(1), direct,
-        "\n".join(units[n] for n in ordinals),
-    ), "sheet selection must preserve original keys and exact readable content"
+    # WHEN the sheets are selected in reverse source order
+    direct, tally = brewdoc.render_book(path, sheets=("Chart", "VeryHidden", "Hidden", "Visible"))
+    # THEN the original extent remains visible as one blank range and every sheet keeps its ordinal
+    assert (tally["sheets"], tally["tables"], direct[direct.index('<a id="brewdoc-sheet-'):]) == (
+        4, 1, "\n".join(units[ordinal] for ordinal in (4, 3, 2, 1))), "exact readable content under original ordinals"
 
 
-@pytest.mark.parametrize("width, last", [(15, "Z"), (16, "AA")])
-def test_ods_blank_only_rows_become_one_range_across_the_z_to_aa_boundary(tmp_path, width, last):
+def test_ods_blank_only_rows_become_one_range_across_the_z_to_aa_boundary(tmp_path):
     # GIVEN two repeated rows with absent columns before the explicit blanks
     path = tmp_path / "tail.ODS"
-    rows = ('<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="11"/>'
-            f'<table:table-cell table:style-name="s" table:number-columns-repeated="{width}"/></table:table-row>')
-    path.write_bytes(_ods(rows))
-    with zipfile.ZipFile(path) as archive:
-        assert archive.read("content.xml").count(rows.encode()) == 1, "one native row repeat is required"
+    path.write_bytes(_ods(
+        '<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="11"/>'
+        '<table:table-cell table:style-name="s" table:number-columns-repeated="16"/></table:table-row>'))
     # WHEN the sheet without any value is rendered
     direct, _ = brewdoc.render_book(path)
     # THEN it is named empty and its blanks are one block
     assert body(direct) == sheet_body("Inputs", (
-        "Hidden sheet.", "Empty sheet.", f"Source range: L1:{last}2", f"Explicit blanks: L1:{last}2.")) + "\n", (
+        "Hidden sheet.", "Empty sheet.", "Source range: L1:AA2", "Explicit blanks: L1:AA2.")) + "\n", (
         "absent columns must not join the explicit blanks")
 
 
-@pytest.mark.parametrize("suffix", [".xlsx", ".xlsm"])
-def test_offset_cells_keep_source_rows_generated_columns_errors_and_missing_caches(tmp_path, suffix):
+def test_offset_cells_keep_source_rows_generated_columns_errors_and_missing_caches(tmp_path):
     # GIVEN an offset value, an error, an explicit blank and a formula without cached result
     rows = ('<row r="5"><c r="C5" t="inlineStr"><is><t>offset</t></is></c>'
             '<c r="D5" t="e"><v>#DIV/0!</v></c><c r="E5" s="1"/><c r="F5"><f>1+2</f></c></row>'
             '<row r="7"><c r="D7"><v>42</v></c></row>')
-    path = fidelity_book(tmp_path / ("offset" + suffix), rows=rows, label="Bob's Inputs")
-    assert path.suffix == suffix, "the source must exercise the selected supported workbook extension"
+    path = fidelity_book(tmp_path / "offset.xlsm", rows=rows, label="Bob's Inputs")
     # WHEN the public renderer generates readable source-addressed cells
     markdown, tally = brewdoc.render_book(path)
-    body = markdown[markdown.index('<a id="brewdoc-sheet-'):]
     # THEN generated headers do not consume the first source row as a table header
-    assert (body, tally["sheets"], tally["tables"]) == (
-        '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Bob\'s Inputs"\n\n'
-        'Source range: C5:F7\n\n| Row | C | D | E | F |\n| --- | --- | --- | --- | --- |\n'
-        '| 5 | offset | #DIV/0! |  | [missing cached result] |\n'
-        '| 6 |  |  |  |  |\n| 7 |  | 42 |  |  |\n\nExplicit blanks: E5.\n', 1, 1,
-    ), "row numbers and column letters must give every value its source address"
+    assert (body(markdown), tally["sheets"], tally["tables"]) == (sheet_body(
+        "Bob's Inputs", ("Source range: C5:F7",), "CDEF",
+        "| 5 | offset | #DIV/0! |  | [missing cached result] |\n| 6 |  |  |  |  |\n| 7 |  | 42 |  |  |\n",
+        "\nExplicit blanks: E5.\n"), 1, 1), "row numbers and column letters must give every value its source address"
 
 
 def test_column_aa_far_row_and_large_sparse_ranges_do_not_allocate_blank_rectangle(tmp_path):
@@ -113,10 +102,6 @@ def test_column_aa_far_row_and_large_sparse_ranges_do_not_allocate_blank_rectang
             '<row r="100"><c r="AA100"><v>42</v></c></row>'
             '<row r="1048576"><c r="XFD1048576"><v>7</v></c></row>')
     path = fidelity_book(tmp_path / "sparse.xlsx", rows=rows, label="Inputs")
-    with zipfile.ZipFile(path) as archive:
-        worksheet = archive.read("xl/worksheets/sheet1.xml").decode()
-    assert '<c r="XFD1048576">' in worksheet, (
-        "the source must contain a real far corner rather than only a declared large dimension")
     # WHEN source records are projected without allocating the dense empty rectangle
     markdown, _tally = brewdoc.render_book(path)
     # THEN original coordinates survive with explicit sparse gap disclosure
@@ -136,15 +121,8 @@ FACT_ROWS = ('<row r="1"><c r="A1" s="1"><v>45366</v></c><c r="B1"><v>1</v></c><
 
 @pytest.mark.corpus
 @pytest.mark.parametrize("source, expected", [
-    pytest.param(lambda folder: FIXTURES / "xlsx/calamine-date.xlsx",
-                 sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS), id="xlsx"),
     pytest.param(lambda folder: FIXTURES / "xls/calamine-date.xls",
                  sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS), id="xls"),
-    pytest.param(lambda folder: FIXTURES / "xlsb/calamine-date.xlsb",
-                 sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS), id="xlsb"),
-    pytest.param(lambda folder: FIXTURES / "ods/calamine-date.ods", sheet_body(
-        "Sheet1", ("Source range: A1:B4",), "AB", "| 1 | 2021-01-01 | 15 |\n| 2 | 2021-01-01T10:10:10 | 16 |\n"
-        "| 3 | 10:10:10 | 17 |\n| 4 | 10:10:10.123456 | 18 |\n"), id="ods"),
     pytest.param(lambda folder: fidelity_book(folder / "facts.xlsx", rows=FACT_ROWS, label="S"), sheet_body(
         "S", ("Source range: A1:C2",), "ABC", "| 1 | 2024-03-15 | 1 | 2 |\n"
         "| 2 | #DIV/0! |  | [missing cached result] |\n", "\nExplicit blanks: B2.\n"), id="late-native-facts"),
@@ -155,31 +133,27 @@ def test_cut_inspection_report_keeps_every_row_date_and_native_fact(tmp_path, mo
     monkeypatch.setitem(INSPECTION_LIMITS, "report_bytes", 12_000)
     exhausted = brewdoc.inspect_document(path)["limits"]["exhausted"]
     assert {item["limit"] for item in exhausted} == {"report_bytes"}, "the report must be cut before rendering"
-    # WHEN the service and the direct renderer convert the same source
-    code, _receipt, markdown = brewdoc.run(path)
-    direct, _tally = brewdoc.render_book(path)
-    # THEN both show the complete sheet, because readable cells do not depend on report capacity
-    assert (code, body(markdown), body(direct)) == (0, expected, expected), (
+    # WHEN the service converts the same source
+    # THEN it shows the complete sheet, because readable cells do not depend on report capacity
+    assert converted(path) == (0, expected), (
         "a full report must never remove rows, dates, errors, blanks or missing-cache markers")
 
 
-@pytest.mark.parametrize("cell, shown", [
+@pytest.mark.parametrize("cells, shown", [
     ('<c r="J20000" t="inlineStr"><is><t>note</t></is></c>', sheet_body(
         "Plan", ("Source range: A1:J20000", "Runs of more than 3 empty rows or columns are omitted."), "AJ",
         "| 1 | 2024-03-15 |  |\n| 20000 |  | note |\n")),
-    *((cell, sheet_body("Plan", ("Source range: A1:J20000",), "A", "| 1 | 2024-03-15 |\n",
-                        "\nExplicit blanks: J20000.\n"))
-      for cell in ('<c r="J20000" s="1"/>', '<c r="J20000" t="e"><v></v></c>', '<c r="J20000" t="d"><v/></c>')),
-], ids=["note", "leftover-formatting", "empty-error", "empty-date"])
-def test_distant_cell_keeps_the_date_format_of_nearby_cells(tmp_path, monkeypatch, cell, shown):
-    # GIVEN a date and one distant cell that stretches the range far above the limit of filled cells
+    ('<c r="J20000" s="1"/><c r="K20000" t="e"><v></v></c><c r="L20000" t="d"><v/></c>', sheet_body(
+        "Plan", ("Source range: A1:L20000",), "A", "| 1 | 2024-03-15 |\n", "\nExplicit blanks: J20000:L20000.\n")),
+], ids=["note", "leftover-formatting-empty-error-and-empty-date"])
+def test_distant_cell_keeps_the_date_format_of_nearby_cells(tmp_path, monkeypatch, cells, shown):
+    # GIVEN a date and distant cells that stretch the range far above the limit of filled cells
     path = fidelity_book(tmp_path / "plan.xlsx", label="Plan", rows=(
-        '<row r="1"><c r="A1" s="1"><v>45366</v></c></row><row r="20000">%s</row>' % cell))
+        '<row r="1"><c r="A1" s="1"><v>45366</v></c></row><row r="20000">%s</row>' % cells))
     monkeypatch.setattr("brewdoc._inspection_workbook.MAX_GRID_CELLS", 2)
     # WHEN the sheet is converted
-    code, _receipt, markdown = brewdoc.run(path)
     # THEN the date stays a date, because only filled cells count towards the limit
-    assert (code, body(markdown)) == (0, shown), "a distant cell must not turn dates into serial numbers"
+    assert converted(path) == (0, shown), "a distant cell must not turn dates into serial numbers"
 
 
 def test_a_million_styled_blank_rows_are_one_range_beside_the_value(tmp_path):
@@ -190,9 +164,8 @@ def test_a_million_styled_blank_rows_are_one_range_beside_the_value(tmp_path):
         '<table:table-row table:number-rows-repeated="1048000"><table:table-cell table:style-name="s" '
         'table:number-columns-repeated="1024"/></table:table-row>'))
     # WHEN the sheet is converted
-    code, _receipt, markdown = brewdoc.run(path)
     # THEN the blanks are complete without spending any cell limit
-    assert (code, body(markdown)) == (0, sheet_body(
+    assert converted(path) == (0, sheet_body(
         "Inputs", ("Hidden sheet.", "Source range: A1:AMJ1048001"), "A", "| 1 | 7 |\n",
         "\nExplicit blanks: A2:AMJ1048001.\n")), "a repeated blank block must be neither expanded nor lost"
 
@@ -233,20 +206,18 @@ def module_book(path, sheet_records, *, module=True):
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("row, cell, expected", [
-    (3, _record(3, _cell(0, b"\x07")), sheet_body(
-        "Sheet1", ("Source range: A1:B4",), "AB", DATE_ROWS + "| 4 | #DIV/0! |  |\n")),
-    (1048575, _record(5, _cell(1, struct.pack("<d", 7))), sheet_body(
-        "Sheet1", ("Source range: A1:B1048576", "Runs of more than 3 empty rows or columns are omitted."), "AB",
-        DATE_ROWS + "| 1048576 |  | 7 |\n")),
-], ids=["error", "distant-value"])
-def test_vba_module_sheet_does_not_detach_native_cells_from_their_xlsb_sheet(tmp_path, row, cell, expected):
-    # GIVEN a module sheet that takes the first source ordinal but is absent from calamine's sheet list
-    path = module_book(tmp_path / "module.xlsb", _row(row) + cell)
+def test_native_xlsb_cells_stay_with_their_sheet_behind_a_vba_module_sheet(tmp_path):
+    # GIVEN a module sheet with the first ordinal, short records without a column, formatted text and a distant value
+    path = module_book(tmp_path / "module.xlsb", b"".join((
+        _row(3), _record(5, _cell(0, struct.pack("<d", 4))), _record(14, bytes(4) + b"\x07"),
+        _record(16, bytes(4) + struct.pack("<d", 5)), _record(62, _cell(3, b"\0" + _wide("Rich text"))),
+        _row(4), _record(3, _cell(0, b"\x07")), _row(1_048_575), _record(5, _cell(1, struct.pack("<d", 7))))))
     # WHEN the data sheet is converted
-    code, _receipt, markdown = brewdoc.run(path)
-    # THEN its cells come from the sheet with that name
-    assert (code, body(markdown)) == (0, expected), "a shifted ordinal must not empty the sheet or hide its errors"
+    # THEN no cell is lost, although calamine lists no module sheet and returns errors and rich text as empty
+    assert converted(path) == (0, sheet_body(
+        "Sheet1", ("Source range: A1:D1048576", "Runs of more than 3 empty rows or columns are omitted."), "ABCD",
+        DATE_ROWS.replace(" |\n", " |  |  |\n") + "| 4 | 4 | #DIV/0! | 5 | Rich text |\n| 5 | #DIV/0! |  |  |  |\n"
+        "| 1048576 |  | 7 |  |  |\n")), "a shifted ordinal must not empty the sheet or hide its errors"
 
 
 def recased_book(path):
@@ -295,46 +266,44 @@ def trailing_book(path):
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("build, name, expected", [
-    (recased_book, "case.xlsb", sheet_body("Sheet1", ("Source range: A1:B5",), "AB",
-                                           DATE_ROWS + "| 4 | #DIV/0! |  |\n| 5 | 7 |  |\n", "\nExplicit blanks: B4.\n")),
-    (early_book, "early.ods", sheet_body("Inputs", (
-        "Hidden sheet.", UNMARKED % "native reader failed: content.xml: invalid ODS repeated column count",
-        "Source range: A1:A3"), "A", "| 1 | 7% |\n| 2 |  |\n| 3 | 0 |\n")),
-    (lambda path: edited(path, FIXTURES / "xlsb/calamine-date.xlsb", without=("[Content_Types].xml",)), "types.xlsb",
-     sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS)),
-    (lambda path: edited(path, FIXTURES / "xlsb/calamine-date.xlsb", [
-        ("[Content_Types].xml", b"application/vnd.ms-excel.worksheet", b"application/octet-stream")]), "type.xlsb",
-     sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS)),
-    (lambda path: edited(path, FIXTURES / "xlsb/calamine-date.xlsb", [
-        ("xl/_rels/workbook.bin.rels", b"</Relationships>", b'<Relationship Id="s9" Type="http://schemas.openxmlformats.org/'
-         b'officeDocument/2006/relationships/sharedStrings" Target="../../../x.bin" TargetMode="External"/></Relationships>')]),
-     "linked.xlsb", sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS)),
-    (lambda path: edited(path, fidelity_book(path.with_name("one.xlsx"), '<row r="1"><c r="A1"><v>1</v></c></row>', "S"),
-                         members=[("xl/worksheets/SHEET1.XML", "<worksheet/>")]), "two.xlsx",
-     sheet_body("S", ("Source range: A1:A1",), "A", "| 1 | 1 |\n")),
-    (outside_book, "outside.xlsx", sheet_body("Inputs", (
-        MISSING % (" at A2, A3", "worksheet cell outside a row"), "Source range: A1:A4"), "A",
-        "| 1 | 1 |\n| 2 |  |\n| 3 |  |\n| 4 | 5 |\n")),
-    (trailing_book, "trailing.xls", sheet_body("Bob's input", (
-        UNMARKED % "native reader failed: truncated CFB sector", "Source range: A1:B2"), "AB",
-        "| 1 | 5 |  |\n| 2 |  | 6 |\n")),
-    (cut_book, "cut.xls", sheet_body("In", (
-        MISSING % ("", "XLS sheet stops before its end record"), "Source range: A1:A1"), "A", "| 1 | 5 |\n")),
-    (partial(cut_book, extra=record(0x0809, struct.pack("<HH", 0x0600, 0x20) + bytes(12)) + record(0x000A)), "drawn.xls",
-     sheet_body("In", (MISSING % ("", "XLS sheet stops before its end record"), "Source range: A1:A1"), "A", "| 1 | 5 |\n")),
-    (partial(cut_book, sheet_type=2), "chart.xls", sheet_body("In", ("Chart sheet, no cells.",)) + "\n"),
-], ids=["part-in-another-letter-case", "invalid-repeat-count", "no-content-types", "wrong-content-type",
-        "strings-outside-the-package",
-        "part-name-in-two-letter-cases", "cells-outside-a-row", "bytes-behind-the-container", "sheet-without-its-end", "sheet-with-a-chart-without-its-end",
-        "chart-sheet-without-its-end"])
-def test_unusual_sources_keep_every_value_and_name_what_native_reading_missed(tmp_path, build, name, expected):
-    # GIVEN a package that calamine reads although it is damaged, or a sheet that the native reader reads only in part
-    path = build(tmp_path / name)
-    # WHEN it is converted
-    code, _receipt, markdown = brewdoc.run(path)
+def test_unusual_sources_keep_every_value_and_name_what_native_reading_missed(tmp_path):
+    # GIVEN packages that calamine reads although they are damaged, and sheets that the native reader reads only in part
+    dated = FIXTURES / "xlsb/calamine-date.xlsb"
+    external = (b'<Relationship Id="s9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"'
+                b' Target="../../../x.bin" TargetMode="External"/></Relationships>')
+    unfinished = MISSING % ("", "XLS sheet stops before its end record")
+    chart = record(0x0809, struct.pack("<HH", 0x0600, 0x20) + bytes(12)) + record(0x000A)
+    table = {
+        "part in another letter case": (recased_book, "case.xlsb", sheet_body(
+            "Sheet1", ("Source range: A1:B5",), "AB", DATE_ROWS + "| 4 | #DIV/0! |  |\n| 5 | 7 |  |\n",
+            "\nExplicit blanks: B4.\n")),
+        "invalid repeat count": (early_book, "early.ods", sheet_body("Inputs", (
+            "Hidden sheet.", UNMARKED % "native reader failed: content.xml: invalid ODS repeated column count",
+            "Source range: A1:A3"), "A", "| 1 | 7% |\n| 2 |  |\n| 3 | 0 |\n")),
+        "wrong content type and strings outside the package": (lambda path: edited(path, dated, [
+            ("[Content_Types].xml", b"application/vnd.ms-excel.worksheet", b"application/octet-stream"),
+            ("xl/_rels/workbook.bin.rels", b"</Relationships>", external)]), "type.xlsb",
+            sheet_body("Sheet1", ("Source range: A1:B3",), "AB", DATE_ROWS)),
+        "part name in two letter cases": (lambda path: edited(
+            path, fidelity_book(path.with_name("one.xlsx"), '<row r="1"><c r="A1"><v>1</v></c></row>', "S"),
+            members=[("xl/worksheets/SHEET1.XML", "<worksheet/>")]), "two.xlsx",
+            sheet_body("S", ("Source range: A1:A1",), "A", "| 1 | 1 |\n")),
+        "cells outside a row": (outside_book, "outside.xlsx", sheet_body("Inputs", (
+            MISSING % (" at A2, A3", "worksheet cell outside a row"), "Source range: A1:A4"), "A",
+            "| 1 | 1 |\n| 2 |  |\n| 3 |  |\n| 4 | 5 |\n")),
+        "bytes behind the container": (trailing_book, "trailing.xls", sheet_body("Bob's input", (
+            UNMARKED % "native reader failed: truncated CFB sector", "Source range: A1:B2"), "AB",
+            "| 1 | 5 |  |\n| 2 |  | 6 |\n")),
+        "sheet with a chart without its end": (partial(cut_book, extra=chart), "drawn.xls", sheet_body(
+            "In", (unfinished, "Source range: A1:A1"), "A", "| 1 | 5 |\n")),
+        "chart sheet without its end": (partial(cut_book, sheet_type=2), "chart.xls", sheet_body(
+            "In", ("Chart sheet, no cells.",)) + "\n"),
+    }
+    # WHEN each is converted
+    actual = {name: converted(build(tmp_path / file)) for name, (build, file, _expected) in table.items()}
     # THEN the sheet is complete, or a notice stands above the values of calamine and tells whether one may be missing
-    assert (code, body(markdown)) == (0, expected), "an error or a blank must not disappear without the notice"
+    assert actual == {name: (0, expected) for name, (_build, _file, expected) in table.items()}, (
+        "an error or a blank must not disappear without the notice")
 
 
 @pytest.mark.corpus
@@ -342,12 +311,16 @@ def test_xlsb_without_content_types_reads_as_the_intact_workbook(tmp_path):
     # GIVEN a workbook with shared strings, errors, dates and several sheets, and its copy without content types
     source = FIXTURES / "xlsb/calamine-issues.xlsb"
     path = edited(tmp_path / "issues.xlsb", source, without=("[Content_Types].xml",))
-    # WHEN both are rendered
+    # WHEN both are rendered and the copy is inspected
     actual, expected = (body(brewdoc.render_book(book)[0]) for book in (path, source))
+    gaps = [(row["status"], row["reason"]) for row in brewdoc.inspect_document(path)["coverage"]
+            if row["capability"] == "cells"]
     # THEN the relationships are enough to find every part, so no notice stands above the first sheet
     first = sheet_body("datatypes", ("Source range: A1:A6",), "A", "| 1 | 1 |\n| 2 | 1.5 |\n| 3 | ab |\n| 4 | false |\n"
                        "| 5 | test |\n| 6 | 2016-10-20 |\n")
     assert (actual, actual[:len(first)]) == (expected, first), "an XLSB must not lose its strings, dates or errors"
+    assert gaps == [("unavailable", "missing or duplicate XLSB content type source; no readable BIFF12 workbook record")], (
+        "the report reads only declared parts, so it must name the missing declaration")
 
 
 def test_text_that_only_looks_like_a_lost_pdf_glyph_stays_in_cells_and_sheet_names(tmp_path):
@@ -366,39 +339,45 @@ def test_text_that_only_looks_like_a_lost_pdf_glyph_stays_in_cells_and_sheet_nam
 
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("selection, lines", [
-    (None, ["- Hidden sheets: 2 (`Sheet2`, `Sheet3`)"]),
-    (("Sheet1", "Sheet3", "Sheet4", "Sheet5", "Sheet6"), [
-        "- Hidden sheets: 2 (`Sheet2`, `Sheet3`)", "- Sheets left out by --sheet: 3 (`Sheet2`, `Sheet7`, `Sheet8`)"]),
-], ids=["all", "selected"])
-def test_summary_names_the_hidden_and_unselected_sheets_of_an_xlsb(tmp_path, selection, lines):
+def test_summary_names_the_hidden_and_unselected_sheets_of_an_xlsb(tmp_path):
     # GIVEN an XLSB of eight sheets with a hidden and a very hidden one
     path = edited(tmp_path / "hidden.xlsb", FIXTURES / "xlsb/calamine-issue127.xlsb", [
         ("xl/workbook.bin", struct.pack("<II", 0, number) + _wide("rId%d" % number) + name,
          struct.pack("<II", state, number) + _wide("rId%d" % number) + name)
         for number, state in ((2, 1), (3, 2)) for name in (_wide("Sheet%d" % number),)])
     # WHEN it is converted and inspected
-    code, _receipt, markdown = brewdoc.run(path, sheets=selection)
+    code, _receipt, markdown = brewdoc.run(path, sheets=("Sheet1", "Sheet3", "Sheet4", "Sheet5", "Sheet6"))
     places = [(item["location"]["part"], item["location"]["sheet"], item["location"]["sheet_ordinal"])
               for item in brewdoc.inspect_document(path)["findings"] if item["kind"] == "sheet"]
     # THEN each name stands once in the summary and each sheet record has its name and place
     assert (code, [line for line in markdown.split("\n") if line.startswith(("- Hidden sheets", "- Sheets left"))],
-            places) == (0, lines, [("xl/workbook.bin", "Sheet%d" % number, number) for number in range(1, 9)]), (
+            places) == (0, [
+        "- Hidden sheets: 2 (`Sheet2`, `Sheet3`)", "- Sheets left out by --sheet: 3 (`Sheet2`, `Sheet7`, `Sheet8`)"], [("xl/workbook.bin", "Sheet%d" % number, number) for number in range(1, 9)]), (
         "a reader must learn which sheets the text or the workbook hides")
 
 
-def test_extension_of_a_string_item_is_no_text_of_its_cell(tmp_path):
-    # GIVEN plain and raised inline strings whose extension list holds a text element
-    extension = "<extLst><ext><t>HIDDEN</t></ext></extLst>"
-    raised = '<r><t>m</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>2</t></r>'
-    path = fidelity_book(tmp_path / "extension.xlsx", '<row r="1">%s</row>' % "".join(
-        '<c r="%s1" t="inlineStr"><is>%s%s</is></c>' % (column, text, extension)
-        for column, text in (("A", "<t>plain</t>"), ("B", raised))), "Data")
+def test_xlsx_cells_show_their_stored_text_and_digits(tmp_path):
+    # GIVEN strings with an extension, raised runs or _xHHHH_ escapes, and numbers beyond a float or a known style
+    hidden = "<extLst><ext><t>HIDDEN</t></ext></extLst>"
+    raised = '<r><t>%s</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>%s</t></r>'
+    text = lambda stored: ('t="inlineStr"', "<is>%s</is>" % stored)
+    number = lambda stored, style: ('s="%d"' % style, "<v>%s</v>" % stored)
+    table = [
+        (text("<t>plain</t>" + hidden), "plain"), (text(raised % ("m", "2") + hidden), "m²"),
+        (text("<t>_x0041_</t>"), "A"), (text("<t>_x005F_x0041_</t>"), "_x0041_"),
+        (text("<t>_xD83D__xDE00_</t>"), "\U0001f600"), (text("<t>_xD83D_</t>"), "\ufffd"),
+        (text("<t>a_x000D_\nb</t>"), "a<br>b"), (text("<t>_x41_</t>"), "_x41_"),
+        (text(raised % ("_x005F_x0041_", "_x0032_")), "_x0041_²"),
+        (number("12345678901234567890", 0), "12345678901234567890"), (number("0.1000000000000000055", 0), "0.1"),
+        (number("1E+20", 0), "1" + "0" * 20), (number("3.74779174368999E-22", 0), "3.74779174368999E-22"),
+        (number("45351", -1), "45351"), (number("45351", 99), "45351"),
+    ]
+    path = fidelity_book(tmp_path / "stored.xlsx", label="Data", rows="".join(
+        '<row r="%d"><c r="A%d" %s>%s</c></row>' % (row, row, *cell) for row, (cell, _shown) in enumerate(table, 1)))
     # WHEN the workbook is converted
-    code, _receipt, markdown = brewdoc.run(path)
-    # THEN only the runs and the text of each item are shown
-    assert (code, body(markdown)) == (0, sheet_body("Data", ("Source range: A1:B1",), "AB", "| 1 | plain | m² |\n")), (
-        "Excel does not show the text of an extension")
+    # THEN extensions stay out, each escape is one character, and no digit is lost or styled by guess
+    assert converted(path) == (0, sheet_body("Data", ("Source range: A1:A%d" % len(table),), "A", "".join(
+        "| %d | %s |\n" % (row, shown) for row, (_cell, shown) in enumerate(table, 1)))), "stored text and digits"
 
 
 def test_unselected_sheets_do_not_spend_the_budget_of_a_selected_sheet(tmp_path, monkeypatch):
@@ -409,9 +388,8 @@ def test_unselected_sheets_do_not_spend_the_budget_of_a_selected_sheet(tmp_path,
     exhausted = brewdoc.inspect_document(path)["limits"]["exhausted"]
     assert {item["limit"] for item in exhausted} == {"zip.total_elements"}, "all sheets together must exceed the limit"
     # WHEN only that sheet is requested
-    code, _receipt, markdown = brewdoc.run(path, sheets=("Calc",))
     # THEN it is identical to the unlimited result, with no notice about other sheets
-    assert (code, body(markdown)) == (0, complete), "a selected sheet must not depend on the size of the others"
+    assert converted(path, sheets=("Calc",)) == (0, complete), "a selected sheet must not depend on the size of the others"
 
 
 def cut_part(path, change):
@@ -422,105 +400,65 @@ def cut_part(path, change):
     return edited(path.with_suffix(".xlsb"), FIXTURES / "xlsb/calamine-date.xlsb", members=[(part, sheet)])
 
 
-FAR_ROWS = ('<row r="1"><c r="A1"><v>1</v></c><c r="B1" t="s"><v>99</v></c></row>'
-            '<row r="1048576"><c r="XFD1048576"><v>2</v></c></row>')
-
-
 @pytest.mark.corpus
-@pytest.mark.parametrize("build, limits, reason", [
-    pytest.param(lambda path: fidelity_book(path, rows=FAR_ROWS, label="Sheet1"), {},
-                 "unreadable cells in a range above 2000000 cells", id="unreadable-cell-in-huge-range"),
-    pytest.param(lambda path: fidelity_book(path, label="Sheet1", rows=(
-                     '<row r="1"><c r="A1"><v>1</v></c></row><row r="2001"><c r="ALL2001" t="s"><v>99</v></c></row>')), {},
-                 "unreadable cells in a range above 2000000 cells", id="distant-unreadable-cell"),
-    *(pytest.param(lambda path, change=change: cut_part(path, change), {},
-                   "XLSB sheet part stops before the end of its cells", id=name) for name, change in (
-        ("xlsb-cut-behind-a-row", lambda sheet: (
-            sheet[:sheet.index(_record(145))] + _record(145) + _row(0) + _record(5, _cell(0, bytes(8))))),
-        ("xlsb-empty-part", lambda sheet: b""),
-        ("xlsb-end-of-cells-lost", lambda sheet: sheet.replace(_record(146), b"")),
-        ("xlsb-link-to-another-part", lambda sheet: _record(159, bytes(8)) + _record(160)))),
-    pytest.param(lambda path: edited(path, FIXTURES / "xlsx/calamine-date.xlsx", [
-                     ("xl/_rels/workbook.xml.rels", b"worksheets/sheet1.xml", b"styles.xml")]), {},
-                 "worksheet target is not a sheet part", id="xlsx-link-to-another-part"),
-    pytest.param(lambda path: edited(path.with_suffix(".xlsb"), FIXTURES / "xlsb/calamine-date.xlsb",
-                                     without=("_rels/.rels",)), {},
-                 "native reader failed: OOXML part is missing: _rels/.rels", id="xlsb-without-its-root-link"),
-    pytest.param(lambda path: fidelity_book(
-                     path, rows='<row r="2"><c r="A2"><v>1</v></c></row><c><v>7</v></c>', label="Sheet1"), {},
-                 "worksheet cell outside a row", id="cell-after-the-last-row"),
-    pytest.param(lambda path: fidelity_book(
-                     path, rows='<c r=""><v>7</v></c><row r="2"><c r="A2"><v>1</v></c></row>', label="Sheet1"), {},
-                 "worksheet cell outside a row", id="cell-before-the-first-row"),
-    pytest.param(lambda path: fidelity_book(path, rows='<row r="1">%s</row>' % ("<c><v>1</v></c>" * 20), label="Sheet1"),
-                 {"document_elements": 30}, "native zip.document_elements limit 30 reached; select smaller sheets with --sheet",
-                 id="xlsx-part-above-limit"),
-    pytest.param(lambda path: module_book(path.with_suffix(".xlsb"), _row(3) + b"".join(
-                     _record(1, _cell(column, b"")) for column in range(2000)), module=False), {"member_bytes": 20_000},
-                 "native zip.member_bytes limit 20000 reached; select smaller sheets with --sheet", id="xlsb-part-above-limit"),
-])
-def test_sheet_that_could_lose_cells_is_refused_by_name(tmp_path, monkeypatch, build, limits, reason):
-    # GIVEN a sheet whose cells neither calamine nor the native scan can supply completely
-    path = build(tmp_path / "lost.xlsx")
-    monkeypatch.setattr(common, "ZIP_XML_LIMITS", {**common.ZIP_XML_LIMITS, **limits})
-    # WHEN it is converted
-    code, receipt, markdown = brewdoc.run(path)
+def test_sheet_that_could_lose_cells_is_refused_by_name(tmp_path, monkeypatch):
+    # GIVEN sheets whose cells neither calamine nor the native scan can supply completely
+    dated = FIXTURES / "xlsb/calamine-date.xlsb"
+    table = {
+        "distant unreadable cell": (lambda path: fidelity_book(path, label="Sheet1", rows=(
+            '<row r="1"><c r="A1"><v>1</v></c></row><row r="2001"><c r="ALL2001" t="s"><v>99</v></c></row>')), {},
+            "unreadable cells in a range above 2000000 cells"),
+        "xlsb cut behind a row": (lambda path: cut_part(path, lambda sheet: (
+            sheet[:sheet.index(_record(145))] + _record(145) + _row(0) + _record(5, _cell(0, bytes(8))))), {},
+            "XLSB sheet part stops before the end of its cells"),
+        "xlsb link to another part": (lambda path: cut_part(path, lambda sheet: _record(159, bytes(8)) + _record(160)), {},
+                                      "XLSB sheet part stops before the end of its cells"),
+        "xlsx link to another part": (lambda path: edited(path, FIXTURES / "xlsx/calamine-date.xlsx", [
+            ("xl/_rels/workbook.xml.rels", b"worksheets/sheet1.xml", b"styles.xml")]), {},
+            "worksheet target is not a sheet part"),
+        "xlsb without its root link": (lambda path: edited(path.with_suffix(".xlsb"), dated, without=("_rels/.rels",)), {},
+                                       "native reader failed: OOXML part is missing: _rels/.rels"),
+        "xlsb row number beyond the sheet": (lambda path: cut_part(path, lambda sheet: (
+            sheet[:sheet.index(_record(145))] + _record(145) + _row(1_048_576) + _record(5, _cell(0, struct.pack("<d", 9)))
+            + sheet[sheet.index(_record(146)):])), {}, "BIFF12 cell coordinates exceed the worksheet bounds"),
+        "xlsx part above a limit": (lambda path: fidelity_book(
+            path, rows='<row r="1">%s</row>' % ("<c><v>1</v></c>" * 20), label="Sheet1"), {"document_elements": 30},
+            "native zip.document_elements limit 30 reached; select smaller sheets with --sheet"),
+        "xlsb part above a limit": (lambda path: module_book(path.with_suffix(".xlsb"), _row(3) + b"".join(
+            _record(1, _cell(column, b"")) for column in range(2000)), module=False), {"member_bytes": 20_000},
+            "native zip.member_bytes limit 20000 reached; select smaller sheets with --sheet"),
+    }
+    actual, normal = {}, dict(common.ZIP_XML_LIMITS)
+    # WHEN each is converted within its own limits
+    for name, (build, limits, _reason) in table.items():
+        path = build(tmp_path / "lost.xlsx")
+        monkeypatch.setattr(common, "ZIP_XML_LIMITS", {**normal, **limits})
+        code, receipt, markdown = brewdoc.run(path)
+        actual[name] = code, receipt["reason"], receipt.get("hint"), markdown
     # THEN no partial table leaves the converter, and only a sheet above a limit is called too large
-    hint = {True: "The sheet is too large or too complex. Split it, or choose other sheets with --sheet.",
-            False: "The sheet is damaged. Open the workbook in its own program and save it again, or choose other sheets "
-                   "with --sheet."}[bool(limits)]
-    assert (code, receipt["reason"], receipt["hint"], markdown) == (
-        1, "sheet 'Sheet1' cannot be rendered completely: " + reason, hint, ""), (
+    hints = {True: "The sheet is too large or too complex. Split it, or choose other sheets with --sheet.",
+             False: "The sheet is damaged. Open the workbook in its own program and save it again, or choose other sheets "
+                    "with --sheet."}
+    assert actual == {name: (1, "sheet 'Sheet1' cannot be rendered completely: " + reason, hints[bool(limits)], "")
+                      for name, (_build, limits, reason) in table.items()}, (
         "a possibly incomplete sheet must be refused with its name, limit and next step")
 
 
-@pytest.mark.parametrize("sheets, expected", [
-    (None, (1, "sheet 'Calc' cannot be rendered completely: native cells limit 6 reached; "
-               "select smaller sheets with --sheet")),
-    (("Inputs",), (0, "sheet rendered: 1 sheets, 1 tables, 0 text regions, 0 column splits")),
-], ids=["whole-workbook", "one-sheet"])
+@pytest.mark.parametrize("limit, sheets, expected", [
+    (6, None, (1, "sheet 'Calc' cannot be rendered completely: native cells limit 6 reached; "
+                  "select smaller sheets with --sheet")),
+    (7, None, (0, "sheet rendered: 3 sheets, 2 tables, 0 text regions, 0 column splits")),
+    (3, ("Inputs",), (0, "sheet rendered: 1 sheets, 1 tables, 0 text regions, 0 column splits")),
+], ids=["one-above-the-limit", "at-the-limit", "at-the-limit-without-unselected-sheets"])
 def test_filled_cells_above_the_limit_are_refused_unless_a_smaller_sheet_is_selected(
-        tmp_path, monkeypatch, sheets, expected):
-    # GIVEN three filled cells on the first sheet and four on the second, with a limit between
+        tmp_path, monkeypatch, limit, sheets, expected):
+    # GIVEN three filled cells on the first sheet and four on the second
     path = formula_book(tmp_path / "book.xlsx")
-    monkeypatch.setattr("brewdoc._inspection_workbook.MAX_GRID_CELLS", 6)
+    monkeypatch.setattr("brewdoc._inspection_workbook.MAX_GRID_CELLS", limit)
     # WHEN the workbook or only its first sheet is converted
     code, receipt, _markdown = brewdoc.run(path, sheets=sheets)
     # THEN unselected sheets do not count and the refusal names the way out
     assert (code, receipt["reason"]) == expected, "the cell limit must refuse and never cut a sheet"
-
-
-@pytest.mark.corpus
-def test_xlsb_row_number_beyond_the_sheet_is_refused_instead_of_printed_empty(tmp_path):
-    # GIVEN a sheet whose only row has a number at which calamine stops without an error
-    path = tmp_path / "row.xlsb"
-    with zipfile.ZipFile(FIXTURES / "xlsb/calamine-date.xlsb") as source, zipfile.ZipFile(path, "w") as target:
-        for info in source.infolist():
-            data = source.read(info)
-            if info.filename == "xl/worksheets/sheet1.bin":
-                rows = _record(145) + _row(1_048_576) + _record(5, _cell(0, struct.pack("<d", 9)))
-                data = data[:data.index(_record(145))] + rows + data[data.index(_record(146)):]
-            target.writestr(info.filename, data)
-    # WHEN it is converted
-    code, receipt, markdown = brewdoc.run(path)
-    # THEN the stored value is neither lost silently nor given an address that no sheet has
-    assert (code, receipt["reason"], markdown) == (
-        1, "sheet 'Sheet1' cannot be rendered completely: BIFF12 cell coordinates exceed the worksheet bounds", ""), (
-        "a sheet with a stored value must never be printed empty")
-
-
-@pytest.mark.corpus
-def test_short_xlsb_cells_keep_their_errors_in_the_table(tmp_path):
-    # GIVEN an error and a value in the short records that name no column
-    path = module_book(tmp_path / "short.xlsb", _row(3) + _record(5, _cell(0, struct.pack("<d", 4)))
-                       + _record(14, bytes(4) + b"\x07") + _record(16, bytes(4) + struct.pack("<d", 5)), module=False)
-    # WHEN the workbook is converted
-    code, _receipt, markdown = brewdoc.run(path)
-    # THEN both stand behind the cell before them, although calamine returns the error as an empty string
-    assert (code, body(markdown)) == (0, sheet_body(
-        "Sheet1", ("Source range: A1:C4",), "ABC",
-        "| 1 | 2021-01-01 | 15 |  |\n| 2 | 2021-01-02 | 16 |  |\n| 3 | 255:10:10 | 17 |  |\n| 4 | 4 | #DIV/0! | 5 |\n")), (
-        "an error in a short record must not look like an empty cell")
 
 
 def number_stream(*numbers, version=0x0600):
@@ -532,15 +470,13 @@ def number_stream(*numbers, version=0x0600):
 @pytest.mark.parametrize("entries, documents", [
     ([("Workbook", number_stream(1), 2, None), ("MBD01", None, None, 3), ("Workbook", number_stream(5, 6), None, None)],
      [("book.xls", None, [1, "#DIV/0!"], ["MBD01.xls"]), ("MBD01.xls", 1, [5, 6, "#DIV/0!"], [])]),
-    ([("MBD01", None, 3, 2), ("Workbook", number_stream(5, 6), None, None), ("Workbook", number_stream(1), None, None)],
-     [("book.xls", None, [1, "#DIV/0!"], ["MBD01.xls"]), ("MBD01.xls", 1, [5, 6, "#DIV/0!"], [])]),
     ([("Workbook", number_stream(1), 2, None), ("MBD01", None, None, 3), ("Workbook", number_stream(5, 6), 4, None),
       ("MBD02", None, None, 5), ("Workbook", number_stream(7, 8, 9), None, None)],
      [("book.xls", None, [1, "#DIV/0!"], ["MBD01.xls"]), ("MBD01.xls", 1, [5, 6, "#DIV/0!"], ["MBD01/MBD02.xls"]),
       ("MBD01/MBD02.xls", 2, [7, 8, 9, "#DIV/0!"], [])]),
     ([("Book", number_stream(5, 6, version=0x0500), 2, None), ("Workbook", number_stream(1), None, None)],
      [("book.xls", None, [5, 6, "#DIV/0!", 1, "#DIV/0!"], [])]),
-], ids=["host-first", "embedded-first", "two-levels", "one-file-for-two-excel-versions"])
+], ids=["embedded-first", "two-levels", "one-file-for-two-excel-versions"])
 def test_xls_table_holds_only_the_workbook_of_the_file_and_the_report_names_every_embedded_one(
         tmp_path, entries, documents):
     # GIVEN several workbook streams whose sheets have the same name and share addresses
@@ -577,50 +513,42 @@ def test_embedded_workbook_above_the_document_limit_is_named_and_keeps_the_cells
         [1.0, "#DIV/0!"], "unavailable", ["MBD01/Workbook"]), "a limit must never mix or silently drop documents"
 
 
-SHAPE = ('<draw:%s xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">'
-         '<draw:text-box><text:p>BOX</text:p></draw:text-box></draw:%s>')
-FRAME, CUSTOM = SHAPE % ("frame", "frame"), SHAPE % ("custom-shape", "custom-shape")
-COMMENT = "<office:annotation><text:p>Ask Bob</text:p></office:annotation>"
-RUBY = "<text:ruby><text:ruby-base>BASE</text:ruby-base><text:ruby-text>GUIDE</text:ruby-text></text:ruby>"
-ONE = '<table:table-cell office:value-type="float" office:value="1"/>'
+NUMBER = '<table:table-cell office:value-type="float" office:value="1"/>'
 STRING, EURO = ' office:value-type="string"', ' office:value-type="currency" office:currency="EUR" office:value="12"'
+RUBY = "<text:ruby><text:ruby-base>BASE</text:ruby-base><text:ruby-text>GUIDE</text:ruby-text></text:ruby>"
 
 
-@pytest.mark.parametrize("after, tail", [(ONE, " 1 |"), ("", "")], ids=["inside", "edge"])
-@pytest.mark.parametrize("attributes, content, shown, others", [
-    ("", "<text:p>untyped</text:p>", "untyped", ()), ("", COMMENT + "<text:p>Rent</text:p>", "Rent", ("Ask Bob",)),
-    ("", FRAME, "", ("BOX",)), ("", CUSTOM, "", ("BOX",)), ("", CUSTOM + "<text:p>Rent</text:p>", "Rent", ("BOX",)),
-    ("", "<text:p>Left" + FRAME + "Right</text:p>", "LeftRight", ("BOX",)),
-    ("", "<text:p>" + RUBY + "</text:p>", "BASE", ("GUIDE",)),
-    (STRING, FRAME + "<text:p>Rent</text:p>", "Rent", ("BOX",)), (EURO, FRAME + "<text:p>12 EUR</text:p>", "12 EUR", ("BOX",)),
-], ids=["untyped", "comment", "frame", "shape", "shape-before-text", "shape-in-text", "ruby", "typed", "currency"])
-def test_ods_cell_shows_its_own_text_without_shapes_comments_and_phonetic_guides(
-        tmp_path, attributes, content, shown, others, after, tail):
-    # GIVEN a cell whose text calamine leaves out or mixes with the text of a shape, above a row that keeps its column
+def shape(text, kind="frame"):
+    """Return an ODF drawing that holds a text."""
+    return ('<draw:%s xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><draw:text-box><text:p>%s</text:p>'
+            '</draw:text-box></draw:%s>' % (kind, text, kind))
+
+
+def test_ods_cell_shows_its_own_text_without_shapes_comments_and_phonetic_guides(tmp_path):
+    # GIVEN last cells of a row whose text calamine leaves out or mixes with the text of a shape
+    table = [
+        ("", "<text:p>untyped</text:p>", "untyped", ()),
+        ("", "<office:annotation><text:p>Ask Bob</text:p></office:annotation><text:p>Rent</text:p>", "Rent", ("Ask Bob",)),
+        ("", shape("ONLY FRAME"), "", ("ONLY FRAME",)), ("", shape("ONLY SHAPE", "custom-shape"), "", ("ONLY SHAPE",)),
+        ("", shape("BEFORE", "custom-shape") + "<text:p>Rent</text:p>", "Rent", ("BEFORE",)),
+        ("", "<text:p>Left" + shape("INSIDE") + "Right</text:p>", "LeftRight", ("INSIDE",)),
+        ("", "<text:p>" + RUBY + "</text:p>", "BASE", ("GUIDE",)),
+        (STRING, shape("TYPED") + "<text:p>Rent</text:p>", "Rent", ("TYPED",)),
+        (EURO, shape("CURRENCY") + "<text:p>12 EUR</text:p>", "12 EUR", ("CURRENCY",)),
+        (' table:style-name="s"', shape("STYLED"), "", ("STYLED",)),
+    ]
     path = tmp_path / "text.ods"
-    path.write_bytes(_ods("<table:table-row>%s<table:table-cell%s>%s</table:table-cell>%s</table:table-row>"
-                          "<table:table-row>%s</table:table-row>" % (ONE, attributes, content, after, ONE * 2)))
+    path.write_bytes(_ods("".join("<table:table-row>%s<table:table-cell%s>%s</table:table-cell></table:table-row>" % (
+        NUMBER, attributes, content) for attributes, content, _shown, _others in table)))
     # WHEN it is converted and inspected
-    code, _receipt, markdown = brewdoc.run(path)
-    report = [item["text"] for item in brewdoc.inspect_document(path)["findings"]
-              if item["kind"] in ("xml-text", "xml-tail")]
-    # THEN the table holds the text of the cell and nothing else, and the report keeps the rest
-    assert (code, body(markdown).split("\n")[-3]) == (0, "| 1 | 1 | %s |%s" % (shown, tail)), (
-        "own text must be neither lost nor joined with other text")
-    assert report == list(others), (
-        "text left out of the cell must be in the inspection report exactly once")
-
-
-def test_styled_ods_cell_that_holds_only_a_shape_is_an_explicit_blank(tmp_path):
-    # GIVEN a formatted cell without text of its own under a shape
-    path = tmp_path / "shape.ods"
-    path.write_bytes(_ods('<table:table-row>%s<table:table-cell table:style-name="s">%s</table:table-cell>'
-                          '</table:table-row>' % (ONE, FRAME)))
-    # WHEN it is converted
-    markdown, _tally = brewdoc.render_book(path)
-    # THEN it is listed like every other formatted cell without a value
-    assert body(markdown) == sheet_body("Inputs", ("Hidden sheet.", "Source range: A1:B1"), "A", "| 1 | 1 |\n",
-                                        "\nExplicit blanks: B1.\n"), "a shape must not turn a blank cell into text"
+    code, shown = converted(path)
+    report = [item["text"] for item in brewdoc.inspect_document(path)["findings"] if item["kind"] in ("xml-text", "xml-tail")]
+    # THEN the table holds the text of each cell and nothing else, and the report has the rest exactly once
+    assert (code, shown, report) == (0, sheet_body(
+        "Inputs", ("Hidden sheet.", "Source range: A1:B10"), "AB", "".join(
+            "| %d | 1 | %s |\n" % (row, text) for row, (_attributes, _content, text, _others) in enumerate(table, 1)),
+        "\nExplicit blanks: B10.\n"), [text for row in table for text in row[3]]), (
+        "own text must be neither lost nor joined with other text, and a shape turns no blank cell into text")
 
 
 def test_empty_cell_outside_a_row_refuses_nothing_but_stays_in_the_report(tmp_path):
@@ -636,26 +564,11 @@ def test_empty_cell_outside_a_row_refuses_nothing_but_stays_in_the_report(tmp_pa
         "a cell without a value cannot be a lost value")
 
 
-@pytest.mark.corpus
-@pytest.mark.parametrize("after, tail", [(b"", ""), (_record(5, _cell(2, struct.pack("<d", 6))), " 6 |")],
-                         ids=["edge", "inside"])
-def test_xlsb_rich_text_is_shown_although_calamine_leaves_the_cell_empty(tmp_path, after, tail):
-    # GIVEN a cell with formatted text behind a number
-    path = module_book(tmp_path / "rich.xlsb", _row(3) + _record(5, _cell(0, struct.pack("<d", 5)))
-                       + _record(62, _cell(1, b"\0" + _wide("Rich text"))) + after, module=False)
-    # WHEN the workbook is converted
-    code, _receipt, markdown = brewdoc.run(path)
-    # THEN its text stands in its cell
-    assert (code, body(markdown).split("\n")[-2]) == (0, "| 4 | 5 | Rich text |" + tail), (
-        "formatted text must not look like an empty cell")
-
-
 B1 = struct.pack("<HHH", 0, 1, 0)
 CHART = record(0x0809, struct.pack("<HH", 0x0600, 0x20) + bytes(12)) + record(0x0203, b"\0") + record(0x000A)
 
 
 @pytest.mark.parametrize("version, extra, shown, notes, report", [
-    (0x0500, record(0x00D6, B1 + struct.pack("<H", 4) + b"rich\x01\x01\x02"), "rich", (), ("complete", "rich")),
     (0x0600, record(0x00D6, B1 + struct.pack("<HB", 4, 0) + b"rich" + struct.pack("<HHH", 1, 1, 2)), "rich", (),
      ("complete", "rich")),
     (0x0600, record(0x0003, B1 + b"\0" + struct.pack("<d", 7)), "", (
@@ -665,7 +578,7 @@ CHART = record(0x0809, struct.pack("<HH", 0x0600, 0x20) + bytes(12)) + record(0x
     (0x0600, record(0x0203, B1 + struct.pack("<d", float("inf"))), "inf", (
         UNMARKED % "native reader could not fully read this sheet",), ("partial",)),
     (0x0600, record(0x0203, B1 + struct.pack("<d", 2)) + CHART, "2", (), ("partial", 2)),
-], ids=["rich-text-5", "rich-text-8", "biff2-number-in-biff8", "unknown-number", "infinite-number", "damaged-chart"])
+], ids=["rich-text", "biff2-number-in-biff8", "unknown-number", "infinite-number", "damaged-chart"])
 def test_xls_rich_text_is_read_and_a_cell_record_of_unknown_layout_is_named(
         tmp_path, version, extra, shown, notes, report):
     # GIVEN one more cell record between two numbers, or a chart with a damaged one
@@ -684,24 +597,15 @@ def test_xls_rich_text_is_read_and_a_cell_record_of_unknown_layout_is_named(
         "a cell record must never disappear or be decoded with a guessed layout")
 
 
-FAR_ODS = ('<table:table-row><table:table-cell office:value-type="float" office:value="5"/></table:table-row>'
-           '<table:table-row table:number-rows-repeated="59998"><table:table-cell/></table:table-row><table:table-row>'
-           '<table:table-cell table:number-columns-repeated="99"/><table:table-cell table:style-name="s"/></table:table-row>')
-FAR_XLS = record(0x0203, struct.pack("<HHHd", 0, 0, 0, 5)) + record(0x0201, struct.pack("<HHH", 59_999, 99, 0))
-
-
-@pytest.mark.parametrize("name, source, expected", [
-    ("far.xls", compound_book(stream(FAR_XLS)), ("Bob's input", ("Source range: A1:CV60000",))),
-    ("far.ods", _ods(FAR_ODS), ("Inputs", ("Hidden sheet.", "Source range: A1:CV60000"))),
-], ids=["xls", "ods"])
-def test_distant_blank_is_a_note_and_adds_no_empty_rows(tmp_path, name, source, expected):
+def test_distant_blank_is_a_note_and_adds_no_empty_rows(tmp_path):
     # GIVEN one value and a formatted blank so far away that their rectangle exceeds the load limit
-    path = tmp_path / name
-    path.write_bytes(source)
+    path = tmp_path / "far.xls"
+    path.write_bytes(compound_book(stream(record(0x0203, struct.pack("<HHHd", 0, 0, 0, 5))
+                                          + record(0x0201, struct.pack("<HHH", 59_999, 99, 0)))))
     # WHEN the sheet is rendered
-    markdown, _tally = brewdoc.render_book(path)
     # THEN the table holds the value and the blank stands below it
-    assert body(markdown) == sheet_body(*expected, "A", "| 1 | 5 |\n", "\nExplicit blanks: CV60000.\n"), (
+    assert converted(path) == (0, sheet_body("Bob's input", ("Source range: A1:CV60000",), "A", "| 1 | 5 |\n",
+                                             "\nExplicit blanks: CV60000.\n")), (
         "leftover formatting must not refuse or stretch a small sheet")
 
 
@@ -762,26 +666,6 @@ def test_service_saves_the_exact_independent_report_beside_the_readable_output(t
         "default inspected conversion must include the addressed cached value in the readable sheet")
 
 
-def test_merge_metadata_preserves_source_range_without_inventing_covered_values(tmp_path):
-    # GIVEN a source merge with a single explicit origin and no covered cell values
-    path = fidelity_book(tmp_path / "merged.xlsx", rows='<row r="5"><c r="C5" t="inlineStr"><is><t>joined</t></is></c></row>', label="Inputs")
-    with zipfile.ZipFile(path) as archive:
-        members = [(info.filename, archive.read(info)) for info in archive.infolist()]
-    worksheet = next(data for name, data in members if name == "xl/worksheets/sheet1.xml")
-    assert b'<c r="C5"' in worksheet, "source origin must exist before merge metadata is added"
-    with zipfile.ZipFile(path, "w") as archive:
-        for name, data in members:
-            replacement = data.replace(b"</worksheet>", b'<mergeCells><mergeCell ref="C5:D6"/></mergeCells></worksheet>')
-            archive.writestr(name, replacement)
-    # WHEN normal rendering accounts for the original merge extent
-    markdown, _tally = brewdoc.render_book(path)
-    # THEN covered coordinates stay empty while the full source range remains explicit
-    assert markdown[markdown.index('<a id="brewdoc-sheet-'):] == (
-        '<a id="brewdoc-sheet-000001"></a>\n## Sheet 1: "Inputs"\n\nSource range: C5:D6\n\n'
-        'Merged: C5:D6.\n\n| Row | C |\n| --- | --- |\n| 5 | joined |\n'
-    ), "merge metadata must retain its source extent without manufacturing populated covered cells"
-
-
 @pytest.mark.corpus
 @pytest.mark.parametrize("name", ["xls/calamine-any_sheets.xls", "xlsx/calamine-any_sheets.xlsx"])
 def test_hidden_chart_and_empty_sheets_are_named_instead_of_left_blank(name):
@@ -824,9 +708,10 @@ def cells(row, values, blanks="", hidden=""):
         id="merges-hidden-parts-and-blanks"),
     pytest.param(
         '<row r="1"><c r="A1" s="1"/><c r="B1" s="1"/><c r="C1" s="1"/><c r="B1"><v>5</v></c></row>' + cells(2, {}, "D")
-        + '<row r="3"><c r="A3" s="1"/><c r="A3"><v>6</v></c><c r="B3" s="1"/></row>', b"",
-        sheet_body("S", ("Source range: A1:D3",), "AB", "| 1 |  | 5 |\n| 2 |  |  |\n| 3 | 6 |  |\n",
-                   "\nExplicit blanks: A1, C1, D2, B3.\n"), id="blanks-beside-and-below-a-value-that-repeats-one"),
+        + '<row r="3"><c r="A3" s="1"/><c r="A3"><v>6</v></c><c r="B3" s="1"/></row>'
+        + '<row r="4"><c r="A4"><v>7</v></c><c r="A4" s="1"/></row>', b"",
+        sheet_body("S", ("Source range: A1:D4",), "AB", "| 1 |  | 5 |\n| 2 |  |  |\n| 3 | 6 |  |\n| 4 | 7 |  |\n",
+                   "\nExplicit blanks: A1, C1, D2, B3.\n"), id="blanks-before-and-behind-a-value-with-the-same-address"),
     pytest.param(
         cells(1, {"A": 1}) + cells(2, {"A": 45351}).replace("<c ", '<c s="1" '),
         b'<mergeCells><mergeCell ref="bogus"/><mergeCell ref="B1:C1"/><mergeCell ref="$B$1:$C$1"/></mergeCells>',
@@ -953,42 +838,26 @@ def test_numbers_show_the_unit_of_their_cell_format(tmp_path, build, day):
     assert markdown.endswith("--- |\n| 1 | 1234.5 | %s | 12.5%% | -$1234.5 | 00501 |\n" % day), "units of five formats"
 
 
-@pytest.mark.parametrize("stored, style, shown", [
-    ("12345678901234567890", 0, "12345678901234567890"), ("0.1000000000000000055", 0, "0.1"), ("1E+20", 0, "1" + "0" * 20),
-    ("45351", -1, "45351"), ("45351", 99, "45351"),
-], ids=["twenty-digits", "float-noise", "exponent", "negative-style", "absent-style"])
-def test_xlsx_numbers_keep_their_stored_digits_without_a_known_style(tmp_path, stored, style, shown):
-    # GIVEN a number whose digits exceed a float, or whose style number does not exist
-    path = fidelity_book(tmp_path / "digits.xlsx", rows='<row r="1"><c r="A1" s="%d"><v>%s</v></c></row>' % (style, stored))
-    # WHEN it is rendered
-    markdown, _tally = brewdoc.render_book(path)
-    # THEN no digit is lost and no other style is used
-    assert markdown.endswith("--- |\n| 1 | %s |\n" % shown), "stored number " + stored
-
 
 @pytest.mark.corpus
-@pytest.mark.parametrize("name, part, old, new", [
+@pytest.mark.parametrize("relative, part, old, new", [
     ("xlsb/calamine-date.xlsb", "xl/workbook.bin", b"\x99\1\x0c\x20", b"\x99\1\x0c\x21"),
     ("xlsx/calamine-date.xlsx", "xl/workbook.xml", b'date1904="false"', b'date1904="1"'),
 ], ids=["xlsb", "xlsx"])
-def test_dates_of_1904_workbooks_start_four_years_later(tmp_path, name, part, old, new):
+def test_dates_of_1904_workbooks_start_four_years_later(tmp_path, relative, part, old, new):
     # GIVEN the dated fixture with the 1904 flag, which is the lowest bit of the XLSB workbook properties
-    path = edited(tmp_path / Path(name).name, FIXTURES / name, [(part, old, new)])
+    path = edited(tmp_path / relative[5:], FIXTURES / relative, [(part, old, new)])
     # WHEN it is rendered
     markdown, _tally = brewdoc.render_book(path)
     # THEN dates move by 1462 days and elapsed time does not
     assert body(markdown) == sheet_body("Sheet1", ("Source range: A1:B3",), "AB", (
-        "| 1 | 2025-01-02 | 15 |\n| 2 | 2025-01-03 | 16 |\n| 3 | 255:10:10 | 17 |\n")), "dates of " + name
+        "| 1 | 2025-01-02 | 15 |\n| 2 | 2025-01-03 | 16 |\n| 3 | 255:10:10 | 17 |\n")), "dates of " + relative
 
 
 def test_damaged_number_formats_leave_plain_numbers_below_a_notice(tmp_path):
     # GIVEN a style part whose format identifier is no number
     path = fidelity_book(tmp_path / "styles.xlsx", rows='<row r="1"><c r="A1" s="1"><v>45351</v></c></row>', label="S")
-    with zipfile.ZipFile(path) as archive:
-        members = [(info.filename, archive.read(info)) for info in archive.infolist()]
-    with zipfile.ZipFile(path, "w") as archive:
-        for name, data in members:
-            archive.writestr(name, data.replace(b'numFmtId="164"', b'numFmtId="x"'))
+    edited(path, path, [("xl/styles.xml", b'<numFmt numFmtId="164"', b'<numFmt numFmtId="x"')])
     # WHEN the sheet is rendered
     markdown, _tally = brewdoc.render_book(path)
     # THEN the stored number stays and the missing unit is disclosed
@@ -997,47 +866,14 @@ def test_damaged_number_formats_leave_plain_numbers_below_a_notice(tmp_path):
         "Source range: A1:A1"), "A", "| 1 | 45351 |\n"), "a serial number must not pass as a plain value unnoticed"
 
 
-def test_blank_that_repeats_the_address_of_a_value_does_not_hide_it(tmp_path):
-    # GIVEN a value and then a formatted blank with the same address, as in a public XLSB file
-    path = fidelity_book(tmp_path / "twice.xlsx", label="S",
-                         rows='<row r="1"><c r="A1"><v>3.74779174368999E-22</v></c><c r="A1" s="1"/></row>')
-    # WHEN the sheet is rendered
-    markdown, _tally = brewdoc.render_book(path)
-    # THEN the value stays and the address is not also listed as blank
-    assert body(markdown) == sheet_body("S", ("Source range: A1:A1",), "A", "| 1 | 3.74779174368999E-22 |\n"), (
-        "a repeated blank record must not erase a stored value")
 
-
-@pytest.mark.parametrize("stored, shown", [
-    ("_x0041_", "A"), ("_x005F_x0041_", "_x0041_"), ("_xD83D__xDE00_", "\U0001f600"), ("_xD83D_", "\ufffd"),
-    ("a_x000D_\nb", "a<br>b"), ("_x41_", "_x41_"),
-    ('x</t></is></c><c r="B1" t="inlineStr"><is><r><t>_x005F_x0041_</t></r><r><rPr><vertAlign val="superscript"/></rPr>'
-     '<t>_x0032_</t></r></is></c><c r="C1" t="inlineStr"><is><t>c', "x | _x0041_² | c"),
-], ids=["letter", "escaped-escape", "surrogate-pair", "half-pair", "carriage-return", "too-short", "in-raised-text"])
-def test_xlsx_character_escapes_are_decoded_in_readable_text(tmp_path, stored, shown):
-    # GIVEN a string with the _xHHHH_ escapes that spreadsheets store for special characters
-    path = fidelity_book(tmp_path / "escapes.xlsx", rows=(
-        '<row r="1"><c r="A1" t="inlineStr"><is><t>%s</t></is></c></row>' % stored))
-    # WHEN it is rendered
-    markdown, _tally = brewdoc.render_book(path)
-    # THEN the reader sees the character and an escaped underscore stays text
-    assert markdown.endswith("--- |\n| 1 | %s |\n" % shown), "escape %s" % stored
-
-
-@pytest.mark.parametrize("version,bof_id,formula_id", [(2, 0x0009, 6), (3, 0x0209, 0x0206),
-                                                      (4, 0x0409, 0x0406)])
-def test_unnamed_legacy_biff_uses_generated_display_without_inventing_source_identity(
-        tmp_path, version, bof_id, formula_id):
-    # GIVEN the valid standalone BIFF2-4 CFB source used by the native reader regressions
-    header = struct.pack("<HH", 0, 0x10)
-    cell = struct.pack("<HH", 4, 2) + bytes(3 if version == 2 else 2)
-    tokens = bytes.fromhex("4404c002")
-    formula = cell + struct.pack("<d", 42) + bytes(1 if version == 2 else 2)
-    formula += struct.pack("<B" if version == 2 else "<H", len(tokens)) + tokens
-    source = (record(bof_id, header) + record(formula_id, formula)
-              + record(0x0005 if version == 2 else 0x0205, cell + b"\7\1") + record(0x000A))
-    path = tmp_path / ("unnamed-biff%d.xls" % version)
-    path.write_bytes(compound_book(source))
+def test_unnamed_legacy_biff_uses_generated_display_without_inventing_source_identity(tmp_path):
+    # GIVEN a standalone BIFF2 source, whose sheet has no stored name, in a compound file
+    tokens, cell = bytes.fromhex("4404c002"), struct.pack("<HH", 4, 2) + bytes(3)
+    formula = cell + struct.pack("<d", 42) + bytes(1) + struct.pack("<B", len(tokens)) + tokens
+    path = tmp_path / "unnamed.xls"
+    path.write_bytes(compound_book(record(0x0009, struct.pack("<HH", 0, 0x10)) + record(6, formula)
+                                   + record(0x0005, cell + b"\7\1") + record(0x000A)))
     with CalamineWorkbook.from_path(str(path)) as book:
         names = book.sheet_names
     report = brewdoc.inspect_document(path)

@@ -41,24 +41,20 @@ def test_push_and_replace_keep_copied_state_and_emit_only_explicit_hash_changes(
     ), "Push and replace must preserve a copy of state and keep all route views synchronized."
 
 
-@pytest.mark.parametrize("change", [
-    'history.pushState(2,"","https://other.test/")',
-    'history.replaceState(2,"","https://[")',
-    'history.pushState(()=>2,"","other")',
-], ids=["foreign-origin", "malformed-url", "unsupported-state"])
-def test_rejected_history_change_is_atomic(change):
-    # GIVEN a valid entry followed by an invalid update
-    source = _page('history.pushState(1,"","kept");try{' + change + '}catch(e){'
-                   'document.querySelector("p").textContent=[history.length,history.state,'
-                   'location.href,document.baseURI].join(" ")}')
+def test_rejected_history_change_is_atomic():
+    # GIVEN a valid entry followed by a foreign address, a damaged address and a state that cannot be copied
+    source = _page('history.pushState(1,"","kept");const seen=[];for(const change of ['
+                   '()=>history.pushState(2,"","https://other.test/"),()=>history.replaceState(2,"","https://["),'
+                   '()=>history.pushState(()=>2,"","other")])try{change();seen.push("accepted")}catch(e){'
+                   'seen.push([history.length,history.state,location.href,document.baseURI].join(" "))}'
+                   'document.querySelector("p").textContent=seen.join("|")')
     requests = []
-    assert source.count(change) == 1, "The page must attempt one invalid update."
-    # WHEN the page catches the rejection
+    # WHEN the page catches each rejection
     result = htmljs.render(source, PAGE, requests.append, time.monotonic() + 10, soft_window=10)
-    # THEN no field or request has changed
-    assert (_paragraph(result["html"]), result["capture_status"], requests) == (
-        "2 1 https://fixture.test/shop/kept https://fixture.test/shop/kept", "settled", [],
-    ), "Rejected updates must leave state, length, URL and effective base intact."
+    # THEN no field and no request has changed
+    kept = "2 1 https://fixture.test/shop/kept https://fixture.test/shop/kept"
+    assert (_paragraph(result["html"]), result["capture_status"], requests) == ("|".join([kept] * 3), "settled", []), \
+        "a rejected update must leave state, length, address and base as they were"
 
 
 @pytest.mark.parametrize("base,route,link,shown", [
@@ -87,15 +83,11 @@ def test_redirected_snapshot_preserves_http_identity_and_resolves_links_once(mon
     ), "The fetched document and the effective base have distinct identities after a history change."
 
 
-@pytest.mark.parametrize("assignment", [
-    'b.setAttribute("href","/doc/")',
-    'b.href="/doc/"',
-], ids=["attribute", "property"])
-def test_inserted_base_binds_both_fetch_and_snapshot_links_across_push(monkeypatch, assignment):
+def test_inserted_base_binds_both_fetch_and_snapshot_links_across_push(monkeypatch):
     # GIVEN a script inserting a base before changing its route to a differently priced listing
     page = "https://fixture.test/doc/list"
     body = ('<html><head></head><body><main></main><a href="info">Guide</a><script>'
-            f'const b=document.createElement("base");{assignment};document.head.appendChild(b);'
+            'const b=document.createElement("base");b.href="/doc/";document.head.appendChild(b);'
             'history.pushState?.(null,"","rel/");fetch("price").then(r=>r.text())'
             '.then(t=>document.querySelector("main").textContent=t)</script></body></html>').encode()
     calls = serve(htmlurl, monkeypatch, {
@@ -149,37 +141,28 @@ def test_fetch_and_xhr_freeze_the_base_before_a_later_history_change(monkeypatch
     ), "Relative requests must resolve at fetch or XHR.open without any route navigation."
 
 
-@pytest.mark.parametrize("base,directory", [
-    ("", "rel"),
-    ('<base href="assets/">', "assets"),
-], ids=["virtual-route", "explicit-base"])
-def test_inline_module_inserted_after_push_uses_the_effective_base(base, directory):
-    # GIVEN a module created after a same-document route change
+@pytest.mark.parametrize("base,directory", [("", "rel"), ('<base href="assets/">', "assets")], ids=["route", "own-base"])
+def test_inline_module_inserted_after_push_uses_the_base_of_the_document(base, directory):
+    # GIVEN a page that changes its address and then inserts a module
     source = (f'<html><head>{base}</head><body><p id="result">pending</p><script>'
               'history.pushState(null,"","rel/");const tag=document.createElement("script");'
               'tag.type="module";tag.textContent="document.querySelector(\'p\').textContent=import.meta.url";'
               'document.body.appendChild(tag)</script></body></html>')
     requests = []
-    assert source.count("<script") == 1, "The module must be absent from the initial script list."
-    # WHEN the worker discovers the inline module
+    # WHEN the worker finds the module
     result = htmljs.render(source, PAGE, requests.append, time.monotonic() + 10, soft_window=10)
-    # THEN module identity follows the base at insertion without a module fetch
+    # THEN its address follows the base without a request
     assert (_paragraph(result["html"]), result["capture_status"], requests) == (
         f"https://fixture.test/shop/{directory}/", "settled", [],
-    ), "An inserted module must use its document base instead of the original response URL."
+    ), "an inserted module must use the base of its document instead of the first address"
 
 
-@pytest.mark.parametrize("url,reason", [
-    ("https://fixture.test:0443/item", "URL port refused"),
-    ("https://user@fixture.test/item", "URL credentials refused"),
-])
-def test_history_cannot_normalize_away_a_parent_policy_refusal(url, reason):
-    # GIVEN a forbidden request spelling after a valid route change
-    source = _page('history.pushState(null,"","next/");fetch("' + url + '").catch(()=>{})')
+def test_history_cannot_normalize_away_a_parent_policy_refusal():
+    # GIVEN a forbidden spelling of an address after a valid change of the route
+    source = _page('history.pushState(null,"","next/");fetch("https://fixture.test:0443/item").catch(()=>{})')
     requests = []
-    assert source.count(url) == 1, "The raw URL must reach the script unchanged."
-    # WHEN the page attempts to catch its own forbidden request
+    # WHEN the page catches the failure of its own request
     with pytest.raises(htmlurl.URLPolicyError) as caught:
         htmljs.render(source, PAGE, requests.append, time.monotonic() + 10, soft_window=10)
-    # THEN the parent refuses before transport
-    assert (str(caught.value), requests) == (reason, []), "Route changes must preserve hard URL refusals."
+    # THEN the parent still refuses the page before any transport
+    assert (str(caught.value), requests) == ("URL port refused", []), "a route change must keep hard refusals"

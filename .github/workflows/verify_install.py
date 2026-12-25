@@ -89,7 +89,7 @@ def check_runtime(identity: dict, expected_python: str, target: str) -> None:
     minor = "".join(expected_python.split(".")[:2])
     soabi = {"linux-x64": f"cpython-{minor}-x86_64-linux-gnu",
              "macos-arm64": f"cpython-{minor}-darwin", "windows-x64": f"cp{minor}-win_amd64"}[target]
-    os_matches = {"linux-x64": identity.get("os_name") == "ubuntu" and identity.get("os_version") == "22.04",
+    os_matches = {"linux-x64": identity.get("os_name") == "ubuntu" and identity.get("os_version") == "26.04",
                   "macos-arm64": identity.get("os_version", "").split(".")[0] == "15",
                   "windows-x64": "Windows Server 2025" in identity.get("os_name", "")}[target]
     if (identity.get("implementation") != "CPython" or identity.get("version") != expected_python
@@ -1425,8 +1425,9 @@ def verify(checkout: Path, bundle: Path, *, smoke: bool = False,
         root = Path(temporary).resolve()
         if root.is_relative_to(checkout.resolve()):
             raise ValueError("Installation directory must be outside checkout")
-        for number, (distribution, render_js) in enumerate(
-                (item, enabled) for item in distributions(bundle / "dist") for enabled in ((False,) if smoke else (False, True))):
+        # The render-js extra is empty, so one installation of each archive proves both forms.
+        render_js = not smoke
+        for number, distribution in enumerate(distributions(bundle / "dist")):
             install_started = time.monotonic()
             prefix = root / f"env-{number}"
             command(["uv", "venv", "--python", sys.executable, str(prefix)], root)

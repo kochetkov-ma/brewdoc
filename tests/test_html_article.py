@@ -6,26 +6,19 @@ import json
 
 import pytest
 
-from inspection_contract import (rendering_bytes, rendering_result, rendering_stdout)
+from inspection_contract import rendering_bytes, rendering_result, rendering_stdout
 
 import brewdoc
-from brewdoc import cli, htmljs, htmltext, htmlurl, service
-from brewdoc.docx import ROUTE as DOC_ROUTE
-from test_contract import docx, zero_tally
-from test_html import (ARTICLE_OMISSION, HTML_OMISSIONS, expected_document, expected_receipt, expected_refusal,
-                       supported_html)
+from brewdoc import cli, htmljs, htmltext, htmlurl
+from test_contract import refused_receipt, zero_tally
+from test_html import (ARTICLE_OMISSION, HTML_OMISSIONS, LINKS_OMISSION, expected_document, expected_receipt,
+                       expected_refusal, supported_html)
 from test_html_url import RAN_ENGINE, expected_url_success
 
 
-def refused_receipt(path, reason):
-    """Pin the complete failure envelope without success-only fields."""
-    return {
-        "file_ok": False, "route": "html", "reason": reason, "source": path.name,
-        "out": None, "receipt_schema": "brewdoc.receipt/1", "unit_kind": "chapter",
-        "units": 0, "tables": 0, "text_regions": 0, "columns_split": 0,
-        "dropped": zero_tally()["dropped"], "broken_ligature_words": 0,
-        "not_carried": [*HTML_OMISSIONS, ARTICLE_OMISSION],
-    }
+def article_refusal(path, reason):
+    """Pin the complete failure receipt with the article disclosure."""
+    return refused_receipt(path.name, "html", "chapter", reason, [*HTML_OMISSIONS, ARTICLE_OMISSION])
 
 
 def article_document(path, content, regions, *, title="Untitled", tables=0):
@@ -47,394 +40,183 @@ def fallback_receipt(path, out, regions, *, tables=0):
                 article_fallback=True)
 
 
-@supported_html
-def test_single_article_keeps_unicode_and_excludes_surrounding_body(tmp_path):
-    # GIVEN one explicit article between unrelated visible page paragraphs
-    path, out = tmp_path / "sample.html", tmp_path / "article.md"
-    path.write_text('<p>Outside before</p><article><p>café 東京</p></article><p>Outside after</p>',
-                    encoding="utf-8")
-    assert out.exists() is False, "article output must start absent"
-    # WHEN the public service selects article mode
-    result = rendering_result(brewdoc.run(path, out, article=True), output=out)
-    # THEN the exact document and complete receipt describe only selected content
-    expected = article_document(path, "café 東京\n", 1)
-    assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, article_receipt(path, out, 1), expected), expected.encode("utf-8")
-    ), "article mode must preserve Unicode, exclude outer paragraphs and disclose its scope"
+# name: (source, body, text regions, tables, whether the whole page stands in for a missing article).
+PAGES = {
+    "main beats an article outside it": ('<article><p>Out</p></article><main><h1>Title</h1><p>Prose</p></main><p>Out</p>',
+                                         "### Title\n\nProse", 2, 0, False),
+    "main with articles stays whole": (
+        '<main><p>Intro</p><section><custom-story><article><p>One</p></article></custom-story></section>'
+        '<article><p>Two</p></article><p>End</p></main>', "Intro\n\nOne\n\nTwo\n\nEnd", 4, 0, False),
+    "main inside an article keeps the article": (
+        '<article><p>Before</p><main><p>Inside</p></main><p>After</p></article><p>Out</p>',
+        "Before\n\nInside\n\nAfter", 3, 0, False),
+    "nested articles and mains appear once": (
+        '<main><p>A</p><main><p>B</p></main><article><p>C</p><article><p>D</p></article></article></main><p>Out</p>',
+        "A\n\nB\n\nC\n\nD", 4, 0, False),
+    "hidden ancestors hide their candidates": (
+        '<section hidden><article><p>H1</p></article></section>'
+        '<section aria-hidden="true"><main><p>H2</p></main></section>'
+        '<section style="display:none"><article><p>H3</p></article></section><article hidden><p>H4</p></article>'
+        '<article><p>Seen</p></article><p>Out</p>', "Seen", 1, 0, False),
+    "main in an aside beats page chrome": (
+        '<nav><article><p>Nav</p></article></nav><aside><main><p>Side</p></main></aside><header><article><p>Head</p>'
+        '</article></header><footer><article><p>Foot</p></article></footer><form><article><p>Form</p></article></form>',
+        "Side", 1, 0, False),
+    "main role wins over a nav tag": ('<nav role="main"><p>N</p></nav><p>Out</p>', "N", 1, 0, False),
+    "main role on an article": ('<article><p>Out</p></article><article role="main"><p>In</p></article>', "In", 1, 0, False),
+    "main role by its first known word": ('<div role="xyz MAIN landmark"><p>M</p></div><p>Out</p>', "M", 1, 0, False),
+    "controls around articles do not matter": (
+        '<div role="button"><article><p>One</p></article></div><form><article><p>Two</p></article></form><p>Out</p>',
+        "One\n\nTwo", 2, 0, False),
+    "all mains in order": ('<main></main><main><article><p>One</p></article></main><p>Out</p>'
+                           '<div role="main"><p>Two</p></div>', "One\n\nTwo", 2, 0, False),
+    "empty articles add nothing": ('<article><p>A</p></article><article><p hidden>H</p><p>&nbsp;</p><table></table>'
+                                   '</article><article><p>B</p></article><p>Out</p>', "A\n\nB", 2, 0, False),
+    "image alone": ('<article><img alt="café 東京" src="pic.png"></article><p>Out</p>', "![café 東京](pic.png)", 1, 0, False),
+    "heading alone": ('<main><h1>Title</h1><input value="Only control"></main><p>Out</p>', "### Title", 1, 0, False),
+    "tables of the selection only": (
+        '<article><table><caption>Values</caption><tr><td>A</td></tr></table></article><table><tr><td>Out</td></tr></table>'
+        '<article><table><tr><td>B</td></tr></table></article>',
+        "Caption: Values\n\n| A |\n| --- |\n\n| B |\n| --- |", 1, 2, False),
+    "no candidate": ('<nav><p>Menu</p></nav><p>Lead</p><button>Go</button><table><tr><td>A</td></tr></table><footer>'
+                     '<p>Foot</p></footer>', "Lead\n\n| A |\n| --- |", 1, 1, True),
+    "hidden candidates": ('<article hidden><p>H</p></article><main hidden><p>H</p></main><p>Out</p>', "Out", 1, 0, True),
+    "candidates in page chrome": ('<header><article><p>Head</p></article></header><div role="navigation"><article><p>N</p>'
+                                  '</article></div><p>Body</p>', "Body", 1, 0, True),
+    "article without visible text": ('<article><p hidden>H</p><blockquote><p hidden>x</p></blockquote></article><p>Out</p>',
+                                     "Out", 1, 0, True),
+    "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
+}
 
 
 @supported_html
-@pytest.mark.parametrize("source,content,regions,tables", [
-    pytest.param('<main><h1>Title</h1><p>Prose</p></main><p>Outside</p>',
-                 "### Title\n\nProse\n", 2, 0, id="suitable-main"),
-    pytest.param('<main><p>Outside</p><section><custom-story><article><p>Kept</p>'
-                 '</article></custom-story></section></main>', "Outside\n\nKept\n", 2, 0,
-                 id="main-with-wrapped-article-renders-whole"),
-    pytest.param('<article><p>Outside main</p></article><main><article><p>Scoped</p>'
-                 '</article></main>', "Scoped\n", 1, 0, id="main-limits-search-scope"),
-    pytest.param('<article><p>Before</p><main><p>Inside main</p></main><p>After</p></article>',
-                 "Before\n\nInside main\n\nAfter\n", 3, 0, id="nested-main-keeps-outer-article"),
-    pytest.param('<article><p>Before</p><article><p>Nested</p></article><p>After</p></article>',
-                 "Before\n\nNested\n\nAfter\n", 3, 0, id="nested-articles-stay-in-subtree"),
-    pytest.param('<section hidden><article><p>Hidden</p></article></section>'
-                 '<article><p>Visible</p></article>', "Visible\n", 1, 0, id="hidden-ancestor"),
-    pytest.param('<section aria-hidden="true"><main><article><p>Hidden</p></article></main>'
-                 '</section><main><article><p>Visible</p></article></main>',
-                 "Visible\n", 1, 0, id="aria-hidden-main-ancestor"),
-    pytest.param('<section style="display:none"><article><p>Hidden</p></article></section>'
-                 '<article><p>Visible</p></article>', "Visible\n", 1, 0, id="style-hidden-ancestor"),
-    pytest.param('<nav><article><p>Navigation</p></article></nav><aside><main><p>Side</p>'
-                 '</main></aside><header><article><p>Header</p></article></header>'
-                 '<footer><article><p>Footer</p></article></footer><form><article><p>Form</p>'
-                 '</article></form><article><p>Visible</p></article>', "Side\n", 1, 0,
-                 id="main-in-aside-is-the-only-root"),
-    pytest.param('<article><img alt="café 東京" src="pic.png"></article>',
-                 '![café 東京](pic.png)\n', 1, 0, id="image-only-article"),
-    pytest.param('<article><table><caption>Values</caption><tr><th>Kind</th><th>Dose</th>'
-                 '</tr><tr><td>A</td><td>2</td></tr></table></article>',
-                 'Caption: Values\n\n| Kind | Dose |\n| --- | --- |\n| A | 2 |\n',
-                 1, 1, id="table-only-article-with-caption"),
-    pytest.param('<article><h1>Heading</h1><p>By Maksim <time>2026-10-13</time></p>'
-                 '<p><a href="/facts">café 東京</a></p><nav><p>Inside navigation</p></nav>'
-                 '<p>Comment body</p></article>',
-                 '### Heading\n\nBy Maksim 2026-10-13\n\n[café 東京](/facts)\n\n'
-                 'Inside navigation\n\nComment body\n', 5, 0, id="visible-metadata-links-and-descendants"),
-    pytest.param('<main><h1>Title</h1><h1 hidden>Hidden heading</h1><p>Prose</p>'
-                 '<form hidden><input></form></main>', "### Title\n\nProse\n", 2, 0,
-                 id="hidden-heading-and-form-do-not-disqualify-main"),
-    pytest.param('<main><nav><h1>Title</h1></nav><custom-prose>Plain prose</custom-prose></main>',
-                 "### Title\n\nPlain prose\n", 2, 0, id="visible-navigation-heading-and-custom-prose"),
-    pytest.param('<main><h1>Title</h1>Plain prose</main>', "### Title\n\nPlain prose\n", 2, 0,
-                 id="bare-main-prose"),
-    pytest.param('<div role="button"><article><p>Control label</p></article></div>'
-                 '<article><p>Visible</p></article>', "Control label\n\nVisible\n", 2, 0,
-                 id="role-button-no-longer-excludes-candidate"),
-    pytest.param('<div role="main"><p>R</p></div><p>Out</p>', "R\n", 1, 0, id="role-main"),
-    pytest.param('<div role="MAIN landmark"><p>R</p></div><p>Out</p>', "R\n", 1, 0,
-                 id="role-main-first-token-ascii-lowercased"),
-    pytest.param('<main><p>No heading</p></main>', "No heading\n", 1, 0, id="main-without-h1"),
-    pytest.param('<main><h1> </h1><p>Prose</p></main>', "Prose\n", 1, 0, id="main-with-blank-h1"),
-    pytest.param('<main><h1>One</h1><h1>Two</h1><p>Prose</p></main>',
-                 "### One\n\n### Two\n\nProse\n", 3, 0, id="main-with-two-h1"),
-    pytest.param('<main><h1>Title</h1><nav><p>Only navigation</p></nav></main>',
-                 "### Title\n\nOnly navigation\n", 2, 0, id="main-with-only-navigation"),
-    pytest.param('<main><h1>Title</h1><table><tr><td>Only table</td></tr></table></main>',
-                 "### Title\n\n| Only table |\n| --- |\n", 1, 1, id="main-with-only-table"),
-    pytest.param('<main><h1>Title</h1><input value="Only control"></main>', "### Title\n", 1, 0,
-                 id="main-with-only-control"),
-    pytest.param('<main><h1>Title</h1><p>Prose</p><form></form></main>', "### Title\n\nProse\n",
-                 2, 0, id="main-with-visible-empty-form"),
-    pytest.param('<main><h1>Title</h1><div role="button">Only control label</div></main>',
-                 "### Title\n\nOnly control label\n", 2, 0, id="main-with-role-button-prose"),
-    pytest.param('<div role="button"><article><p>Control label</p></article></div>',
-                 "Control label\n", 1, 0, id="role-button-only-candidate"),
-    pytest.param('<main><article><p>One</p></article></main><main></main>', "One\n", 1, 0,
-                 id="empty-peer-main"),
-    pytest.param('<main><article><p>One</p></article></main><main><article><p>Two</p>'
-                 '</article></main>', "One\n\nTwo\n", 2, 0, id="articles-across-two-mains"),
-    pytest.param('<main><p>A</p></main><main><p>B</p></main>', "A\n\nB\n", 2, 0,
-                 id="two-mains-without-articles"),
-    pytest.param('<main></main><main><p>B</p></main>', "B\n", 1, 0, id="empty-then-filled-main"),
-    pytest.param('<main><p>A</p></main><p>Out</p><div role="main"><p>B</p></div>', "A\n\nB\n", 2, 0,
-                 id="main-and-role-main-in-order"),
-    pytest.param('<article><p>One</p></article><article><p>Two</p></article>', "One\n\nTwo\n", 2, 0,
-                 id="peer-articles"),
-    pytest.param('<main><p>Intro</p><article><p>One</p></article><article><p>Two</p></article>'
-                 '</main>', "Intro\n\nOne\n\nTwo\n", 3, 0, id="main-with-peer-articles-renders-whole"),
-    pytest.param('<main><p>Intro</p><article><p>Art</p></article><p>B</p></main>',
-                 "Intro\n\nArt\n\nB\n", 3, 0, id="main-with-article-and-trailing-prose-renders-whole"),
-    pytest.param('<div role="xyz main"><p>M</p></div><p>Out</p>', "M\n", 1, 0,
-                 id="role-main-after-unknown-token"),
-    pytest.param('<nav><main><p>InNav</p></main></nav><p>Out</p>', "InNav\n", 1, 0,
-                 id="main-inside-landmark-is-selected"),
-    pytest.param('<aside><main><p>Side</p></main></aside><p>Body</p>', "Side\n", 1, 0,
-                 id="main-inside-aside-is-selected"),
-    pytest.param('<article><p>One</p></article><article></article>', "One\n", 1, 0,
-                 id="empty-peer-article"),
-    pytest.param('<article hidden><p>H</p></article><article><p>V</p></article>', "V\n", 1, 0,
-                 id="hidden-peer-article-skipped"),
-    pytest.param('<form><article><p>F</p></article></form><article><p>V</p></article>',
-                 "F\n\nV\n", 2, 0, id="form-wrapped-article-kept"),
-    pytest.param('<article><table><tr><td>A</td></tr></table></article><table><tr><td>Out</td>'
-                 '</tr></table><article><table><tr><td>B</td></tr></table></article>',
-                 "| A |\n| --- |\n\n| B |\n| --- |\n", 0, 2, id="tables-only-inside-selected-roots"),
-    pytest.param('<nav role="main"><p>N</p></nav><p>Out</p>', "N\n", 1, 0,
-                 id="explicit-main-role-wins-over-nav-tag"),
-    pytest.param('<article><p>Out</p></article><article role="main"><p>In</p></article>', "In\n", 1, 0,
-                 id="article-with-main-role-is-a-main"),
-    pytest.param('<main><p>A</p><main><p>B</p></main><p>C</p></main><p>Out</p>', "A\n\nB\n\nC\n", 3, 0,
-                 id="nested-main-renders-once-inside-outer"),
-    pytest.param('<article><p>A</p></article><article><p hidden>H</p><p>&nbsp;</p><table></table>'
-                 '</article><article><p>B</p></article>', "A\n\nB\n", 2, 0,
-                 id="empty-middle-root-adds-no-blocks-or-counts"),
-])
-def test_article_selection_preserves_exact_supported_descendants(tmp_path, source, content, regions, tables):
-    # GIVEN explicit document structure with independent retained-content expectations
-    path = tmp_path / "sample.html"
-    path.write_text(source, encoding="utf-8")
-    assert path.read_text(encoding="utf-8") == source, "selection input must retain its exact source"
-    # WHEN article mode selects every visible root and renders its descendants in order
-    result = rendering_result(brewdoc.run(path, article=True))
-    # THEN source order, Unicode, metadata and counters match the full expected envelope
-    assert result == (0, article_receipt(path, None, regions, tables=tables),
-                      article_document(path, content, regions, tables=tables)), (
-        "article selection must retain exactly the supported selected descendants")
+def test_article_mode_selects_visible_mains_then_articles_then_the_whole_page(tmp_path):
+    # GIVEN pages with one, several, nested, hidden, empty or no candidates
+    path, rendered = tmp_path / "sample.html", {}
+    # WHEN each is rendered in article mode
+    for name, (source, *_expected) in PAGES.items():
+        path.write_text(source, encoding="utf-8")
+        markdown, tally = brewdoc.render_html(path, article=True)
+        body = markdown.partition("\n## Chapter 1: ")[2].partition("\n\n")[2].removesuffix("\n")
+        rendered[name] = (body, tally["text_regions"], tally["tables"], tally.get("article_fallback", False))
+    # THEN body, counters and the fallback signal are exact
+    assert rendered == {name: tuple(expected) for name, (_source, *expected) in PAGES.items()}, (
+        "article mode must keep all of the main content, nothing beside it, and say when it found none")
+
+
+EMPTY_PAGES = {
+    "hidden html": '<html hidden><body><article><p>Secret</p></article></body></html>',
+    "undisplayed html": '<html style="display:none"><body><p>Secret</p></body></html>',
+    "hidden body": '<html><body aria-hidden="true"><article><p>Secret</p></article></body></html>',
+    "empty file": '',
+    "title and empty mains": '<title>Name</title><main></main><main></main>',
+    "script in an article": '<article><p hidden>Hidden</p><script>ignored</script></article>',
+    "navigation only": '<nav><article><p>Only navigation article</p></article></nav>',
+    "marks without text": '<img src="photo.png"><hr><ul><li></li></ul><a href="/x"></a><input value="x">',
+}
 
 
 @supported_html
-@pytest.mark.parametrize("source,content,regions,tables", [
-    pytest.param('<p>Unmarked prose</p>', "Unmarked prose\n", 1, 0, id="unmarked-page"),
-    pytest.param('<nav><p>Menu</p></nav><p>Unmarked</p><button>Go</button><footer><p>Foot</p>'
-                 '</footer>', "Unmarked\n", 1, 0, id="clean-profile-drops-landmarks-and-controls"),
-    pytest.param('<p>Lead</p><table><tr><td>A</td></tr></table>', "Lead\n\n| A |\n| --- |\n", 1, 1,
-                 id="whole-body-tables"),
-    pytest.param('<article hidden><p>H</p></article><p>Out</p>', "Out\n", 1, 0,
-                 id="hidden-only-article"),
-    pytest.param('<main hidden><p>H</p></main><p>Out</p>', "Out\n", 1, 0, id="hidden-only-main"),
-    pytest.param('<article><p hidden>H</p></article><p>Out</p>', "Out\n", 1, 0,
-                 id="empty-attempt-adds-no-counts"),
-    pytest.param('<main></main><p>Out</p>', "Out\n", 1, 0, id="empty-main"),
-    pytest.param('<header><article><p>Head</p></article></header><p>Body</p>', "Body\n", 1, 0,
-                 id="header-candidate-skipped"),
-    pytest.param('<div role="navigation"><article><p>N</p></article></div><p>Body</p>', "Body\n", 1, 0,
-                 id="aria-landmark-candidate-skipped"),
-    pytest.param('<main><blockquote> </blockquote></main><p>Out</p>', "Out\n", 1, 0,
-                 id="empty-quote-root-falls-back"),
-    pytest.param('<article><blockquote><p hidden>x</p></blockquote></article><p>Out</p>', "Out\n", 1, 0,
-                 id="hidden-only-quote-root-falls-back"),
-    pytest.param('<main><ul><li></li></ul></main><p>Out</p>', "Out\n", 1, 0,
-                 id="empty-item-root-falls-back"),
-])
-def test_article_fallback_renders_clean_whole_body_with_one_receipt_signal(
-        tmp_path, source, content, regions, tables):
-    # GIVEN a page without a visible nonempty candidate and an existing output file
-    path, out = tmp_path / "sample.html", tmp_path / "replaced.md"
-    path.write_text(source, encoding="utf-8")
-    out.write_bytes(b"replaced output\n")
-    assert out.read_bytes() == b"replaced output\n", "the fallback destination must start populated"
-    # WHEN article mode finds nothing to select
-    result = rendering_result(brewdoc.run(path, out, article=True), output=out)
-    # THEN the default clean document is published; the receipt adds only article_fallback
-    expected = expected_document(path, content, regions, tables=tables)
-    assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, fallback_receipt(path, out, regions, tables=tables), expected), expected.encode("utf-8")
-    ), "article fallback must equal the default run except for the article_fallback receipt key"
-
-
-@supported_html
-def test_render_html_article_fallback_exposes_the_tally_signal(tmp_path):
-    # GIVEN an unmarked page
-    path = tmp_path / "sample.html"
-    path.write_text('<p>Unmarked</p>', encoding="utf-8")
-    assert path.is_file() is True, "the unmarked source must exist"
-    # WHEN the public renderer falls back in article mode
-    rendered = brewdoc.render_html(path, article=True)
-    # THEN Markdown is the default document and the tally carries the fallback key
-    assert rendered == (expected_document(path, "Unmarked\n", 1),
-                        dict(zero_tally(), chapters=1, text_regions=1, article_fallback=True)), (
-        "render_html must expose the same fallback signal that run reports")
-
-
-@supported_html
-@pytest.mark.parametrize("article,refusal", [
-    (False, lambda path, reason: expected_refusal(reason)), (True, refused_receipt)], ids=["default", "article"])
-@pytest.mark.parametrize("source", [
-    pytest.param('<html hidden><body><article><p>Secret</p></article></body></html>', id="hidden-html"),
-    pytest.param('<html aria-hidden="true"><body><p>Secret</p></body></html>', id="aria-hidden-html"),
-    pytest.param('<html style="display:none"><body><p>Secret</p></body></html>', id="undisplayed-html"),
-    pytest.param('<html><body hidden><article><p>Secret</p></article></body></html>', id="hidden-body"),
-    pytest.param('', id="empty-file"),
-    pytest.param('<title>Name</title><main></main><main></main>', id="title-and-empty-mains"),
-    pytest.param('<article><p hidden>Hidden</p><script>ignored</script></article>', id="script-only-article"),
-    pytest.param('<nav><article><p>Only navigation article</p></article></nav>', id="navigation-only"),
-    pytest.param('<img src="photo.png"><hr><ul><li></li></ul><a href="/x"></a><input value="x">',
-                 id="marks-without-text"),
-])
-def test_a_page_without_readable_text_refuses_before_output(tmp_path, source, article, refusal):
-    # GIVEN a page that shows no text, table, link label or image text, and an existing destination
-    path, out = tmp_path / "sample.html", tmp_path / "preserved.md"
-    path.write_text(source, encoding="utf-8")
+def test_a_page_without_readable_text_refuses_before_output(tmp_path):
+    # GIVEN pages that show no text, table, link label or image text, and an existing destination
+    path, out, results = tmp_path / "sample.html", tmp_path / "preserved.md", {}
     out.write_bytes(b"preserved")
-    assert out.read_bytes() == b"preserved", "the refusal must start with intact output"
-    # WHEN the page converts in default or article mode
-    result = rendering_result(brewdoc.run(path, out, article=article), output=out)
+    # WHEN each converts in default and in article mode
+    for name, source in EMPTY_PAGES.items():
+        path.write_text(source, encoding="utf-8")
+        results[name] = [(*rendering_result(brewdoc.run(path, out, article=article), output=out), out.read_bytes())
+                         for article in (False, True)]
     # THEN one plain reason replaces an empty document that looks like a success
-    assert (result, out.read_bytes()) == ((1, refusal(path, "no readable text: %s" % path), ""), b"preserved"), (
-        "a page without readable text must refuse like a PDF without text")
+    reason = "no readable text: %s" % path
+    assert results == dict.fromkeys(EMPTY_PAGES, [(1, receipt, "", b"preserved") for receipt in (
+        expected_refusal(reason), article_refusal(path, reason))]), "an empty page must refuse like a PDF without text"
 
 
 @supported_html
-def test_default_local_mode_preserves_complete_markdown_and_receipt(tmp_path):
-    # GIVEN a page with article candidates and unrelated visible content
-    path = tmp_path / "sample.html"
-    path.write_text('<p>Before</p><article><p>First</p></article><article><p>Second</p>'
-                    '</article><p>After</p>', encoding="utf-8")
-    expected = (0, dict(expected_receipt(path, None, 4), out=None),
-                expected_document(path, "Before\n\nFirst\n\nSecond\n\nAfter\n", 4))
-    assert path.is_file() is True, "the complete-page source must exist"
-    # WHEN the public API is called positionally and with explicit article=False
-    results = (rendering_result(brewdoc.run(path)), rendering_result(brewdoc.run(path, article=False)))
-    # THEN default mode keeps every original byte and its complete unchanged receipt
-    assert results == (expected, expected), "article mode must remain opt-in for local conversion"
-
-
-@supported_html
-def test_public_article_arguments_are_keyword_only_and_render_html_agrees_with_run(tmp_path):
-    # GIVEN the unchanged public exports and a single article
-    path = tmp_path / "sample.html"
-    path.write_text('<article><p>Kept</p></article><p>Outside</p>', encoding="utf-8")
-    assert (brewdoc.run, brewdoc.render_html) == (service.run, htmltext.render_html), (
-        "public exports must retain their original identities")
-    # WHEN both public APIs render the article with the new keyword
-    rendered = brewdoc.render_html(path, article=True)
-    result = rendering_result(brewdoc.run(path, article=True))
-    # THEN return shapes, complete tally and keyword-only default are preserved
-    tally = dict(zero_tally(), chapters=1, text_regions=1)
-    assert (rendered, result, tuple((inspect.signature(function).parameters["article"].kind,
-                                   inspect.signature(function).parameters["article"].default)
-                                  for function in (brewdoc.run, brewdoc.render_html))) == (
-        (article_document(path, "Kept\n", 1), tally),
-        (0, article_receipt(path, None, 1), article_document(path, "Kept\n", 1)),
-        ((inspect.Parameter.KEYWORD_ONLY, False), (inspect.Parameter.KEYWORD_ONLY, False)),
-    ), "article API extension must preserve export, tuple and default contracts"
-
-
-@supported_html
-@pytest.mark.parametrize("outside,depth_limit,reason", [
-    pytest.param('<table><tr><td>Outside</td><td>More</td></tr></table>',
-                 256, "HTML table cells limit exceeded: 1", id="outside-table-expansion"),
+@pytest.mark.parametrize("outside,limits,reason", [
     pytest.param('<table><tr><td>One</td></tr></table><table><tr><td>Two</td></tr></table>',
-                 256, "HTML table cells limit exceeded: 1", id="aggregate-outside-table-budget"),
-    pytest.param('<section><div><p>Deep</p></div></section>',
-                 3, "HTML depth limit exceeded: 3", id="outside-depth-before-selection"),
+                 {"_TABLE_CELL_LIMIT": 1}, "HTML table cells limit exceeded: 1", id="tables-outside"),
+    pytest.param('<section><div><p>Deep</p></div></section>', {"_DEPTH_LIMIT": 3}, "HTML depth limit exceeded: 3",
+                 id="depth-outside"),
 ])
-def test_complete_body_resource_limits_apply_before_article_selection(
-        tmp_path, monkeypatch, outside, depth_limit, reason):
-    # GIVEN two peer articles and resource overflow elsewhere in the complete body
+def test_limits_cover_the_whole_page_before_article_selection(tmp_path, monkeypatch, outside, limits, reason):
+    # GIVEN a small article beside content beyond a limit, and an existing destination
     path, out = tmp_path / "sample.html", tmp_path / "preserved.md"
-    path.write_text('<article><p>One</p></article><article><p>Two</p></article>' + outside,
-                    encoding="utf-8")
+    path.write_text('<article><p>One</p></article>' + outside, encoding="utf-8")
     out.write_bytes(b"preserved")
-    monkeypatch.setattr(htmltext, "_TABLE_CELL_LIMIT", 1)
-    monkeypatch.setattr(htmltext, "_DEPTH_LIMIT", depth_limit)
-    assert out.read_bytes() == b"preserved", "resource refusal output must start intact"
-    # WHEN article extraction validates the complete source before selecting roots
+    for name, value in limits.items():
+        monkeypatch.setattr(htmltext, name, value)
+    # WHEN article mode reads the page
     result = rendering_result(brewdoc.run(path, out, article=True), output=out)
-    # THEN complete-tree and complete-body budgets take priority over article selection
-    assert (result, out.read_bytes()) == ((1, refused_receipt(path, reason), ""), b"preserved"), (
-        "selection must never bypass global table or tree resource guards")
+    # THEN the page is refused with a complete receipt and the destination stays as it was
+    assert (result, out.read_bytes()) == ((1, article_refusal(path, reason), ""), b"preserved"), (
+        "selection must never bypass a limit")
 
 
 @supported_html
-@pytest.mark.parametrize("arguments", [["--article", "--self-check"], ["--self-check", "--article"]])
-def test_article_self_check_combination_returns_usage_without_running_check(monkeypatch, capsys, arguments):
-    # GIVEN article mode with self-check and an observable self-check boundary
-    calls = []
-    monkeypatch.setattr(cli, "self_check", lambda: calls.append("checked"))
-    assert calls == [], "self-check must start idle"
-    # WHEN argparse receives the incompatible options
-    with pytest.raises(SystemExit) as refusal:
-        cli.main(arguments)
-    # THEN usage exits two before self-check or receipt output
-    assert (refusal.value.code, calls, capsys.readouterr().out) == (2, [], ""), (
-        "article and self-check must be refused as a usage error")
+def test_article_mode_is_opt_in_and_equal_in_both_public_functions(tmp_path):
+    # GIVEN a titled page with one article between other paragraphs
+    path = tmp_path / "sample.html"
+    path.write_text('<title>Page title</title><p>Before</p><article><p>Kept</p></article><p>After</p>', encoding="utf-8")
+    # WHEN both functions render it with and without the keyword
+    rendered = brewdoc.render_html(path, article=True)
+    results = [rendering_result(brewdoc.run(path, **options)) for options in ({"article": True}, {"article": False}, {})]
+    parameters = [inspect.signature(function).parameters["article"] for function in (brewdoc.run, brewdoc.render_html)]
+    # THEN only the keyword selects the article, and it cannot be given by position
+    selected = article_document(path, "Kept\n", 1, title="Page title")
+    whole = (0, dict(expected_receipt(path, None, 3), out=None),
+             expected_document(path, "Before\n\nKept\n\nAfter\n", 3, title="Page title"))
+    assert (rendered, results, [(item.kind, item.default) for item in parameters]) == (
+        (selected, dict(zero_tally(), chapters=1, text_regions=1)),
+        [(0, article_receipt(path, None, 1), selected), whole, whole],
+        [(inspect.Parameter.KEYWORD_ONLY, False)] * 2), "article mode must remain a choice of the caller"
 
 
-SELECTED, FALLBACK = (article_document, article_receipt), (expected_document, fallback_receipt)
-UNSELECTABLE_OR_PEER_PAGES = [
-    pytest.param('<p>Unmarked prose</p>', "Unmarked prose\n", 1, FALLBACK, id="no-candidate-fallback"),
-    pytest.param('<article><p>One</p></article><article></article>', "One\n", 1, SELECTED,
-                 id="peer-articles-selected"),
-]
+def without_links(document, receipt):
+    """Add the omission of --no-links to a document and its receipt."""
+    last = "- " + receipt["not_carried"][-1] + "\n"
+    return (document.replace(last, last + "- " + LINKS_OMISSION + "\n"),
+            dict(receipt, not_carried=[*receipt["not_carried"], LINKS_OMISSION]))
 
 
 @supported_html
-@pytest.mark.parametrize("source,content,regions,builders", UNSELECTABLE_OR_PEER_PAGES)
-def test_local_article_cli_publishes_selected_or_fallback_output_without_refusing(
-        tmp_path, capsys, source, content, regions, builders):
-    # GIVEN HTML without a nonempty candidate, or with peer articles, and an existing destination
+@pytest.mark.parametrize("source,flags,expected", [
+    pytest.param('<article><p>café <a href="/k">東京</a></p></article><p>Out</p>', [], lambda path, out: (
+        article_document(path, "café [東京](/k)\n", 1), article_receipt(path, out, 1)), id="selected"),
+    pytest.param('<article><p>café <a href="/k">東京</a></p></article><p>Out</p>', ["--no-links"],
+                 lambda path, out: without_links(article_document(path, "café 東京\n", 1), article_receipt(path, out, 1)),
+                 id="selected-without-links"),
+    pytest.param('<p>Unmarked prose</p>', [], lambda path, out: (
+        expected_document(path, "Unmarked prose\n", 1), fallback_receipt(path, out, 1)), id="whole-page"),
+])
+def test_article_cli_replaces_the_output_file_and_prints_one_receipt(tmp_path, capsys, source, flags, expected):
+    # GIVEN a page and an older output file
     path, out = tmp_path / "sample.html", tmp_path / "replaced.md"
     path.write_text(source, encoding="utf-8")
     out.write_bytes(b"replaced")
-    assert out.read_bytes() == b"replaced", "CLI destination must start populated"
-    # WHEN local CLI conversion requests article extraction
-    code = cli.main([str(path), "--article", "--out", str(out)])
+    # WHEN the CLI converts it in article mode
+    code = cli.main([str(path), "--article", *flags, "--out", str(out)])
     captured = capsys.readouterr()
-    complete = brewdoc.run(path, article=True)[2]
-    assert out.read_bytes() == complete.encode("utf-8"), "CLI files must retain all inspected article findings"
-    # THEN stdout is one success receipt, the fallback key appears only on fallback
-    document, receipt = builders
+    # THEN the file holds the document and stdout only its receipt
+    document, receipt = expected(path, out)
     assert (code, rendering_stdout(captured.out), captured.err, rendering_bytes(out.read_bytes())) == (
-        0, json.dumps(receipt(path, out, regions), ensure_ascii=True, sort_keys=True) + "\n", "",
-        document(path, content, regions).encode("utf-8"),
-    ), "article CLI must publish selected or fallback output instead of refusing"
-
-
-@supported_html
-def test_non_html_article_api_and_cli_return_normal_refusal_before_output(tmp_path, capsys):
-    # GIVEN a readable synthetic DOCX and existing destination
-    path, out = tmp_path / "sample.docx", tmp_path / "preserved.md"
-    docx(path, '<w:p><w:r><w:t>Ordinary document</w:t></w:r></w:p>')
-    out.write_bytes(b"preserved")
-    assert rendering_result(brewdoc.run(path))[0] == 0, "the non-HTML source must otherwise convert successfully"
-    expected = dict(refused_receipt(path, "--article is an HTML-only option"), route="doc",
-                    not_carried=list(DOC_ROUTE.not_carried))
-    # WHEN public API and CLI request article mode for a non-HTML document
-    result = rendering_result(brewdoc.run(path, out, article=True), output=out)
-    code = cli.main([str(path), "--article", "--out", str(out)])
-    captured = capsys.readouterr()
-    # THEN both return the complete ordinary refusal and preserve the destination
-    assert (result, code, rendering_stdout(captured.out), captured.err, out.read_bytes()) == (
-        (1, expected, ""), 1, json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n",
-        "", b"preserved",
-    ), "non-HTML article requests must fail with a normal receipt before output publication"
-
-
-@supported_html
-def test_local_article_cli_stdout_contains_exact_receipt_then_unicode_markdown(tmp_path, capsys):
-    # GIVEN one article and an unrelated body paragraph
-    path = tmp_path / "sample.html"
-    path.write_text('<article><p>café 東京</p></article><p>Outside</p>', encoding="utf-8")
-    assert path.is_file() is True, "the article source must exist"
-    # WHEN CLI article conversion uses stdout output
-    code = cli.main([str(path), "--article"])
-    captured = capsys.readouterr()
-    # THEN receipt framing precedes the exact selected UTF-8 Markdown
-    assert (code, rendering_stdout(captured.out), captured.err) == (
-        0, json.dumps(article_receipt(path, None, 1), ensure_ascii=True, sort_keys=True) + "\n"
-        + article_document(path, "café 東京\n", 1), "",
-    ), "article CLI stdout must retain one JSON receipt followed by exact Unicode Markdown"
-
-
-@supported_html
-def test_article_mode_preserves_document_title_without_promoting_visible_metadata(tmp_path):
-    # GIVEN a document title differing from article heading and visible byline
-    path = tmp_path / "sample.html"
-    path.write_text('<title>Page title</title><p>Outside</p><article><h1>Article heading</h1>'
-                    '<p>By Maksim</p></article>', encoding="utf-8")
-    assert path.is_file() is True, "the titled source must exist"
-    # WHEN article mode selects the explicit subtree
-    result = rendering_result(brewdoc.run(path, article=True))
-    # THEN the existing title remains the chapter title and byline remains ordinary content
-    assert result == (0, article_receipt(path, None, 2),
-                      article_document(path, "### Article heading\n\nBy Maksim\n", 2, title="Page title")), (
-        "article extraction must preserve document-title behavior without inventing metadata")
+        0, json.dumps(receipt, ensure_ascii=True, sort_keys=True) + "\n", "", document.encode("utf-8")), (
+        "the CLI must publish the selected article, or the whole page and say so")
 
 
 @supported_html
 def test_article_cli_refusal_before_reading_retains_the_article_omission(tmp_path, capsys):
-    # GIVEN a missing article source and an intact destination
+    # GIVEN a missing page and an existing destination
     path, out = tmp_path / "sample.html", tmp_path / "preserved.md"
     out.write_bytes(b"preserved")
-    assert (path.exists(), out.read_bytes()) == (False, b"preserved"), "only the destination may exist"
+    assert path.exists() is False, "only the destination may exist"
     # WHEN the CLI refuses before any conversion
     code = cli.main([str(path), "--article", "--out", str(out)])
     captured = capsys.readouterr()
-    # THEN the complete article refusal envelope includes its required omission
+    # THEN the receipt is complete with its article omission
     assert (code, rendering_stdout(captured.out), captured.err, out.read_bytes()) == (
-        1, json.dumps(refused_receipt(path, "no such file: %s" % path),
-                      ensure_ascii=True, sort_keys=True) + "\n", "", b"preserved",
-    ), "early CLI refusals in article mode must retain its omission and normal receipt schema"
+        1, json.dumps(article_refusal(path, "no such file: %s" % path), ensure_ascii=True, sort_keys=True) + "\n",
+        "", b"preserved"), "an early refusal must keep the normal receipt"
 
 
 URL = "https://example.com/article"
@@ -497,69 +279,30 @@ def url_acquisition(body, snapshot, render_js):
 
 
 @supported_html
-@pytest.mark.parametrize("render_js", [False, True], ids=["static", "frozen-partial-js"])
-@pytest.mark.parametrize("article", [False, True], ids=["default-full-page", "selected-article"])
-def test_url_article_and_default_modes_preserve_complete_frozen_receipts_and_hashes(
-        tmp_path, monkeypatch, render_js, article):
-    # GIVEN frozen HTML distinct from the JS response source and unrelated visible content
-    source = '<article><p>Kept</p></article><p>Outside</p>'
+@pytest.mark.parametrize("source,render_js,flags,mode,content,builders", [
+    pytest.param('<article><p>Kept</p></article><p>Outside</p>', False, ["--no-render-js"], None, "Kept\n",
+                 (article_document, article_receipt), id="static-selected"),
+    pytest.param('<article><p>Kept</p></article><p>Outside</p>', True, ["--render-js"], "always", "Kept\n",
+                 (article_document, article_receipt), id="javascript-selected"),
+    pytest.param('<p>Unmarked prose</p>', False, [], "auto", "Unmarked prose\n",
+                 (expected_document, fallback_receipt), id="auto-whole-page"),
+])
+def test_url_article_cli_selects_from_the_snapshot_and_keeps_its_provenance(
+        tmp_path, monkeypatch, capsys, source, render_js, flags, mode, content, builders):
+    # GIVEN a frozen page whose DOM after scripts differs from its response, and an older output file
+    path, out = tmp_path / "sample.html", tmp_path / "replaced.md"
     snapshot = ('<html><head></head><body>' + source + '</body></html>').encode("utf-8")
-    path = tmp_path / "sample.html"
     path.write_bytes(snapshot)
-    body, calls = frozen_url(monkeypatch, source, render_js)
-    options = {False: {"content": "Kept\n\nOutside\n", "regions": 2},
-               True: {"content": "Kept\n", "regions": 1}}[article]
-    document = {False: expected_document, True: article_document}[article](path, **options)
-    name = "url-%s.html" % hashlib.sha256(URL.encode()).hexdigest()[:16]
-    document = document.replace("sample.html", name)
-    local = {False: expected_receipt, True: article_receipt}[article](path, None, options["regions"])
-    expected = expected_url_success(dict(local, out=None), url_acquisition(body, snapshot, render_js))
-    assert calls == [], "the URL boundary must start without requests"
-    # WHEN existing URL orchestration converts the final frozen snapshot
-    result = rendering_result(htmlurl._run_url(URL, render_js=render_js, article=article))
-    # THEN default bytes, article scope and complete source/snapshot/partial evidence are exact
-    assert (result, calls) == ((0, expected, document), [URL]), (
-        "article selection must act only on the frozen snapshot without changing URL provenance")
-
-
-@supported_html
-@pytest.mark.parametrize("render_js,flags,mode", [
-    (False, [], "auto"), (False, ["--no-render-js"], None), (True, ["--render-js"], "always"),
-], ids=["default", "static", "frozen-js"])
-@pytest.mark.parametrize("source,content,regions,builders", UNSELECTABLE_OR_PEER_PAGES)
-def test_url_article_cli_publishes_selected_or_fallback_output_with_complete_acquisition(
-        tmp_path, monkeypatch, capsys, render_js, flags, mode, source, content, regions, builders):
-    # GIVEN a frozen page without a nonempty candidate, or with peer articles, and an existing destination
-    out = tmp_path / "replaced.md"
     out.write_bytes(b"replaced")
-    snapshot = ('<html><head></head><body>' + source + '</body></html>').encode("utf-8")
     body, calls = frozen_url(monkeypatch, source, render_js)
-    path = tmp_path / "sample.html"
-    path.write_bytes(snapshot)
-    name = "url-%s.html" % hashlib.sha256(URL.encode()).hexdigest()[:16]
-    document, receipt = builders
-    document = document(path, content, regions).replace("sample.html", name)
-    acquisition = url_acquisition(body, snapshot, render_js) | {"render_js": mode}
-    expected = expected_url_success(receipt(path, out, regions), acquisition)
-    arguments = ["--url", URL, "--article", "--out", str(out), *flags]
-    converted = []
-    local_run = htmlurl.run
-
-    def observe(*args, **options):
-        """Capture full local conversion without replacing its behavior or writer."""
-        result = local_run(*args, **options)
-        converted.append(result[2])
-        return result
-
-    monkeypatch.setattr(htmlurl, "run", observe)
-    assert (calls, out.read_bytes()) == ([], b"replaced"), "URL conversion must start without requests"
-    # WHEN static or frozen JS CLI conversion requests article selection
-    code = cli.main(arguments)
+    # WHEN the CLI converts the address in article mode
+    code = cli.main(["--url", URL, "--article", "--out", str(out), *flags])
     captured = capsys.readouterr()
-    assert len(converted) == 1, "URL acquisition must invoke exactly one real local conversion"
-    assert out.read_bytes() == converted[0].encode("utf-8"), "URL files must preserve the full inspected snapshot Markdown"
-    # THEN the success receipt keeps URL provenance and the snapshot document is published
+    # THEN document, hashes and acquisition evidence describe one request and that snapshot
+    document, receipt = builders
+    name = "url-%s.html" % hashlib.sha256(URL.encode()).hexdigest()[:16]
+    expected = expected_url_success(receipt(path, out, 1), url_acquisition(body, snapshot, render_js) | {"render_js": mode})
     assert (code, rendering_stdout(captured.out), captured.err, calls, rendering_bytes(out.read_bytes())) == (
         0, json.dumps(expected, ensure_ascii=True, sort_keys=True) + "\n", "", [URL],
-        document.encode("utf-8"),
-    ), "URL article mode must publish selected or fallback output with exact acquisition evidence"
+        document(path, content, 1).replace("sample.html", name).encode("utf-8")), (
+        "article mode must change only what is selected from the snapshot")

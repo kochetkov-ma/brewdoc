@@ -33,6 +33,7 @@ import unicodedata
 import urllib.request
 import zipfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
@@ -1066,45 +1067,50 @@ def probe_inspection_cli(arguments: list[str], work: Path, environment: dict, pa
     prefix = list(arguments)
     executable = shutil.which(prefix[0], path=environment.get('PATH')) or prefix[0]
     prefix[0] = os.path.abspath(executable)
-    rows = []
-    with tempfile.TemporaryDirectory(prefix='inspection-cli-', dir=work) as temporary:
-        for case in packet['cases']:
-            parent = Path(temporary) / case['id'][1:]
-            parent.mkdir()
-            reports = []
-            for number in range(2):
-                directory = parent / str(number)
-                directory.mkdir()
-                source = directory / case['path']
-                source.write_bytes(helper.sealed_bytes(case['source']))
-                destination, report_path, payload_path = directory / 'markdown.md', directory / 'report.json', directory / 'payload.bin'
-                if report_path.exists() or report_path.is_symlink() or payload_path.exists() or payload_path.is_symlink():
-                    raise ValueError('Inspection artifact destinations must start absent')
-                destination.write_bytes(helper.INSPECTION_SENTINEL)
-                result = subprocess.run([*prefix, case['path'], '--out', 'markdown.md', '--artifact',
-                    'inspection/report=report.json', '--artifact', case['payload']['key'] + '=payload.bin'],
-                    cwd=directory, env=environment, capture_output=True, timeout=60)
-                receipt = helper.inspection_receipt(case)
-                line = (json.dumps(receipt, ensure_ascii=True, sort_keys=True) + os.linesep).encode('ascii')
-                if result.returncode != case['readable']['code'] or result.stderr or result.stdout != line:
-                    raise ValueError('Inspection CLI receipt, stdout framing, exit or stderr differs')
-                if any(path.is_symlink() or not path.is_file() for path in (report_path, payload_path, destination)):
-                    raise ValueError('Inspection CLI artifacts are missing or linked')
-                raw, payload, target = report_path.read_bytes(), payload_path.read_bytes(), destination.read_bytes()
-                if raw != helper.sealed_bytes(case['report']) or payload != helper.sealed_bytes(case['payload']):
-                    raise ValueError('Inspection CLI report or selected payload bytes differ')
-                if result.returncode == 0:
-                    if (len(target), hashlib.sha256(target).hexdigest()) != (
-                            case['readable']['markdown_size'], case['readable']['markdown_sha256']):
-                        raise ValueError('Inspection CLI Markdown bytes differ')
-                    body = target
-                else:
-                    if target != helper.INSPECTION_SENTINEL:
-                        raise ValueError('Inspection CLI refusal changed its Markdown sentinel')
-                    body = b''
-                actual_key = next(item['key'] for item in json.loads(result.stdout)['artifacts'] if item['out'] == 'payload.bin')
-                reports.append(raw)
-            rows.append(helper.observed_inspection_case(case, source.read_bytes(), reports, payload, result.returncode, body, target, actual_key))
+
+    def observe(case: dict) -> dict:
+        """Run one sealed source twice, each time in its own new directory."""
+        parent = Path(temporary) / case['id'][1:]
+        parent.mkdir()
+        reports = []
+        for number in range(2):
+            directory = parent / str(number)
+            directory.mkdir()
+            source = directory / case['path']
+            source.write_bytes(helper.sealed_bytes(case['source']))
+            destination, report_path, payload_path = directory / 'markdown.md', directory / 'report.json', directory / 'payload.bin'
+            if report_path.exists() or report_path.is_symlink() or payload_path.exists() or payload_path.is_symlink():
+                raise ValueError('Inspection artifact destinations must start absent')
+            destination.write_bytes(helper.INSPECTION_SENTINEL)
+            result = subprocess.run([*prefix, case['path'], '--out', 'markdown.md', '--artifact',
+                'inspection/report=report.json', '--artifact', case['payload']['key'] + '=payload.bin'],
+                cwd=directory, env=environment, capture_output=True, timeout=60)
+            receipt = helper.inspection_receipt(case)
+            line = (json.dumps(receipt, ensure_ascii=True, sort_keys=True) + os.linesep).encode('ascii')
+            if result.returncode != case['readable']['code'] or result.stderr or result.stdout != line:
+                raise ValueError('Inspection CLI receipt, stdout framing, exit or stderr differs')
+            if any(path.is_symlink() or not path.is_file() for path in (report_path, payload_path, destination)):
+                raise ValueError('Inspection CLI artifacts are missing or linked')
+            raw, payload, target = report_path.read_bytes(), payload_path.read_bytes(), destination.read_bytes()
+            if raw != helper.sealed_bytes(case['report']) or payload != helper.sealed_bytes(case['payload']):
+                raise ValueError('Inspection CLI report or selected payload bytes differ')
+            if result.returncode == 0:
+                if (len(target), hashlib.sha256(target).hexdigest()) != (
+                        case['readable']['markdown_size'], case['readable']['markdown_sha256']):
+                    raise ValueError('Inspection CLI Markdown bytes differ')
+                body = target
+            else:
+                if target != helper.INSPECTION_SENTINEL:
+                    raise ValueError('Inspection CLI refusal changed its Markdown sentinel')
+                body = b''
+            actual_key = next(item['key'] for item in json.loads(result.stdout)['artifacts'] if item['out'] == 'payload.bin')
+            reports.append(raw)
+        return helper.observed_inspection_case(case, source.read_bytes(), reports, payload, result.returncode, body, target, actual_key)
+
+    # Each run has its own directory, so the start-up time of 30 processes is shared by all cores.
+    with (tempfile.TemporaryDirectory(prefix='inspection-cli-', dir=work) as temporary,
+          ThreadPoolExecutor(os.cpu_count()) as pool):
+        rows = list(pool.map(observe, packet['cases']))
     observed = {'schema': helper.DELIVERY_INSPECTION_SCHEMA, 'suite_sha256': hashlib.sha256(helper.canonical_json(packet)).hexdigest(),
                 'module_sources_sha256': packet['module_sources_sha256'], 'cases': rows}
     helper.check_inspection_result(observed, packet)

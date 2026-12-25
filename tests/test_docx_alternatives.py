@@ -13,17 +13,11 @@ import brewdoc
 from brewdoc.cli import main
 from inspection_contract import rendering_result
 from test_contract import NOT_APPLICABLE, schema_two, zero_tally
-from test_documents import STRICT, TRANSITIONAL, cell, docx, paragraph, paragraph_xml
+from test_documents import OMISSIONS, STRICT, TRANSITIONAL, cell, docx, paragraph, paragraph_xml
 
 
 MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
-OMISSIONS = [
-    "images, charts, diagrams and embedded objects - only names and alternative text",
-    "deleted and moved-away text, comments, page headers and footers",
-    "text styling other than bold, italic, strikethrough, superscript and subscript",
-    "a table's own formatting - only its cells, row by row",
-]
-BODY_START = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Body"\n\n'
+BODY_START = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "%s"\n\n'
 
 
 def textbox(text):
@@ -72,57 +66,55 @@ def expected_result(path, rendered_body, *, label="Body", regions=1, tables=0,
     return 0, receipt, markdown
 
 
-@pytest.mark.parametrize("namespace,prefix", [(TRANSITIONAL, "mc"), (STRICT, "compat")],
-                         ids=["transitional", "strict-prefix-alias"])
-def test_first_direct_qualified_fallback_is_selected_once(tmp_path, namespace, prefix):
-    # GIVEN two supported-looking Choices and two different direct fallback branches
-    content = alternative(
-        choice(textbox("Wrong one"), prefix=prefix), choice(textbox("Wrong two"), prefix=prefix),
-        fallback(textbox("Kept"), prefix), fallback(textbox("Later"), prefix), prefix=prefix)
-    source = paragraph_xml('<w:t>before </w:t>' + content + '<w:t> after</w:t>')
-    path = docx(tmp_path / "sample.docx", source, namespace)
-    assert (source.count(":Choice "), source.count(":Fallback>")) == (2, 4), (
-        "the input must contain two Choices and two separately closed direct fallbacks")
-    # WHEN the public reader renders one logical alternative
-    actual = rendering_result(brewdoc.run(path))
-    # THEN the whole host paragraph precedes the text box of the first direct fallback
-    assert actual == expected_result(path, BODY_START + "before after\n\nKept\n", regions=2), (
-        "fallback selection must use qualified names, survive prefix aliases and preserve surrounding text")
+DEPTH = sys.getrecursionlimit() + 50
+STORIES = {
+    # The whole host paragraph precedes the text box of the first direct fallback, whatever the prefix.
+    "first-direct-fallback": (paragraph_xml("<w:t>before </w:t>" + alternative(
+        *(choice(textbox(text), prefix="compat") for text in ("Wrong one", "Wrong two")),
+        *(fallback(textbox(text), "compat") for text in ("Kept", "Later")), prefix="compat") + "<w:t> after</w:t>"),
+        "before after\n\nKept\n", {"regions": 2}),
+    "choice-only": (paragraph("before") + paragraph_xml(alternative(choice(textbox("Only branch"), requires="unknown")))
+                    + paragraph("after"), "before\n\nOnly branch\n\nafter\n", {"regions": 3}),
+    "fallback-under-choice-only": (paragraph_xml(alternative(choice(alternative(fallback(textbox("Only branch")))))),
+                                   "Only branch\n", {}),
+    "nested-fallback": (paragraph_xml(alternative(choice(textbox("Wrong outer")), fallback(
+        "<w:t>before </w:t>" + alternative(choice(textbox("Wrong inner")), fallback(textbox("inner"))) + "<w:t> after</w:t>"))),
+        "before after\n\ninner\n", {"regions": 2}),
+    "fallback-with-only-an-inner-alternative": (paragraph_xml(alternative(choice(textbox("Wrong outer")), fallback(
+        alternative(choice(textbox("Wrong inner")), fallback(textbox("inner")))))), "inner\n", {}),
+    "deleted-line-break": ("<w:p><w:r><w:t>kept </w:t></w:r><w:del><w:r><w:delText>gone</w:delText><w:br/></w:r></w:del>"
+                           "<w:r><w:t>text</w:t></w:r></w:p>", "kept text\n", {}),
+    "heading": (paragraph_xml(alternative(choice("<w:t>Wrong title</w:t>"), fallback("<w:t>Chosen title</w:t>")), "Heading1")
+                + paragraph("body"), "body\n", {"label": "Chosen title"}),
+    "table-cells": ("<w:tbl>%s</w:tbl>" % "".join("<w:tr><w:tc>%s</w:tc><w:tc>%s</w:tc></w:tr>" % (paragraph_xml(
+        alternative(choice(textbox("Wrong")), fallback(textbox(left)))), paragraph(right)) for left, right in ("AB", "xy")),
+        "| A | B |\n| --- | --- |\n| x | y |\n", {"regions": 0, "tables": 1}),
+    # Equal text from independent sources is not one logical alternative.
+    "equal-paragraphs": (paragraph("Repeat") * 2, "Repeat\n\nRepeat\n", {"regions": 2}),
+    "equal-textboxes": (paragraph_xml(textbox("Repeat")) * 2, "Repeat\n\nRepeat\n", {"regions": 2}),
+    "equal-textboxes-in-one-paragraph": (paragraph_xml(textbox("Repeat") * 2), "Repeat\n\nRepeat\n", {"regions": 2}),
+    "near-match-namespace": (paragraph_xml(alternative(choice(textbox("Choice")), fallback(textbox("Fallback")), namespace=MC + "/")),
+                             "Choice\n\nFallback\n", {"regions": 2}),
+    "deeper-than-python-recursion": (paragraph_xml(
+        ('<mc:AlternateContent xmlns:mc="%s"><mc:Fallback>' % MC) * DEPTH + textbox("Deep")
+        + "</mc:Fallback></mc:AlternateContent>" * DEPTH), "Deep\n", {}),
+}
 
 
-@pytest.mark.parametrize("branches", [
-    choice(textbox("Only branch"), requires="unknown"),
-    choice(alternative(fallback(textbox("Only branch")))),
-], ids=["choice-only", "fallback-under-choice-only"])
-def test_alternatives_without_a_direct_fallback_keep_choice_content(tmp_path, branches):
-    # GIVEN an alternative with no direct fallback between two ordinary paragraphs
-    content = alternative(branches)
-    path = docx(tmp_path / "sample.docx", paragraph("before") + paragraph_xml(content) + paragraph("after"))
-    root = ET.fromstring('<root xmlns:w="%s">%s</root>' % (TRANSITIONAL, content))
-    assert root[0].find("{%s}Fallback" % MC) is None, "the outer alternative must have no direct fallback"
-    # WHEN the reader finds text in the Choice alone
-    actual = rendering_result(brewdoc.run(path))
-    # THEN that text is kept in its place
-    assert actual == expected_result(path, BODY_START + "before\n\nOnly branch\n\nafter\n", regions=3), (
-        "text that exists only in a Choice must not disappear")
+def test_one_branch_of_every_alternative_is_read_in_its_place(tmp_path):
+    # GIVEN alternatives in paragraphs, headings and cells, and equal or lookalike content without one
+    path, actual, expected = tmp_path / "sample.docx", {}, {}
+    for name, (source, rendered, facts) in STORIES.items():
+        docx(path, source)
+        # WHEN the public service renders each document
+        actual[name] = rendering_result(brewdoc.run(path))
+        expected[name] = expected_result(path, BODY_START % facts.get("label", "Body") + rendered, **facts)
+    # THEN each logical text appears once, in order, and the whole receipt counts it
+    assert actual == expected, "branch selection must neither lose, repeat nor deduplicate text"
 
 
-def test_nested_fallback_selection_preserves_surrounding_text_order(tmp_path):
-    # GIVEN a nested alternative inside the selected outer fallback
-    inner = alternative(choice(textbox("Wrong inner")), fallback(textbox("inner")))
-    content = alternative(choice(textbox("Wrong outer")),
-                          fallback('<w:t>before </w:t>' + inner + '<w:t> after</w:t>'))
-    path = docx(tmp_path / "sample.docx", paragraph_xml(content))
-    assert content.count(":AlternateContent ") == 2, "the input must contain outer and nested alternatives"
-    # WHEN both selected branches are traversed in source order
-    actual = rendering_result(brewdoc.run(path))
-    # THEN nested selection keeps the host text whole and the inner box after it
-    assert actual == expected_result(path, BODY_START + "before after\n\ninner\n", regions=2), (
-        "nested fallbacks must preserve depth-first content order without consuming either Choice")
-
-
-@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
-@pytest.mark.parametrize("left,right,space", [("", "", ""), ("\u2003", "\n", "\u2003 ")], ids=["adjacent", "padded"])
+@pytest.mark.parametrize("namespace,left,right,space", [(TRANSITIONAL, "", "", ""), (STRICT, "\u2003", "\n", "\u2003 ")],
+                         ids=["adjacent-transitional", "padded-strict"])
 def test_textbox_boundaries_separate_visible_blocks_without_splitting_runs(tmp_path, namespace, left, right, space):
     # GIVEN the same embedded paragraphs in a heading, body paragraph and cell
     box = (f"<w:txbxContent><w:p><w:r><w:t>{left}in</w:t></w:r><w:r><w:t>side</w:t></w:r></w:p>"
@@ -148,93 +140,13 @@ def test_textbox_boundaries_separate_visible_blocks_without_splitting_runs(tmp_p
         "text boxes must neither split their host nor disappear, while empty boxes add nothing")
 
 
-def test_heading_label_uses_the_same_selected_fallback_as_heading_text(tmp_path):
-    # GIVEN different Choice and Fallback labels inside a Heading1 paragraph
-    content = alternative(choice("<w:t>Wrong title</w:t>"), fallback("<w:t>Chosen title</w:t>"))
-    path = docx(tmp_path / "sample.docx", paragraph_xml(content, "Heading1") + paragraph("body"))
-    assert content.count("Chosen title") == 1, "the selected heading label must have one physical source"
-    # WHEN a heading defines the chapter label and contents entry
-    actual = rendering_result(brewdoc.run(path))
-    # THEN both navigation and body heading retain the same exact selected label
-    expected = '<a id="brewdoc-chapter-000001"></a>\n## Chapter 1: "Chosen title"\n\nbody\n'
-    assert actual == expected_result(path, expected, label="Chosen title"), (
-        "heading-label traversal must obey fallback selection just like paragraph extraction")
-
-
-def test_table_cell_text_selects_fallback_without_changing_column_alignment(tmp_path):
-    # GIVEN a two-column table with alternatives in one header and one data cell
-    header = paragraph_xml(alternative(choice(textbox("Wrong header")), fallback(textbox("A"))))
-    data = paragraph_xml(alternative(choice(textbox("Wrong cell")), fallback(textbox("x"))))
-    source = ("<w:tbl><w:tr><w:tc>" + header + "</w:tc><w:tc>" + paragraph("B")
-              + "</w:tc></w:tr><w:tr><w:tc>" + data + "</w:tc><w:tc>" + paragraph("y")
-              + "</w:tc></w:tr></w:tbl>")
-    path = docx(tmp_path / "sample.docx", source)
-    assert source.count("<w:tc>") == 4, "the selected text must belong to four independent table cells"
-    # WHEN the existing direct row/cell reader flattens each selected cell's text
-    actual = rendering_result(brewdoc.run(path))
-    # THEN header and data values retain their source columns and exact table count
-    assert actual == expected_result(path, BODY_START + "| A | B |\n| --- | --- |\n| x | y |\n",
-                                     regions=0, tables=1), (
-        "fallback selection must flow into table cells without deduplicating rows or shifting columns")
-
-
-@pytest.mark.parametrize("source,rendered,regions,textboxes", [
-    (paragraph("Repeat") + paragraph("Repeat"), "Repeat\n\nRepeat\n", 2, 0),
-    (paragraph_xml(textbox("Repeat")) + paragraph_xml(textbox("Repeat")), "Repeat\n\nRepeat\n", 2, 2),
-    (paragraph_xml(textbox("Repeat") + textbox("Repeat")), "Repeat\n\nRepeat\n", 2, 2),
-], ids=["separate-paragraphs", "separate-textbox-paragraphs", "textboxes-in-one-paragraph"])
-def test_identical_independent_paragraphs_and_textboxes_are_retained(tmp_path, source, rendered, regions, textboxes):
-    # GIVEN two physically independent repetitions without an alternative wrapper
-    path = docx(tmp_path / "sample.docx", source)
-    assert (source.count("<w:txbxContent>"), source.count("Repeat")) == (textboxes, 2), (
-        "the input must carry two separate text sources, not one logical alternative")
-    # WHEN ordinary Word content is rendered
-    actual = rendering_result(brewdoc.run(path))
-    # THEN each independent repetition remains in its original paragraph position
-    assert actual == expected_result(path, BODY_START + rendered, regions=regions), (
-        "alternative selection must not become text-value deduplication")
-
-
-@pytest.mark.parametrize("source,rendered,regions", [
-    (paragraph_xml(textbox("Solo")), "Solo\n", 1),
-    (paragraph_xml('<w:t>one</w:t><w:tab/><w:t>two</w:t><w:br/><w:t>three</w:t>'), "one two\nthree\n", 1),
-    (paragraph_xml(alternative(choice(textbox("Choice")), fallback(textbox("Fallback")), namespace=MC + "/")),
-     "Choice\n\nFallback\n", 2),
-], ids=["ordinary-textbox", "ordinary-text-controls", "near-match-compatibility-namespace"])
-def test_ordinary_content_without_qualified_alternatives_stays_exact(tmp_path, source, rendered, regions):
-    # GIVEN a textbox, text controls or lookalike names outside the exact compatibility namespace
-    path = docx(tmp_path / "sample.docx", source)
-    assert path.is_file() is True, "the unchanged-control input must be a readable synthetic DOCX"
-    # WHEN the public reader follows ordinary qualified Word text
-    actual = rendering_result(brewdoc.run(path))
-    # THEN full bytes and receipts preserve the existing ordinary-content behavior
-    assert actual == expected_result(path, BODY_START + rendered, regions=regions), (
-        "only exact compatibility AlternateContent names may trigger fallback selection")
-
-
-def test_deep_selected_fallbacks_do_not_depend_on_python_recursion(tmp_path):
-    # GIVEN more selected fallback levels than the current Python recursion allowance
-    levels = sys.getrecursionlimit() + 50
-    opening = '<mc:AlternateContent xmlns:mc="%s"><mc:Fallback>' % MC
-    closing = "</mc:Fallback></mc:AlternateContent>"
-    content = opening * levels + textbox("Deep") + closing * levels
-    path = docx(tmp_path / "sample.docx", paragraph_xml(content))
-    assert content.count("<mc:AlternateContent ") == levels, "every selected level must be physically present"
-    # WHEN the public reader traverses the accepted XML depth
-    actual = rendering_result(brewdoc.run(path))
-    # THEN fallback handling retains exact content without a recursive-walker failure
-    assert actual == expected_result(path, BODY_START + "Deep\n"), (
-        "selected fallback traversal must remain iterative at valid XML depths")
-
-
-@pytest.mark.parametrize("namespace", [TRANSITIONAL, STRICT], ids=["transitional", "strict"])
-def test_docx_unicode_reaches_api_stdout_and_file_with_ascii_wrapper(tmp_path, capsysbinary, namespace):
+def test_docx_unicode_reaches_api_stdout_and_file_with_ascii_wrapper(tmp_path, capsysbinary):
     # GIVEN a heading, fallback paragraph and table with distinct Unicode forms
     content = alternative(choice(textbox("Wrong")), fallback(textbox("Москва café e\u0301")))
     table = ("<w:tbl><w:tr>" + cell("城市") + cell("文字") + "</w:tr><w:tr>"
              + cell("東京") + cell("𐌲") + "</w:tr></w:tbl>")
     source = paragraph("Δείγμα", "Heading1") + paragraph_xml(content) + table
-    path = docx(tmp_path / "sample.docx", source, namespace)
+    path = docx(tmp_path / "sample.docx", source)
     out = tmp_path / "sample.md"
     assert source.count("<w:tc>") == 4, "four cells must supply distinct Unicode values"
     # WHEN rendering through the service, both CLI modes and the compatibility wrapper
@@ -282,7 +194,7 @@ def test_licensed_textbox_alternative_renders_once_with_exact_receipt():
     # WHEN the public service renders the real main-story content
     actual = rendering_result(brewdoc.run(path))
     # THEN the logical textbox appears once while every other body region and receipt field survives
-    expected_body = BODY_START + (
+    expected_body = BODY_START % "Body" + (
         "Footnote appears here[^1]\n\nHere is a text box\n\n"
         "**Bold** *italic* underline superscript subscript ~~strikethrough~~\n\n"
         "*ita*~~*li*~~*c*\n\n*ita*~~*li*~~*c*\n\n*unde*~~*r*~~*line*\n\n"

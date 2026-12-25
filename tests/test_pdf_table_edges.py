@@ -3,8 +3,8 @@
 from brewdoc._vendor import pdfplumber
 import pytest
 
-from test_pdf_cells import grid, line
-from test_pdf_regressions import rule, source_lines, with_font
+from test_pdf_cells import compared, grid, line
+from test_pdf_regressions import rendered_pages, rule, source_lines, table, with_font
 
 from brewdoc import _pdf_layout, _pdf_tables, selfcheck, service
 
@@ -31,68 +31,155 @@ def segments(xs, ys):
     return "".join(rule(a, y, b - a) for y in ys for a, b in zip(xs, xs[1:]))
 
 
-def test_joints_of_touching_rule_pieces_are_the_columns_of_a_table(tmp_path):
-    # GIVEN rules drawn piece by piece whose joints are the only column marks
-    rows = [("Goods", "Old", "New"), *PRICES]
-    path, result = page_rows(tmp_path, segments(XS, (700, 680, 620)) + body(rows))
-    assert source_lines(path) == [" ".join(row) for row in rows], "the source holds one header and three records"
-    # WHEN the page is rendered THEN every joint is a column edge
-    assert result == (0, 1, ["| Goods | Old | New |", "| --- | --- | --- |",
-                             *("| %s |" % " | ".join(row) for row in PRICES)]), "joints must give three columns"
+def shades(*tops, height=20):
+    return "".join(f"q .8 g 60 {top} 300 {height} re f Q\n" for top in tops)
+
+PAIRS = (("Fruit", "Color", "Origin"), ("Tempora co", "red", "Spain"), ("Voluptatem", "green", "Italy"), ("Etincidunt", "blue", "France"),
+         ("Dolor ipsum", "black", "Greece"))
+EMPTY_HEAD = ("", "", "")
+EXEMPT = [("Kind", "Exempt"), ("Interest", "payees 1"), ("Rent", "payees 2"), ("Fees", "payees 3")]
+LABELLED = [("Beans", "2.50", "3.10", "9.9"), ("Rice", "1.20", "1.35", "8.8"), ("Salt", "0.40", "0.45", "7.7"), ("Peas", "0.70", "0.75", "6.6")]
+WIDE = (60, 160, 220, 280, 340, 400)
+METALS = [("Iron", "5.1", "5.2", "5.3", "5.4"), ("Zinc", "6.1", "6.2", "6.3", "6.4"), ("Gold", "7.1", "7.2", "7.3", "7.4")]
+AREAS = [("North", "1.1", "1.2", "1.3", "1.4"), ("South", "2.1", "2.2", "2.3", "2.4")]
+YEARS, WORDS = ("Area", "2021", "2022", "2023", "2024"), ("Area", "Spring", "Summer", "Autumn", "Winter")
+SHADED = "q .8 g 60 680 300 20 re f Q\n"
+SALT = ("Rice", "1.20", "1.35"), ("Salt", "0.40", "0.45")
 
 
-def test_header_wider_than_the_open_column_below_it_keeps_all_its_letters(tmp_path):
-    # GIVEN an outer column without an outer rule whose header text is wider than its values
-    drawing = "".join(rule(160, y, 200) for y in (700, 670)) + "".join(rule(x, 610, 0.5, 90) for x in (160, 260, 360))
-    drawing += line(688, (366, "Change since the")) + line(676, (166, "Old"), (266, "New"), (366, "last report"))
-    drawing += "".join(line(y, (100, a), (166, b), (266, c), (380, d)) for y, a, b, c, d in (
-        (655, "Beans", "2.50", "3.10", "0.60"), (635, "Rice", "1.20", "1.35", "0.15"), (617, "Salt", "0.40", "0.45", "0.05")))
-    path, (code, tables, lines) = page_rows(tmp_path, drawing)
-    assert source_lines(path)[:2] == ["Change since the", "Old New last report"], "the header takes two lines"
-    # WHEN the page is rendered THEN the outer edge stands beside the header and not inside it
-    assert (code, tables, [row for row in lines if "Change" in row or "Beans" in row]) == (
-        0, 1, ["|  | Old | New | Change since the last report |", "| Beans | 2.50 | 3.10 | 0.60 |"]), "no letter may leave the header"
+def joined(*rows):
+    """Rows as `table` takes them."""
+    return table(*("/".join(row) for row in rows))
 
 
-def test_narrow_empty_strip_beside_a_cell_is_padding(tmp_path):
-    # GIVEN a grid whose second divider is drawn twice, six points apart
-    path, result = page_rows(tmp_path, grid((60, 160, 166, 260, 360), YS)
-                             + body([("Goods", "Old", "New"), *PRICES[:2]], xs=(60, 166, 260)))
-    assert source_lines(path)[0] == "Goods Old New", "the strip between the dividers is empty"
-    # WHEN the page is rendered THEN the strip is no column
-    assert result == (0, 1, ["| Goods | Old | New |", "| --- | --- | --- |", "| Beans | 2.50 | 3.10 |",
-                             "| Rice | 1.20 | 1.35 |"]), "padding must join its neighbour"
+def first_row(*fields):
+    """A closed grid with these fields over two records."""
+    return grid(XS, YS) + body([fields]) + body(SALT, top=665)
 
 
-@pytest.mark.parametrize(("before", "bold", "head", "header"), [
-    pytest.param("", False, PRICES[0], ["|  |  |  |", "| --- | --- | --- |", "| Beans | 2.50 | 3.10 |"], id="record-first"),
-    pytest.param("", True, PRICES[0], ["| Beans | 2.50 | 3.10 |", "| --- | --- | --- |"], id="bold-first-row"),
-    pytest.param("q .8 g 60 680 300 20 re f Q\n", False, PRICES[0], ["| Beans | 2.50 | 3.10 |", "| --- | --- | --- |"], id="shaded-first-row"),
-    pytest.param("", False, ("Goods", "2024", "2025"), ["| Goods | 2024 | 2025 |", "| --- | --- | --- |"], id="years-are-no-amounts"),
-    pytest.param("", False, ("", "7.50", "8.50"), ["|  | 7.50 | 8.50 |", "| --- | --- | --- |"], id="empty-first-cell"),
-])
-def test_first_record_never_becomes_the_header_of_the_records_below(tmp_path, before, bold, head, header):
-    # GIVEN a closed grid whose first row may be a record, a marked header or a row of titles
-    first = body([head])
-    drawing = before + grid(XS, YS) + (first.replace("/F1", "/F2") if bold else first) + body(PRICES[1:], top=665)
-    path, result = page_rows(tmp_path, drawing, bold=bold)
-    assert source_lines(path)[0] == " ".join(filter(None, head)), "the first row is printed as given"
-    # WHEN the page is rendered THEN only a first record gets an empty header row above it
-    assert result == (0, 1, [*header, "| Rice | 1.20 | 1.35 |", "| Salt | 0.40 | 0.45 |"]), "a value may not head other values"
+def below(above, gap, header):
+    """Records without rules above a grid of the same columns that opens with `header`."""
+    return (segments(WIDE, (680, 660, 620)) + body(above, top=672 + gap + 14 * len(above), xs=WIDE, step=14)
+            + body([header, *AREAS], top=665, xs=WIDE, step=16))
 
 
-@pytest.mark.parametrize(("drawing", "lines"), [
-    pytest.param(grid(XS, YS) + line(685, (66, "Only a title"), (166, "beside it")), ["Only a title beside it"], id="empty-frame"),
-    pytest.param(segments((60, 160, 243, 360), (700, 680, 640))
-                 + body([("Measure", "Last year"), ("Births", "1 080"), ("Deaths", "1 064")], xs=(60, 228)),
-                 ["Measure Last year", "Births 1 080", "Deaths 1 064"], id="edge-inside-a-number"),
-])
-def test_grid_that_proves_no_columns_stays_text(tmp_path, drawing, lines):
-    # GIVEN rules that hold no table or that would cut a number set with a space
-    path, (code, tables, rendered) = page_rows(tmp_path, drawing)
-    assert source_lines(path) == lines, "the page prints whole numbers"
-    # WHEN the page is rendered THEN its text stays text
-    assert (code, tables, [" ".join(row.split()) for row in rendered if row != "```"]) == (0, 0, lines), "no edge may be guessed"
+EDGES = {
+    "joints of touching rules": (segments(XS, (700, 680, 620)) + body([("Goods", "Old", "New"), *PRICES]), joined(("Goods", "Old", "New"), *PRICES)),
+    "divider drawn twice": (grid((60, 160, 166, 260, 360), YS) + body([("Goods", "Old", "New"), *PRICES[:2]], xs=(60, 166, 260)),
+                            joined(("Goods", "Old", "New"), *PRICES[:2])),
+    "header wider than the open column": (
+        "".join(rule(160, y, 200) for y in (700, 670)) + "".join(rule(x, 610, 0.5, 90) for x in (160, 260, 360))
+        + line(688, (366, "Change since the")) + line(676, (166, "Old"), (266, "New"), (366, "last report"))
+        + line(655, (100, "Beans"), (166, "2.50"), (266, "3.10"), (380, "0.60")) + line(635, (100, "Rice"), (166, "1.20"), (266, "1.35"), (380, "0.15"))
+        + line(617, (100, "Salt"), (166, "0.40"), (266, "0.45"), (380, "0.05")),
+        joined(("", "Old", "New", "Change since the last report"), ("Beans", "2.50", "3.10", "0.60"),
+               ("Rice", "1.20", "1.35", "0.15"), ("Salt", "0.40", "0.45", "0.05"))),
+    "record in the first row": (first_row("Beans", "2.50", "3.10"), joined(EMPTY_HEAD, *PRICES)),
+    "shaded first row": (SHADED + first_row("Beans", "2.50", "3.10"), joined(*PRICES)),
+    "years in the first row": (first_row("Goods", "2024", "2025"), joined(("Goods", "2024", "2025"), *SALT)),
+    "first cell empty": (first_row("", "7.50", "8.50"), joined(("", "7.50", "8.50"), *SALT)),
+    "currency in the first row": (first_row("Beans", "$2.50", "$3.10"), joined(EMPTY_HEAD, ("Beans", "$2.50", "$3.10"), *SALT)),
+    "frame around one line": (grid(XS, YS) + line(685, (66, "Only a title"), (166, "beside it")), ["Only a title beside it"]),
+}
+
+
+def test_edges_and_header_of_a_table_come_from_its_rules_and_first_row(tmp_path):
+    # GIVEN grids whose edges are joints, padding or missing, and grids that open with a record or a header WHEN the file is rendered
+    actual, expected = compared(tmp_path, EDGES)
+    # THEN no letter leaves its cell, and a record gets an empty header row above it
+    assert actual == expected, "a value may not head other values"
+
+
+def test_bold_first_row_is_a_header(tmp_path):
+    # GIVEN a first row of numbers in a bold font WHEN the page is rendered
+    drawing = grid(XS, YS) + body(PRICES[:1]).replace("/F1", "/F2") + body(SALT, top=665)
+    _, result = page_rows(tmp_path, drawing, bold=True)
+    # THEN it heads the records below
+    assert result == (0, 1, joined(*PRICES)), "bold type marks a header"
+
+
+VALUES = {
+    "empty cell in a column of two fields": (
+        grid((60, 160, 360), (700, 680, 660, 640, 620, 600)) + body([("Goods", "Price"), *PRICES], xs=XS),
+        joined(("Goods", "Price", ""), *PRICES, EMPTY_HEAD)),
+    "pieces that miss inner rows": (
+        segments(XS, (700, 680)) + segments((60, 110, 160, 210, 260, 310, 360), (660, 640, 620))
+        + "".join(rule(x, 620, 0.5, 80) for x in XS) + body([("Goods", "Old", "New"), *PRICES]),
+        joined(("Goods", "Old", "New"), *PRICES)),
+    "rule after every second record": (
+        grid((60, 130, 230, 330), (700, 680, 640, 600)) + body(PAIRS, xs=(60, 130, 230)),
+        joined(*PAIRS)),
+    "every second record shaded": (
+        shades(680, 640) + grid(XS, (700, 680, 660, 640, 620)) + body([*PRICES, ("Peas", "0.70", "0.75")]),
+        joined(EMPTY_HEAD, *PRICES, ("Peas", "0.70", "0.75"))),
+    "label that ends close to its value": (
+        segments((60, 160, 360), (700, 680, 660, 640, 620, 600)) + body([*EXEMPT, ("", "payees 4")], xs=(60, 160))
+        + line(605, (97, "for settlement")),
+        joined(*EXEMPT, ("for settlement", "payees 4"))),
+    "labels left of the rules": (
+        segments((160, 260, 360, 460), (700, 680, 600)) + body(LABELLED, xs=(60, 166, 266, 366)),
+        joined(("",) * 4, *LABELLED)),
+    "divider of another table above": (
+        rule(268, 720, 0.5, 40) + grid((60, 160, 360), (700, 660, 640, 620, 600)) + rule(255, 660, 0.5, 18)
+        + line(685, (215, "Price of the goods"))
+        + line(665, (66, "Goods"), (215, "Old"), (300, "New")) + body(PRICES, top=645, xs=(60, 209, 294)),
+        joined(("", "Price of the goods", ""), ("Goods", "Old", "New"), *PRICES)),
+    "divider only in the header": (
+        grid((60, 160, 260), (700, 680, 660, 640, 620)) + rule(105, 680, 0.5, 20)
+        + body([("From", "To", "Tax"), *(("1", "50", "2.10"), ("51", "90", "3.20"), ("91", "99", "4.30"))], xs=(60, 110, 160)),
+        joined(("From", "To", "Tax"), ("1", "50", "2.10"), ("51", "90", "3.20"), ("91", "99", "4.30"))),
+    "records above the first rule": (
+        segments(XS, (680, 660, 640, 620)) + line(725, (60, "Dry goods")) + body([*PRICES, ("Peas", "0.70", "0.75"), ("Corn", "0.90", "0.95")], top=705),
+        ["Dry goods", *joined(EMPTY_HEAD, *PRICES, ("Peas", "0.70", "0.75"), ("Corn", "0.90", "0.95"))]),
+}
+
+
+def test_every_value_keeps_its_own_record_and_column(tmp_path):
+    # GIVEN tables whose rules, shading or gaps are ambiguous beside clear text WHEN the file is rendered
+    actual, expected = compared(tmp_path, VALUES)
+    # THEN each record is one row with its values in place
+    assert actual == expected, "a value may not leave its label or header"
+
+
+DRAWINGS = {
+    "edge inside a number": (segments((60, 160, 243, 360), (700, 680, 640)) + body([("Measure", "Last year"), ("Births", "1 080"), ("Deaths", "1 064")], xs=(60, 228)),
+                             ["Measure Last year", "Births 1 080", "Deaths 1 064"]),
+    "legend over chart lines": (
+        grid((60, 80, 105, 130, 155, 180), (690, 665, 640, 615, 590))
+        + "".join(rule(x, 690, 0.5, 20) for x in (60, 80, 105, 130, 155, 180))
+        + line(695, (84, "Negative Triples")) + line(670, (84, "Positive")),
+        ["Negative Triples", "Positive"]),
+    "legend inside chart cells": (
+        grid((60, 75, 95, 115, 140, 165), (700, 690, 665, 640, 615, 590)) + line(692, (85, "Negative Triples"))
+        + line(680, (85, "Positive Triples")),
+        ["Negative Triples", "Positive Triples"]),
+    "touching boxes of a diagram": (
+        "".join(f"{x} {y} 38 18 re S\n" for x in (60, 99) for y in (680, 660)) + line(685, (66, "CLS"), (106, "E1"))
+        + line(665, (66, "Tok"), (106, "one")),
+        ["CLS E1", "Tok one"]),
+}
+
+
+def test_drawing_stays_text_with_whole_words(tmp_path):
+    # GIVEN rules that belong to a chart or a diagram, or that would cut a number set with a space
+    _, receipt, actual = rendered_pages(tmp_path, {name: drawing for name, (drawing, _) in DRAWINGS.items()})
+    # WHEN the file is rendered THEN the text stays text with whole words
+    assert (receipt["tables"], {name: [" ".join(row.split()) for row in found if row != "```"] for name, found in actual.items()}) == (
+        0, {name: expected for name, (_, expected) in DRAWINGS.items()}), "a drawing is no table"
+
+
+APART = {
+    "years": below(METALS, 18, YEARS), "words": below(METALS, 18, WORDS), "title between": below([*METALS, ("Table 2. Sales",)], 8, YEARS),
+    "header in both": below([("Metal", *YEARS[1:]), *METALS], 18, YEARS),
+}
+
+
+def test_table_above_a_grid_with_its_own_header_stays_apart(tmp_path):
+    # GIVEN records without rules above a grid of the same columns whose first ruled row is a header
+    _, _, actual = rendered_pages(tmp_path, APART)
+    # WHEN the file is rendered THEN the grid alone is the table under its own header
+    assert {name: [row for row in found if row.startswith("|")] for name, found in actual.items()} == {
+        name: joined({"words": WORDS}.get(name, YEARS), *AREAS) for name in APART}, "another table may not enter the grid"
 
 
 @pytest.mark.parametrize(("limit", "notice"), [
@@ -131,18 +218,18 @@ def stair(steps):
     return cells, rules
 
 
-@pytest.mark.parametrize(("limit", "done"), [(1560, True), (1559, False)])
-def test_open_places_of_a_grid_cost_a_bounded_number_of_steps(monkeypatch, limit, done):
+def test_open_places_of_a_grid_cost_a_bounded_number_of_steps(monkeypatch):
     # GIVEN 40 steps of closed cells that leave 1,560 of 1,640 places open, drawn with 320 rules
-    cells, rules = stair(40)
-    before = list(cells)
-    monkeypatch.setattr(_pdf_tables, "MAX_OPEN", limit)
-    drawn = _pdf_tables._drawn(rules)
-    # WHEN the grid is completed
-    monkeypatch.setattr(Rule, "reads", 0)
-    result = _pdf_tables._complete(cells, drawn, [], [], [])
-    # THEN each place reads up to four numbers of the rules beside it, not all 320 rules, and above the limit no cell changes
-    assert (result, cells, Rule.reads < 1560 * 4) == (done, before, True), "work must follow the places, not places times rules"
+    actual, before = {}, stair(40)[0]
+    for limit in (1560, 1559):
+        cells, rules = stair(40)
+        monkeypatch.setattr(_pdf_tables, "MAX_OPEN", limit)
+        drawn = _pdf_tables._drawn(rules)
+        # WHEN the grid is completed at the limit and above it
+        monkeypatch.setattr(Rule, "reads", 0)
+        actual[limit] = _pdf_tables._complete(cells, drawn, [], [], []), cells, Rule.reads < 1560 * 4
+    # THEN each place reads up to four numbers of the rules beside it, and above the limit no cell changes
+    assert actual == {1560: (True, before, True), 1559: (False, before, True)}, "work must follow the places, not places times rules"
 
 
 @pytest.mark.parametrize(("limit", "done", "kept"), [(20_000, True, (0, 1, 3, 4, 5)), (0, False, (0, 1, 2, 3, 4, 5))])
@@ -198,100 +285,6 @@ def test_short_rules_are_read_once_per_line_of_glyphs(tmp_path, monkeypatch):
     assert (code, tables, len(sizes), max(sizes) <= 40) == (0, 0, 12, True), "glyphs of one line must share the lookup"
 
 
-def shades(*tops, height=20):
-    return "".join(f"q .8 g 60 {top} 300 {height} re f Q\n" for top in tops)
-
-
-PAIRS = (("Fruit", "Color", "Origin"), ("Tempora co", "red", "Spain"), ("Voluptatem", "green", "Italy"), ("Etincidunt", "blue", "France"),
-         ("Dolor ipsum", "black", "Greece"))
-EMPTY_HEAD = ("", "", "")
-EXEMPT = [("Kind", "Exempt"), ("Interest", "payees 1"), ("Rent", "payees 2"), ("Fees", "payees 3")]
-LABELLED = [("Beans", "2.50", "3.10", "9.9"), ("Rice", "1.20", "1.35", "8.8"), ("Salt", "0.40", "0.45", "7.7"), ("Peas", "0.70", "0.75", "6.6")]
-
-
-@pytest.mark.parametrize(("drawing", "rows"), [
-    pytest.param(grid((60, 160, 360), (700, 680, 660, 640, 620, 600)) + body([("Goods", "Price"), *PRICES], xs=XS),
-                 [("Goods", "Price", ""), *PRICES, EMPTY_HEAD], id="empty-cell-in-a-column-of-two-fields"),
-    pytest.param(segments(XS, (700, 680)) + segments((60, 110, 160, 210, 260, 310, 360), (660, 640, 620))
-                 + "".join(rule(x, 620, 0.5, 80) for x in XS) + body([("Goods", "Old", "New"), *PRICES]),
-                 [("Goods", "Old", "New"), *PRICES], id="pieces-that-miss-inner-rows"),
-    pytest.param(grid((60, 130, 230, 330), (700, 680, 640, 600)) + body(PAIRS, xs=(60, 130, 230)), list(PAIRS), id="rule-after-every-second-record"),
-    pytest.param(shades(680, 640) + grid(XS, (700, 680, 660, 640, 620)) + body([*PRICES, ("Peas", "0.70", "0.75")]),
-                 [EMPTY_HEAD, *PRICES, ("Peas", "0.70", "0.75")], id="every-second-record-shaded"),
-    pytest.param(grid(XS, YS) + body([("Beans", "$2.50", "$3.10"), *PRICES[1:]]),
-                 [EMPTY_HEAD, ("Beans", "$2.50", "$3.10"), *PRICES[1:]], id="currency-in-the-first-record"),
-    pytest.param(segments((60, 160, 360), (700, 680, 660, 640, 620, 600)) + body([*EXEMPT, ("", "payees 4")], xs=(60, 160))
-                 + line(605, (97, "for settlement")), [*EXEMPT, ("for settlement", "payees 4")],
-                 id="label-that-ends-close-to-its-value"),
-    pytest.param(segments((160, 260, 360, 460), (700, 680, 600)) + body(LABELLED, xs=(60, 166, 266, 366)), [("",) * 4, *LABELLED],
-                 id="labels-left-of-the-rules"),
-    pytest.param(rule(268, 720, 0.5, 40) + grid((60, 160, 360), (700, 660, 640, 620, 600)) + rule(255, 660, 0.5, 18)
-                 + line(685, (215, "Price of the goods"))
-                 + line(665, (66, "Goods"), (215, "Old"), (300, "New")) + body(PRICES, top=645, xs=(60, 209, 294)),
-                 [("", "Price of the goods", ""), ("Goods", "Old", "New"), *PRICES], id="divider-of-another-table-above"),
-    pytest.param(grid((60, 160, 260), (700, 680, 660, 640, 620)) + rule(105, 680, 0.5, 20)
-                 + body([("From", "To", "Tax"), *(("1", "50", "2.10"), ("51", "90", "3.20"), ("91", "99", "4.30"))], xs=(60, 110, 160)),
-                 [("From", "To", "Tax"), ("1", "50", "2.10"), ("51", "90", "3.20"), ("91", "99", "4.30")], id="divider-only-in-the-header"),
-])
-def test_every_value_keeps_its_own_record_and_column(tmp_path, drawing, rows):
-    # GIVEN a ruled table whose rules, shading or gaps are ambiguous beside clear text
-    path, result = page_rows(tmp_path, drawing)
-    assert source_lines(path) == [" ".join(filter(None, row)) for row in rows if any(row)], "the page prints one record per line"
-    # WHEN the page is rendered THEN each record is one row with its values in place
-    head, *records = ["| %s |" % " | ".join(row) for row in rows]
-    assert result == (0, 1, [head, "|" + " --- |" * len(rows[0]), *records]), "a value may not leave its label or header"
-
-
-@pytest.mark.parametrize("drawing", [
-    pytest.param(grid((60, 80, 105, 130, 155, 180), (690, 665, 640, 615, 590))
-                 + "".join(rule(x, 690, 0.5, 20) for x in (60, 80, 105, 130, 155, 180))
-                 + line(695, (84, "Negative Triples")) + line(670, (84, "Positive")), id="legend-over-chart-lines"),
-    pytest.param(grid((60, 75, 95, 115, 140, 165), (700, 690, 665, 640, 615, 590)) + line(692, (85, "Negative Triples"))
-                 + line(680, (85, "Positive Triples")), id="legend-inside-chart-cells"),
-    pytest.param("".join(f"{x} {y} 38 18 re S\n" for x in (60, 99) for y in (680, 660)) + line(685, (66, "CLS"), (106, "E1"))
-                 + line(665, (66, "Tok"), (106, "one")), id="touching-boxes-of-a-diagram"),
-])
-def test_drawing_stays_text_with_whole_words(tmp_path, drawing):
-    # GIVEN rules that belong to a chart or a diagram
-    path, (code, tables, rendered) = page_rows(tmp_path, drawing)
-    lines = source_lines(path)
-    # WHEN the page is rendered THEN its text stays text with whole words
-    assert (code, tables, [" ".join(row.split()) for row in rendered if row != "```"]) == (0, 0, lines), "a drawing is no table"
-
-
-WIDE = (60, 160, 220, 280, 340, 400)
-METALS = [("Iron", "5.1", "5.2", "5.3", "5.4"), ("Zinc", "6.1", "6.2", "6.3", "6.4"), ("Gold", "7.1", "7.2", "7.3", "7.4")]
-AREAS = [("North", "1.1", "1.2", "1.3", "1.4"), ("South", "2.1", "2.2", "2.3", "2.4")]
-YEARS, WORDS = ("Area", "2021", "2022", "2023", "2024"), ("Area", "Spring", "Summer", "Autumn", "Winter")
-
-
-@pytest.mark.parametrize(("above", "gap", "header"), [
-    pytest.param(METALS, 18, YEARS, id="years"),
-    pytest.param(METALS, 18, WORDS, id="words"),
-    pytest.param([*METALS, ("Table 2. Sales",)], 8, YEARS, id="title-between"),
-    pytest.param([("Metal", *YEARS[1:]), *METALS], 18, YEARS, id="header-in-both"),
-])
-def test_table_above_a_grid_with_its_own_header_stays_apart(tmp_path, above, gap, header):
-    # GIVEN records without rules above a grid of the same columns whose first ruled row is a header
-    top = 672 + gap + 14 * len(above)
-    path, (code, tables, rendered) = page_rows(tmp_path, segments(WIDE, (680, 660, 620)) + body(above, top=top, xs=WIDE, step=14)
-                                               + body([header, *AREAS], top=665, xs=WIDE, step=16))
-    assert source_lines(path) == [" ".join(row) for row in (*above, header, *AREAS)], "the page prints one record per line"
-    # WHEN the page is rendered THEN the grid alone is the table under its own header
-    grid_rows = ["| %s |" % " | ".join(row) for row in (header, *AREAS)]
-    assert (code, tables, [row for row in rendered if row.startswith("|")]) == (
-        0, 1, [grid_rows[0], "|" + " --- |" * 5, *grid_rows[1:]]), "another table may not enter the grid"
-
-
-def test_records_above_the_first_rule_belong_to_the_grid_below(tmp_path):
-    # GIVEN a title and two records above the first of the rules that state the columns
-    rows = [*PRICES, ("Peas", "0.70", "0.75"), ("Corn", "0.90", "0.95")]
-    path, result = page_rows(tmp_path, segments(XS, (680, 660, 640, 620)) + line(725, (60, "Dry goods")) + body(rows, top=705))
-    assert source_lines(path) == ["Dry goods", *(" ".join(row) for row in rows)], "the page prints one record per line"
-    # WHEN the page is rendered THEN the records above continue the grid and their title stays text
-    assert result == (0, 1, ["Dry goods", "|  |  |  |", "| --- | --- | --- |", *("| %s |" % " | ".join(row) for row in rows)]), "no record may be torn"
-
-
 YIELDS = [("North", "1.5", "2.5"), ("South", "4.5", "5.5"), ("West", "7.5", "8.5")]
 YIELD_ROWS = ["|  |  |  |", "| --- | --- | --- |", *("| %s |" % " | ".join(row) for row in YIELDS)]
 NO_WIDTHS = (b"/Type /Font /Subtype /Type1 /BaseFont /CMMI10 /FirstChar 0 /LastChar 255 /Widths [" + b"0 " * 256
@@ -300,23 +293,29 @@ UPWARDS, DOWNWARDS = ("BT /F1 10 Tf 0 %d %d 0 %%s %%s Tm (%%s) Tj ET\n" % turn f
 SIZELESS = "".join("BT /F1 0 Tf 380 %d Td (%s) Tj ET\n" % (y, "hidden" * 8) for y in range(630, 700, 14))
 
 
-@pytest.mark.parametrize(("drawing", "tables", "expected"), [
-    pytest.param(rule(60, 700, 300) + rule(60, 600, 300) + body(YIELDS) + UPWARDS % (70, 606, "Pct"),
-                 1, [*YIELD_ROWS, "| Pct |  |  |"], id="turned-label-under-a-label"),
-    pytest.param(rule(100, 700, 400) + rule(100, 515, 400) + line(674, (240, "Units")) + line(584, (240, "22"), (320, "3,100"))
-                 + line(554, (320, "4.5")) + line(524, (240, "1.5"), (320, "3,200")) + DOWNWARDS % (112, 692, "Zone"),
-                 1, ["| Zone |  |", "| --- | --- |", "| Units |  |", "| 22 | 3,100 |", "|  | 4.5 |", "| 1.5 | 3,200 |"], id="turned-label-over-a-label"),
-    pytest.param(grid(XS, (700, 680)), 0, [], id="cells-without-text"),
-    pytest.param("".join(line(500 - 14 * i, *((100 + 30 * at, sign) for at, sign in enumerate("xyzwx"))) for i in range(3)).replace("/F1", "/F2"),
-                 0, ["```", *["x     y     z     w     x"] * 3, "```"], id="signs-without-width"),
-    pytest.param(grid(XS, YS) + body(YIELDS) + SIZELESS, 1, [*YIELD_ROWS, *["hidden" * 8] * 5], id="mostly-text-of-size-zero"),
-])
-def test_part_of_a_page_without_measurable_text_does_not_refuse_the_file(tmp_path, drawing, tables, expected):
-    # GIVEN a page whose label, cells, formula or line height offer nothing to measure, and a plain page after it
-    path = tmp_path / "page.pdf"
-    path.write_bytes(with_font(selfcheck.synthetic_pdf([drawing, line(700, (60, "Second page"))]), NO_WIDTHS))
-    # WHEN the file is rendered
-    code, receipt, markdown = service.run(path)
-    # THEN both pages are read
-    actual = code, receipt.get("tables"), *(selfcheck.chapter_lines(markdown, "Page %d" % page) for page in (1, 2))
-    assert actual == (0, tables, expected, ["Second page"]), "one odd part may not cost the whole file"
+UNMEASURED = {
+    "turned label under a label": (
+        rule(60, 700, 300) + rule(60, 600, 300) + body(YIELDS) + UPWARDS % (70, 606, "Pct"),
+        [*YIELD_ROWS, "| Pct |  |  |"]),
+    "turned label over a label": (
+        rule(100, 700, 400) + rule(100, 515, 400) + line(674, (240, "Units")) + line(584, (240, "22"), (320, "3,100"))
+        + line(554, (320, "4.5")) + line(524, (240, "1.5"), (320, "3,200")) + DOWNWARDS % (112, 692, "Zone"),
+        ["| Zone |  |", "| --- | --- |", "| Units |  |", "| 22 | 3,100 |", "|  | 4.5 |", "| 1.5 | 3,200 |"]),
+    "cells without text": (
+        grid(XS, (700, 680)),
+        []),
+    "signs without width": (
+        "".join(line(500 - 14 * i, *((100 + 30 * at, sign) for at, sign in enumerate("xyzwx"))) for i in range(3)).replace("/F1", "/F2"),
+        ["```", *["x     y     z     w     x"] * 3, "```"]),
+    "mostly text of size zero": (
+        grid(XS, YS) + body(YIELDS) + SIZELESS,
+        [*YIELD_ROWS, *["hidden" * 8] * 5]),
+}
+
+
+def test_part_of_a_page_without_measurable_text_does_not_refuse_the_file(tmp_path):
+    # GIVEN pages whose label, cells, formula or line height offer nothing to measure
+    _, _, actual = rendered_pages(tmp_path, {name: drawing for name, (drawing, _) in UNMEASURED.items()},
+                                  lambda pages: with_font(selfcheck.synthetic_pdf(pages), NO_WIDTHS))
+    # WHEN the file is rendered THEN every page is read
+    assert actual == {name: expected for name, (_, expected) in UNMEASURED.items()}, "one odd part may not cost the whole file"

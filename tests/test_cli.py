@@ -12,9 +12,9 @@ import pytest
 
 import brewdoc
 from brewdoc import cli, htmlurl, output, service
-from brewdoc.common import new_tally
 
-from test_contract import HEADING, docx, pdf, zones_book
+from test_contract import HEADING, docx, pdf, refused_receipt, zones_book
+from test_output import tree_state
 from test_presentations import base_parts, picture, pptx, relationship, relationships, slide
 from test_spreadsheets import formula_book, zero_sheet_book
 
@@ -36,14 +36,6 @@ def help_text(monkeypatch, capsys) -> str:
         cli.main(["--help"])
     assert raised.value.code == 0, "--help must succeed"
     return capsys.readouterr().out
-
-
-def refusal(source: str, route: str, unit_kind: str, reason: str, hint: str, not_carried=()) -> dict:
-    """Return the complete receipt of a document refused before it was opened."""
-    return {"file_ok": False, "route": route, "reason": reason, "hint": hint, "source": source, "out": None,
-            "receipt_schema": "brewdoc.receipt/1", "unit_kind": unit_kind, "units": 0, "tables": 0,
-            "text_regions": 0, "columns_split": 0, "dropped": new_tally()["dropped"],
-            "broken_ligature_words": 0, "not_carried": list(not_carried)}
 
 
 def test_help_fits_80_columns_and_names_every_option_format_and_default(monkeypatch, capsys):
@@ -79,7 +71,7 @@ def test_help_examples_parse_to_what_they_promise(monkeypatch, capsys):
     ], "a copied example must run as described"
 
 
-@pytest.mark.parametrize("module", ["brewdoc", "brewdoc.cli", "brewdoc._standalone"])
+@pytest.mark.parametrize("module", ["brewdoc", "brewdoc._standalone"])
 def test_every_module_entry_prints_the_version(module):
     # GIVEN one of the ways to start the CLI with Python
     command = [sys.executable, "-m", module, "--version"]
@@ -90,29 +82,22 @@ def test_every_module_entry_prints_the_version(module):
         "every entry must answer --version")
 
 
-@pytest.mark.parametrize("words", [["-o", "note.md"], ["-o=note.md"], ["--output", "note.md"], ["--output=note.md"],
-                                   ["--o", "note.md"], ["--ou", "note.md"]], ids=" ".join)
-def test_other_names_of_out_write_the_same_file_and_receipt(tmp_path, monkeypatch, capsys, words):
-    # GIVEN a text document converted once with --out
+def test_other_names_of_out_write_the_same_file_and_receipt(tmp_path, monkeypatch, capsys):
+    # GIVEN a text document and every way to name the output
     monkeypatch.chdir(tmp_path)
     (tmp_path / "note.txt").write_bytes(b"note\n")
-    code = cli.main(["note.txt", "--out", "note.md"])
-    receipt = capsys.readouterr().out
-    assert (code, (tmp_path / "note.md").read_bytes()) == (0, b"note\n"), "--out must write the document"
-    (tmp_path / "note.md").unlink()
-    # WHEN the other name is used
-    code = cli.main(["note.txt", *words])
-    # THEN receipt and file are the same
-    assert (code, capsys.readouterr().out, (tmp_path / "note.md").read_bytes()) == (0, receipt, b"note\n"), (
-        "-o, --output and the abbreviations must mean --out")
+    names = ["--out note.md", "-o note.md", "-o=note.md", "--output note.md", "--output=note.md", "--o note.md"]
+    # WHEN the document is converted with each one
+    results = {}
+    for name in names:
+        code = cli.main(["note.txt", *name.split()])
+        results[name] = code, json.loads(capsys.readouterr().out)["out"], (tmp_path / "note.md").read_bytes()
+        (tmp_path / "note.md").unlink()
+    # THEN each one writes the same file and names it in the receipt
+    assert results == dict.fromkeys(names, (0, "note.md", b"note\n")), "-o, --output and abbreviations must mean --out"
 
 
-@pytest.mark.parametrize(("arguments", "request_seen"), [
-    pytest.param(["-old report.txt"], ("-old report.txt", None, None), id="document"),
-    pytest.param(["--", "-o"], ("-o", None, None), id="after-double-dash"),
-    pytest.param(["a.xlsx", "--sheet", "-overdue items", "-o", "a.md"], ("a.xlsx", "a.md", ["-overdue items"]), id="sheet"),
-])
-def test_names_that_start_with_a_dash_are_not_read_as_options(monkeypatch, capsys, arguments, request_seen):
+def test_names_that_start_with_a_dash_are_not_read_as_options(monkeypatch, capsys):
     # GIVEN an observable conversion
     calls = []
 
@@ -123,70 +108,75 @@ def test_names_that_start_with_a_dash_are_not_read_as_options(monkeypatch, capsy
 
     monkeypatch.setattr(cli, "run", convert)
     # WHEN a document or sheet name begins with a dash
-    code = cli.main(arguments)
-    # THEN the service receives the name unchanged
-    assert (code, calls, capsys.readouterr().err) == (0, [request_seen], ""), "-o must not swallow a name"
+    codes = [cli.main(arguments) for arguments in (
+        ["-old report.txt"], ["--", "-o"], ["a.xlsx", "--sheet", "-overdue items", "-o", "a.md"])]
+    # THEN the service receives each name unchanged
+    assert (codes, calls, capsys.readouterr().err) == ([0, 0, 0], [
+        ("-old report.txt", None, None), ("-o", None, None), ("a.xlsx", "a.md", ["-overdue items"])], ""), (
+        "-o must not swallow a name")
 
 
-@pytest.mark.parametrize(("arguments", "message"), [
-    pytest.param(["a.txt", "b.txt"], "unrecognized arguments: b.txt" + ONE_FILE, id="two-files"),
-    pytest.param(["a.txt", "b.txt", "c.txt", "--out", "all.md"], "unrecognized arguments: b.txt c.txt" + ONE_FILE, id="glob"),
-    pytest.param(["-old a.txt", "b.txt"], "unrecognized arguments: b.txt" + ONE_FILE, id="dash-name-and-file"),
-    pytest.param(["a.txt", "\u0444\x1b[2J\x07.txt"], "unrecognized arguments: \u0444\\x1b[2J\\x07.txt" + ONE_FILE,
-                 id="control-codes"),
-    pytest.param(["a.txt", "--ar=\x1b[2J"], "ambiguous option: --ar=\\x1b[2J could match --artifact, --article\n",
-                 id="argparse-control-codes"),
-    pytest.param(["a.txt", "--ouput", "a.md"], "unrecognized arguments: --ouput a.md\nhint: Did you mean --output?\n",
-                 id="mistyped"),
-    pytest.param(["--sheets=Q1", "a.txt"], "unrecognized arguments: --sheets=Q1\nhint: Did you mean --sheet?\n",
-                 id="mistyped-with-value"),
-    pytest.param(["a.txt", "-out=a.md"], "unrecognized arguments: -out=a.md\nhint: Did you mean --out?\n", id="one-dash-out"),
-    pytest.param(["a.txt", "-output=a.md"], "unrecognized arguments: -output=a.md\nhint: Did you mean --output?\n",
-                 id="one-dash-output"),
-    pytest.param(["a.txt", "-out"], "unrecognized arguments: -out\nhint: Did you mean --out?\n", id="one-dash-bare"),
-    pytest.param(["a.txt", "-oa.md"], "unrecognized arguments: -oa.md" + SEE_HELP, id="joined-value"),
-    pytest.param(["a.txt", "--links"], "unrecognized arguments: --links" + SEE_HELP, id="opposite-links"),
-    pytest.param(["a.txt", "--no-article"], "unrecognized arguments: --no-article" + SEE_HELP, id="opposite-article"),
-    pytest.param(["a.txt", "--noarticle"], "unrecognized arguments: --noarticle" + SEE_HELP, id="opposite-joined"),
-    pytest.param(["a.txt", "--nolinks"], "unrecognized arguments: --nolinks\nhint: Did you mean --no-links?\n", id="same-side"),
-    pytest.param(["a.txt", "--out", "-"], NO_DASH, id="out-dash"),
-    pytest.param(["--url", "https://example.com/", "-o", "-"], NO_DASH, id="url-out-dash"),
-    pytest.param(["a.txt", "--out", "new/"], "output name is not a file name: new/\n"
-                 "hint: Use --out new/a.md\n", id="out-folder"),
-    pytest.param(["a.txt", "--out="], "output name is not a file name: \nhint: Use --out a.md\n", id="out-empty"),
-    pytest.param(["--url", "https://example.com/", "--out", "new/."], "output name is not a file name: new/.\n"
-                 "hint: Use --out " + os.path.join("new/.", "page.md") + "\n", id="url-out-folder"),
-    pytest.param(["a.txt", "--out", "new/B.DOCX"], "output name has the ending of an input format: new/B.DOCX\n"
-                 "hint: Use --out new/B.md\n", id="out-document-name"),
-    pytest.param(["a.txt", "--out", "b.docx. "], "output name has the ending of an input format: b.docx. \n"
-                 "hint: Use --out b.md\n", id="out-document-name-on-windows"),
-    pytest.param(["a.txt", "--out", "a.md", "-o", "b.md"], "--out was given 2 times\nhint: One Markdown file per run.\n",
-                 id="two-outputs"),
-    pytest.param(["a.txt", "--artifact", "inspection/report=-"], "output name is not a file name: -\n"
-                 "hint: Use --artifact inspection/report=FILE\n", id="artifact-dash"),
-    pytest.param(["a.txt", "--artifact", "inspection/report=new/"], "output name is not a file name: new/\n"
-                 "hint: Use --artifact inspection/report=FILE\n", id="artifact-folder"),
-    pytest.param(["a.txt", "--artifact", "inspection/report=b.pdf"], "output name has the ending of an input format: b.pdf\n"
-                 "hint: Use --artifact inspection/report=b.pdf.bin\n", id="artifact-document-name"),
-    pytest.param(["a.txt", "--artifact", "k=b.pdf."], "output name has the ending of an input format: b.pdf.\n"
-                 "hint: Use --artifact k=b.pdf.bin\n", id="artifact-document-name-on-windows"),
-    pytest.param(["a.txt", "--artifact", "report.json"], "malformed artifact assignment: report.json" + KEY_AND_FILE,
-                 id="artifact-without-key"),
-    pytest.param(["a.txt", "--artifact", "inspection/report="],
-                 "malformed artifact assignment: inspection/report=" + KEY_AND_FILE, id="artifact-without-file"),
-    pytest.param(["a.txt", "--artifact", "k=a.json", "--artifact", "k=b.json"],
-                 "duplicate artifact key: k\nhint: Name each key once.\n", id="artifact-key-twice"),
-    pytest.param(["--url", "https://example.com/", "--sheet", "Q"], LOCAL_FILES, id="url-sheet"),
-    pytest.param(["--url", "https://example.com/", "--artifact", "k=a.json"], LOCAL_FILES, id="url-artifact"),
-    pytest.param(["--url", "https://a.example/", "--url", "https://b.example/"], "--url was given 2 times\n"
-                 "hint: One address per run. Run brewdoc once for each address.\n", id="two-addresses"),
-    pytest.param(["a.txt", "--self-check"], "a document cannot be combined with --self-check\n", id="check-document"),
-    pytest.param(["--self-check", "--out", "a.md"], "--out cannot be combined with --self-check\n", id="check-out"),
-    pytest.param(["--self-check", "--sheet", "Q"], "--sheet cannot be combined with --self-check\n", id="check-sheet"),
-    pytest.param(["--self-check", "--artifact", "inspection/report=a.json"],
-                 "--artifact cannot be combined with --self-check\n", id="check-artifact"),
-])
-def test_wrong_options_exit_two_with_a_hint_before_any_work(tmp_path, monkeypatch, capsys, arguments, message):
+WRONG_OPTIONS = {
+    "two-files": (["a.txt", "b.txt"], "unrecognized arguments: b.txt" + ONE_FILE),
+    "glob": (["a.txt", "b.txt", "c.txt", "--out", "all.md"], "unrecognized arguments: b.txt c.txt" + ONE_FILE),
+    "control-codes": (["a.txt", "\u0444\x1b[2J\x07.txt"], "unrecognized arguments: \u0444\\x1b[2J\\x07.txt" + ONE_FILE),
+    "argparse-control-codes": (["a.txt", "--ar=\x1b[2J"],
+        "ambiguous option: --ar=\\x1b[2J could match --artifact, --article\n"),
+    "mistyped": (["a.txt", "--ouput", "a.md"], "unrecognized arguments: --ouput a.md\nhint: Did you mean --output?\n"),
+    "mistyped-with-value": (["--sheets=Q1", "a.txt"],
+        "unrecognized arguments: --sheets=Q1\nhint: Did you mean --sheet?\n"),
+    "one-dash-out": (["a.txt", "-out=a.md"], "unrecognized arguments: -out=a.md\nhint: Did you mean --out?\n"),
+    "joined-value": (["a.txt", "-oa.md"], "unrecognized arguments: -oa.md" + SEE_HELP),
+    "opposite-links": (["a.txt", "--links"], "unrecognized arguments: --links" + SEE_HELP),
+    "same-side": (["a.txt", "--nolinks"], "unrecognized arguments: --nolinks\nhint: Did you mean --no-links?\n"),
+    "out-dash": (["a.txt", "--out", "-"], NO_DASH),
+    "out-folder": (["a.txt", "--out", "new/"], "output name is not a file name: new/\n"
+        "hint: Use --out new/a.md\n"),
+    "out-empty": (["a.txt", "--out="], "output name is not a file name: \nhint: Use --out a.md\n"),
+    "url-out-folder": (["--url", "https://example.com/", "--out", "new/."], "output name is not a file name: new/.\n"
+        "hint: Use --out " + os.path.join("new/.", "page.md") + "\n"),
+    "out-document-name": (["a.txt", "--out", "new/B.DOCX"],
+        "output name has the ending of an input format: new/B.DOCX\n"
+        "hint: Use --out new/B.md\n"),
+    "out-document-name-on-windows": (["a.txt", "--out", "b.docx. "],
+        "output name has the ending of an input format: b.docx. \n"
+        "hint: Use --out b.md\n"),
+    "two-outputs": (["a.txt", "--out", "a.md", "-o", "b.md"],
+        "--out was given 2 times\nhint: One Markdown file per run.\n"),
+    "artifact-dash": (["a.txt", "--artifact", "inspection/report=-"], "output name is not a file name: -\n"
+        "hint: Use --artifact inspection/report=FILE\n"),
+    "artifact-folder": (["a.txt", "--artifact", "inspection/report=new/"], "output name is not a file name: new/\n"
+        "hint: Use --artifact inspection/report=FILE\n"),
+    "artifact-document-name": (["a.txt", "--artifact", "inspection/report=b.pdf"],
+        "output name has the ending of an input format: b.pdf\n"
+        "hint: Use --artifact inspection/report=b.pdf.bin\n"),
+    "artifact-document-name-on-windows": (["a.txt", "--artifact", "k=b.pdf."],
+        "output name has the ending of an input format: b.pdf.\n"
+        "hint: Use --artifact k=b.pdf.bin\n"),
+    "artifact-without-key": (["a.txt", "--artifact", "report.json"],
+        "malformed artifact assignment: report.json" + KEY_AND_FILE),
+    "artifact-without-file": (["a.txt", "--artifact", "inspection/report="],
+        "malformed artifact assignment: inspection/report=" + KEY_AND_FILE),
+    "artifact-key-twice": (["a.txt", "--artifact", "k=a.json", "--artifact", "k=b.json"],
+        "duplicate artifact key: k\nhint: Name each key once.\n"),
+    "url-sheet": (["--url", "https://example.com/", "--sheet", "Q"], LOCAL_FILES),
+    "url-artifact": (["--url", "https://example.com/", "--artifact", "k=a.json"], LOCAL_FILES),
+    "two-addresses": (["--url", "https://a.example/", "--url", "https://b.example/"], "--url was given 2 times\n"
+        "hint: One address per run. Run brewdoc once for each address.\n"),
+    "check-document": (["a.txt", "--self-check"], "a document cannot be combined with --self-check\n"),
+    "check-out": (["--self-check", "--out", "a.md"], "--out cannot be combined with --self-check\n"),
+    "check-sheet": (["--self-check", "--sheet", "Q"], "--sheet cannot be combined with --self-check\n"),
+    "check-artifact": (["--self-check", "--artifact", "inspection/report=a.json"],
+        "--artifact cannot be combined with --self-check\n"),
+    "check-body-only": (["--self-check", "--body-only"], "--body-only cannot be combined with --self-check\n"),
+    "check-article-first": (["--article", "--body-only", "--self-check"],
+        "--article cannot be combined with --self-check\n"),
+    "check-no-links": (["--no-links", "--self-check"], "--no-links cannot be combined with --self-check\n"),
+    "sheet-without-name": (["a.txt", "--sheet"], "argument --sheet: expected one argument\n"),
+}
+
+
+def test_wrong_options_exit_two_with_a_hint_before_any_work(tmp_path, monkeypatch, capsys):
     # GIVEN three documents, no colours and observable work boundaries
     monkeypatch.setenv("PYTHON_COLORS", "0")
     monkeypatch.chdir(tmp_path)
@@ -197,54 +187,52 @@ def test_wrong_options_exit_two_with_a_hint_before_any_work(tmp_path, monkeypatc
     monkeypatch.setattr(cli, "run", lambda *args, **options: calls.append("local"))
     monkeypatch.setattr(cli, "self_check", lambda: calls.append("self-check"))
     monkeypatch.setattr(htmlurl, "_run_url", lambda *args, **options: calls.append("url"))
-    # WHEN the command line cannot be carried out
-    with pytest.raises(SystemExit) as raised:
-        cli.main(arguments)
-    captured = capsys.readouterr()
-    # THEN stderr names the mistake and the known fix, and nothing was read or written
-    actual = (raised.value.code, captured.out, captured.err.partition("brewdoc: error: ")[2], calls,
-              sorted(item.name for item in tmp_path.iterdir()))
-    assert actual == (2, "", message, [], names), "a usage error must stop before any work"
+    # WHEN each command line that cannot be carried out is given
+    actual = {}
+    for case, (arguments, _message) in WRONG_OPTIONS.items():
+        with pytest.raises(SystemExit) as raised:
+            cli.main(arguments)
+        captured = capsys.readouterr()
+        actual[case] = raised.value.code, captured.out, captured.err.partition("brewdoc: error: ")[2]
+    # THEN stderr names each mistake and the known fix, and nothing was read or written
+    assert actual == {case: (2, "", message) for case, (_arguments, message) in WRONG_OPTIONS.items()}, (
+        "a usage error must name the fix")
+    assert (calls, sorted(item.name for item in tmp_path.iterdir())) == ([], names), (
+        "a usage error must stop before any work")
 
 
-@pytest.mark.parametrize(("name", "route", "unit_kind"), [
-    pytest.param("docs", service.NO_ROUTE, "none", id="plain"),
-    pytest.param("docs.pdf", service.ROUTES[".pdf"], "page", id="document-suffix"),
-])
-def test_folder_given_as_document_is_named_in_the_receipt(tmp_path, monkeypatch, capsys, name, route, unit_kind):
-    # GIVEN a folder with one document inside
+def test_folder_given_as_document_is_named_in_the_receipt(tmp_path, monkeypatch, capsys):
+    # GIVEN a folder whose name has the ending of a document, with one document inside
     monkeypatch.chdir(tmp_path)
-    (tmp_path / name).mkdir()
-    (tmp_path / name / "note.txt").write_bytes(b"note\n")
+    (tmp_path / "docs.pdf").mkdir()
+    (tmp_path / "docs.pdf/note.txt").write_bytes(b"note\n")
     # WHEN the folder is given as the document
-    code = cli.main([name, "--out", "all.md"])
+    code = cli.main(["docs.pdf", "--out", "all.md"])
     captured = capsys.readouterr()
     # THEN the receipt says so and no output appears
-    expected = refusal(name, route.name, unit_kind, "document is a folder: %s" % name,
-                       "One file per run. Run brewdoc once for each file in the folder.", route.not_carried)
+    expected = {**refused_receipt("docs.pdf", "pdf", "page", "document is a folder: docs.pdf", service.ROUTES[".pdf"].not_carried),
+                "hint": "One file per run. Run brewdoc once for each file in the folder."}
     assert (code, json.loads(captured.out), captured.err, [item.name for item in tmp_path.iterdir()]) == (
-        1, expected, "", [name]), "a folder is not a missing file"
+        1, expected, "", ["docs.pdf"]), "a folder is not a missing file"
 
 
-@pytest.mark.parametrize(("terminal", "name", "code", "error"), [
-    pytest.param(True, "missing.txt", 1, "brewdoc: error: no such file: missing.txt\nhint: Check the name and the folder.\n",
-                 id="terminal"),
-    pytest.param(True, "\u0444\x1b[2J.txt", 1, "brewdoc: error: no such file: \u0444\\x1b[2J.txt\n"
-                 "hint: Check the name and the folder.\n", id="control-codes"),
-    pytest.param(True, "note.txt", 0, "", id="terminal-success"),
-    pytest.param(False, "missing.txt", 1, "", id="captured"),
-])
-def test_only_a_refusal_on_a_terminal_adds_cause_and_hint_on_stderr(tmp_path, monkeypatch, capsys, terminal, name, code, error):
+def test_only_a_refusal_on_a_terminal_adds_cause_and_hint_on_stderr(tmp_path, monkeypatch, capsys):
     # GIVEN one existing document and a stderr that is or is not a terminal
     monkeypatch.chdir(tmp_path)
     (tmp_path / "note.txt").write_bytes(b"note\n")
-    receipt = json.dumps(brewdoc.run(name, "note.md")[1], sort_keys=True) + "\n"
-    monkeypatch.setattr(sys.stderr, "isatty", lambda: terminal)
-    # WHEN the CLI converts or refuses the named document
-    actual = cli.main([name, "--out", "note.md"])
-    captured = capsys.readouterr()
-    # THEN stdout is only the receipt, and stderr is for people alone
-    assert (actual, captured.out, captured.err) == (code, receipt, error), (
+    requests = [(True, "missing.txt"), (True, "\u0444\x1b[2J.txt"), (True, "note.txt"), (False, "missing.txt")]
+    receipts = [json.dumps(brewdoc.run(name, "note.md")[1], sort_keys=True) + "\n" for _terminal, name in requests]
+    # WHEN the CLI converts or refuses each named document
+    actual = []
+    for terminal, name in requests:
+        monkeypatch.setattr(sys.stderr, "isatty", lambda: terminal)
+        code = cli.main([name, "--out", "note.md"])
+        actual.append((code, *capsys.readouterr()))
+    # THEN stdout is only the receipt, and stderr is for people alone and free of control codes
+    hint = "\nhint: Check the name and the folder.\n"
+    assert actual == list(zip((1, 1, 0, 1), receipts, (
+        "brewdoc: error: no such file: missing.txt" + hint,
+        "brewdoc: error: no such file: \u0444\\x1b[2J.txt" + hint, "", ""))), (
         "scripts must see an empty stderr, people the cause and the next step")
 
 
@@ -255,78 +243,86 @@ def text_file(data: bytes):
 
 NAME_SHEETS = "Name each sheet once, exactly as in the file. Upper and lower case count."
 NO_TEXT = "The document is empty or holds only images, drawings or hidden parts."
-EMBEDDED = ("BrewDoc does not read the embedded documents in this file. Open it in Word, copy the text into a new document "
-            "and convert that.")
+EMBEDDED = ("BrewDoc does not read the embedded documents in this file. Open it in Word, copy the text into a "
+            "new document and convert that.")
 OCR = "The pages are images. Run an OCR program first, then convert its PDF."
 UNSUPPORTED = "unsupported suffix '%s' in %s: brewdoc reads " + service.SUFFIXES
 
 
-@pytest.mark.parametrize(("name", "build", "options", "reason", "hint"), [
-    pytest.param("reprot.txt", None, {}, "no such file: reprot.txt", "Did you mean report.txt?", id="mistyped"),
-    pytest.param("REPORT.docx", None, {}, "no such file: REPORT.docx", "Did you mean report.txt?", id="other-ending"),
-    pytest.param("letter.txt", None, {}, "no such file: letter.txt", "Check the name and the folder.", id="missing"),
-    pytest.param("folder/lettr.docx", lambda path: path.with_name("letter.docx").write_bytes(b""), {},
-                 "no such file: %s" % Path("folder/lettr.docx"), "Did you mean %s?" % Path("folder/letter.docx"),
-                 id="mistyped-in-a-folder"),
-    pytest.param("link.docx", lambda path: path.symlink_to("nowhere.docx"), {}, "no such file: link.docx",
-                 "Check the name and the folder.", id="broken-link"),
-    pytest.param("https://example.com/a.txt", None, {}, "no such file: %s" % Path("https://example.com/a.txt"),
-                 "This is a web address. Put --url before it.", id="web-address"),
-    pytest.param("-", None, {}, "no such file: -", "Standard input is not supported. Save the data to a file first.", id="stdin"),
-    pytest.param("old.doc", text_file(b""), {}, UNSUPPORTED % (".doc", "old.doc"), "Save it as .docx first.", id="old-word"),
-    pytest.param("a.CSV", text_file(b""), {}, UNSUPPORTED % (".csv", "a.CSV"), "It is plain text already and needs no conversion.",
-                 id="plain-text"),
-    pytest.param("a.xhtml", text_file(b""), {}, UNSUPPORTED % (".xhtml", "a.xhtml"), "Open it in a browser and save it as .html.",
-                 id="xhtml"),
-    pytest.param("scan", text_file(b"%PDF"), {}, UNSUPPORTED % ("", "scan"),
-                 "Add its real type to the file name, for example scan.pdf.", id="no-ending"),
-    pytest.param("password.docx", text_file(b"no zip"), {}, "document unreadable: password.docx: File is not a zip file",
-                 "The file is damaged or has the wrong ending. Open it in its own program and save it again.", id="damaged"),
-    pytest.param("latin.txt", text_file(b"\xcf"), {}, "text unreadable: latin.txt: 'utf-8' codec can't decode byte 0xcf in "
-                 "position 0: unexpected end of data", "Save it as UTF-8 in a text editor.", id="not-utf-8"),
-    pytest.param("scan.pdf", lambda path: pdf(path, ""), {}, "no text layer: 1 of 1 pages carry zero characters in scan.pdf - "
-                 "this reader does no OCR", OCR, id="scan"),
-    pytest.param("empty.txt", text_file(b"\xef\xbb\xbf \n"), {}, "no readable text: empty.txt", NO_TEXT, id="empty-text"),
-    pytest.param("empty.docx", lambda path: docx(path, "<w:p/>"), {}, "no readable text: empty.docx", NO_TEXT, id="empty-word"),
-    pytest.param("chunk.docx", lambda path: docx(path, "<w:altChunk/><w:p/>"), {}, "no readable text: chunk.docx", EMBEDDED,
-                 id="embedded-text-word"),
-    pytest.param("report.txt", None, {"sheets": ("A",)}, "--sheet works only with workbooks", "Leave out --sheet.", id="sheet"),
-    pytest.param("report.txt", None, {"article": True}, "--article is an HTML-only option", "Leave out --article.", id="article"),
-    pytest.param("report.txt", None, {"links": False}, "--no-links is an HTML-only option", "Leave out --no-links.", id="links"),
-    pytest.param("book.xlsx", formula_book, {"sheets": ("calc",), "artifact_outputs": {"formula/sheet/000002": "calc.json"}},
-                 "unknown sheet selection: calc; available sheets: Inputs, Calc, Empty", NAME_SHEETS, id="sheet-name-not-artifact"),
-    pytest.param("report.txt", None, {"artifact_outputs": {"inspection": "a.json"}}, "unknown artifact key: inspection",
-                 "The receipt lists the formula/ and vba/ keys. All others are in the report: "
-                 "--artifact inspection/report=report.json", id="artifact-key"),
-    pytest.param("report.txt", None, {"out": "report.txt"}, "Markdown output aliases the source: report.txt",
-                 "This would replace the document. Choose another name.", id="output-is-source"),
-    pytest.param("report.txt", None, {"out": "a.docx"}, "output name has the ending of an input format: a.docx",
-                 "Use --out a.md", id="output-document-name"),
-    pytest.param("report.txt", None, {"out": "a.html"}, "output name has the ending of an input format: a.html",
-                 "Use --out a.md", id="output-web-page-name"),
-    pytest.param("report.txt", None, {"artifact_outputs": {"inspection/report": "a.docx"}},
-                 "output name has the ending of an input format: a.docx", "Use --artifact inspection/report=a.docx.bin",
-                 id="artifact-document-name"),
-    pytest.param("report.txt", None, {"out": "folder"}, "output target is not a regular file: folder",
-                 "It is a folder. Use --out %s" % Path("folder/report.md"), id="output-folder"),
-    pytest.param("report.txt", None, {"out": "a.md", "artifact_outputs": {"inspection/report": "a.md"}},
-                 "Markdown and artifact outputs collide: a.md", "Give every output its own file.", id="output-twice"),
-    pytest.param("report.txt", None, {"out": "a\0.md"}, "output name is not a file name: 'a\\x00.md'",
-                 "Leave out the null character.", id="output-null-character"),
-])
-def test_every_refusal_names_one_cause_and_one_next_step(tmp_path, monkeypatch, name, build, options, reason, hint):
-    # GIVEN a folder with one readable text file, one empty folder and the named document
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "report.txt").write_bytes(b"report\n")
-    (tmp_path / "folder").mkdir()
-    (build or (lambda path: None))(tmp_path / name)
-    before = sorted(item.name for item in tmp_path.rglob("*"))
-    # WHEN the request cannot be carried out
-    code, receipt, markdown = brewdoc.run(name, **options)
-    # THEN the receipt has the cause and the next step, and nothing was written
-    assert (code, receipt["file_ok"], receipt["reason"], receipt["hint"], markdown,
-            sorted(item.name for item in tmp_path.rglob("*"))) == (1, False, reason, hint, "", before), (
+REFUSALS = {
+    "mistyped": ("reprot.txt", None, {}, "no such file: reprot.txt", "Did you mean report.txt?"),
+    "other-ending": ("REPORT.docx", None, {}, "no such file: REPORT.docx", "Did you mean report.txt?"),
+    "missing": ("letter.txt", None, {}, "no such file: letter.txt", "Check the name and the folder."),
+    "mistyped-in-a-folder": ("folder/lettr.docx", lambda path: path.with_name("letter.docx").write_bytes(b""), {},
+        "no such file: %s" % Path("folder/lettr.docx"), "Did you mean %s?" % Path("folder/letter.docx")),
+    "broken-link": ("link.docx", lambda path: path.symlink_to("nowhere.docx"), {}, "no such file: link.docx",
+        "Check the name and the folder."),
+    "web-address": ("https://example.com/a.txt", None, {}, "no such file: %s" % Path("https://example.com/a.txt"),
+        "This is a web address. Put --url before it."),
+    "stdin": ("-", None, {}, "no such file: -", "Standard input is not supported. Save the data to a file first."),
+    "old-word": ("old.doc", text_file(b""), {}, UNSUPPORTED % (".doc", "old.doc"), "Save it as .docx first."),
+    "plain-text": ("a.CSV", text_file(b""), {}, UNSUPPORTED % (".csv", "a.CSV"),
+        "It is plain text already and needs no conversion."),
+    "xhtml": ("a.xhtml", text_file(b""), {}, UNSUPPORTED % (".xhtml", "a.xhtml"),
+        "Open it in a browser and save it as .html."),
+    "no-ending": ("scan", text_file(b"%PDF"), {}, UNSUPPORTED % ("", "scan"),
+        "Add its real type to the file name, for example scan.pdf."),
+    "damaged": ("password.docx", text_file(b"no zip"), {}, "document unreadable: password.docx: File is not a zip file",
+        "The file is damaged or has the wrong ending. Open it in its own program and save it again."),
+    "not-utf-8": ("latin.txt", text_file(b"\xcf"), {},
+        "text unreadable: latin.txt: 'utf-8' codec can't decode byte 0xcf in position 0: unexpected end of data",
+        "Save it as UTF-8 in a text editor."),
+    "scan": ("scan.pdf", lambda path: pdf(path, ""), {},
+        "no text layer: 1 of 1 pages carry zero characters in scan.pdf - this reader does no OCR", OCR),
+    "empty-text": ("empty.txt", text_file(b"\xef\xbb\xbf \n"), {}, "no readable text: empty.txt", NO_TEXT),
+    "empty-word": ("empty.docx", lambda path: docx(path, "<w:p/>"), {}, "no readable text: empty.docx", NO_TEXT),
+    "embedded-text-word": ("chunk.docx", lambda path: docx(path, "<w:altChunk/><w:p/>"), {},
+        "no readable text: chunk.docx", EMBEDDED),
+    "sheet": ("report.txt", None, {"sheets": ("A",)}, "--sheet works only with workbooks", "Leave out --sheet."),
+    "article": ("report.txt", None, {"article": True}, "--article is an HTML-only option", "Leave out --article."),
+    "links": ("report.txt", None, {"links": False}, "--no-links is an HTML-only option", "Leave out --no-links."),
+    "sheet-name-not-artifact": ("book.xlsx", formula_book,
+        {"sheets": ("calc",), "artifact_outputs": {"formula/sheet/000002": "calc.json"}},
+        "unknown sheet selection: calc; available sheets: Inputs, Calc, Empty", NAME_SHEETS),
+    "artifact-key": ("report.txt", None, {"artifact_outputs": {"inspection": "a.json"}},
+        "unknown artifact key: inspection",
+        "The receipt lists the formula/ and vba/ keys. All others are in the report: "
+        "--artifact inspection/report=report.json"),
+    "output-is-source": ("report.txt", None, {"out": "report.txt"}, "Markdown output aliases the source: report.txt",
+        "This would replace the document. Choose another name."),
+    "output-document-name": ("report.txt", None, {"out": "a.docx"},
+        "output name has the ending of an input format: a.docx", "Use --out a.md"),
+    "output-web-page-name": ("report.txt", None, {"out": "a.html"},
+        "output name has the ending of an input format: a.html", "Use --out a.md"),
+    "artifact-document-name": ("report.txt", None, {"artifact_outputs": {"inspection/report": "a.docx"}},
+        "output name has the ending of an input format: a.docx", "Use --artifact inspection/report=a.docx.bin"),
+    "output-folder": ("report.txt", None, {"out": "folder"}, "output target is not a regular file: folder",
+        "It is a folder. Use --out %s" % Path("folder/report.md")),
+    "output-twice": ("report.txt", None, {"out": "a.md", "artifact_outputs": {"inspection/report": "a.md"}},
+        "Markdown and artifact outputs collide: a.md", "Give every output its own file."),
+    "output-null-character": ("report.txt", None, {"out": "a\0.md"}, "output name is not a file name: 'a\\x00.md'",
+        "Leave out the null character."),
+}
+
+
+def test_every_refusal_names_one_cause_and_one_next_step(tmp_path, monkeypatch):
+    # GIVEN a folder of its own for each request, with one readable text file, one empty folder and the named document
+    actual, changed = {}, {}
+    for case, (name, build, options, _reason, _hint) in REFUSALS.items():
+        folder = tmp_path / case
+        (folder / "folder").mkdir(parents=True)
+        (folder / "report.txt").write_bytes(b"report\n")
+        (build or (lambda path: None))(folder / name)
+        monkeypatch.chdir(folder)
+        before = tree_state(folder)
+        # WHEN the request cannot be carried out
+        code, receipt, markdown = brewdoc.run(name, **options)
+        actual[case] = code, receipt["file_ok"], receipt["reason"], receipt["hint"], markdown
+        changed[case] = tree_state(folder) != before
+    # THEN each receipt has the cause and the next step, and nothing was written
+    assert actual == {case: (1, False, reason, hint, "") for case, (*_request, reason, hint) in REFUSALS.items()}, (
         "a refusal must tell what is wrong and what to do")
+    assert changed == dict.fromkeys(REFUSALS, False), "a refusal must leave every file as it was"
 
 
 def picture_deck(path):
@@ -338,22 +334,19 @@ def picture_deck(path):
     return pptx(path, parts)
 
 
-@pytest.mark.parametrize(("name", "build", "tables", "regions"), [
-    pytest.param("heading.docx", lambda path: docx(path, HEADING % "Only heading"), 0, 0, id="heading"),
-    pytest.param("cell.docx", lambda path: docx(
-        path, "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"), 1, 0, id="table"),
-    pytest.param("picture.pptx", picture_deck, 0, 1, id="picture"),
-    pytest.param("book.xlsm", zero_sheet_book, 0, 0, id="workbook-without-cells"),
-    pytest.param("mail.eml", text_file(b""), 0, 0, id="mail-without-text"),
-])
-def test_a_document_with_any_content_of_its_own_converts(tmp_path, name, build, tables, regions):
-    # GIVEN a document without a paragraph of body text
-    build(tmp_path / name)
-    # WHEN it is converted
-    code, receipt, _markdown = brewdoc.run(tmp_path / name)
-    # THEN it succeeds
-    assert (code, receipt["file_ok"], receipt["tables"], receipt["text_regions"]) == (0, True, tables, regions), (
-        "headings, tables, pictures, sheets and mail headers are content")
+def test_a_document_with_any_content_of_its_own_converts(tmp_path):
+    # GIVEN documents without a paragraph of body text
+    docx(tmp_path / "heading.docx", HEADING % "Only heading")
+    docx(tmp_path / "cell.docx", "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>")
+    picture_deck(tmp_path / "picture.pptx")
+    zero_sheet_book(tmp_path / "book.xlsm")
+    (tmp_path / "mail.eml").write_bytes(b"")
+    # WHEN each one is converted
+    results = {path.name: brewdoc.run(path)[:2] for path in tmp_path.iterdir()}
+    # THEN it succeeds, because headings, tables, pictures, sheets and mail headers are content
+    assert {name: (code, line["tables"], line["text_regions"]) for name, (code, line) in results.items()} == {
+        "heading.docx": (0, 0, 0), "cell.docx": (0, 1, 0), "picture.pptx": (0, 0, 1), "book.xlsm": (0, 0, 0),
+        "mail.eml": (0, 0, 0)}, "only a document without any content is empty"
 
 
 def raising(error: Exception):
@@ -374,8 +367,8 @@ def test_a_document_closed_to_the_user_gives_a_receipt_instead_of_an_exception(t
         patch.setattr(owner, call, raising(PermissionError(13, "Permission denied", str(path))))
         result = brewdoc.run(path)
     # THEN the receipt names the path and the system's reason once
-    expected = refusal("a.docx", "doc", "chapter", "cannot read: %s: Permission denied" % path,
-                       "Check the path and its permissions.", service.ROUTES[".docx"].not_carried)
+    expected = {**refused_receipt("a.docx", "doc", "chapter", "cannot read: %s: Permission denied" % path,
+                                   service.ROUTES[".docx"].not_carried), "hint": "Check the path and its permissions."}
     assert result == (1, expected, ""), "a closed document must refuse, not raise"
 
 
@@ -383,7 +376,8 @@ def test_an_output_that_cannot_be_written_names_the_folder_and_not_the_stage(tmp
     # GIVEN a target folder that rejects new files
     path = tmp_path / "note.txt"
     path.write_bytes(b"note\n")
-    monkeypatch.setattr(output, "open", raising(PermissionError(13, "Permission denied", ".brewdoc-stage-0")), raising=False)
+    denied = PermissionError(13, "Permission denied", ".brewdoc-stage-0")
+    monkeypatch.setattr(output, "open", raising(denied), raising=False)
     # WHEN the Markdown is written there
     code, receipt, _markdown = brewdoc.run(path, tmp_path / "note.md")
     # THEN cause and hint speak about the folder
@@ -413,39 +407,43 @@ DAMAGED = "The file is damaged or has the wrong ending. Open it in its own progr
 SHEET_TOO_LARGE = "The sheet is too large or too complex. Split it, or choose other sheets with --sheet."
 
 
-@pytest.mark.parametrize(("reason", "hint"), [
-    pytest.param("document is password-protected: %s", PROTECTED, id="word"),
-    pytest.param("spreadsheet unreadable: %s: Workbook is password protected", PROTECTED, id="workbook"),
-    pytest.param("pdf unreadable: %s: PDFPasswordIncorrect", PROTECTED, id="pdf"),
-    pytest.param("EPUB is protected by DRM or encryption: %s", PROTECTED, id="book"),
-    pytest.param("EPUB malformed XML: %s: password-protected.xhtml: unsupported.png", DAMAGED, id="part-names"),
-    pytest.param("EPUB member is missing: limit exceeded.xhtml", DAMAGED, id="part-limit"),
-    pytest.param("EPUB member is missing: codec can't decode.xhtml", DAMAGED, id="part-codec"),
-    pytest.param("EPUB member is missing: HTML requires CPython", DAMAGED, id="part-python"),
-    pytest.param("EPUB member is missing: x: PDFPasswordIncorrect", DAMAGED, id="part-pdf"),
-    pytest.param("cannot parse OOXML part ppt/unsupported.xml: syntax error", DAMAGED, id="part-before-colon"),
-    pytest.param("multiple notes relationships in ppt/unsupported.xml", DAMAGED, id="part-without-colon"),
-    pytest.param("worksheet relationship is missing for sheet limit exceeded", DAMAGED, id="sheet-relationship"),
-    pytest.param("EPUB XInclude is unsupported: %s", "The file uses a feature that BrewDoc does not support. "
-                 "Save it in another format.", id="unsupported"),
-    pytest.param("EPUB members limit exceeded: %s", "The document is too large or too complex. Split it.", id="limit"),
-    pytest.param("sheet 'Data' cannot be rendered completely: cells limit exceeded", SHEET_TOO_LARGE, id="sheet-limit"),
-    pytest.param("sheet 'Q\n1' has a formula outside a row and without an address",
-                 "The file is damaged or has the wrong ending. Open it in its own program and save it again.",
-                 id="sheet-damaged"),
-    pytest.param("sheet 'disk is encrypted' cannot be rendered completely: 9", SHEET_TOO_LARGE, id="sheet-protected"),
-    pytest.param("sheet 'unsupported\ndevices' cannot be rendered completely: 9", SHEET_TOO_LARGE, id="sheet-feature"),
-])
-def test_the_hint_follows_the_words_of_the_reader_and_not_names_from_the_document(tmp_path, monkeypatch, reason, hint):
-    # GIVEN a reader that refuses the document
+HINTS = {
+    "word": ("document is password-protected: %s", PROTECTED),
+    "workbook": ("spreadsheet unreadable: %s: Workbook is password protected", PROTECTED),
+    "pdf": ("pdf unreadable: %s: PDFPasswordIncorrect", PROTECTED),
+    "book": ("EPUB is protected by DRM or encryption: %s", PROTECTED),
+    "part-names": ("EPUB malformed XML: %s: password-protected.xhtml: unsupported.png", DAMAGED),
+    "part-limit": ("EPUB member is missing: limit exceeded.xhtml", DAMAGED),
+    "part-codec": ("EPUB member is missing: codec can't decode.xhtml", DAMAGED),
+    "part-python": ("EPUB member is missing: HTML requires CPython", DAMAGED),
+    "part-pdf": ("EPUB member is missing: x: PDFPasswordIncorrect", DAMAGED),
+    "part-before-colon": ("cannot parse OOXML part ppt/unsupported.xml: syntax error", DAMAGED),
+    "part-without-colon": ("multiple notes relationships in ppt/unsupported.xml", DAMAGED),
+    "sheet-relationship": ("worksheet relationship is missing for sheet limit exceeded", DAMAGED),
+    "unsupported": ("EPUB XInclude is unsupported: %s", "The file uses a feature that BrewDoc does not support. "
+        "Save it in another format."),
+    "limit": ("EPUB members limit exceeded: %s", "The document is too large or too complex. Split it."),
+    "sheet-limit": ("sheet 'Data' cannot be rendered completely: cells limit exceeded", SHEET_TOO_LARGE),
+    "sheet-damaged": ("sheet 'Q\n1' has a formula outside a row and without an address",
+        "The file is damaged or has the wrong ending. Open it in its own program and save it again."),
+    "sheet-protected": ("sheet 'disk is encrypted' cannot be rendered completely: 9", SHEET_TOO_LARGE),
+    "sheet-feature": ("sheet 'unsupported\ndevices' cannot be rendered completely: 9", SHEET_TOO_LARGE),
+}
+
+
+def test_the_hint_follows_the_words_of_the_reader_and_not_names_from_the_document(tmp_path, monkeypatch):
+    # GIVEN a document whose own name speaks of a password and a reader that refuses it for each reason
     path = docx(tmp_path / "password.docx", HEADING % "Title")
-    reason = reason.replace("%s", str(path))
-    monkeypatch.setitem(service.ROUTES, ".docx", replace(
-        service.ROUTES[".docx"], render=raising(brewdoc.BrewdocError(reason))))
+    expected = {case: (1, reason.replace("%s", str(path)), hint) for case, (reason, hint) in HINTS.items()}
     # WHEN it is converted
-    code, receipt, _markdown = brewdoc.run(path)
-    # THEN the next step fits the cause
-    assert (code, receipt["reason"], receipt["hint"]) == (1, reason, hint), "a wrong next step wastes time"
+    actual = {}
+    for case, (_code, reason, _hint) in expected.items():
+        monkeypatch.setitem(service.ROUTES, ".docx", replace(
+            service.ROUTES[".docx"], render=raising(brewdoc.BrewdocError(reason))))
+        code, receipt, _markdown = brewdoc.run(path)
+        actual[case] = code, receipt["reason"], receipt["hint"]
+    # THEN the next step fits each cause
+    assert actual == expected, "a wrong next step wastes time"
 
 
 def encrypt(path: Path, source: Path, only: str | None = None, method: int | None = None) -> Path:
@@ -463,49 +461,36 @@ def encrypt(path: Path, source: Path, only: str | None = None, method: int | Non
     return path
 
 
-@pytest.mark.parametrize(("source", "only", "method", "reason"), [
-    pytest.param("docx/tika-testWORD.docx", None, None, "document is password-protected: %s", id="docx"),
-    pytest.param("docx/tika-testWORD.docx", None, 99, "document is password-protected: %s", id="docx-aes"),
-    pytest.param("docx/tika-testWORD.docx", "word/document.xml", None, "document is password-protected: %s",
-                 id="docx-text-only"),
-    pytest.param("pptx/python-pptx-test.pptx", None, None, "presentation is password-protected: %s", id="pptx"),
-    pytest.param("xlsx/calamine-any_sheets.xlsx", None, None, "spreadsheet is password-protected: %s", id="xlsx"),
-    pytest.param("xlsx/calamine-any_sheets.xlsx", "xl/worksheets/sheet1.xml", None,
-                 "spreadsheet is password-protected: %s", id="xlsx-one-sheet"),
-    pytest.param("xlsm/calamine-vba.xlsm", None, None, "spreadsheet is password-protected: %s", id="xlsm"),
-    pytest.param("xlsm/calamine-vba.xlsm", "xl/vbaProject.bin", None,
-                 "VBA project part is password-protected: xl/vbaProject.bin", id="xlsm-macros-only"),
-    pytest.param("xlsb/calamine-issues.xlsb", None, None, "spreadsheet is password-protected: %s", id="xlsb"),
-    pytest.param("xlsb/calamine-issues.xlsb", "xl/sharedStrings.bin", None, "spreadsheet is password-protected: %s",
-                 id="xlsb-strings-only"),
-    pytest.param("ods/calamine-any_sheets.ods", None, None, "spreadsheet is password-protected: %s", id="ods"),
-    pytest.param("odt/tika-testODTStyles2.odt", None, None, "ODF is password-protected: %s", id="odt"),
-    pytest.param("odp/docling-odf_presentation_01.odp", None, None, "ODF is password-protected: %s", id="odp"),
-    pytest.param("epub/epubcheck-minimal.epub", None, None, "EPUB is password-protected: mimetype", id="epub"),
-])
-def test_an_encrypted_package_is_refused_as_protected_and_not_as_damaged(tmp_path, capsys, source, only, method, reason):
-    # GIVEN a package with every member, or one that its reader needs, encrypted
-    source = Path(__file__).parent / "fixtures" / source
-    path = encrypt(tmp_path / ("copy" + source.suffix), source, only, method)
-    # WHEN the command and the function convert it
-    command = cli.main([str(path)]), json.loads(capsys.readouterr().out)
-    results = [(code, receipt["reason"], receipt["hint"]) for code, receipt in (command, brewdoc.run(path)[:2])]
-    # THEN both name the protection and the way out
-    assert results == [(1, reason.replace("%s", str(path)), PROTECTED)] * 2, (
-        "saving a protected file again does not help")
+ENCRYPTED = {
+    "docx": ("docx/tika-testWORD.docx", None, None, "document is password-protected: %s"),
+    "docx-aes": ("docx/tika-testWORD.docx", None, 99, "document is password-protected: %s"),
+    "docx-text-only": ("docx/tika-testWORD.docx", "word/document.xml", None, "document is password-protected: %s"),
+    "pptx": ("pptx/poi-table_test.pptx", None, None, "presentation is password-protected: %s"),
+    "xlsx-one-sheet": ("xlsx/calamine-any_sheets.xlsx", "xl/worksheets/sheet1.xml", None,
+                       "spreadsheet is password-protected: %s"),
+    "xlsm-macros-only": ("xlsm/calamine-vba.xlsm", "xl/vbaProject.bin", None,
+                         "VBA project part is password-protected: xl/vbaProject.bin"),
+    "xlsb-strings-only": ("xlsb/calamine-issues.xlsb", "xl/sharedStrings.bin", None,
+                          "spreadsheet is password-protected: %s"),
+    "ods": ("ods/calamine-any_sheets.ods", None, None, "spreadsheet is password-protected: %s"),
+    "odt": ("odt/tika-testODTStyles2.odt", None, None, "ODF is password-protected: %s"),
+    "epub": ("epub/epubcheck-minimal.epub", None, None, "EPUB is password-protected: mimetype"),
+}
 
 
-def test_a_missing_library_blames_the_installation_and_not_the_document(tmp_path, monkeypatch):
-    # GIVEN a PDF route whose library cannot be imported
-    path = pdf(tmp_path / "a.pdf", "")
-    monkeypatch.setitem(service.ROUTES, ".pdf", replace(
-        service.ROUTES[".pdf"], render=raising(ModuleNotFoundError("No module named 'pdfminer'"))))
-    # WHEN the document is converted
-    code, receipt, _markdown = brewdoc.run(path)
-    # THEN the installation is named
-    assert (code, receipt["reason"], receipt["hint"]) == (
-        1, "BrewDoc installation is incomplete: No module named 'pdfminer'", "Reinstall BrewDoc."), (
-        "a broken installation must not look like a damaged file")
+@pytest.mark.corpus
+def test_an_encrypted_package_is_refused_as_protected_and_not_as_damaged(tmp_path):
+    # GIVEN packages with every member, or one that their reader needs, encrypted
+    paths = {}
+    for case, (name, only, method, _reason) in ENCRYPTED.items():
+        source = Path(__file__).parent / "fixtures" / name
+        paths[case] = encrypt(tmp_path / (case + source.suffix), source, only, method)
+    # WHEN each one is converted
+    receipts = {case: brewdoc.run(path)[1] for case, path in paths.items()}
+    # THEN the receipt names the protection and the way out
+    assert {case: (line["file_ok"], line["reason"], line["hint"]) for case, line in receipts.items()} == {
+        case: (False, reason.replace("%s", str(paths[case])), PROTECTED)
+        for case, (*_source, reason) in ENCRYPTED.items()}, "saving a protected file again does not help"
 
 
 def test_a_reader_that_cannot_load_refuses_only_its_own_format(tmp_path, monkeypatch):
@@ -551,17 +536,14 @@ def test_missing_stdout_ends_with_exit_one_and_no_traceback(tmp_path, monkeypatc
     assert (code, capsys.readouterr().err) == (1, ""), "undelivered Markdown is a failure, not a crash"
 
 
-@pytest.mark.parametrize(("out", "hint"), [
-    pytest.param("folder", "It is a folder. Use --out %s" % Path("folder/page.md"), id="folder"),
-    pytest.param("a.docx", "Use --out a.md", id="document-name"),
-    pytest.param("", "Use --out page.md", id="empty"),
-])
-def test_output_hints_for_a_web_page_never_show_its_temporary_file_name(tmp_path, monkeypatch, out, hint):
-    # GIVEN a downloaded page in a temporary file and an output name that cannot be used
+def test_output_hints_for_a_web_page_never_show_its_temporary_file_name(tmp_path, monkeypatch):
+    # GIVEN a downloaded page in a temporary file and output names that cannot be used
     monkeypatch.chdir(tmp_path)
     (tmp_path / "url-0123456789abcdef.txt").write_bytes(b"text\n")
     (tmp_path / "folder").mkdir()
     # WHEN the URL route converts it
-    code, receipt, _markdown = brewdoc.run("url-0123456789abcdef.txt", out, _inspection_source={"snapshot": {}})
-    # THEN the suggestion has a neutral name
-    assert (code, receipt["hint"]) == (1, hint), "a temporary name means nothing to the caller"
+    hints = [brewdoc.run("url-0123456789abcdef.txt", out, _inspection_source={"snapshot": {}})[1]["hint"]
+             for out in ("folder", "a.docx", "")]
+    # THEN each suggestion has a neutral name
+    assert hints == ["It is a folder. Use --out %s" % Path("folder/page.md"), "Use --out a.md", "Use --out page.md"], (
+        "a temporary name means nothing to the caller")

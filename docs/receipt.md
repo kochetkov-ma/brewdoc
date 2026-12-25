@@ -112,7 +112,7 @@ brewdoc book.xlsx --out book.md --artifact inspection/report=report.json
 | `inspection/report` | The full source report | All |
 | `formula/sheet/000001` | Formulas of a sheet as JSON | `.xlsx` `.xlsm` |
 | `vba/project/000001` | The macro project, unchanged | `.xlsm` `.xlsb` |
-| `inspection/payload/000001` | One embedded part, such as a picture or an attached file, unchanged | All |
+| `inspection/payload/000001` | A picture, decrypted if needed, an attached file or other part, unchanged | All |
 
 The receipt lists the first three kinds, the report all keys. `inspection/report` can be saved even after a refusal.
 

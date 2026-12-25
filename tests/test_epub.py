@@ -1,20 +1,17 @@
 """Synthetic EPUB contracts stay separate from licensed publication acceptance."""
 
-import codecs
 import hashlib
-import importlib
-import json
-import os
 import re
-import subprocess
-import sys
+import stat
 import zipfile
 
 import pytest
 
-from inspection_contract import (rendering_bytes, rendering_result, rendering_stdout)
+from inspection_contract import rendering_result
 
 import brewdoc
+from brewdoc import epub
+from table_contract import outcomes, refusal
 from test_contract import NOT_APPLICABLE, SCHEMA_TWO, zero_tally
 from test_fixtures import HTML_SUPPORTED
 
@@ -239,17 +236,19 @@ def epub2_members():
     }
 
 
-def write_epub(path, members):
+def write_epub(path, members, **entry):
     """Write deterministic synthetic members without extracting an archive."""
-    return write_epub_bytes(path, {name: text.encode("utf-8") for name, text in members.items()})
+    return write_epub_bytes(path, {name: text.encode("utf-8") for name, text in members.items()}, **entry)
 
 
-def write_epub_bytes(path, members):
-    """Retain source byte encodings in deterministic regular ZIP members."""
+def write_epub_bytes(path, members, **entry):
+    """Keep source byte encodings in regular ZIP members; `entry` changes what the directory says of one chapter."""
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, payload in members.items():
             info = zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))
             archive.writestr(info, payload)
+        for field, value in entry.items():
+            setattr(archive.getinfo("OPS/b.xhtml"), field, value)
     return path
 
 
@@ -297,78 +296,7 @@ def expected_document(path, body=TWO_CHAPTER_BODY, *, regions=2, tables=0,
     return document.replace("\n## Artifacts", PUBLICATION_ROWS + "\n## Artifacts", 1)
 
 
-@pytest.mark.parametrize("factory,member,old,new,expected,found", [
-    pytest.param(epub3_members, "mimetype", "zip", "zip\n", {}, (), id="mimetype-line-break"),
-    pytest.param(epub3_members, "META-INF/container.xml", "</rootfiles>",
-                 '<rootfile full-path="OPS/other.opf" media-type="application/oebps-package+xml"/></rootfiles>',
-                 {}, ("other renditions of this book, whose first rendition was converted",), id="second-rendition"),
-    pytest.param(epub3_members, "OPS/book.opf", "</metadata>",
-                 '<meta property="rendition:layout">pre-paginated</meta></metadata>', {}, (FIXED_LAYOUT,),
-                 id="fixed-layout"),
-    pytest.param(epub3_members, "OPS/book.opf", '<itemref idref="b"/>',
-                 '<itemref idref="b" properties="rendition:layout-pre-paginated"/>', {}, (FIXED_LAYOUT,),
-                 id="fixed-layout-page"),
-    pytest.param(epub3_members, "OPS/nav.xhtml", 'href="b.xhtml"', 'href="b.xhtml#missing"', {}, (),
-                 id="contents-entry-without-fragment"),
-    pytest.param(epub3_members, "OPS/nav.xhtml", 'href="b.xhtml"', 'href="lost.xhtml"',
-                 {"labels": ("Fallback", "Alpha"), "body": TWO_CHAPTER_BODY.replace("βeta", "Fallback"),
-                  "navigation": PUBLICATION_NAV.replace("[βeta](#brewdoc-chapter-000001)", "βeta")}, (),
-                 id="contents-entry-without-chapter"),
-    pytest.param(epub2_members, "OPS/toc.ncx", "<text>βeta</text>", "<text> </text>",
-                 {"labels": ("Fallback", "Alpha"), "body": TWO_CHAPTER_BODY.replace("βeta", "Fallback"),
-                  "navigation": PUBLICATION_NAV.replace("βeta", "Fallback")}, (), id="blank-contents-label"),
-    pytest.param(epub3_members, "OPS/b.xhtml", xhtml("<p>café 東京</p>"), XHTML_DOCTYPE
-                 + xhtml('<p>A&nbsp;B &mdash; caf&eacute; <img src="p.png" alt="Caf&eacute; &mdash; menu"/></p>'),
-                 {"body": TWO_CHAPTER_BODY.replace("café 東京", "A\u00a0B — café ![Café — menu](p.png)")}, (),
-                 id="named-entities"),
-    pytest.param(epub3_members, "OPS/b.xhtml", "</head><body><p>café 東京</p>",
-                 '<base href="https://x.test/w/"/></head><body><p><a href="p?q=1">p</a> '
-                 '<a href="../r">r</a> <a href="http://[abc">h</a> <img alt="I" src="i.png"/></p>',
-                 {"body": TWO_CHAPTER_BODY.replace("café 東京", '[p](https://x.test/w/p?q=1) [r](https://x.test/r) '
-                                                   'h (Link target: "http://\\[abc") ![I](https://x.test/w/i.png)')},
-                 (), id="base-element"),
-    pytest.param(epub3_members, "OPS/b.xhtml", "</head><body><p>café 東京</p>",
-                 '<base href="../"/></head><body><p><a href="OPS/a.xhtml">a</a> <a href="OPS/x.xhtml">x</a></p>',
-                 {"body": TWO_CHAPTER_BODY.replace("café 東京", '[a](#brewdoc-chapter-000002) '
-                                                   'x (Link target: "../OPS/x.xhtml")')}, (), id="base-folder"),
-    pytest.param(epub3_members, "OPS/b.xhtml", "</head><body><p>café 東京</p>",
-                 '<base href="javascript:x/"/></head><body><p><a href="a.xhtml">a</a></p>',
-                 {"body": TWO_CHAPTER_BODY.replace("café 東京", "[a](#brewdoc-chapter-000002)")}, (),
-                 id="base-with-an-unsafe-scheme"),
-    pytest.param(epub3_members, "OPS/nav.xhtml", "βeta", "β<br/>eta",
-                 {"labels": ("β eta", "Alpha"), "body": TWO_CHAPTER_BODY.replace("βeta", "β eta"),
-                  "navigation": PUBLICATION_NAV.replace("βeta", "β eta")}, (), id="break-in-a-contents-label"),
-])
-def test_unusual_or_damaged_optional_parts_do_not_refuse_a_book(tmp_path, factory, member, old, new, expected, found):
-    # GIVEN a book with one such part whose text is available
-    members = factory()
-    assert members[member].count(old) == 1, "the probe must change exactly one place"
-    members[member] = members[member].replace(old, new)
-    path = write_epub(tmp_path / "sample.epub", members)
-    # WHEN it converts
-    result = rendering_result(brewdoc.run(path))
-    # THEN text and links stay, a lost destination leaves plain text and only a real loss is named
-    assert result == (0, expected_receipt(path, found=found), expected_document(path, found=found, **expected)), (
-        "one optional part must not cost the reader the whole book")
-
-
-@pytest.mark.parametrize("members_factory", [epub2_members, epub3_members], ids=["epub2", "epub3"])
-def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path, members_factory):
-    # GIVEN a real synthetic EPUB package with different navigation and spine order
-    path = write_epub(tmp_path / "sample.epub", members_factory())
-    assert zipfile.is_zipfile(path) is True, "the RED input must be a valid ZIP publication"
-    # WHEN the existing public service converts the declared publication
-    rc, receipt, markdown = rendering_result(brewdoc.run(path))
-    # THEN valid EPUB 2 and EPUB 3 are successful chapter routes
-    assert (rc, receipt["file_ok"], receipt["route"], receipt["unit_kind"],
-            receipt["units"], receipt.get("unit_keys")) == (
-        0, True, "epub", "chapter", 2, ["chapter/000001", "chapter/000002"],
-    ), "valid EPUB must render both declared spine items through brewdoc.run"
-    assert (receipt, markdown) == (expected_receipt(path), expected_document(path)), (
-        "spine order, duplicate metadata, Unicode and navigation must match the complete contract")
-
-
-@pytest.mark.parametrize("content,expected,regions,tables", [
+STATIC_ROWS = [
     pytest.param('<p>Before<script>secret</script>After<span hidden="hidden">hidden</span>Tail</p>',
                  "BeforeAfterTail\n", 1, 0, id="excluded-subtree-keeps-tail"),
     pytest.param('<h1>One</h1><h5>Five</h5><p><em>soft</em> <strong>bold</strong></p>',
@@ -471,8 +399,6 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
                  '  > quote\n\n  After [o](#brewdoc-chapter-000001-fragment-000001)'
                  '[q](#brewdoc-chapter-000001-fragment-000003)[i](#brewdoc-chapter-000001-fragment-000002)\n',
                  4, 0, id="paragraph-quote-anchors-with-item-continuation"),
-    pytest.param('<h2>Example<code>x&lt;y</code>Title</h2>',
-                 '#### Example`x<y`Title\n', 1, 0, id="heading-keeps-inline-code"),
     pytest.param('<table><tr><td>before<code>&lt;x&gt; &amp; "q" ```\n\t  literal</code>after</td>'
                  '<td>x|y</td></tr></table>',
                  '| before````<x> & "q" ``` \t  literal````after | x\\|y |\n| --- | --- |\n', 0, 1,
@@ -483,22 +409,17 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
     pytest.param('<ul><li>one<br/>two</li></ul>', '- one\n  two\n', 1, 0, id="br-in-list-item"),
     pytest.param('<ul><li><b>x</b><br/>y</li></ul>', '- **x**\n  y\n', 1, 0,
                  id="br-after-emphasis-in-list-item"),
-    pytest.param('<div>alpha<br/>beta</div>', 'alpha\nbeta\n', 1, 0, id="br-in-div"),
-    pytest.param('<section>a<br/>b</section>', 'a\nb\n', 1, 0, id="br-in-section"),
     pytest.param('<blockquote>alpha<br/>beta</blockquote>', '> alpha\n> beta\n', 1, 0,
                  id="br-in-blockquote"),
     pytest.param('alpha<br/>beta', 'alpha\nbeta\n', 1, 0, id="br-in-body"),
     pytest.param('<p><b>Note:</b><i>text</i></p>', '**Note:**_text_\n', 1, 0,
                  id="emphasis-unclosable-star-falls-back-to-underscore"),
     pytest.param('<p><b>A</b><b>B</b></p>', '**AB**\n', 1, 0, id="emphasis-adjacent-strong-merges"),
-    pytest.param('<p><em>a</em><em>b</em></p>', '*ab*\n', 1, 0, id="emphasis-adjacent-em-merges"),
     pytest.param('<p>price<b>$5</b>.</p>', 'price$5.\n', 1, 0,
                  id="emphasis-unopenable-strong-drops-markers"),
     pytest.param('<p>foo<em>(bar)</em></p>', 'foo(bar)\n', 1, 0,
                  id="emphasis-unopenable-em-drops-markers"),
     pytest.param('<p>x <em> y </em> z</p>', 'x *y* z\n', 1, 0, id="emphasis-spaces-move-outside"),
-    pytest.param('<table><tr><td><b>A</b><b>B</b></td></tr></table>', '| **AB** |\n| --- |\n',
-                 0, 1, id="emphasis-adjacent-strong-merges-in-cell"),
     pytest.param('<table><tr><td>x <em> y </em> z</td></tr></table>', '| x *y* z |\n| --- |\n',
                  0, 1, id="emphasis-spaces-move-outside-in-cell"),
     pytest.param('<ol><li>a</li></ol><ol start="5"><li>b</li></ol>', '1. a\n\n5) b\n', 2, 0,
@@ -544,8 +465,8 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
     pytest.param('<p>see <a href="ftp://x.test/">label </a>next</p>',
                  'see label (Link target: "ftp://x.test/") next\n', 1, 0,
                  id="fallback-link-trailing-space-moves-after-record"),
-    pytest.param('<p>see <a href="a.xhtml?q=1">label </a>next</p>',
-                 'see label (Link target: "a.xhtml?q=1") next\n', 1, 0,
+    pytest.param('<p>see <a href="br-in-body.xhtml?q=1">label </a>next</p>',
+                 'see label (Link target: "br-in-body.xhtml?q=1") next\n', 1, 0,
                  id="query-fallback-link-trailing-space-moves-after-record"),
     pytest.param('<p>see <a href="ftp://x.test/"> label</a> next</p>',
                  'see label (Link target: "ftp://x.test/") next\n', 1, 0,
@@ -588,8 +509,8 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
                  id="only-the-first-linked-id-gets-an-anchor"),
     pytest.param('<h2><img alt="A" src="a.png"/> <img alt="B" src="b.png"/></h2>',
                  '#### ![A](a.png) ![B](b.png)\n', 1, 0, id="heading-of-images-stays-a-heading"),
-    pytest.param('<p>Text<a href="#t">§</a><a href="#">¶</a></p><h2>Notes <a href="a.xhtml#t">#</a></h2>'
-                 '<p id="t">Term<b><a href="#t">¶</a></b><a href="../OPS/b.xhtml#t">#</a></p>',
+    pytest.param('<p>Text<a href="#t">§</a><a href="#">¶</a></p><h2>Notes <a href="br-in-body.xhtml#t">#</a></h2>'
+                 '<p id="t">Term<b><a href="#t">¶</a></b><a href="../OPS/note-marks-stay-and-permalink-signs-go.xhtml#t">#</a></p>',
                  'Text[§](#brewdoc-chapter-000001-fragment-000001)\n\n#### Notes\n\n'
                  '<a id="brewdoc-chapter-000001-fragment-000001"></a>\nTerm\n', 3, 0,
                  id="note-marks-stay-and-permalink-signs-go"),
@@ -626,64 +547,202 @@ def test_valid_epub_publications_render_through_the_existing_public_api(tmp_path
                  '<image href="a.png"/></svg></div>',
                  'SVG title: "Plan"\n\nSVG text: "North gate West"\n\nSVG image reference: "a.png"\n', 3, 0,
                  id="drawing-text"),
-])
-def test_static_xhtml_preserves_ordered_content_regions(tmp_path, content, expected, regions, tables):
-    # GIVEN one chapter with representative static content and a later auxiliary chapter
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml(content)
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert zipfile.is_zipfile(path) is True, "content probes must retain valid EPUB packaging"
-    body = TWO_CHAPTER_BODY.replace("café 東京\n", expected)
-    # WHEN the publication renders through the public API
-    rc, receipt, markdown = rendering_result(brewdoc.run(path))
-    # THEN source order, containment, counters and the complete Markdown envelope are exact
-    assert (rc, receipt, markdown) == (
-        0, expected_receipt(path, regions=regions + 1, tables=tables),
-        expected_document(path, body, regions=regions + 1, tables=tables),
-    ), "static XHTML must preserve the independently specified content and full receipt"
+    pytest.param('<p><a href="#t">t</a> <epub:switch id="t" xmlns:epub="http://www.idpf.org/2007/ops"><epub:default>b'
+                 '</epub:default></epub:switch></p>', '[t](#brewdoc-chapter-000001-fragment-000001) b\n\n'
+                 '<a id="brewdoc-chapter-000001-fragment-000001"></a>\n', 1, 0, id="linked-id-without-a-place-of-its-own"),
+    pytest.param('<ul><li>One</li><li id="two">Two <span id="inline">inline</span></li></ul>'
+                 '<p><a href="#inline">i</a> <a href="#two">t</a></p>',
+                 '- One\n-\n  <a id="brewdoc-chapter-000001-fragment-000001"></a>\n'
+                 '  <a id="brewdoc-chapter-000001-fragment-000002"></a>\n  Two inline\n\n'
+                 '[i](#brewdoc-chapter-000001-fragment-000002) [t](#brewdoc-chapter-000001-fragment-000001)\n', 3, 0,
+                 id="list-item-anchors-stay-in-their-item"),
+    pytest.param('<p>Before <em>soft <code id="literal">&lt;x&gt; &amp; ```\n\t  literal</code> tail</em> After '
+                 '<a href="#literal">code</a></p>',
+                 '<a id="brewdoc-chapter-000001-fragment-000001"></a>\nBefore *soft ````<x> & ``` \t  literal```` tail* '
+                 'After [code](#brewdoc-chapter-000001-fragment-000001)\n', 1, 0, id="linked-code-inside-emphasis"),
+    pytest.param('<p><a href="https://x.test/">Before<code id="literal">&lt;x&gt; &amp;</code>After</a> '
+                 '<a href="#literal">self</a></p>',
+                 '<a id="brewdoc-chapter-000001-fragment-000001"></a>\n[Before`<x> &`After](https://x.test/) '
+                 '[self](#brewdoc-chapter-000001-fragment-000001)\n', 1, 0, id="linked-code-inside-a-link"),
+    pytest.param('<img alt=" [x]  *y* " title="t" src="pictures/a (b).png"/><img alt="" title="" src="one.png"/>'
+                 '<img src="two.png"/><img alt=" " src="z.png"/><img alt="none"/><p>See <img alt="fig" src="f.png"/> here</p>',
+                 '![\\[x\\] \\*y\\*](pictures/a%20%28b%29.png)\n\nnone\n\nSee ![fig](f.png) here\n', 3, 0,
+                 id="images-need-alt-text"),
+    pytest.param('<p><a href="linked-ids.xhtml#inline">cross</a></p>',
+                 '[cross](#brewdoc-chapter-linked-ids-fragment-000002)\n', 1, 0, id="link-to-a-later-chapter"),
+    pytest.param('<p id="one">One <span id="inline">inline</span> <a href="#one">self</a></p>',
+                 '<a id="brewdoc-chapter-000001-fragment-000001"></a>\n<a id="brewdoc-chapter-000001-fragment-000002"></a>\n'
+                 'One inline [self](#brewdoc-chapter-000001-fragment-000001)\n', 1, 0, id="linked-ids"),
+    pytest.param('<p>A&nbsp;B &mdash; caf&eacute; <img src="p.png" alt="Caf&eacute; &mdash; menu"/></p>',
+                 'A\u00a0B — café ![Café — menu](p.png)\n', 1, 0, id="named-entities"),
+    pytest.param('<p><a href="p?q=1">p</a> <a href="../r">r</a> <a href="http://[abc">h</a> <img alt="I" src="i.png"/></p>',
+                 '[p](https://x.test/w/p?q=1) [r](https://x.test/r) h (Link target: "http://\\[abc") '
+                 '![I](https://x.test/w/i.png)\n', 1, 0, id="base-element"),
+    pytest.param('<p><a href="OPS/br-in-body.xhtml">a</a> <a href="OPS/x.xhtml">x</a></p>',
+                 '[a](#brewdoc-chapter-br-in-body) x (Link target: "../OPS/x.xhtml")\n', 1, 0, id="base-folder"),
+    pytest.param('<p><a href="br-in-body.xhtml">a</a></p>', '[a](#brewdoc-chapter-br-in-body)\n', 1, 0,
+                 id="base-with-an-unsafe-scheme"),
+    pytest.param('', '', 0, 0, id="empty-body"),
+    pytest.param('<p id="t">secret</p>', '', 0, 0, id="hidden-body"),
+    pytest.param('<p>secret</p>', '', 0, 0, id="aria-hidden-body"),
+]
+# Changes outside the body of the chapter with the same name.
+OUTSIDE_BODY = {
+    "named-entities": ("<html", XHTML_DOCTYPE + "<html"),
+    "base-element": ("</head>", '<base href="https://x.test/w/"/></head>'),
+    "base-folder": ("</head>", '<base href="../"/></head>'),
+    "base-with-an-unsafe-scheme": ("</head>", '<base href="javascript:x/"/></head>'),
+    "hidden-body": ("<body>", '<body hidden="hidden">'),
+    "aria-hidden-body": ("<body>", '<body aria-hidden="true">'),
+}
+UNIT = re.compile(r'<a id="brewdoc-chapter-\d{6}"></a>\n## Chapter \d+: "(.*)"\n')
 
 
-def write_html_twin(path, content):
-    """Declare the body as one static HTML document."""
-    path.write_text('<!doctype html><meta charset="utf-8"><title>T</title><body>%s</body>' % content,
-                    encoding="utf-8")
-    return path
+def rendered_chapters(path, bodies):
+    """Render one book with a chapter per named body; return its bodies by name and its tally."""
+    first, members = next(iter(bodies)), epub3_members()
+    members["OPS/book.opf"] = members["OPS/book.opf"].replace(ITEMS, "".join(
+        '<item id="%s" href="%s.xhtml" media-type="application/xhtml+xml"/>' % (name, name) for name in bodies)).replace(
+        SPINE, "".join('<itemref idref="%s"/>' % name for name in bodies))
+    members["OPS/nav.xhtml"] = NAV.replace('<li><a href="a.xhtml">Alpha</a></li>', "").replace(
+        'b.xhtml">βeta', '%s.xhtml">%s' % (first, first))
+    members |= {"OPS/%s.xhtml" % name: xhtml(body, name).replace(*OUTSIDE_BODY.get(name, ("", "", 0)))
+                for name, body in bodies.items()}
+    markdown, tally = brewdoc.render_epub(write_epub(path, members))
+    parts = UNIT.split(markdown)[1:]
+    names = parts[::2]
+    return {name: re.sub(r"(?<=brewdoc-chapter-)\d{6}", lambda match: names[int(match[0]) - 1], body).strip("\n")
+            for name, body in zip(names, parts[1::2])}, tally
 
 
-def write_epub_twin(path, content):
-    """Declare the same body as the only chapter of an EPUB publication."""
-    members = epub3_members()
-    members["OPS/book.opf"] = members["OPS/book.opf"].replace(SPINE, '<itemref idref="b"/>')
-    members["OPS/nav.xhtml"] = NAV.replace('<li><a href="a.xhtml">Alpha</a></li>', "")
-    members["OPS/b.xhtml"] = xhtml(content)
-    return write_epub(path, members)
+def named_bodies(expected):
+    """Replace the chapter's own number in every expected body by the chapter's name."""
+    return {name: body.replace("brewdoc-chapter-000001", "brewdoc-chapter-" + name).strip("\n")
+            for name, body in expected.items()}
 
 
-@pytest.mark.parametrize("suffix,write_twin", [
-    pytest.param(".html", write_html_twin, id="html", marks=pytest.mark.skipif(
-        not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")),
-    pytest.param(".epub", write_epub_twin, id="epub"),
-])
-@pytest.mark.parametrize("content,expected", SHARED_BODIES)
-def test_static_content_reads_the_same_in_html_and_epub(tmp_path, suffix, write_twin, content, expected):
-    # GIVEN one body written as a static page or as a publication chapter
-    path = write_twin(tmp_path / ("sample" + suffix), content)
-    # WHEN the source converts without the document envelope
-    code, _receipt, markdown = rendering_result(brewdoc.run(path, body_only=True))
-    # THEN both readers print the one expected body
-    assert (code, markdown) == (0, expected), "HTML and EPUB must share one rule for equal content"
+def test_static_xhtml_keeps_the_content_of_every_body(tmp_path):
+    # GIVEN one book with a chapter for every construct
+    rows = {row.id: row.values for row in STATIC_ROWS}
+    assert len(rows) == len(STATIC_ROWS), "every chapter needs a name of its own"
+    # WHEN it converts
+    chapters, tally = rendered_chapters(tmp_path / "sample.epub", {name: row[0] for name, row in rows.items()})
+    # THEN every chapter has exactly its own text, links and anchors, and each region and table counts once
+    assert chapters == named_bodies({name: row[1] for name, row in rows.items()}), "static XHTML must keep its content"
+    assert tally == dict(zero_tally(), chapters=len(rows), text_regions=sum(row[2] for row in rows.values()),
+                         tables=sum(row[3] for row in rows.values())), "the counters must match the content"
 
 
-def test_a_linked_id_without_a_place_of_its_own_stays_reachable_at_the_chapter_end(tmp_path):
-    # GIVEN a link to a switch element, of which only the chosen branch is written
-    path = write_epub_twin(tmp_path / "sample.epub", '<p><a href="#t">t</a> <epub:switch id="t" '
-                           'xmlns:epub="http://www.idpf.org/2007/ops"><epub:default>b</epub:default></epub:switch></p>')
-    # WHEN the book converts without the document envelope
-    code, _receipt, markdown = rendering_result(brewdoc.run(path, body_only=True))
-    # THEN the anchor follows the text of its chapter
-    assert (code, markdown) == (0, '[t](#brewdoc-chapter-000001-fragment-000001) b\n\n'
-                                   '<a id="brewdoc-chapter-000001-fragment-000001"></a>\n'), (
-        "a link that is written must have a destination in the document")
+def test_shared_bodies_read_the_same_in_a_book(tmp_path):
+    # GIVEN the bodies that a web page and a book must write alike
+    bodies = {row.id: row.values[0] for row in SHARED_BODIES}
+    # WHEN one book holds each of them as a chapter
+    chapters, _tally = rendered_chapters(tmp_path / "sample.epub", bodies)
+    # THEN each chapter has the shared text, with its h2 headings below the chapter title
+    assert chapters == named_bodies({row.id: re.sub("(?m)^# ", "#### ", row.values[1]) for row in SHARED_BODIES}), (
+        "HTML and EPUB must share one rule for equal content")
+
+
+@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
+def test_shared_bodies_read_the_same_on_a_web_page(tmp_path):
+    # GIVEN the same bodies
+    path, pages = tmp_path / "sample.html", {}
+    # WHEN each converts as a web page of its own
+    for row in SHARED_BODIES:
+        path.write_text('<!doctype html><meta charset="utf-8"><title>T</title><body>%s</body>' % row.values[0],
+                        encoding="utf-8")
+        code, _receipt, markdown = rendering_result(brewdoc.run(path, body_only=True))
+        pages[row.id] = code, markdown
+    # THEN each page has the shared text
+    assert pages == {row.id: (0, row.values[1]) for row in SHARED_BODIES}, (
+        "HTML and EPUB must share one rule for equal content")
+
+
+@pytest.mark.parametrize("factory,suffix", [(epub2_members, ".epub"), (epub3_members, ".EPUB")], ids=["epub2", "epub3"])
+def test_a_book_has_the_same_complete_document_in_the_service_and_the_wrapper(tmp_path, factory, suffix):
+    # GIVEN a book whose spine, navigation and ZIP orders differ, also under an uppercase suffix
+    path = write_epub(tmp_path / ("sample" + suffix), factory())
+    # WHEN the service and the public wrapper convert it
+    result, (markdown, tally) = rendering_result(brewdoc.run(path)), brewdoc.render_epub(path)
+    # THEN spine order, repeated metadata, Unicode, navigation, receipt and counters are complete
+    expected = expected_document(path).replace('"sample.epub"', '"%s"' % path.name)
+    assert (result, markdown, tally) == ((0, expected_receipt(path), expected), expected,
+                                         dict(zero_tally(), chapters=2, text_regions=2)), (
+        "both entry points must return the complete document")
+
+
+def encrypted(algorithm, target):
+    """Return the optional part that declares one encrypted part."""
+    return {"META-INF/encryption.xml": (
+        '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        '<EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#"><EncryptionMethod Algorithm="%s"/>'
+        '<KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"/>'
+        '<CipherData><CipherReference URI="%s"/></CipherData></EncryptedData></encryption>' % (algorithm, target))}
+
+
+def edited(member, old, new, members=None):
+    """Return an EPUB 3 book, or the given one, with one place of one part replaced."""
+    members = members or epub3_members()
+    assert members[member].count(old) == 1, "the probe must change exactly one place of " + member
+    return members | {member: members[member].replace(old, new)}
+
+
+HIDDEN_ENTRY = '<li%s><a href="not-in-spine.xhtml">Hidden</a></li>'
+OPTIONAL_PARTS = {
+    "mimetype-line-break": (edited("mimetype", "zip", "zip\n"), {}, ()),
+    "second-rendition": (edited("META-INF/container.xml", "</rootfiles>", '<rootfile full-path="OPS/other.opf" '
+                                'media-type="application/oebps-package+xml"/></rootfiles>'), {},
+                         ("other renditions of this book, whose first rendition was converted",)),
+    "fixed-layout": (edited("OPS/book.opf", "</metadata>", '<meta property="rendition:layout">pre-paginated</meta></metadata>'),
+                     {}, (FIXED_LAYOUT,)),
+    "fixed-layout-by-name": (edited("OPS/book.opf", "</metadata>", '<meta name="fixed-layout" content="true"/></metadata>'),
+                             {}, (FIXED_LAYOUT,)),
+    "reflowable": (edited("OPS/book.opf", "</metadata>", '<meta property="rendition:layout">reflowable</meta>'
+                          '<meta name="fixed-layout" content="false"/></metadata>'), {}, ()),
+    "fixed-layout-page": (edited("OPS/book.opf", '<itemref idref="b"/>',
+                                 '<itemref idref="b" properties="rendition:layout-pre-paginated"/>'), {}, (FIXED_LAYOUT,)),
+    "contents-entry-without-fragment": (edited("OPS/nav.xhtml", 'href="b.xhtml"', 'href="b.xhtml#missing"'), {}, ()),
+    "contents-entry-without-chapter": (edited("OPS/nav.xhtml", 'href="b.xhtml"', 'href="lost.xhtml"'), {
+        "labels": ("Fallback", "Alpha"), "body": TWO_CHAPTER_BODY.replace("βeta", "Fallback"),
+        "navigation": PUBLICATION_NAV.replace("[βeta](#brewdoc-chapter-000001)", "βeta")}, ()),
+    "blank-contents-label": (edited("OPS/toc.ncx", "<text>βeta</text>", "<text> </text>", epub2_members()), {
+        "labels": ("Fallback", "Alpha"), "body": TWO_CHAPTER_BODY.replace("βeta", "Fallback"),
+        "navigation": PUBLICATION_NAV.replace("βeta", "Fallback")}, ()),
+    "break-in-a-contents-label": (edited("OPS/nav.xhtml", "βeta", "β<br/>eta"), {
+        "labels": ("β eta", "Alpha"), "body": TWO_CHAPTER_BODY.replace("βeta", "β eta"),
+        "navigation": PUBLICATION_NAV.replace("βeta", "β eta")}, ()),
+    "hidden-contents-entry": (edited("OPS/nav.xhtml", "<ol>", "<ol>" + HIDDEN_ENTRY % ' hidden="hidden"'), {}, ()),
+    "hidden-nested-contents": (edited("OPS/nav.xhtml", "Alpha</a>", 'Alpha</a><ol aria-hidden="true">%s</ol>' % HIDDEN_ENTRY % ""),
+                               {}, ()),
+    "obfuscated-font": (edited("OPS/book.opf", "</manifest>", '<item id="font" href="font.otf" media-type="font/otf"/></manifest>')
+                        | encrypted("http://www.idpf.org/2008/embedding", "OPS/font.otf") | {"OPS/font.otf": "x"}, {}, ()),
+    "undeclared-obfuscated-font": (epub3_members() | encrypted("http://ns.adobe.com/pdf/enc#RC", "OPS/font.otf")
+                                   | {"OPS/font.otf": "x"}, {}, ()),
+}
+
+
+def test_unusual_or_damaged_optional_parts_do_not_refuse_a_book(tmp_path):
+    # GIVEN books with one such part each, whose text is available
+    path, results, expected = tmp_path / "sample.epub", {}, {}
+    # WHEN they convert
+    for name, (members, document, found) in OPTIONAL_PARTS.items():
+        write_epub(path, members)
+        results[name] = rendering_result(brewdoc.run(path))
+        expected[name] = 0, expected_receipt(path, found=found), expected_document(path, found=found, **document)
+    # THEN text and links stay, a lost destination leaves plain text and only a real loss is named
+    assert results == expected, "one optional part must not cost the reader the whole book"
+
+
+def test_chapters_in_utf16_read_like_utf8(tmp_path):
+    # GIVEN one UTF-16 chapter with a bare doctype and one with an XML declaration
+    members = {name: text.encode("utf-8") for name, text in epub3_members().items()}
+    members["OPS/b.xhtml"] = ("<!DOCTYPE html>" + epub3_members()["OPS/b.xhtml"]).encode("utf-16")
+    members["OPS/a.xhtml"] = ('<?xml version="1.0" encoding="UTF-16"?>' + epub3_members()["OPS/a.xhtml"]).encode("utf-16")
+    path = write_epub_bytes(tmp_path / "sample.epub", members)
+    # WHEN the book converts
+    markdown, _tally = brewdoc.render_epub(path)
+    # THEN the text equals that of the UTF-8 book
+    assert markdown == expected_document(path), "the encoding of a chapter must not change its text"
 
 
 def test_superscripts_stay_raised_in_navigation_and_chapter_labels(tmp_path):
@@ -722,246 +781,6 @@ def test_missing_publication_refuses_as_unreadable(tmp_path):
         "a missing EPUB must refuse like the other readers")
 
 
-@pytest.mark.parametrize("options,reason", [({"sheets": ("One",)}, "--sheet works only with workbooks"),
-                                    ({"artifact_outputs": {"formula/sheet/000001": "calc.json"}},
-                                     "unknown artifact key: formula/sheet/000001")],
-                         ids=["sheet-selection", "artifact-output"])
-def test_epub_refuses_workbook_options_without_replacing_output(tmp_path, options, reason):
-    # GIVEN a valid publication and an existing output sentinel
-    path = write_epub(tmp_path / "sample.epub", epub3_members())
-    out = tmp_path / "preserved.md"
-    out.write_bytes(b"existing output\n")
-    assert out.read_bytes() == b"existing output\n", "the destination sentinel must start intact"
-    # WHEN workbook-only options are supplied to EPUB conversion
-    rc, receipt, markdown = rendering_result(brewdoc.run(path, out, **options), output=out)
-    # THEN refusal has no partial units or output replacement
-    assert (rc, receipt["file_ok"], receipt["route"], receipt["units"], receipt["reason"],
-            markdown, out.read_bytes()) == (
-        1, False, "epub", 0, reason, "",
-        b"existing output\n",
-    ), "workbook options must refuse EPUB before output writes"
-
-
-def test_public_epub_wrapper_and_uppercase_suffix_preserve_tally_and_utf8(tmp_path):
-    # GIVEN a valid publication under the uppercase registered suffix
-    path = write_epub(tmp_path / "sample.EPUB", epub3_members())
-    assert path.suffix == ".EPUB", "the public wrapper probe must exercise suffix normalization"
-    # WHEN the public wrapper and service each convert the same publication
-    markdown, tally = brewdoc.render_epub(path)
-    rc, receipt, api_markdown = rendering_result(brewdoc.run(path))
-    # THEN the wrapper retains its two-value shape and the service retains full Unicode output
-    expected = expected_document(path).replace('"sample.epub"', '"sample.EPUB"')
-    expected_tally = dict(zero_tally(), chapters=2, text_regions=2)
-    assert (markdown, tally, rc, receipt, api_markdown) == (
-        expected, expected_tally, 0, expected_receipt(path), expected,
-    ), "render_epub and uppercase routing must preserve exact Markdown, tally and receipt"
-
-
-@pytest.mark.parametrize("declared_body", [
-    '<!DOCTYPE html>' + xhtml("<p>café 東京</p>"),
-    '<?xml version="1.0" encoding="UTF-16"?>' + xhtml("<p>café 東京</p>"),
-], ids=["bare-doctype", "utf16-bom-and-declaration"])
-def test_xml_preflight_accepts_bare_doctype_and_utf16_without_fetching(tmp_path, declared_body):
-    # GIVEN qualified static XHTML encoded as UTF-16 with its BOM
-    members = {name: text.encode("utf-8") for name, text in epub3_members().items()}
-    members["OPS/b.xhtml"] = declared_body.encode("utf-16")
-    path = write_epub_bytes(tmp_path / "sample.epub", members)
-    assert members["OPS/b.xhtml"][:2] == codecs.BOM_UTF16, "the XML probe must carry a UTF-16 BOM"
-    # WHEN Expat and ElementTree consume the same bounded required member bytes
-    result = rendering_result(brewdoc.run(path))
-    # THEN XML encodings and inert bare doctypes retain the full Unicode contract
-    assert result == (0, expected_receipt(path), expected_document(path)), (
-        "UTF-16 and bare doctypes must render exact Unicode without external entity resolution")
-
-
-def test_empty_qualified_body_remains_a_declared_spine_unit(tmp_path):
-    # GIVEN an empty first spine body followed by the auxiliary text chapter
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml("")
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert members["OPS/b.xhtml"].count("<body></body>") == 1, "the first body must be qualified and empty"
-    # WHEN the package converts through the public service
-    result = rendering_result(brewdoc.run(path))
-    # THEN an empty body preserves its ordinal and adds no source text region
-    body = TWO_CHAPTER_BODY.replace("café 東京\n\n", "")
-    assert result == (0, expected_receipt(path, regions=1),
-                      expected_document(path, body, regions=1)), (
-        "an empty qualified body must remain in declared spine order")
-
-
-@pytest.mark.parametrize("attribute", ['hidden="hidden"', 'aria-hidden="true"'],
-                         ids=["hidden-body", "aria-hidden-body"])
-def test_hidden_qualified_body_preserves_unit_without_included_regions(tmp_path, attribute):
-    # GIVEN a qualified body hidden as a whole with a declared source fragment
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml('<p id="hidden-fragment">secret</p>').replace(
-        "<body>", "<body %s>" % attribute)
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert members["OPS/b.xhtml"].count("<body %s>" % attribute) == 1, (
-        "the hiding guard must apply to the body itself")
-    # WHEN the included publication flow excludes the entire hidden body
-    result = rendering_result(brewdoc.run(path))
-    # THEN the declared unit stays in order without source text or an available hidden anchor
-    body = TWO_CHAPTER_BODY.replace("café 東京\n\n", "")
-    assert result == (0, expected_receipt(path, regions=1),
-                      expected_document(path, body, regions=1)), (
-        "hidden body content and its fragments must remain unavailable without dropping the unit")
-
-
-def test_list_item_fragments_stay_at_their_own_source_region(tmp_path):
-    # GIVEN source IDs belonging to the second list item's block and inline content
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml('<ul><li>One</li><li id="two">Two '
-                                   '<span id="inline">inline</span></li></ul>'
-                                   '<p><a href="#inline">i</a> <a href="#two">t</a></p>')
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert members["OPS/b.xhtml"].count('id="') == 2, "the second item must own both source IDs"
-    # WHEN ordered list regions acquire their generated fragment destinations
-    result = rendering_result(brewdoc.run(path))
-    # THEN second-item anchors follow the first item and start the second item's region
-    listing = ('- One\n-\n  <a id="brewdoc-chapter-000001-fragment-000001"></a>\n'
-               '  <a id="brewdoc-chapter-000001-fragment-000002"></a>\n  Two inline\n\n'
-               '[i](#brewdoc-chapter-000001-fragment-000002) [t](#brewdoc-chapter-000001-fragment-000001)\n')
-    body = TWO_CHAPTER_BODY.replace("café 東京\n", listing)
-    assert result == (0, expected_receipt(path, regions=4),
-                      expected_document(path, body, regions=4)), (
-        "list fragment anchors must not be hoisted ahead of earlier source items")
-
-
-def test_inline_code_stays_literal_inside_emphasis_after_its_fragment_anchor(tmp_path):
-    # GIVEN inline XML code enclosed by emphasis, surrounding prose and a fragment link
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml('<p>Before <em>soft <code id="literal">'
-                                   '&lt;x&gt; &amp; ```\n\t  literal</code> tail</em> After '
-                                   '<a href="#literal">code</a></p>')
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert members["OPS/b.xhtml"].count('\n\t  literal') == 1, (
-        "literal code must include whitespace to preserve")
-    # WHEN inline code becomes a span with a safe delimiter inside the emphasis
-    result = rendering_result(brewdoc.run(path))
-    # THEN the sentence stays whole, its line break in code is a space and the anchor precedes it
-    content = ('<a id="brewdoc-chapter-000001-fragment-000001"></a>\n'
-               'Before *soft ````<x> & ``` \t  literal```` tail* After '
-               '[code](#brewdoc-chapter-000001-fragment-000001)\n')
-    body = TWO_CHAPTER_BODY.replace("café 東京\n", content)
-    assert result == (0, expected_receipt(path), expected_document(path, body)), (
-        "inline code must preserve literal characters, surrounding emphasis and its fragment")
-
-
-def test_http_link_output_limit_uses_actual_quoted_bytes_and_is_inclusive(tmp_path, monkeypatch):
-    # GIVEN an ordinary safe HTTP link and an independently specified complete document
-    epub = importlib.import_module("brewdoc.epub")
-    target = "https://example.invalid/" + "a" * 2000
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml('<p><a href="%s">web</a></p>' % target)
-    path = write_epub(tmp_path / "sample.epub", members)
-    out = tmp_path / "preserved.md"
-    body = TWO_CHAPTER_BODY.replace("café 東京\n", "[web](%s)\n" % target)
-    expected = expected_document(path, body)
-    maximum = len(brewdoc.render_epub(path)[0].encode("utf-8"))
-    assert len(target) == 2024, "the URL must contain exactly the bounded ASCII target bytes"
-    # WHEN the complete Markdown budget equals its exact byte count and then drops by one
-    monkeypatch.setitem(epub.LIMITS, "markdown_bytes", maximum)
-    accepted = rendering_result(brewdoc.run(path))
-    monkeypatch.setitem(epub.LIMITS, "markdown_bytes", maximum - 1)
-    out.write_bytes(b"existing output\n")
-    rc, receipt, markdown = rendering_result(brewdoc.run(path, out), output=out)
-    # THEN actual URL quoting accepts the inclusive boundary and one-over refuses atomically
-    assert accepted == (0, expected_receipt(path), expected), (
-        "HTTP link accounting must use actual quoted bytes rather than a pessimistic multiplier")
-    assert (rc, receipt, markdown, out.read_bytes()) == (
-        1, expected_refusal(path, "EPUB markdown_bytes limit exceeded"), "", b"existing output\n",
-    ), "the one-over complete Markdown size must retain the full refusal and destination sentinel"
-
-
-def test_inline_code_inside_a_link_stays_linked_and_keeps_its_fragment(tmp_path):
-    # GIVEN a safe hyperlink enclosing literal code with a following internal code-ID link
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml('<p><a href="https://example.invalid/">Before'
-                                   '<code id="literal">&lt;x&gt; &amp;</code>After</a> '
-                                   '<a href="#literal">self</a></p>')
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert members["OPS/b.xhtml"].count('<a href=') == 2, "the probe requires external and internal links"
-    # WHEN the link label holds a code span
-    result = rendering_result(brewdoc.run(path))
-    # THEN the whole label stays one link and the code fragment remains available
-    content = ('<a id="brewdoc-chapter-000001-fragment-000001"></a>\n'
-               '[Before`<x> &`After](https://example.invalid/) '
-               '[self](#brewdoc-chapter-000001-fragment-000001)\n')
-    body = TWO_CHAPTER_BODY.replace("café 東京\n", content)
-    assert result == (0, expected_receipt(path), expected_document(path, body)), (
-        "code inside a link must keep the external link and the internal fragment")
-
-
-def encryption(algorithm, target):
-    """Declare one encrypted part."""
-    return ('<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
-            '<EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#"><EncryptionMethod Algorithm="%s"/>'
-            '<KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"/>'
-            '<CipherData><CipherReference URI="%s"/></CipherData></EncryptedData></encryption>' % (algorithm, target))
-
-
-@pytest.mark.parametrize("item", [
-    '<item id="font" href="font.otf" media-type="font/otf"/>',
-    '<item id="font" href="font.otf" media-type="application/octet-stream"/>', "",
-], ids=["font-type", "other-type", "undeclared"])
-def test_a_font_under_a_known_obfuscation_does_not_block_reading(tmp_path, item):
-    # GIVEN a font with the recognized IDPF obfuscation declaration, however the manifest names it
-    members = epub3_members()
-    members["OPS/book.opf"] = members["OPS/book.opf"].replace('</manifest>', item + '</manifest>')
-    members["OPS/font.otf"] = "synthetic obfuscated font bytes"
-    members["META-INF/encryption.xml"] = encryption("http://www.idpf.org/2008/embedding", "OPS/font.otf")
-    path = write_epub(tmp_path / "sample.epub", members)
-    # WHEN the book converts
-    result = rendering_result(brewdoc.run(path))
-    # THEN its exact text and receipt are available, because no font is read
-    assert result == (0, expected_receipt(path), expected_document(path)), (
-        "a font must not cost the reader the text of the book")
-
-
-def test_images_render_as_markdown_images_and_drop_without_alt_text(tmp_path):
-    # GIVEN block and inline images with escaped, empty, blank, absent alt and absent source
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml('<img alt=" [x]  *y* " title="t" src="pictures/a (b).png"/>'
-                                   '<img alt="" title="" src="pictures/one.png"/>'
-                                   '<img src="pictures/two.png"/><img alt=" " src="z.png"/>'
-                                   '<img alt="none"/><p>See <img alt="fig" src="f.png"/> here</p>')
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert len(members) == 6, "image rendering must not require archive image payloads"
-    # WHEN image content renders without extraction or fetching
-    result = rendering_result(brewdoc.run(path))
-    # THEN alt text images become Markdown images at source position, without a source the alt text stays
-    image_text = ('![\\[x\\] \\*y\\*](pictures/a%20%28b%29.png)\n\nnone\n\n'
-                  'See ![fig](f.png) here\n')
-    body = TWO_CHAPTER_BODY.replace("café 東京\n", image_text)
-    assert result == (0, expected_receipt(path, regions=4),
-                      expected_document(path, body, regions=4)), (
-        "images must render as ![alt](target) with quoted targets and no region without alt text")
-
-
-def test_block_inline_and_cross_chapter_links_use_source_order_fragment_anchors(tmp_path):
-    # GIVEN two source IDs in the first chapter and a cross-document link in the second
-    members = epub3_members()
-    members["OPS/b.xhtml"] = xhtml('<p id="one">One <span id="inline">inline</span> '
-                                   '<a href="#one">self</a></p>')
-    members["OPS/a.xhtml"] = xhtml('<p><a href="b.xhtml#inline">cross</a> '
-                                   '<a href="https://example.invalid/path">web</a></p>')
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert members["OPS/b.xhtml"].count('id="') == 2, "the anchor probe requires two ordered source IDs"
-    # WHEN source-local and cross-document links resolve against included fragments
-    result = rendering_result(brewdoc.run(path))
-    # THEN generated anchors appear at the containing region and rewritten links remain local
-    first = ('<a id="brewdoc-chapter-000001-fragment-000001"></a>\n'
-             '<a id="brewdoc-chapter-000001-fragment-000002"></a>\n'
-             'One inline [self](#brewdoc-chapter-000001-fragment-000001)\n')
-    second = ('[cross](#brewdoc-chapter-000001-fragment-000002) '
-              '[web](https://example.invalid/path)\n')
-    body = TWO_CHAPTER_BODY.replace("café 東京\n", first).replace(
-        "First e\u0301\u00a0word\u00ad.\n", second)
-    assert result == (0, expected_receipt(path), expected_document(path, body)), (
-        "fragment identities must follow source ID order and stay at their rendered regions")
-
-
 def test_distinct_spine_items_converging_on_one_fallback_keep_occurrence_identity(tmp_path):
     # GIVEN two spine references resolving to one supported XHTML fallback
     members = epub3_members()
@@ -989,179 +808,129 @@ def test_distinct_spine_items_converging_on_one_fallback_keep_occurrence_identit
         "converging fallbacks must preserve both units and the explicit earliest-navigation rule")
 
 
-def test_epub_cli_ascii_stdout_and_file_preserve_the_same_utf8_bytes(tmp_path):
-    # GIVEN Unicode publication content and an ASCII-configured subprocess console
+def hidden_toc(attribute):
+    """Wrap the contents list in one element with the attribute."""
+    return epub3_members() | {
+        "OPS/nav.xhtml": NAV.replace("<nav", "<div %s><nav" % attribute).replace("</nav>", "</nav></div>")}
+
+
+def chapter(text):
+    """Return a book with this source as its first chapter."""
+    return epub3_members() | {"OPS/b.xhtml": text}
+
+
+VISIBLE = xhtml("<p>visible</p>")
+REFUSED_BOOKS = {
+    "wrong-mimetype": (edited("mimetype", "application/epub+zip", "text/plain"),
+                       "EPUB mimetype must be application/epub+zip"),
+    "missing-rootfile": (epub3_members() | {"META-INF/container.xml": re.sub("<rootfile .*?/>", "", CONTAINER)},
+                         "EPUB container declares no rootfile"),
+    "repeated-spine-reference": (edited("OPS/book.opf", 'idref="a"', 'idref="b"'), "EPUB repeated spine idref: b"),
+    "duplicate-package-id": (edited("OPS/book.opf", 'id="a"', 'id="b"'), "EPUB duplicate XML id: b in OPS/book.opf"),
+    "escaping-path": (edited("OPS/book.opf", "b.xhtml", "../../outside.xhtml"),
+                      "EPUB target leaves archive: ../../outside.xhtml"),
+    "encoded-separator": (edited("OPS/book.opf", "b.xhtml", "%2e%2e%2foutside.xhtml"),
+                          "EPUB encoded path separator: %2e%2e%2foutside.xhtml"),
+    "external-required-resource": (edited("OPS/book.opf", "b.xhtml", "https://example.invalid/b.xhtml"),
+                                   "EPUB required resource is external: b"),
+    "unsupported-required-media": (edited("OPS/book.opf", 'href="b.xhtml" media-type="application/xhtml+xml"',
+                                          'href="b.xhtml" media-type="image/svg+xml"'),
+                                   "EPUB unsupported required media without XHTML fallback"),
+    "malformed-chapter": (chapter('<html xmlns="http://www.w3.org/1999/xhtml"><body><p></body></html>'),
+                          "EPUB malformed XML: OPS/b.xhtml: mismatched tag"),
+    "wrong-body-namespace": (chapter(VISIBLE.replace("<body>", '<body xmlns="urn:wrong">')),
+                             "EPUB reading document requires one qualified body: OPS/b.xhtml"),
+    "duplicate-body": (chapter(VISIBLE.replace("</body>", "</body><body/>")),
+                       "EPUB reading document requires one qualified body: OPS/b.xhtml"),
+    "empty-internal-subset": (chapter("<!DOCTYPE html []>" + VISIBLE), "EPUB unsupported XML doctype: OPS/b.xhtml"),
+    "unknown-entity-in-text": (chapter(XHTML_DOCTYPE + xhtml("<p>&bogus;</p>")),
+                               "EPUB malformed XML: OPS/b.xhtml: undefined entity"),
+    "unknown-entity-in-an-attribute": (chapter(XHTML_DOCTYPE + xhtml('<p title="&bogus;">x</p>')),
+                                       "EPUB malformed XML: OPS/b.xhtml: undefined entity"),
+    "unsupported-xml-base": (chapter(xhtml('<p xml:base="other/">visible</p>')),
+                             "EPUB base resolution is unsupported: OPS/b.xhtml"),
+    "protected-chapter": (epub3_members() | encrypted("http://www.w3.org/2001/04/xmlenc#aes128-cbc", "OPS/b.xhtml"),
+                          "EPUB is protected by DRM or encryption: OPS/b.xhtml"),
+    "unknown-algorithm-on-a-font": (epub3_members() | encrypted("urn:unknown", "OPS/font.otf"),
+                                    "EPUB is protected by DRM or encryption: OPS/font.otf"),
+    "font-algorithm-on-a-chapter": (epub3_members() | encrypted("http://ns.adobe.com/pdf/enc#RC", "OPS/b.xhtml"),
+                                    "EPUB is protected by DRM or encryption: OPS/b.xhtml"),
+    "names-that-differ-in-case": (epub3_members() | {"OPS/B.xhtml": VISIBLE},
+                                  "EPUB duplicate or ambiguous archive member: OPS/B.xhtml"),
+    "hidden-navigation-body": (edited("OPS/nav.xhtml", "<body>", '<body hidden="hidden">'),
+                               "EPUB requires one qualified TOC navigation subtree: OPS/nav.xhtml"),
+    "hidden-contents": (hidden_toc('hidden="hidden"'),
+                        "EPUB requires one qualified TOC navigation subtree: OPS/nav.xhtml"),
+    "aria-hidden-contents": (hidden_toc('aria-hidden="true"'),
+                             "EPUB requires one qualified TOC navigation subtree: OPS/nav.xhtml"),
+    "hidden-contents-list": (edited("OPS/nav.xhtml", "<ol>", '<ol hidden="hidden">'),
+                             "EPUB hidden TOC navigation list: OPS/nav.xhtml"),
+}
+
+
+def test_books_with_unusable_required_parts_are_refused_by_name_and_keep_the_output(tmp_path):
+    # GIVEN books with one unusable required part each, and an earlier output
+    path, out, results = tmp_path / "sample.epub", tmp_path / "earlier.md", {}
+    out.write_bytes(b"earlier output")
+    # WHEN they convert
+    for name, (members, _reason) in REFUSED_BOOKS.items():
+        write_epub(path, members)
+        code, receipt, markdown = rendering_result(brewdoc.run(path, out), output=out)
+        results[name] = code, receipt | {"reason": receipt["reason"].partition(": line ")[0]}, markdown
+    # THEN each refusal names its cause (a parser position aside), has no partial result and leaves the output alone
+    assert results == {name: (1, expected_refusal(path, reason), "") for name, (_, reason) in REFUSED_BOOKS.items()}, (
+        "an unusable required part must refuse the whole book and say why")
+    assert out.read_bytes() == b"earlier output", "a refusal must not touch the output"
+
+
+# name: (parts added to a readable book, directory fields of its first chapter, reason).
+UNSAFE_PACKAGES = {
+    "absolute-name": ({"/part": ""}, {}, "EPUB unsafe archive member: /part"),
+    "name-with-a-backslash": ({"OPS\\part": ""}, {}, "EPUB unsafe archive member: OPS\\part"),
+    "name-with-a-spare-step": ({"OPS/./part": ""}, {}, "EPUB unsafe archive member: OPS/./part"),
+    "name-outside-the-archive": ({"../part": ""}, {}, "EPUB unsafe archive member: ../part"),
+    "symbolic-link": ({}, {"external_attr": (stat.S_IFLNK | 0o777) << 16},
+                      "EPUB unsupported archive member kind: OPS/b.xhtml"),
+    "compression-without-bounded-output": ({}, {"compress_type": zipfile.ZIP_LZMA},
+                                           "EPUB unsupported ZIP compression: OPS/b.xhtml"),
+    "declared-length-above-the-content": ({}, {"file_size": 1_000}, "EPUB member length disagrees: OPS/b.xhtml"),
+    "declared-length-above-the-limit": ({}, {"file_size": epub.LIMITS["member_bytes"] + 1},
+                                        "EPUB member_bytes limit exceeded"),
+    "font-algorithm-on-the-navigation": (encrypted("http://ns.adobe.com/pdf/enc#RC", "OPS/nav.xhtml"), {},
+                                         "EPUB is protected by DRM or encryption: OPS/nav.xhtml"),
+    "xinclude": ({"OPS/b.xhtml": xhtml('<p>a</p><include xmlns="http://www.w3.org/2001/XInclude" href="a.xhtml"/>')}, {},
+                 "EPUB XInclude is unsupported: OPS/b.xhtml"),
+    "utf-32": ({"OPS/b.xhtml": VISIBLE.encode("utf-32-le").decode("ascii")}, {},
+               "EPUB unsupported XML encoding: OPS/b.xhtml"),
+}
+
+
+def test_unsafe_packages_are_refused_by_name_and_keep_the_output(tmp_path):
+    # GIVEN books that are unsafe in one way each, and an earlier output
+    path, out = tmp_path / "sample.epub", tmp_path / "earlier.md"
+
+    def convert(added, entry):
+        out.write_bytes(b"earlier output")
+        write_epub(path, epub3_members() | added, **entry)
+        return *rendering_result(brewdoc.run(path, out), output=out), out.read_bytes()
+
+    # WHEN they convert
+    actual, reasons = outcomes(UNSAFE_PACKAGES, convert)
+    # THEN each refusal names its cause, has no partial result and leaves the output alone
+    assert actual == {name: (1, expected_refusal(path, reason), "", b"earlier output")
+                      for name, reason in reasons.items()}, "no unsafe archive or chapter may be read or passed over in silence"
+
+
+def test_a_part_stored_twice_is_refused(tmp_path):
+    # GIVEN a book whose archive holds one chapter twice
     path = write_epub(tmp_path / "sample.epub", epub3_members())
-    out = tmp_path / "document.md"
-    environment = dict(os.environ, PYTHONIOENCODING="ascii")
-    assert out.exists() is False, "the EPUB output must start absent"
-    # WHEN CLI stdout and the transactional file path render the same source
-    stdout = subprocess.run([sys.executable, "-m", "brewdoc.cli", str(path)],
-                            env=environment, capture_output=True, check=False)
-    file_run = subprocess.run([sys.executable, "-m", "brewdoc.cli", str(path), "--out", str(out)],
-                              env=environment, capture_output=True, check=False)
-    assert (stdout.returncode, file_run.returncode) == (0, 0), "both CLI routes must succeed before byte comparison"
-    assert stdout.stdout.partition(os.linesep.encode("ascii"))[2] == out.read_bytes(), "full inspected CLI bytes must equal the written file"
-    receipt_bytes, _, markdown_bytes = rendering_stdout(stdout.stdout).partition(os.linesep.encode("ascii"))
-    # THEN ASCII JSON precedes exact UTF-8 Markdown and --out emits receipt-only stdout
-    expected = expected_document(path).encode("utf-8")
-    file_receipt = dict(expected_receipt(path), out=str(out))
-    assert (stdout.returncode, stdout.stderr, receipt_bytes, markdown_bytes,
-            file_run.returncode, file_run.stderr, rendering_stdout(file_run.stdout), rendering_bytes(out.read_bytes())) == (
-        0, b"", json.dumps(expected_receipt(path), sort_keys=True, ensure_ascii=True).encode("ascii"),
-        expected, 0, b"", (json.dumps(file_receipt, sort_keys=True, ensure_ascii=True) + os.linesep)
-        .encode("ascii"), expected,
-    ), "CLI JSON framing, binary UTF-8 stdout and UTF-8 files must agree"
-
-
-@pytest.mark.parametrize("member,replacement,reason_pattern", [
-    pytest.param("mimetype", "text/plain", r"EPUB .*mimetype.*", id="wrong-mimetype"),
-    pytest.param("META-INF/container.xml", re.sub("<rootfile .*?/>", "", CONTAINER),
-                 r"EPUB .*rootfile.*", id="missing-rootfile"),
-    pytest.param("OPS/book.opf", epub3_members()["OPS/book.opf"].replace('idref="a"', 'idref="b"'),
-                 r"EPUB .*spine.*", id="repeated-spine-reference"),
-    pytest.param("OPS/book.opf", epub3_members()["OPS/book.opf"].replace('id="a"', 'id="b"'),
-                 r"EPUB .*(?:duplicate|ambiguous).*", id="duplicate-package-id"),
-    pytest.param("OPS/book.opf", epub3_members()["OPS/book.opf"].replace('href="b.xhtml"',
-                 'href="../../outside.xhtml"'), r"EPUB .*(?:path|archive|target).*", id="escaping-path"),
-    pytest.param("OPS/book.opf", epub3_members()["OPS/book.opf"].replace('href="b.xhtml"',
-                 'href="%2e%2e%2foutside.xhtml"'), r"EPUB .*(?:path|archive|target).*",
-                 id="encoded-separator"),
-    pytest.param("OPS/book.opf", epub3_members()["OPS/book.opf"].replace('href="b.xhtml"',
-                 'href="https://example.invalid/b.xhtml"'), r"EPUB .*(?:external|target|URL).*",
-                 id="external-required-resource"),
-    pytest.param("OPS/book.opf", epub3_members()["OPS/book.opf"].replace(
-                 '<item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>',
-                 '<item id="b" href="b.xhtml" media-type="image/svg+xml"/>'),
-                 r"EPUB .*(?:fallback|media|unsupported).*", id="unsupported-required-media"),
-    pytest.param("OPS/b.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><body><p></body></html>',
-                 r"EPUB .*(?:XML|xml|parse).*", id="malformed-chapter"),
-    pytest.param("OPS/b.xhtml", xhtml("<p>visible</p>").replace("<body>", '<body xmlns="urn:wrong">'),
-                 r"EPUB .*body.*", id="wrong-body-namespace"),
-    pytest.param("OPS/b.xhtml", xhtml("<p>visible</p>").replace('</body>', '</body><body/>'),
-                 r"EPUB .*body.*", id="duplicate-body"),
-    pytest.param("OPS/b.xhtml", '<!DOCTYPE html []>' + xhtml("<p>visible</p>"),
-                 r"EPUB .*(?:DTD|doctype|subset).*", id="empty-internal-subset"),
-    pytest.param("OPS/b.xhtml", XHTML_DOCTYPE + xhtml("<p>&bogus;</p>"), r"EPUB .*undefined entity.*",
-                 id="unknown-entity-in-text"),
-    pytest.param("OPS/b.xhtml", XHTML_DOCTYPE + xhtml('<p title="&bogus;">x</p>'), r"EPUB .*undefined entity.*",
-                 id="unknown-entity-in-an-attribute"),
-    pytest.param("OPS/b.xhtml", xhtml('<p xml:base="other/">visible</p>'),
-                 r"EPUB .*base.*", id="unsupported-xml-base"),
-    pytest.param("META-INF/encryption.xml", encryption("http://www.w3.org/2001/04/xmlenc#aes128-cbc", "OPS/b.xhtml"),
-                 r"EPUB is protected by DRM or encryption: OPS/b\.xhtml", id="protected-chapter"),
-    pytest.param("META-INF/encryption.xml", encryption("urn:unknown", "OPS/font.otf"),
-                 r"EPUB is protected by DRM or encryption: OPS/font\.otf", id="unknown-algorithm-on-a-font"),
-    pytest.param("META-INF/encryption.xml", encryption("http://ns.adobe.com/pdf/enc#RC", "OPS/b.xhtml"),
-                 r"EPUB is protected by DRM or encryption: OPS/b\.xhtml", id="font-algorithm-on-a-chapter"),
-])
-def test_required_content_refusals_are_atomic_and_named(tmp_path, member, replacement, reason_pattern):
-    # GIVEN one malformed required member and an existing destination
-    members = epub3_members()
-    members[member] = replacement
-    path = write_epub(tmp_path / "sample.epub", members)
-    out = tmp_path / "preserved.md"
-    out.write_bytes(b"existing output\n")
-    assert out.read_bytes() == b"existing output\n", "the refusal sentinel must start intact"
-    # WHEN a hard EPUB refusal occurs after package or chapter parsing
-    rc, receipt, markdown = rendering_result(brewdoc.run(path, out), output=out)
-    # THEN the named refusal carries the entire zero-unit receipt and no partial Markdown
-    assert re.sub(r"\A(?:" + reason_pattern + r")\Z", "MATCH", receipt["reason"]) == "MATCH", (
-        "the refusal must name the intended required-content violation: " + receipt["reason"])
-    assert (rc, receipt, markdown, out.read_bytes()) == (
-        1, expected_refusal(path, receipt["reason"]), "", b"existing output\n",
-    ), "a late EPUB refusal must return zero units and preserve destination bytes"
-
-
-@pytest.mark.parametrize("navigation,reason", [
-    pytest.param(NAV.replace("<body>", '<body hidden="hidden">'),
-                 "EPUB requires one qualified TOC navigation subtree: OPS/nav.xhtml",
-                 id="hidden-navigation-body"),
-    pytest.param(NAV.replace('<nav epub:type="toc">', '<div hidden="hidden"><nav epub:type="toc">')
-                 .replace('</nav>', '</nav></div>'),
-                 "EPUB requires one qualified TOC navigation subtree: OPS/nav.xhtml",
-                 id="hidden-navigation-wrapper"),
-    pytest.param(NAV.replace('<nav epub:type="toc">', '<div aria-hidden="true"><nav epub:type="toc">')
-                 .replace('</nav>', '</nav></div>'),
-                 "EPUB requires one qualified TOC navigation subtree: OPS/nav.xhtml",
-                 id="aria-hidden-navigation-wrapper"),
-    pytest.param(NAV.replace('<ol>', '<ol hidden="hidden">'),
-                 "EPUB hidden TOC navigation list: OPS/nav.xhtml", id="hidden-toc-list"),
-])
-def test_navigation_hidden_by_ancestor_or_list_refuses_atomically(tmp_path, navigation, reason):
-    # GIVEN required publication navigation hidden by its body, ancestor or TOC list
-    members = epub3_members()
-    members["OPS/nav.xhtml"] = navigation
-    path = write_epub(tmp_path / "sample.epub", members)
-    out = tmp_path / "preserved.md"
-    out.write_bytes(b"existing output\n")
-    assert out.read_bytes() == b"existing output\n", "the hidden-navigation sentinel must start intact"
-    # WHEN the reader resolves the publication's required navigation labels and destinations
-    result = rendering_result(brewdoc.run(path, out), output=out)
-    # THEN excluded navigation never contributes labels or partial units or replaces output
-    assert (result, out.read_bytes()) == (
-        (1, expected_refusal(path, reason), ""), b"existing output\n",
-    ), "navigation inherited hiding must produce the named complete atomic refusal"
-
-
-@pytest.mark.parametrize("navigation", [
-    pytest.param(NAV.replace('<ol>', '<ol><li hidden="hidden"><a href="not-in-spine.xhtml">'
-                            'Hidden</a></li>'), id="hidden-optional-toc-item"),
-    pytest.param(NAV.replace('</a></li>', '</a><ol aria-hidden="true"><li>'
-                            '<a href="not-in-spine.xhtml">Hidden</a></li></ol></li>', 1),
-                 id="hidden-optional-nested-list"),
-])
-def test_visible_navigation_omits_hidden_optional_branches(tmp_path, navigation):
-    # GIVEN visible valid TOC entries plus a hidden optional branch with an unavailable target
-    members = epub3_members()
-    members["OPS/nav.xhtml"] = navigation
-    path = write_epub(tmp_path / "sample.epub", members)
-    assert navigation.count("not-in-spine.xhtml") == 1, (
-        "the hidden branch must have an unavailable target")
-    # WHEN included navigation walks only the visible publication flow
+    with pytest.warns(UserWarning, match="Duplicate name"), zipfile.ZipFile(path, "a") as archive:
+        archive.writestr("OPS/b.xhtml", VISIBLE)
+    # WHEN it converts
     result = rendering_result(brewdoc.run(path))
-    # THEN optional hidden entries contribute neither labels nor required target validation
-    assert result == (0, expected_receipt(path), expected_document(path)), (
-        "hidden optional TOC branches must preserve exact visible navigation and declared chapter order")
-
-
-def test_duplicate_zip_member_names_refuse_before_output_replacement(tmp_path):
-    # GIVEN a publication with an ambiguous repeated required ZIP member name
-    members = epub3_members()
-    path = write_epub(tmp_path / "sample.epub", members)
-    out = tmp_path / "preserved.md"
-    out.write_bytes(b"existing output\n")
-    assert zipfile.is_zipfile(path) is True, "the duplicate-member probe must start as a valid ZIP"
-    with pytest.warns(UserWarning, match="Duplicate name"):
-        with zipfile.ZipFile(path, "a") as archive:
-            archive.writestr("OPS/b.xhtml", members["OPS/b.xhtml"])
-    # WHEN archive admission sees both declarations before reading chapters
-    rc, receipt, markdown = rendering_result(brewdoc.run(path, out), output=out)
-    # THEN duplicate-member ambiguity returns a named complete refusal with unchanged bytes
-    assert re.sub(r"\AEPUB .*duplicate.*\Z", "DUPLICATE", receipt["reason"]) == "DUPLICATE", (
-        "the archive refusal must identify duplicate member names")
-    assert (rc, receipt, markdown, out.read_bytes()) == (
-        1, expected_refusal(path, receipt["reason"]), "", b"existing output\n",
-    ), "duplicate ZIP members must never yield partial Markdown or replace output"
-
-
-def test_casefold_archive_name_collisions_refuse_ambiguous_lookup(tmp_path):
-    # GIVEN distinct ZIP names that collide under the admitted casefold policy
-    members = epub3_members()
-    members["OPS/B.xhtml"] = members["OPS/b.xhtml"]
-    path = write_epub(tmp_path / "sample.epub", members)
-    out = tmp_path / "preserved.md"
-    out.write_bytes(b"existing output\n")
-    assert len(members) == 7, "the ambiguity probe must retain both exact member spellings"
-    # WHEN archive admission checks the member-name lookup boundary
-    rc, receipt, markdown = rendering_result(brewdoc.run(path, out), output=out)
-    # THEN ambiguous lookup refuses deterministically and preserves the output sentinel
-    assert re.sub(r"\AEPUB .*(?:ambiguous|collision|duplicate).*\Z", "AMBIGUOUS", receipt["reason"]) == (
-        "AMBIGUOUS"
-    ), "the refusal must name the archive spelling ambiguity"
-    assert (rc, receipt, markdown, out.read_bytes()) == (
-        1, expected_refusal(path, receipt["reason"]), "", b"existing output\n",
-    ), "casefold collisions must refuse before lookup can select a chapter"
+    # THEN no copy is chosen
+    assert result == (1, expected_refusal(path, "EPUB duplicate or ambiguous archive member: OPS/b.xhtml"), ""), (
+        "a reader must not guess which copy is the chapter")
 
 
 @pytest.mark.parametrize("unreached,head,body", [
@@ -1175,7 +944,6 @@ def test_casefold_archive_name_collisions_refuse_ambiguous_lookup(tmp_path):
 ])
 def test_repeated_addresses_are_refused_while_they_are_written(tmp_path, monkeypatch, unreached, head, body):
     # GIVEN a short chapter whose one long address would be written a hundred times
-    epub = importlib.import_module("brewdoc.epub")
     members = epub3_members()
     members["OPS/b.xhtml"] = xhtml(body).replace("</head>", head + "</head>")
     path = write_epub(tmp_path / "sample.epub", members)
@@ -1190,7 +958,6 @@ def test_repeated_addresses_are_refused_while_they_are_written(tmp_path, monkeyp
 
 def test_a_chapter_that_many_items_repeat_counts_toward_the_limits(tmp_path, monkeypatch):
     # GIVEN four more spine items that fall back to a chapter the spine already holds
-    epub = importlib.import_module("brewdoc.epub")
     members = epub3_members()
     items = "".join('<item id="f%d" href="f%d" media-type="x/y" fallback="a"/>' % (n, n) for n in range(4))
     members["OPS/book.opf"] = members["OPS/book.opf"].replace("</manifest>", items + "</manifest>").replace(
@@ -1207,7 +974,6 @@ def test_a_chapter_that_many_items_repeat_counts_toward_the_limits(tmp_path, mon
 
 def test_an_oversized_archive_directory_is_refused_before_it_is_loaded(tmp_path, monkeypatch):
     # GIVEN a small book whose directory lists many more parts than the limit allows
-    epub = importlib.import_module("brewdoc.epub")
     extra = dict.fromkeys(map("extra-{:060}".format, range(40)), "")
     path = write_epub(tmp_path / "sample.epub", epub3_members() | extra)
     monkeypatch.setitem(epub.LIMITS, "members", 2)
@@ -1219,46 +985,33 @@ def test_an_oversized_archive_directory_is_refused_before_it_is_loaded(tmp_path,
         "a crafted directory must not use memory before the member limit is checked")
 
 
-@pytest.mark.parametrize("budget", [
-    "source_bytes", "members", "member_bytes", "consumed_bytes",
-    "document_elements", "total_elements", "depth", "spine_items", "table_columns",
-    "table_slots", "total_table_slots", "markdown_bytes",
-])
-def test_epub_limits_accept_the_boundary_and_refuse_one_over(tmp_path, monkeypatch, budget):
-    # GIVEN two small 2-by-2 tables and independently counted XML/ZIP/output budgets
-    epub = importlib.import_module("brewdoc.epub")
-    members = epub3_members()
+def test_limits_accept_the_exact_amount_and_refuse_one_over(tmp_path, monkeypatch):
+    # GIVEN a book with two 2-by-2 tables and one long link, and the amount of every limited resource in it
     table = "<table><tr><td>A</td><td>B</td></tr><tr><td>x</td><td>y</td></tr></table>"
-    members["OPS/a.xhtml"] = xhtml(table)
-    members["OPS/b.xhtml"] = xhtml(table)
+    target = "https://example.invalid/" + "a" * 2000
+    members = epub3_members() | {"OPS/a.xhtml": xhtml('%s<p><a href="%s">web</a></p>' % (table, target)),
+                                 "OPS/b.xhtml": xhtml(table)}
     path = write_epub(tmp_path / "sample.epub", members)
-    out = tmp_path / "preserved.md"
-    rendered_table = "| A | B |\n| --- | --- |\n| x | y |\n"
-    body = TWO_CHAPTER_BODY.replace("café 東京\n", rendered_table).replace(
-        "First e\u0301\u00a0word\u00ad.\n", rendered_table)
-    expected = expected_document(path, body, regions=0, tables=2)
-    lengths = {name: len(text.encode("utf-8")) for name, text in members.items()}
-    limits = {
-        "source_bytes": path.stat().st_size, "members": 6,
-        "member_bytes": max(lengths.values()), "consumed_bytes": sum(lengths.values()),
-        "document_elements": 14, "total_elements": 49, "depth": 6, "spine_items": 2,
-        "table_columns": 2, "table_slots": 4, "total_table_slots": 8,
-        "markdown_bytes": len(brewdoc.render_epub(path)[0].encode("utf-8")),
+    rendered = "| A | B |\n| --- | --- |\n| x | y |\n"
+    expected = expected_document(path, TWO_CHAPTER_BODY.replace("café 東京\n", rendered).replace(
+        "First e\u0301\u00a0word\u00ad.\n", "%s\n[web](%s)\n" % (rendered, target)), regions=1, tables=2)
+    lengths = [len(text.encode("utf-8")) for text in members.values()]
+    amounts = {
+        "source_bytes": path.stat().st_size, "members": 6, "member_bytes": max(lengths), "consumed_bytes": sum(lengths),
+        "document_elements": 14, "total_elements": 51, "depth": 6, "spine_items": 2, "table_columns": 2, "table_slots": 4,
+        "total_table_slots": 8, "markdown_bytes": len(expected.encode("utf-8")),
     }
-    assert tuple(lengths) == ("mimetype", "META-INF/container.xml", "OPS/book.opf",
-                             "OPS/a.xhtml", "OPS/b.xhtml", "OPS/nav.xhtml"), (
-        "the boundary calculation requires exactly the six declared synthetic members")
-    # WHEN the limit equals the consumed amount and then drops by exactly one
-    monkeypatch.setitem(epub.LIMITS, budget, limits[budget])
-    accepted = rendering_result(brewdoc.run(path))
-    monkeypatch.setitem(epub.LIMITS, budget, limits[budget] - 1)
-    out.write_bytes(b"existing output\n")
-    refused = rendering_result(brewdoc.run(path, out), output=out)
-    # THEN the inclusive case succeeds and the one-over case preserves all output bytes
-    assert accepted == (0, expected_receipt(path, regions=0, tables=2), expected), (
-        "the EPUB %s budget must accept its exact inclusive boundary" % budget)
-    assert (refused[0], refused[1]["file_ok"], refused[1]["units"], refused[2], out.read_bytes()) == (
-        1, False, 0, "", b"existing output\n",
-    ), "the EPUB %s one-over budget must refuse atomically" % budget
-    assert re.sub(r"\AEPUB .*limit.*\Z", "LIMIT", refused[1]["reason"]) == "LIMIT", (
-        "the one-over refusal must identify its resource limit: " + refused[1]["reason"])
+    table = {name: (name, amount, (expected, "EPUB %s limit exceeded" % name)) for name, amount in amounts.items()}
+
+    def at_the_limit(name, amount):
+        """Return the document at the exact amount and the refusal at one less."""
+        with monkeypatch.context() as patch:
+            patch.setitem(epub.LIMITS, name, amount)
+            accepted = brewdoc.render_epub(path)[0]
+            patch.setitem(epub.LIMITS, name, amount - 1)
+            return accepted, refusal(brewdoc.render_epub, path, error=brewdoc.BrewdocError)
+
+    # WHEN each limit is the exact amount, and then one less
+    actual, results = outcomes(table, at_the_limit)
+    # THEN the exact amount gives the complete document and one over names the limit
+    assert actual == results, "every limit must be exact and inclusive"

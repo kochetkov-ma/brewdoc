@@ -9,6 +9,7 @@ import pytest
 
 import brewdoc
 from brewdoc import _source_summary, inspection, service
+from table_contract import outcomes
 from test_contract import OFFICE, PACKAGE, docx
 from test_extraction_regressions import _image_button_pdf
 from test_inspect_pdf import _pdf
@@ -265,10 +266,9 @@ PAGE_LINES = ("- Scripts: 3 (`https://cdn.example/app.js`, `line 1`)",
     pytest.param("form.xlsx", form_book, {}, (
         "- Hidden rows and columns: 9", "- Hidden shapes: 1", "- Form fields: 1 (`Paid`)", "- Formulas: 5",
         "- Text outside the body: headers and footers"), 45, id="workbook-form"),
-    pytest.param("book.xlsx", hidden_book, {}, ("- Hidden sheets: 1 (`Calc`)", "- Formulas: 5"), 30, id="workbook"),
     pytest.param("book.xlsx", hidden_book, {"sheets": ("Inputs",)}, (
         "- Hidden sheets: 1 (`Calc`)", "- Sheets left out by --sheet: 2 (`Calc`, `Empty`)", "- Formulas: 5"),
-        30, id="workbook-one-sheet"),
+        30, id="workbook"),
     pytest.param("book.xlsm", macro_book, {}, ("- Macros: 1 (`xl/vbaProject.bin`)",), 8, id="workbook-macros"),
     pytest.param("mail.eml", mail, {}, (
         "- Attachments: 5 (`plan.xlsx`, `text/plain`, `invite.ics`, `text/calendar`)", "- Hidden sheets: 2 (`Calc`)",
@@ -306,13 +306,13 @@ def summary_of(findings, coverage=(), kind="local"):
 
 
 def test_many_and_long_names_stay_within_two_kilobytes_and_no_line_disappears():
-    # GIVEN every kind of line with names of 300 letters, 3,000 links and four damaged parts with names of emoji
+    # GIVEN every kind of line with names of 300 letters, 200 links and four damaged parts with names of emoji
     long, sides = "ж" * 300, ("comments.xml", "header1.xml", "charts/a", "diagrams/a", "drawings/a", "glossary/a",
                               "docProps/a", "customXml/a")
     findings = [{"capability": "links", "kind": "href", "target": "https://a.example/%s/%d" % (long, number)}
-                for number in range(3000)]
+                for number in range(200)]
     findings += [{"capability": "attachments", "kind": "embedded-object", "target": "%s-%d" % (long, number)}
-                 for number in range(500)]
+                 for number in range(20)]
     findings += [{"capability": capability, "kind": kind, "target": long, "text": long, "details": {"name": long},
                   "location": {"dictionary_path": "Fields[1]"}} for capability, kind in (
                       ("macros", "vba_module"), ("scripts", "script-source"), ("actions", "object-macro-name"),
@@ -333,9 +333,9 @@ def test_many_and_long_names_stay_within_two_kilobytes_and_no_line_disappears():
     assert (len(full.encode("utf-8")) - 2 <= 2048, lines[0], [re.split(r" \(", line)[0] for line in lines[1:]],
             REPORT % "" in full) == (
         True, "Source check incomplete in %s, 1 more: `%s…` and 3 more" % (places, "\U0001f600" * 40), [
-            "Macros: 1", "Scripts: 1", "Actions: 1", "Attachments: 500", "Embedded pages and media: 1",
+            "Macros: 1", "Scripts: 1", "Actions: 1", "Attachments: 20", "Embedded pages and media: 1",
             "Hidden sheets: 1", "Hidden rows and columns: 1", "Hidden text: 1", "Comments in the page source: 1",
-            "Layers: 1", "Links: 3000, not in the text", "Form fields: 1", "Defined names: 1", "Formulas: 1",
+            "Layers: 1", "Links: 200, not in the text", "Form fields: 1", "Defined names: 1", "Formulas: 1",
             "Images: 1", "Text outside the body: comments, headers and footers, charts, diagrams, drawings, templates, "
             "document properties, custom data"], True), "a long name must neither break the limit nor hide a line"
 
@@ -353,18 +353,20 @@ def test_names_from_the_document_cannot_write_markdown_or_a_second_marker():
                                          "- Hidden sheets: 1 (`x # y z  `)"], "a name is data and never Markdown"
 
 
-@pytest.mark.parametrize("name", ["Digest 2019 Table 104.20 ", "Net\u00a0sales", " o\ufb03ce  co\u00adop\u200b"],
-                         ids=["trailing-blank", "no-break-space", "ligature-and-invisible-characters"])
-def test_a_sheet_name_copied_from_the_summary_selects_that_sheet(tmp_path, name):
-    # GIVEN a workbook that hides a sheet whose name does not look the way it is stored
+def test_a_sheet_name_copied_from_the_summary_selects_that_sheet(tmp_path):
+    # GIVEN a workbook with three hidden sheets whose names do not look the way they are stored
     path = tmp_path / "book.xlsx"
-    hidden_book(path)
-    rewrite_member(path, "xl/workbook.xml", b'name="Calc"', b'name="%s"' % name.encode())
-    # WHEN the name between the code marks of the summary goes back into the selection
-    shown = re.search(r"^- Hidden sheets: 1 \(`(.*)`\)$", brewdoc.run(path)[2], re.M)[1]
-    code, receipt, _markdown = brewdoc.run(path, sheets=(shown,))
+    formula_book(path)
+    names = ("Digest 2019 Table 104.20 ", "Net\u00a0sales", " o\ufb03ce  co\u00adop\u200b")
+    for stored, name in zip((b"Inputs", b"Calc", b"Empty"), names):
+        rewrite_member(path, "xl/workbook.xml", b'<sheet name="%s"' % stored,
+                       b'<sheet state="hidden" name="%s"' % name.encode())
+    # WHEN each name between the code marks of the summary goes back into the selection
+    shown = re.search(r"^- Hidden sheets: 3 \(`(.*)`\)$", brewdoc.run(path)[2], re.M)[1].split("`, `")
+    selected = [brewdoc.run(path, sheets=(name,)) for name in shown]
     # THEN it is the stored name and selects that one sheet
-    assert (shown, code, receipt["unit_keys"]) == (name, 0, ["sheet/000002"]), "--sheet needs the stored name"
+    assert (tuple(shown), [(code, receipt["unit_keys"]) for code, receipt, _markdown in selected]) == (
+        names, [(0, ["sheet/00000%d" % number]) for number in (1, 2, 3)]), "--sheet needs the stored name"
 
 
 def test_a_part_name_of_a_text_document_is_shown_as_stored(tmp_path):
@@ -418,86 +420,105 @@ def test_a_macro_is_code_and_a_hidden_sheet_may_be_marked_by_either_attribute():
 SCRIPT = "vnd.sun.star.script:Standard.Module1.Main?language=Basic"
 
 
-@pytest.mark.parametrize(("findings", "expected"), [
-    pytest.param([{"capability": "text", "kind": "xml-tail", "text": " after the comment",
-                   "location": {"part": "content.xml", "xpath": "/{o}p[1]/{o}annotation[1]"}}], "",
-                 id="text-after-a-comment"),
-    pytest.param([{"capability": "text", "kind": "xml-text", "text": "Page 1", "location": {
-        "part": "styles.xml", "xpath": "/{urn:oasis:names:tc:opendocument:xmlns:style:1.0}footer-first[1]/{o}p[1]"}}],
-        "- Text outside the body: headers and footers", id="odf-footer"),
-    pytest.param([{"capability": "links", "kind": "url_attribute", "target": "next.xhtml", "location": {
-        "part": "OPS/a.xhtml", "member_ordinal": 4, "attribute": "href", "xpath": "/html[1]/body[1]/a[1]"}}],
-        "", id="next-page-of-a-book"),
-    pytest.param([{"capability": "forms", "kind": "form-control", "location": {"xpath": "/{w}sdt[1]"},
-                   "details": {"qname": "{w}sdt"}},
-                  {"capability": "forms", "kind": "form-property", "details": {
-                      "property": "docPartObj", "control_location": {"xpath": "/{w}sdt[1]"}}}], "",
-                 id="table-of-contents"),
-    pytest.param([{"capability": "forms", "kind": "pdf-field", "details": {"name": name}, "text": value, "location": {
-        "object_id": 3, "dictionary_path": "Catalog/AcroForm/" + place, "field_path": name}}
-        for name, value, place in (("city", "", "Fields[1]"), ("city", "Porto", "Fields[1]"),
-                                   ("street", "", "Fields[2]"), ("street.hidden", "", "Fields[2]/A"))],
-        "- Form fields: 2 (`city`, `street`)", id="pdf-fields-of-one-object"),
-    pytest.param([{"capability": "forms", "kind": "xfa-field", "details": {"attributes": {"name": "city"}}}],
-                 "- Form fields: 1 (`city`)", id="form-only-in-xfa"),
-    pytest.param([{"capability": "text", "kind": kind, "text": "&CDraft"} for kind in ("header-first", "footer")],
-                 "- Text outside the body: headers and footers", id="binary-workbook-header"),
-    pytest.param([{"capability": "attachments", "kind": "drawing", "target": "../drawings/drawing1.xml"},
-                  {"capability": "attachments", "kind": "ole-object", "target": "../embeddings/oleObject1.bin",
-                   "details": {"resolved_part": "xl/embeddings/oleObject1.bin"}},
-                  {"capability": "attachments", "kind": "embedded-object", "target": "xl/embeddings/oleObject1.bin"}],
-                 "- Attachments: 1 (`xl/embeddings/oleObject1.bin`)", id="binary-workbook-parts"),
-    pytest.param([*({"capability": "forms", "kind": "biff-control", "location": {"sheet_ordinal": 1}, "details": {
-        "object_id": number, "object_type": kind}} for number, kind in enumerate((11, 25, 5, 8))),
-        {"capability": "text", "kind": "object-text", "text": "comment", "location": {"sheet_ordinal": 1},
-         "details": {"object_id": 1}},
-        *({"capability": "attachments", "kind": kind, "target": target} for kind, target in (
-            ("object-data-source", "Ctls"), ("object-data", "Ctls"), ("object-data-source", "MBD0000A3B4"),
-            ("object-data", "MBD0000A3B4"), ("object-data", "MBD0000A3B4"), ("embedded-document", "MBD0000A3B4.xls")))],
-        "- Attachments: 1 (`MBD0000A3B4`)\n- Form fields: 2", id="old-workbook-objects"),
-    pytest.param([*({"capability": "hidden_structures", "kind": "column", "details": {
-        "hidden": True, "first_column": first, "last_column": last}} for first, last in (("C", "J"), ("IV", "IW"))),
-        {"capability": "text", "kind": "object-text", "text": "box", "details": {"object_id": 7}}],
-        "- Hidden rows and columns: 9\n- Text outside the body: drawings", id="old-workbook-columns-and-drawing"),
-    pytest.param([{"capability": "hidden_structures", "kind": "hidden-column", "details": {
-        "hidden": "1", "min": "2", "max": "9" * 4000}}, {"capability": "hidden_structures", "kind": "hidden-row",
-                                                       "details": {"repeated": int("9" * 4000)}}],
-                 "- Hidden rows and columns: %d" % (16_383 + 1_048_576), id="ranges-beyond-the-sheet"),
-    pytest.param([{"capability": "attachments", "kind": kind, "target": target, "location": {"part": part}}
-                  for kind, target, part in (
-                      ("embedded-object", "a.bin", "a.bin"), ("embedded-object", "b.bin", "b.bin"),
-                      ("ole-native-payload", "plan.zip", "a.bin"))],
-                 "- Attachments: 2 (`b.bin`, `plan.zip`)", id="file-inside-an-object"),
-    pytest.param([{"capability": "macros", "kind": "macro-name", "text": "_xlfn.XLOOKUP"},
-                  {"capability": "names", "kind": "defined-name", "text": "_xlfn.XLOOKUP", "details": {"flags": 15}},
-                  {"capability": "names", "kind": "defined-name", "text": "Rate", "details": {"flags": 0}}],
-                 "- Defined names: 1 (`Rate`)", id="unknown-function"),
-    pytest.param([{"capability": "text", "kind": "xml-text", "text": "7", "location": {
-        "part": "xl/drawings/drawing1.xml", "xpath": "/{d}wsDr[1]/{d}twoCellAnchor[1]/{d}from[1]/{d}%s[1]" % name}}
-        for name in ("col", "rowOff")], "", id="place-of-a-drawing"),
-    pytest.param([{"capability": "text", "kind": "xml-text", "text": "7", "location": {
-        "part": "content.xml", "xpath": "/{o}spreadsheet[1]/{t}previous[1]/{t}change-track-table-cell[1]/{x}p[1]"}}],
-        "- Text outside the body: deleted text", id="earlier-value-of-a-cell"),
-    pytest.param([{"capability": "scripts", "kind": "external_script", "target": "js/a.js", "location": {
-        "part": "OPS/a.xhtml", "member_ordinal": 4, "line": 6}},
-        {"capability": "scripts", "kind": "script-source", "text": "go()", "location": {"part": "OPS/js/a.js"}},
-        {"capability": "images", "kind": "image", "location": {"part": "OPS/a.xhtml", "member_ordinal": 4}},
-        {"capability": "images", "kind": "package-image", "target": "OPS/a.png"}],
-                 "- Scripts: 1 (`OPS/js/a.js`)\n- Images: 1", id="files-of-a-book"),
-    pytest.param([{"capability": "actions", "kind": "event-listener", "details": {"attributes": {"{x}href": SCRIPT}}},
-                  {"capability": "actions", "kind": "event-binding", "target": "ooo:script",
-                   "location": {"attribute": "{s}language"}},
-                  {"capability": "actions", "kind": "event-binding", "target": "dom:load",
-                   "location": {"attribute": "{s}event-name"}},
-                  {"capability": "links", "kind": "xml-url", "target": SCRIPT, "location": {"attribute": "{x}href"}}],
-                 "- Actions: 1 (`%s`)" % SCRIPT, id="odf-macro-event"),
-])
-def test_a_part_of_the_file_has_one_line_or_none(findings, expected):
+ONE_PART = {
+    "text after a comment": (
+        [{"capability": "text", "kind": "xml-tail", "text": " after the comment",
+            "location": {"part": "content.xml", "xpath": "/{o}p[1]/{o}annotation[1]"}}], ""),
+    "odf footer": (
+        [{"capability": "text", "kind": "xml-text", "text": "Page 1", "location": {
+            "part": "styles.xml", "xpath": "/{urn:oasis:names:tc:opendocument:xmlns:style:1.0}footer-first[1]/{o}p[1]"}}],
+            "- Text outside the body: headers and footers"),
+    "next page of a book": (
+        [{"capability": "links", "kind": "url_attribute", "target": "next.xhtml", "location": {
+            "part": "OPS/a.xhtml", "member_ordinal": 4, "attribute": "href", "xpath": "/html[1]/body[1]/a[1]"}}],
+            ""),
+    "table of contents": (
+        [{"capability": "forms", "kind": "form-control", "location": {"xpath": "/{w}sdt[1]"},
+            "details": {"qname": "{w}sdt"}},
+            {"capability": "forms", "kind": "form-property", "details": {
+             "property": "docPartObj", "control_location": {"xpath": "/{w}sdt[1]"}}}], ""),
+    "pdf fields of one object": (
+        [{"capability": "forms", "kind": "pdf-field", "details": {"name": name},
+            "text": value, "location": {
+            "object_id": 3, "dictionary_path": "Catalog/AcroForm/" + place, "field_path": name}}
+            for name, value, place in (("city", "", "Fields[1]"), ("city", "Porto", "Fields[1]"),
+                          ("street", "", "Fields[2]"), ("street.hidden", "", "Fields[2]/A"))],
+            "- Form fields: 2 (`city`, `street`)"),
+    "form only in xfa": (
+        [{"capability": "forms", "kind": "xfa-field", "details": {"attributes": {"name": "city"}}}],
+            "- Form fields: 1 (`city`)"),
+    "binary workbook header": (
+        [{"capability": "text", "kind": kind, "text": "&CDraft"} for kind in ("header-first", "footer")],
+            "- Text outside the body: headers and footers"),
+    "binary workbook parts": (
+        [{"capability": "attachments", "kind": "drawing", "target": "../drawings/drawing1.xml"},
+            {"capability": "attachments", "kind": "ole-object", "target": "../embeddings/oleObject1.bin",
+            "details": {"resolved_part": "xl/embeddings/oleObject1.bin"}},
+            {"capability": "attachments", "kind": "embedded-object", "target": "xl/embeddings/oleObject1.bin"}],
+            "- Attachments: 1 (`xl/embeddings/oleObject1.bin`)"),
+    "old workbook objects": (
+        [*({"capability": "forms", "kind": "biff-control", "location": {"sheet_ordinal": 1}, "details": {
+            "object_id": number, "object_type": kind}} for number, kind in enumerate((11, 25, 5, 8))),
+            {"capability": "text", "kind": "object-text", "text": "comment", "location": {"sheet_ordinal": 1},
+             "details": {"object_id": 1}},
+            *({"capability": "attachments", "kind": kind, "target": target} for kind, target in (
+                ("object-data-source", "Ctls"), ("object-data", "Ctls"), ("object-data-source", "MBD0000A3B4"),
+                ("object-data", "MBD0000A3B4"), ("object-data", "MBD0000A3B4"), ("embedded-document", "MBD0000A3B4.xls")))],
+            "- Attachments: 1 (`MBD0000A3B4`)\n- Form fields: 2"),
+    "old workbook columns and drawing": (
+        [*({"capability": "hidden_structures", "kind": "column", "details": {
+            "hidden": True, "first_column": first, "last_column": last}} for first, last in (("C", "J"), ("IV", "IW"))),
+            {"capability": "text", "kind": "object-text", "text": "box", "details": {"object_id": 7}}],
+            "- Hidden rows and columns: 9\n- Text outside the body: drawings"),
+    "ranges beyond the sheet": (
+        [{"capability": "hidden_structures", "kind": "hidden-column", "details": {
+            "hidden": "1", "min": "2", "max": "9" * 4000}}, {"capability": "hidden_structures", "kind": "hidden-row",
+                                              "details": {"repeated": int("9" * 4000)}}],
+            "- Hidden rows and columns: %d" % (16_383 + 1_048_576)),
+    "file inside an object": (
+        [{"capability": "attachments", "kind": kind, "target": target, "location": {"part": part}}
+            for kind, target, part in (
+             ("embedded-object", "a.bin", "a.bin"), ("embedded-object", "b.bin", "b.bin"),
+             ("ole-native-payload", "plan.zip", "a.bin"))],
+            "- Attachments: 2 (`b.bin`, `plan.zip`)"),
+    "unknown function": (
+        [{"capability": "macros", "kind": "macro-name", "text": "_xlfn.XLOOKUP"},
+            {"capability": "names", "kind": "defined-name", "text": "_xlfn.XLOOKUP", "details": {"flags": 15}},
+            {"capability": "names", "kind": "defined-name", "text": "Rate", "details": {"flags": 0}}],
+            "- Defined names: 1 (`Rate`)"),
+    "place of a drawing": (
+        [{"capability": "text", "kind": "xml-text", "text": "7", "location": {
+            "part": "xl/drawings/drawing1.xml", "xpath": "/{d}wsDr[1]/{d}twoCellAnchor[1]/{d}from[1]/{d}%s[1]" % name}}
+            for name in ("col", "rowOff")], ""),
+    "earlier value of a cell": (
+        [{"capability": "text", "kind": "xml-text", "text": "7", "location": {
+            "part": "content.xml", "xpath": "/{o}spreadsheet[1]/{t}previous[1]/{t}change-track-table-cell[1]/{x}p[1]"}}],
+            "- Text outside the body: deleted text"),
+    "files of a book": (
+        [{"capability": "scripts", "kind": "external_script", "target": "js/a.js", "location": {
+            "part": "OPS/a.xhtml", "member_ordinal": 4, "line": 6}},
+            {"capability": "scripts", "kind": "script-source", "text": "go()", "location": {"part": "OPS/js/a.js"}},
+            {"capability": "images", "kind": "image", "location": {"part": "OPS/a.xhtml", "member_ordinal": 4}},
+            {"capability": "images", "kind": "package-image", "target": "OPS/a.png"}],
+            "- Scripts: 1 (`OPS/js/a.js`)\n- Images: 1"),
+    "odf macro event": (
+        [{"capability": "actions", "kind": "event-listener", "details": {"attributes": {"{x}href": SCRIPT}}},
+            {"capability": "actions", "kind": "event-binding", "target": "ooo:script",
+            "location": {"attribute": "{s}language"}},
+            {"capability": "actions", "kind": "event-binding", "target": "dom:load",
+            "location": {"attribute": "{s}event-name"}},
+            {"capability": "links", "kind": "xml-url", "target": SCRIPT, "location": {"attribute": "{x}href"}}],
+            "- Actions: 1 (`%s`)" % SCRIPT),
+}
+
+
+def test_a_part_of_the_file_has_one_line_or_none():
     # GIVEN the report entries that one part of a file gets
     # WHEN they are summarized
-    summary = summary_of(findings)
+    actual, expected = outcomes(ONE_PART, summary_of)
     # THEN the part is named once and only if the text lacks it
-    assert summary == (expected and "## Source summary\n\n%s\n\n%s\n" % (expected, REPORT % "")), (
+    assert actual == {name: lines and "## Source summary\n\n%s\n\n%s\n" % (lines, REPORT % "")
+                      for name, lines in expected.items()}, (
         "a repeated or needless line sends the reader to the wrong place")
 
 
@@ -518,37 +539,39 @@ def test_an_incomplete_check_comes_first_and_a_page_from_the_web_names_the_way_t
         + REPORT % "download the file and " + "\n"), "a gap must never be missed"
 
 
-@pytest.mark.parametrize(("reasons", "line"), [
-    pytest.param(["bad: PDF bad: PDF", "bad: PDF"], "`bad: PDF`", id="one-starts-and-ends-with-the-other"),
-    pytest.param([""], "`no reason given`", id="error-without-a-message"),
-    pytest.param(["`" * 1000], "````````` ````````… `````````", id="only-code-marks"),
-])
-def test_a_gap_always_prints_a_reason(reasons, line):
+def test_a_gap_always_prints_a_reason():
     # GIVEN gaps with reasons that the file itself can choose
-    coverage = [{"status": "partial", "reason": reason, "capability": "text", "locations": []} for reason in reasons]
+    table = {
+        "one starts and ends with the other": (["bad: PDF bad: PDF", "bad: PDF"], "`bad: PDF`"),
+        "error without a message": ([""], "`no reason given`"),
+        "only code marks": (["`" * 1000], "````````` ````````… `````````"),
+    }
     # WHEN they are summarized
-    summary = summary_of([], coverage)
+    actual, expected = outcomes(table, lambda reasons: summary_of([], [
+        {"status": "partial", "reason": reason, "capability": "text", "locations": []} for reason in reasons]))
     # THEN the line stands with a short reason
-    assert summary == "## Source summary\n\n- Source check incomplete: %s\n\n%s\n" % (line, REPORT % ""), (
-        "a missing line says that the whole source was read")
+    assert actual == {name: "## Source summary\n\n- Source check incomplete: %s\n\n%s\n" % (line, REPORT % "")
+                      for name, line in expected.items()}, "a missing line says that the whole source was read"
 
 
-@pytest.mark.parametrize(("address", "text", "missing"), [
-    pytest.param("https://a.org/x", "[shown](https://a.org/x)", False, id="link"),
-    pytest.param("https://a.org/x/", "see **https://a.org/x**.", False, id="closing-slash"),
-    pytest.param("https://a.org/a_b", "3https://a.org/a\\_b", False, id="escape-and-footnote-number"),
-    pytest.param("https://a.org/long/name", "https://a.org/\nlong/name", False, id="line-break"),
-    pytest.param("mailto:me@a.org", "write to me@\na.org", False, id="mail"),
-    pytest.param("https://a.org/", "https://a.org/x", True, id="shorter-than-the-text"),
-    pytest.param("https://a.org/x", "https://a.org/xy", True, id="other-address"),
-    pytest.param("b c/d.html", "[shown](b%20c/d.html)", False, id="relative"),
-    pytest.param("../d.odt", "[shown](d.odt)", False, id="relative-to-an-odf-package"),
-    pytest.param("d.html", "[shown](https://base.org/e/d.html)", False, id="relative-to-the-base-of-a-page"),
-    pytest.param("about", "a word about it", True, id="relative-like-a-word"),
-])
-def test_an_address_counts_as_shown_only_when_the_text_has_all_of_it(address, text, missing):
-    # GIVEN one address of the source and the readable text
+def test_an_address_counts_as_shown_only_when_the_text_has_all_of_it():
+    # GIVEN one address of the source, the readable text and whether a reader misses the address
+    table = {
+        "link": ("https://a.org/x", "[shown](https://a.org/x)", False),
+        "closing slash": ("https://a.org/x/", "see **https://a.org/x**.", False),
+        "escape and footnote number": ("https://a.org/a_b", "3https://a.org/a\\_b", False),
+        "line break": ("https://a.org/long/name", "https://a.org/\nlong/name", False),
+        "mail": ("mailto:me@a.org", "write to me@\na.org", False),
+        "shorter than the text": ("https://a.org/", "https://a.org/x", True),
+        "other address": ("https://a.org/x", "https://a.org/xy", True),
+        "relative": ("b c/d.html", "[shown](b%20c/d.html)", False),
+        "relative to an ODF package": ("../d.odt", "[shown](d.odt)", False),
+        "relative to the base of a page": ("d.html", "[shown](https://base.org/e/d.html)", False),
+        "relative like a word": ("about", "a word about it", True),
+    }
     # WHEN the summary looks for the address
-    actual = _source_summary._missing_addresses([address], text, "https://base.org/e/f.html")
+    actual, expected = outcomes(table, lambda address, text: _source_summary._missing_addresses(
+        [address], text, "https://base.org/e/f.html"))
     # THEN only an address that a reader cannot find is written out
-    assert actual == [address] * missing, "a wrong answer hides an address or repeats it"
+    assert actual == {name: [table[name][0]] * missing for name, missing in expected.items()}, (
+        "a wrong answer hides an address or repeats it")

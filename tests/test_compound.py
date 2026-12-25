@@ -2,10 +2,9 @@
 
 import struct
 
-import pytest
-
 from brewdoc._compound import read_compound
 from brewdoc._inspection_common import InspectionContext
+from table_contract import outcomes
 
 
 def compound_fixture(*, cycle=False, orphan=False):
@@ -34,40 +33,35 @@ def test_mini_stream_retains_exact_bytes():
     context = InspectionContext()
     # WHEN all directory occurrences are inspected.
     entries = read_compound(compound_fixture(), context, "d")
-    # THEN its original bytes and hierarchy survive.
+    # THEN its original bytes, hierarchy and direct evidence references survive.
     assert [(item["path"], item["data"]) for item in entries] == [("", None), ("Code", b"abc")], "all entries and bytes must survive"
-    assert list(context.payloads.values()) == [b"abc"], "stream artifact must contain exact bytes"
+    assert context.payloads == {entries[1]["artifact"]: b"abc"}, "stream artifact must contain exact bytes"
+    assert (entries[1]["component"], entries[1]["artifact"]) == (
+        context.components[1]["id"], context.components[1]["artifact"]), "references must identify the existing stream evidence"
 
 
-def test_cycle_is_explicit_unreadable():
-    # GIVEN a mini FAT cycle beyond the declared stream length.
-    context = InspectionContext()
-    # WHEN the full chain is accounted.
-    entries = read_compound(compound_fixture(cycle=True), context, "d")
-    # THEN cycle is not hidden by a short stream length.
-    assert entries[1]["data"] is None, "cyclic stream must be unreadable"
-    assert context.coverage[("d", "inventory")]["status"] == "unavailable", "cycle must degrade coverage"
+def test_damaged_or_refused_streams_degrade_inventory():
+    # GIVEN a mini FAT cycle beyond the stream length, an unreachable entry, and budgets too small for the file.
+    table = {
+        "cycle": ({"cycle": True}, {}, ([None, None], "unavailable", [], False)),
+        "orphan": ({"orphan": True}, {}, ([None, b"abc"], "unavailable", [], True)),
+        "decoded_bytes": ({}, {"decoded_bytes": 0}, ([], "unavailable", ["decoded_bytes"], False)),
+        "records": ({}, {"records": 0}, ([], "unavailable", ["records"], False)),
+        "retained_bytes": ({}, {"retained_bytes": 0}, ([None, None], "unavailable", ["retained_bytes"], False)),
+    }
 
+    def inventory(damage, limits):
+        """Return stream bytes, coverage, exhausted limits and whether an orphan is named."""
+        context = InspectionContext(limits=limits)
+        entries = read_compound(compound_fixture(**damage), context, "d")
+        row = context.coverage[("d", "inventory")]
+        return ([entry["data"] for entry in entries], row["status"],
+                [item["limit"] for item in context.exhausted], "orphan" in row["reason"])
 
-def test_orphan_entry_is_retained_with_problem():
-    # GIVEN an unreachable stream directory entry.
-    context = InspectionContext()
-    # WHEN the directory array is inspected.
-    entries = read_compound(compound_fixture(orphan=True), context, "d")
-    # THEN allocated orphan bytes remain available.
-    assert entries[1]["data"] == b"abc", "orphan stream bytes must survive"
-    assert "orphan" in context.coverage[("d", "inventory")]["reason"], "orphan must have explicit diagnostic"
-
-
-@pytest.mark.parametrize("limit", ["decoded_bytes", "records", "retained_bytes"])
-def test_shared_budget_refusal_degrades_inventory(limit):
-    # GIVEN a budget too small for this compound file.
-    context = InspectionContext(limits={limit: 0})
-    # WHEN allocation and retained payloads are admitted.
-    read_compound(compound_fixture(), context, "d")
-    # THEN resource refusal is explicit.
-    assert context.coverage[("d", "inventory")]["status"] == "unavailable", "budget refusal must degrade inventory"
-    assert [entry["limit"] for entry in context.exhausted] == [limit], "the exhausted budget must be identified"
+    # WHEN the directory array and every chain are inspected.
+    actual, expected = outcomes(table, inventory)
+    # THEN readable bytes survive and each defect or refusal is explicit.
+    assert actual == expected, "damage and exhausted budgets must never pass as a complete inventory"
 
 
 def test_version_four_uses_full_header_sector():

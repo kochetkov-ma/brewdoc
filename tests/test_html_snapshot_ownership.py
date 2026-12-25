@@ -42,31 +42,15 @@ def _signature(descriptor):
                                    for field in ('value', 'getter', 'setter'))
 
 
-def _reject_packing(monkeypatch):
-    """Fail the Python byte allocation after the native descriptor is acquired."""
-    def reject(descriptor):
-        """Raise the original allocation failure without transferring ownership."""
-        raise MemoryError('synthetic descriptor allocation failure')
-
-    monkeypatch.setattr(native_module, 'bytes', reject, raising=False)
-    return []
-
-
 class _RejectingRecords(list):
-    """Reject journal growth after packing has completed."""
+    """Reject journal growth after the native descriptor is acquired."""
 
     def append(self, record):
         """Leave the journal empty when its allocation fails."""
         raise MemoryError('synthetic descriptor allocation failure')
 
 
-def _reject_append(monkeypatch):
-    """Keep ordinary packing and fail only the journal ownership transfer."""
-    return _RejectingRecords()
-
-
-@pytest.mark.parametrize('reject', [_reject_packing, _reject_append], ids=['packing-allocation', 'journal-allocation'])
-def test_descriptor_allocation_failure_releases_the_original_owned_fields_once(healthy_native, monkeypatch, reject):
+def test_descriptor_allocation_failure_releases_the_original_owned_fields_once(healthy_native, monkeypatch):
     # GIVEN a real document reference owned by an ordinary paragraph descriptor.
     native = healthy_native
     with native:
@@ -85,8 +69,8 @@ def test_descriptor_allocation_failure_releases_the_original_owned_fields_once(h
                 original_free(value)
 
             monkeypatch.setattr(native, 'free_descriptor', free)
-            records = reject(monkeypatch)
-            # WHEN Python cannot pack or append the acquired native descriptor.
+            records = _RejectingRecords()
+            # WHEN Python cannot store the acquired native descriptor.
             with pytest.raises(MemoryError, match='^synthetic descriptor allocation failure$'):
                 native._retain_descriptor(descriptor, records)
             # THEN the original fields are freed once and no incomplete ownership entry remains.

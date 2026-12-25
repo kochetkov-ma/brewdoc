@@ -1,10 +1,8 @@
-import hashlib
 import json
 from collections import Counter
 from pathlib import Path
 
-import pytest
-
+from test_fixtures import sources_rows
 
 ROOT = Path(__file__).parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -111,20 +109,11 @@ def test_annotations_bind_to_manifest_with_one_format_unit_collection():
     )
 
 
-@pytest.mark.corpus
-def test_every_manifest_binary_matches_its_recorded_identity():
-    # GIVEN the accepted benchmark input paths, hashes and byte sizes
-    documents = load_manifest()["documents"]
-    expected = {
-        document["path"]: (document["sha256"], document["size_bytes"])
-        for document in documents
-    }
-    missing_paths = sorted(path for path in expected if not (ROOT / path).is_file())
-    # WHEN every corpus binary is read and measured
-    assert missing_paths == [], "every benchmark binary must exist before its identity is checked"
-    actual = {}
-    for path in expected:
-        data = (ROOT / path).read_bytes()
-        actual[path] = (hashlib.sha256(data).hexdigest(), len(data))
+def test_every_manifest_identity_equals_its_provenance_row():
+    # GIVEN the provenance rows, whose hashes test_fixtures.py compares with the files on disk
+    recorded = {"tests/fixtures/" + row["path"]: (row["sha256"], int(row["size"])) for row in sources_rows()}
+    # WHEN the benchmark manifest names its inputs
+    manifest = {item["path"]: (item["sha256"], item["size_bytes"]) for item in load_manifest()["documents"]}
     # THEN no input has changed since the manifest was reviewed
-    assert actual == expected, "each benchmark binary must match its recorded SHA-256 and byte size"
+    assert manifest == {path: recorded.get(path) for path in manifest}, (
+        "each benchmark input must match its reviewed SHA-256 and byte size")

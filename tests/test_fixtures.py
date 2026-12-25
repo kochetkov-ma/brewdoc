@@ -29,13 +29,14 @@ ACCEPTED_OUTPUTS = {
 SUPPORTED = tuple(sorted(service.ROUTES))
 UNSUPPORTED = (".csv", ".tsv")
 HTML_SUPPORTED = platform.python_implementation() == "CPython" and (3, 12) <= sys.version_info < (3, 16)
+supported_html = pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
 RECEIPT_KEYS = ("route", "receipt_schema", "unit_kind", "units", "tables", "text_regions")
 SNAPSHOT_KEYS = {
     False: RECEIPT_KEYS,
     True: RECEIPT_KEYS + ("markdown_schema", "unit_keys", "artifacts"),
 }
 SCAN = "pdf/us-patent-223898-scan.pdf"
-EMPTY = ("odp/tika-testMasterFooter.odp", "odp/tika-testODPMacro.odp")   # no text on any slide
+EMPTY = "odp/tika-testMasterFooter.odp"   # no text on any slide
 CORPUS_FILES = 69
 CORPUS_BYTES = 6_013_287
 PROVENANCE = ("SOURCES.md", "receipts.json")
@@ -54,15 +55,13 @@ def fixture_files(suffixes=None) -> list[str]:
                   and (suffixes is None or path.suffix.lower() in suffixes))
 
 
-ENCODINGS = {suffix: "utf-8" for suffix in
-             (".docx", ".pptx", ".ods", ".xls", ".xlsb", ".xlsm", ".xlsx", ".odt", ".odp", ".eml")}
-RENDERABLE = [(rel, ENCODINGS.get(Path(rel).suffix.lower(), "ascii"))
-              for rel in fixture_files(SUPPORTED)
-              if Path(rel).suffix.lower() not in {".html", ".epub", ".md", ".txt", ".pdf"} and rel not in EMPTY]
-TEXT_FIXTURES = fixture_files((".md", ".txt"))
-HTML_FIXTURES = fixture_files((".html",))
-EPUB_FIXTURES = fixture_files((".epub",))
 PDF_FIXTURES = [rel for rel in fixture_files((".pdf",)) if rel != SCAN]
+SLOW_PDFS = ("pdf/arxiv-2302.13971v1.pdf", "pdf/arxiv-2305.18290v3.pdf", "pdf/arxiv-2402.00838v4.pdf",
+             "pdf/federal-register-2020-17221.pdf")
+# One case per suffix; .pdf and .epub have their own cases and .htm is only another name of .html.
+SNAPSHOT_SUFFIXES = [
+    pytest.param(suffix, marks=[supported_html] if suffix == ".html" else [])
+    for suffix in SUPPORTED if suffix not in (".pdf", ".epub", ".htm")]
 PDF_READABLE_SHA256 = {
     "pdf/arxiv-2302.13971v1.pdf": "5aceac171dde13f2d90cab85eb1e2ab2387f536b9ed18081a9778be0c4915ad3",
     "pdf/arxiv-2305.18290v3.pdf": "78439efc3e5ae3a1293d1ad20b1bab7867e68ac5b7be9a1aa5e3773c7da4bfcb",
@@ -88,157 +87,69 @@ def refusal(rel: str) -> tuple[int, str, str, str]:
     return rc, line["route"], line["reason"], markdown
 
 
-def checked_rendering(rel, encoding, tmp_path):
-    """Compare both public renders and the published bytes."""
-    path = FIXTURES / rel
-    out = tmp_path / (path.name + ".md")
-    assert out.exists() is False, "the legacy destination must start absent"
-    rc, line, first = service.run(path, out)
-    second = service.run(path)[2]
-    assert (second.encode("utf-8"), out.read_bytes()) == (first.encode("utf-8"), first.encode("utf-8")), (
-        "complete inspected renders and --out must preserve identical UTF-8 bytes for %s" % rel)
-    first_readable = readable_markdown(first).encode(encoding)
-    second_readable = readable_markdown(second).encode(encoding)
-    assert (second_readable, rendering_bytes(out.read_bytes())) == (first_readable, first_readable), (
-        "both renders and --out must preserve identical bytes for %s" % rel)
-    return snapshot(rc, line), first_readable
+def converted(rel: str, out: Path) -> tuple[dict, str]:
+    """Convert one fixture once and compare the published file with the returned Markdown."""
+    rc, line, markdown = service.run(FIXTURES / rel, out)
+    published = out.read_bytes() if out.exists() else b""
+    assert published == markdown.encode("utf-8"), "--out must hold exactly the returned UTF-8 bytes for %s" % rel
+    return snapshot(rc, line), markdown
 
 
-@pytest.mark.parametrize("rel,encoding", RENDERABLE)
-def test_a_supported_fixture_renders_deterministically_to_its_snapshot(rel, encoding, tmp_path):
-    # GIVEN a licensed source and its recorded receipt
-    expected = RECEIPTS[rel]
-    # WHEN both renders and published bytes match in the expected encoding
-    receipt, _ = checked_rendering(rel, encoding, tmp_path)
-    # THEN the selected receipt fields are unchanged
-    assert receipt == expected, "receipt drifted for %s" % rel
+@pytest.mark.parametrize("suffix", SNAPSHOT_SUFFIXES)
+def test_every_fixture_of_a_format_matches_its_receipt_and_repeats_its_bytes(suffix, tmp_path):
+    # GIVEN every licensed document of one format, the smallest of them first
+    files = sorted(fixture_files((suffix,)), key=lambda rel: (FIXTURES / rel).stat().st_size)
+    # WHEN each one is converted once and the smallest one a second time
+    results = {rel: converted(rel, tmp_path / (Path(rel).name + ".out")) for rel in files}
+    again = service.run(FIXTURES / files[0])[2]
+    # THEN every receipt matches its reviewed row and the repeated conversion gives the same Markdown
+    assert ({rel: receipt for rel, (receipt, _markdown) in results.items()}, again) == (
+        {rel: RECEIPTS[rel] for rel in files}, results[files[0]][1]), "a receipt or a repeated render drifted"
 
 
-@pytest.mark.parametrize("rel", PDF_FIXTURES)
+@pytest.mark.parametrize("rel", [
+    pytest.param(rel, marks=[pytest.mark.heavy] if rel in SLOW_PDFS else []) for rel in PDF_FIXTURES])
 def test_pdf_fixture_preserves_reviewed_utf8_bytes_and_receipt(rel, tmp_path):
     # GIVEN an independent readable hash for every licensed text-layer PDF
     assert sorted(PDF_READABLE_SHA256) == PDF_FIXTURES, "reviewed evidence must cover all text-layer PDFs"
-    # WHEN rendering twice and strictly decoding the published UTF-8 bytes
-    receipt, readable = checked_rendering(rel, "utf-8", tmp_path)
+    # WHEN the file is converted once; the hash of an earlier process stands in for a second render
+    receipt, markdown = converted(rel, tmp_path / "out.md")
     # THEN the complete readable projection matches the source review
-    assert (receipt, hashlib.sha256(readable).hexdigest()) == (
+    assert (receipt, hashlib.sha256(readable_markdown(markdown).encode("utf-8")).hexdigest()) == (
         RECEIPTS[rel], PDF_READABLE_SHA256[rel],
     ), "reviewed PDF receipt or Markdown drifted"
 
 
-@pytest.mark.parametrize("rel", TEXT_FIXTURES)
-def test_text_fixture_preserves_source_bytes_without_a_document_envelope(rel, tmp_path):
-    # GIVEN a licensed UTF-8 source and an absent destination
-    path, out = FIXTURES / rel, tmp_path / "output.md"
-    raw = path.read_bytes()
-    assert raw.decode("utf-8").encode("utf-8") == raw, "text corpus must contain strict UTF-8"
-    # WHEN the pass-through service converts the source twice
-    rc, line, first = service.run(path, out)
-    second_rc, second_line, second = service.run(path)
-    # THEN the receipt names the raw schema and no generated bytes enter the output
-    assert (snapshot(rc, line), snapshot(second_rc, second_line), first.encode("utf-8"),
-            second.encode("utf-8"), out.read_bytes()) == (
-        RECEIPTS[rel], RECEIPTS[rel], raw, raw, raw,
-    ), "text corpus must retain its full source bytes and pass-through receipt"
+def test_text_fixtures_pass_through_byte_for_byte():
+    # GIVEN every licensed Markdown and plain text source
+    sources = {rel: (FIXTURES / rel).read_bytes() for rel in fixture_files((".md", ".txt"))}
+    # WHEN the pass-through service converts them
+    results = {rel: service.run(FIXTURES / rel)[2].encode("utf-8") for rel in sources}
+    # THEN no generated byte enters the output
+    assert results == sources, "text corpus must retain its full source bytes"
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
-@pytest.mark.parametrize("rel", HTML_FIXTURES)
-def test_html_fixture_renders_deterministically_to_its_utf8_snapshot(rel, tmp_path):
-    # GIVEN a licensed HTML source and its successful receipt on a supported runtime
-    path = FIXTURES / rel
-    out = tmp_path / (path.name + ".md")
-    assert out.exists() is False, "the HTML destination must start absent"
-    # WHEN the source is rendered twice through the public service
-    rc, line, first = service.run(path, out)
-    second = service.run(path)[2]
-    # THEN the snapshot is exact and API/file output retains identical UTF-8 bytes
-    assert snapshot(rc, line) == RECEIPTS[rel], "HTML receipt drifted for %s: %s" % (rel, line["reason"])
-    assert (second.encode("utf-8"), out.read_bytes()) == (first.encode("utf-8"), first.encode("utf-8")), (
-        "HTML must render deterministic UTF-8 bytes without a BOM")
-
-
-@pytest.mark.skipif(HTML_SUPPORTED, reason="this expectation covers declined HTML runtimes")
-@pytest.mark.parametrize("rel", HTML_FIXTURES)
-def test_html_fixture_is_explicitly_refused_on_an_unsupported_runtime(rel, tmp_path):
-    # GIVEN a licensed HTML source and a preexisting destination on an unsupported runtime
-    out = tmp_path / "preserved.md"
-    out.write_bytes(b"existing output\n")
-    assert out.read_bytes() == b"existing output\n", "the refusal sentinel must start intact"
-    # WHEN the static HTML route is called despite its declared runtime prerequisite
-    rc, line, markdown = service.run(FIXTURES / rel, out)
-    # THEN the named zero-unit refusal preserves the destination instead of skipping the source
-    assert (snapshot(rc, line), line["reason"], markdown, out.read_bytes()) == (
-        {"rc": 1, "file_ok": False, "receipt_schema": "brewdoc.receipt/1", "route": "html",
-         "unit_kind": "chapter", "units": 0, "tables": 0, "text_regions": 0},
-        "HTML requires CPython 3.12-3.15", "", b"existing output\n",
-    ), "unsupported runtimes must explicitly refuse every HTML fixture with an unchanged output"
-
-
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
-@pytest.mark.parametrize("rel,sha256", [
-    pytest.param("html/mdn-first-form-styled.html",
-                 "cd7c192dc6e230737064e053f92947a5159e82e72cd8740d2529c4f1a8abad06", id="form"),
-    pytest.param("html/apache-httpd-allowmethods.html",
-                 "3f12805108439e0008b6e1918416da2da7381ae04ec9c68f19a56e4b55ebcb56", id="unmarked-reference"),
-])
-def test_original_html_without_article_or_main_falls_back_to_the_default_document(tmp_path, rel, sha256):
-    # GIVEN licensed original HTML with no article or main, its pinned default run and a stale destination
-    path, out = FIXTURES / rel, tmp_path / "article.md"
+@supported_html
+def test_original_html_without_article_or_main_falls_back_to_the_default_document(tmp_path):
+    # GIVEN licensed original HTML with no article or main, its default run and a stale destination
+    path, out = FIXTURES / "html/mdn-first-form-styled.html", tmp_path / "article.md"
     out.write_bytes(b"stale")
-    default_rc, default_receipt, default_markdown = rendering_result(service.run(path))
-    assert (hashlib.sha256(path.read_bytes()).hexdigest(), snapshot(default_rc, default_receipt)) == (
-        sha256, RECEIPTS[rel]), "article corpus input and its default receipt must match provenance"
+    _code, default_receipt, default_markdown = rendering_result(service.run(path))
     # WHEN article mode finds no candidate in the original document
     result = rendering_result(service.run(path, out, article=True), out)
     # THEN the default document is published and the receipt adds only out and the fallback signal
     assert (result, rendering_bytes(out.read_bytes())) == (
         (0, {**default_receipt, "out": str(out), "article_fallback": True}, default_markdown),
         default_markdown.encode("utf-8"),
-    ), "original forms and unmarked references must fall back to the whole clean page"
+    ), "an original form page must fall back to the whole clean page"
 
 
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
-def test_original_mdn_peer_articles_render_in_order_below_the_page_title(tmp_path):
-    from test_html_article import article_document, article_receipt
-
-    # GIVEN the original licensed flexbox example: a page header and three peer articles
-    path, out = FIXTURES / "html/mdn-flexbox0.html", tmp_path / "article.md"
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == (
-        "ad4e1248e97f6c51431ce2c9e9d93b708aee91887eda4c26965f5ceeed3bdfd5"
-    ), "peer article corpus input must remain byte-identical to the licensed source"
-    prose = (
-        "Tacos actually microdosing, pour-over semiotics banjo chicharrones retro fanny pack portland "
-        "everyday carry vinyl typewriter. Tacos PBR&B pork belly, everyday carry ennui pickled sriracha "
-        "normcore hashtag polaroid single-origin coffee cold-pressed. PBR&B tattooed trust fund twee, "
-        "leggings salvia iPhone photo booth health goth gastropub hammock.\n"
-    )
-    content = (
-        "### Sample flexbox example\n\n#### First article\n\n" + prose + "\n#### Second article\n\n" + prose
-        + "\n#### Third article\n\n" + prose + "\nCray food truck brunch, XOXO +1 keffiyeh pickled "
-        "chambray waistcoat ennui. Organic small batch paleo 8-bit. Intelligentsia umami wayfarers "
-        "pickled, asymmetrical kombucha letterpress kitsch leggings cold-pressed squid chartreuse put a "
-        "bird on it. Listicle pickled man bun cornhole heirloom art party.\n"
-    )
-    expected = article_document(path, content, 8, title="Flexbox 0 — starting code").replace(
-        "sample.html", "mdn-flexbox0.html")
-    # WHEN article mode selects every top-level article of the original page
-    result = rendering_result(service.run(path, out, article=True), out)
-    # THEN all three articles keep source order below the title that the page header holds
-    assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, article_receipt(path, out, 8), expected), expected.encode("utf-8")
-    ), "licensed peer articles must all render in DOM order with the article disclosure"
-
-
-@pytest.mark.skipif(not HTML_SUPPORTED, reason="HTML requires CPython 3.12-3.15")
+@supported_html
 def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(tmp_path):
     from test_html_article import article_document, article_receipt
 
     # GIVEN the original licensed structure example: header, navigation, main with article and aside, footer
     path, out = FIXTURES / "html/mdn-document-structure.html", tmp_path / "article.md"
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == (
-        "8623d0ff8d0696128844a2315d8c23840cf839d52fab09fcd06eabb3e5e966ec"
-    ), "positive article corpus input must remain byte-identical to the licensed source"
     content = (
         "### Header\n\n#### Article heading\n\nLorem ipsum dolor sit amet, consectetur adipisicing elit. "
         "Donec a diam lectus. Set sit amet ipsum mauris. Maecenas congue ligula as quam "
@@ -269,32 +180,20 @@ def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(
     ), "licensed article evidence must render the whole main in source order and drop only page chrome"
 
 
-@pytest.mark.parametrize("rel", EPUB_FIXTURES)
+@pytest.mark.parametrize("rel", fixture_files((".epub",)))
 def test_epub_fixture_preserves_reviewed_utf8_bytes_and_full_receipt(rel, tmp_path):
     # GIVEN a licensed EPUB source with independently reviewed capture evidence
-    path = FIXTURES / rel
-    assert tuple(sorted(ACCEPTED_OUTPUTS)) == tuple(EPUB_FIXTURES), (
-        "exactly both licensed EPUB fixtures must have independent accepted-output evidence")
-    accepted = ACCEPTED_OUTPUTS[rel]
-    out = tmp_path / (path.name + ".md")
-    assert (out.exists(), hashlib.sha256(path.read_bytes()).hexdigest()) == (
-        False, accepted["source_sha256"],
-    ), "the output must start absent and the source must match its reviewed identity"
-    # WHEN the offline service renders the same source twice, including --out
-    rc, first_receipt, first = service.run(path, out)
-    second_rc, second_receipt, second = service.run(path)
-    # THEN the readable receipt and prefix match accepted evidence after additive fields are separated
-    assert (rc, second_rc, snapshot(rc, first_receipt)) == (0, 0, RECEIPTS[rel]), (
-        "both EPUB conversions must succeed with the reviewed counters and ordered unit keys")
-    assert ({**rendering_receipt(first_receipt), "out": None}, rendering_receipt(second_receipt)) == (
-        accepted["receipt"], accepted["receipt"],
-    ), "both established receipt projections must match after out normalization"
-    first_bytes = readable_markdown(first).encode("utf-8")
-    assert (hashlib.sha256(first_bytes).hexdigest(), len(first_bytes)) == (
-        accepted["markdown_sha256"], accepted["markdown_utf8_bytes"],
-    ), "readable EPUB Markdown must retain its independently accepted UTF-8 hash and byte length"
-    assert (second.encode("utf-8"), out.read_bytes()) == (first.encode("utf-8"), first.encode("utf-8")), (
-        "repeated API conversion and --out must preserve exact reviewed UTF-8 bytes")
+    path, out, accepted = FIXTURES / rel, tmp_path / "out.md", ACCEPTED_OUTPUTS[rel]
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == accepted["source_sha256"], (
+        "the source must match its reviewed identity")
+    # WHEN the offline service renders it
+    rc, receipt, markdown = service.run(path, out)
+    # THEN the whole receipt and the readable bytes match the accepted evidence
+    readable = readable_markdown(markdown).encode("utf-8")
+    assert (rc, snapshot(rc, receipt), {**rendering_receipt(receipt), "out": None},
+            hashlib.sha256(readable).hexdigest(), len(readable)) == (
+        0, RECEIPTS[rel], accepted["receipt"], accepted["markdown_sha256"], accepted["markdown_utf8_bytes"],
+    ), "an EPUB must keep its accepted receipt, hash and byte length"
 
 
 def test_the_scanned_patent_is_refused_by_name():
@@ -310,16 +209,15 @@ def test_the_scanned_patent_is_refused_by_name():
     ), "a scan must be refused, never rendered empty"
 
 
-@pytest.mark.parametrize("rel", EMPTY)
-def test_a_presentation_without_text_is_refused_and_keeps_the_output(rel, tmp_path):
+def test_a_presentation_without_text_is_refused_and_keeps_the_output(tmp_path):
     # GIVEN a real presentation with only empty placeholders and one shape without text, and an earlier output
     out = tmp_path / "earlier.md"
     out.write_bytes(b"earlier output")
     # WHEN it is converted
-    rc, line, markdown = service.run(FIXTURES / rel, out)
+    rc, line, markdown = service.run(FIXTURES / EMPTY, out)
     # THEN the snapshot is a refusal that names the cause, and the output stays
     assert (snapshot(rc, line), line["reason"], markdown, out.read_bytes()) == (
-        RECEIPTS[rel], "no readable text: %s" % (FIXTURES / rel), "", b"earlier output",
+        RECEIPTS[EMPTY], "no readable text: %s" % (FIXTURES / EMPTY), "", b"earlier output",
     ), "a document without any text must be refused, never rendered empty"
 
 

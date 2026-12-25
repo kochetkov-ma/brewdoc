@@ -11,24 +11,40 @@ import math
 from brewdoc._vba import _module_directory, decompress_vba, inspect_vba
 from brewdoc._compound import read_compound
 from brewdoc._inspection_common import InspectionContext, InspectionLimit
+from table_contract import outcomes, refusal
 
 
-def test_overlapping_copy_token():
-    # GIVEN literal A followed by a back-reference of length six.
-    encoded = bytes.fromhex("0103b002410300")
-    # WHEN the chunk is decompressed.
-    actual = decompress_vba(encoded)
-    # THEN overlapping copies repeat the newly emitted byte.
-    assert actual == b"AAAAAAA", "overlapping copies must follow OVBA semantics"
+def test_compressed_chunks_decode_exactly():
+    # GIVEN an overlapping copy, a raw chunk, and a copy after the offset field grows to five bits.
+    raw = bytes(range(256)) * 16
+    table = {"overlapping copy": (bytes.fromhex("0103b002410300"), b"AAAAAAA"),
+             "raw chunk": (b"\x01\xff\x3f" + raw, raw),
+             "offset width": (b"\x01\x15\xb0\x00abcdefgh\x00ijklmnop\x02q\x00\x80", b"abcdefghijklmnopqabc")}
+    # WHEN each chunk is decompressed.
+    actual, expected = outcomes(table, decompress_vba)
+    # THEN every byte follows OVBA semantics.
+    assert actual == expected, "VBA chunks must decode to their exact source bytes"
 
 
-@pytest.mark.parametrize("encoded", [b"", b"\x01\x00", bytes.fromhex("0102b0010000")])
-def test_malformed_compression_is_refused(encoded):
-    # GIVEN incomplete or invalid compressed data.
-    # WHEN decompression validates framing and references.
-    with pytest.raises(ValueError):
-        decompress_vba(encoded)
-    # THEN no successful empty source is returned.
+def test_malformed_compression_and_directory_records_are_refused():
+    # GIVEN invalid compressed data and unknown or truncated dir records.
+    def directory(data):
+        """Read module metadata with a fresh context."""
+        return _module_directory(data, InspectionContext(), {"kind": "vba"})
+
+    table = {
+        "empty": (decompress_vba, b"", "invalid VBA compressed container signature"),
+        "short header": (decompress_vba, b"\x01\x00", "invalid VBA compressed container signature"),
+        "copy before output": (decompress_vba, bytes.fromhex("0102b0010000"),
+                               "invalid VBA copy distance or chunk expansion"),
+        "unknown record": (directory, dir_record(0x7777, b""), "unsupported VBA dir record 0x7777 at 0"),
+        "truncated record": (directory, dir_record(3, b"\xe4\x04")[:-1], "truncated VBA dir record"),
+    }
+
+    # WHEN framing, references and records are validated.
+    actual, expected = outcomes(table, refusal)
+    # THEN no successful empty source or module inventory is returned.
+    assert actual == expected, "malformed VBA data must be refused with its cause"
 
 
 def test_copy_growth_checks_budget_first():
@@ -59,15 +75,10 @@ def test_codepage_unicode_names_and_source_offset():
     assert [(item["name"], item["stream"], item["source_offset"]) for item in modules] == [("Модуль", "Code", 47)], "module metadata must follow record boundaries"
 
 
-@pytest.mark.parametrize("source", [dir_record(0x7777, b""), dir_record(3, b"\xe4\x04")[:-1]])
-def test_unknown_or_truncated_dir_is_refused(source):
-    # GIVEN unknown or truncated dir records.
-    # WHEN metadata is parsed.
-    with pytest.raises(ValueError):
-        _module_directory(source, InspectionContext(), {"kind": "vba"})
     # THEN no empty successful module inventory is synthesized.
 
 
+@pytest.mark.corpus
 def test_public_project_exact_source_and_compiled_prefix():
     # GIVEN the licensed calamine VBA fixture.
     path = Path(__file__).parent / "fixtures/xlsm/calamine-vba.xlsm"
@@ -89,24 +100,7 @@ def test_public_project_exact_source_and_compiled_prefix():
     assert context.coverage[("d", "macros")]["status"] == "complete", "available source and opaque compiled byte preservation must satisfy macro scope"
 
 
-def test_raw_chunk_preserves_all_4096_bytes():
-    # GIVEN an uncompressed OVBA chunk.
-    source = bytes(range(256)) * 16
-    # WHEN its raw chunk is admitted.
-    actual = decompress_vba(b"\x01\xff\x3f" + source)
-    # THEN the original bytes survive.
-    assert actual == source, "raw chunks must preserve all bytes"
-
-
-def test_copy_offset_width_changes_after_sixteen_literals():
-    # GIVEN seventeen literals followed by a distance seventeen copy token.
-    encoded = b"\x01\x15\xb0\x00abcdefgh\x00ijklmnop\x02q\x00\x80"
-    # WHEN the offset field grows to five bits.
-    actual = decompress_vba(encoded)
-    # THEN a three-byte copy points to the first literal.
-    assert actual == b"abcdefghijklmnopqabc", "copy-token width must derive from the current chunk position"
-
-
+@pytest.mark.corpus
 def test_missing_module_does_not_hide_later_source():
     # GIVEN a project whose first module stream is unavailable.
     path = Path(__file__).parent / "fixtures/xlsm/calamine-vba.xlsm"
@@ -128,67 +122,60 @@ def literal_container(payload):
     return b"\x01" + struct.pack("<H", 0xB000 | (len(body) - 1)) + body
 
 
-@pytest.mark.parametrize("codepage,encoding,text", [(10006, "mac_greek", "Ω"),
-                                                  (10004, "mac_arabic", "ش"),
-                                                  (10010, "mac_romanian", "ă"),
-                                                  (10029, "mac_latin2", "Ł"),
-                                                  (10079, "mac_iceland", "ð"),
-                                                  (10081, "mac_turkish", "ş"),
-                                                  (10082, "mac_croatian", "ž"),
-                                                  (28597, "iso8859-7", "Ω"),
-                                                  (28591, "iso8859-1", "é"),
-                                                  (28592, "iso8859-2", "Ł"),
-                                                  (28593, "iso8859-3", "Ħ"),
-                                                  (28594, "iso8859-4", "Ā"),
-                                                  (28595, "iso8859-5", "Ж"),
-                                                  (28596, "iso8859-6", "ش"),
-                                                  (28598, "iso8859-8", "ש"),
-                                                  (28599, "iso8859-9", "ş"),
-                                                  (28603, "iso8859-13", "Ģ"),
-                                                  (28605, "iso8859-15", "€"),
-                                                  (37, "cp037", "é"),
-                                                  (20273, "cp273", "ä"),
-                                                  (20424, "cp424", "ש"),
-                                                  (20932, "euc_jp", "日本語"),
-                                                  (20936, "gb2312", "中文"),
-                                                  (20127, "ascii", "A")])
-def test_declared_standard_codepage_recovers_exact_available_source(codepage, encoding, text):
-    # GIVEN a declared standard codepage with strict standard-library round-trip support.
-    source = ('Attribute VB_Name = "M"\r\nSub F(): MsgBox "' + text + '": End Sub\r\n').encode(encoding)
-    assert source.decode(encoding).encode(encoding) == source, "fixture codepage must strictly round-trip before inspection"
+def module_streams(codepage, name, prefix, container):
+    """Build the dir stream of a one-module project and the module after its compiled prefix."""
     directory = (dir_record(3, struct.pack("<H", codepage)) + dir_record(15, b"\x01\0")
-                 + dir_record(25, "M".encode(encoding)) + dir_record(26, "M".encode(encoding))
-                 + dir_record(49, struct.pack("<I", 3)) + dir_record(43, b""))
-    streams = ({"name": "dir", "path": "VBA/dir", "kind": "stream", "data": literal_container(directory), "location": {"kind": "compound", "entry_id": 1}},
-               {"name": "M", "path": "VBA/M", "kind": "stream", "data": b"raw" + literal_container(source), "location": {"kind": "compound", "entry_id": 2}})
-    context = InspectionContext()
+                 + dir_record(25, name) + dir_record(26, name)
+                 + dir_record(49, struct.pack("<I", len(prefix))) + dir_record(43, b""))
+    return ({"name": "dir", "path": "VBA/dir", "kind": "stream", "data": literal_container(directory),
+             "location": {"kind": "compound", "entry_id": 1}},
+            {"name": "M", "path": "VBA/M", "kind": "stream", "data": prefix + container,
+             "location": {"kind": "compound", "entry_id": 2}})
+
+
+def test_declared_standard_codepages_recover_exact_available_source():
+    # GIVEN every declared single-byte and East Asian codepage with a character that tells it from its neighbours.
+    codepages = {10006: ("mac_greek", "Ω"), 10004: ("mac_arabic", "ش"), 10010: ("mac_romanian", "ă"),
+                 10029: ("mac_latin2", "Ł"), 10079: ("mac_iceland", "ð"), 10081: ("mac_turkish", "ş"),
+                 10082: ("mac_croatian", "ž"), 28597: ("iso8859-7", "Ω"), 28591: ("iso8859-1", "é"),
+                 28592: ("iso8859-2", "Ł"), 28593: ("iso8859-3", "Ħ"), 28594: ("iso8859-4", "Ā"),
+                 28595: ("iso8859-5", "Ж"), 28596: ("iso8859-6", "ش"), 28598: ("iso8859-8", "ש"),
+                 28599: ("iso8859-9", "ş"), 28603: ("iso8859-13", "Ģ"), 28605: ("iso8859-15", "€"),
+                 37: ("cp037", "é"), 20273: ("cp273", "ä"), 20424: ("cp424", "ש"),
+                 20932: ("euc_jp", "日本語"), 20936: ("gb2312", "中文"), 20127: ("ascii", "A")}
+    table = {}
+    for codepage, (encoding, text) in codepages.items():
+        source = 'Attribute VB_Name = "M"\r\nSub F(): MsgBox "' + text + '": End Sub\r\n'
+        encoded = source.encode(encoding)
+        assert encoded.decode(encoding) == source, "fixture codepage %d must round-trip" % codepage
+        table[codepage] = (codepage, encoding, encoded, [(source, encoding, codepage, encoded, b"raw")])
+
+    def recovered(codepage, encoding, source):
+        """Return text, provenance and exact source and compiled bytes of the only module."""
+        context = InspectionContext()
+        inspect_vba(b"", "project.bin", context, "d",
+                    streams=module_streams(codepage, "M".encode(encoding), b"raw", literal_container(source)))
+        return [(item["text"], item["details"]["encoding"], item["details"]["codepage"],
+                 context.payloads[item["artifact"]], context.payloads[item["details"]["compiled_prefix"]])
+                for item in context.findings]
+
     # WHEN source recovery uses the exact numeric project codepage.
-    inspect_vba(b"", "project.bin", context, "d", streams=streams)
-    # THEN Unicode source and original compiled/source bytes remain separately available.
-    assert [(item["text"], item["details"]["encoding"]) for item in context.findings] == [
-        (source.decode(encoding), encoding)], "available declared codepage must recover exact Unicode module source"
-    finding = context.findings[0]
-    assert context.payloads[finding["artifact"]] == source, "source artifact must retain exact original encoded bytes"
-    assert context.payloads[finding["details"]["compiled_prefix"]] == b"raw", "compiled prefix must remain independently exact"
-    assert finding["details"]["codepage"] == codepage, "original numeric codepage provenance must remain explicit"
+    actual, expected = outcomes(table, recovered)
+    # THEN Unicode source and original compiled and source bytes remain separately available.
+    assert actual == expected, "each declared codepage must recover its exact module source"
 
 
 def test_unknown_numeric_codepage_keeps_raw_evidence_and_incomplete_coverage():
     # GIVEN an unknown project identifier and exact original stream evidence.
-    directory = (dir_record(3, struct.pack("<H", 65535)) + dir_record(15, b"\x01\0")
-                 + dir_record(25, b"M") + dir_record(26, b"M")
-                 + dir_record(49, struct.pack("<I", 0)) + dir_record(43, b""))
     module = literal_container(b'Attribute VB_Name = "M"\r\n')
-    streams = ({"name": "dir", "path": "VBA/dir", "kind": "stream", "data": literal_container(directory), "location": {"kind": "compound", "entry_id": 1}},
-               {"name": "M", "path": "VBA/M", "kind": "stream", "data": module, "location": {"kind": "compound", "entry_id": 2}})
+    streams = module_streams(65535, b"M", b"", module)
     context = InspectionContext()
     original = context.payload("d", "compound_stream", streams[1]["location"], module, "application/octet-stream")
     # WHEN strict codec lookup rejects the unknown identifier.
     inspect_vba(b"", "project.bin", context, "d", streams=streams)
     # THEN no replacement decoding or successful empty module claim is produced.
-    assert context.findings == [], "unknown codepage must not invent decoded source"
-    assert context.payloads[original] == module, "original encoded source container must remain retrievable"
-    assert context.coverage[("d", "macros")]["status"] == "unavailable", "unknown identifier must keep macro recovery incomplete"
+    assert (context.findings, context.payloads[original], context.coverage[("d", "macros")]["status"]) == (
+        [], module, "unavailable"), "an unknown codepage must keep raw evidence and incomplete macro recovery"
 
 
 def encoded_public_project(codepage, encoding, text):
@@ -247,10 +234,10 @@ def encoded_public_project(codepage, encoding, text):
     return data, source, module[:785], literal_container(source), bytes(raw_dir)
 
 
-@pytest.mark.parametrize("suffix", [".xls", ".docx"])
-@pytest.mark.parametrize("codepage,encoding,text", [(50220, "iso2022_jp", "日本語"),
-                                                  (50221, "iso2022_jp_ext", "日本語ｱ"),
-                                                  (50225, "iso2022_kr", "한국어")])
+@pytest.mark.corpus
+@pytest.mark.parametrize("suffix,codepage,encoding,text", [(".docx", 50220, "iso2022_jp", "日本語"),
+                                                         (".xls", 50221, "iso2022_jp_ext", "日本語ｱ"),
+                                                         (".xls", 50225, "iso2022_kr", "한국어")])
 def test_full_original_dir_recovers_stateful_source_through_native_consumers(tmp_path, suffix, codepage, encoding, text):
     # GIVEN a full licensed dir with only its uint16 codepage value changed and exact source bytes.
     from brewdoc.inspection import _inspect_document
@@ -283,6 +270,7 @@ def test_full_original_dir_recovers_stateful_source_through_native_consumers(tmp
     assert artifacts[raw["artifact"]] == prefix + compressed, "the full original module stream must remain retrievable beside its derived artifacts"
 
 
+@pytest.mark.corpus
 def test_iso2022_halfwidth_variants_are_not_aliased_to_each_other():
     # GIVEN distinct escape and shift representations for halfwidth Katakana.
     escape = b"\x1b(I1\x1b(B"

@@ -15,7 +15,8 @@ def rendering_receipt(receipt):
     references = [item for item in receipt.get("artifacts", ())
                   if not item["key"].startswith("inspection/")]
     return {key: references if key == "artifacts" else value for key, value in receipt.items()
-            if key not in ("inspection", "hint", "artifacts_total") and (key != "artifacts" or receipt["file_ok"] or references)}
+            if key not in ("inspection", "hint", "artifacts_total")
+            and (key != "artifacts" or receipt["file_ok"] or references)}
 
 
 def rendering_result(result, output=None):
@@ -24,7 +25,8 @@ def rendering_result(result, output=None):
     if code == 0 and output is not None:
         ascii_legacy = receipt["route"] in ("pdf", "doc", "presentation") and "inspection" not in receipt
         encoding = "ascii" if ascii_legacy else "utf-8"
-        assert output.read_bytes() == markdown.encode(encoding), "published bytes must match the full inspected API output"
+        assert output.read_bytes() == markdown.encode(encoding), (
+            "published bytes must match the full inspected API output")
     projected = markdown if receipt["route"] == "text" else readable_markdown(markdown)
     return code, rendering_receipt(receipt), projected
 

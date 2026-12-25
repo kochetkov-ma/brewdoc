@@ -1,159 +1,80 @@
-"""Check distribution identity, installation isolation and console validation failures."""
+"""Installed packages must be the sealed ones: refusals of the install verifier, each table row names its case."""
 
-import importlib.util
 import base64
 import contextlib
 import copy
 import csv
+from email.message import Message
+import functools
 import hashlib
+import importlib.util
 import io
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import stat
-import sysconfig
+import subprocess
 import tarfile
 import tempfile
-import zipfile
 import types
+import zipfile
 
 import pytest
 
-HELPER = Path(__file__).resolve().parents[1] / ".github/workflows/verify_install.py"
-SPEC = importlib.util.spec_from_file_location("verify_install", HELPER)
-verification = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(verification)
-PROJECT_VERSION = verification.tomllib.loads((HELPER.parents[2] / "pyproject.toml").read_text())["project"]["version"]
-_COMPLETE_INSPECTION_CACHE = None
+CHECKOUT = Path(__file__).resolve().parents[1]
+HELPER = CHECKOUT / ".github/workflows/verify_install.py"
+
+
+def pack_script(name):
+    """Load one packing script beside the verifier that it shares."""
+    spec = importlib.util.spec_from_file_location(name, HELPER.with_name(name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+verification = pack_script("verify_install")
+PROJECT_VERSION = verification.tomllib.loads((CHECKOUT / "pyproject.toml").read_text())["project"]["version"]
+ROOT = f"brewdoc-{PROJECT_VERSION}/"
+SCRIPT = b"staticAcceptanceProof('literal source');"
+
+
+def refusal(call, *arguments, **options):
+    """Return the message of a refused call, or `accepted`, so that a table of cases compares in one assertion."""
+    try:
+        call(*arguments, **options)
+    except ValueError as error:
+        return str(error)
+    return "accepted"
+
+
+def seal(cases, version, source_sha):
+    """Seal source cases with the producer's own function, without its subprocess."""
+    return verification.seal_inspection_packet(CHECKOUT, cases, version=version, source_sha=source_sha,
+                                               modules=verification.module_sources(CHECKOUT))
+
+
+@functools.cache
+def _sealed_packet():
+    """Seal the current sources once per process, because fifteen conversions take a second."""
+    with tempfile.TemporaryDirectory(prefix="brewdoc-delivery-fixture-") as temporary:
+        cases = pack_script("build_standalone").inspection_cases(CHECKOUT, Path(temporary) / "sources")
+        source_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=CHECKOUT).decode().strip()
+        return verification.canonical_json(seal(cases, PROJECT_VERSION, source_sha))
 
 
 def complete_inspection_packet():
-    """Produce one validated immutable packet and refuse source drift before returning fresh copies."""
-    global _COMPLETE_INSPECTION_CACHE
-    checkout = HELPER.parents[2]
-    controls = {"modules": verification.module_sources(checkout),
-                "sources": {name: verification.digest(checkout / name) for name in verification.INSPECTION_SOURCE_FILES}}
-    identity = verification.canonical_json(controls)
-    if _COMPLETE_INSPECTION_CACHE is None:
-        spec = importlib.util.spec_from_file_location("packet_builder", HELPER.with_name("build_standalone.py"))
-        builder = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(builder)
-        with tempfile.TemporaryDirectory(prefix="brewdoc-delivery-fixture-") as temporary:
-            root = Path(temporary)
-            version = PROJECT_VERSION
-            source_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout).decode().strip()
-            control = {"version": version, "source_sha": source_sha, "modules": controls["modules"],
-                       "cases": builder.inspection_cases(checkout, root / "sources")}
-            path = root / "inputs.json"
-            path.write_bytes(verification.canonical_json(control))
-            process = subprocess.run([str(checkout / ".venv/bin/python"), "-I", str(HELPER), "seal-inspection",
-                                      "--checkout", str(checkout), "--input", str(path)], capture_output=True, check=True, timeout=60)
-            packet = verification.validate_inspection_packet(json.loads(process.stdout), version=version, source_sha=source_sha,
-                module_sources_sha256=hashlib.sha256(verification.canonical_json(controls["modules"])).hexdigest())
-            _COMPLETE_INSPECTION_CACHE = identity, verification.canonical_json(packet)
-    current = {"modules": verification.module_sources(checkout),
-               "sources": {name: verification.digest(checkout / name) for name in verification.INSPECTION_SOURCE_FILES}}
-    assert verification.canonical_json(current) == _COMPLETE_INSPECTION_CACHE[0], "delivery fixture refuses module or builder authority drift after its one source seal"
-    return json.loads(_COMPLETE_INSPECTION_CACHE[1])
+    """Return a fresh copy of the one packet that covers all fifteen formats."""
+    return json.loads(_sealed_packet())
 
 
-def test_complete_delivery_packet_retains_fifteen_root_positives_and_original_native_payloads():
-    # GIVEN one independently checked source-runtime packet returned as immutable cached bytes
-    packet = complete_inspection_packet()
-    cases = {case["id"]: case for case in packet["cases"]}
-    # WHEN consumers derive the independent descriptor and full expected observations
-    descriptor = verification.inspection_descriptor(packet, version=packet["version"], source_sha=packet["source_sha"],
-        module_sources_sha256=packet["module_sources_sha256"])
-    # THEN roots, literal BIFF tokens and pass-through tripwires are bound alongside report/receipt identities
-    assert ([case["id"] for case in packet["cases"]], verification.sealed_bytes(cases[".xls"]["payload"]).hex(),
-            cases[".pdf"]["readable"]["code"], cases[".pdf"]["readable"]["receipt"]["source"],
-            [verification.sealed_bytes(cases[suffix]["source"])[-9:] for suffix in (".md", ".txt")],
-            len(descriptor["result"]["cases"])) == (
-        sorted(verification.SUFFIXES), "170c007374617469632d70726f6f6622016e00", 1, "passive.pdf",
-        [b"\r\nCaf\xc3\xa9\r\n"] * 2, 15,
-    ), "native positive payloads and portable source/readable identities must survive all fifteen rows"
-    assert complete_inspection_packet() == packet and complete_inspection_packet() is not packet, "callers must receive fresh copies of the one sealed packet"
-
-
-@pytest.mark.parametrize("damage", ["missing", "duplicate", "module-map", "foreign-source", "source-byte",
-                                   "payload-byte", "report-order", "artifact-order", "parent", "extra"])
-def test_complete_inspection_packet_refuses_individually_corrupted_admission_fields(damage):
-    # GIVEN a complete positive packet with exactly one changed field or identity
-    packet = complete_inspection_packet()
-    expected = {key: packet[key] for key in ("version", "source_sha", "module_sources_sha256")}
-    row = next(case for case in packet["cases"] if case["id"] == ".html")
-    report = json.loads(verification.sealed_bytes(row["report"]))
-    mutations = {"missing": lambda: packet["cases"].pop(), "duplicate": lambda: packet["cases"].append(copy.deepcopy(row)),
-        "module-map": lambda: packet.update(module_sources_sha256="0" * 64),
-        "foreign-source": lambda: packet.update(source_sha="0" * 40),
-        "source-byte": lambda: row.update(source=verification.inspection_file(b">" + verification.sealed_bytes(row["source"])[1:])),
-        "payload-byte": lambda: row.update(payload=verification.inspection_file(b"brokenAcceptanceProof('literal source');",
-                                               key=row["payload"]["key"], kind=row["payload"]["kind"])),
-        "report-order": lambda: row.update(report=verification.inspection_file(json.dumps(report, indent=2).encode())),
-        "artifact-order": lambda: row["artifacts"].reverse(),
-        "parent": lambda: report["documents"][0].update(parent="document/000002"),
-        "extra": lambda: row.update(unbound=True)}
-    mutations[damage]()
-    parent_rows = {"parent": lambda: row.update(report=verification.inspection_file(verification.canonical_json(report)))}
-    parent_rows.get(damage, lambda: None)()
-    # WHEN the real shared validator receives independent producer controls
-    # THEN self-rehashed byte corruption and nested-parent substitution cannot manufacture acceptance
-    with pytest.raises(ValueError, match="[Ii]nspection"):
-        verification.validate_inspection_packet(packet, **expected)
-
-
-@pytest.mark.parametrize("suffix", [".md", ".txt"])
-@pytest.mark.parametrize("change", ["bom", "crlf"])
-def test_complete_text_profile_refuses_missing_bom_or_crlf_even_after_resealing_identity(suffix, change):
-    # GIVEN actual pass-through source with independent BOM, CRLF and Unicode tripwires
-    packet = complete_inspection_packet()
-    row = next(case for case in packet["cases"] if case["id"] == suffix)
-    source = verification.sealed_bytes(row["source"])
-    assert (source[:3], source[-9:]) == (b"\xef\xbb\xbf", b"\r\nCaf\xc3\xa9\r\n"), "original text must carry all byte tripwires"
-    variants = {"bom": source[3:], "crlf": source.replace(b"\r\n", b"\n")}
-    altered = variants[change]
-    row["source"] = verification.inspection_file(altered)
-    report = json.loads(verification.sealed_bytes(row["report"]))
-    identity = {"byte_size": len(altered), "sha256": hashlib.sha256(altered).hexdigest()}
-    report["source"].update(identity)
-    report["documents"][0].update(identity)
-    row["report"] = verification.inspection_file(verification.canonical_json(report))
-    row["artifacts"][0].update(byte_size=row["report"]["size"], sha256=row["report"]["sha256"])
-    row["readable"].update(markdown_size=len(altered), markdown_sha256=hashlib.sha256(altered).hexdigest())
-    references = {item["key"]: item for item in row["artifacts"]}
-    row["readable"]["receipt"]["artifacts"] = [references.get(item["key"], item)
-        for item in row["readable"]["receipt"]["artifacts"]]
-    # WHEN source/report/readable/list identities agree on the normalized variant
-    # THEN the independent byte tripwire still refuses the forbidden normalization
-    with pytest.raises(ValueError, match="Inspection text pass-through bytes differ"):
-        verification.validate_inspection_packet(packet, version=packet["version"], source_sha=packet["source_sha"])
-
-
-def test_actual_installed_packet_api_probe_matches_all_sealed_rows_and_refusal_sentinels(tmp_path):
-    # GIVEN the complete packet with portable basenames and a real textless PDF refusal
-    packet = complete_inspection_packet()
-    # WHEN actual development public APIs and output transactions run twice per format
-    observed = verification.probe_inspection_packet(packet, tmp_path)
-    # THEN every actual report/payload/readable/destination identity matches its independent packet
-    assert observed == verification.expected_inspection_result(packet), "actual APIs must preserve all fifteen rows, byte tripwires and refusal outputs"
-
-
-@pytest.mark.parametrize("damage", ["missing", "second-report", "payload", "order", "numeric-type"])
-def test_exact_consumer_result_refuses_missing_or_relabelled_observation_fields(damage):
-    # GIVEN the complete expected result with one missing, changed or reordered observation
-    packet = complete_inspection_packet()
-    observed = verification.expected_inspection_result(packet)
-    mutations = {"missing": lambda: observed["cases"].pop(),
-        "second-report": lambda: observed["cases"][0].update(repeat_report_sha256="0" * 64),
-        "payload": lambda: observed["cases"][0].update(payload_sha256="0" * 64),
-        "order": lambda: observed["cases"].reverse(),
-        "numeric-type": lambda: observed["cases"][0].update(payload_size=float(observed["cases"][0]["payload_size"]))}
-    mutations[damage]()
-    # WHEN a parent admits the complete actual result rather than suffix counts
-    # THEN every field, its type and its original ordered position remain mandatory
-    with pytest.raises(ValueError, match="Consumer inspection evidence differs"):
-        verification.check_inspection_result(observed, packet)
+def run_oracle(arguments):
+    """Run the source engine of the release oracle in this process and return what it prints."""
+    output = io.StringIO()
+    with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(output):
+        patch.setattr(verification.sys, "argv", ["-c", *map(str, arguments)])
+        exec(pack_script("build_standalone").ORACLE_CODE, {"__name__": "oracle"})  # noqa: S102
+    return output.getvalue()
 
 
 def module_pair(tmp_path):
@@ -166,22 +87,14 @@ def module_pair(tmp_path):
         "[tool.uv]\nbuild-constraint-dependencies=[]\n")
     modules = {"brewdoc/__init__.py": b"__all__=['run']\n", "brewdoc/epub.py": b"# epub\n",
                "brewdoc/nested/reader.py": b"value=1\n"}
-    for name, payload in modules.items():
-        path = checkout / "src" / name
+    sealed = ("uv.lock", verification.VERIFIER_SOURCE, ".github/workflows/build_standalone.py", "tests/test_contract.py",
+              "tests/test_epub.py", "tests/test_spreadsheets.py", "benchmarks/corpus.json", "tests/fixtures/receipts.json")
+    files = {**{"src/" + name: payload for name, payload in modules.items()}, **dict.fromkeys(sealed, b"sealed source\n"),
+             **{name: (CHECKOUT / name).read_bytes() for name in verification.INSPECTION_SOURCE_FILES}}
+    for name, payload in files.items():
+        path = checkout / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(payload)
-    for name in ("uv.lock", verification.VERIFIER_SOURCE, ".github/workflows/build_standalone.py",
-                 "tests/test_contract.py", "tests/test_epub.py", "tests/test_spreadsheets.py",
-                 "benchmarks/corpus.json", "tests/fixtures/receipts.json"):
-        path = checkout / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"sealed source\n")
-    authority = checkout / "tests/test_inspection_acceptance.py"
-    authority.write_bytes((HELPER.parents[2] / "tests/test_inspection_acceptance.py").read_bytes())
-    for name in verification.INSPECTION_SOURCE_FILES:
-        path = checkout / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes((HELPER.parents[2] / name).read_bytes())
     write_module_pair(bundle, list(modules.items()), list(modules.items()))
     return checkout, bundle, modules
 
@@ -193,337 +106,22 @@ def write_module_pair(bundle, wheel_rows, sdist_rows):
             archive.writestr(name, payload)
     with tarfile.open(bundle / "dist/brewdoc.tar.gz", "w:gz") as archive:
         for name, payload in sdist_rows:
-            member = name if isinstance(name, tarfile.TarInfo) else tarfile.TarInfo(f"brewdoc-{PROJECT_VERSION}/src/{name}")
+            member = name if isinstance(name, tarfile.TarInfo) else tarfile.TarInfo(ROOT + "src/" + name)
             member.size = len(payload)
             archive.addfile(member, io.BytesIO(payload))
 
 
 def fake_package_command(arguments, cwd):
-    """Replace only dependency export and tool identity subprocess edges."""
+    """Replace only the dependency export, tool identity and sealing subprocesses."""
     if arguments[1] == "-I":
         control = json.loads(Path(arguments[-1]).read_bytes())
-        checkout = HELPER.parents[2]
-        actual = {**control, "modules": verification.module_sources(checkout)}
-        with tempfile.TemporaryDirectory(prefix="brewdoc-package-process-edge-") as temporary:
-            path = Path(temporary) / "inputs.json"
-            path.write_bytes(verification.canonical_json(actual))
-            process = subprocess.run([str(checkout / ".venv/bin/python"), "-I", str(HELPER), "seal-inspection",
-                "--checkout", str(checkout), "--input", str(path)], capture_output=True, check=True, timeout=60)
-        packet = json.loads(process.stdout)
+        packet = seal(control["cases"], control["version"], control["source_sha"])
         packet["module_sources_sha256"] = hashlib.sha256(verification.canonical_json(control["modules"])).hexdigest()
         return subprocess.CompletedProcess(arguments, 0, verification.canonical_json(packet), b"")
-    operations = {"export": lambda: Path(arguments[-1]).write_bytes(b"locked requirements\n"),
-                  "--version": lambda: None, "rev-parse": lambda: None}
-    operations[arguments[1]]()
+    if arguments[1] == "export":
+        Path(arguments[-1]).write_bytes(b"locked requirements\n")
     replies = {"export": b"", "--version": b"uv 0.14.0", "rev-parse": b"a" * 40}
     return subprocess.CompletedProcess(arguments, 0, replies[arguments[1]], b"")
-
-
-@pytest.mark.parametrize("archive", ["wheel", "sdist"])
-@pytest.mark.parametrize("damage", ["missing", "extra", "duplicate", "changed"])
-@pytest.mark.filterwarnings("ignore:Duplicate name:UserWarning")
-def test_preparation_rejects_incomplete_or_changed_whole_module_membership(tmp_path, monkeypatch, archive, damage):
-    # GIVEN a complete source package and a distribution with one real module defect
-    checkout, bundle, modules = module_pair(tmp_path)
-    rows = list(modules.items())
-    variants = {"missing": rows[:-1], "extra": rows + [("brewdoc/foreign.py", b"pass\n")],
-                "duplicate": rows + [rows[-1]], "changed": rows[:-1] + [(rows[-1][0], b"value=2\n")]}
-    selected = {"wheel": (variants[damage], rows), "sdist": (rows, variants[damage])}
-    write_module_pair(bundle, *selected[archive])
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    assert (checkout / "src/brewdoc/nested/reader.py").read_bytes() == b"value=1\n", "source authority must remain original"
-    # WHEN existing producer admission inspects both actual archives
-    # THEN a valid EPUB module cannot hide a missing, extra, duplicate or changed module
-    with pytest.raises(ValueError, match="module|member"):
-        verification.prepare(checkout, bundle)
-
-
-@pytest.mark.parametrize("archive", ["wheel", "sdist"])
-@pytest.mark.parametrize("name", ["quickjs-windows-x64.dll", "quickjs-windows-x64-LICENSE.txt"])
-def test_installation_rejects_changed_windows_engine_or_license(tmp_path, archive, name):
-    # GIVEN both public archives carry the same Windows engine and notice
-    checkout, bundle, modules = module_pair(tmp_path)
-    vendor = checkout / "src/brewdoc/_vendor"
-    vendor.mkdir()
-    for asset in ("quickjs-windows-x64.dll", "quickjs-windows-x64-LICENSE.txt"):
-        (vendor / asset).write_bytes(asset.encode())
-        modules["brewdoc/_vendor/" + asset] = asset.encode()
-    good = list(modules.items())
-    write_module_pair(bundle, good, good)
-    assert verification.check_module_sources(checkout, bundle) == verification.module_sources(checkout), (
-        "the matching archive pair must pass before changing one asset")
-    # WHEN one distribution changes either file
-    modules["brewdoc/_vendor/" + name] = b"changed"
-    bad = list(modules.items())
-    write_module_pair(bundle, *{"wheel": (bad, good), "sdist": (good, bad)}[archive])
-    # THEN Python source equality cannot hide asset drift
-    with pytest.raises(ValueError, match="Windows engine"):
-        verification.check_module_sources(checkout, bundle)
-
-
-@pytest.mark.parametrize("smoke", [False, True])
-def test_preparation_seals_complete_current_modules_and_fixture_authority_in_both_modes(tmp_path, monkeypatch, smoke):
-    # GIVEN exact source modules, nested membership and matching distribution bytes
-    checkout, bundle, modules = module_pair(tmp_path)
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    expected = {name: {"size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
-                for name, payload in sorted(modules.items())}
-    # WHEN the real producer prepares each existing scope
-    verification.prepare(checkout, bundle, smoke=smoke)
-    manifest = json.loads((bundle / "ci-package/manifest.json").read_bytes())
-    # THEN both archives and fixture authority are independently bound without omitting old seals
-    assert (manifest["module_sources"], manifest["module_sources_sha256"],
-            manifest["source"][verification.INSPECTION_AUTHORITY],
-            set(manifest["files"]), verification.inspection_case(bundle, manifest)["source"]["size"]) == (
-        expected, hashlib.sha256(verification.canonical_json(expected)).hexdigest(),
-        verification.digest(checkout / verification.INSPECTION_AUTHORITY),
-        {"dist/brewdoc.whl", "dist/brewdoc.tar.gz", "ci-package/runtime-requirements.txt",
-         "ci-package/render-js-requirements.txt", "ci-package/build-constraints.txt", "ci-package/inspection-api.json",
-         "ci-package/inspection.json"}, 280,
-    ), "producer evidence must bind all current modules, both archives and the reviewed fixture in either scope"
-
-
-@pytest.mark.parametrize("archive", ["wheel", "sdist"])
-@pytest.mark.parametrize("name", ["/foreign.py", "C:/foreign.py", "brewdoc\\alias.py", "brewdoc//alias.py",
-                                  "brewdoc/./alias.py", "brewdoc/../alias.py", "foreign.py",
-                                  f"brewdoc-{PROJECT_VERSION}.data/purelib/brewdoc/epub.py"])
-def test_archive_original_names_cannot_alias_installable_modules(tmp_path, monkeypatch, archive, name):
-    # GIVEN a valid source pair with one original foreign or noncanonical archive occurrence
-    checkout, bundle, modules = module_pair(tmp_path)
-    rows = list(modules.items())
-    additions = {"wheel": (rows + [(name, b"pass\n")], rows),
-                 "sdist": (rows, rows + [(name, b"pass\n")])}
-    write_module_pair(bundle, *additions[archive])
-    monkeypatch.setattr(verification, "command", lambda *args: pytest.fail("unsafe archive reached dependency export"))
-    # WHEN source membership is admitted from original archive entries
-    # THEN aliases and installable foreign modules fail before the first command
-    with pytest.raises(ValueError, match="member|module"):
-        verification.prepare(checkout, bundle)
-
-
-@pytest.mark.parametrize("archive,kind", [("wheel", "symlink"), ("wheel", "fifo"),
-                                         ("wheel", "parent-link"), ("sdist", "symlink"),
-                                         ("sdist", "hardlink"), ("sdist", "parent-link")])
-def test_linked_or_special_archive_members_refuse_before_export(tmp_path, monkeypatch, archive, kind):
-    # GIVEN original archive link metadata beside a complete module pair
-    checkout, bundle, modules = module_pair(tmp_path)
-    rows = list(modules.items())
-    wheel_name = {"parent-link": "brewdoc/nested/"}.get(kind, "brewdoc/link.py")
-    linked_zip = zipfile.ZipInfo(wheel_name)
-    linked_zip.create_system = 3
-    linked_zip.external_attr = ({"fifo": stat.S_IFIFO}.get(kind, stat.S_IFLNK) | 0o777) << 16
-    linked_tar = tarfile.TarInfo(f"brewdoc-{PROJECT_VERSION}/src/" + wheel_name.rstrip("/"))
-    linked_tar.type = {"hardlink": tarfile.LNKTYPE}.get(kind, tarfile.SYMTYPE)
-    linked_tar.linkname = "epub.py"
-    additions = {"wheel": (rows + [(linked_zip, b"epub.py")], rows),
-                 "sdist": (rows, rows + [(linked_tar, b"")])}
-    write_module_pair(bundle, *additions[archive])
-    monkeypatch.setattr(verification, "command", lambda *args: pytest.fail("archive link reached dependency export"))
-    # WHEN producer admission examines link types before installation
-    # THEN neither module links nor package-parent links can redirect consumers
-    with pytest.raises(ValueError, match="member is linked or not regular"):
-        verification.prepare(checkout, bundle)
-
-
-@pytest.mark.parametrize("relative", ["src", "src/brewdoc", "src/brewdoc/nested",
-                                    "src/brewdoc/epub.py", "src/brewdoc/empty"])
-def test_module_inventory_rejects_source_symlinks_including_unvisited_directories(tmp_path, relative):
-    # GIVEN a linked source ancestor, module or directory with no Python children
-    checkout, _bundle, _modules = module_pair(tmp_path)
-    (checkout / "src/brewdoc/empty").mkdir()
-    source = checkout / relative
-    actual = tmp_path / "actual-source"
-    source.rename(actual)
-    source.symlink_to(actual, target_is_directory=actual.is_dir())
-    # WHEN current source membership is enumerated
-    # THEN traversal cannot silently omit or follow the linked source
-    with pytest.raises(ValueError, match="linked|symlink"):
-        verification.module_sources(checkout)
-
-
-@pytest.mark.skipif(not hasattr(verification.os, "mkfifo"), reason="FIFO source metadata requires a POSIX host")
-def test_module_inventory_refuses_nonregular_python_source_without_opening_it(tmp_path):
-    # GIVEN a named pipe where a new Python module would otherwise be read
-    checkout, _bundle, _modules = module_pair(tmp_path)
-    verification.os.mkfifo(checkout / "src/brewdoc/pipe.py")
-    # WHEN source membership is enumerated
-    # THEN metadata refusal must avoid a blocking read of nonregular source
-    with pytest.raises(ValueError, match="Package module source is not a regular file"):
-        verification.module_sources(checkout)
-
-
-def test_tar_module_declared_size_refuses_before_advancing_past_its_body(tmp_path, monkeypatch):
-    # GIVEN a real sdist entry with declared size larger than its admitted source
-    checkout, bundle, modules = module_pair(tmp_path)
-    rows = list(modules.items())
-    write_module_pair(bundle, rows, rows[:-1] + [(rows[-1][0], b"x" * 1024)])
-    with tarfile.open(bundle / "dist/brewdoc.tar.gz") as archive:
-        member = archive.getmembers()[-1]
-    after_body = member.offset_data + 1024
-    original = tarfile.TarFile.next
-
-    def next_member(archive):
-        """Refuse any parser advance that would consume the oversized member body."""
-        assert archive.offset != after_body, "declared module size must be checked before advancing TAR decompression"
-        return original(archive)
-
-    monkeypatch.setattr(tarfile.TarFile, "next", next_member)
-    # WHEN original TAR metadata is admitted before payload reads
-    # THEN the size discrepancy stops iteration at the offending header
-    with pytest.raises(ValueError, match="Distribution module membership or size differs from source"):
-        verification.check_module_sources(checkout, bundle)
-
-
-def test_sdist_requires_one_trusted_root_and_allows_nonpackage_python_tests(tmp_path):
-    # GIVEN a complete package plus a legitimate test file under the expected distribution root
-    checkout, bundle, modules = module_pair(tmp_path)
-    rows = list(modules.items())
-    test = tarfile.TarInfo(f"brewdoc-{PROJECT_VERSION}/tests/test_example.py")
-    write_module_pair(bundle, rows, rows + [(test, b"pass\n")])
-    assert verification.check_module_sources(checkout, bundle) == verification.module_sources(checkout), "sdist test files must not become package modules"
-    # WHEN an additional original member names a foreign distribution root
-    foreign = tarfile.TarInfo(f"foreign-{PROJECT_VERSION}/tests/test_example.py")
-    write_module_pair(bundle, rows, rows + [(foreign, b"pass\n")])
-    # THEN a nonpackage file cannot introduce a second source root
-    with pytest.raises(ValueError, match="Distribution member has a foreign source root"):
-        verification.check_module_sources(checkout, bundle)
-
-
-@pytest.mark.parametrize("entry", ["verify", "runtime"])
-def test_new_module_after_sealing_refuses_before_consumer_commands(tmp_path, monkeypatch, entry):
-    # GIVEN a complete producer packet followed by an unsealed new source module
-    checkout, bundle, _modules = module_pair(tmp_path)
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    verification.prepare(checkout, bundle, smoke=True)
-    (checkout / "src/brewdoc/new_reader.py").write_bytes(b"new_module=True\n")
-    monkeypatch.setattr(verification, "command", lambda *args: pytest.fail("source addition reached consumer command"))
-    entries = {"verify": lambda: verification.verify(checkout, bundle, smoke=True),
-               "runtime": lambda: verification.prepare_runtime(checkout, bundle)}
-    # WHEN actual installed/runtime consumer entry points recheck current membership
-    # THEN checking only old sealed module keys cannot accept the addition
-    with pytest.raises(ValueError, match="Current package module sources differ from the producer"):
-        entries[entry]()
-
-
-def public_api_case(tmp_path):
-    """Reuse the actual explicit producer builder and real public source bytes."""
-    spec = importlib.util.spec_from_file_location("inspection_builder", HELPER.with_name("build_standalone.py"))
-    builder = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(builder)
-    expected = builder.inspection_api_case(HELPER.parents[2])
-    source = tmp_path / expected["path"]
-    source.write_bytes(base64.b64decode(expected["source"]["bytes_base64"], validate=True))
-    return source, expected
-
-
-def test_actual_public_inspection_apis_retain_exact_report_list_script_and_unknown_key(tmp_path):
-    # GIVEN the reviewed 280-byte HTML source generated without importing test modules
-    source, expected = public_api_case(tmp_path)
-    assert (source.stat().st_size, verification.digest(source)) == (
-        280, "768097c9c8cdf58f7fcce7e99fde2ccb7dafd245e562508aa2c7db190de5ba4b"), "fixture bytes must retain independent authority"
-    # WHEN the actual public inspect/list/read entry points and unknown-key refusal execute
-    observed = verification.probe_inspection_api(source, expected)
-    # THEN source, ordered artifact list and exact script identity survive parent admission
-    assert (observed["source"], len(observed["artifacts"]), base64.b64decode(observed["script"]["bytes_base64"]),
-            observed["unknown_key"], verification.check_inspection_api(observed, expected)) == (
-        {"name": "passive.html", "suffix": ".html", "kind": "local", "byte_size": 280,
-         "sha256": "768097c9c8cdf58f7fcce7e99fde2ccb7dafd245e562508aa2c7db190de5ba4b"},
-        5, b"staticAcceptanceProof('literal source');", "unknown artifact key: inspection/missing", None,
-    ), "actual public evidence must retain literal payload bytes and its exact refusal contract"
-
-
-@pytest.mark.parametrize("api", ["inspect_document", "list_document_artifacts", "read_document_artifact"])
-def test_actual_inspection_probe_refuses_a_missing_public_api(tmp_path, monkeypatch, api):
-    # GIVEN real source bytes with one required exported API missing
-    import brewdoc
-
-    source, expected = public_api_case(tmp_path)
-    monkeypatch.delitem(brewdoc._MODULES, api)
-    # WHEN a fresh consumer invokes its generic API probe
-    # THEN remaining imports cannot substitute for the missing operation
-    with pytest.raises(ValueError, match="Installed public inspection API is unavailable"):
-        verification.probe_inspection_api(source, expected)
-
-
-@pytest.mark.parametrize("damage", ["script", "report", "list", "unknown"])
-def test_actual_inspection_probe_refuses_corrupt_or_unstable_api_results(tmp_path, monkeypatch, damage):
-    # GIVEN real public APIs with one corrupted observation at their actual call edge
-    import brewdoc
-
-    source, expected = public_api_case(tmp_path)
-    original = brewdoc.read_document_artifact
-    report = brewdoc.inspect_document(source)
-    key = next(item["artifact"] for item in report["findings"] if item["text"] == "staticAcceptanceProof('literal source');")
-    reports = iter([original(source, "inspection/report"), original(source, "inspection/report") + b" "])
-    readers = {"script": lambda path, name: {key: lambda: b"brokenAcceptanceProof('literal source');"}.get(
-                   name, lambda: original(path, name))(),
-               "report": lambda path, name: {"inspection/report": lambda: next(reports)}.get(
-                   name, lambda: original(path, name))(),
-               "list": original,
-               "unknown": lambda path, name: {"inspection/missing": lambda: None}.get(
-                   name, lambda: original(path, name))()}
-    listings = {"list": lambda path: brewdoc.inspection.list_document_artifacts(path)[:-1]}
-    monkeypatch.setattr(brewdoc, "read_document_artifact", readers[damage])
-    monkeypatch.setattr(brewdoc, "list_document_artifacts", listings.get(damage, brewdoc.list_document_artifacts))
-    # WHEN the real probe repeats retrieval and checks whole ordered references
-    # THEN corruption, nondeterminism, list drift and accepted unknown keys fail
-    with pytest.raises(ValueError, match="Installed inspection API"):
-        verification.probe_inspection_api(source, expected)
-
-
-@pytest.mark.parametrize("smoke", [False, True])
-@pytest.mark.parametrize("damage", ["missing", "malformed", "foreign-source", "foreign-report", "list", "script"])
-def test_parent_verification_requires_actual_inspection_api_evidence(tmp_path, monkeypatch, smoke, damage):
-    # GIVEN an otherwise admitted consumer observation with one corrupted inspection record
-    checkout, bundle, _modules = module_pair(tmp_path)
-    (checkout / verification.VERIFIER_SOURCE).write_bytes(HELPER.read_bytes())
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    verification.prepare(checkout, bundle, smoke=smoke)
-    source, expected = public_api_case(tmp_path)
-    observed = verification.probe_inspection_api(source, expected)
-    foreign_report = json.loads(base64.b64decode(observed["report"]["bytes_base64"]))
-    foreign_report["source"]["name"] = "foreign.html"
-    raw = verification.canonical_json(foreign_report)
-    corrupt = b"brokenAcceptanceProof('literal source');"
-    changes = {"missing": None, "malformed": [],
-               "foreign-source": {**observed, "source": {**observed["source"], "name": "foreign.html"}},
-               "foreign-report": {**observed, "report": {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
-                                                         "bytes_base64": base64.b64encode(raw).decode()}},
-               "list": {**observed, "artifacts": list(reversed(observed["artifacts"]))},
-               "script": {**observed, "script": {**observed["script"], "size": len(corrupt),
-                            "sha256": hashlib.sha256(corrupt).hexdigest(), "bytes_base64": base64.b64encode(corrupt).decode()}}}
-    child = {"verification_scope": "smoke", "oracle": [], "probes": [{"probe": "epub2"}, {"probe": "formula"}],
-             "inspection_api": changes[damage]}
-    assert len(corrupt) == len(b"staticAcceptanceProof('literal source');"), "corruption must preserve payload size"
-
-    def command(arguments, cwd):
-        """Substitute tool/install edges while retaining actual parent evidence admission."""
-        replies = {"--version": b"uv 0.14.0", "rev-parse": b"a" * 40, "venv": b"", "pip": b"",
-                   "-I": json.dumps(child).encode()}
-        return subprocess.CompletedProcess(arguments, 0, replies[arguments[1]], b"")
-
-    monkeypatch.setattr(verification, "command", command)
-    # WHEN the actual parent consumes JSON returned by a fresh-install subprocess
-    # THEN missing and internally rehashed foreign/corrupt evidence cannot become accepted installations
-    with pytest.raises(ValueError, match="Installed inspection API"):
-        verification.verify(checkout, bundle, smoke=smoke)
-
-
-@pytest.mark.parametrize("field", ["module_sources", "module_sources_sha256"])
-def test_consumer_refuses_missing_module_seal_without_producer_fallback(tmp_path, monkeypatch, field):
-    # GIVEN valid distribution bytes whose manifest omits one mandatory module seal
-    checkout, bundle, _modules = module_pair(tmp_path)
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    verification.prepare(checkout, bundle, smoke=True)
-    path = bundle / "ci-package/manifest.json"
-    manifest = json.loads(path.read_bytes())
-    del manifest[field]
-    path.write_text(json.dumps(manifest))
-    monkeypatch.setattr(verification, "command", lambda *args: pytest.fail("missing module seal reached installation"))
-    # WHEN current source and package identities are admitted for installation
-    # THEN absent consumer evidence cannot take the producer sealed=None route
-    with pytest.raises(ValueError, match="Package module source seal is missing or invalid"):
-        verification.verify(checkout, bundle, smoke=True)
 
 
 def damage_fixture_authority(checkout, bundle, damage):
@@ -541,259 +139,581 @@ def damage_fixture_authority(checkout, bundle, damage):
     path.write_text(json.dumps(manifest))
 
 
-@pytest.mark.parametrize("smoke", [False, True])
-@pytest.mark.parametrize("damage", ["missing-and-changed", "missing", "malformed", "foreign", "changed-current"])
-def test_actual_verify_requires_mandatory_current_fixture_authority_before_commands(tmp_path, monkeypatch, smoke, damage):
-    # GIVEN valid archives, module/fixture seals and actual API evidence beside damaged source authority
-    checkout, bundle, _modules = module_pair(tmp_path)
+def sealed_pair(root):
+    """Prepare the smoke bundle and its runtime copy as the package job does."""
+    checkout, bundle, modules = module_pair(root)
     (checkout / verification.VERIFIER_SOURCE).write_bytes(HELPER.read_bytes())
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    verification.prepare(checkout, bundle, smoke=smoke)
-    source, expected = public_api_case(tmp_path)
-    child = {"verification_scope": "smoke", "oracle": [], "probes": [{"probe": "epub2"}, {"probe": "formula"}],
-             "inspection_api": verification.probe_inspection_api(source, expected)}
-    damage_fixture_authority(checkout, bundle, damage)
-    calls = []
-
-    def command(arguments, cwd):
-        """Retain actual consumer admission while substituting only install/process edges."""
-        calls.append(arguments)
-        replies = {"--version": b"uv 0.14.0", "rev-parse": b"a" * 40, "venv": b"", "pip": b"",
-                   "-I": json.dumps(child).encode()}
-        return subprocess.CompletedProcess(arguments, 0, replies[arguments[1]], b"")
-
-    monkeypatch.setattr(verification, "command", command)
-    # WHEN the actual full or smoke parent admits the unchanged packet
-    # THEN omission cannot hide source edits or reach any tooling/install command
-    with pytest.raises(ValueError, match="fixture authority"):
-        verification.verify(checkout, bundle, smoke=smoke)
-    assert calls == [], "mandatory authority refusal must precede the first consumer command"
-
-
-@pytest.mark.parametrize("damage", ["missing-and-changed", "missing", "malformed", "foreign", "changed-current"])
-def test_runtime_preparation_requires_current_fixture_authority_before_export(tmp_path, monkeypatch, damage):
-    # GIVEN an unchanged valid smoke packet with omitted, malformed or foreign fixture authority
-    checkout, bundle, _modules = module_pair(tmp_path)
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    verification.prepare(checkout, bundle, smoke=True)
-    damage_fixture_authority(checkout, bundle, damage)
-    monkeypatch.setattr(verification, "command", lambda *args: pytest.fail("fixture authority bypass reached runtime export"))
-    # WHEN the actual runtime-copy entry admits its source packet
-    # THEN every authority failure stops before copying or regenerating constraints
-    with pytest.raises(ValueError, match="fixture authority"):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(verification, "command", fake_package_command)
+        verification.prepare(checkout, bundle, smoke=True)
+        before = (bundle / "ci-package/manifest.json").read_bytes()
         verification.prepare_runtime(checkout, bundle)
-    assert (bundle / "ci-runtime").exists() is False, "invalid authority must not create a runtime packet"
+    return checkout, bundle, modules, before
 
 
-@pytest.mark.parametrize("side", ["root", "runtime"])
-@pytest.mark.parametrize("damage", ["missing", "malformed", "foreign"])
-def test_runtime_pair_and_actual_verify_bind_fixture_authority_in_both_directions(tmp_path, monkeypatch, side, damage):
-    # GIVEN a genuine copied packet whose authority seal differs in exactly one direction
-    checkout, bundle, _modules = module_pair(tmp_path)
-    (checkout / verification.VERIFIER_SOURCE).write_bytes(HELPER.read_bytes())
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    verification.prepare(checkout, bundle, smoke=True)
-    verification.prepare_runtime(checkout, bundle)
+@pytest.fixture(scope="module")
+def sealed(tmp_path_factory):
+    """Seal one bundle for all tests of this module; a test that damages it takes a copy."""
+    return sealed_pair(tmp_path_factory.mktemp("sealed"))
+
+
+def change_manifest(bundle, change):
+    """Rewrite one sealed manifest after a deliberate change."""
+    path = bundle / "ci-package/manifest.json"
+    manifest = json.loads(path.read_bytes())
+    change(manifest)
+    path.write_text(json.dumps(manifest))
+
+
+def test_complete_packet_covers_every_format_and_the_installed_api_reproduces_it(tmp_path):
+    # GIVEN one packet from the producer
+    packet = complete_inspection_packet()
+    cases = {case["id"]: case for case in packet["cases"]}
+    # WHEN the public APIs and output transactions run twice for every format
+    observed = verification.probe_inspection_packet(packet, tmp_path)
+    # THEN every identity matches, with the native BIFF tokens, the PDF refusal and the text tripwires inside
+    assert (observed, list(cases), verification.sealed_bytes(cases[".xls"]["payload"]).hex(), cases[".pdf"]["readable"]["code"],
+            [verification.sealed_bytes(cases[suffix]["source"])[-9:] for suffix in (".md", ".txt")]) == (
+        verification.expected_inspection_result(packet), sorted(verification.SUFFIXES), "170c007374617469632d70726f6f6622016e00", 1,
+        [b"\r\nCaf\xc3\xa9\r\n"] * 2), "an installed package must reproduce the sealed evidence of all fifteen formats"
+
+
+@pytest.mark.heavy
+def test_isolated_producer_seals_the_same_packet(tmp_path):
+    # GIVEN the sources of the packet that the other tests use
+    packet = complete_inspection_packet()
+    control = {"version": packet["version"], "source_sha": packet["source_sha"], "modules": verification.module_sources(CHECKOUT),
+               "cases": [{key: case[key] for key in ("id", "path", "source")} for case in packet["cases"]]}
+    (tmp_path / "inputs.json").write_bytes(verification.canonical_json(control))
+    # WHEN the package job seals them in its isolated interpreter
+    process = subprocess.run([str(CHECKOUT / ".venv/bin/python"), "-I", str(HELPER), "seal-inspection", "--checkout", str(CHECKOUT),
+                              "--input", str(tmp_path / "inputs.json")], capture_output=True, timeout=60)
+    # THEN both packets are identical
+    assert (process.returncode, process.stderr, process.stdout) == (0, b"", verification.canonical_json(packet)), \
+        "the tests must use what the release seals"
+
+
+def reseal_text(packet, suffix, change):
+    """Normalize one text source and reseal every identity that depends on it."""
+    row = next(case for case in packet["cases"] if case["id"] == suffix)
+    source = change(verification.sealed_bytes(row["source"]))
+    row["source"] = verification.inspection_file(source)
+    report = json.loads(verification.sealed_bytes(row["report"]))
+    identity = {"byte_size": len(source), "sha256": hashlib.sha256(source).hexdigest()}
+    report["source"].update(identity)
+    report["documents"][0].update(identity)
+    row["report"] = verification.inspection_file(verification.canonical_json(report))
+    row["artifacts"][0].update(byte_size=row["report"]["size"], sha256=row["report"]["sha256"])
+    row["readable"].update(markdown_size=len(source), markdown_sha256=hashlib.sha256(source).hexdigest())
+    listed = {item["key"]: item for item in row["artifacts"]}
+    row["readable"]["receipt"]["artifacts"] = [listed.get(item["key"], item) for item in row["readable"]["receipt"]["artifacts"]]
+
+
+def test_packet_admission_names_every_damaged_field():
+    # GIVEN one complete packet and changes that keep the rest valid
+    original = complete_inspection_packet()
+    expected = {key: original[key] for key in ("version", "source_sha", "module_sources_sha256")}
+    file = verification.inspection_file
+
+    def html(change):
+        """Change the HTML row only."""
+        return lambda packet: change(next(case for case in packet["cases"] if case["id"] == ".html"))
+
+    def parent(row):
+        """Attach the root document to a parent and reseal the report."""
+        report = json.loads(verification.sealed_bytes(row["report"]))
+        report["documents"][0]["parent"] = "document/000002"
+        row["report"] = file(verification.canonical_json(report))
+
+    identity = "Invalid inspection packet identity or format coverage"
+    rows = {
+        "unchanged": (lambda packet: None, "accepted"),
+        "missing format": (lambda packet: packet["cases"].pop(), identity),
+        "foreign modules": (lambda packet: packet.update(module_sources_sha256="0" * 64), identity),
+        "foreign source": (lambda packet: packet.update(source_sha="0" * 40), identity),
+        "malformed cases": (lambda packet: packet["cases"][0].pop("id"), identity),
+        "extra field": (html(lambda row: row.update(unbound=True)), "Invalid inspection case path or fields"),
+        "source byte": (html(lambda row: row.update(source=file(b">" + verification.sealed_bytes(row["source"])[1:]))),
+                        "Inspection report source or canonical bytes differ"),
+        "byte seal": (html(lambda row: row["source"].update(size=1)), "Inspection fixture byte seal is invalid"),
+        "byte hash": (html(lambda row: row["source"].update(sha256="0" * 64)), "Inspection fixture byte seal is invalid"),
+        "report order": (html(lambda row: row.update(report=file(json.dumps(json.loads(
+            verification.sealed_bytes(row["report"])), indent=2).encode()))), "Inspection report source or canonical bytes differ"),
+        "root parent": (html(parent), "Inspection root source document or document identities differ"),
+        "payload byte": (html(lambda row: row.update(payload=file(SCRIPT.replace(b"static", b"broken"), key=row["payload"]["key"],
+                                                                  kind="script"))), "Inspection literal positive or payload differs"),
+        "artifact order": (html(lambda row: row["artifacts"].reverse()), "Inspection artifact list or payload membership differs"),
+        "receipt": (html(lambda row: row["readable"]["receipt"].update(artifacts_total=0)),
+                    "Inspection readable receipt or Markdown identity differs"),
+        "text without BOM": (lambda packet: reseal_text(packet, ".md", lambda source: source[3:]),
+                             "Inspection text pass-through bytes differ"),
+        "text without CRLF": (lambda packet: reseal_text(packet, ".txt", lambda source: source.replace(b"\r\n", b"\n")),
+                              "Inspection text pass-through bytes differ"),
+    }
+    # WHEN the shared validator reads each variant
+    actual = {}
+    for name, (change, _message) in rows.items():
+        packet = copy.deepcopy(original)
+        change(packet)
+        actual[name] = refusal(verification.validate_inspection_packet, packet, **expected)
+    # THEN no resealed corruption is accepted
+    assert actual == {name: message for name, (_change, message) in rows.items()}, "each damaged field must be refused by its own rule"
+
+
+def test_consumer_result_must_equal_the_packet_in_every_field_type_and_position():
+    # GIVEN the complete expected observations of one packet
+    packet = complete_inspection_packet()
+    rows = {"missing": lambda cases: cases.pop(), "order": lambda cases: cases.reverse(),
+            "repeated report": lambda cases: cases[0].update(repeat_report_sha256="0" * 64),
+            "number type": lambda cases: cases[0].update(payload_size=float(cases[0]["payload_size"])),
+            "unchanged": lambda cases: None}
+    # WHEN the parent admits a changed result
+    actual = {}
+    for name, change in rows.items():
+        observed = verification.expected_inspection_result(packet)
+        change(observed["cases"])
+        actual[name] = refusal(verification.check_inspection_result, observed, packet)
+    # THEN only the unchanged one passes
+    assert actual == dict.fromkeys(rows, "Consumer inspection evidence differs from its sealed packet") | {"unchanged": "accepted"}, \
+        "a consumer must prove every sealed observation"
+
+
+@pytest.mark.filterwarnings("ignore:Duplicate name:UserWarning")
+def test_both_archives_must_hold_exactly_the_current_modules_and_engine(tmp_path):
+    # GIVEN matching archives with nested modules, the Windows engine and allowed sdist files
+    checkout, bundle, modules = module_pair(tmp_path)
+    engine = {name: name.encode() for name in verification.WINDOWS_ENGINE}
+    for name, payload in engine.items():
+        (checkout / "src" / name).parent.mkdir(exist_ok=True)
+        (checkout / "src" / name).write_bytes(payload)
+    good = [*engine.items(), *modules.items()]
+    allowed = [(tarfile.TarInfo(ROOT + name), b"public") for name in ("README.md", "tests/test_example.py")]
+
+    def swapped(name, payload):
+        """Replace the bytes of one member."""
+        return [(key, payload if key == name else value) for key, value in good]
+
+    def without(name):
+        """Leave one member out."""
+        return [row for row in good if row[0] != name]
+
+    def link(name, kind):
+        """Describe a wheel member with special file type bits."""
+        member = zipfile.ZipInfo(name)
+        member.create_system, member.external_attr = 3, (kind | 0o777) << 16
+        return [*good, (member, b"epub.py")]
+
+    def tar_link(kind):
+        """Describe a linked sdist member."""
+        member = tarfile.TarInfo(ROOT + "src/brewdoc/link.py")
+        member.type, member.linkname = kind, "epub.py"
+        return [*good, (member, b"")]
+
+    reader, dll, license_name = "brewdoc/nested/reader.py", *verification.WINDOWS_ENGINE
+    canonical, irregular = "Distribution member name is not canonical", "Distribution member is linked or not regular"
+    private, foreign = "Distribution includes private or local project files", "Distribution contains a foreign package module"
+    early = "Distribution module membership or size differs from source"
+    members = "Distribution package module membership differs from source"
+    changed_engine, no_engine = "Windows engine or license differs from source", "Distribution lacks Windows engine or license"
+    wheel = {
+        "module missing": (without(reader), members), "module added": ([*good, ("brewdoc/foreign.py", b"pass\n")], foreign),
+        "module twice": ([*good, good[-1]], "Distribution member occurs more than once"),
+        "module bytes": (swapped(reader, b"value=2\n"), "Distribution module bytes differ from source"),
+        "module size": (swapped(reader, b"value=10\n"), "Distribution module size differs from source"),
+        "engine bytes": (swapped(dll, b"changed"), changed_engine), "license missing": (without(license_name), no_engine),
+        "no EPUB adapter": (without("brewdoc/epub.py"), "Both distributions must include the EPUB adapter"),
+        **{f"name {name}": ([*good, (name, b"pass\n")], canonical) for name in (
+            "/foreign.py", "C:/foreign.py", "brewdoc\\alias.py", "brewdoc//alias.py", "brewdoc/./alias.py", "brewdoc/../alias.py")},
+        "top-level module": ([*good, ("foreign.py", b"pass\n")], foreign),
+        "purelib alias": ([*good, (ROOT[:-1] + ".data/purelib/brewdoc/epub.py", b"pass\n")],
+                          "Distribution member has an installable alias"),
+        "symlink": (link("brewdoc/link.py", stat.S_IFLNK), irregular), "pipe": (link("brewdoc/link.py", stat.S_IFIFO), irregular),
+        "linked folder": (link("brewdoc/nested/", stat.S_IFLNK), irregular),
+        "private folder": ([*good, (".codex/private.txt", b"private")], private),
+        "markdown": ([*good, ("README.md", b"private")], private)}
+    sdist = {
+        "module missing": (without(reader), members), "module added": ([*good, ("brewdoc/foreign.py", b"pass\n")], early),
+        "module twice": ([*good, good[-1]], "Distribution member occurs more than once"),
+        "module bytes": (swapped(reader, b"value=2\n"), "Distribution module bytes differ from source"),
+        "module size": (swapped(reader, b"value=10\n"), early),
+        "engine missing": (without(dll), no_engine), "license bytes": (swapped(license_name, b"changed"), changed_engine),
+        "no EPUB adapter": (without("brewdoc/epub.py"), "Both distributions must include the EPUB adapter"),
+        "parent path": ([*good, ("brewdoc/../alias.py", b"pass\n")], canonical),
+        "symlink": (tar_link(tarfile.SYMTYPE), irregular), "hard link": (tar_link(tarfile.LNKTYPE), irregular),
+        "second root": ([*good, (tarfile.TarInfo("foreign-1.0/tests/test_example.py"), b"pass\n")],
+                        "Distribution member has a foreign source root"),
+        "private notes": ([*good, (tarfile.TarInfo(ROOT + "tests/notes.MD"), b"private")], private)}
+    table = {**{("wheel", name): (rows, good, message) for name, (rows, message) in wheel.items()},
+             **{("sdist", name): (good, rows, message) for name, (rows, message) in sdist.items()},
+             ("both", "unchanged"): (good, [*good, *allowed], "accepted")}
+    # WHEN each damaged pair is admitted
+    actual = {}
+    for name, (wheel_rows, sdist_rows, _message) in table.items():
+        write_module_pair(bundle, wheel_rows, sdist_rows)
+        actual[name] = refusal(verification.check_module_sources, checkout, bundle)
+    # THEN every change is refused for its own reason
+    assert actual == {name: row[-1] for name, row in table.items()}, "an archive must install the reviewed sources and nothing else"
+
+
+def test_damaged_archive_stops_preparation_before_the_first_command(tmp_path, monkeypatch):
+    # GIVEN a wheel with a private file
+    checkout, bundle, modules = module_pair(tmp_path)
+    write_module_pair(bundle, [*modules.items(), (".claude/notes.txt", b"private")], list(modules.items()))
+    monkeypatch.setattr(verification, "command", lambda *arguments: pytest.fail("a damaged archive reached the dependency export"))
+    # WHEN the producer prepares the pair
+    actual = refusal(verification.prepare, checkout, bundle)
+    # THEN it writes no evidence
+    assert (actual, (bundle / "ci-package").exists()) == ("Distribution includes private or local project files", False), \
+        "the producer must admit the archives first"
+
+
+def test_declared_size_of_a_module_is_refused_before_its_body_is_decompressed(tmp_path, monkeypatch):
+    # GIVEN an sdist member with a declared size above its admitted source
+    checkout, bundle, modules = module_pair(tmp_path)
+    rows = list(modules.items())
+    write_module_pair(bundle, rows, rows[:-1] + [(rows[-1][0], b"x" * 1024)])
+    with tarfile.open(bundle / "dist/brewdoc.tar.gz") as archive:
+        after_body = archive.getmembers()[-1].offset_data + 1024
+    original, offsets = tarfile.TarFile.next, []
+    monkeypatch.setattr(tarfile.TarFile, "next", lambda archive: (offsets.append(archive.offset), original(archive))[1])
+    # WHEN the pair is admitted
+    actual = refusal(verification.check_module_sources, checkout, bundle)
+    # THEN reading stops at the header
+    assert (actual, after_body in offsets) == ("Distribution module membership or size differs from source", False), \
+        "a small download must not expand before its size is admitted"
+
+
+def test_source_inventory_never_follows_links_or_opens_special_files(tmp_path):
+    # GIVEN source trees with one linked or special entry
+    def linked(relative):
+        """Replace one entry with a link to its original."""
+        def change(source, outside):
+            """Move the entry away and link it back."""
+            path = source / relative
+            path.rename(outside)
+            path.symlink_to(outside, target_is_directory=outside.is_dir())
+        return change
+
+    table = {"unchanged": (lambda source, outside: None, "accepted"),
+             "linked ancestor": (linked("src"), "Package module source directory is missing or linked"),
+             "linked module": (linked("src/brewdoc/epub.py"), "Package module source contains a symlink"),
+             "linked folder": (linked("src/brewdoc/nested"), "Package module source contains a symlink")}
+    # WHEN the modules are listed
+    actual = {}
+    for name, (change, _message) in table.items():
+        folder = tmp_path / name
+        folder.mkdir()
+        checkout, _bundle, _modules = module_pair(folder)
+        change(checkout, folder / "outside")
+        actual[name] = refusal(verification.module_sources, checkout)
+    # THEN no link can add or hide a module
+    assert actual == {name: message for name, (_change, message) in table.items()}, "only regular files of the checkout count"
+
+
+@pytest.mark.skipif(not hasattr(verification.os, "mkfifo"), reason="a named pipe needs a POSIX host")
+def test_source_inventory_refuses_a_pipe_without_reading_it(tmp_path):
+    # GIVEN a named pipe in the place of a module, which would block a reader
+    checkout, _bundle, _modules = module_pair(tmp_path)
+    verification.os.mkfifo(checkout / "src/brewdoc/pipe.py")
+    # WHEN the modules are listed
+    actual = refusal(verification.module_sources, checkout)
+    # THEN the file type alone refuses it
+    assert actual == "Package module source is not a regular file", "the listing must not hang on a pipe"
+
+
+def test_both_bundles_seal_the_same_archives_modules_and_fixtures(sealed):
+    # GIVEN the smoke bundle of the package job and its copy for other Python versions
+    checkout, bundle, modules, smoke_manifest = sealed
     runtime = bundle / "ci-runtime"
-    damage_fixture_authority(checkout, {"root": bundle, "runtime": runtime}[side], damage)
-    monkeypatch.setattr(verification, "command", lambda *args: pytest.fail("foreign root/runtime authority reached installation"))
-    # WHEN both direct pair admission and actual compatibility verification consume that packet
-    # THEN matching archives/module maps cannot substitute for identical authority provenance
-    with pytest.raises(ValueError, match="fixture authority"):
-        verification.check_runtime_pair(runtime)
-    with pytest.raises(ValueError, match="fixture authority"):
-        verification.verify(checkout, runtime)
+    sources = {name: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()} for name, data in sorted(modules.items())}
+    # WHEN both manifests are read
+    smoke, full = (json.loads((folder / "ci-package/manifest.json").read_bytes()) for folder in (bundle, runtime))
+    # THEN preparing the copy changed nothing and both bind every file and the verifier
+    files = {"dist/brewdoc.whl", "dist/brewdoc.tar.gz", *("ci-package/" + name for name in (
+        "runtime-requirements.txt", "render-js-requirements.txt", "build-constraints.txt", "inspection-api.json", "inspection.json"))}
+    assert ((bundle / "ci-package/manifest.json").read_bytes(), smoke["verification_scope"], full["verification_scope"],
+            full["source"][verification.VERIFIER_SOURCE], smoke["files"] == full["files"], set(full["files"]),
+            smoke["module_sources"], full["module_sources"], verification.inspection_case(runtime, full)["source"]["size"],
+            verification.check_runtime_pair(runtime)) == (
+        smoke_manifest, "smoke", "full", verification.digest(HELPER), True, files, sources, sources, 280, None), \
+        "other Python versions must test the same bytes as the package job"
 
 
-@pytest.mark.parametrize("damage", [
-    lambda actual: (actual[0], {**actual[1], "inspection": {**actual[1]["inspection"], "findings": -1}}, actual[2]),
-    lambda actual: (actual[0], {**actual[1], "artifacts": [
-        {**actual[1]["artifacts"][0], "sha256": "0" * 64}, *actual[1]["artifacts"][1:]]}, actual[2]),
-    lambda actual: (actual[0], {**actual[1], "artifacts_total": 1}, actual[2]),
-    lambda actual: (actual[0], actual[1], actual[2].replace("- Scripts: 1", "- Scripts: 2", 1)),
-    lambda actual: (actual[0], actual[1], actual[2] + "unbound extra content\n"),
-], ids=["receipt", "report-artifact", "artifacts-total", "summary-line", "unknown-extra-content"])
-def test_installed_projection_requires_exact_source_bound_inspection_before_legacy_seals(tmp_path, damage):
-    # GIVEN a valid full inspected output and its unchanged readable projection
+def test_consumer_refuses_a_changed_bundle_before_the_first_command(tmp_path, monkeypatch, sealed):
+    # GIVEN copies of the sealed bundle with one change each
+    checkout, bundle, _modules, _manifest = sealed
+    monkeypatch.setattr(verification, "command", lambda *arguments: pytest.fail("a changed bundle reached a command"))
+    seal, stale = "Inspection fixture authority source seal is missing or invalid", "Inspection fixture authority differs from the producer checkout"
+    modules_seal = "Package module source seal is missing or invalid"
+
+    def manifest(change):
+        """Change the sealed manifest."""
+        return lambda source, folder: change_manifest(folder, change)
+
+    def authority(damage):
+        """Change the seal or the bytes of the fixture source."""
+        return lambda source, folder: damage_fixture_authority(source, folder, damage)
+
+    def write(name, payload):
+        """Change one file of the checkout."""
+        return lambda source, folder: (source / name).write_bytes(payload)
+
+    smoke = {
+        "new module": (write("src/brewdoc/new_reader.py", b"new=True\n"), "Current package module sources differ from the producer"),
+        "no module map": (manifest(lambda data: data.pop("module_sources")), modules_seal),
+        "no module digest": (manifest(lambda data: data.pop("module_sources_sha256")), modules_seal),
+        "no authority": (authority("missing"), seal), "malformed authority": (authority("malformed"), seal),
+        "foreign authority": (authority("foreign"), stale), "changed authority": (authority("changed-current"), stale),
+        "no builder seal": (manifest(lambda data: data["source"].pop("tests/test_biff.py")),
+                            "Inspection builder authority source seal is missing or invalid"),
+        "changed builder": (write("tests/test_biff.py", b"changed"), "Inspection builder authority differs from the producer checkout"),
+        "changed lock": (write("uv.lock", b"changed"), "Consumer manifests differ from the producer checkout"),
+        "changed archive": (lambda source, folder: (folder / "dist/brewdoc.whl").write_bytes(b"changed"),
+                            "Artifact bytes changed: dist/brewdoc.whl"),
+        "no packet": (manifest(lambda data: data.pop("inspection")), "Required package inspection packet is missing"),
+        "foreign packet seal": (manifest(lambda data: data["inspection"].update(size=1)), "Package inspection packet seal is invalid"),
+        "no fixture packet": (manifest(lambda data: data.pop("inspection_api")), "Inspection fixture packet seal is missing or invalid"),
+        "other scope": (manifest(lambda data: data.pop("verification_scope")),
+                        "Requested installed verification scope differs from its producer")}
+    full = {
+        "other scope": (manifest(lambda data: data.update(verification_scope="smoke")),
+                        "Requested installed verification scope differs from its producer"),
+        "no verifier hash": (manifest(lambda data: data["source"].pop(verification.VERIFIER_SOURCE)),
+                             "Full installed verification requires the verifier source hash"),
+        "other verifier": (manifest(lambda data: data["source"].update({verification.VERIFIER_SOURCE: "0" * 64})),
+                           "Installed verifier source differs from the producer"),
+        "foreign smoke pair": (lambda source, folder: damage_fixture_authority(source, folder.parent, "foreign"),
+                               "Compatibility fixture authority differs from the smoke pair")}
+    # WHEN the consumer verifies each copy
+    actual = {}
+    for scope, rows in (("smoke", smoke), ("full", full)):
+        for number, (name, (change, _message)) in enumerate(rows.items()):
+            source, copied = (tmp_path / f"{scope}-{number}" / item for item in ("checkout", "bundle"))
+            shutil.copytree(checkout, source)
+            shutil.copytree(bundle, copied)
+            folder = {"smoke": copied, "full": copied / "ci-runtime"}[scope]
+            change(source, folder)
+            actual[scope, name] = refusal(verification.verify, source, folder, smoke=scope == "smoke")
+    # THEN each change is refused for its own reason
+    assert actual == {(scope, name): message for scope, rows in (("smoke", smoke), ("full", full))
+                      for name, (_change, message) in rows.items()}, "nothing may be installed from a changed bundle"
+
+
+def test_runtime_copy_must_match_the_smoke_pair_in_both_directions(tmp_path, monkeypatch, sealed):
+    # GIVEN copies of the sealed bundle in which one side differs but stays valid on its own
+    checkout, bundle, _modules, _manifest = sealed
+    monkeypatch.setattr(verification, "command", lambda *arguments: pytest.fail("a changed bundle reached a command"))
+    pair = "Compatibility distributions differ from the smoke pair"
+    seal = "Inspection fixture authority source seal is missing or invalid"
+
+    def replace(folder, name, payload):
+        """Replace one sealed file and seal it again."""
+        (folder / name).write_bytes(payload)
+        identity = {"size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
+        change_manifest(folder, lambda data: (data["files"].update({name: identity}),
+                                              name.endswith("inspection.json") and data["inspection"].update(identity)))
+
+    def packet(source, folder):
+        """Seal the packet of another main commit."""
+        value = json.loads((folder / "ci-package/inspection.json").read_bytes()) | {"source_sha": "b" * 40}
+        replace(folder, "ci-package/inspection.json", verification.canonical_json(value))
+        change_manifest(folder, lambda data: data.update(checkout_sha="b" * 40))
+
+    copies = {
+        "unchanged": (lambda source, folder: None, "accepted"),
+        "other archive": (lambda source, folder: replace(folder / "ci-runtime", "dist/brewdoc.whl", b"changed"), pair),
+        "other archive seal": (lambda source, folder: change_manifest(
+            folder / "ci-runtime", lambda data: data["files"]["dist/brewdoc.whl"].update(sha256="0" * 64)), pair),
+        "no smoke authority": (lambda source, folder: damage_fixture_authority(source, folder, "missing"), seal),
+        "no runtime authority": (lambda source, folder: damage_fixture_authority(source, folder / "ci-runtime", "missing"), seal),
+        "foreign runtime authority": (lambda source, folder: damage_fixture_authority(source, folder / "ci-runtime", "foreign"),
+                                      "Compatibility fixture authority differs from the smoke pair"),
+        "packet of another commit": (lambda source, folder: packet(source, folder / "ci-runtime"),
+                                     "Compatibility inspection packet or builder authorities differ")}
+    producers = {
+        "new module": (lambda source, folder: (source / "src/brewdoc/new_reader.py").write_bytes(b"new=True\n"),
+                       "Current package module sources differ from the producer"),
+        "changed authority": (lambda source, folder: damage_fixture_authority(source, folder, "changed-current"),
+                              "Inspection fixture authority differs from the producer checkout"),
+        "changed lock": (lambda source, folder: (source / "uv.lock").write_bytes(b"changed"),
+                         "Compatibility sources differ from the producer checkout")}
+    # WHEN the pair is compared, or the copy is prepared again from a changed checkout
+    actual, created = {}, {}
+    for number, (name, (change, _message)) in enumerate({**copies, **producers}.items()):
+        source, copied = (tmp_path / str(number) / item for item in ("checkout", "bundle"))
+        shutil.copytree(checkout, source)
+        shutil.copytree(bundle, copied)
+        change(source, copied)
+        if name in copies:
+            actual[name] = refusal(verification.check_runtime_pair, copied / "ci-runtime")
+        else:
+            shutil.rmtree(copied / "ci-runtime")
+            actual[name] = refusal(verification.prepare_runtime, source, copied)
+            created[name] = (copied / "ci-runtime").exists()
+    # THEN other Python versions never test other bytes
+    assert (actual, created) == ({name: message for name, (_change, message) in {**copies, **producers}.items()},
+                                 dict.fromkeys(producers, False)), "the runtime copy must stay bound to the smoke pair"
+
+
+def public_api_case(tmp_path):
+    """Reuse the actual explicit producer builder and real public source bytes."""
+    expected = pack_script("build_standalone").inspection_api_case(CHECKOUT)
+    source = tmp_path / expected["path"]
+    source.write_bytes(base64.b64decode(expected["source"]["bytes_base64"], validate=True))
+    return source, expected
+
+
+def test_public_inspection_api_evidence_is_exact_and_every_change_is_refused(tmp_path):
+    # GIVEN the reviewed 280-byte page and the evidence that the real API returns for it
+    source, expected = public_api_case(tmp_path)
+    observed = verification.probe_inspection_api(source, expected)
+    identity = {"name": "passive.html", "suffix": ".html", "kind": "local", "byte_size": 280,
+                "sha256": "768097c9c8cdf58f7fcce7e99fde2ccb7dafd245e562508aa2c7db190de5ba4b"}
+    assert (observed["source"], len(observed["artifacts"]), base64.b64decode(observed["script"]["bytes_base64"])) == (
+        identity, 5, SCRIPT), "the API must return the literal script of the page"
+    file = verification.inspection_file
+    report = json.loads(base64.b64decode(observed["report"]["bytes_base64"]))
+    renamed = {**report, "source": {**identity, "name": "foreign.html"}}
+    silent = {**report, "findings": []}
+    differs = "Installed inspection API report or source differs"
+    listed = "Installed inspection API artifact list or script differs"
+    rows = {"unchanged": ({}, "accepted"),
+            "foreign source": ({"source": {**identity, "name": "foreign.html"}}, differs),
+            "foreign report": ({"report": file(verification.canonical_json(renamed))}, differs),
+            "lost finding": ({"report": file(verification.canonical_json(silent))},
+                             "Installed inspection API lost literal source evidence"),
+            "artifact order": ({"artifacts": observed["artifacts"][::-1]}, listed),
+            "script": ({"script": file(SCRIPT.replace(b"static", b"broken"), key=observed["script"]["key"])}, listed),
+            "unknown key": ({"unknown_key": ""}, "Installed inspection API unknown-key refusal differs"),
+            "extra field": ({"extra": 1}, "Installed inspection API evidence is missing or malformed")}
+    # WHEN the parent admits evidence with one change, or none at all
+    actual = {name: refusal(verification.check_inspection_api, {**observed, **change}, expected) for name, (change, _m) in rows.items()}
+    actual["no evidence"] = refusal(verification.check_inspection_api, None, expected)
+    # THEN resealed foreign bytes do not help
+    assert actual == {name: message for name, (_change, message) in rows.items()} | {
+        "no evidence": "Installed inspection API evidence is missing or malformed"}, "the API evidence must match the reviewed page"
+
+
+def test_installed_api_probe_refuses_missing_unstable_or_silent_functions(tmp_path, monkeypatch):
+    # GIVEN the real API with one broken function at a time
+    import brewdoc
+
+    source, expected = public_api_case(tmp_path)
+    read, listing = brewdoc.read_document_artifact, brewdoc.list_document_artifacts
+    reports = iter([read(source, "inspection/report"), read(source, "inspection/report") + b" "])
+
+    def broken(key, replacement):
+        """Answer one key wrongly and all others truthfully."""
+        return {"read_document_artifact": lambda path, name: replacement() if name == key else read(path, name)}
+
+    rows = {"unstable report": (broken("inspection/report", lambda: next(reports)), "Installed inspection API report is not repeatable"),
+            "accepted unknown key": (broken("inspection/missing", lambda: b""), "Installed inspection API accepted an unknown key"),
+            "short listing": ({"list_document_artifacts": lambda path: listing(path)[:-1]},
+                              "Installed inspection API artifact list or script differs"),
+            "untyped listing": ({"list_document_artifacts": lambda path: list(listing(path))},
+                                "Installed inspection API did not return ArtifactRef values")}
+    # WHEN the probe runs in a fresh installation
+    actual = {}
+    for name, (changes, _message) in rows.items():
+        with monkeypatch.context() as patch:
+            for function, replacement in changes.items():
+                patch.setattr(brewdoc, function, replacement)
+            actual[name] = refusal(verification.probe_inspection_api, source, expected)
+    with monkeypatch.context() as patch:
+        patch.delitem(brewdoc._MODULES, "inspect_document")
+        patch.delattr(brewdoc, "inspect_document", raising=False)
+        actual["missing function"] = refusal(verification.probe_inspection_api, source, expected)
+    # THEN no broken function passes
+    assert actual == {name: message for name, (_changes, message) in rows.items()} | {
+        "missing function": "Installed public inspection API is unavailable"}, "users must get all three inspection functions"
+
+
+def test_changed_inspection_evidence_cannot_hide_behind_unchanged_readable_text(tmp_path):
+    # GIVEN a real result and the readable text that the older seal compares
     import brewdoc
 
     source = tmp_path / "source.html"
     source.write_bytes(b"<p>readable</p><script>literal();</script>")
-    actual = brewdoc.run(source)
-    expected = brewdoc.render_html(source)[0]
-    assert verification.checked_projection(source, actual) == (
-        0, {key: [] if key == "artifacts" else value for key, value in actual[1].items()
-            if key not in ("inspection", "artifacts_total")},
-        expected,
-    ), "unchanged source-bound evidence must pass before readable seals are considered"
-    # WHEN a receipt field, artifact hash, summary line or unbound suffix changes
-    altered = damage(copy.deepcopy(actual))
-    # THEN a matching readable prefix cannot excuse changed inspection evidence
-    with pytest.raises(ValueError, match="^Installed inspection differs from source-bound evidence$"):
-        verification.checked_projection(source, altered)
+    code, receipt, markdown = brewdoc.run(source)
+    legacy = {key: [] if key == "artifacts" else value for key, value in receipt.items() if key not in ("inspection", "artifacts_total")}
+    assert verification.checked_projection(source, (code, receipt, markdown)) == (0, legacy, brewdoc.render_html(source)[0]), \
+        "unchanged evidence passes and leaves the readable text"
+    rows = {"finding count": ({**receipt, "inspection": {**receipt["inspection"], "findings": -1}}, markdown),
+            "report hash": ({**receipt, "artifacts": [{**receipt["artifacts"][0], "sha256": "0" * 64}]}, markdown),
+            "artifact total": ({**receipt, "artifacts_total": 1}, markdown),
+            "summary line": (receipt, markdown.replace("- Scripts: 1", "- Scripts: 2", 1)),
+            "added text": (receipt, markdown + "unbound extra content\n")}
+    # WHEN one part of the result changes
+    actual = {name: refusal(verification.checked_projection, source, (code, *row)) for name, row in rows.items()}
+    # THEN it is refused
+    assert actual == dict.fromkeys(rows, "Installed inspection differs from source-bound evidence"), "every added part is bound to the source"
 
 
-@pytest.mark.parametrize("change", [
-    {"implementation": "PyPy"}, {"version": "3.13.14"}, {"system": "Darwin"},
-    {"machine": "aarch64"}, {"libc": ["musl", "1.2.5"]}, {"soabi": ""},
-    {"gil_disabled": True}, {"pointer_bits": 32}, {"abi_flags": "t"},
-    {"os_name": "debian"}, {"os_version": "24.04"}, {"soabi": "cpython-314-x86_64-linux-gnu"},
-])
-def test_expected_runtime_rejects_wrong_interpreter_platform_or_abi(change):
-    # GIVEN the requested CPython/glibc cell with one incompatible observation
-    identity = {"implementation": "CPython", "version": "3.13.15", "system": "Linux",
-                "machine": "x86_64", "libc": ["glibc", "2.35"], "soabi": "cpython-313-x86_64-linux-gnu",
-                "os_name": "ubuntu", "os_version": "22.04",
-                "gil_disabled": False, "pointer_bits": 64, "abi_flags": ""}
-    # WHEN parent or installed child identity is admitted
-    # THEN the selected compatibility cell cannot be silently substituted
-    with pytest.raises(ValueError, match="^Installed verification runtime differs from the selected cell$"):
-        verification.check_runtime({**identity, **change}, "3.13.15", "linux-x64")
+def test_only_the_selected_interpreter_and_runner_pass():
+    # GIVEN the three runners of CI, whose Linux system is the pinned runner
+    runner = json.loads((CHECKOUT / ".github/distribution.json").read_text(encoding="utf-8"))["targets"]["linux-x64"]["runner"]
+    normal = {"implementation": "CPython", "gil_disabled": False, "pointer_bits": 64, "abi_flags": ""}
+    linux = {**normal, "version": "3.13.15", "system": "Linux", "machine": "x86_64", "libc": ["glibc", "2.43"],
+             "soabi": "cpython-313-x86_64-linux-gnu", "os_name": "ubuntu", "os_version": runner.removeprefix("ubuntu-")}
+    macos = {**normal, "version": "3.15.3", "system": "Darwin", "machine": "arm64", "libc": ["", ""],
+             "soabi": "cpython-315-darwin", "os_name": "Darwin", "os_version": "15.8.1"}
+    windows = {**normal, "version": "3.14.7", "system": "Windows", "machine": "AMD64", "libc": ["", ""],
+               "soabi": "cp314-win_amd64", "os_name": "Windows Server 2025 Datacenter", "os_version": "10.0.26100"}
+    changes = ({"implementation": "PyPy"}, {"version": "3.13.14"}, {"system": "Darwin"}, {"machine": "aarch64"},
+               {"libc": ["musl", "1.2.5"]}, {"soabi": "cpython-314-x86_64-linux-gnu"}, {"gil_disabled": True}, {"pointer_bits": 32},
+               {"abi_flags": "t"}, {"os_name": "debian"}, {"os_version": "24.04"})
+    # WHEN each identity is compared with its cell of the matrix
+    accepted = [refusal(verification.check_runtime, identity, identity["version"], target)
+                for identity, target in ((linux, "linux-x64"), (macos, "macos-arm64"), (windows, "windows-x64"))]
+    refused = {str(change): refusal(verification.check_runtime, {**linux, **change}, "3.13.15", "linux-x64") for change in changes}
+    # THEN no other interpreter, system or ABI can stand in
+    assert (accepted, refused) == (["accepted"] * 3, dict.fromkeys(
+        map(str, changes), "Installed verification runtime differs from the selected cell")), "a compatibility result must name its real runtime"
 
 
-@pytest.mark.parametrize("version,target,system,machine,libc,soabi,os_name,os_version", [
-    ("3.13.15", "linux-x64", "Linux", "x86_64", ["glibc", "2.35"], "cpython-313-x86_64-linux-gnu", "ubuntu", "22.04"),
-    ("3.15.3", "macos-arm64", "Darwin", "arm64", ["", ""], "cpython-315-darwin", "Darwin", "15.8.1"),
-    ("3.14.7", "windows-x64", "Windows", "AMD64", ["", ""], "cp314-win_amd64", "Windows Server 2025 Datacenter", "10.0.26100"),
-])
-def test_expected_runtime_accepts_the_exact_selected_cells(version, target, system, machine, libc, soabi, os_name, os_version):
-    # GIVEN the normal-GIL CPython identity for a selected native runner
-    identity = {"implementation": "CPython", "version": version, "system": system,
-                "machine": machine, "libc": libc, "soabi": soabi, "gil_disabled": False,
-                "os_name": os_name, "os_version": os_version,
-                "pointer_bits": 64, "abi_flags": ""}
-    # WHEN the identity is checked
-    actual = verification.check_runtime(identity, version, target)
-    # THEN all three representative cells are admitted exactly
-    assert actual is None, "the observed interpreter must match its requested cell"
-
-
-@pytest.mark.parametrize("change", [
-    {"reason": "unrelated failure"}, {"file_ok": True}, {"receipt_schema": "brewdoc.receipt/1"},
-    {"acquisition": {"refusal_stage": "connect", "counts": {"requests": 0}}},
-    {"acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 1}}},
-])
-def test_js_prerequisite_receipt_rejects_wrong_reason_stage_or_requests(change):
-    # GIVEN a superficially refused JS call with one incorrect contract field
-    receipt = {"reason": "JavaScript engine unavailable", "file_ok": False,
-               "receipt_schema": "brewdoc.receipt/2",
+def test_missing_engine_must_stop_before_any_request():
+    # GIVEN the receipt of a missing engine
+    receipt = {"reason": "JavaScript engine unavailable", "file_ok": False, "receipt_schema": "brewdoc.receipt/2",
                "acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}
-    # WHEN a missing or unsupported engine result is consumed
-    # THEN another error cannot be accepted as the intended prerequisite refusal
-    with pytest.raises(ValueError, match="^Unavailable JS prerequisite refusal changed$"):
-        verification.check_js_refusal({**receipt, **change})
-
-
-def test_full_verifier_rejects_missing_source_hash(tmp_path, monkeypatch):
-    # GIVEN a full producer manifest that does not bind verifier behavior
-    (tmp_path / "ci-package").mkdir()
-    manifest = {"verification_scope": "full", "files": {}, "source": {}}
-    (tmp_path / "ci-package/manifest.json").write_text(json.dumps(manifest))
-    monkeypatch.setattr(verification, "command", lambda *args: pytest.fail("unsealed verifier reached installation"))
-    # WHEN full verification begins
-    # THEN missing verifier provenance fails before any command
-    with pytest.raises(ValueError, match="^Full installed verification requires the verifier source hash$"):
-        verification.verify(tmp_path, tmp_path)
-
-
-def test_full_verifier_rejects_changed_executed_verifier_before_installation(tmp_path, monkeypatch):
-    # GIVEN a producer hash that differs from the executing verification script
-    (tmp_path / "ci-package").mkdir()
-    manifest = {"verification_scope": "full", "files": {}, "source": {verification.VERIFIER_SOURCE: "0" * 64}}
-    (tmp_path / "ci-package/manifest.json").write_text(json.dumps(manifest))
-    monkeypatch.setattr(verification, "command", lambda *args: pytest.fail("verifier drift reached installation"))
-    # WHEN full verification starts
-    # THEN the actual executing verifier must retain producer identity
-    with pytest.raises(ValueError, match="^Installed verifier source differs from the producer$"):
-        verification.verify(tmp_path, tmp_path)
-
-
-@pytest.mark.parametrize("change", ["archive", "manifest"])
-def test_runtime_pair_rejects_independently_sealed_different_archives_or_manifest(tmp_path, change):
-    # GIVEN smoke and compatibility pairs whose separate seals remain internally valid
-    runtime = tmp_path / "ci-runtime"
-    for folder, scope in ((tmp_path, "smoke"), (runtime, "full")):
-        (folder / "dist").mkdir(parents=True)
-        (folder / "ci-package").mkdir()
-        for name in ("brewdoc.whl", "brewdoc.tar.gz"):
-            (folder / "dist" / name).write_bytes(b"original")
-        manifest = {"verification_scope": scope, "files": {"dist/" + name: {
-            "size": 8, "sha256": verification.digest(folder / "dist" / name)}
-            for name in ("brewdoc.whl", "brewdoc.tar.gz")}}
-        (folder / "ci-package/manifest.json").write_text(json.dumps(manifest))
-    selected = runtime / "dist/brewdoc.whl"
-    replacements = {"archive": b"modified", "manifest": b"original"}
-    selected.write_bytes(replacements[change])
-    manifest_path = runtime / "ci-package/manifest.json"
-    manifest = json.loads(manifest_path.read_text())
-    hashes = {"archive": verification.digest(selected), "manifest": "0" * 64}
-    manifest["files"]["dist/brewdoc.whl"]["sha256"] = hashes[change]
-    manifest_path.write_text(json.dumps(manifest))
-    # WHEN both archive identities are admitted together
-    # THEN separately valid but different package bytes or seals cannot claim one built pair
-    with pytest.raises(ValueError, match="^Compatibility distributions differ from the smoke pair$"):
-        verification.check_runtime_pair(runtime)
-
-
-def test_installed_article_probe_checks_api_cli_success_and_preserved_refusal(tmp_path, monkeypatch):
-    # GIVEN an isolated directory and the real entry point
-    import os
-
-    monkeypatch.chdir(tmp_path)
-    console = Path(sysconfig.get_path("scripts")) / ("brewdoc.exe" if os.name == "nt" else "brewdoc")
-    # WHEN the article consumer probe runs
-    actual = verification.probe_article(str(console))
-    # THEN API and console agree on selection, body-only, fallback and output-preserving refusal
-    assert ([row["exit"] for row in actual["cli"]], actual["fallback"]["article_fallback"],
-            actual["refusal"]["reason"], (tmp_path / "article.md").read_bytes()) == (
-        [0, 0, 0, 0, 1], True, "--article is an HTML-only option", b"existing output\n"), \
-        "installed article mode must exercise selection, body-only, fallback and refusal preservation"
-
-
-def test_runtime_preparation_copies_the_built_pair_without_changing_root_smoke(tmp_path, monkeypatch):
-    # GIVEN an already sealed smoke pair and locked producer inputs
-    checkout, bundle, _modules = module_pair(tmp_path)
-    monkeypatch.setattr(verification, "command", fake_package_command)
-    verification.prepare(checkout, bundle, smoke=True)
-    root_manifest = bundle / "ci-package/manifest.json"
-    original = root_manifest.read_bytes()
-    fixture = (bundle / "ci-package/inspection-api.json").read_bytes()
-    monkeypatch.setattr(verification.importlib.util, "spec_from_file_location",
-                        lambda *args: pytest.fail("runtime copy regenerated fixture authority"))
-    # WHEN the full runtime bundle is prepared from the existing pair
-    verification.prepare_runtime(checkout, bundle)
-    # THEN full provenance binds the verifier and actual pair hashes match root smoke
-    runtime = bundle / "ci-runtime"
-    full = json.loads((runtime / "ci-package/manifest.json").read_text())
-    assert (root_manifest.read_bytes(), full["verification_scope"], full["source"][verification.VERIFIER_SOURCE],
-            (runtime / "ci-package/inspection-api.json").read_bytes(), verification.check_runtime_pair(runtime)) == (
-        original, "full", verification.digest(checkout / verification.VERIFIER_SOURCE), fixture, None), \
-        "preparing runtime compatibility must preserve the root smoke and seal unchanged distribution bytes"
+    changes = ({"reason": "unrelated failure"}, {"file_ok": True}, {"receipt_schema": "brewdoc.receipt/1"},
+               {"acquisition": {"refusal_stage": "connect", "counts": {"requests": 0}}},
+               {"acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 1}}})
+    # WHEN one field differs
+    actual = {str(change): refusal(verification.check_js_refusal, {**receipt, **change}) for change in ({}, *changes)}
+    # THEN another failure does not count as this refusal
+    assert actual == {"{}": "accepted", **dict.fromkeys(map(str, changes), "Unavailable JS prerequisite refusal changed")}, \
+        "a page must not be requested without an engine"
 
 
 def _windows_inventory():
     rows = []
-    for name in ("brewdoc/_vendor/quickjs-windows-x64.dll", "brewdoc/_vendor/quickjs-windows-x64-LICENSE.txt"):
-        path = HELPER.parents[2] / "src" / name
+    for name in verification.WINDOWS_ENGINE:
+        path = CHECKOUT / "src" / name
         rows.append({"path": "site/" + name, "bytes": path.stat().st_size, "sha256": verification.digest(path)})
     return rows
 
 
-def test_url_runtime_counts_every_engine_and_script_byte_up_to_its_exact_limit():
-    # GIVEN the actual two Windows files and other JavaScript support up to the precise byte limit
-    inventory = _windows_inventory() + [{"path": "site/engine.so", "bytes": 10_000_000 - 686_329, "sha256": "0" * 64}]
-    # WHEN the installed files are admitted
-    actual = verification.check_url_runtime(inventory, "site")
-    # THEN the whole total is reported and one more byte is refused
-    assert actual == 10_000_000, "the Windows files count like every other file"
-    with pytest.raises(ValueError, match="^Installed URL runtime exceeds its size budget: 10000001 > 10000000 bytes$"):
-        verification.check_url_runtime(inventory + [{"path": "site/extra", "bytes": 1, "sha256": "0" * 64}], "site")
+def test_url_runtime_has_an_exact_limit_and_the_pinned_windows_engine():
+    # GIVEN the two real Windows files and other JavaScript support up to the limit
+    dll, license_row = _windows_inventory()
+    rest = {"path": "site/engine.so", "bytes": 10_000_000 - 686_329, "sha256": "0" * 64}
+    engine = "Installed Windows engine or notice identity differs"
+    rows = {"at the limit": ([dll, license_row, rest], "accepted"),
+            "one byte more": ([dll, license_row, {**rest, "bytes": rest["bytes"] + 1}],
+                              "Installed URL runtime exceeds its size budget: 10000001 > 10000000 bytes"),
+            "engine size": ([{**dll, "bytes": 678_913}, license_row], engine),
+            "engine hash": ([{**dll, "sha256": "0" * 64}, license_row], engine),
+            "engine missing": ([license_row], engine)}
+    # WHEN the inventory of an installation is admitted
+    actual = {name: refusal(verification.check_url_runtime, inventory, "site") for name, (inventory, _message) in rows.items()}
+    # THEN every byte counts and no other engine passes
+    assert actual == {name: message for name, (_inventory, message) in rows.items()}, "the reviewed engine and size must stay"
 
 
 @pytest.mark.skipif(verification.sys.platform == "win32", reason="Windows uses the bundled DLL without an engine package")
 def test_url_runtime_counts_the_real_engine_package_and_the_bundled_scripts(monkeypatch):
     # GIVEN the installed engine with its own RECORD and the source tree of the editable package
-    source = HELPER.parents[2] / "src"
+    source = CHECKOUT / "src"
     engine = verification.importlib.metadata.distribution("quickjs-ng")
     rows = [row for row in csv.reader(engine.read_text("RECORD").splitlines()) if not row[0].endswith(".pyc")]
     assert sum(name.endswith(".so") for name, *_rest in rows) == 1, "the package brings one native engine"
@@ -807,341 +727,192 @@ def test_url_runtime_counts_the_real_engine_package_and_the_bundled_scripts(monk
     actual = verification.installed_url_runtime(True)
     # THEN no engine or script file is left out and nothing else is counted
     assert ({Path(source.anchor, item["path"]): item["bytes"] for item in actual["inventory"]},
-            actual["added_installed_bytes"]) == (expected, sum(expected.values())), (
-        "the size limit must cover every file that --url needs")
+            actual["added_installed_bytes"]) == (expected, sum(expected.values())), "the size limit must cover every file that --url needs"
 
 
-def test_vendored_script_library_is_the_file_that_its_recipe_and_notice_name():
-    # GIVEN the rebuild recipe and the notice that ships beside the library
-    recipe = pack_script("build_linkedom")
-    notice = recipe.WORKER.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
-    # WHEN the vendored file is identified
-    actual = verification.digest(recipe.WORKER)
-    # THEN both name exactly this file and its upstream archive
-    assert (actual, f"Included worker SHA256: {actual}\n" in notice, f"Archive SHA256: {recipe.LINKEDOM[1]}\n" in notice) == (
-        recipe.WORKER_SHA256, True, True), "an unreviewed library must not ship under the old notice"
+def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
+    # GIVEN the rebuild recipe of the script library and the comparison script of the PDF reader
+    worker, reader = pack_script("build_linkedom"), pack_script("build_pdfplumber")
+    notices = [path.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8") for path in (worker.WORKER, reader.COPY)]
+    # WHEN the vendored files are identified
+    library, files = verification.digest(worker.WORKER), reader.copied()
+    # THEN recipe and notice name exactly these files and their upstream archives
+    assert (library, f"Included worker SHA256: {library}\n" in notices[0], f"Archive SHA256: {worker.LINKEDOM[1]}\n" in notices[0],
+            reader.identity(files), "LICENSE.txt" in files,
+            f"Source: {reader.SOURCE}\nArchive SHA256: {reader.SOURCE_SHA256}\n" in notices[1]) == (
+        worker.WORKER_SHA256, True, True, reader.COPY_SHA256, True, True), "no unreviewed or edited copy may ship under the old notice"
 
 
-def test_copied_pdf_reader_is_the_one_that_its_recipe_and_notice_name():
-    # GIVEN the comparison script, the notice and the license that ships beside the copy
-    recipe = pack_script("build_pdfplumber")
-    notice = recipe.COPY.with_name("THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
-    # WHEN every file of the copy is identified
-    files = recipe.copied()
-    # THEN no file was edited, added or lost since it was compared with the source package
-    assert (recipe.identity(files), "LICENSE.txt" in files, f"Source: {recipe.SOURCE}\nArchive SHA256: {recipe.SOURCE_SHA256}\n" in notice) == (
-        recipe.COPY_SHA256, True, True), "local changes belong in BrewDoc's own modules"
-
-
-@pytest.mark.parametrize("change", [{"bytes": 678_913}, {"sha256": "0" * 64}, {"path": "other/quickjs-windows-x64.dll"}])
-def test_url_runtime_rejects_an_altered_or_missing_windows_engine(change):
-    # GIVEN a complete inventory of the two pinned files
-    rows = _windows_inventory()
-    # WHEN the DLL changes or is absent
-    # THEN a substitute never passes for the reviewed engine
-    with pytest.raises(ValueError, match="Windows engine"):
-        verification.check_url_runtime([rows[0] | change, rows[1]], "site")
-
-
-@pytest.mark.parametrize("system,machine,sizes,outcome", [
-    ("darwin", "arm64", {"brewdoc": 39_999_999, "extra": 1}, contextlib.nullcontext()),
-    ("darwin", "arm64", {"brewdoc": 40_000_000, "extra": 1},
-     pytest.raises(ValueError, match="^macOS ARM64 installation exceeds its size budget: 40000001 > 40000000 bytes$")),
-    ("linux", "aarch64", {"brewdoc": 50_000_000}, contextlib.nullcontext()),
-], ids=["exact-limit", "one-byte-more", "other-platform"])
-def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch, system, machine, sizes, outcome):
-    # GIVEN installed distributions of known size on one platform
-    monkeypatch.setattr(verification.sys, "platform", system)
-    monkeypatch.setattr(verification.platform, "machine", lambda: machine)
+def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
+    # GIVEN installed distributions of known size on two platforms
+    limit = "macOS ARM64 installation exceeds its size budget: 40000001 > 40000000 bytes"
+    rows = {"at the limit": ("darwin", "arm64", 39_999_999, "accepted"), "one byte more": ("darwin", "arm64", 40_000_000, limit),
+            "other platform": ("linux", "aarch64", 50_000_000, "accepted")}
     monkeypatch.setattr(verification.importlib.metadata, "distributions",
-                        lambda: [types.SimpleNamespace(metadata={"Name": name}) for name in sizes])
+                        lambda: [types.SimpleNamespace(metadata={"Name": name}) for name in ("brewdoc", "extra")])
     monkeypatch.setattr(verification, "_distribution_files", lambda name: name)
-    monkeypatch.setattr(verification, "_file_records", lambda name: [{"bytes": sizes[name]}])
     # WHEN the consumer sums what pip installed
+    actual = {}
+    for name, (system, machine, size, _message) in rows.items():
+        monkeypatch.setattr(verification.sys, "platform", system)
+        monkeypatch.setattr(verification.platform, "machine", lambda machine=machine: machine)
+        monkeypatch.setattr(verification, "_file_records", lambda package, size=size: [{"bytes": {"brewdoc": size, "extra": 1}[package]}])
+        actual[name] = refusal(verification.installed_sizes)
     # THEN every package counts
-    with outcome:
-        assert verification.installed_sizes() == sizes, "every distribution keeps its own reported size"
+    assert actual == {name: row[-1] for name, row in rows.items()}, "the whole installation has one reviewed limit"
 
 
-@pytest.mark.parametrize("system,machine,implementation,version,expected", [
-    ("darwin", "arm64", "CPython", (3, 12), True),
-    ("linux", "x86_64", "CPython", (3, 13), True),
-    ("linux", "aarch64", "CPython", (3, 14), True),
-    ("darwin", "x86_64", "CPython", (3, 14), False),
-    ("win32", "AMD64", "CPython", (3, 13), False),
-    ("linux", "x86_64", "CPython", (3, 15), True),
-    ("linux", "x86_64", "CPython", (3, 16), False),
-    ("linux", "aarch64", "PyPy", (3, 12), False),
-])
-def test_default_and_compatibility_extra_require_the_same_engine(monkeypatch, system, machine, implementation,
-                                                              version, expected):
-    # GIVEN the compatibility extra and an isolated platform identity
-    from email.message import Message
-
+def test_engine_is_expected_on_the_same_platforms_with_and_without_the_extra(monkeypatch):
+    # GIVEN the compatibility extra and the platforms of the dependency marker
     metadata = Message()
     metadata["Provides-Extra"] = "render-js"
     monkeypatch.setattr(verification.importlib.metadata, "metadata", lambda name: metadata)
-    monkeypatch.setattr(verification, "sys", types.SimpleNamespace(platform=system, version_info=version))
-    monkeypatch.setattr(verification.platform, "machine", lambda: machine)
-    monkeypatch.setattr(verification.platform, "python_implementation", lambda: implementation)
     monkeypatch.setattr(verification, "_probe_installed_js", lambda enabled: enabled)
-    # WHEN probing ordinary and compatibility installs
-    results = [verification.probe_js(extra) for extra in (False, True)]
-    # THEN both probes enforce the supported platform marker
-    assert results == [expected, expected], "the compatibility extra must not change native dependencies"
+    rows = {("darwin", "arm64", "CPython", (3, 12)): True, ("linux", "x86_64", "CPython", (3, 15)): True,
+            ("linux", "aarch64", "CPython", (3, 14)): True, ("darwin", "x86_64", "CPython", (3, 14)): False,
+            ("win32", "AMD64", "CPython", (3, 13)): False, ("linux", "x86_64", "CPython", (3, 16)): False,
+            ("linux", "aarch64", "PyPy", (3, 12)): False}
+    # WHEN both forms of the installation are probed
+    actual = {}
+    for system, machine, implementation, version in rows:
+        monkeypatch.setattr(verification, "sys", types.SimpleNamespace(platform=system, version_info=version))
+        monkeypatch.setattr(verification.platform, "machine", lambda machine=machine: machine)
+        monkeypatch.setattr(verification.platform, "python_implementation", lambda implementation=implementation: implementation)
+        actual[system, machine, implementation, version] = [verification.probe_js(extra) for extra in (False, True)]
+    del metadata["Provides-Extra"]
+    # THEN the extra changes nothing, but a package without it is refused
+    assert (actual, refusal(verification.probe_js, True)) == (
+        {row: [expected] * 2 for row, expected in rows.items()}, "Installed distribution lacks the render-js compatibility extra"), \
+        "old install commands with the extra must keep working"
 
 
-@pytest.mark.parametrize("system,machine,abi,enabled", [
-    ("win32", "AMD64", "win-amd64", False),
-    ("linux", "aarch64", "aarch64-linux-musl", True),
-    ("linux", "x86_64", "x86_64-linux-musl", True),
-])
-def test_installed_engine_executes_platform_module_probe(monkeypatch, system, machine, abi, enabled):
-    # GIVEN a Windows DLL or musl Python package on an admitted interpreter
-    from brewdoc import htmljs
-
-    packages = {False: [], True: [types.SimpleNamespace(metadata={"Name": "quickjs-ng"})]}[enabled]
-    monkeypatch.setattr(verification.sys, "platform", system)
-    monkeypatch.setattr(verification.sys.implementation, "_multiarch", abi, raising=False)
-    monkeypatch.setattr(verification.sysconfig, "get_config_var", lambda name: 0)
-    monkeypatch.setattr(verification.platform, "machine", lambda: machine)
-    monkeypatch.setattr(verification.platform, "libc_ver", lambda: ("", ""))
-    monkeypatch.setattr(verification.importlib.metadata, "distributions", lambda: packages)
-    monkeypatch.setattr(verification, "installed_url_runtime", lambda external: {"external": external})
-    monkeypatch.setattr(htmljs, "_check_runtime", lambda: None)
-    monkeypatch.setattr(htmljs, "render", lambda *args, **kwargs: {
-        "html": '<p id="result">42</p>', "capture_status": "settled"})
-    # WHEN validating a supported installation
-    observed = verification.probe_js(False)
-    # THEN the DLL path needs no external package and both paths require completed rendering
-    assert observed == {"external": enabled, "enabled": True, "supported": True, "capture_status": "settled"}, (
-        "Windows and musl must pass the installed module check")
-
-
-@pytest.mark.parametrize("enabled,error,code,stderr,expected_error", [
-    (False, "JS engine failed unexpectedly", 1, b"", "Unavailable JS runtime refusal changed"),
-    (True, "JS guarded stack prerequisite unavailable", 1, b"", "Unavailable JS runtime refusal changed"),
-    (False, "JS runtime unavailable; install brewdoc[render-js]", 0, b"", "CLI exit, receipt, Markdown placement or stderr changed"),
-    (True, "JS installed native prerequisites unsupported", 1, b"warning", "CLI exit, receipt, Markdown placement or stderr changed"),
-])
-def test_optional_refusal_probe_rejects_wrong_direct_reason_exit_or_stderr(monkeypatch, enabled, error, code, stderr, expected_error):
-    # GIVEN a missing engine or an unsupported installed binary with a wrong refusal
+def test_installed_engine_must_render_or_refuse_exactly(monkeypatch):
+    # GIVEN installed engines on platforms that this machine does not have
     import brewdoc
     from brewdoc import htmljs
 
-    monkeypatch.setattr(verification.sys, "platform", "freebsd")
-    monkeypatch.setattr(verification.platform, "machine", lambda: "ARM64")
-    packages = {False: [], True: [types.SimpleNamespace(metadata={"Name": "quickjs-ng"})]}[enabled]
-    monkeypatch.setattr(verification.importlib.metadata, "distributions", lambda: packages)
-    monkeypatch.setattr(verification, "installed_url_runtime", lambda value: {"added_installed_bytes": 1})
-    receipt = {"reason": "JavaScript engine unavailable", "file_ok": False,
-               "route": "html", "receipt_schema": "brewdoc.receipt/2",
+    receipt = {"reason": "JavaScript engine unavailable", "file_ok": False, "route": "html", "receipt_schema": "brewdoc.receipt/2",
                "acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}
-    stdout = (json.dumps(receipt, sort_keys=True) + verification.os.linesep).encode()
-    monkeypatch.setattr(verification.subprocess, "run", lambda *args, **options:
-                        subprocess.CompletedProcess([], code, stdout, stderr))
+    line = (json.dumps(receipt, sort_keys=True) + verification.os.linesep).encode()
+    rendered = {"html": '<p id="result">42</p>', "capture_status": "settled"}
+    absent, unsupported = "JS runtime unavailable; install brewdoc[render-js]", "JS installed native prerequisites unsupported"
+    windows, musl, other = ("win32", "AMD64", "win-amd64"), ("linux", "x86_64", "x86_64-linux-musl"), ("freebsd", "ARM64", "")
+    console = "CLI exit, receipt, Markdown placement or stderr changed"
+    rows = {"windows DLL": (windows, False, None, 1, b"", rendered, "accepted"), "musl package": (musl, True, None, 1, b"", rendered, "accepted"),
+            "stale page": (musl, True, None, 1, b"", {**rendered, "html": "pending"}, "Installed native module/DOM capture changed"),
+            "exact refusal": (other, False, absent, 1, b"", rendered, "accepted"),
+            "other reason": (other, True, "JS engine failed unexpectedly", 1, b"", rendered, "Unavailable JS runtime refusal changed"),
+            "exit 0": (other, False, absent, 0, b"", rendered, console), "stderr": (other, True, unsupported, 1, b"warning", rendered, console),
+            "no refusal": (other, False, None, 1, b"", rendered, "Unsupported or missing optional runtime did not refuse")}
+    monkeypatch.setattr(verification.sysconfig, "get_config_var", lambda name: 0)
+    monkeypatch.setattr(verification.platform, "libc_ver", lambda: ("", ""))
+    monkeypatch.setattr(verification, "installed_url_runtime", lambda enabled: {})
 
-    def refuse():
-        """Raise the observed installed runtime prerequisite error."""
-        raise brewdoc.BrewdocError(error)
+    def check(error):
+        """Refuse with the given reason or admit the engine."""
+        if error:
+            raise brewdoc.BrewdocError(error)
 
-    monkeypatch.setattr(htmljs, "_check_runtime", refuse)
-    # WHEN the complete optional-runtime probe consumes the observations
-    # THEN an unrelated native error or incorrect CLI response cannot pass
-    with pytest.raises(ValueError, match="^" + expected_error + "$"):
-        verification._probe_installed_js(enabled)
+    # WHEN the probe runs with each observation
+    actual = {}
+    for name, ((system, machine, abi), enabled, error, code, stderr, page, _message) in rows.items():
+        with monkeypatch.context() as patch:
+            patch.setattr(verification.sys, "platform", system)
+            patch.setattr(verification.sys.implementation, "_multiarch", abi, raising=False)
+            patch.setattr(verification.platform, "machine", lambda: machine)
+            patch.setattr(verification.importlib.metadata, "distributions",
+                          lambda: [types.SimpleNamespace(metadata={"Name": "quickjs-ng"})] * enabled)
+            patch.setattr(htmljs, "_check_runtime", lambda: check(error))
+            patch.setattr(htmljs, "render", lambda *arguments, **options: page)
+            patch.setattr(verification.subprocess, "run", lambda *arguments, **options: subprocess.CompletedProcess([], code, line, stderr))
+            actual[name] = refusal(verification._probe_installed_js, enabled)
+    actual["package differs"] = refusal(verification._probe_installed_js, "quickjs-ng" not in {
+        item.metadata["Name"].lower() for item in verification.importlib.metadata.distributions()})
+    # THEN neither a silent engine nor another failure passes
+    assert actual == {name: row[-1] for name, row in rows.items()} | {
+        "package differs": "Installed quickjs-ng dependency differs from the platform marker"}, "each platform has one accepted result"
 
 
-def test_subprocess_environment_keeps_cache_but_removes_source_and_interpreter_overrides(monkeypatch):
-    # GIVEN source and virtual-environment overrides alongside an intended uv cache
+def test_install_commands_keep_the_cache_but_lose_every_source_override(monkeypatch):
+    # GIVEN source and environment overrides beside the uv cache
     monkeypatch.setattr(verification.os, "environ", {
-        "PATH": "/bin", "UV_CACHE_DIR": "/cache", "PYTHONPATH": "/source",
-        "PYTHONHOME": "/source", "VIRTUAL_ENV": "/source", "UV_PYTHON": "/source",
-        "UV_PROJECT_ENVIRONMENT": "/source",
-    })
-    # WHEN installation subprocess environment is derived
+        "PATH": "/bin", "UV_CACHE_DIR": "/cache", **dict.fromkeys(
+            ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "UV_PYTHON", "UV_PROJECT_ENVIRONMENT"), "/source")})
+    # WHEN the environment of an install command is built
     actual = verification.clean_environment()
-    # THEN source selection is removed without disabling the package cache
-    assert actual == {"PATH": "/bin", "UV_CACHE_DIR": "/cache"}, (
-        "independent installations must preserve caching but remove source environment selection")
+    # THEN the checkout cannot leak into it
+    assert actual == {"PATH": "/bin", "UV_CACHE_DIR": "/cache"}, "an installation must not see the source tree"
 
 
-@pytest.mark.parametrize("names", [
-    ("a.whl",), ("a.tar.gz",), ("a.whl", "b.whl", "a.tar.gz"),
-    ("a.whl", "a.tar.gz", "credentials.txt"),
-])
-def test_distribution_pair_refuses_missing_duplicate_or_extra_inputs(tmp_path, names):
-    # GIVEN an incomplete or ambiguous publishing directory
-    for name in names:
-        (tmp_path / name).write_bytes(b"test")
-    # WHEN the distribution inputs are selected
-    # THEN ambiguity fails before any installation or publication
-    with pytest.raises(ValueError, match="^dist must contain exactly one wheel and one .tar.gz sdist$"):
-        verification.distributions(tmp_path)
+def test_bundle_holds_one_pair_with_the_sealed_bytes(tmp_path):
+    # GIVEN folders with complete, missing and additional files
+    pair = "dist must contain exactly one wheel and one .tar.gz sdist"
+    folders = {("a.whl", "a.tar.gz"): "accepted", ("a.whl",): pair, ("a.tar.gz",): pair, ("a.whl", "b.whl", "a.tar.gz"): pair,
+               ("a.whl", "a.tar.gz", "credentials.txt"): pair}
+    actual = {}
+    for number, names in enumerate(folders):
+        folder = tmp_path / str(number)
+        folder.mkdir()
+        for name in names:
+            (folder / name).write_bytes(b"original")
+        actual[names] = refusal(verification.distributions, folder)
+    folder = tmp_path / "0"
+    (folder / "link.whl").symlink_to(folder / "a.whl")
+    seal = {"size": 8, "sha256": hashlib.sha256(b"original").hexdigest()}
+    seals = {"a.whl": (seal, "accepted"), "a.tar.gz": ({**seal, "sha256": hashlib.sha256(b"modified").hexdigest()},
+                                                      "Artifact bytes changed: a.tar.gz"),
+             "../1/a.whl": (seal, "Artifact file escapes or is missing: ../1/a.whl"),
+             "link.whl": (seal, "Artifact file escapes or is missing: link.whl")}
+    # WHEN the pair and its seals are read
+    admitted = {name: refusal(verification.verify_manifest, folder, {"files": {name: row}}) for name, (row, _message) in seals.items()}
+    admitted["scope"] = refusal(verification.verify_manifest, folder, {"files": {}, "verification_scope": "other"})
+    # THEN only the original pair inside the bundle can be installed
+    assert (actual, admitted) == (folders, {name: message for name, (_row, message) in seals.items()} | {
+        "scope": "Unknown installed verification scope"}), "nothing else may be installed or published"
 
 
-def test_distribution_pair_returns_wheel_then_sdist(tmp_path):
-    # GIVEN one wheel and one source archive
-    wheel, sdist = tmp_path / "a.whl", tmp_path / "a.tar.gz"
-    wheel.write_bytes(b"wheel")
-    sdist.write_bytes(b"sdist")
-    # WHEN the pair is selected
-    actual = verification.distributions(tmp_path)
-    # THEN each independent installer receives its intended format
-    assert actual == (wheel, sdist), "the two installation consumers must keep their formats"
+def test_installed_package_must_come_from_its_own_environment(tmp_path):
+    # GIVEN an installation and the three ways in which the checkout could replace it
+    installed, leaked = tmp_path / "environment/lib/brewdoc/__init__.py", tmp_path / "checkout/src/brewdoc/__init__.py"
+    rows = {"installed": (installed, [], False, "accepted")} | {name: (*row, "Installed package leaked checkout or editable state")
+            for name, row in {"source module": (leaked, [], False), "search path": (installed, [str(tmp_path / "checkout/src")], False),
+                              "editable": (installed, [], True)}.items()}
+    # WHEN the origin is checked
+    actual = {name: refusal(verification.check_origin, module, tmp_path / "environment", tmp_path / "checkout", search,
+                            {"dir_info": {"editable": editable}}) for name, (module, search, editable, _message) in rows.items()}
+    # THEN the source tree never counts as an installation
+    assert actual == {name: row[-1] for name, row in rows.items()}, "the test must use the installed files"
 
 
-def test_manifest_accepts_only_the_original_distribution_bytes(tmp_path):
-    # GIVEN a recorded artifact and its exact size and hash
-    archive = tmp_path / "package.whl"
-    archive.write_bytes(b"original")
-    manifest = {"files": {archive.name: {"size": 8, "sha256": verification.digest(archive)}}}
-    # WHEN the unchanged input is verified
-    actual = verification.verify_manifest(tmp_path, manifest)
-    # THEN identity succeeds without modifying the archive
-    assert (actual, archive.read_bytes()) == (None, b"original"), "verification must be read-only"
-
-
-def test_manifest_rejects_same_size_artifact_tampering(tmp_path):
-    # GIVEN an artifact replaced after its manifest was recorded
-    archive = tmp_path / "package.whl"
-    archive.write_bytes(b"original")
-    manifest = {"files": {archive.name: {"size": 8, "sha256": verification.digest(archive)}}}
-    archive.write_bytes(b"modified")
-    # WHEN the replacement is verified
-    # THEN matching byte size cannot hide different content
-    with pytest.raises(ValueError, match="^Artifact bytes changed: package.whl$"):
-        verification.verify_manifest(tmp_path, manifest)
-
-
-def test_manifest_rejects_a_path_outside_the_downloaded_bundle(tmp_path):
-    # GIVEN a valid file referenced through a parent traversal
-    bundle = tmp_path / "bundle"
-    bundle.mkdir()
-    outside = tmp_path / "outside.whl"
-    outside.write_bytes(b"original")
-    manifest = {"files": {"../outside.whl": {"size": 8, "sha256": verification.digest(outside)}}}
-    # WHEN the manifest is consumed
-    # THEN only files inside the downloaded artifact can be installed
-    with pytest.raises(ValueError, match="^Artifact file escapes or is missing: ../outside.whl$"):
-        verification.verify_manifest(bundle, manifest)
-
-
-@pytest.mark.parametrize("module,search,editable", [
-    ("checkout/src/brewdoc/__init__.py", [], False),
-    ("environment/lib/brewdoc/__init__.py", ["checkout/src"], False),
-    ("environment/lib/brewdoc/__init__.py", [], True),
-])
-def test_installed_origin_rejects_source_paths_and_editable_metadata(tmp_path, module, search, editable):
-    # GIVEN an installation contaminated by source imports or editable state
-    paths = [str(tmp_path / item) for item in search]
-    # WHEN its origin is checked
-    # THEN the source checkout cannot substitute for installation proof
-    with pytest.raises(ValueError, match="^Installed package leaked checkout or editable state$"):
-        verification.check_origin(tmp_path / module, tmp_path / "environment", tmp_path / "checkout",
-                                  paths, {"dir_info": {"editable": editable}})
-
-
-def test_installed_origin_accepts_a_separate_noneditable_environment(tmp_path):
-    # GIVEN a module inside an independent environment with no source search path
-    prefix, checkout = tmp_path / "environment", tmp_path / "checkout"
-    # WHEN its noneditable metadata and origin are checked
-    actual = verification.check_origin(prefix / "lib/brewdoc/__init__.py", prefix, checkout, [], {})
-    # THEN origin proof succeeds without importing the checkout
-    assert actual is None, "a valid independent installed origin must be accepted"
-
-
-@pytest.mark.parametrize("newline,route,body,stdout_body", [
-    ("\n", "sheet", "one\ntwo\n", b"one\ntwo\n"),
-    ("\r\n", "sheet", "one\ntwo\n", b"one\ntwo\n"),
-    ("\r\n", "html", "café\n", b"caf\xc3\xa9\n"),
-    ("\r\n", "epub", "café\n", b"caf\xc3\xa9\n"),
-])
-def test_console_validation_preserves_native_receipt_newlines_and_unicode_routes(
-        monkeypatch, newline, route, body, stdout_body):
-    # GIVEN a native receipt newline and the route's actual stdout encoding
-    monkeypatch.setattr(verification.os, "linesep", newline)
-    receipt = {"route": route, "out": None}
-    line = (json.dumps(receipt, sort_keys=True) + newline).encode("ascii")
-    process = subprocess.CompletedProcess([], 0, line + stdout_body, b"")
-    # WHEN the entire console response is checked
-    actual = verification.check_cli(process, (0, receipt, body))
-    # THEN native receipt newlines and literal UTF-8 body bytes remain distinct
-    assert actual == {"exit": 0, "stdout": (line + stdout_body).decode("utf-8"), "stderr": ""}, (
-        "console validation must retain the platform and route byte contract")
-
-
-@pytest.mark.parametrize("code,stdout,stderr", [
-    (1, b'{"out": null, "route": "sheet"}\nbody\n', b""),
-    (0, b'{"out": null, "route": "sheet"}\n', b""),
-    (0, b'{"out": null, "route": "sheet"}\nbody\n', b"warning"),
-])
-def test_console_validation_rejects_exit_body_or_stderr_drift(monkeypatch, code, stdout, stderr):
-    # GIVEN a response with one changed console contract
-    monkeypatch.setattr(verification.os, "linesep", "\n")
-    process = subprocess.CompletedProcess([], code, stdout, stderr)
-    # WHEN it is compared against the complete successful response
-    # THEN a passing API result cannot mask a broken console consumer
-    with pytest.raises(ValueError, match="^CLI exit, receipt, Markdown placement or stderr changed$"):
-        verification.check_cli(process, (0, {"route": "sheet", "out": None}, "body\n"))
-
-
-def test_console_output_mode_rejects_markdown_on_stdout(tmp_path, monkeypatch):
-    # GIVEN correct output bytes with an unintended duplicate stdout body
-    monkeypatch.setattr(verification.os, "linesep", "\n")
-    output = tmp_path / "written.md"
-    output.write_bytes(b"body\n")
-    receipt = {"route": "sheet", "out": str(output)}
-    stdout = (json.dumps(receipt, sort_keys=True) + "\nbody\n").encode("ascii")
-    process = subprocess.CompletedProcess([], 0, stdout, b"")
-    # WHEN --out placement is validated
-    # THEN stdout must contain only its receipt line
-    with pytest.raises(ValueError, match="^CLI exit, receipt, Markdown placement or stderr changed$"):
-        verification.check_cli(process, (0, receipt, "body\n"), output)
-
-
-def test_console_output_mode_rejects_altered_written_bytes(tmp_path, monkeypatch):
-    # GIVEN a successful receipt and a wrong Markdown file
-    monkeypatch.setattr(verification.os, "linesep", "\n")
-    output = tmp_path / "written.md"
-    output.write_bytes(b"wrong\n")
-    receipt = {"route": "sheet", "out": str(output)}
-    process = subprocess.CompletedProcess([], 0, (json.dumps(receipt, sort_keys=True) + "\n").encode(), b"")
-    # WHEN the output file is checked
-    # THEN file corruption cannot pass solely because stdout is correct
-    with pytest.raises(ValueError, match="^CLI output bytes changed$"):
-        verification.check_cli(process, (0, receipt, "body\n"), output)
-
-
-@pytest.mark.parametrize("archive,name", [
-    ("wheel", ".codex/private.txt"), ("wheel", "README.md"),
-    ("sdist", "NOTES.md"), ("sdist", "tests/notes.MD"),
-])
-def test_private_archive_content_is_rejected_before_export(tmp_path, archive, name):
-    # GIVEN a valid distribution pair with the public README at the source root
-    checkout, bundle, modules = module_pair(tmp_path)
-    root = f"brewdoc-{PROJECT_VERSION}/"
-    wheel = list(modules.items())
-    sdist = wheel + [(tarfile.TarInfo(root + "README.md"), b"public")]
-    write_module_pair(bundle, wheel, sdist)
-    expected = {path: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-                for path, data in modules.items()}
-    assert verification.check_module_sources(checkout, bundle) == expected, "source README preserves all package modules"
-    # WHEN one archive gains a private path or unapproved Markdown file
-    additions = {"wheel": (wheel + [(name, b"private")], sdist),
-                 "sdist": (wheel, sdist + [(tarfile.TarInfo(root + name), b"private")])}
-    write_module_pair(bundle, *additions[archive])
-    # THEN admission fails before dependency export
-    with pytest.raises(ValueError, match="^Distribution includes private or local project files$"):
-        verification.prepare(checkout, bundle)
-
-
-def pack_script(name):
-    """Load one packing script beside the verifier that it shares."""
-    spec = importlib.util.spec_from_file_location(name, HELPER.with_name(name + ".py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def test_console_result_is_compared_byte_for_byte_on_every_platform(tmp_path, monkeypatch):
+    # GIVEN console results with Unix and Windows line ends, for ASCII and Unicode routes
+    changed = "CLI exit, receipt, Markdown placement or stderr changed"
+    unicode_body = "\ufeffcafé 東京\r\nno final newline"
+    rows = {"ascii": ("\n", "sheet", "one\ntwo\n", b"one\ntwo\n", 0, b"", False, "accepted"),
+            "windows ascii": ("\r\n", "doc", "one\ntwo\n", b"one\r\ntwo\r\n", 0, b"", False, "accepted"),
+            **{f"windows {route}": ("\r\n", route, unicode_body, unicode_body.encode(), 0, b"", False, "accepted")
+               for route in sorted(verification.UNICODE_ROUTES)},
+            "to a file": ("\n", "sheet", "body\n", b"", 0, b"", True, "accepted"),
+            "file and stdout": ("\n", "sheet", "body\n", b"body\n", 0, b"", True, changed),
+            "exit": ("\n", "sheet", "body\n", b"body\n", 1, b"", False, changed),
+            "no body": ("\n", "sheet", "body\n", b"", 0, b"", False, changed),
+            "stderr": ("\n", "sheet", "body\n", b"body\n", 0, b"warning", False, changed)}
+    # WHEN each result is compared with the API result
+    actual = {}
+    for name, (newline, route, body, stdout, code, stderr, to_file, _message) in rows.items():
+        monkeypatch.setattr(verification.os, "linesep", newline)
+        output = tmp_path / "written.md" if to_file else None
+        (tmp_path / "written.md").write_bytes(body.encode())
+        receipt = {"route": route, "out": str(output) if to_file else None}
+        process = subprocess.CompletedProcess([], code, (json.dumps(receipt, sort_keys=True) + newline).encode() + stdout, stderr)
+        actual[name] = refusal(verification.check_cli, process, (0, receipt, body), output)
+    (tmp_path / "written.md").write_bytes(b"wrong\n")
+    line = (json.dumps(receipt := {"route": "sheet", "out": str(tmp_path / "written.md")}, sort_keys=True) + newline).encode()
+    actual["file bytes"] = refusal(verification.check_cli, subprocess.CompletedProcess([], 0, line, b""), (0, receipt, "body\n"),
+                                   tmp_path / "written.md")
+    # THEN a good API result cannot hide a broken console
+    assert actual == {name: row[-1] for name, row in rows.items()} | {"file bytes": "CLI output bytes changed"}, \
+        "receipt line, body placement and exit code are one contract"
 
 
 def sized_file(path, size):
@@ -1157,7 +928,7 @@ def prepare_sized_pair(tmp_path, monkeypatch, size, name):
     pair = [sized_file(tmp_path / item, {name: size}.get(item, 0)) for item in ("brewdoc.whl", "brewdoc.tar.gz")]
     monkeypatch.setattr(verification, "check_module_sources", lambda *args: {})
     monkeypatch.setattr(verification, "distributions", lambda folder: pair)
-    verification.prepare(HELPER.parents[2], tmp_path)
+    verification.prepare(CHECKOUT, tmp_path)
 
 
 def pack_sized_bundle(tmp_path, monkeypatch, size, name, target):
@@ -1192,111 +963,54 @@ def test_every_download_is_refused_one_byte_above_its_reviewed_limit(tmp_path, m
     # GIVEN one packing step whose archive is a single byte above the reviewed limit
     name = details[0]
     # WHEN the step finishes its archive
-    # THEN it stops with this exact limit, so a raised limit or a missing check is noticed
-    with pytest.raises(ValueError, match=f"^{name} exceeds its size budget: {limit + 1} > {limit} bytes$"):
-        pack(tmp_path, monkeypatch, limit + 1, *details)
+    actual = refusal(pack, tmp_path, monkeypatch, limit + 1, *details)
+    # THEN it stops with this exact limit
+    assert actual == f"{name} exceeds its size budget: {limit + 1} > {limit} bytes", "a raised limit or a missing check must be noticed"
 
 
-@pytest.mark.parametrize("wheel_epub,sdist_epub", [(False, True), (True, False), (False, False)])
-def test_preparation_rejects_distributions_missing_the_epub_adapter(tmp_path, wheel_epub, sdist_epub):
-    # GIVEN a distribution pair with one or both EPUB modules absent
-    checkout, bundle, modules = module_pair(tmp_path)
-    without_epub = [(name, payload) for name, payload in modules.items() if name != "brewdoc/epub.py"]
-    rows = {True: list(modules.items()), False: without_epub}
-    write_module_pair(bundle, rows[wheel_epub], rows[sdist_epub])
-    # WHEN producer metadata is prepared
-    # THEN missing source refuses before dependency export or installation
-    with pytest.raises(ValueError, match="^Both distributions must include the EPUB adapter$"):
-        verification.prepare(checkout, bundle)
+def test_size_check_admits_the_exact_limit():
+    # GIVEN a file of exactly the reviewed size
+    # WHEN it is checked
+    actual = refusal(verification.check_size, "file", 100, 100)
+    # THEN only the next byte would be too many
+    assert actual == "accepted", "the limit itself is allowed"
 
 
-@pytest.mark.parametrize("change", [
-    {"source_sha256": "0" * 64}, {"markdown_sha256": "0" * 64},
-    {"markdown_utf8_bytes": 4}, {"receipt": {"route": "epub", "out": None, "units": 2}},
-])
-def test_reviewed_epub_evidence_checks_source_utf8_and_the_full_receipt(tmp_path, change):
-    # GIVEN independent accepted bytes and one selected evidence change
+def test_reviewed_epub_binds_source_text_and_the_full_receipt(tmp_path):
+    # GIVEN reviewed evidence with Unicode text
     source = tmp_path / "reviewed.epub"
     source.write_bytes(b"reviewed source")
-    markdown = "café\n"
     receipt = {"route": "epub", "out": "/temporary/output.md", "units": 1}
-    accepted = {"source_sha256": hashlib.sha256(b"reviewed source").hexdigest(),
-                "markdown_sha256": hashlib.sha256(b"caf\xc3\xa9\n").hexdigest(),
-                "markdown_utf8_bytes": 6, "receipt": {**receipt, "out": None},
-                "review_reference": "benchmarks/README.md#epub-acceptance",
-                "review_scope": "complete source and output review",
+    accepted = {"source_sha256": hashlib.sha256(b"reviewed source").hexdigest(), "markdown_utf8_bytes": 6,
+                "markdown_sha256": hashlib.sha256(b"caf\xc3\xa9\n").hexdigest(), "receipt": {**receipt, "out": None},
+                "review_reference": "benchmarks/README.md#epub-acceptance", "review_scope": "complete source and output review",
                 "normalization": "receipt.out=null; Markdown bytes unchanged"}
-    assert markdown.encode("utf-8") == b"caf\xc3\xa9\n", "the independent UTF-8 denominator must be six bytes"
-    # WHEN the complete installed result is checked against accepted evidence
-    original = verification.check_accepted_output(source, (0, receipt, markdown), accepted)
-    # THEN only out normalization is allowed and all identity fields are checked
-    assert original is None, "unchanged reviewed evidence must accept exact bytes and full receipt"
-    changed = {**accepted, **change}
-    with pytest.raises(ValueError, match="^Installed EPUB differs from reviewed output: reviewed.epub$"):
-        verification.check_accepted_output(source, (0, receipt, markdown), changed)
+    differs = "Installed EPUB differs from reviewed output: reviewed.epub"
+    incomplete = "EPUB accepted-output evidence is incomplete"
+    rows = {"unchanged": ({}, "accepted"), "source": ({"source_sha256": "0" * 64}, differs),
+            "text": ({"markdown_sha256": "0" * 64}, differs), "text size": ({"markdown_utf8_bytes": 4}, differs),
+            "receipt": ({"receipt": {"route": "epub", "out": None, "units": 2}}, differs),
+            "no review": ({"review_reference": ""}, incomplete), "no scope": ({"review_scope": ""}, incomplete),
+            "other normalization": ({"normalization": "fold Unicode"}, incomplete)}
+    # WHEN the installed result is compared with changed evidence
+    actual = {name: refusal(verification.check_accepted_output, source, (0, receipt, "café\n"), {**accepted, **change})
+              for name, (change, _message) in rows.items()}
+    # THEN only the output path may differ
+    assert actual == {name: message for name, (_change, message) in rows.items()}, "unreviewed output must not become the expectation"
 
 
-@pytest.mark.parametrize("change", [
-    {"review_reference": ""}, {"review_scope": ""}, {"normalization": "fold Unicode"},
-])
-def test_epub_evidence_requires_review_and_explicit_normalization(tmp_path, change):
-    # GIVEN evidence whose review or normalization contract is absent
-    accepted = dict.fromkeys(("source_sha256", "markdown_sha256", "markdown_utf8_bytes", "receipt"), None)
-    accepted.update({"review_reference": "review", "review_scope": "complete",
-                     "normalization": "receipt.out=null; Markdown bytes unchanged", **change})
-    # WHEN evidence is consumed before reading an installed result
-    # THEN unreviewed observations cannot become acceptance expectations
-    with pytest.raises(ValueError, match="^EPUB accepted-output evidence is incomplete$"):
-        verification.check_accepted_output(tmp_path / "absent.epub", (0, {}, ""), accepted)
-
-
-def test_installation_selection_keeps_both_epub_fixtures_and_private_acceptance_evidence(tmp_path, monkeypatch):
-    # GIVEN the two reviewed EPUB entries with separate receipt and acceptance data
-    monkeypatch.setattr(verification, "SUFFIXES", {".epub"})
-    fixture_root = tmp_path / "tests/fixtures"
-    fixture_root.mkdir(parents=True)
-    benchmark_root = tmp_path / "benchmarks"
-    benchmark_root.mkdir()
-    paths = sorted(verification.EPUB_INPUTS)
-    documents = [{"path": path, "id": str(index), "size_bytes": index + 1, "features": []}
-                 for index, path in enumerate(paths)]
-    receipts = {Path(path).relative_to("tests/fixtures").as_posix(): {
-        "rc": 0, "route": "epub", "accepted_output": {"review_scope": "accepted"}} for path in paths}
-    (benchmark_root / "corpus.json").write_text(json.dumps({"documents": documents}), encoding="utf-8")
-    (fixture_root / "receipts.json").write_text(json.dumps(receipts), encoding="utf-8")
-    # WHEN installation smoke inputs are selected
-    actual = verification.select_inputs(tmp_path)
-    # THEN both source identities and the optional evidence object reach the installed probe
-    expected = [(document, receipts[Path(document["path"]).relative_to("tests/fixtures").as_posix()])
-                for document in documents]
-    assert actual == expected, "both EPUB fixtures must retain acceptance evidence without adding it to public receipts"
-
-
-@pytest.mark.corpus
-def test_epub_probe_accepts_the_real_wrapper_full_tally_and_reviewed_bytes(tmp_path, monkeypatch):
-    # GIVEN a reviewed minimal publication and the actual public wrapper's full tally
-    import brewdoc
-
-    checkout = HELPER.parents[2]
-    source = checkout / "tests/fixtures/epub/epubcheck-minimal.epub"
-    path = tmp_path / source.name
-    shutil.copyfile(source, path)
-    snapshot = json.loads((checkout / "tests/fixtures/receipts.json").read_text(encoding="utf-8"))
-    accepted = snapshot["epub/epubcheck-minimal.epub"]["accepted_output"]
-    expected_tally = {"pages": 0, "sheets": 0, "chapters": 1, "slides": 0,
-                      "tables": 0, "text_regions": 2, "columns_split": 0,
-                      "broken_ligature_words": 0, "dropped": {
-                          "control_chars": 0, "soft_hyphens": 0, "nbsp": 0, "pua_glyphs": 0,
-                          "cid_survivors": 0, "ligatures": 0, "running_heads": 0,
-                          "page_numbers": 0, "non_ascii_replaced": 0}}
-    markdown, tally = brewdoc.render_epub(path)
-    assert tally == expected_tally, "the real EPUB wrapper must retain all four shared unit counters"
-    assert hashlib.sha256(markdown.encode("utf-8")).hexdigest() == accepted["markdown_sha256"], (
-        "the real wrapper must match independently reviewed minimal EPUB bytes")
-    monkeypatch.chdir(tmp_path)
-    console = str(Path(sysconfig.get_path("scripts")) / ("brewdoc" + sysconfig.get_config_var("EXE")))
-    # WHEN the real API, wrapper and console pass through the package probe
-    actual = verification.probe_epub(path, brewdoc.run(path), accepted, console)
-    # THEN the verifier accepts the complete tally and all three console output modes
-    assert (actual["wrapper_tally"], len(actual["cli"]), actual["markdown_utf8_bytes"]) == (
-        expected_tally, 3, 1998), "strict package verification must accept the real wrapper without dropping slides"
+def test_installation_inputs_cover_every_format_of_the_real_corpus(tmp_path):
+    # GIVEN the sealed corpus index and a copy without mail
+    index = json.loads((CHECKOUT / "benchmarks/corpus.json").read_text(encoding="utf-8"))
+    for name in ("benchmarks/corpus.json", "tests/fixtures/receipts.json"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(CHECKOUT / name, tmp_path / name)
+    documents = [row for row in index["documents"] if not row["path"].endswith(".eml")]
+    (tmp_path / "benchmarks/corpus.json").write_text(json.dumps({"documents": documents}), encoding="utf-8")
+    # WHEN the full verification selects its inputs
+    selected = [document["path"] for document, _snapshot in verification.select_inputs(CHECKOUT)]
+    # THEN each format occurs once and both reviewed EPUB files are kept
+    assert (sorted({Path(path).suffix for path in selected}), len(selected), verification.EPUB_INPUTS <= set(selected),
+            refusal(verification.select_inputs, tmp_path)) == (
+        sorted(verification.SUFFIXES), 16, True, "Indexed installation smoke is missing a supported suffix"), \
+        "every supported format must run from the installed package"

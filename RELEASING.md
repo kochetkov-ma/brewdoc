@@ -3,8 +3,8 @@
 Link version-specific INSTALL.md for practical lifecycle instructions; historical
 0.2.0/0.3.0/0.3.1 tags lack that file and link their own README instead. Never change
 release tags/package bytes merely to revise notes.
-The 0.10.1 patch was PyPI-only. Version 0.12.0 follows the full channel sequence below.
-Verify a plain `python -m pip install "brewdoc==0.12.0"` and the compatible `[render-js]` extra.
+The 0.10.1 patch was PyPI-only. Version 0.12.1 follows the full channel sequence below.
+Verify a plain `python -m pip install "brewdoc==0.12.1"` and the compatible `[render-js]` extra.
 List a channel as available only after publication and consumer acceptance.
 
 The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,417 bytes)
@@ -15,7 +15,7 @@ bytecode. `build_standalone.py` and `build_npm.py` limit their own archives.
 
 ## Release format
 
-Use this format for GitHub releases from 0.5.0 onward. The examples below use 0.12.0.
+Use this format for GitHub releases from 0.5.0 onward. The examples below use 0.12.1.
 Leave historical release bodies, tags and packages unchanged. The existing
 admission, publication and consumer gates below still apply.
 
@@ -56,14 +56,14 @@ Put one `---` between Release notes and Installation. Every release body keeps
 concise, complete installation, downloads and documentation sections:
 
 - Installation states the Python prerequisite and all three exact-version choices:
-  `python -m pip install "brewdoc==0.12.0"` in an active virtual environment,
-  `uv tool install --python 3.12 "brewdoc==0.12.0"` and
-  `pipx install --python 3.12 "brewdoc==0.12.0"`. Replace 0.12.0 with the release
+  `python -m pip install "brewdoc==0.12.1"` in an active virtual environment,
+  `uv tool install --python 3.12 "brewdoc==0.12.1"` and
+  `pipx install --python 3.12 "brewdoc==0.12.1"`. Replace 0.12.1 with the release
   version and state its declared Python compatibility. Include
   `brewdoc --self-check` and `brewdoc file.pdf --out file.md`.
 - Public npm/npx commands require admission and consumer acceptance on Linux
-  x64/glibc and macOS ARM64. Use `npm install --global brewdoc@0.12.0` and
-  `npx --yes --package brewdoc@0.12.0 brewdoc --self-check` with the release version.
+  x64/glibc and macOS ARM64. Use `npm install --global brewdoc@0.12.1` and
+  `npx --yes --package brewdoc@0.12.1 brewdoc --self-check` with the release version.
   Staged notes keep their conditional-publication statement and omit npm commands.
   Homebrew stays pending until public formula readback and both-host acceptance;
   support metadata alone does not establish availability.
@@ -122,7 +122,7 @@ Keep credential values out of source, packages, logs and evidence.
    and `release_fixes` (Fixed), check `release_examples` and `release_pr`, then set `release_notes_version` to X.Y.Z.
    Run `release_guide.py check --release`. It refuses open places and notes of another version. The tag workflow
    repeats this check before it publishes.
-2. Complete final local checks, reviewed PR smoke/native proof, squash merge and
+2. Complete final local checks including `test_heavy.sh`, reviewed PR CI, squash merge and
    exact merged-main CI. Review its complete successful producer artifacts and
    publisher readiness before tagging. The tag equals v plus project.version.
 3. The tag workflow admits that exact main push producer, complete unexpired
@@ -143,36 +143,37 @@ refusals blindly. No source/version changes are implied by an operational retry.
 
 ## Validation
 
-After final source/version, run the full Python suite including corpus and full
-Node launcher suite locally before finishing the PR:
+After final source/version, run the default Python tests, the Node launcher suite and all heavy
+checks locally before finishing the PR:
 
 ```sh
-uv sync --locked --group dev --extra render-js
-uv run --locked --extra render-js pytest -q
+uv run --locked pytest -q -n auto
 node --test npm/test/launcher.test.cjs
-bash .github/workflows/test_debian.sh
+bash .github/workflows/test_heavy.sh
 ```
 
-The last command needs Docker. It runs the Python suite of the committed state on Debian with four
-workers and finds defects that macOS hides, for example in the memory limits of the JavaScript worker.
-The native job `JS (ubuntu-24.04, Debian)` runs it on every pull request and push to main.
-It stops after 15 minutes and lists the failures at the end of the log.
+Slow, load, fuzz, full-matrix and long end-to-end tests are marked `heavy`. Plain `pytest` and CI skip
+them, `pytest -m heavy` runs only them and `pytest -m ""` runs every test. `test_heavy.sh` needs Docker and
+tests the committed state: the installed wheel here and on Alpine and Debian, the heavy tests here, then the
+whole suite on Debian with four workers. Debian finds defects that macOS hides, for example in the memory
+limits of the JavaScript worker. On Apple Silicon the containers run ARM64 Linux, which CI does not test.
+The Debian suite stops after 15 minutes. CI does not check that this script ran, so run it before every tag.
 
-Use Python 3.12.16 (`.python-version`) and Node 24.24.0 ([tool pins](.github/distribution.json)). Verify final wheel and
+Use Python 3.12.16 (`.python-version`) and Node 26.15.1 ([tool pins](.github/distribution.json)). Verify final wheel and
 sdist installations outside the source checkout; source tests do not prove installability.
-CI runs small API/CLI/install/native/npm smoke checks plus four actual Windows
-source DNS lifecycle cases. The Node suite remains local. Native
-proof covers three hosts; npm proof covers Linux/macOS. At most two heavy jobs run.
-Changes limited to `docs/` and the [listed release files](.github/workflows/release_assets.py)
-run only scope and status checks. Tag a fully verified producer commit.
+CI runs the default tests and the Node launcher suite on Linux, small install, native, npm and JavaScript
+smoke checks, and four actual Windows source DNS lifecycle cases. Native proof covers three hosts,
+npm proof covers Linux/macOS and JavaScript proof covers Windows, Alpine and Debian on x64.
+A pull request limited to `docs/` and the [listed files](.github/workflows/release_assets.py) runs only the
+`unit tests` job. Every push to main runs all checks. Tag a fully verified producer commit.
 
-The `scope` job of every CI run executes `release_guide.py check`. It compares the package
+The `unit tests` job of every CI run executes `release_guide.py check`. It compares the package
 versions, download names and `/blob/vX.Y.Z/` links in README.md, INSTALL.md, llms.txt and
 `docs/` with `pyproject.toml`, but not versions in plain text, links to release pages or to saved
 benchmark results.
 It also refuses `brewdoc==0.11.0` in a correct sentence about an older version: write "BrewDoc 0.11.0".
 A PyPI-only patch needs its own rule in `check_document`, because its downloads keep the previous version.
-A change that skips the package checks runs `tests/test_docs.py` in this job.
+The same job runs `tests/test_docs.py`.
 
 The guide helper validates version, targets, asset hashes and availability before
 rendering concise notes. Keep public byte/consumer gates when shortening text.
@@ -222,7 +223,7 @@ its native release passes admission. A fabricated old formula or relabelled arch
 upgrade baseline. Both versions belong to the existing tap; no second Brewdoc PR is needed.
 
 After both formula commits are public, dispatch the two-host Homebrew consumer workflow
-on Ubuntu 22.04 x64 and macOS 15 ARM64 with exact tag/source/tap identities. Install 0.4.1,
+on Ubuntu 26.04 x64 and macOS 15 ARM64 with exact tag/source/tap identities. Install 0.4.1,
 perform a real upgrade to the current release, and compare installed file hashes, sizes, modes
 and internal links against admitted bundle inventories. Verify conversion, self-check, refusal preserving
 output, supported JS/child cleanup, unlink/relink and removal with an external user-file sentinel.

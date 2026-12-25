@@ -48,6 +48,6 @@ Image: name="Content Placeholder 6"; size=3632200x2724150 EMU; alt="none"; capti
 
 ## Known problems
 
-- Charts and SmartArt show no values or labels in 0.12.0. The receipt says so.
+- Charts and SmartArt show no values or labels. The receipt says so.
 
 Up: [All formats](README.md) · Next: [Spreadsheets](spreadsheets.md) · [Receipt](../receipt.md)

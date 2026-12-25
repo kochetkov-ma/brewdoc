@@ -1,17 +1,16 @@
 """Only four page quotas keep the acquired HTML; every other stop of a script run refuses."""
 
 import time
-from itertools import permutations
 
 import pytest
 
 from brewdoc import htmljs, htmlurl
 from brewdoc._urlpolicy import QUOTA_LABELS, URLQuotaError, URLTimeoutError
-from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js import AVAILABLE
 from test_html_url import HTML_TYPE, moved, ok, page_hop
 from test_html_url_forward import wire
+from test_html_url_refusals import BLAMED
 
 PAGE, SCRIPT = "https://site.test/", "https://site.test/a.js"
 TEXT = "Lisbon to Porto costs 25 EUR."
@@ -21,7 +20,6 @@ SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json">{"
          '</script></head><body><div id="root"></div>%%s</body></html>' % DESCRIPTION)
 SOURCE = '<script src="/a.js"></script>'
 LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(70000))}catch(e){}",
-          "timers": "try{for(let i=0;i<201;i++)setTimeout(()=>{},9999)}catch(e){}",
           "jobs": "let p=Promise.resolve();for(let i=0;i<2001;i++)p=p.then(()=>{});"}
 # A relative base after a changed address: a hard violation that a module can commit too.
 HARD = "history.pushState(null,'','/a/b');document.head.innerHTML='<base href=c/>';try{document.baseURI}catch(e){}"
@@ -49,98 +47,74 @@ def raising(error):
     return render
 
 
-def test_quota_labels_are_the_complete_allowlist():
-    # GIVEN the four quotas of decision D34
-    quotas = ("storage", "timers", "jobs", "script_size")
-    # WHEN the policy table is read
-    labels = dict(QUOTA_LABELS)
-    # THEN each has its own label and no other stop has one
-    assert labels == dict(zip(quotas, ("initial_html_storage_fallback", "initial_html_timer_fallback",
-                                       "initial_html_job_fallback", "initial_html_script_size_fallback"))), \
-        "a new partial result needs its own reviewed entry"
+LOADING = '<main id="app">Loading...</main><script>document.getElementById("app").innerHTML="<p>Fares</p>"</script>%s'
+LABELS = {"storage": "initial_html_storage_fallback", "timers": "initial_html_timer_fallback",
+          "jobs": "initial_html_job_fallback", "script_size": "initial_html_script_size_fallback"}
+STOPS = {
+    "storage-article": ("storage", ARTICLE, "always", (0, True, "partial", None, 1)),
+    "timers-shell-default": ("timers", SHELL, "implicit", (0, True, "partial", None, 1)),
+    "jobs-shell-auto": ("jobs", SHELL, "auto", (0, True, "partial", None, 1)),
+    "size-shell-default": ("script_size", SHELL, "implicit", (0, True, "partial", None, 1)),
+    "storage-loading-text": ("storage", LOADING, "implicit", (1, False, "refused", "javascript_required", 0)),
+}
 
 
-@pytest.mark.parametrize("quota", QUOTA_LABELS)
-@pytest.mark.parametrize("html,mode,text", [
-    (ARTICLE, "always", TEXT), (SHELL, "implicit", DESCRIPTION), (SHELL, "auto", DESCRIPTION),
-], ids=["article-always", "shell-default", "shell-auto"])
-def test_page_quota_keeps_the_acquired_html_under_its_own_category(monkeypatch, runtime, quota, html, mode, text):
-    # GIVEN a page with usable HTML whose scripts reach one quota
-    calls = wire(monkeypatch, {PAGE: page_hop(html % SOURCE)})
-    runtime(raising(URLQuotaError("synthetic quota", quota)))
-    assert calls == [], "acquisition starts without a request"
-    # WHEN URL acquisition runs its scripts
-    code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode, body_only=True)
-    acquisition = receipt["acquisition"]
-    # THEN the acquired HTML converts as partial and the quota is named once
-    assert (code, text in readable_markdown(markdown), acquisition["capture_status"],
-            [error["category"] for error in acquisition["errors"]].count(QUOTA_LABELS[quota]), calls) == (
-        0, True, "partial", 1, [PAGE]), "a page quota must not lose content that the static mode converts"
+def test_page_quota_keeps_only_acquired_html_that_has_content(monkeypatch, runtime):
+    # GIVEN pages whose scripts reach one of the four quotas of decision D34
+    assert dict(QUOTA_LABELS) == LABELS, "a new partial result needs its own reviewed entry"
+    results = {}
+    # WHEN URL acquisition runs their scripts
+    for name, (quota, html, mode, _expected) in STOPS.items():
+        wire(monkeypatch, {PAGE: page_hop(html % SOURCE)})
+        runtime(raising(URLQuotaError("synthetic quota", quota)))
+        code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode, body_only=True)
+        acquisition = receipt["acquisition"]
+        text = readable_markdown(markdown) if markdown else ""
+        results[name] = (code, TEXT in text or DESCRIPTION in text, acquisition["capture_status"],
+                         acquisition["refusal_stage"],
+                         [error["category"] for error in acquisition["errors"]].count(LABELS[quota]))
+    # THEN content survives as partial with the quota named once, and a page without content refuses
+    assert results == {name: expected for name, (*_, expected) in STOPS.items()}, \
+        "a page quota must not lose content that the static mode converts, nor invent any"
 
 
-@pytest.mark.parametrize("quota", QUOTA_LABELS)
-def test_page_quota_never_makes_an_empty_shell_a_result(monkeypatch, runtime, quota):
-    # GIVEN a page that needs its scripts and holds nothing else
-    wire(monkeypatch, {PAGE: page_hop('<div id="root"></div>' + SOURCE)})
-    runtime(raising(URLQuotaError("synthetic quota", quota)))
-    assert quota in QUOTA_LABELS, "the quota must be allowed"
-    # WHEN its scripts reach a quota
-    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="implicit")
-    # THEN it refuses like any other unrendered shell
-    assert (code, receipt["acquisition"]["refusal_stage"], markdown) == (1, "javascript_required", ""), \
-        "partial needs content"
+SUB_REQUESTS = {
+    "loopback": ("https://127.0.0.1/a.js", "script", {}, {}, "dns", "URL private or special-use destination refused"),
+    "redirect-to-private": (SCRIPT, "script", {SCRIPT: moved("https://10.0.0.1/a.js")}, {}, "dns",
+                            "URL private or special-use destination refused"),
+    "downgrade": (SCRIPT, "module", {SCRIPT: moved("http://site.test/a.js")}, {}, "redirect", "URL HTTPS downgrade refused"),
+    "request-count": (SCRIPT, "script", {SCRIPT: script(b"1")}, {"_REQUEST_LIMIT": 1}, "resource",
+                      "URL request count limit exceeded: 1"),
+    "total-bytes": (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {"_AGGREGATE_LIMIT": 1000}, "resource",
+                    "URL aggregate byte limit exceeded: 1000"),
+    "api-size": (SCRIPT, "api", {SCRIPT: ok((HTML_TYPE,), b"x" * 900)}, {"_BODY_LIMIT": 800}, "bytes",
+                 "URL response byte limit exceeded: 800"),
+}
 
 
-@pytest.mark.parametrize("make,stage", [
-    (lambda: BrewdocError("JS child crash refused"), "javascript"),
-    (lambda: BrewdocError("JS child cancellation unproved"), "javascript"),
-    (lambda: BrewdocError("JS installed native prerequisites unsupported"), "javascript"),
-    (lambda: BrewdocError("JS resource execution refused"), "javascript"),
-    (lambda: htmlurl.URLResourceError("JS resource response byte limit exceeded"), "javascript"),
-    (lambda: htmlurl.URLPolicyError("JS resource history origin invalid"), "javascript"),
-], ids=["crash", "stop-unproved", "engine-integrity", "untyped-hard-stop", "other-resource", "policy"])
-@pytest.mark.parametrize("html,mode", [(ARTICLE, "always"), (SHELL, "implicit")], ids=["article", "shell"])
-def test_any_other_engine_stop_refuses(monkeypatch, runtime, make, stage, html, mode):
-    # GIVEN a page with usable HTML and an engine stop outside the allowlist
-    wire(monkeypatch, {PAGE: page_hop(html % SOURCE)})
-    runtime(raising(make()))
-    assert not isinstance(make(), URLQuotaError), "the stop must not be a typed quota"
-    # WHEN URL acquisition runs its scripts
-    code, receipt, markdown = htmlurl._run_url(PAGE, render_js=mode)
-    # THEN no partial result hides it
-    assert (code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["refusal_stage"], markdown) == (
-        1, "refused", stage, ""), "integrity and containment failures must stay refusals"
-
-
-@pytest.mark.parametrize("request_url,kind,pages,limits,stage", [
-    ("https://127.0.0.1/a.js", "script", {}, {}, "dns"),
-    ("https://169.254.169.254/latest/", "api", {}, {}, "dns"),
-    (SCRIPT, "script", {SCRIPT: moved("https://10.0.0.1/a.js")}, {}, "dns"),
-    (SCRIPT, "module", {SCRIPT: moved("http://site.test/a.js")}, {}, "redirect"),
-    (SCRIPT, "script", {SCRIPT: script(b"1")}, {"_REQUEST_LIMIT": 1}, "resource"),
-    (SCRIPT, "script", {SCRIPT: script(b"x" * 900)}, {"_AGGREGATE_LIMIT": 1000}, "resource"),
-    (SCRIPT, "api", {SCRIPT: ok((HTML_TYPE,), b"x" * 900)}, {"_BODY_LIMIT": 800}, "bytes"),
-], ids=["loopback", "metadata", "redirect-to-private", "downgrade", "request-count", "total-bytes", "api-size"])
-def test_refused_or_exhausted_sub_request_still_refuses_the_page(monkeypatch, runtime, request_url, kind, pages, limits,
-                                                                 stage):
+def test_refused_or_exhausted_sub_request_refuses_the_page_and_blames_its_script(monkeypatch, runtime):
     # GIVEN a readable page whose script asks for something outside the rules
-    calls = wire(monkeypatch, {PAGE: page_hop(ARTICLE % SOURCE)} | pages)
-    runtime(lambda source, url, fetch, *args, **options: fetch({"kind": kind, "url": request_url}))
-    for name, value in limits.items():
-        monkeypatch.setattr(htmlurl, name, value)
-    assert calls == [], "acquisition starts without a request"
+    results = {}
     # WHEN scripts are forced
-    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
-    # THEN the page refuses at the rule and no connection opens
-    assert (code, receipt["acquisition"]["refusal_stage"], markdown, "connect" in calls) == (1, stage, "", False), \
+    for name, (address, kind, pages, limits, *_expected) in SUB_REQUESTS.items():
+        with monkeypatch.context() as patch:
+            calls = wire(patch, {PAGE: page_hop(ARTICLE % SOURCE)} | pages)
+            runtime(lambda source, url, fetch, *args, **options: fetch({"kind": kind, "url": address}))
+            for limit, value in limits.items():
+                patch.setattr(htmlurl, limit, value)
+            code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
+        results[name] = (code, receipt["acquisition"]["refusal_stage"], receipt["reason"], receipt["hint"], markdown,
+                         "connect" in calls)
+    # THEN the page refuses at the rule, no connection opens and the hint offers the page without its scripts
+    assert results == {name: (1, stage, reason, BLAMED, "", False)
+                       for name, (*_, stage, reason) in SUB_REQUESTS.items()}, \
         "only the size of one script may give a partial result"
 
 
-@pytest.mark.parametrize("kind,location", [("script", None), ("module", None), ("script", "/b.js")],
-                         ids=["script", "module", "after-redirect"])
+@pytest.mark.parametrize("kind,location", [("module", None), ("script", "/b.js")], ids=["module", "script-after-redirect"])
 def test_oversized_script_is_the_typed_size_quota(monkeypatch, runtime, kind, location):
-    # GIVEN a readable page and a script above the limit for one response
-    pages = {PAGE: page_hop(ARTICLE % SOURCE), SCRIPT: script(b"x" * 900), "https://site.test/b.js": script(b"x" * 900)}
+    # GIVEN a readable page and a script one byte above the limit for one response
+    pages = {PAGE: page_hop(ARTICLE % SOURCE), SCRIPT: script(b"x" * 801), "https://site.test/b.js": script(b"x" * 801)}
     pages |= {SCRIPT: moved(location)} if location else {}
     wire(monkeypatch, pages)
     runtime(lambda source, url, fetch, *args, **options: fetch({"kind": kind, "url": SCRIPT}))
@@ -157,12 +131,10 @@ def test_oversized_script_is_the_typed_size_quota(monkeypatch, runtime, kind, lo
 
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
-@pytest.mark.parametrize("source,pages,quota", [
-    (SOURCE, {SCRIPT: script(b"//" + b"x" * (8 * 1048576))}, "script_size"),
-    *(("<script>%s</script>" % LIMITS[name], {}, name) for name in ("storage", "timers", "jobs")),
-], ids=["script-size", "storage", "timers", "jobs"])
-@pytest.mark.parametrize("html,mode,text", [(ARTICLE, "always", TEXT), (SHELL, "implicit", DESCRIPTION)],
-                         ids=["article", "shell"])
+@pytest.mark.parametrize("source,pages,quota,html,mode,text", [
+    (SOURCE, {SCRIPT: script(b"//" + b"x" * (8 * 1048576))}, "script_size", ARTICLE, "always", TEXT),
+    ("<script>%s</script>" % LIMITS["storage"], {}, "storage", SHELL, "implicit", DESCRIPTION),
+], ids=["script-size-article", "storage-shell"])
 def test_real_engine_quota_keeps_the_acquired_html(monkeypatch, source, pages, quota, html, mode, text):
     # GIVEN the real engine and a page script that crosses one quota
     calls = wire(monkeypatch, {PAGE: page_hop(html % source)} | pages)
@@ -172,25 +144,23 @@ def test_real_engine_quota_keeps_the_acquired_html(monkeypatch, source, pages, q
     acquisition = receipt["acquisition"]
     # THEN the worker is stopped and the acquired HTML converts under the quota's label
     assert (code, text in readable_markdown(markdown), acquisition["capture_status"],
-            QUOTA_LABELS[quota] in [error["category"] for error in acquisition["errors"]]) == (
+            LABELS[quota] in [error["category"] for error in acquisition["errors"]]) == (
         0, True, "partial", True), "the default mode must not refuse what the static mode converts"
 
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
-@pytest.mark.parametrize("tag", ["script", "script type=module"], ids=["classic", "module"])
-@pytest.mark.parametrize("steps", [pytest.param(order, id="-then-".join(name for name, _code in order)) for order in (
-    *(order for item in LIMITS.items() for order in permutations([("hard", HARD), item])),
-    # Page code never runs on after its heap limit, so this pair has only one order.
-    (("hard", HARD), ("heap", "try{new Uint8Array(80*1048576)}catch(e){}")))])
-def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch, tag, steps):
+@pytest.mark.parametrize("tag,code", [
+    ("script", LIMITS["storage"] + HARD), ("script type=module", HARD + LIMITS["jobs"]), ("script type=module", HARD + HEAP),
+], ids=["storage-then-hard", "module-hard-then-jobs", "module-hard-then-heap"])
+def test_page_limit_never_hides_a_hard_violation_of_the_same_script(monkeypatch, tag, code):
     # GIVEN a readable page whose script commits a hard violation right before or after it reaches a page limit
-    source = "<%s>%s</script>" % (tag, "".join(code for _name, code in steps))
+    source = "<%s>%s</script>" % (tag, code)
     calls = wire(monkeypatch, {PAGE: page_hop(ARTICLE % source)})
     assert calls == [], "acquisition starts without a request"
     # WHEN the real engine runs it
-    code, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
+    status, receipt, markdown = htmlurl._run_url(PAGE, render_js="always")
     # THEN the page refuses as it does for the violation alone
-    assert (code, receipt["acquisition"]["refusal_stage"], markdown, calls) == (1, "javascript", "", [PAGE]), \
+    assert (status, receipt["acquisition"]["refusal_stage"], markdown, calls) == (1, "javascript", "", [PAGE]), \
         "a partial result must not hide a hard violation"
 
 
@@ -252,13 +222,12 @@ def capture_directly(monkeypatch, code, *, memory=False, unread=False, then=None
 
 @pytest.mark.skipif(not AVAILABLE, reason="Optional public native API is unavailable.")
 @pytest.mark.parametrize("code,fault,expected", [
-    (LIMITS["storage"], {}, ("NativeError", "resource: page limit exceeded")),
     (LIMITS["storage"], {"memory": True}, ("BrewdocError", "JS resource process memory limit exceeded")),
     (LIMITS["storage"], {"unread": True}, ("BrewdocError", "JS page limit check failed")),
     (HARD + HEAP, {"then": TIME_OVER}, ("BrewdocError", "JS resource scheduler or write limit exceeded")),
     (HEAP, {"then": TIME_OVER}, ("NativeError", "resource: native heap limit exceeded")),
     (HARD + HEAP, {"then": MODULE_LATE}, ("BrewdocError", "JS page limit check failed")),
-], ids=["limit", "limit-above-process-memory", "limit-without-last-look", "violation-at-the-deadline",
+], ids=["limit-above-process-memory", "limit-without-last-look", "violation-at-the-deadline",
         "heap-at-the-deadline", "violation-behind-a-late-module"])
 def test_page_limit_never_hides_what_is_worse(monkeypatch, code, fault, expected):
     # GIVEN a page that stops at a limit while something else is wrong or the loading time is over

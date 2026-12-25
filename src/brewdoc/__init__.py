@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from brewdoc.sheets import (CellFormula, FormulaArtifact, list_book_artifacts, read_book_artifact,
                                 read_formulas, render_book)
 
-__version__ = "0.12.0"
+__version__ = "0.12.1"
 __all__ = ["ArtifactRef", "BrewdocError", "CellFormula", "FormulaArtifact", "__version__",
            "inspect_document", "list_book_artifacts", "list_document_artifacts", "read_book_artifact",
            "read_document_artifact", "read_formulas", "render_book",

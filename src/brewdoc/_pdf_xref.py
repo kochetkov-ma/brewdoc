@@ -5,7 +5,12 @@ from __future__ import annotations
 import re
 import zlib
 from bisect import bisect_right
+from functools import partial
 
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.ciphers import Cipher
+from pdfminer import pdfdocument
+from pdfminer.arcfour import Arcfour
 from pdfminer.pdfdocument import PDFBaseXRef, PDFDocument
 from pdfminer.pdfparser import PDFParser
 from pdfminer.pdftypes import PDFObjRef, PDFStream, decipher_all
@@ -14,10 +19,39 @@ from pdfminer.psparser import KWD, PSEOF, PSLiteral
 from brewdoc.common import BrewdocError
 from brewdoc._inspection_common import InspectionLimit
 
+try:
+    from cryptography.hazmat.decrepit.ciphers.algorithms import ARC4
+except ImportError:         # a later cryptography may drop it
+    ARC4 = None
+
 
 CAPABILITIES = ("inventory", "text", "links", "scripts", "actions", "forms",
                 "attachments", "images", "external_references", "hidden_structures")
 WHITE_SPACE = b"\x00\t\n\x0c\r "
+
+
+class _RC4(Arcfour):
+    """Give the bytes of pdfminer's RC4 without copying all earlier output for every byte."""
+
+    def __init__(self, key):
+        try:
+            self.native = Cipher(ARC4(key), None).decryptor() if ARC4 else None
+        except (ValueError, UnsupportedAlgorithm):      # a key length or a system without native RC4
+            self.native = None
+        if self.native is None:
+            super().__init__(key)
+
+    def process(self, data):
+        """Encrypt or decrypt the next bytes."""
+        if self.native is not None:
+            return self.native.update(data)
+        step = super().process
+        return b"".join(step(data[at:at + 1024]) for at in range(0, len(data), 1024))
+
+    encrypt = decrypt = process
+
+
+pdfdocument.Arcfour = _RC4      # both paths decrypt through pdfminer's security handlers
 
 
 class PDFSourceError(BrewdocError):
@@ -30,6 +64,13 @@ class PDFSourceError(BrewdocError):
 
 def _name(value):
     return value.name if isinstance(value, PSLiteral) else None
+
+
+def _is_signature(value):
+    """Tell a signature dictionary, whose Contents are never encrypted, from others that carry a ByteRange."""
+    if not isinstance(value, dict) or "ByteRange" not in value or value.keys() & {"Subtype", "S"}:
+        return False
+    return _name(value["Type"]) in ("Sig", "DocTimeStamp") if "Type" in value else "Filter" in value
 
 
 class _Cursor:
@@ -269,9 +310,14 @@ class PDFRevision(PDFDocument):
                 location = self.source.row_location(row) | {"byte_start": start, "byte_end": end, "byte_basis": "file"}
                 data = self.source.data[start:end]
                 if self.decipher:
+                    signature = value.get("Contents") if _is_signature(value) else None
                     value = decipher_all(self.decipher, row["object_id"], row["generation"], value)
+                    if signature is not None:
+                        value["Contents"] = signature
                 if isinstance(value, PDFStream):
                     value.set_objid(row["object_id"], row["generation"])
+                    if self.decipher:
+                        self._decipher_attributes(value, row)
             elif row["type"] == 2:
                 value, data, location = self._compressed(row)
             else:
@@ -284,6 +330,17 @@ class PDFRevision(PDFDocument):
             return result
         finally:
             self.active.remove(key)
+
+    def _decipher_attributes(self, stream, row):
+        """Decrypt the strings of a stream dictionary like its data; a cross-reference stream is never encrypted."""
+        if _name(stream.attrs.get("Type")) == "XRef":
+            stream.decipher = None
+            return
+        try:
+            decipher_all(partial(self.decipher, attrs=stream.attrs), stream.objid, stream.genno, stream.attrs)
+        except (ValueError, RecursionError) as exc:      # the stream itself stays readable
+            reason = "it is nested too deeply" if isinstance(exc, RecursionError) else exc
+            self.source.problem("PDF stream dictionary was not decrypted: %s" % reason, self.source.row_location(row))
 
     def _compressed(self, row):
         container_row = self.source.lookup(self.revision["section"], row["target"])

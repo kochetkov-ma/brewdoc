@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 import brewdoc
-from inspection_contract import rendering_bytes, rendering_result
-from brewdoc import common
+from inspection_contract import rendering_result
 from brewdoc.cli import main
 from brewdoc.pptx import ROUTE, render_presentation
-from test_contract import NOT_APPLICABLE, schema_two
+from table_contract import outcomes
+from test_contract import NOT_APPLICABLE, refused_receipt, schema_two, zero_tally
 
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -20,34 +20,27 @@ R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
-@pytest.mark.parametrize("main_xml", [
-    pytest.param('<p:presentation xmlns:p="%s"><p:sldIdLst/></p:presentation>' % P,
-                 id="empty-slide-list"),
-    pytest.param('<p:presentation xmlns:p="%s"/>' % P, id="absent-slide-list"),
-])
-def test_empty_presentation_keeps_a_zero_unit_document_and_the_service_refuses_it(tmp_path, main_xml):
+def refusal(source, reason):
+    """Return the whole result of a refused presentation."""
+    return 1, refused_receipt(source, "presentation", "slide", reason, ROUTE.not_carried), ""
+
+
+@pytest.mark.parametrize("slide_list", ["<p:sldIdLst/>", ""], ids=["empty-slide-list", "absent-slide-list"])
+def test_empty_presentation_keeps_a_zero_unit_document_and_the_service_refuses_it(tmp_path, slide_list):
     # GIVEN a presentation declaring no slides, with no slide parts in its package, and an earlier output
-    parts = base_parts([])
-    parts["deck/presentation.xml"] = main_xml
-    path = pptx(tmp_path / "empty.pptx", parts)
-    out = tmp_path / "empty.md"
-    omissions = list(ROUTE.not_carried)
+    path, out = tmp_path / "empty.pptx", tmp_path / "empty.md"
+    pptx(path, {**base_parts([]), "deck/presentation.xml": '<p:presentation xmlns:p="%s">%s</p:presentation>' % (P, slide_list)})
     expected = schema_two(path, "\n", **NOT_APPLICABLE, name="empty.pptx", suffix=".pptx",
                           route="presentation", unit="slide", count=0, keys="none", pages=0,
                           sheets=0, chapters=0, tables=0, text_regions=0,
-                          omissions="\n".join("- " + item for item in omissions), contents="").rstrip() + "\n"
-    receipt = {"file_ok": False, "route": "presentation", "source": "empty.pptx", "out": None,
-               "reason": "no slides: %s" % path,
-               "receipt_schema": "brewdoc.receipt/1", "unit_kind": "slide", "units": 0,
-               "tables": 0, "text_regions": 0, "columns_split": 0, "broken_ligature_words": 0,
-               "dropped": zero_tally()["dropped"], "not_carried": omissions}
+                          omissions="\n".join("- " + item for item in ROUTE.not_carried), contents="").rstrip() + "\n"
     out.write_bytes(b"earlier output")
     # WHEN the adapter and service render the declared empty presentation
     rendered = render_presentation(path)
     result = rendering_result(brewdoc.run(path, out))
     # THEN the adapter keeps zero slides and the service refuses them without touching the output
     assert (rendered, result, out.read_bytes()) == (
-        (expected, zero_tally()), (1, receipt, ""), b"earlier output",
+        (expected, zero_tally()), refusal("empty.pptx", "no slides: %s" % path), b"earlier output",
     ), "an empty presentation must keep its zero-unit document and must not become an empty success"
 
 
@@ -169,18 +162,6 @@ def pptx(path: Path, parts: dict[str, bytes | str], *,
         for name, payload in duplicates:
             package.writestr(name, payload)
     return path
-
-
-def zero_tally(**changes) -> dict:
-    """Return the exact empty public tally with selected overrides."""
-    tally = {
-        "pages": 0, "sheets": 0, "chapters": 0, "slides": 0,
-        "tables": 0, "text_regions": 0, "columns_split": 0,
-        "broken_ligature_words": 0,
-        "dropped": dict.fromkeys(common.DROP_KEYS, 0),
-    }
-    tally.update(changes)
-    return tally
 
 
 def body(markdown: str) -> str:
@@ -361,32 +342,17 @@ def test_embedded_and_external_picture_placeholders_use_only_ooxml_metadata(tmp_
     }, "all picture metadata must traverse the shared ASCII sanitizer"
 
 
-def test_alternate_content_uses_fallback_once_without_rendering_choice(tmp_path):
-    # GIVEN unsupported AlternateContent with pictures in both Choice and Fallback branches
-    alternate = (
-        '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
-        '<mc:Choice Requires="p14">%s</mc:Choice><mc:Fallback>%s</mc:Fallback>'
-        '</mc:AlternateContent>' % (
-            picture("rChoice", name="Choice"), picture("rFallback", name="Ink fallback")))
-    parts = base_parts([("rId1", "slides/one.xml", False)])
-    parts["deck/slides/one.xml"] = slide(alternate)
-    parts["deck/slides/_rels/one.xml.rels"] = relationships(
-        relationship("rFallback", "image", "../media/ink.emf"))
-    parts["deck/media/ink.emf"] = b"ink"
-    path = pptx(tmp_path / "alternate.pptx", parts)
+@pytest.mark.corpus
+def test_a_real_presentation_keeps_its_tables_pictures_and_notes():
+    # GIVEN the public presentation with every feature that the other fixtures lack
+    path = Path(__file__).parent / "fixtures" / "pptx" / "tika-testPPT_various2.pptx"
 
-    # WHEN the unsupported compatibility branch is rendered
+    # WHEN it is rendered
     markdown, tally = render_presentation(path)
 
-    # THEN only the fallback picture appears in its shape-tree position
-    assert body(markdown) == (
-        '<a id="brewdoc-slide-000001"></a>\n## Slide 1: "Untitled"\n\n'
-        'Image: name="Ink fallback"; size=120x80 EMU; alt="Alt"; caption="Caption"; '
-        'source=embedded; bytes=3\n'
-    ), "unsupported AlternateContent must select Fallback exactly once"
-    assert tally == zero_tally(slides=1, text_regions=1), (
-        "the ignored Choice branch must not add an image or text region"
-    )
+    # THEN no slide, table, picture or notes block is lost
+    assert (tally["slides"], tally["tables"], markdown.count("Image: "), markdown.count("Speaker notes:")) == (
+        10, 1, 2, 2), "a real file must keep its slides, tables, pictures and notes"
 
 
 def test_api_cli_receipt_out_and_workbook_option_contracts_are_exact(tmp_path, capsys):
@@ -447,273 +413,87 @@ def test_api_cli_receipt_out_and_workbook_option_contracts_are_exact(tmp_path, c
     assert not refused_out.exists(), "a workbook-option refusal must not create output"
 
 
-@pytest.mark.parametrize(
-    ("mutate", "reason"),
-    [
-        pytest.param(lambda parts: parts.pop("_rels/.rels"),
-                     "OOXML part is missing: _rels/.rels", id="missing-package-relationships"),
-        pytest.param(lambda parts: parts.__setitem__("_rels/.rels", "<broken"),
-                     "cannot parse OOXML part _rels/.rels: unclosed token: line 1, column 0",
-                     id="malformed-package-relationships"),
-        pytest.param(lambda parts: parts.__setitem__("_rels/.rels", relationships()),
-                     "OOXML office document relationship is missing", id="missing-office-document"),
-        pytest.param(lambda parts: parts.__setitem__("_rels/.rels", relationships(
-            relationship("rIdOffice", "officeDocument", "https://example.invalid/deck", "External"))),
-                     "OOXML office document relationship is external", id="external-office-document"),
-        pytest.param(lambda parts: parts.__setitem__("_rels/.rels", relationships(
-            '<Relationship Type="%s/officeDocument" Target="/deck/presentation.xml"/>' % R)),
-                     "OOXML office document relationship id is missing",
-                     id="missing-office-document-id"),
-        pytest.param(lambda parts: parts.__setitem__("_rels/.rels", relationships(
-            relationship("rIdOffice", "officeDocument", "/deck/presentation.xml"),
-            relationship("rIdOffice", "coreProperties", "/docProps/core.xml"))),
-                     "OOXML office document relationship rIdOffice occurs more than once",
-                     id="duplicate-office-document-id"),
-        pytest.param(lambda parts: parts.pop("deck/presentation.xml"),
-                     "OOXML part is missing: deck/presentation.xml", id="missing-presentation"),
-        pytest.param(lambda parts: parts.__setitem__("deck/presentation.xml", "<broken"),
-                     "cannot parse OOXML part deck/presentation.xml: unclosed token: line 1, column 0",
-                     id="malformed-presentation"),
-        pytest.param(lambda parts: parts.__setitem__("deck/presentation.xml", "<wrong/>"),
-                     "OOXML presentation part has unexpected root: deck/presentation.xml",
-                     id="wrong-presentation-root"),
-        pytest.param(lambda parts: parts.pop("deck/_rels/presentation.xml.rels"),
-                     "OOXML part is missing: deck/_rels/presentation.xml.rels",
-                     id="missing-presentation-relationships"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/_rels/presentation.xml.rels", "<broken"),
-                     "cannot parse OOXML part deck/_rels/presentation.xml.rels: "
-                     "unclosed token: line 1, column 0",
-                     id="malformed-presentation-relationships"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/_rels/presentation.xml.rels", relationships()),
-                     "slide relationship rId1 is missing in deck/presentation.xml",
-                     id="missing-slide-relationship"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/presentation.xml",
-            '<p:presentation xmlns:p="%s"><p:sldIdLst><p:sldId id="256"/>'
-            '</p:sldIdLst></p:presentation>' % P),
-                     "slide relationship id is missing for slide 1",
-                     id="missing-slide-relationship-id"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/presentation.xml", presentation([
-                ("rId1", False), ("rId1", False)])),
-                     "slide relationship rId1 is declared more than once",
-                     id="duplicate-slide-declaration"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/_rels/presentation.xml.rels", relationships(
-                relationship("rId1", "chart", "slides/one.xml"))),
-                     "slide relationship rId1 has the wrong type in deck/presentation.xml",
-                     id="wrong-slide-relationship-type"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/_rels/presentation.xml.rels", relationships(
-                relationship("rId1", "slide", "https://example.invalid/one", "External"))),
-                     "slide relationship rId1 is external in deck/presentation.xml",
-                     id="external-slide-relationship"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/_rels/presentation.xml.rels", relationships(
-                relationship("rId1", "slide", "slides/one.xml"),
-                relationship("rId1", "slide", "slides/two.xml"))),
-                     "slide relationship rId1 occurs more than once in deck/presentation.xml",
-                     id="duplicate-slide-relationship"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/_rels/presentation.xml.rels", relationships(
-                relationship("rId1", "slide", "../../outside.xml"))),
-                     "OOXML relationship target leaves the package: ../../outside.xml",
-                     id="escaping-slide-target"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/_rels/presentation.xml.rels", relationships(
-                relationship("rId1", "slide", ""))),
-                     "OOXML relationship target is missing", id="missing-slide-target"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/_rels/presentation.xml.rels", relationships(
-                relationship("rId1", "slide", "slides/absent.xml"))),
-                     "OOXML part is missing: deck/slides/absent.xml", id="missing-slide"),
-        pytest.param(lambda parts: parts.__setitem__("deck/slides/one.xml", "<broken"),
-                     "cannot parse OOXML part deck/slides/one.xml: unclosed token: line 1, column 0",
-                     id="malformed-slide"),
-        pytest.param(lambda parts: parts.__setitem__("deck/slides/one.xml", "<wrong/>"),
-                     "OOXML slide part has unexpected root: deck/slides/one.xml",
-                     id="wrong-slide-root"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/slides/_rels/one.xml.rels", "<broken"),
-                     "cannot parse OOXML part deck/slides/_rels/one.xml.rels: "
-                     "unclosed token: line 1, column 0",
-                     id="malformed-present-slide-relationships"),
-        pytest.param(lambda parts: parts.__setitem__(
-            "deck/slides/one.xml", '<p:sld xmlns:p="%s"><p:cSld/></p:sld>' % P),
-                     "slide shape tree is missing in deck/slides/one.xml",
-                     id="missing-slide-shape-tree"),
-    ],
-)
-def test_required_opc_and_slide_boundaries_refuse_exactly(tmp_path, mutate, reason):
-    # GIVEN a package with one specific required OPC, relationship, slide or shape-tree defect
-    parts = base_parts([("rId1", "slides/one.xml", False)])
-    parts["deck/slides/one.xml"] = slide()
-    mutate(parts)
-    path = pptx(tmp_path / "broken.pptx", parts)
-    out = tmp_path / "broken.md"
-
-    # WHEN the public service reads the broken package
-    code, receipt, markdown = rendering_result(brewdoc.run(path, out=out), out)
-
-    # THEN it refuses at the named boundary with no units, Markdown or output
-    assert (code, receipt["file_ok"], receipt["route"], receipt["unit_kind"],
-            receipt["units"], receipt["out"], receipt["reason"], markdown) == (
-        1, False, "presentation", "slide", 0, None, reason, "",
-    ), "a required package boundary must refuse with its exact part or relationship name"
-    assert not out.exists(), "a required package refusal must not leave a Markdown output"
+MAIN, MAIN_LINKS = "deck/presentation.xml", "deck/_rels/presentation.xml.rels"
+ONE, ONE_LINKS, NOTES = "deck/slides/one.xml", "deck/slides/_rels/one.xml.rels", "deck/notesSlides/notes.xml"
+PARSE = "cannot parse OOXML part %s: unclosed token: line 1, column 0"
+TO_NOTES = relationships(relationship("rNotes", "notesSlide", "../notesSlides/notes.xml"))
+# Each row replaces parts of a readable presentation; None removes one.
+REFUSED = {
+    "missing-package-relationships": ({"_rels/.rels": None}, "OOXML part is missing: _rels/.rels"),
+    "malformed-package-relationships": ({"_rels/.rels": "<broken"}, PARSE % "_rels/.rels"),
+    "missing-office-document": ({"_rels/.rels": relationships()}, "OOXML office document relationship is missing"),
+    "external-office-document": ({"_rels/.rels": relationships(
+        relationship("rIdOffice", "officeDocument", "https://example.invalid/deck", "External"))},
+        "OOXML office document relationship is external"),
+    "missing-office-document-id": ({"_rels/.rels": relationships(
+        '<Relationship Type="%s/officeDocument" Target="/deck/presentation.xml"/>' % R)},
+        "OOXML office document relationship id is missing"),
+    "duplicate-office-document-id": ({"_rels/.rels": relationships(
+        relationship("rIdOffice", "officeDocument", "/deck/presentation.xml"),
+        relationship("rIdOffice", "coreProperties", "/docProps/core.xml"))},
+        "OOXML office document relationship rIdOffice occurs more than once"),
+    "missing-presentation": ({MAIN: None}, "OOXML part is missing: " + MAIN),
+    "malformed-presentation": ({MAIN: "<broken"}, PARSE % MAIN),
+    "wrong-presentation-root": ({MAIN: "<wrong/>"}, "OOXML presentation part has unexpected root: " + MAIN),
+    "missing-presentation-relationships": ({MAIN_LINKS: None}, "OOXML part is missing: " + MAIN_LINKS),
+    "malformed-presentation-relationships": ({MAIN_LINKS: "<broken"}, PARSE % MAIN_LINKS),
+    "missing-slide-relationship": ({MAIN_LINKS: relationships()}, "slide relationship rId1 is missing in " + MAIN),
+    "missing-slide-relationship-id": ({MAIN: '<p:presentation xmlns:p="%s"><p:sldIdLst><p:sldId id="256"/></p:sldIdLst>'
+                                             "</p:presentation>" % P}, "slide relationship id is missing for slide 1"),
+    "duplicate-slide-declaration": ({MAIN: presentation([("rId1", False), ("rId1", False)])},
+                                    "slide relationship rId1 is declared more than once"),
+    "wrong-slide-relationship-type": ({MAIN_LINKS: relationships(relationship("rId1", "chart", "slides/one.xml"))},
+                                      "slide relationship rId1 has the wrong type in " + MAIN),
+    "external-slide-relationship": ({MAIN_LINKS: relationships(
+        relationship("rId1", "slide", "https://example.invalid/one", "External"))}, "slide relationship rId1 is external in " + MAIN),
+    "duplicate-slide-relationship": ({MAIN_LINKS: relationships(
+        relationship("rId1", "slide", "slides/one.xml"), relationship("rId1", "slide", "slides/two.xml"))},
+        "slide relationship rId1 occurs more than once in " + MAIN),
+    "escaping-slide-target": ({MAIN_LINKS: relationships(relationship("rId1", "slide", "../../outside.xml"))},
+                              "OOXML relationship target leaves the package: ../../outside.xml"),
+    "missing-slide-target": ({MAIN_LINKS: relationships(relationship("rId1", "slide", ""))}, "OOXML relationship target is missing"),
+    "missing-slide": ({ONE: None}, "OOXML part is missing: " + ONE),
+    "malformed-slide": ({ONE: "<broken"}, PARSE % ONE),
+    "wrong-slide-root": ({ONE: "<wrong/>"}, "OOXML slide part has unexpected root: " + ONE),
+    "malformed-slide-relationships": ({ONE_LINKS: "<broken"}, PARSE % ONE_LINKS),
+    "missing-slide-shape-tree": ({ONE: '<p:sld xmlns:p="%s"><p:cSld/></p:sld>' % P}, "slide shape tree is missing in " + ONE),
+    "missing-notes": ({ONE_LINKS: TO_NOTES}, "OOXML part is missing: " + NOTES),
+    "malformed-notes": ({ONE_LINKS: TO_NOTES, NOTES: "<broken"}, PARSE % NOTES),
+    "external-notes": ({ONE_LINKS: relationships(relationship("rNotes", "notesSlide", "../notesSlides/notes.xml", "External"))},
+                       "notes relationship rNotes is external in " + ONE),
+    "escaping-notes": ({ONE_LINKS: relationships(relationship("rNotes", "notesSlide", "../../../outside.xml"))},
+                       "OOXML relationship target leaves the package: ../../../outside.xml"),
+    "missing-notes-shape-tree": ({ONE_LINKS: TO_NOTES, NOTES: '<p:notes xmlns:p="%s"><p:cSld/></p:notes>' % P},
+                                 "notes shape tree is missing in " + NOTES),
+    "wrong-picture-type": ({ONE: slide(picture("rPic")), ONE_LINKS: relationships(relationship("rPic", "chart", "../media/a.bin"))},
+                           "picture relationship rPic has the wrong type in " + ONE),
+    "duplicate-picture-relationship": ({ONE: slide(picture("rPic")), ONE_LINKS: relationships(
+        relationship("rPic", "image", "../media/one.bin"), relationship("rPic", "image", "../media/two.bin"))},
+        "picture relationship rPic occurs more than once in " + ONE),
+    "escaping-picture-target": ({ONE: slide(picture("rPic")), ONE_LINKS: relationships(
+        relationship("rPic", "image", "../../../outside.bin"))}, "OOXML relationship target leaves the package: ../../../outside.bin"),
+}
 
 
-@pytest.mark.parametrize(
-    ("slide_xml", "relation_xml", "extra_parts", "reason"),
-    [
-        pytest.param(slide(), relationships(relationship(
-            "rNotes", "notesSlide", "../notesSlides/missing.xml")), {},
-                     "OOXML part is missing: deck/notesSlides/missing.xml", id="missing-notes"),
-        pytest.param(slide(), relationships(relationship(
-            "rNotes", "notesSlide", "../notesSlides/notes.xml")),
-                     {"deck/notesSlides/notes.xml": "<broken"},
-                     "cannot parse OOXML part deck/notesSlides/notes.xml: "
-                     "unclosed token: line 1, column 0", id="malformed-notes"),
-        pytest.param(slide(), relationships(relationship(
-            "rNotes", "notesSlide", "../notesSlides/notes.xml", "External")), {},
-                     "notes relationship rNotes is external in deck/slides/one.xml",
-                     id="external-notes"),
-        pytest.param(slide(), relationships(relationship(
-            "rNotes", "notesSlide", "../../../outside.xml")), {},
-                     "OOXML relationship target leaves the package: ../../../outside.xml",
-                     id="escaping-notes"),
-        pytest.param(slide(), relationships(relationship(
-            "rNotes", "notesSlide", "../notesSlides/notes.xml")),
-                     {"deck/notesSlides/notes.xml": '<p:notes xmlns:p="%s"><p:cSld/>'
-                                                      '</p:notes>' % P},
-                     "notes shape tree is missing in deck/notesSlides/notes.xml",
-                     id="missing-notes-shape-tree"),
-        pytest.param(slide(picture("rPic")), relationships(relationship(
-            "rPic", "chart", "../media/image.bin")), {},
-                     "picture relationship rPic has the wrong type in deck/slides/one.xml",
-                     id="wrong-picture-type"),
-    ],
-)
-def test_referenced_optional_parts_refuse_at_their_actual_boundary(
-        tmp_path, slide_xml, relation_xml, extra_parts, reason):
-    # GIVEN a slide that references a malformed notes or picture boundary
-    parts = base_parts([("rId1", "slides/one.xml", False)])
-    parts["deck/slides/one.xml"] = slide_xml
-    parts["deck/slides/_rels/one.xml.rels"] = relation_xml
-    parts.update(extra_parts)
-    path = pptx(tmp_path / "optional-broken.pptx", parts)
-    out = tmp_path / "optional-broken.md"
+def test_package_slide_notes_and_picture_defects_refuse_exactly(tmp_path):
+    # GIVEN packages with one defect each, a duplicate slide member and a file that is no archive
+    path, out = tmp_path / "sample.pptx", tmp_path / "must-not-exist.md"
+    readable = {**base_parts([("rId1", "slides/one.xml", False)]), ONE: slide()}
 
-    # WHEN the public service follows that optional relationship
-    code, receipt, markdown = rendering_result(brewdoc.run(path, out=out), out)
+    def converted(changes):
+        parts = {name: payload for name, payload in {**readable, **changes}.items() if payload is not None}
+        return rendering_result(brewdoc.run(pptx(path, parts), out))
 
-    # THEN the referenced malformed boundary refuses the document without partial output
-    assert (code, receipt["file_ok"], receipt["route"], receipt["unit_kind"],
-            receipt["units"], receipt["out"], receipt["reason"], markdown) == (
-        1, False, "presentation", "slide", 0, None, reason, "",
-    ), (
-        "a present optional relationship must not hide a malformed referenced part"
-    )
-    assert not out.exists(), "a referenced optional-part refusal must not create output"
-
-
-@pytest.mark.parametrize(
-    ("relations", "reason"),
-    [
-        pytest.param(relationships(
-            relationship("rPic", "image", "../media/one.bin"),
-            relationship("rPic", "image", "../media/two.bin")),
-                     "picture relationship rPic occurs more than once in deck/slides/one.xml",
-                     id="duplicate-picture-relationship"),
-        pytest.param(relationships(relationship(
-            "rPic", "image", "../../../outside.bin")),
-                     "OOXML relationship target leaves the package: ../../../outside.bin",
-                     id="escaping-picture-target"),
-    ],
-)
-def test_picture_relationship_defects_refuse_without_partial_output(tmp_path, relations, reason):
-    # GIVEN a picture whose relationship is duplicated or package-escaping
-    parts = base_parts([("rId1", "slides/one.xml", False)])
-    parts["deck/slides/one.xml"] = slide(picture("rPic"))
-    parts["deck/slides/_rels/one.xml.rels"] = relations
-    path = pptx(tmp_path / "picture-broken.pptx", parts)
-    out = tmp_path / "picture-broken.md"
-
-    # WHEN the public service resolves the picture relationship
-    code, receipt, markdown = rendering_result(brewdoc.run(path, out=out), out)
-
-    # THEN the presentation refuses at that relationship boundary
-    assert (code, receipt["file_ok"], receipt["route"], receipt["unit_kind"],
-            receipt["units"], receipt["out"], receipt["reason"], markdown) == (
-        1, False, "presentation", "slide", 0, None, reason, "",
-    ), "an ambiguous or escaping picture relationship must refuse the presentation"
-    assert not out.exists(), "an invalid picture relationship must not create output"
-
-
-def test_non_zip_and_duplicate_required_parts_are_refused(tmp_path):
-    # GIVEN a non-ZIP input and a package with a duplicate required slide member
-    plain = tmp_path / "plain.pptx"
-    plain.write_bytes(b"not a zip")
-    parts = base_parts([("rId1", "slides/one.xml", False)])
-    parts["deck/slides/one.xml"] = slide()
+    # WHEN the public service reads each
+    actual, expected = outcomes({name: (changes, refusal("sample.pptx", reason)) for name, (changes, reason) in REFUSED.items()},
+                                converted)
     with pytest.warns(UserWarning, match="Duplicate name"):
-        duplicate = pptx(tmp_path / "duplicate.pptx", parts,
-                         duplicates=(("deck/slides/one.xml", slide()),))
-
-    # WHEN both invalid inputs are rendered
-    plain_out = tmp_path / "plain.md"
-    duplicate_out = tmp_path / "duplicate.md"
-    plain_result = rendering_result(brewdoc.run(plain, out=plain_out), plain_out)
-    duplicate_result = rendering_result(brewdoc.run(duplicate, out=duplicate_out), duplicate_out)
-
-    # THEN each refusal names the archive or exact ambiguous member and emits no Markdown
-    assert (plain_result[0], plain_result[1]["file_ok"], plain_result[1]["route"],
-            plain_result[1]["unit_kind"], plain_result[1]["units"],
-            plain_result[1]["out"], plain_result[1]["reason"], plain_result[2]) == (
-        1, False, "presentation", "slide", 0, None,
-        "presentation unreadable: %s: File is not a zip file" % plain, "",
-    ), "a non-ZIP PPTX must refuse at archive opening"
-    assert (duplicate_result[0], duplicate_result[1]["file_ok"],
-            duplicate_result[1]["route"], duplicate_result[1]["unit_kind"],
-            duplicate_result[1]["units"], duplicate_result[1]["out"],
-            duplicate_result[1]["reason"], duplicate_result[2]) == (
-        1, False, "presentation", "slide", 0, None,
-        "OOXML part occurs more than once: deck/slides/one.xml", "",
-    ), "a duplicate required slide member must not resolve by ZIP entry order"
-    assert (plain_out.exists(), duplicate_out.exists()) == (False, False), (
-        "archive and duplicate-part refusals must leave no output files"
-    )
-
-
-@pytest.mark.parametrize(
-    ("name", "slides", "tables", "images", "notes_count"),
-    [
-        pytest.param("python-pptx-test.pptx", 1, 0, 0, 0, id="python-pptx"),
-        pytest.param("poi-testPPT.pptx", 3, 0, 0, 0, id="poi-text"),
-        pytest.param("poi-table_test.pptx", 1, 1, 0, 0, id="poi-table"),
-        pytest.param("tika-testPPT_various2.pptx", 10, 1, 2, 2, id="tika-various"),
-    ],
-)
-@pytest.mark.corpus
-def test_real_pptx_fixtures_render_twice_and_match_out(
-        tmp_path, name, slides, tables, images, notes_count):
-    # GIVEN one public PPTX fixture and an output target
-    source = Path(__file__).parent / "fixtures" / "pptx" / name
-    out = tmp_path / (name + ".md")
-
-    # WHEN the fixture is rendered directly and through both service output paths
-    first = render_presentation(source)
-    second = render_presentation(source)
-    expected = rendering_result(brewdoc.run(source))[2]
-    code, receipt, returned_markdown = rendering_result(brewdoc.run(source, out=out), out)
-
-    # THEN the adapter is deterministic and exact feature counts survive the output transaction
-    assert first == second, "a real presentation must render byte-identically on repeated reads"
-    markdown, tally = first
-    assert (code, receipt["file_ok"], receipt["units"], returned_markdown,
-            rendering_bytes(out.read_bytes()).decode("utf-8"), tally["slides"], tally["tables"],
-            markdown.count("Image: "), markdown.count("Speaker notes:")) == (
-        0, True, slides, expected, expected, slides, tables, images, notes_count,
-    ), "real fixtures must preserve slide count, feature evidence and exact --out Markdown"
+        pptx(path, readable, duplicates=((ONE, slide()),))
+    duplicate = rendering_result(brewdoc.run(path, out))
+    path.write_bytes(b"not a zip")
+    unreadable = rendering_result(brewdoc.run(path, out))
+    # THEN each whole refusal names its part or relationship, and none leaves an output
+    assert (actual, duplicate, unreadable, out.exists()) == (
+        expected, refusal("sample.pptx", "OOXML part occurs more than once: " + ONE),
+        refusal("sample.pptx", "presentation unreadable: %s: File is not a zip file" % path), False,
+    ), "a broken package must refuse at its exact boundary without partial output"

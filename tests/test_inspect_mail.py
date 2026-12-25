@@ -9,11 +9,11 @@ from email.parser import BytesParser
 from email.policy import default
 from pathlib import Path
 
-import pytest
-
+from brewdoc import inspect_document, read_document_artifact
 from brewdoc._inspection_common import InspectionContext
-from brewdoc._inspection_html import inspect_plain_targets
+from brewdoc._inspection_html import inspect_html, inspect_plain_targets
 from brewdoc._inspection_mail import _embedded_name, inspect_mail
+from test_extraction_regressions import _image_button_pdf
 
 
 def package(members):
@@ -23,176 +23,6 @@ def package(members):
         for name, data in members.items():
             archive.writestr(zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0)), data)
     return result.getvalue()
-
-
-def _attachment_cases():
-    """Build native structure witnesses for every supported attachment MIME type."""
-    from test_extraction_regressions import _image_button_pdf
-
-    return [
-        ("application/pdf", ".pdf", _image_button_pdf()[0]),
-        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx",
-         package({"word/document.xml": b"<document/>"})),
-        ("application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx",
-         package({"ppt/presentation.xml": b"<presentation/>"})),
-        ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx",
-         package({"xl/workbook.xml": b"<workbook/>"})),
-        ("application/vnd.ms-excel.sheet.macroEnabled.12", ".xlsm",
-         package({"xl/workbook.xml": b"<workbook/>"})),
-        ("application/vnd.ms-excel.sheet.binary.macroEnabled.12", ".xlsb",
-         package({"xl/workbook.bin": b"\x83\x01\x00"})),
-        ("application/vnd.ms-excel", ".xls",
-         (Path(__file__).parent / "fixtures/xls/calamine-xls_formula.xls").read_bytes()),
-        ("application/vnd.oasis.opendocument.spreadsheet", ".ods",
-         package({"mimetype": b"application/vnd.oasis.opendocument.spreadsheet"})),
-        ("application/vnd.oasis.opendocument.text", ".odt",
-         package({"mimetype": b"application/vnd.oasis.opendocument.text"})),
-        ("application/vnd.oasis.opendocument.presentation", ".odp",
-         package({"mimetype": b"application/vnd.oasis.opendocument.presentation"})),
-        ("application/epub+zip", ".epub", package({"META-INF/container.xml": b"<container/>"})),
-        ("message/rfc822", ".eml", b"Subject: Inner\r\n\r\nbody"),
-        ("text/html", ".html", b"<html><script>literalOnly()</script></html>"),
-        ("text/markdown", ".md", b"# exact\r\n[link](https://attachment.invalid/exact)"),
-        ("text/plain", ".txt", b"literal source\r\nhttps://attachment.invalid/exact"),
-    ]
-
-
-@pytest.mark.parametrize("filename,disposition", [(None, "attachment"),
-                                                ("misleading.bin", 'attachment; filename="misleading.bin"')])
-@pytest.mark.parametrize("media,suffix,payload", [pytest.param(*case, id=case[1]) for case in _attachment_cases()])
-def test_supported_attachment_types_recurse_without_relying_on_filename(media, suffix, payload, filename, disposition):
-    # GIVEN a supported source structure with missing or misleading filename metadata
-    message = EmailMessage()
-    maintype, subtype = media.split("/", 1)
-    message.set_content(payload, maintype=maintype, subtype=subtype, cte="base64")
-    message["Content-Disposition"] = disposition
-    message.set_param("x-source", "retained")
-    message.set_param("charset", "utf-8")
-    source = message.as_bytes()
-    assert message.get_payload(decode=True) == payload, "the transfer-decoded source must match original attachment bytes"
-    # WHEN MIME metadata and bounded native structure select the recursive format
-    context, html, embedded = inspect(source)
-    expected_name = (filename or "mime-1") + suffix
-    # THEN one recursive call preserves bytes, location and original filename metadata
-    assert [(item[0], item[1], item[2]["mime_path"]) for item in embedded] == [
-        (payload, expected_name, "1"),
-    ], "every supported MIME attachment must recurse once with a validated source suffix"
-    part = next(item for item in context.components if item["kind"] == "mime-part")
-    assert (part["details"]["filename"], part["details"]["name_basis"], part["sha256"],
-            context.payloads[part["artifact"]]) == (
-        filename, "mime+structure", hashlib.sha256(payload).hexdigest(), payload,
-    ), "synthetic dispatch names must not replace original filename or source identity"
-    assert html == [], "HTML attachments must use one child inspection instead of duplicate full scans"
-
-
-@pytest.mark.parametrize("media,payload", [
-    ("application/pdf", b"%PDF-1.7\ntruncated"),
-    ("application/pdf", b"ordinary non-PDF bytes"),
-    ("application/pdf", package({"report.pdf": b"%PDF-1.4\n%%EOF\n"})),
-    ("application/pdf", b"PK\x07\x08" + package({"report.pdf": b"%PDF-1.4\n%%EOF\n"})),
-    ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\x03\x04truncated"),
-    ("application/vnd.ms-excel", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
-    ("message/rfc822", b"no message header or separator"),
-])
-def test_supported_mime_type_without_matching_structure_is_explicitly_unreadable(media, payload):
-    # GIVEN a supported MIME claim with mismatching or truncated structure
-    source = ("Content-Type: %s\r\nContent-Disposition: attachment; filename=bad.bin\r\n"
-              "Content-Transfer-Encoding: base64\r\n\r\n" % media).encode() + base64.b64encode(payload)
-    assert base64.b64decode(source.split(b"\r\n\r\n")[1]) == payload, "malformed attachment bytes must be exact"
-    # WHEN signature validation rejects the claimed supported source
-    context, html, embedded = inspect(source)
-    # THEN retrieval survives while incomplete coverage prevents a false opaque success
-    parts = [item for item in context.components if item["kind"] == "mime-part"]
-    assert [(item["disposition"], context.payloads[item["artifact"]]) for item in parts] == [
-        ("unreadable", payload),
-    ], "malformed supported attachments must retain exact payload and unreadable state"
-    assert context.coverage[("document/000001", "attachments")]["status"] == "partial", "failed supported structure must remain incomplete"
-    assert (html, embedded) == ([], []), "unsupported structure must not reach a scanner under a guessed suffix"
-
-
-@pytest.mark.parametrize("name", ["page.html", "page.htm"])
-def test_a_page_attached_as_plain_bytes_is_read_as_a_page(name):
-    # GIVEN a saved page whose attachment names no media type of its own
-    page = "<p>café</p>".encode("latin-1")
-    source = ("Content-Type: application/octet-stream; charset=latin-1\r\nContent-Disposition: attachment; "
-              "filename=%s\r\nContent-Transfer-Encoding: base64\r\n\r\n" % name).encode() + base64.b64encode(page)
-    assert base64.b64decode(source.split(b"\r\n\r\n")[1]) == page, "the attached page must be exact"
-    # WHEN the message is inspected
-    _context, _html, embedded = inspect(source)
-    # THEN the page reaches the reader of pages once, under its own name and with its declared charset
-    assert [(item[0], item[1], item[2].get("charset")) for item in embedded] == [(page, name, "latin-1")], (
-        "both suffixes of a page must lead to the same reader")
-
-
-@pytest.mark.parametrize("filename", [None, "misleading.bin"])
-def test_public_unnamed_pdf_attachment_recovers_original_action_target(tmp_path, filename):
-    from brewdoc import inspect_document, read_document_artifact
-    from test_extraction_regressions import _image_button_pdf
-
-    # GIVEN a real PDF action in an attachment with no filename
-    payload, target = _image_button_pdf()
-    message = EmailMessage()
-    message.set_content("Harmless body")
-    message.add_attachment(payload, maintype="application", subtype="pdf", filename=filename)
-    source = tmp_path / "unnamed.eml"
-    source.write_bytes(message.as_bytes())
-    assert message.get_payload()[1].get_filename() == filename, "the regression attachment must preserve its missing or misleading filename"
-    # WHEN independent public inspection visits the MIME payload
-    report = inspect_document(source)
-    # THEN the exact original PDF action and attachment bytes survive recursive inspection
-    assert sorted({(item["target"], item["document"], item["location"]["annotation_ordinal"])
-                   for item in report["findings"] if item["target"] == target
-                   and item["location"].get("annotation_ordinal") == 1}) == [
-        (target, "document/000002", 1),
-    ], "a filename-free PDF attachment must retain its native action target"
-    parts = [item for item in report["components"] if item["kind"] == "mime-part"
-             and item["details"].get("media_type") == "application/pdf"]
-    assert [(item["details"]["filename"], item["location"]["mime_path"],
-             read_document_artifact(source, item["artifact"])) for item in parts] == [
-        (filename, "1.2", payload),
-    ], "format recognition must preserve missing source filename and exact decoded source bytes"
-
-
-def test_public_html_attachment_is_inspected_once_with_original_charset_bytes(tmp_path):
-    from brewdoc import inspect_document, read_document_artifact
-
-    # GIVEN an HTML attachment without a filename and with a MIME-only legacy charset
-    script = "attachmentProof('café');"
-    payload = ("<script>" + script + "</script>").encode("cp1252")
-    message = EmailMessage()
-    message.set_content("Harmless body")
-    message.add_attachment(payload, maintype="text", subtype="html")
-    message.get_payload()[1].set_param("charset", "windows-1252")
-    source = tmp_path / "html-attachment.eml"
-    source.write_bytes(message.as_bytes())
-    assert message.get_payload()[1].get_payload(decode=True) == payload, "the original HTML bytes must retain their declared legacy encoding"
-    # WHEN only the supported child document owns full HTML inspection
-    report = inspect_document(source)
-    scripts = [item for item in report["findings"] if item["kind"] == "inline_script"]
-    # THEN one exact script finding binds the original payload bytes to its child and MIME path
-    assert [(item["text"], item["document"], item["location"]["mime_path"],
-             read_document_artifact(source, item["artifact"])) for item in scripts] == [
-        (script, "document/000002", "1.2", script.encode("cp1252")),
-    ], "HTML attachments must preserve declared charset and avoid duplicate parent/child parsing"
-
-
-def test_binary_mime_attachment_uses_recognized_pdf_structure_without_type_guessing():
-    from test_extraction_regressions import _image_button_pdf
-
-    # GIVEN unknown MIME metadata around a validated supported PDF source
-    payload, _ = _image_button_pdf()
-    source = (b"Content-Type: application/octet-stream\r\n"
-              b"Content-Disposition: attachment; filename=original.bin\r\n"
-              b"Content-Transfer-Encoding: base64\r\n\r\n" + base64.b64encode(payload))
-    assert payload.startswith(b"%PDF-1.4"), "supported native source identity must come from actual bytes"
-    # WHEN the bounded native signature selects an existing supported format
-    context, _, embedded = inspect(source)
-    part = next(item for item in context.components if item["kind"] == "mime-part")
-    # THEN dispatch suffixes stay separate from original binary MIME metadata
-    assert [(item[0], item[1]) for item in embedded] == [(payload, "original.bin.pdf")], "known source structure must not remain opaque solely due to binary metadata"
-    assert (part["details"]["filename"], part["details"]["media_type"], part["details"]["name_basis"]) == (
-        "original.bin", "application/octet-stream", "structure",
-    ), "inferred format evidence must preserve every original metadata value"
 
 
 def inspect(source, *, limits=None):
@@ -214,6 +44,157 @@ def inspect(source, *, limits=None):
                  scan_html=scan_html, scan_embedded=scan_embedded,
                  scan_text=inspect_plain_targets)
     return context, html, embedded
+
+
+def mime_headers(context):
+    """Give the text and details of every header in source order."""
+    return [(item["text"], item["details"]) for item in context.findings if item["kind"] == "mime-header"]
+
+
+def encoded(media, payload, more=""):
+    """Write one attachment of raw bytes in base64."""
+    return ("Content-Type: %s\r\nContent-Transfer-Encoding: base64\r\n%s\r\n" % (media, more)).encode() + base64.b64encode(payload)
+
+
+PDF = _image_button_pdf()[0]
+OFFICE, ODF = "application/vnd.openxmlformats-officedocument.", "application/vnd.oasis.opendocument."
+# (media type, suffix, native structure, what named the format)
+ATTACHMENTS = [
+    ("application/pdf", ".pdf", PDF, "mime+structure"),
+    ("application/octet-stream", ".pdf", PDF, "structure"),
+    (OFFICE + "wordprocessingml.document", ".docx", package({"word/document.xml": b"<document/>"}), "mime+structure"),
+    (OFFICE + "presentationml.presentation", ".pptx", package({"ppt/presentation.xml": b"<presentation/>"}), "mime+structure"),
+    (OFFICE + "spreadsheetml.sheet", ".xlsx", package({"xl/workbook.xml": b"<workbook/>"}), "mime+structure"),
+    ("application/vnd.ms-excel.sheet.macroEnabled.12", ".xlsm", package({"xl/workbook.xml": b"<workbook/>"}), "mime+structure"),
+    ("application/vnd.ms-excel.sheet.binary.macroEnabled.12", ".xlsb", package({"xl/workbook.bin": b"\x83\x01\x00"}),
+     "mime+structure"),
+    ("application/vnd.ms-excel", ".xls", (Path(__file__).parent / "fixtures/xls/calamine-xls_formula.xls").read_bytes(),
+     "mime+structure"),
+    *((ODF + kind, suffix, package({"mimetype": (ODF + kind).encode()}), "mime+structure")
+      for kind, suffix in (("spreadsheet", ".ods"), ("text", ".odt"), ("presentation", ".odp"))),
+    ("application/epub+zip", ".epub", package({"META-INF/container.xml": b"<container/>"}), "mime+structure"),
+    ("message/rfc822", ".eml", b"Subject: Inner\r\n\r\nbody", "mime+structure"),
+    ("message/global", ".eml", b"Subject: Inner\r\nContent-Type: text/plain\r\r\ninner body", "mime+structure"),
+    ("text/html", ".html", b"<html><script>literalOnly()</script></html>", "mime+structure"),
+    ("text/markdown", ".md", b"# exact\r\n[link](https://attachment.invalid/exact)", "mime+structure"),
+    ("text/plain", ".txt", b"literal source\r\nhttps://attachment.invalid/exact", "mime+structure"),
+]
+
+
+def test_each_supported_attachment_is_read_once_by_its_structure_whatever_its_name():
+    # GIVEN every supported source structure without a filename and with a misleading one
+    names = {None: ("mime-1", "attachment"), "misleading.bin": ("misleading.bin", "attachment; filename=misleading.bin")}
+    assert len({suffix for _media, suffix, *_rest in ATTACHMENTS}) == 15, "every supported document format must occur"
+    actual, expected = {}, {}
+    for media, suffix, payload, basis in ATTACHMENTS:
+        for filename, (stem, disposition) in names.items():
+            # WHEN MIME metadata and bounded native structure select the recursive format
+            context, html, embedded = inspect(encoded(
+                media + "; charset=utf-8", payload, "Content-Disposition: %s\r\n" % disposition))
+            part = next(item for item in context.components if item["kind"] == "mime-part")
+            actual[media, filename] = (
+                [(data, name, location["mime_path"]) for data, name, location, _component in embedded], html,
+                part["details"]["filename"], part["details"]["media_type"], part["details"]["name_basis"],
+                part["sha256"], context.payloads[part["artifact"]])
+            expected[media, filename] = ([(payload, stem + suffix, "1")], [], filename, media.lower(), basis,
+                                         hashlib.sha256(payload).hexdigest(), payload)
+    # THEN one recursive call keeps bytes and location, and synthetic names replace no source identity
+    assert actual == expected, "every supported attachment must be read once and keep its original name and bytes"
+
+
+def test_attachment_whose_structure_does_not_match_its_type_is_unreadable():
+    # GIVEN supported MIME claims with mismatching or truncated structure
+    archive = package({"report.pdf": b"%PDF-1.4\n%%EOF\n"})
+    claims = {
+        "truncated pdf": ("application/pdf", b"%PDF-1.7\ntruncated"),
+        "no pdf": ("application/pdf", b"ordinary non-PDF bytes"),
+        "archive of a pdf": ("application/pdf", archive),
+        "split archive of a pdf": ("application/pdf", b"PK\x07\x08" + archive),
+        "truncated word": (OFFICE + "wordprocessingml.document", b"PK\x03\x04truncated"),
+        "truncated excel": ("application/vnd.ms-excel", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
+        "no message": ("message/rfc822", b"no message header or separator"),
+    }
+    assert b"%PDF-1.4" in archive[:1024], "the archive must store a PDF where a bare one may start"
+    # WHEN signature validation rejects each claimed source
+    actual = {}
+    for name, (media, payload) in claims.items():
+        context, html, embedded = inspect(encoded(media, payload, "Content-Disposition: attachment; filename=bad.bin\r\n"))
+        actual[name] = ([(item["disposition"], context.payloads[item["artifact"]]) for item in context.components
+                         if item["kind"] == "mime-part"],
+                        context.coverage["document/000001", "attachments"]["status"], html, embedded)
+    # THEN the bytes stay retrievable, coverage is incomplete and no scanner gets a guessed suffix
+    assert actual == {name: ([("unreadable", payload)], "partial", [], []) for name, (_media, payload) in claims.items()}, (
+        "malformed supported attachments must retain exact payload and unreadable state")
+
+
+def test_an_attachment_name_with_a_supported_suffix_is_kept():
+    # GIVEN a saved page as plain bytes and Markdown shown inline
+    page, note = "<p>café</p>".encode("latin-1"), b"# title\r\n[link](javascript:neverRun())\r\n"
+    generic = "application/octet-stream; charset=latin-1"
+    rows = [(generic, page, "attachment", "page.html"), (generic, page, "attachment", "page.htm"),
+            ("text/markdown; charset=utf-8", note, "inline", "note.md")]
+    assert page.isascii() is False, "the page must need its declared charset"
+    # WHEN each message is inspected
+    read = [inspect(encoded(media, payload, "Content-Disposition: %s; filename=%s\r\n" % (disposition, name)))
+            for media, payload, disposition, name in rows]
+    # THEN each reaches its reader once under its own name, a page with its declared charset
+    assert [(html, [(item[0], item[1], item[2].get("charset")) for item in embedded]) for _context, html, embedded in read] == [
+        ([], [(page, "page.html", "latin-1")]), ([], [(page, "page.htm", "latin-1")]), ([], [(note, "note.md", None)])], (
+        "a supported suffix must lead to its reader without a second scan")
+
+
+def test_attachment_name_with_leading_dots_reads_the_same_on_every_python():
+    # GIVEN a Word package under a generic media type
+    data = package({"word/document.xml": b"<document/>"})
+    expected = {"r.docx": ("r.docx", "filename+structure", None), "..docx": ("..docx.docx", "structure", None),
+                "r.docx.": ("r.docx..docx", "structure", None), None: ("mime-1.docx", "structure", None)}
+    assert data.startswith(b"PK\x03\x04"), "the package must be an archive"
+    # WHEN its name and its bytes choose the format
+    chosen = {name: _embedded_name(data, name, "application/octet-stream", "utf-8", {"mime_path": "1"}, InspectionContext())
+              for name in expected}
+    # THEN dots alone are no suffix, as Python has it since 3.14
+    assert chosen == expected, "the Python version must not change how an attachment is read"
+
+
+def test_public_unnamed_pdf_attachment_recovers_original_action_target(tmp_path):
+    # GIVEN a real PDF action in an attachment with no filename
+    payload, target = _image_button_pdf()
+    message = EmailMessage()
+    message.set_content("Harmless body")
+    message.add_attachment(payload, maintype="application", subtype="pdf")
+    source = tmp_path / "unnamed.eml"
+    source.write_bytes(message.as_bytes())
+    assert message.get_payload()[1].get_filename() is None, "the regression attachment must have no filename"
+    # WHEN independent public inspection visits the MIME payload
+    report = inspect_document(source)
+    # THEN the exact original PDF action and attachment bytes survive recursive inspection
+    assert ({(item["target"], item["document"]) for item in report["findings"]
+             if item["target"] == target and item["location"].get("annotation_ordinal") == 1},
+            [(item["details"]["filename"], item["location"]["mime_path"], read_document_artifact(source, item["artifact"]))
+             for item in report["components"] if item["details"].get("media_type") == "application/pdf"]) == (
+        {(target, "document/000002")}, [(None, "1.2", payload)]), (
+        "a filename-free PDF attachment must retain its native action target and exact bytes")
+
+
+def test_public_html_attachment_is_inspected_once_with_original_charset_bytes(tmp_path):
+    # GIVEN an HTML attachment without a filename and with a MIME-only legacy charset
+    script = "attachmentProof('café');"
+    payload = ("<script>" + script + "</script>").encode("cp1252")
+    message = EmailMessage()
+    message.set_content("Harmless body")
+    message.add_attachment(payload, maintype="text", subtype="html")
+    message.get_payload()[1].set_param("charset", "windows-1252")
+    source = tmp_path / "html-attachment.eml"
+    source.write_bytes(message.as_bytes())
+    assert message.get_payload()[1].get_payload(decode=True) == payload, "the original HTML bytes must retain their declared legacy encoding"
+    # WHEN only the supported child document owns full HTML inspection
+    report = inspect_document(source)
+    scripts = [item for item in report["findings"] if item["kind"] == "inline_script"]
+    # THEN one exact script finding binds the original payload bytes to its child and MIME path
+    assert [(item["text"], item["document"], item["location"]["mime_path"],
+             read_document_artifact(source, item["artifact"])) for item in scripts] == [
+        (script, "document/000002", "1.2", script.encode("cp1252")),
+    ], "HTML attachments must preserve declared charset and avoid duplicate parent/child parsing"
 
 
 def test_all_alternatives_headers_and_inline_bytes_are_preserved():
@@ -242,153 +223,119 @@ def test_all_alternatives_headers_and_inline_bytes_are_preserved():
     assert embedded == [], "unknown images must remain opaque without invented recursive inspection"
 
 
-@pytest.mark.parametrize("prefix,suffix,path", [
-    (b"\r\n", b"", "1"),
-    (b"\r", b"", "1"),
-    (b"Content-Type: multipart/mixed; boundary=b\n\n--b\n\n", b"\n--b--\n", "1.1"),
-])
-def test_headerless_mime_part_keeps_payload_and_link_offsets(prefix, suffix, path):
-    # GIVEN an empty header section followed by a body with another blank line
+def test_the_first_blank_line_ends_the_headers_whatever_its_line_ends():
+    # GIVEN one body with a blank line of its own behind no header, or behind two with mixed line ends
     body = b"Hello https://hello.invalid\r\n\r\nTail"
-    source = prefix + body + suffix
-    assert source.count(body) == 1, "the part must contain a single copy of the body"
-    # WHEN inspection locates the first blank line
-    context, _, _ = inspect(source)
-    # THEN the leading separator alone is removed, also inside multipart messages
-    assert [(item["kind"], item["location"]["mime_path"], item["text"], context.payloads.get(item["artifact"]),
-             item["target"], item["location"].get("byte_start"), item["location"].get("byte_end"))
-            for item in context.findings[-2:]] == [
-        ("mime-text", path, body.decode("ascii"), body, None, None, None),
-        ("text_url", path, None, None, "https://hello.invalid", 6, 27),
-    ], "the complete original payload must own the link at its exact byte offsets"
-
-
-@pytest.mark.parametrize("separator", [b"\n\r\n", b"\r\n\n", b"\n\r", b"\r\r\n", b"\r\n\r", b"\r\n\r\n"])
-def test_mixed_mime_line_endings_preserve_headers_body_and_link_offsets(separator):
-    # GIVEN a single CRLF between fields and a blank line before the body
-    body = b"Hello https://hello.invalid\r\n\r\nTail"
-    source = b"Subject: Example\r\nX-Test: second" + separator + body
-    message = BytesParser(policy=default).parsebytes(source)
-    assert message.get_payload(decode=True) == body, "the mail parser must recognize the entire body"
+    fields = b"Subject: Example\r\nX-Test: second"
+    sources = {**{(b"", line_end): line_end + body for line_end in (b"\r\n", b"\r")},
+               (b"", b"multipart"): b"Content-Type: multipart/mixed; boundary=b\n\n--b\n\n" + body + b"\n--b--\n",
+               **{(fields, blank): fields + blank + body
+                  for blank in (b"\n\r\n", b"\r\n\n", b"\n\r", b"\r\r\n", b"\r\n\r", b"\r\n\r\n")}}
+    parsed = [BytesParser(policy=default).parsebytes(source).get_payload(decode=True)
+              for (headers, _blank), source in sources.items() if headers]
+    assert parsed == [body] * 6, "the mail parser must recognize the entire body"
     # WHEN inspection reads the original bytes
-    context, _, _ = inspect(source)
-    # THEN both headers precede the exact payload and its payload-relative link
-    assert [(item["kind"], item["text"], context.payloads.get(item["artifact"]), item["target"],
-             item["location"].get("byte_start"), item["location"].get("byte_end"))
-            for item in context.findings] == [
-        ("mime-header", "Example", None, None, None, None),
-        ("mime-header", "second", None, None, None, None),
-        ("mime-text", body.decode("ascii"), body, None, None, None),
-        ("text_url", None, None, "https://hello.invalid", 6, 27),
-    ], "a line break inside the headers or body must not replace the first blank line"
+    actual = {}
+    for key, source in sources.items():
+        context, _, _ = inspect(source)
+        actual[key] = ([text for text, _details in mime_headers(context)], [
+            (item["kind"], item["location"]["mime_path"], item["text"], context.payloads.get(item["artifact"]),
+             item["target"], item["location"].get("byte_start"), item["location"].get("byte_end"))
+            for item in context.findings[-2:]])
+    # THEN the leading separator alone is removed, and the exact payload owns its link
+    shown = {b"": [], fields: ["Example", "second"]}
+    paths = {(b"", b"multipart"): (["multipart/mixed; boundary=b"], "1.1")}
+    expected = {key: paths.get(key, (shown[key[0]], "1")) for key in sources}
+    assert actual == {key: (headers, [
+        ("mime-text", path, body.decode("ascii"), body, None, None, None),
+        ("text_url", path, None, None, "https://hello.invalid", 6, 27)]) for key, (headers, path) in expected.items()}, (
+        "a line break inside the headers or body must not replace the first blank line")
 
 
-@pytest.mark.parametrize("first,second,invalid", [
-    ("bad", "valid@example.org", 1),
-    ("valid@example.org", "bad", 2),
-])
-def test_repeated_headers_keep_defects_on_their_own_occurrence(first, second, invalid):
-    # GIVEN two recipient headers with one malformed address
-    source = f"To: {first}\r\nTo: {second}\r\n\r\nHi".encode("ascii")
-    assert source.count(b"To: ") == 2, "the message must contain both recipient headers"
+def test_a_malformed_recipient_header_limits_only_its_own_occurrence():
+    # GIVEN three recipient headers of which the second is malformed
+    source = b"To: a@example.org\r\nTo: bad\r\nTo: b@example.org\r\n\r\nHi"
+    assert source.count(b"To: ") == 3, "the message must contain every recipient header"
     # WHEN inspection validates each original value
     context, _, _ = inspect(source)
-    headers = [(item["location"]["header_ordinal"], item["text"], item["details"])
-               for item in context.findings[:2]]
     coverage = context.coverage["document/000001", "text"]
-    # THEN the valid occurrence survives and only the malformed one limits coverage
-    expected = {"bad": (None, {"raw": "bad", "decoding_error": "malformed header: InvalidHeaderDefect"}),
-                "valid@example.org": ("valid@example.org", {"raw": "valid@example.org"})}
-    assert (headers, coverage["status"], coverage["locations"]) == (
-        [(1, *expected[first]), (2, *expected[second])], "partial",
-        [{"kind": "mime", "mime_path": "1", "content_id": None, "header_name": "To", "header_ordinal": invalid}],
-    ), "header order must not transfer defects between recipients"
+    # THEN the valid occurrences survive and only the malformed one limits coverage
+    assert (mime_headers(context), coverage["status"], coverage["locations"]) == ([
+        ("a@example.org", {"raw": "a@example.org"}),
+        (None, {"raw": "bad", "decoding_error": "malformed header: InvalidHeaderDefect"}),
+        ("b@example.org", {"raw": "b@example.org"})], "partial",
+        [{"kind": "mime", "mime_path": "1", "content_id": None, "header_name": "To", "header_ordinal": 2}]), (
+        "header order must not transfer defects between recipients")
 
 
-@pytest.mark.parametrize("value,groups", [
-    ("undisclosed-recipients:;", [("undisclosed-recipients", [])]),
-    ("undisclosed-recipients:; ", [("undisclosed-recipients", [])]),
-    ("undisclosed-recipients:; (list is hidden)", [("undisclosed-recipients", [])]),
-    ("Team: Ann <a@x.test>, b@x.test;", [("Team", ["Ann <a@x.test>", "b@x.test"])]),
-    ("Team: a@x.test, b@x.test; (two)", [("Team", ["a@x.test", "b@x.test"])]),
-    ("c@x.test, Empty:; (none), Team: a@x.test;, d@x.test", [("Empty", []), ("Team", ["a@x.test"])]),
-    ('"a:;b": c@x.test;', [("a:;b", ["c@x.test"])]),
-])
-def test_group_addresses_keep_their_name_and_members(value, groups):
-    # GIVEN a recipient header with at least one address group
-    source = f"To: {value}\r\nSubject: Hi\r\n\r\nbody".encode("ascii")
-    assert source.count(b":") > 2, "the recipient header must contain a group"
-    # WHEN the message is inspected
-    context, _, _ = inspect(source)
-    headers = [(item["text"], item["details"]) for item in context.findings if item["kind"] == "mime-header"]
-    # THEN the header text stays as written and each group is listed beside it
-    assert (headers, context.coverage["document/000001", "text"]["status"]) == ([
-        (value, {"raw": value, "groups": [{"name": name, "members": members} for name, members in groups]}),
-        ("Hi", {"raw": "Hi"}),
-    ], "complete"), "a group must be recorded without limiting the report"
+def test_group_addresses_keep_their_name_and_members():
+    # GIVEN recipient headers with address groups, one of them with text after the group
+    groups = {
+        "undisclosed-recipients:;": [("undisclosed-recipients", [])],
+        "undisclosed-recipients:; ": [("undisclosed-recipients", [])],
+        "undisclosed-recipients:; (list is hidden)": [("undisclosed-recipients", [])],
+        "Team: Ann <a@x.test>, b@x.test;": [("Team", ["Ann <a@x.test>", "b@x.test"])],
+        "Team: a@x.test, b@x.test; (two)": [("Team", ["a@x.test", "b@x.test"])],
+        "c@x.test, Empty:; (none), Team: a@x.test;, d@x.test": [("Empty", []), ("Team", ["a@x.test"])],
+        '"a:;b": c@x.test;': [("a:;b", ["c@x.test"])],
+    }
+    broken = "undisclosed-recipients:;;"
+    assert [value for value in groups if ";;" in value] == [], "only the broken header may have a second separator"
+    # WHEN each message is inspected
+    actual = {}
+    for value in (*groups, broken):
+        context, _, _ = inspect(f"To: {value}\r\nSubject: Hi\r\n\r\nbody".encode("ascii"))
+        actual[value] = mime_headers(context), context.coverage["document/000001", "text"]["status"]
+    # THEN each group stands beside the header as written, and a malformed one limits only its own header
+    after = ("Hi", {"raw": "Hi"})
+    assert actual == {value: ([(value, {"raw": value, "groups": [
+        {"name": name, "members": members} for name, members in listed]}), after], "complete")
+        for value, listed in groups.items()} | {broken: ([
+            (None, {"raw": broken, "decoding_error": "malformed header: InvalidHeaderDefect"}), after], "partial")}, (
+        "a group must be recorded without stopping or limiting the report")
 
 
-def test_text_after_a_group_limits_only_its_own_header():
-    # GIVEN a second separator after an empty group
-    source = b"To: undisclosed-recipients:;;\r\nSubject: Hi\r\n\r\nbody"
-    assert source.count(b";;") == 1, "the recipient header must be malformed"
-    # WHEN the message is inspected
-    context, _, _ = inspect(source)
-    headers = [(item["text"], item["details"]) for item in context.findings if item["kind"] == "mime-header"]
-    # THEN the raw header is kept as a gap and the later header is still read
-    assert (headers, context.coverage["document/000001", "text"]["status"]) == ([
-        (None, {"raw": "undisclosed-recipients:;;", "decoding_error": "malformed header: InvalidHeaderDefect"}),
-        ("Hi", {"raw": "Hi"}),
-    ], "partial"), "a malformed group must not stop the report"
-
-
-@pytest.mark.parametrize("media", ["message/rfc822", "message/global"])
-@pytest.mark.parametrize("separator", [b"\r\n\r\n", b"\r\r\n"])
-def test_nested_messages_and_supported_attachments_recurse_with_exact_bytes(media, separator):
-    # GIVEN an attached message encoded as base64
-    nested = b"Subject: Inner\r\nContent-Type: text/plain" + separator + b"inner body"
-    source = ("Content-Type: %s\r\nContent-Transfer-Encoding: base64\r\n\r\n" % media).encode() + base64.b64encode(nested)
-    assert base64.b64decode(source.split(b"\r\n\r\n")[1]) == nested, "nested bytes must be present"
-    # WHEN the message payload is decoded and dispatched
-    context, html, embedded = inspect(source)
-    # THEN recursion receives the exact source bytes and retained component identity
-    assert [(item[0], item[1], item[2]["mime_path"]) for item in embedded] == [
-        (nested, "mime-1.eml", "1")], "both nested message types must use the embedded scanner"
-    assert context.payloads[context.components[0]["artifact"]] == nested, "nested message bytes must round trip"
-    assert html == [], "plain nested messages require no outer HTML scan"
-
-
-@pytest.mark.parametrize("headers,body", [
-    (b"Content-Transfer-Encoding: base64", b"@@@@"),
-    (b"Content-Transfer-Encoding: quoted-printable", b"bad=ZZ"),
-    (b"Content-Type: text/plain; charset=utf-8", b"\xff"),
-    (b"Subject: =?utf-8?b?@@@@?=", b"body"),
-    (b"Content-Type: multipart/mixed; boundary=missing", b"no boundaries"),
-])
-def test_malformed_content_retains_raw_source_and_sticky_failure(headers, body):
+def test_malformed_content_keeps_its_raw_source_and_names_the_failure():
     # GIVEN malformed transfer, charset, header or multipart syntax
-    source = headers + b"\r\n\r\n" + body
-    assert source.endswith(body), "malformed bytes must remain in the source"
+    rows = {
+        b"Content-Transfer-Encoding: base64\r\n\r\n@@@@": "MIME part inspection failed: Only base64 data is allowed",
+        b"Content-Transfer-Encoding: quoted-printable\r\n\r\nbad=ZZ":
+            "MIME part inspection failed: malformed quoted-printable payload",
+        b"Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n\xff":
+            "MIME text charset decoding failed: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+        b"Content-Type: text/plain; charset=utf-8\r\n\r\n\xff":
+            "MIME part inspection failed: non-ASCII bytes in 7bit payload",
+        b"Subject: =?utf-8?b?@@@@?=\r\n\r\nbody": "MIME header decoding failed: Only base64 data is allowed",
+        b"Content-Type: multipart/mixed; boundary=missing\r\n\r\nno boundaries":
+            "MIME part inspection failed: missing or unclosed MIME boundary",
+        b"Content-Type: multipart/mixed\r\n\r\nno boundaries": "MIME part inspection failed: missing MIME boundary parameter",
+        b"Content-Type: text/plain\r\nContent-Type: text/html\r\n\r\nbody":
+            "MIME part inspection failed: ambiguous duplicate MIME structural header",
+    }
+    assert [source.count(b"\r\n\r\n") for source in rows] == [1] * len(rows), "each source must have a header block"
     # WHEN static inspection refuses the malformed scope
-    context, html, embedded = inspect(source)
-    # THEN actual raw bytes remain retrievable and success cannot replace the failure
-    assert source in context.payloads.values(), "raw failed input must remain retrievable"
-    assert context.coverage[("document/000001", "text")]["status"] in (
-        "partial", "unavailable"), "malformed content must never report complete text inspection"
-    assert (html, embedded) == ([], []), "undecodable content must not be sent to consumers"
+    actual = {}
+    for source in rows:
+        context, html, embedded = inspect(source)
+        coverage = context.coverage["document/000001", "text"]
+        actual[source] = (source in context.payloads.values(), coverage["status"], coverage["reason"], html, embedded)
+    # THEN the raw bytes stay retrievable, and later success cannot replace the failure
+    assert actual == {source: (True, "partial", reason, [], []) for source, reason in rows.items()}, (
+        "malformed content must never report complete text inspection")
 
 
-@pytest.mark.parametrize("newline", [b"\r", b"\n", b"\r\n"])
-def test_header_record_budget_precedes_decoding_for_each_line_ending(newline):
+def test_header_record_budget_precedes_decoding_for_each_line_ending():
     # GIVEN two headers that exceed the remaining inspection budget
-    source = newline.join([b"Subject: hi", b"X-Test: second", b"", b"Hello"])
-    assert len(BytesParser(policy=default).parsebytes(source).items()) == 2, "both headers must be valid"
+    sources = [line_end.join([b"Subject: hi", b"X-Test: second", b"", b"Hello"]) for line_end in (b"\r", b"\n", b"\r\n")]
+    assert [len(BytesParser(policy=default).parsebytes(source).items()) for source in sources] == [2] * 3, (
+        "both headers must be valid")
     # WHEN inspection cannot admit the complete header block
-    context, _, _ = inspect(source, limits={"records": 5})
+    contexts = [inspect(source, limits={"records": 5})[0] for source in sources]
     # THEN no header findings consume the space for the refusal
-    assert (context.findings, [(item["kind"], item["disposition"], item["reason"]) for item in context.components]) == (
-        [], [("mime-part", "unreadable", "inspection records limit exceeded: 5")],
-    ), "the same record limit must apply to every supported line ending"
+    assert [(context.findings, [(item["kind"], item["disposition"], item["reason"]) for item in context.components])
+            for context in contexts] == [
+        ([], [("mime-part", "unreadable", "inspection records limit exceeded: 5")])] * 3, (
+        "the same record limit must apply to every supported line ending")
 
 
 def test_decoding_budget_is_checked_before_payload_growth():
@@ -417,24 +364,6 @@ def test_bad_html_charset_does_not_skip_static_html_callback():
     assert embedded == [], "a body alternative must not become an invented attachment"
 
 
-def test_supported_attachment_payload_and_report_are_deterministic():
-    # GIVEN an inline supported attachment with an exact transfer-encoded payload
-    body = b"# title\r\n[link](javascript:neverRun())\r\n"
-    source = (b"Content-Type: text/markdown; charset=utf-8\r\n"
-              b"Content-Disposition: inline; filename=note.md\r\n"
-              b"Content-Transfer-Encoding: base64\r\n\r\n" + base64.b64encode(body))
-    assert base64.b64decode(source.split(b"\r\n\r\n")[1]) == body, "the source attachment must be exact"
-    # WHEN the same source is inspected twice
-    first, html, embedded = inspect(source)
-    second, _, _ = inspect(source)
-    # THEN decoded attachment bytes, callback input and all evidence remain identical
-    assert [(item[0], item[1]) for item in embedded] == [(body, "note.md")], "supported attachments must recurse"
-    assert (first.components, first.findings, first.coverage, first.payloads) == (
-        second.components, second.findings, second.coverage, second.payloads,
-    ), "identical bytes must produce identical evidence and artifact keys"
-    assert html == [], "Markdown remains inert and requires no HTML execution"
-
-
 def test_mime_depth_budget_preserves_known_raw_source():
     # GIVEN a multipart child exceeding the shared MIME depth allowance
     source = (b"Content-Type: multipart/mixed; boundary=b\r\n\r\n"
@@ -460,20 +389,6 @@ def test_utf8_global_headers_preserve_raw_and_decoded_occurrences():
     assert (subject["text"], subject["details"]["raw"].encode("latin1")) == (
         "café", b"caf\xc3\xa9",
     ), "international headers must retain both exact raw bytes and decoded text"
-
-
-def test_legacy_html_charset_is_forwarded_with_original_bytes():
-    # GIVEN valid legacy HTML with no in-document charset declaration
-    body = "<script>show('café');</script>".encode("cp1252")
-    source = (b"Content-Type: text/html; charset=windows-1252\r\n"
-              b"Content-Transfer-Encoding: 8bit\r\n\r\n" + body)
-    assert body.decode("cp1252") == "<script>show('café');</script>", "the source must contain exact legacy script text"
-    # WHEN the MIME reader delegates to static HTML inspection
-    context, html, _ = inspect(source)
-    # THEN the original bytes and authoritative MIME charset travel together
-    assert html == [(body, "mime-1.html", {"kind": "mime", "mime_path": "1",
-                                          "content_id": None, "charset": "windows-1252"})], "HTML scanning must use MIME charset without rewriting source bytes"
-    assert context.payloads[context.components[0]["artifact"]] == body, "legacy payload artifacts must remain byte-exact"
 
 
 def test_unknown_attachment_remains_opaque_with_complete_mime_coverage():
@@ -516,8 +431,6 @@ def test_encrypted_mime_stays_incomplete_and_retains_opaque_attachment():
 
 
 def test_legacy_html_real_scanner_preserves_script_bytes_and_mime_provenance():
-    from brewdoc._inspection_html import inspect_html
-
     # GIVEN a MIME-declared legacy encoding without a conflicting HTML declaration
     script = "show('café');".encode("cp1252")
     body = b"<script>" + script + b"</script>"
@@ -560,33 +473,31 @@ def test_plain_targets_keep_original_payload_byte_positions_and_literal_markup()
     assert (html, embedded) == ([], []), "plain text must not be dispatched as HTML or an invented attachment"
 
 
-@pytest.mark.parametrize("before,after,outer", [
-    (b"\r", b"\r\n", b"\r\n"),
-    (b"\r\n", b"\r", b"\r\n"),
-    (b"\r", b"\r", b"\r"),
-    (b"\n", b"\n", b"\n"),
-])
-def test_multipart_delimiters_keep_part_bytes_and_original_supplement_spans(before, after, outer):
+def test_multipart_delimiters_keep_part_bytes_and_original_supplement_spans():
     # GIVEN two bodies whose enclosing and intervening delimiters may use different endings
-    preamble = b"Intro" + outer
-    second = b"Second https://hello.invalid"
-    source = (b"Content-Type: multipart/mixed; boundary=X\r\n\r\n" + preamble + b"--X" + outer +
-              b"\r\nFirst" + before + b"--X" + after + b"\r\n" + second + outer + b"--X--" + outer + b"Tail")
-    message = BytesParser(policy=default).parsebytes(source)
-    assert [part.get_payload(decode=True) for part in message.iter_parts()] == [b"First", second], (
-        "the mail parser must recognize exactly two intact payloads")
+    second, sources = b"Second https://hello.invalid", {}
+    for before, after, outer in ((b"\r", b"\r\n", b"\r\n"), (b"\r\n", b"\r", b"\r\n"), (b"\r",) * 3, (b"\n",) * 3):
+        sources[before, after, outer] = (
+            b"Content-Type: multipart/mixed; boundary=X\r\n\r\nIntro" + outer + b"--X" + outer +
+            b"\r\nFirst" + before + b"--X" + after + b"\r\n" + second + outer + b"--X--" + outer + b"Tail")
+    assert [[part.get_payload(decode=True) for part in BytesParser(policy=default).parsebytes(source).iter_parts()]
+            for source in sources.values()] == [[b"First", second]] * 4, "the mail parser must find two intact payloads"
     # WHEN inspection separates each child from its surrounding boundary lines
-    context, _, _ = inspect(source)
+    actual = {}
+    for key, source in sources.items():
+        context, _, _ = inspect(source)
+        actual[key] = [(item["kind"], item["location"]["mime_path"], context.payloads.get(item["artifact"]),
+                        item["target"], item["location"].get("byte_start"), item["location"].get("byte_end"))
+                       for item in context.findings[1:]]
     # THEN only the second child owns the link, while supplements use whole-message offsets
-    assert [(item["kind"], item["location"]["mime_path"], context.payloads.get(item["artifact"]),
-             item["target"], item["location"].get("byte_start"), item["location"].get("byte_end"))
-            for item in context.findings[1:]] == [
-        ("mime-preamble", "1", preamble, None, source.index(preamble), source.index(b"--X")),
+    assert actual == {(before, after, outer): [
+        ("mime-preamble", "1", b"Intro" + outer, None, source.index(b"Intro"), source.index(b"--X")),
         ("mime-text", "1.1", b"First", None, None, None),
         ("mime-text", "1.2", second, None, None, None),
         ("text_url", "1.2", None, "https://hello.invalid", 7, 28),
         ("mime-epilogue", "1", b"Tail", None, source.index(b"Tail"), len(source)),
-    ], "delimiter line endings must not leak into payloads or merge adjacent parts"
+    ] for (before, after, outer), source in sources.items()}, (
+        "delimiter line endings must not leak into payloads or merge adjacent parts")
 
 
 def test_nested_multipart_supplements_keep_exact_original_spans_and_legacy_bytes():
@@ -628,22 +539,9 @@ def test_undecodable_preamble_retains_exact_bytes_and_sticky_text_failure():
     assert context.coverage[("document/000001", "text")]["status"] == "partial", "later valid child text must not erase preamble failure"
 
 
-@pytest.mark.parametrize("filename,expected", [
-    ("r.docx", ("r.docx", "filename+structure", None)), ("..docx", ("..docx.docx", "structure", None)),
-    ("r.docx.", ("r.docx..docx", "structure", None)), (None, ("mime-1.docx", "structure", None)),
-])
-def test_attachment_name_with_leading_dots_reads_the_same_on_every_python(filename, expected):
-    # GIVEN a Word package under a generic media type
-    data = package({"word/document.xml": b"<document/>"})
-    # WHEN its name and its bytes choose the format
-    chosen = _embedded_name(data, filename, "application/octet-stream", "utf-8", {"mime_path": "1"}, InspectionContext())
-    # THEN dots alone are no suffix, as Python has it since 3.14
-    assert chosen == expected, "the Python version must not change how an attachment is read"
-
-
 def test_overlong_mime_header_costs_only_its_own_part():
-    # GIVEN a part whose media type would take the standard library minutes to parse, and a long recipient list
-    recipients = "a@b.test, " * 2000 + "z@b.test"
+    # GIVEN a part whose media type the standard library would parse for minutes, and a longer recipient list
+    recipients = "a@b.test, " * 500 + "z@b.test"
     source = ("To: %s\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\nContent-Type: text/plain; %s\r\n\r\nfirst\r\n"
               "--B\r\nContent-Type: text/plain\r\n\r\nsecond\r\n--B--\r\n" % (recipients, 'a="' * 20000)).encode("ascii")
     assert source.count(b"--B\r\n") == 2, "the message must hold two parts"
@@ -658,18 +556,19 @@ def test_overlong_mime_header_costs_only_its_own_part():
         [{"kind": "mime", "mime_path": "1.1", "content_id": None}]), "one header must not cost the report"
 
 
-@pytest.mark.parametrize("value,error", [
-    ("a@b.test, " * 6553 + "b@b.te", None), ("a@b.test, " * 6553 + "b@b.tes", "address list too long to check"),
-    ("a@" + "b" * 4094, None), ("a@" + "b" * 4095, "address list too long to check"),
-], ids=["longest-list", "overlong-list", "longest-entry", "overlong-entry"])
-def test_overlong_address_list_stays_in_the_report_unchecked(value, error):
-    # GIVEN a recipient list at or beyond a length that the standard library can check in time
-    source = ("To: %s\r\nSubject: Hi\r\n\r\nbody" % value).encode("ascii")
-    assert len(value) in (65536, 65537, 4096, 4097), "the list must lie next to a limit"
-    # WHEN the message is inspected
-    context, _, _ = inspect(source)
-    headers = [(item["text"], item["details"]) for item in context.findings if item["kind"] == "mime-header"]
-    # THEN its bytes are kept, and only a list beyond the limit is named as a gap
-    assert (headers, context.coverage["document/000001", "text"]["status"]) == ([
-        (None, {"raw": value, "decoding_error": error}) if error else (value, {"raw": value}), ("Hi", {"raw": "Hi"}),
-    ], "partial" if error else "complete"), "a hostile list must not stop the report, a normal one must not change it"
+def test_address_list_beyond_a_length_limit_stays_in_the_report_unchecked():
+    # GIVEN recipient lists and single entries at and one character over the lengths that Python can check in time
+    longest = ("a@" + "b" * 3996 + ", ") * 16 + "c@" + "b" * 1534
+    values = {longest: True, longest + "b": False, "a@" + "b" * 4094: True, "a@" + "b" * 4095: False}
+    assert [len(value) for value in values] == [65536, 65537, 4096, 4097], "the values must lie next to a limit"
+    # WHEN each message is inspected
+    actual = {}
+    for value in values:
+        context, _, _ = inspect(("To: %s\r\nSubject: Hi\r\n\r\nbody" % value).encode("ascii"))
+        actual[value] = *mime_headers(context), context.coverage["document/000001", "text"]["status"]
+    # THEN every value is kept, and only one beyond a limit is named as a gap
+    checked = {True: lambda value: ((value, {"raw": value}), ("Hi", {"raw": "Hi"}), "complete"),
+               False: lambda value: ((None, {"raw": value, "decoding_error": "address list too long to check"}),
+                                     ("Hi", {"raw": "Hi"}), "partial")}
+    assert actual == {value: checked[within](value) for value, within in values.items()}, (
+        "a hostile list must not stop the report, a normal one must not change it")

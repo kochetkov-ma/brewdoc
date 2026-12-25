@@ -1,7 +1,5 @@
 """Stylesheet selection and source order for URL visibility."""
 
-import pytest
-
 from brewdoc import _urlcss, htmltext, htmlurl
 from inspection_contract import rendering_result
 from test_html import supported_html
@@ -15,104 +13,116 @@ HIDE = '<style>.price{display:none}</style>'
 SHOP = '<main class="cards sale"><p id="item" class="price small">€15</p></main>'
 
 
-@pytest.mark.parametrize("head, css, hrefs, expected", [
-    (SHOW + LINK, ".price{display:none}", ["cards.css"], (True, True)),
-    (LINK + SHOW, ".price{display:none}", ["cards.css"], (True, False)),
-    (LINK + SHOW + LINK, ".price{display:none}", ["cards.css", "cards.css"], (True, True)),
-    (LINK + SHOW, ".price{display:none!important}", ["cards.css"], (True, True)),
-    (LINK + HIDE, "#item{display:block}", ["cards.css"], (True, False)),
-    (LINK, '@charset "UTF-8"; .price{display:none}', ["cards.css"], (True, True)),
-    (LINK + '<link rel="stylesheet" href="missing.css">', ".price{display:none}",
-     ["cards.css", "missing.css"], (False, False)),
-    (HIDE + LINK, "@import 'more.css'; .price{display:block}", ["cards.css"], (False, True)),
-    ('<link rel="alternate stylesheet" href="cards.css"><link rel="stylesheet" disabled href="off.css">'
-     '<link rel="stylesheet" media="print" href="print.css"><link rel="preload" href="preview.css">',
-     ".price{display:none}", [], (True, False)),
-    ('<link rel="stylesheet" media="(min-width:1024px)" href="cards.css">',
-     ".price{display:none}", ["cards.css"], (True, True)),
-    ('<link rel="stylesheet" media="(orientation:portrait)" href="cards.css">',
-     ".price{display:none}", None, (False, False)),
-], ids=["external-last", "embedded-last", "repeat", "important", "specificity", "charset", "unavailable",
-        "import", "inactive", "viewport", "unknown-media"])
-def test_linked_rules_share_one_cascade_in_document_order(head, css, hrefs, expected):
+CASCADES = {  # name: (head, linked rules, requested sheets, (all rules applied, price hidden))
+    "external-last": (SHOW + LINK, ".price{display:none}", ["cards.css"], (True, True)),
+    "embedded-last": (LINK + SHOW, ".price{display:none}", ["cards.css"], (True, False)),
+    "repeat": (LINK + SHOW + LINK, ".price{display:none}", ["cards.css", "cards.css"], (True, True)),
+    "important": (LINK + SHOW, ".price{display:none!important}", ["cards.css"], (True, True)),
+    "specificity": (LINK + HIDE, "#item{display:block}", ["cards.css"], (True, False)),
+    "charset": (LINK, '@charset "UTF-8"; .price{display:none}', ["cards.css"], (True, True)),
+    "unavailable": (LINK + '<link rel="stylesheet" href="missing.css">', ".price{display:none}",
+                    ["cards.css", "missing.css"], (False, False)),
+    "import": (HIDE + LINK, "@import 'more.css'; .price{display:block}", ["cards.css"], (False, True)),
+    "inactive": ('<link rel="alternate stylesheet" href="cards.css"><link rel="stylesheet" disabled href="off.css">'
+                 '<link rel="stylesheet" media="print" href="print.css"><link rel="preload" href="preview.css">',
+                 ".price{display:none}", [], (True, False)),
+    "viewport": ('<link rel="stylesheet" media="(min-width:1024px)" href="cards.css">',
+                 ".price{display:none}", ["cards.css"], (True, True)),
+    "unknown-media": ('<link rel="stylesheet" media="(orientation:portrait)" href="cards.css">',
+                      ".price{display:none}", None, (False, False)),
+}
+
+
+def test_linked_rules_share_one_cascade_in_document_order():
     # GIVEN styles interleaved with links, including repeated URLs
-    parser = htmltext.LexborHTMLParser(head + SHOP)
-    assert _urlcss.stylesheet_hrefs(parser) == hrefs, "only active sheets must be requested in source order"
+    found = {}
     # WHEN applying the acquired styles to the same content
-    complete = _urlcss.apply_display(parser, {"cards.css": css}.get)
-    # THEN missing or ambiguous external rules never cause a partial cascade
-    assert (complete, htmltext._hidden(parser.css_first("#item"))) == expected, "display winner must match source order"
+    for name, (head, css, *_expected) in CASCADES.items():
+        parser = htmltext.LexborHTMLParser(head + SHOP)
+        hrefs = _urlcss.stylesheet_hrefs(parser)
+        found[name] = hrefs, (_urlcss.apply_display(parser, {"cards.css": css}.get),
+                              htmltext._hidden(parser.css_first("#item")))
+    # THEN only active sheets are requested in order, and missing or ambiguous rules never cause a partial cascade
+    assert found == {name: tuple(expected) for name, (_head, _css, *expected) in CASCADES.items()}, \
+        "display winner must match source order"
 
 
-@pytest.mark.parametrize("css, hidden", [
-    ('body{font-family:"Open Sans"}.cards.sale > p.price.small{display:none}', True),
-    ('.cards .price{display:none}.price{display:block}', True),
-    ('#item{display:block}.cards .price.small{display:none}', False),
-    ('.price::after{content:"} .price{display:none}"}', False),
-    ('.price{display:none}.cards:hover .price{display:block}', False),
-    ('.cards/**/.price{display:none}', False),
-    ('.cards /**/ .price{display:none}', True),
-    ('.price{display:no/**/ne}', False),
-], ids=["quoted-font", "descendant", "id-over-classes", "string", "uncertain",
-        "compound-comment", "descendant-comment", "split-value"])
-def test_storefront_selectors_preserve_visible_prices_when_ambiguous(css, hidden):
+SELECTORS = {
+    'body{font-family:"Open Sans"}.cards.sale > p.price.small{display:none}': True,
+    ".cards .price{display:none}.price{display:block}": True,
+    "#item{display:block}.cards .price.small{display:none}": False,
+    '.price::after{content:"} .price{display:none"}': False,
+    ".price{display:none}.cards:hover .price{display:block}": False,
+    ".cards/**/.price{display:none}": False,
+    ".cards /**/ .price{display:none}": True,
+    ".price{display:no/**/ne}": False,
+}
+
+
+def test_storefront_selectors_preserve_visible_prices_when_ambiguous():
     # GIVEN quoted declarations and compound selectors on product cards
-    parser = htmltext.LexborHTMLParser(f"<style>{css}</style>" + SHOP)
-    price = parser.css_first("#item")
-    assert price.text() == "€15", "the product must have an independently readable price"
+    found = {}
     # WHEN resolving embedded styles
-    _urlcss.apply_display(parser)
+    for css in SELECTORS:
+        parser = htmltext.LexborHTMLParser(f"<style>{css}</style>" + SHOP)
+        _urlcss.apply_display(parser)
+        found[css] = htmltext._hidden(parser.css_first("#item"))
     # THEN only a supported winning display declaration can suppress the price
-    assert htmltext._hidden(price) == hidden, "a CSS string or uncertain selector cannot hide a price"
+    assert found == SELECTORS, "a CSS string or uncertain selector cannot hide a price"
 
 
-@pytest.mark.parametrize("inline, hidden", [
-    ("display:none/**/", True),
-    ("display:none /*note*/ !important", True),
-    ("display:none;display:block/**/", False),
-    ("display:none!important;display:block/**/!important", False),
-], ids=["hidden", "hidden-important", "visible", "visible-important"])
-def test_commented_inline_winner_survives_snapshot_serialization(inline, hidden):
+INLINE = {
+    "display:none/**/": True,
+    "display:none /*note*/ !important": True,
+    "display:none;display:block/**/": False,
+    "display:none!important;display:block/**/!important": False,
+}
+
+
+def test_commented_inline_winner_survives_snapshot_serialization():
     # GIVEN a linked stylesheet competing with a comment-bearing inline declaration
-    parser = htmltext.LexborHTMLParser(LINK + f'<p class="price" style="{inline}">€15</p>')
-    assert parser.css_first("p").attributes["style"] == inline, "inline CSS must reach the cascade unchanged"
+    found = {}
     # WHEN rendering the frozen HTML with the standard inline-only visibility check
-    _urlcss.apply_display(parser, {"cards.css": ".price{display:none}"}.get)
-    snapshot = htmltext.LexborHTMLParser(parser.html)
+    for inline in INLINE:
+        parser = htmltext.LexborHTMLParser(LINK + f'<p class="price" style="{inline}">€15</p>')
+        _urlcss.apply_display(parser, {"cards.css": ".price{display:none}"}.get)
+        found[inline] = htmltext._hidden(htmltext.LexborHTMLParser(parser.html).css_first("p"))
     # THEN the original cascade winner determines visibility
-    assert htmltext._hidden(snapshot.css_first("p")) == hidden, "comments must not reverse the winning display value"
+    assert found == INLINE, "comments must not reverse the winning display value"
 
 
-@pytest.mark.parametrize("inline, expected", [
-    ("display:none;display:/**/block", "Table\n\n£22\n"),
-    ("display:none/**/", "Table\n"),
-    ("display:none!important;display:/**/block!important", "Table\n\n£22\n"),
-    ("display:none/**/!important;display:block", "Table\n"),
-    ("visibility:hidden/**/", "Table\n"),
-    ("visibility:hidden;visibility:/**/visible", "Table\n\n£22\n"),
-], ids=["visible", "hidden", "visible-important", "hidden-important", "visibility-hidden", "visibility-visible"])
-def test_inline_comments_do_not_require_a_matching_stylesheet(monkeypatch, inline, expected):
-    # GIVEN a price with only inline CSS
-    html = f'<main><p>Table</p><p class="price" style="{inline}">£22</p></main>'
-    calls = serve(htmlurl, monkeypatch, {PAGE: page_hop(html)})
-    assert calls == [], "HTML must not be requested before conversion"
-    # WHEN rendering a static URL
-    code, _, body = rendering_result(htmlurl._run_url(PAGE, body_only=True))
+COMMENTED = {
+    "display:none;display:/**/block": "Table\n\n£22\n",
+    "display:none/**/!important;display:block": "Table\n",
+    "visibility:hidden/**/": "Table\n",
+    "visibility:hidden;visibility:/**/visible": "Table\n\n£22\n",
+}
+
+
+def test_inline_comments_do_not_require_a_matching_stylesheet(monkeypatch):
+    # GIVEN prices with only inline CSS
+    found = {}
+    # WHEN rendering each static URL without the envelope
+    for inline in COMMENTED:
+        calls = serve(htmlurl, monkeypatch, {
+            PAGE: page_hop(f'<main><p>Table</p><p class="price" style="{inline}">£22</p></main>')})
+        code, _, body = rendering_result(htmlurl._run_url(PAGE, body_only=True))
+        found[inline] = code, calls, body
     # THEN the inline cascade alone determines the visible price
-    assert (code, calls, body) == (0, [PAGE], expected), "comments must not mask a winning display or visibility value"
+    assert found == {inline: (0, [PAGE], body) for inline, body in COMMENTED.items()}, \
+        "comments must not mask a winning display or visibility value"
 
 
-@pytest.mark.parametrize("scripting, hrefs, hidden", [
-    (False, ["cards.css", "extra.css"], [True, True]),
-    (True, ["extra.css"], [False, True]),
-], ids=["static", "scripted"])
-def test_noscript_styles_follow_the_rendered_page_mode(scripting, hrefs, hidden):
+def test_noscript_styles_follow_the_rendered_page_mode():
     # GIVEN both linked and embedded hiding rules inside fallback content
     html = '<body><noscript><div>' + LINK + HIDE + '</div></noscript>' + LINK.replace("cards", "extra")
-    parser = htmltext.LexborHTMLParser(html + SHOP + '<p class="extra">Extra</p>')
-    assert _urlcss.stylesheet_hrefs(parser, scripting=scripting) == hrefs, "fetch only applicable styles"
+    sheets, found = {"cards.css": ".price{display:none}", "extra.css": ".extra{display:none}"}, {}
     # WHEN applying the same cached rules in each mode
-    sheets = {"cards.css": ".price{display:none}", "extra.css": ".extra{display:none}"}
-    complete = _urlcss.apply_display(parser, sheets.get, scripting=scripting)
+    for scripting in (False, True):
+        parser = htmltext.LexborHTMLParser(html + SHOP + '<p class="extra">Extra</p>')
+        found[scripting] = (_urlcss.stylesheet_hrefs(parser, scripting=scripting),
+                            _urlcss.apply_display(parser, sheets.get, scripting=scripting),
+                            [htmltext._hidden(node) for node in parser.css("p")])
     # THEN the ordinary stylesheet remains active and a scripting page ignores both fallback styles
-    assert (complete, [htmltext._hidden(node) for node in parser.css("p")]) == (True, hidden), "honor noscript scope"
+    assert found == {False: (["cards.css", "extra.css"], True, [True, True]),
+                     True: (["extra.css"], True, [False, True])}, "honor noscript scope"

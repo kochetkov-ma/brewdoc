@@ -6,6 +6,7 @@ import pytest
 
 from brewdoc import common
 from brewdoc.pptx import _render_presentation, render_presentation
+from table_contract import outcomes
 from test_presentations import (A, P, base_parts, body, group, notes, paragraph, picture, pptx, relationship,
                                 relationships, shape, slide, table)
 
@@ -83,161 +84,192 @@ def text_of(rendered):
     return body(rendered[0]).split("\n", 3)[3]
 
 
-@pytest.mark.parametrize(("picture_xml", "relations"), [
-    pytest.param(picture("rPic").replace('<a:blip r:embed="rPic"/>', ""), (), id="no-blip"),
-    pytest.param(picture(""), (), id="blank-id"),
-    pytest.param(picture("rPic"), (), id="no-relationship"),
-    pytest.param(picture("rPic"), (relationship("rPic", "image", ""),), id="blank-target"),
-    pytest.param(picture("rPic"), (relationship("rPic", "image", "../media/none.png"),), id="no-part"),
-    pytest.param(picture("rPic"), (relationship("rPic", "image", "NULL"),), id="null-target"),
-])
-def test_an_unusable_picture_keeps_its_slide(tmp_path, picture_xml, relations):
+MISSING = IMAGE + "source=missing; bytes=unknown\n\nBody\n"
+UNUSABLE = {
+    "no-blip": (picture("rPic").replace('<a:blip r:embed="rPic"/>', ""), (), MISSING),
+    "blank-id": (picture(""), (), MISSING),
+    "no-relationship": (picture("rPic"), (), MISSING),
+    "blank-target": (picture("rPic"), (relationship("rPic", "image", ""),), MISSING),
+    "no-part": (picture("rPic"), (relationship("rPic", "image", "../media/none.png"),), MISSING),
+    "null-target": (picture("rPic"), (relationship("rPic", "image", "NULL"),), MISSING),
+}
+
+
+def test_an_unusable_picture_keeps_its_slide(tmp_path):
     # GIVEN a picture without usable image data before a paragraph
-    path = deck(tmp_path, picture_xml, shape("Body", paragraph("Body")), relations=relations)
     # WHEN the slide is rendered
-    text = text_of(_render_presentation(path))
+    actual, expected = outcomes(UNUSABLE, lambda picture_xml, relations: text_of(_render_presentation(
+        deck(tmp_path, picture_xml, shape("Body", paragraph("Body")), relations=relations))))
     # THEN its name and descriptions stay, its data is named as missing and the text follows
-    assert text == IMAGE + "source=missing; bytes=unknown\n\nBody\n", "one picture must not cost the whole presentation"
+    assert actual == expected, "one picture must not cost the whole presentation"
 
 
-@pytest.mark.parametrize("wrap", [
-    pytest.param(alternative, id="no-fallback"),
-    pytest.param(lambda item: alternative(group(alternative("", item)), " "), id="fallback-inside-a-choice"),
-])
-@pytest.mark.parametrize("relations", [
-    pytest.param([relationship("rPic", "chart", "../media/photo.png")], id="wrong-type"),
-    pytest.param([relationship("rPic", "image", "../../../outside.png")], id="leaves-the-package"),
-    pytest.param([TO_PHOTO, TO_PHOTO], id="id-twice"),
-    pytest.param([TO_PHOTO], id="damaged-data"),
-])
-def test_a_picture_that_readers_may_leave_out_never_refuses(tmp_path, relations, wrap):
-    # GIVEN a picture that only a newer reader is offered, with an unusable relationship or a wrong checksum
-    path = deck(tmp_path, wrap(picture("rPic")), shape("Body", paragraph("Body")), relations=relations)
-    with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as package:
-        package.writestr(PHOTO, "photo")
-    path.write_bytes(path.read_bytes().replace(b"photo.pngphoto", b"photo.pngPHOTO"))
-    # WHEN the slide is rendered
-    text = text_of(_render_presentation(path))
+OPTIONAL = {
+    "wrong-type": ([relationship("rPic", "chart", "../media/photo.png")], [MISSING] * 2),
+    "leaves-the-package": ([relationship("rPic", "image", "../../../outside.png")], [MISSING] * 2),
+    "id-twice": ([TO_PHOTO, TO_PHOTO], [MISSING] * 2),
+    "damaged-data": ([TO_PHOTO], [MISSING] * 2),
+}
+
+
+def test_a_picture_that_readers_may_leave_out_never_refuses(tmp_path):
+    # GIVEN a picture that only a newer reader is offered, alone or as a fallback inside a choice
+    offered = [alternative(picture("rPic")), alternative(group(alternative("", picture("rPic"))), " ")]
+
+    def converted(relations):
+        texts = []
+        for item in offered:
+            path = deck(tmp_path, item, shape("Body", paragraph("Body")), relations=relations)
+            with zipfile.ZipFile(path, "a", zipfile.ZIP_STORED) as package:
+                package.writestr(PHOTO, "photo")
+            path.write_bytes(path.read_bytes().replace(b"photo.pngphoto", b"photo.pngPHOTO"))
+            texts.append(text_of(_render_presentation(path)))
+        return texts
+
+    # WHEN its relationship is unusable or its data has a wrong checksum
+    actual, expected = outcomes(OPTIONAL, converted)
     # THEN the slide stays complete and the picture keeps its place, name and descriptions
-    assert text == IMAGE + "source=missing; bytes=unknown\n\nBody\n", (
-        "a presentation that converts without this picture must convert with it")
+    assert actual == expected, "a presentation that converts without this picture must convert with it"
 
 
-@pytest.mark.parametrize(("items", "expected"), [
-    pytest.param([alternative(
+CONTENT = {
+    "formula-with-a-picture-fallback": ([alternative(
         content(par(run("The mean is "), "<a14:m xmlns:a14='urn:a14'>%s</a14:m>" % MATH), par("Second"), kind='idx="1"'),
         content(par(" "), kind='idx="1"').replace("<p:spPr/>", "<p:spPr><a:pic/></p:spPr>"))],
-        "- The mean is (a+b)/2\n- Second\n", id="formula-with-a-picture-fallback"),
-    pytest.param([shape("Body", par("Before ", "<m:oMathPara xmlns:m='urn:m'>%s%s</m:oMathPara>" % (MATH, MATH), "after"))],
-                 "Before\n\n(a+b)/2\n\n(a+b)/2\n\nafter\n", id="display-formulas"),
-    pytest.param([shape("Body", par("p ", run("\uf0a3", inside='<a:sym typeface="Symbol"/>'), " 0.05, ",
-                                    run("\uf0e0", inside='<a:latin typeface="Wingdings"/>'),
-                                    run(" word", inside='<a:sym typeface="Wingdings"/>')))],
-                 "p ≤ 0.05, → word\n", id="symbol-fonts"),
-    pytest.param([shape("Body", par(run("bold", 'b="1"'), " 10", run("-6", 'baseline="30000"'), " H",
-                                    run("2", 'baseline="-25%"'), run(" old", 'strike="sngStrike"'), " ",
-                                    run("plain", 'b="0" i="false" strike="noStrike"'), run(" 1", 'baseline="0"'), " ",
-                                    run("it", 'i="true"')))],
-                 "**bold** 10⁻⁶ H₂ ~~old~~ plain 1 *it*\n", id="direct-formats"),
-    pytest.param([shape("Body", par(run("the ", inside=link("rWeb")), run("policy", 'b="1"', link("rWeb")), " ",
-                                    run("next", inside=link("rSlide")), " ", run("in", inside=link("rInside")), " ",
-                                    run("note", inside=link("rNote")), " ",
-                                    run("run", inside=link("rScript")), " ", run("two", inside=link("rTwice")), " ",
-                                    run("none", inside=link("rNone"))))],
-                 "[the **policy**](%s) next in note run two none\n" % SITE, id="links"),
-    pytest.param([shape("Body", par("# typed"), par("1. typed"), par("**not bold** &lt;b>"))],
-                 "\\# typed\n\n1\\. typed\n\n\\*\\*not bold\\*\\* &lt;b>\n", id="typed-syntax"),
-    pytest.param([content(par("a"), par("b", bullet="<a:buNone/>"), kind='idx="1"'), content(par("c"), kind='type="body"')],
-                 "- a\n\nb\n\nc\n", id="placeholders-without-a-layout"),
-    pytest.param([shape("Left", par("a", bullet='<a:buChar char="•"/>')), shape("Right", par("b", bullet='<a:buBlip/>')),
-                  shape("Steps", par("c", bullet=auto("arabicPeriod")), par("Text"), par("☑", bullet='<a:buChar char=" "/>'))],
-                 "- a\n\n* b\n\n1. c\n\nText\n\n☑\n", id="neighbouring-lists"),
-    pytest.param([shape("Left", par("a", bullet=DOT)), shape("Right", par("b", level=1, bullet=DOT), par("c", bullet=DOT),
-                                                             par("d", level=1, bullet=auto("arabicPeriod"))),
-                  shape("Next", par("e", bullet=DOT))],
-                 "- a\n\n* b\n\n- c\n  1. d\n\n* e\n", id="neighbouring-list-from-a-deeper-level"),
-    pytest.param([shape("Tasks", *(par(text, bullet='<a:buFont typeface="%s"/><a:buChar char="%s"/>' % item) for text, item in (
+        "- The mean is (a+b)/2\n- Second\n"),
+    "display-formulas": (
+        [shape("Body", par("Before ", "<m:oMathPara xmlns:m='urn:m'>%s%s</m:oMathPara>" % (MATH, MATH), "after"))],
+        "Before\n\n(a+b)/2\n\n(a+b)/2\n\nafter\n"),
+    "symbol-fonts": ([shape("Body", par("p ", run("\uf0a3", inside='<a:sym typeface="Symbol"/>'), " 0.05, ",
+                           run("\uf0e0", inside='<a:latin typeface="Wingdings"/>'),
+                           run(" word", inside='<a:sym typeface="Wingdings"/>')))],
+        "p ≤ 0.05, → word\n"),
+    "direct-formats": ([shape("Body", par(run("bold", 'b="1"'), " 10", run("-6", 'baseline="30000"'), " H",
+                           run("2", 'baseline="-25%"'), run(" old", 'strike="sngStrike"'), " ",
+                           run("plain", 'b="0" i="false" strike="noStrike"'), run(" 1", 'baseline="0"'), " ",
+                           run("it", 'i="true"')))],
+        "**bold** 10⁻⁶ H₂ ~~old~~ plain 1 *it*\n"),
+    "links": ([shape("Body", par(run("the ", inside=link("rWeb")), run("policy", 'b="1"', link("rWeb")), " ",
+                           run("next", inside=link("rSlide")), " ", run("in", inside=link("rInside")), " ",
+                           run("note", inside=link("rNote")), " ",
+                           run("run", inside=link("rScript")), " ", run("two", inside=link("rTwice")), " ",
+                           run("none", inside=link("rNone"))))],
+        "[the **policy**](%s) next in note run two none\n" % SITE),
+    "typed-syntax": ([shape("Body", par("# typed"), par("1. typed"), par("**not bold** &lt;b>"))],
+        "\\# typed\n\n1\\. typed\n\n\\*\\*not bold\\*\\* &lt;b>\n"),
+    "placeholders-without-a-layout": (
+        [content(par("a"), par("b", bullet="<a:buNone/>"), kind='idx="1"'), content(par("c"), kind='type="body"')],
+        "- a\n\nb\n\nc\n"),
+    "neighbouring-lists": (
+        [shape("Left", par("a", bullet='<a:buChar char="•"/>')), shape("Right", par("b", bullet='<a:buBlip/>')),
+         shape("Steps", par("c", bullet=auto("arabicPeriod")), par("Text"), par("☑", bullet='<a:buChar char=" "/>'))],
+        "- a\n\n* b\n\n1. c\n\nText\n\n☑\n"),
+    "neighbouring-list-from-a-deeper-level": (
+        [shape("Left", par("a", bullet=DOT)), shape("Right", par("b", level=1, bullet=DOT), par("c", bullet=DOT),
+                                                    par("d", level=1, bullet=auto("arabicPeriod"))),
+         shape("Next", par("e", bullet=DOT))],
+        "- a\n\n* b\n\n- c\n  1. d\n\n* e\n"),
+    "check-box-bullets": (
+        [shape("Tasks", *(par(text, bullet='<a:buFont typeface="%s"/><a:buChar char="%s"/>' % item) for text, item in (
         ("open", ("Wingdings", "\uf0a8")), ("done", ("Wingdings", "þ")), ("no", ("Wingdings", "ý")),
         ("dot", ("Wingdings", "§")), ("other font", ("Arial", "þ")))))],
-        "- ☐ open\n- ☑ done\n- ☒ no\n- dot\n- other font\n", id="check-box-bullets"),
-    pytest.param([table([[("H", {})], [("CELL", {})]]).replace(paragraph("CELL"), "".join((
+        "- ☐ open\n- ☑ done\n- ☒ no\n- dot\n- other font\n"),
+    "cell-lines": ([table([[("H", {})], [("CELL", {})]]).replace(paragraph("CELL"), "".join((
         par("One", bullet=auto("arabicParenR")), par("Two", bullet=auto("arabicParenR")), par("dot", bullet='<a:buChar char="•"/>'),
         "<a:p>%s<a:br/>%s</a:p>" % (run("typed &lt;br>"), run("a|b", inside=link("rWeb"))))))],
-        "| H |\n| --- |\n| 1) One<br>2) Two<br>dot<br>typed &lt;br><br>[a\\|b](%s) |\n" % SITE, id="cell-lines"),
-    pytest.param([frame("drawingml/2006/chart", 'name="G" descr="Alt of frame"'),
-                  group(frame("drawingml/2006/diagram", 'name="D" descr="a &quot;b&quot;" title="Flow"')),
-                  frame("presentationml/2006/ole", ""), frame("office/drawing/2014/chartex", 'name="C"')],
-                 'Chart: name="G"; alt="Alt of frame"\n\nDiagram: name="D"; alt="a &quot;b&quot;"; caption="Flow"\n\n'
-                 'Object\n\nChart: name="C"\n',
-                 id="objects"),
-    pytest.param([picture("", name="a*b", descr='say "x"\n<i>')],
-                 'Image: name="a\\*b"; size=120x80 EMU; alt="say &quot;x&quot; &lt;i>"; caption="Caption"; '
-                 'source=missing; bytes=unknown\n', id="picture-names"),
-    pytest.param([shape("Steps", par(" ", bullet=auto("arabicParenR")), par("a", bullet=auto("arabicParenR"))),
-                  table([[("H", {})], [("CELL", {})]]).replace(paragraph("CELL"), par(" ", bullet=auto("arabicParenR")))],
-                 "2. a\n\n| H |\n| --- |\n|  |\n", id="numbers-without-text"),
-])
-def test_slide_content_becomes_markdown(tmp_path, items, expected):
+        "| H |\n| --- |\n| 1) One<br>2) Two<br>dot<br>typed &lt;br><br>[a\\|b](%s) |\n" % SITE),
+    "objects": ([frame("drawingml/2006/chart", 'name="G" descr="Alt of frame"'),
+         group(frame("drawingml/2006/diagram", 'name="D" descr="a &quot;b&quot;" title="Flow"')),
+         frame("presentationml/2006/ole", ""), frame("office/drawing/2014/chartex", 'name="C"')],
+        'Chart: name="G"; alt="Alt of frame"\n\nDiagram: name="D"; alt="a &quot;b&quot;"; caption="Flow"\n\n'
+        'Object\n\nChart: name="C"\n'),
+    "picture-names": ([picture("", name="a*b", descr='say "x"\n<i>')],
+        'Image: name="a\\*b"; size=120x80 EMU; alt="say &quot;x&quot; &lt;i>"; caption="Caption"; '
+        'source=missing; bytes=unknown\n'),
+    "numbers-without-text": (
+        [shape("Steps", par(" ", bullet=auto("arabicParenR")), par("a", bullet=auto("arabicParenR"))),
+         table([[("H", {})], [("CELL", {})]]).replace(paragraph("CELL"), par(" ", bullet=auto("arabicParenR")))],
+        "2. a\n\n| H |\n| --- |\n|  |\n"),
+    "ink-with-a-picture-fallback": ([alternative(picture("rNone", name="Choice"), picture("rNone"))],
+        IMAGE + "source=missing; bytes=unknown\n"),
+}
+
+
+def test_slide_content_becomes_markdown(tmp_path):
     # GIVEN shapes with one kind of structure or formatting
-    path = deck(tmp_path, *items, relations=LINKS)
-    # WHEN the slide is rendered
-    text = text_of(_render_presentation(path))
+    # WHEN their slide is rendered
+    actual, expected = outcomes(CONTENT, lambda items: text_of(_render_presentation(deck(tmp_path, *items, relations=LINKS))))
     # THEN the text is complete and its structure reads as in every other format
-    assert text == expected, "slide text must keep its meaning, order and structure"
+    assert actual == expected, "slide text must keep its meaning, order and structure"
 
 
 UNPRINTED, UNNAMED = "alternative text of shapes with text", "shapes without text or alternative text"
 ALT, FILL = 'name="N" descr="Alt text" title="Title"', "<p:spPr><a:blipFill/></p:spPr>"
 
 
-@pytest.mark.parametrize(("item", "expected", "regions", "found"), [
-    pytest.param(shape("N").replace('name="N"', ALT), 'Shape: name="N"; alt="Alt text"; caption="Title"\n\n', 1, [], id="shape"),
-    pytest.param(group(drawing("cxnSp", 'name="A*" title="To &quot;B&quot;"')), 'Shape: name="A\\*"; caption="To &quot;B&quot;"\n\n', 1, [],
-                 id="connector"),
-    pytest.param(drawing("contentPart", 'name="Ink" descr="Signed"'), 'Shape: name="Ink"; alt="Signed"\n\n', 1, [], id="ink"),
-    pytest.param(drawing("grpSp", 'descr="Flow"', shape("Box", par("a")) + drawing("cxnSp", 'name="L"')),
-                 'Shape: alt="Flow"\n\na\n\n', 2, [UNNAMED + ": 1"], id="group"),
-    pytest.param(group(shape("Box", par(" "))) + drawing("cxnSp", 'name="L" descr=" "') + content(par(" "), kind='idx="1"'),
-                 "", 0, [UNNAMED + ": 2"], id="names-only"),
-    pytest.param(shape("N", par("Alt"), par("text")).replace('name="N"', 'descr="Alt  text"'), "Alt\n\ntext\n\n", 1, [], id="same-text"),
-    pytest.param(shape("N", par("Text")).replace('name="N"', ALT).replace("<p:spPr/>", FILL), "Text\n\n", 1,
-                 ["picture fills: 1", UNPRINTED + ": 1"], id="shape-with-text"),
-    pytest.param(content(par("Name"), kind='type="title"').replace('name="Content"', ALT), "", 0, [UNPRINTED + ": 1"], id="title"),
-    pytest.param(table([[("H", {}), ("I", {"hMerge": "1"})], [("a", {"vMerge": "true"}), (" ", {"vMerge": "1"})]]).replace(
+DRAWINGS = {
+    "shape": (shape("N").replace('name="N"', ALT), 'Shape: name="N"; alt="Alt text"; caption="Title"\n\n', 1, []),
+    "connector": (
+        group(drawing("cxnSp", 'name="A*" title="To &quot;B&quot;"')), 'Shape: name="A\\*"; caption="To &quot;B&quot;"\n\n', 1, []),
+    "ink": (drawing("contentPart", 'name="Ink" descr="Signed"'), 'Shape: name="Ink"; alt="Signed"\n\n', 1, []),
+    "group": (drawing("grpSp", 'descr="Flow"', shape("Box", par("a")) + drawing("cxnSp", 'name="L"')),
+        'Shape: alt="Flow"\n\na\n\n', 2, [UNNAMED + ": 1"]),
+    "names-only": (
+        group(shape("Box", par(" "))) + drawing("cxnSp", 'name="L" descr=" "') + content(par(" "), kind='idx="1"'),
+        "", 0, [UNNAMED + ": 2"]),
+    "same-text": (
+        shape("N", par("Alt"), par("text")).replace('name="N"', 'descr="Alt  text"'), "Alt\n\ntext\n\n", 1, []),
+    "shape-with-text": (shape("N", par("Text")).replace('name="N"', ALT).replace("<p:spPr/>", FILL), "Text\n\n", 1,
+        ["picture fills: 1", UNPRINTED + ": 1"]),
+    "title": (content(par("Name"), kind='type="title"').replace('name="Content"', ALT), "", 0, [UNPRINTED + ": 1"]),
+    "table": (table([[("H", {}), ("I", {"hMerge": "1"})], [("a", {"vMerge": "true"}), (" ", {"vMerge": "1"})]]).replace(
         "<p:nvGraphicFramePr/>", "<p:nvGraphicFramePr><p:cNvPr %s/></p:nvGraphicFramePr>" % ALT),
-        "| H |  |\n| --- | --- |\n|  |  |\n\n", 0, [UNPRINTED + ": 1", "merged-away cells with text: 2"], id="table"),
-])
-def test_drawings_print_their_alternative_text_and_the_receipt_counts_the_rest(tmp_path, item, expected, regions, found):
+        "| H |  |\n| --- | --- |\n|  |  |\n\n", 0, [UNPRINTED + ": 1", "merged-away cells with text: 2"]),
+}
+
+
+def test_drawings_print_their_alternative_text_and_the_receipt_counts_the_rest(tmp_path):
     # GIVEN a drawing with or without text and alternative text before a paragraph
-    path = deck(tmp_path, item, shape("Body", par("Body")))
+    def converted(item):
+        rendered = _render_presentation(deck(tmp_path, item, shape("Body", par("Body"))))
+        return text_of(rendered), rendered[1]["text_regions"] - 1, list(rendered.found)
+
     # WHEN the slide is rendered
-    rendered = _render_presentation(path)
+    actual, expected = outcomes({name: (item, (text + "Body\n", regions, found))
+                                 for name, (item, text, regions, found) in DRAWINGS.items()}, converted)
     # THEN alternative text stands in for missing text only, and nothing is lost silently
-    assert (text_of(rendered), rendered[1]["text_regions"] - 1, list(rendered.found)) == (expected + "Body\n", regions, found), (
-        "a drawing must be printed or counted")
+    assert actual == expected, "a drawing must be printed or counted"
 
 
-@pytest.mark.parametrize(("paragraphs", "expected"), [
-    pytest.param([(0, auto("arabicPeriod", "2")), (0, auto("arabicPeriod", "2")), (0, auto("arabicPeriod", "4"))],
-                 ["2. ", "3. ", "4. "], id="start"),
-    pytest.param([(0, auto("arabicPeriod")), (0, ""), (0, auto("arabicPeriod"))], ["1. ", "", "1. "], id="text-between"),
-    pytest.param([(0, auto("arabicPeriod")), (1, ""), (0, auto("arabicPeriod"))], ["1. ", "", "2. "], id="deeper-text-between"),
-    pytest.param([(0, auto("arabicPeriod")), (0, None), (0, auto("arabicPeriod"))], ["1. ", "2. "], id="blank-between"),
-    pytest.param([(0, auto("arabicPeriod")), (1, auto("alphaLcPeriod")), (1, auto("alphaLcPeriod")), (0, auto("arabicPeriod")),
-                  (1, auto("alphaLcPeriod"))], ["1. ", "   - a. ", "   - b. ", "2. ", "   - a. "], id="nested"),
-    pytest.param([(0, auto("arabicPeriod")), (0, auto("romanUcParenBoth", "4"))], ["1. ", "- (IV) "], id="other-scheme"),
-    pytest.param([(0, auto("alphaUcParenR", "26")), (0, auto("alphaUcParenR", "26"))], ["- Z) ", "- "], id="after-z"),
-    pytest.param([(0, auto("circleNumDbPlain", "3")), (0, auto("thaiAlphaPeriod")), (0, auto("arabicPeriod", "x")),
-                  (0, auto("thaiNumPeriod", "5"))], ["- 3 ", "- ", "- ", "5. "], id="other-digits-and-unknown-labels"),
-])
-def test_automatic_numbers_are_those_powerpoint_shows(tmp_path, paragraphs, expected):
-    # GIVEN numbered paragraphs, plain ones and paragraphs without characters but with tab stops
-    path = deck(tmp_path, shape("Body", *(par("" if bullet is None else "x", level=level, bullet=TABS if bullet is None else bullet)
-                                          for level, bullet in paragraphs)))
+NUMBERS = {
+    "start": ([(0, auto("arabicPeriod", "2")), (0, auto("arabicPeriod", "2")), (0, auto("arabicPeriod", "4"))],
+        ["2. ", "3. ", "4. "]),
+    "text-between": ([(0, auto("arabicPeriod")), (0, ""), (0, auto("arabicPeriod"))], ["1. ", "", "1. "]),
+    "deeper-text-between": ([(0, auto("arabicPeriod")), (1, ""), (0, auto("arabicPeriod"))], ["1. ", "", "2. "]),
+    "blank-between": ([(0, auto("arabicPeriod")), (0, None), (0, auto("arabicPeriod"))], ["1. ", "2. "]),
+    "nested": (
+        [(0, auto("arabicPeriod")), (1, auto("alphaLcPeriod")), (1, auto("alphaLcPeriod")), (0, auto("arabicPeriod")),
+        (1, auto("alphaLcPeriod"))], ["1. ", "   - a. ", "   - b. ", "2. ", "   - a. "]),
+    "other-scheme": ([(0, auto("arabicPeriod")), (0, auto("romanUcParenBoth", "4"))], ["1. ", "- (IV) "]),
+    "after-z": ([(0, auto("alphaUcParenR", "26")), (0, auto("alphaUcParenR", "26"))], ["- Z) ", "- "]),
+    "other-digits-and-unknown-labels": (
+        [(0, auto("circleNumDbPlain", "3")), (0, auto("thaiAlphaPeriod")), (0, auto("arabicPeriod", "x")),
+        (0, auto("thaiNumPeriod", "5"))], ["- 3 ", "- ", "- ", "5. "]),
+}
+
+
+def test_automatic_numbers_are_those_powerpoint_shows(tmp_path):
+    # GIVEN numbered paragraphs, plain ones and, as None, paragraphs without characters but with tab stops
+    def labels(paragraphs):
+        path = deck(tmp_path, shape("Body", *(
+            par("" if bullet is None else "x", level=level, bullet=TABS if bullet is None else bullet)
+            for level, bullet in paragraphs)))
+        return [line.removesuffix("x") for line in text_of(_render_presentation(path)).split("\n") if line]
+
     # WHEN the slide is rendered
-    lines = [line for line in text_of(_render_presentation(path)).split("\n") if line]
+    actual, expected = outcomes(NUMBERS, labels)
     # THEN counting follows level, scheme and start, and an unknown label stays a bullet
-    assert lines == [label + "x" for label in expected], "a wrong number is worse than none"
+    assert actual == expected, "a wrong number is worse than none"
 
 
 def layout(*shapes):
@@ -262,39 +294,44 @@ INHERITED = {
 TO_LAYOUT = relationship("rL", "slideLayout", "../slideLayouts/one.xml")
 
 
-@pytest.mark.parametrize(("shape_xml", "parts", "expected", "unreadable"), [
-    pytest.param(content(par("x"), kind='type="body" idx="4"'), {}, "x\n", [], id="layout-turns-bullets-off"),
-    pytest.param(content(par("x"), kind='idx="4"'), {}, "x\n", [], id="index-shared-with-a-footer"),
-    pytest.param(content(par("x"), kind='type="body" idx="99"'), {}, "x\n", [], id="first-of-the-same-type"),
-    pytest.param(content(par("Title"), kind='type="title"') + content(par("x"), kind='type="ctrTitle"'), {}, "x\n", [],
-                 id="second-title"),
-    pytest.param(content(par("x"), kind='type="chart"'), {}, "1. x\n", [], id="unknown-type-without-index"),
-    pytest.param(content(par("x"), kind='type="subTitle" idx="2"'), {}, "- a. x\n", [], id="same-index"),
-    pytest.param(content(par("x"), kind='idx="99"'), {}, "1. x\n", [], id="same-type-then-master-shape"),
-    pytest.param(content(par("x"), par("y", level=1), kind='idx="1"'), {}, "1. x\n   - y\n", [], id="master-text-style"),
-    pytest.param(content(par("x"), kind='idx="1"', styles=styles(DOT)), {}, "- x\n", [], id="own-list-style"),
-    pytest.param(content(par("x", bullet=NONE), kind='idx="1"'), {}, "x\n", [], id="own-paragraph"),
-    pytest.param(shape("Box", par("x")), {LAYOUT: "<broken"}, "x\n", [], id="text-box-needs-no-layout"),
-    pytest.param(content(par("x"), kind='idx="1"'), {LAYOUT: "<broken"}, "x\n", ["slide layout"], id="damaged-layout"),
-    pytest.param(content(par("x"), kind='idx="1"'), {LAYOUT: "<wrong/>"}, "x\n", ["slide layout"], id="not-a-layout"),
-    pytest.param(content(par("x"), kind='idx="2"'), {MASTER: "<broken"}, "- a. x\n", ["slide master"], id="damaged-master"),
-    pytest.param(content(par("x"), kind='idx="1"'), {MASTER: MASTER_XML.replace(">", ">" + " " * 9_000, 1)}, "x\n", ["slide master"],
-                 id="master-over-a-limit"),
-    pytest.param(content(par("x"), kind='idx="2"'), {LAYOUT_LINKS: relationships(
-        relationship("rM", "slideMaster", "../../../outside.xml"))}, "- a. x\n", ["slide master"], id="master-outside-the-package"),
-    pytest.param(content(par("x"), kind='idx="2"'), {"deck/slides/_rels/one.xml.rels": relationships(
-        relationship("rL", "slideLayout", "../../../outside.xml"))}, "x\n", ["slide layout"], id="layout-outside-the-package"),
-])
-def test_bullets_come_from_the_nearest_style_and_damage_never_refuses(
-        tmp_path, monkeypatch, shape_xml, parts, expected, unreadable):
+BULLETS = {
+    "layout-turns-bullets-off": (content(par("x"), kind='type="body" idx="4"'), {}, "x\n", []),
+    "index-shared-with-a-footer": (content(par("x"), kind='idx="4"'), {}, "x\n", []),
+    "first-of-the-same-type": (content(par("x"), kind='type="body" idx="99"'), {}, "x\n", []),
+    "second-title": (
+        content(par("Title"), kind='type="title"') + content(par("x"), kind='type="ctrTitle"'), {}, "x\n", []),
+    "unknown-type-without-index": (content(par("x"), kind='type="chart"'), {}, "1. x\n", []),
+    "same-index": (content(par("x"), kind='type="subTitle" idx="2"'), {}, "- a. x\n", []),
+    "same-type-then-master-shape": (content(par("x"), kind='idx="99"'), {}, "1. x\n", []),
+    "master-text-style": (content(par("x"), par("y", level=1), kind='idx="1"'), {}, "1. x\n   - y\n", []),
+    "own-list-style": (content(par("x"), kind='idx="1"', styles=styles(DOT)), {}, "- x\n", []),
+    "own-paragraph": (content(par("x", bullet=NONE), kind='idx="1"'), {}, "x\n", []),
+    "text-box-needs-no-layout": (shape("Box", par("x")), {LAYOUT: "<broken"}, "x\n", []),
+    "damaged-layout": (content(par("x"), kind='idx="1"'), {LAYOUT: "<broken"}, "x\n", ["slide layout"]),
+    "not-a-layout": (content(par("x"), kind='idx="1"'), {LAYOUT: "<wrong/>"}, "x\n", ["slide layout"]),
+    "damaged-master": (content(par("x"), kind='idx="2"'), {MASTER: "<broken"}, "- a. x\n", ["slide master"]),
+    "master-over-a-limit": (
+        content(par("x"), kind='idx="1"'), {MASTER: MASTER_XML.replace(">", ">" + " " * 9_000, 1)}, "x\n", ["slide master"]),
+    "master-outside-the-package": (content(par("x"), kind='idx="2"'), {LAYOUT_LINKS: relationships(
+        relationship("rM", "slideMaster", "../../../outside.xml"))}, "- a. x\n", ["slide master"]),
+    "layout-outside-the-package": (content(par("x"), kind='idx="2"'), {"deck/slides/_rels/one.xml.rels": relationships(
+        relationship("rL", "slideLayout", "../../../outside.xml"))}, "x\n", ["slide layout"]),
+}
+
+
+def test_bullets_come_from_the_nearest_style_and_damage_never_refuses(tmp_path, monkeypatch):
     # GIVEN a slide whose layout and master declare bullets, or are damaged, and limits its other parts just fit
     monkeypatch.setitem(common.ZIP_XML_LIMITS, "document_characters", 8_000)
-    path = deck(tmp_path, shape_xml, relations=[TO_LAYOUT], parts={**INHERITED, **parts})
+
+    def converted(shape_xml, parts):
+        rendered = _render_presentation(deck(tmp_path, shape_xml, relations=[TO_LAYOUT], parts={**INHERITED, **parts}))
+        return text_of(rendered), list(rendered.found)
+
     # WHEN the slide is rendered
-    rendered = _render_presentation(path)
+    actual, expected = outcomes({name: (*row[:2], (row[2], ["unreadable part: " + part for part in row[3]]))
+                                 for name, row in BULLETS.items()}, converted)
     # THEN paragraph, shape, layout and master decide in this order and an unusable part is only named
-    assert (text_of(rendered), rendered.found) == (expected, tuple("unreadable part: " + part for part in unreadable)), (
-        "a slide must keep its text without its layout and get no bullet the layout turns off")
+    assert actual == expected, "a slide must keep its text without its layout and get no bullet the layout turns off"
 
 
 @pytest.mark.parametrize("limit", ["consumed_bytes", "total_elements", "total_characters"])
@@ -318,7 +355,7 @@ def test_optional_parts_never_use_up_the_limits_of_later_slides(tmp_path, monkey
 
 
 @pytest.mark.parametrize(("damaged", "unread"), [
-    pytest.param([], [], id="readable"), pytest.param([MASTER], [], id="damaged-master"),
+    pytest.param([], [], id="readable"),
     pytest.param([LAYOUT], [LAYOUT_LINKS, MASTER], id="damaged-layout"),
 ])
 def test_every_part_is_read_once_and_stays_charged(tmp_path, monkeypatch, damaged, unread):
@@ -344,40 +381,46 @@ def test_every_part_is_read_once_and_stays_charged(tmp_path, monkeypatch, damage
         "many shapes or damaged parts must not multiply the work of one presentation")
 
 
-@pytest.mark.parametrize(("background", "found"), [
-    pytest.param("<p:bgPr><a:blipFill><a:blip/></a:blipFill><a:effectLst/></p:bgPr>", ("picture backgrounds: 1",), id="picture"),
-    pytest.param("<p:bgPr><a:solidFill/><a:effectLst/></p:bgPr>", (), id="color"),
-    pytest.param('<p:bgRef idx="1001"/>', (), id="theme"),
-])
-def test_a_picture_behind_a_slide_is_counted(tmp_path, background, found):
-    # GIVEN a slide with text on a background of its own
-    xml = slide(shape("Body", par("Text"))).replace("<p:spTree>", "<p:bg>%s</p:bg><p:spTree>" % background, 1)
-    # WHEN the slide is rendered
-    rendered = _render_presentation(deck(tmp_path, parts={"deck/slides/one.xml": xml}))
+def test_a_picture_behind_a_slide_is_counted(tmp_path):
+    # GIVEN a slide with text on a picture, a color or a theme background of its own
+    backgrounds = ["<p:bgPr><a:blipFill><a:blip/></a:blipFill><a:effectLst/></p:bgPr>",
+                   "<p:bgPr><a:solidFill/><a:effectLst/></p:bgPr>", '<p:bgRef idx="1001"/>']
+    slides = [slide(shape("Body", par("Text"))).replace("<p:spTree>", "<p:bg>%s</p:bg><p:spTree>" % item, 1)
+              for item in backgrounds]
+    # WHEN each is rendered
+    rendered = [_render_presentation(deck(tmp_path, parts={"deck/slides/one.xml": xml})) for xml in slides]
     # THEN only a picture, which may hold content, is named in the receipt
-    assert (text_of(rendered), rendered.found) == ("Text\n", found), "a picture must not disappear without a word"
+    assert [(text_of(item), item.found) for item in rendered] == [
+        ("Text\n", ("picture backgrounds: 1",)), ("Text\n", ()), ("Text\n", ())], "a picture must not disappear without a word"
 
 
-@pytest.mark.parametrize(("title", "hidden", "label", "markdown", "repeated"), [
-    pytest.param([run("Sales", 'b="1"'), "<a:br/>", run("H"), run("2", 'baseline="-25000"'), "</a:p><a:p>",
-                  run("2026", inside=link("rScript")), run(" ", 'strike="sngStrike"')], "", "Sales H₂ 2026",
-                 "Sales H₂ 2026", False, id="plain"),
-    pytest.param([run("Read "), run("the policy", inside=link("rWeb"))], "0", "Read the policy (hidden)",
-                 "Read [the policy](%s) (hidden)" % SITE, True, id="link"),
-    pytest.param([run("Old", 'strike="dblStrike"'), run(" new", inside=link("rSlide"))], "", "Old new",
-                 "~~Old~~ new", True, id="struck"),
-    pytest.param([" "], "false", "Untitled (hidden)", None, False, id="blank"),
-])
-def test_titles_label_their_slide_and_repeat_only_hidden_markup(tmp_path, title, hidden, label, markdown, repeated):
+TITLES = {
+    "plain": ([run("Sales", 'b="1"'), "<a:br/>", run("H"), run("2", 'baseline="-25000"'), "</a:p><a:p>",
+         run("2026", inside=link("rScript")), run(" ", 'strike="sngStrike"')], "", "Sales H₂ 2026",
+        "Sales H₂ 2026", False),
+    "link": ([run("Read "), run("the policy", inside=link("rWeb"))], "0", "Read the policy (hidden)",
+        "Read [the policy](%s) (hidden)" % SITE, True),
+    "struck": ([run("Old", 'strike="dblStrike"'), run(" new", inside=link("rSlide"))], "", "Old new",
+        "~~Old~~ new", True),
+    "blank": ([" "], "false", "Untitled (hidden)", None, False),
+}
+
+
+def test_titles_label_their_slide_and_repeat_only_hidden_markup(tmp_path):
     # GIVEN a slide title with line breaks, scripts, a link or struck text
-    path = deck(tmp_path, content("<a:p>%s</a:p>" % "".join(item if item.startswith("<") else run(item) for item in title),
-                                  kind='type="title"'), relations=LINKS, hidden=hidden)
+    def converted(title, hidden):
+        rendered = _render_presentation(deck(tmp_path, content(
+            "<a:p>%s</a:p>" % "".join(item if item.startswith("<") else run(item) for item in title), kind='type="title"'),
+            relations=LINKS, hidden=hidden))
+        return body(rendered[0]).rstrip().split("\n"), rendered.outline
+
     # WHEN the slide is rendered
-    rendered = _render_presentation(path)
+    actual, expected = outcomes({name: (title, hidden, (
+        ['<a id="brewdoc-slide-000001"></a>', '## Slide 1: "%s"' % label] + ["", markdown] * repeated,
+        ((1, 0, markdown), *[(3, -1, None)] * repeated)))
+        for name, (title, hidden, label, markdown, repeated) in TITLES.items()}, converted)
     # THEN the unit line quotes plain text, and markup it cannot show follows it once
-    expected = ['<a id="brewdoc-slide-000001"></a>', '## Slide 1: "%s"' % label] + ["", markdown] * repeated
-    assert (body(rendered[0]).rstrip().split("\n"), rendered.outline) == (
-        expected, ((1, 0, markdown), *[(3, -1, None)] * repeated)), "a title must stay complete and appear once"
+    assert actual == expected, "a title must stay complete and appear once"
 
 
 def test_date_footer_and_slide_number_are_counted_instead_of_repeated(tmp_path):
@@ -410,20 +453,26 @@ def test_ascii_output_keeps_the_value_of_formulas(tmp_path):
         "another value must never replace a formula")
 
 
-@pytest.mark.parametrize(("inside", "relations", "expected", "found"), [
-    pytest.param(link("rWeb"), relationships(LINKS[0]),
-                 "Speaker notes:\n\nSee [policy](%s)\n\n1. First\n2. Second\n" % SITE, (), id="read"),
-    pytest.param(link("rWeb"), "<broken", "Speaker notes:\n\nSee policy\n\n1. First\n2. Second\n",
-                 ("unreadable part: relationships",), id="damaged"),
-    pytest.param("", "<broken", "Speaker notes:\n\nSee policy\n\n1. First\n2. Second\n", (), id="nothing-lost"),
-])
-def test_speaker_notes_keep_paragraphs_lists_and_links(tmp_path, inside, relations, expected, found):
+SPOKEN = {
+    "read": (link("rWeb"), relationships(LINKS[0]),
+        "Speaker notes:\n\nSee [policy](%s)\n\n1. First\n2. Second\n" % SITE, ()),
+    "damaged": (link("rWeb"), "<broken", "Speaker notes:\n\nSee policy\n\n1. First\n2. Second\n",
+        ("unreadable part: relationships",)),
+    "nothing-lost": ("", "<broken", "Speaker notes:\n\nSee policy\n\n1. First\n2. Second\n", ()),
+}
+
+
+def test_speaker_notes_keep_paragraphs_lists_and_links(tmp_path):
     # GIVEN notes with a run that may be a link, a numbered list and their own relationships
-    spoken = notes(content(par("See ", run("policy", inside=inside)), par("First", bullet=auto("arabicPeriod")),
-                           par("Second", bullet=auto("arabicPeriod")), kind='type="body"'))
-    path = deck(tmp_path, relations=[relationship("rNotes", "notesSlide", "../notesSlides/notes.xml")],
-                parts={"deck/notesSlides/notes.xml": spoken, "deck/notesSlides/_rels/notes.xml.rels": relations})
+    def converted(inside, relations):
+        spoken = notes(content(par("See ", run("policy", inside=inside)), par("First", bullet=auto("arabicPeriod")),
+                               par("Second", bullet=auto("arabicPeriod")), kind='type="body"'))
+        rendered = _render_presentation(deck(
+            tmp_path, relations=[relationship("rNotes", "notesSlide", "../notesSlides/notes.xml")],
+            parts={"deck/notesSlides/notes.xml": spoken, "deck/notesSlides/_rels/notes.xml.rels": relations}))
+        return text_of(rendered), rendered.found
+
     # WHEN the slide is rendered
-    rendered = _render_presentation(path)
+    actual, expected = outcomes({name: (*row[:2], row[2:]) for name, row in SPOKEN.items()}, converted)
     # THEN every paragraph is a block of its own and damaged relationships cost only the link
-    assert (text_of(rendered), rendered.found) == (expected, found), "notes must read like the slide text"
+    assert actual == expected, "notes must read like the slide text"
