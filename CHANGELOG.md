@@ -2,7 +2,7 @@
 
 What changed for users in each version of BrewDoc, newest first.
 
-Every version number links to its full release notes and downloads.
+Every version number from 0.5.0 on links to its full release notes and downloads. Older versions share one link.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
 
