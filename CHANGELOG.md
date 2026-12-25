@@ -6,8 +6,8 @@ Every version number links to its full release notes and downloads.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
 
-- Pictures saved from an encrypted PDF that opens without a password are usable. If one cannot be decrypted, the inspection report says so.
-- In rare cases a web page was refused when its scripts reached a limit or ran out of time on a slow computer. You now get its original content as a partial result.
+- Pictures saved from an encrypted PDF that opens without a password are now decrypted, and large ones no longer take minutes.
+- A readable web page is no longer refused when its scripts hit a limit or run out of time on a slow computer. You get a partial result.
 
 ## [0.12.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.0) (2026-12-22)
 

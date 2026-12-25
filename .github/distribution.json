@@ -52,11 +52,12 @@
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
   "release_notes_version": "0.12.1",
+  "release_pr": 107,
   "release_features": [],
   "release_fixes": [
-    "PDF files that are encrypted but open without a password: pictures saved with `--artifact` were still encrypted and therefore unusable. They are now saved decrypted. If a picture cannot be decrypted, the inspection report says so.",
-    "`--url`: when the scripts of a page reached a limit and the computer was very slow right after it, BrewDoc could refuse the page. It now converts the original page and marks the result as partial.",
-    "`--url`: in rare cases BrewDoc refused a page because the time for its scripts ran out at an unlucky moment. It now converts the original page and marks the result as partial."
+    "Pictures saved with `--artifact` from an encrypted PDF that opens without a password are now decrypted. If a picture has its own encryption filter or its AES data is found to be incomplete, it is saved as stored and the inspection report says so. Large pictures in older encrypted files no longer take minutes.",
+    "`--url`: when the scripts of a page reached a limit and the computer was very slow right after it, BrewDoc could refuse the page. If the original page has readable text, it now converts that and marks the result as partial.",
+    "`--url`: in rare cases BrewDoc refused a page because the time for its scripts ran out at an unlucky moment. It now converts the original page in the same way."
   ],
   "release_examples": [],
   "releases": {
