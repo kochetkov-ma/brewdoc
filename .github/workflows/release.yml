@@ -41,21 +41,25 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: dist
+          overwrite: true
           path: ${{ runner.temp }}/producer/ci-dist/dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-package
+          overwrite: true
           path: ${{ runner.temp }}/producer/ci-dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-assets
+          overwrite: true
           path: ${{ runner.temp }}/release-assets/
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-npm
+          overwrite: true
           path: ${{ runner.temp }}/producer/ci-npm-release/
           if-no-files-found: error
 
@@ -129,6 +133,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-public-registry
+          overwrite: true
           path: ${{ runner.temp }}/npm-public-registry.json
           if-no-files-found: error
 
@@ -197,6 +202,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: pypi-public-inspection
+          overwrite: true
           path: |
             ${{ runner.temp }}/pypi-wheel.json
             ${{ runner.temp }}/pypi-sdist.json
@@ -292,6 +298,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-public-${{ matrix.target }}
+          overwrite: true
           path: |
             ${{ runner.temp }}/public-evidence/${{ matrix.target }}/verification.json
             ${{ runner.temp }}/public-evidence/${{ matrix.target }}/*.download.json
@@ -357,6 +364,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-public-acceptance
+          overwrite: true
           path: |
             ${{ runner.temp }}/public-acceptance.json
             ${{ runner.temp }}/public-body.md

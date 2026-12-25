@@ -69,16 +69,20 @@ def registry(monkeypatch, clock):
     """Model a registry that shows an accepted package only after its processing time."""
     records = {name: package_record(name) for name in (LINUX, MACOS, MAIN)}
     state = SimpleNamespace(clock=clock, records=records, uploads=[], commands=[], diagnostics=[], tarball_urls=[], public_at={}, failures={}, missing={},
+                            cached_404_until={}, cached_tarballs={},
                             delays={LINUX: 240, MACOS: 260, MAIN: 80}, tarballs={name: b"tarball of " + name.encode() for name in records})
 
     def request(url, timeout):
         """Answer metadata and tarball reads of visible packages, 404 for the others."""
         name = url.split("/")[3]
-        if state.public_at.get(name, 10**6) > clock.now:
-            raise HTTPError(url, 404, "Not Found", None, None)
         if "/-/" in url:
             state.tarball_urls.append(url)
-            return http_response(state.tarballs[name], state.missing.get(name, 0))
+        plain = url.endswith(".tgz")
+        if max(state.public_at.get(name, 10**6), state.cached_404_until.get(name, 0) if plain else 0) > clock.now:
+            raise HTTPError(url, 404, "Not Found", None, None)
+        if "/-/" in url:
+            payload = state.cached_tarballs.get(name, state.tarballs[name]) if plain else state.tarballs[name]
+            return http_response(payload, state.missing.get(name, 0))
         record = records[name]
         public = {key: value for key, value in record["metadata"].items() if key != "files"}
         return http_response(json.dumps({**public, "dist": {
@@ -106,6 +110,11 @@ def registry(monkeypatch, clock):
     return state
 
 
+def tarball_reads(registry, name):
+    """Name the tarball reads of one package in order: with an own query, or the URL of npm users."""
+    return ["plain" if url.endswith(".tgz") else "unique" for url in registry.tarball_urls if url.split("/")[3] == name]
+
+
 @pytest.mark.parametrize("public,uploads,seconds", [
     ([], [(LINUX, []), (MACOS, []), (MAIN, [MACOS, LINUX])], 360),
     ([LINUX], [(MACOS, [LINUX]), (MAIN, [MACOS, LINUX])], 360),
@@ -123,9 +132,38 @@ def test_publication_waits_for_both_platforms_at_once_and_only_then_sends_the_ma
     assert registry.commands == [(["node", "npm", "publish", str((tmp_path / (name + ".tgz")).resolve()), "--ignore-scripts", "--access", "public",
                                    "--provenance", "--json"], "TOKEN", 180) for name, _public in uploads], (
         "npm must publish without scripts, with provenance, with the token and within 3 minutes")
-    # An early answer 404 stays in the CDN for 5 minutes, so npm users' URL is never read here.
-    assert [url for url in registry.tarball_urls if len(url.partition("?check=")[2]) != 32] == [], "each read asks for its own URL"
-    assert len(set(registry.tarball_urls)) == len(registry.tarball_urls) == 3, "no read repeats an earlier URL"
+    # An early 404 stays in the CDN for 5 minutes, so the URL of npm users is read only after the package is proven public.
+    assert {name: tarball_reads(registry, name) for name in registry.records} == {
+        name: ["unique"] * (2 if name in public else 1) + ["plain"] for name in registry.records}, "the URL of npm users comes last"
+    unique = [url for url in registry.tarball_urls if not url.endswith(".tgz")]
+    assert (len(set(unique)), [url for url in unique if len(url.partition("?check=")[2]) != 32]) == (len(unique), []), (
+        "each early read asks for its own URL")
+
+
+@pytest.mark.parametrize("public,cached,uploads,seconds,reads", [
+    ({}, 300, [(LINUX, []), (MACOS, []), (MAIN, [MACOS, LINUX])], 390, ["unique", "plain"] * 3),
+    ({LINUX: 0, MACOS: 0}, 40, [(MAIN, [MACOS, LINUX])], 135, ["unique"] + ["unique", "plain"] * 4),
+], ids=["first-run", "platforms-public-before"])
+def test_main_package_waits_until_npm_users_can_download_every_platform(tmp_path, registry, public, cached, uploads, seconds, reads):
+    # GIVEN a public macOS package whose plain URL still answers with a 404 from the CDN
+    registry.public_at.update(public)
+    registry.cached_404_until[MACOS] = cached
+    # WHEN the release publishes
+    NPM.publish(tmp_path)
+    # THEN the main package follows the end of that 404, and only proven bytes lead to a read of the plain URL
+    assert (registry.uploads, registry.clock.now, tarball_reads(registry, MACOS)) == (uploads, seconds, reads), (
+        "npm skips a platform package without an error while its URL answers 404")
+
+
+def test_other_bytes_at_the_url_of_npm_users_stop_the_release_before_the_main_package(tmp_path, registry):
+    # GIVEN a macOS package whose plain URL answers with other bytes than the proven ones
+    registry.cached_tarballs[MACOS] = b"foreign bytes"
+    # WHEN the release publishes
+    with pytest.raises(ValueError) as failure:
+        NPM.publish(tmp_path)
+    # THEN it stops at the first such answer
+    assert (str(failure.value), [name for name, _public in registry.uploads], tarball_reads(registry, MACOS)) == (
+        "Existing npm version integrity differs", [LINUX, MACOS], ["unique", "plain"]), "npm users would install these bytes"
 
 
 def npm_failure(code, summary="CANARY_SECRET"):
@@ -243,16 +281,18 @@ def public_answers():
     public = {**record["metadata"], "dist": dist}
     good, tarball = (0, public), (0, b"tarball of brewdoc")
     return record, {
-        "delayed": [(0, 404), (0, 404), good, tarball],
-        "tarball-later-than-metadata": [good, (0, 404), good, tarball],
-        "late-success": [(1180, 404), (1, public), (4, b"tarball of brewdoc")],
+        "delayed": [(0, 404), (0, 404), good, tarball, tarball],
+        "tarball-later-than-metadata": [good, (0, 404), good, tarball, tarball],
+        "cached-404-for-npm-users": [good, tarball, (0, 404), good, tarball, tarball],
+        "other-bytes-for-npm-users": [good, tarball, (0, b"tarball of brewd0c")],
+        "late-success": [(1180, 404), (1, public), (2, b"tarball of brewdoc"), (2, b"tarball of brewdoc")],
         "never-1195-seconds": [(1195, 404)],
         "never-1200-seconds": [(1200, 404)],
-        "server-error": [(0, 503), good, tarball],
-        "tarball-server-error": [good, (0, 500), good, tarball],
+        "server-error": [(0, 503), good, tarball, tarball],
+        "tarball-server-error": [good, (0, 500), good, tarball, tarball],
         "rate-limit-and-lost-connections": [(0, 429), (0, URLError("no route")), (30, TimeoutError("timed out")),
-                                            (0, ConnectionResetError("reset")), (0, http_response(b"{", 1)), good, tarball],
-        "tarball-cut-short": [good, (0, http_response(b"tarball", 11)), good, tarball],
+                                            (0, ConnectionResetError("reset")), (0, http_response(b"{", 1)), good, tarball, tarball],
+        "tarball-cut-short": [good, (0, http_response(b"tarball", 11)), good, tarball, tarball],
         "server-error-for-20-minutes": [(0, 503)] * 80,
         "server-error-then-never": [(0, 503), (1185, 404)],
         "forbidden": [(0, 403)],
@@ -293,15 +333,17 @@ def test_public_version_is_accepted_only_with_exact_metadata_and_bytes_before_th
         actual[name] = (result, clock.sleeps[:], timeouts)
     # THEN only 404 and passing registry errors are repeated, a difference stops at once and no request outlives the deadline
     assert actual == {
-        "delayed": (None, [15, 15], [30, 30, 30, 60]),
-        "tarball-later-than-metadata": (None, [15], [30, 60, 30, 60]),
-        "late-success": ("brewdoc", [15], [30, 5, 4]),
+        "delayed": (None, [15, 15], [30, 30, 30, 60, 60]),
+        "tarball-later-than-metadata": (None, [15], [30, 60, 30, 60, 60]),
+        "cached-404-for-npm-users": (None, [15], [30, 60, 60, 30, 60, 60]),
+        "other-bytes-for-npm-users": ("Existing npm version integrity differs", [], [30, 60, 60]),
+        "late-success": ("brewdoc", [15], [30, 5, 4, 2]),
         "never-1195-seconds": ("brewdoc", [5], [30]),
         "never-1200-seconds": ("brewdoc", [], [30]),
-        "server-error": (None, [15], [30, 30, 60]),
-        "tarball-server-error": (None, [15], [30, 60, 30, 60]),
-        "rate-limit-and-lost-connections": (None, [15] * 5, [30] * 6 + [60]),
-        "tarball-cut-short": (None, [15], [30, 60, 30, 60]),
+        "server-error": (None, [15], [30, 30, 60, 60]),
+        "tarball-server-error": (None, [15], [30, 60, 30, 60, 60]),
+        "rate-limit-and-lost-connections": (None, [15] * 5, [30] * 6 + [60, 60]),
+        "tarball-cut-short": (None, [15], [30, 60, 30, 60, 60]),
         "server-error-for-20-minutes": ("brewdoc (last registry error: <HTTPError 503: 'status'>)", [15] * 80, [30] * 79 + [15]),
         "server-error-then-never": ("brewdoc (last registry error: <HTTPError 503: 'status'>)", [15], [30, 30]),
         "forbidden": ("HTTP Error 403: status", [], [30]),
@@ -832,7 +874,7 @@ def test_consumer_probe_refuses_foreign_evidence_before_registry_or_installation
     assert macos_consumer.output.exists() is False, "a refused probe leaves no report"
 
 
-def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_profile(tmp_path, monkeypatch, macos_consumer):
+def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_profile(tmp_path, monkeypatch, macos_consumer, clock):
     # GIVEN matching evidence and an installation whose files, tools and results are recorded
     native = {**macos_consumer.identity, "target": "macos-arm64", "archive": {"sha256": "b" * 64}}
     calls = []
@@ -854,7 +896,8 @@ def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_prof
     helper = SimpleNamespace(verifier=lambda: SimpleNamespace(admit_inspection=lambda *unused, **options: "packet"),
                              probe_inspection_cli=lambda arguments, work, environment, packet: [arguments[0], work.name, packet])
     doubles = {"native_builder": lambda: helper, "run_npm": npm, "check_tools": lambda *unused: None,
-               "public_record": lambda record: calls.append(record["metadata"]["name"]) or True, "installed_identity": lambda *unused, **options: None,
+               "public_record": lambda record, *, deadline=None: calls.append((record["metadata"]["name"], deadline)) or deadline is not None,
+               "installed_identity": lambda *unused, **options: None,
                "npm_command": lambda arguments, npx=False: ["/node", *arguments],
                "consumer_probe": lambda arguments, *unused: Path(arguments[0]).name,
                "cancellation_probe": lambda launcher, *unused, **options: "/".join(launcher.parts[-3:])}
@@ -865,7 +908,8 @@ def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_prof
     # WHEN the public smoke probe runs
     NPM.probe(tmp_path, "macos-arm64", "public", macos_consumer.output, True, macos_consumer.path)
     # THEN it reads only its own two packages, installs once and proves signatures, npx and cancellation
-    assert calls == [MACOS, MAIN, "install", "--yes", "audit"], "smoke repeats neither other platforms nor a local installation"
+    assert calls == [(MACOS, 1200), (MAIN, 1200), "install", "--yes", "audit"], (
+        "smoke waits for the URL of npm users of its own two packages first and repeats no other platform or local installation")
     assert NPM.read_json(macos_consumer.output) == {
         **macos_consumer.evidence, "mode": "public", "target": "macos-arm64", "node": NPM.NODE_VERSION, "npm": NPM.NPM_VERSION,
         "consumers": {"global": "brewdoc", "npx": {"self_check": 38, "selected_package": MACOS, "fixtures": [], "probes": [],

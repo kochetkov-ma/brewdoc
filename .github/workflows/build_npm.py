@@ -559,7 +559,7 @@ def registry_read(url: str, timeout: float, limit: int | None = None) -> bytes |
 
 
 def public_record(record: dict, *, deadline: float | None = None) -> bool:
-    """Accept an existing version only after registry metadata and actual bytes agree."""
+    """Accept a version only with exact metadata and bytes; a wait (deadline) also needs them at the URL of npm users."""
     metadata = record["metadata"]
     url = f"{REGISTRY}/{metadata['name']}/{metadata['version']}"
     timeout = 30 if deadline is None else min(30, deadline - time.monotonic())
@@ -575,14 +575,15 @@ def public_record(record: dict, *, deadline: float | None = None) -> bool:
         raise ValueError("Existing npm tarball URL is outside the public registry")
     if public["dist"]["integrity"] != record["integrity"]:
         raise ValueError("Existing npm version integrity differs")
-    timeout = 60 if deadline is None else min(60, deadline - time.monotonic())
-    # The CDN caches a missing tarball for 5 minutes per URL, so an early read must not use the URL of npm users.
-    unique = location._replace(query="check=" + uuid.uuid4().hex).geturl()
-    if timeout <= 0 or (payload := registry_read(unique, timeout, record["bytes"] + 1)) is None:
-        return False
-    if (len(payload), digest(payload), integrity(payload), public["dist"]["integrity"]) != (
-            record["bytes"], record["sha256"], record["integrity"], record["integrity"]):
-        raise ValueError("Existing npm version integrity differs")
+    # The CDN caches a 404 for 5 minutes per URL: read the URL of npm users last, so that this check cannot cause one.
+    unique = location._replace(query="check=" + uuid.uuid4().hex)
+    for address in (unique,) if deadline is None else (unique, location):
+        timeout = 60 if deadline is None else min(60, deadline - time.monotonic())
+        if timeout <= 0 or (payload := registry_read(address.geturl(), timeout, record["bytes"] + 1)) is None:
+            return False
+        if (len(payload), digest(payload), integrity(payload), public["dist"]["integrity"]) != (
+                record["bytes"], record["sha256"], record["integrity"], record["integrity"]):
+            raise ValueError("Existing npm version integrity differs")
     return True
 
 
@@ -627,7 +628,9 @@ def publish(input_dir: Path) -> None:
                     sent.append(record)
         finally:
             # Also after a refused upload: a rerun must not publish over a version that npm still processes.
-            absent = [unseen for record in sent if (unseen := wait_public_record(record))]
+            # Packages that were public before count too: npm users may still get a cached 404 for them.
+            absent = [unseen for record in manifest["packages"] if (record["metadata"]["name"] == "brewdoc") is main
+                      and (record in sent or record not in missing) and (unseen := wait_public_record(record))]
         if absent:
             raise ValueError("Published npm version is absent from the registry: " + ", ".join(absent)) from doubt
 
@@ -831,8 +834,9 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
             if public_evidence is None or read_json(public_evidence) != expected_public:
                 raise ValueError("npm smoke lacks matching central public byte evidence")
             for record in (selected, manifest["packages"][-1]):
-                if not public_record(record):
-                    raise ValueError("Public npm target pair is missing")
+                # npm skips a platform package without an error while the CDN near this host still answers 404.
+                if unseen := wait_public_record(record):
+                    raise ValueError(f"Public npm target pair is missing: {unseen}")
         else:
             check_public(input_dir)
     server = local_registry(input_dir, manifest) if mode == "local" else None
