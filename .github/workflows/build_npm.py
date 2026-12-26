@@ -33,6 +33,10 @@ REGISTRY = "https://registry.npmjs.org"
 # Issue #53 measured registry lag up to 16m24s; 20 minutes adds 3m36s of margin.
 REGISTRY_VISIBILITY_TIMEOUT = 20 * 60
 REGISTRY_POLL_INTERVAL = 15
+# npm install reads the full package list and npx also the short one; the CDN keeps each up to 5 minutes.
+PACKAGE_LISTS = ("application/json", "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*")
+# The full list grows by about 3 KB per version.
+PACKAGE_LIST_LIMIT = 5_000_000
 TOOLS = json.loads((ROOT / ".github/distribution.json").read_text(encoding="utf-8"))["npm"]
 NODE_VERSION, NPM_VERSION = TOOLS["node"], TOOLS["npm"]
 # Reviewed growth over the native archive: manifests add 0.23 MB and npm's own compression about 0.5 MB.
@@ -543,7 +547,7 @@ def verify_release(input_dir: Path) -> dict:
     return manifest
 
 
-def registry_read(url: str, timeout: float, limit: int | None = None) -> bytes | None:
+def registry_read(url: str | urllib.request.Request, timeout: float, limit: int | None = None) -> bytes | None:
     """Read one registry response; None means a 404, which the CDN may cache after publish."""
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
@@ -559,7 +563,7 @@ def registry_read(url: str, timeout: float, limit: int | None = None) -> bytes |
 
 
 def public_record(record: dict, *, deadline: float | None = None) -> bool:
-    """Accept an existing version only after registry metadata and actual bytes agree."""
+    """Accept a version only with exact metadata and bytes; a wait (deadline) also needs all that npm users read."""
     metadata = record["metadata"]
     url = f"{REGISTRY}/{metadata['name']}/{metadata['version']}"
     timeout = 30 if deadline is None else min(30, deadline - time.monotonic())
@@ -575,14 +579,24 @@ def public_record(record: dict, *, deadline: float | None = None) -> bool:
         raise ValueError("Existing npm tarball URL is outside the public registry")
     if public["dist"]["integrity"] != record["integrity"]:
         raise ValueError("Existing npm version integrity differs")
-    timeout = 60 if deadline is None else min(60, deadline - time.monotonic())
-    # The CDN caches a missing tarball for 5 minutes per URL, so an early read must not use the URL of npm users.
-    unique = location._replace(query="check=" + uuid.uuid4().hex).geturl()
-    if timeout <= 0 or (payload := registry_read(unique, timeout, record["bytes"] + 1)) is None:
-        return False
-    if (len(payload), digest(payload), integrity(payload), public["dist"]["integrity"]) != (
-            record["bytes"], record["sha256"], record["integrity"], record["integrity"]):
-        raise ValueError("Existing npm version integrity differs")
+    for accept in () if deadline is None else PACKAGE_LISTS:
+        timeout = min(30, deadline - time.monotonic())
+        listing = urllib.request.Request(f"{REGISTRY}/{metadata['name']}", headers={"Accept": accept})
+        if timeout <= 0 or (body := registry_read(listing, timeout, PACKAGE_LIST_LIMIT)) is None:
+            return False
+        if (listed := json.loads(body)["versions"].get(metadata["version"])) is None:
+            return False
+        if listed["dist"]["integrity"] != record["integrity"]:
+            raise ValueError("Existing npm version integrity differs")
+    # The CDN caches a 404 for 5 minutes per URL: read the URL of npm users last, so that this check cannot cause one.
+    unique = location._replace(query="check=" + uuid.uuid4().hex)
+    for address in (unique,) if deadline is None else (unique, location):
+        timeout = 60 if deadline is None else min(60, deadline - time.monotonic())
+        if timeout <= 0 or (payload := registry_read(address.geturl(), timeout, record["bytes"] + 1)) is None:
+            return False
+        if (len(payload), digest(payload), integrity(payload), public["dist"]["integrity"]) != (
+                record["bytes"], record["sha256"], record["integrity"], record["integrity"]):
+            raise ValueError("Existing npm version integrity differs")
     return True
 
 
@@ -627,7 +641,9 @@ def publish(input_dir: Path) -> None:
                     sent.append(record)
         finally:
             # Also after a refused upload: a rerun must not publish over a version that npm still processes.
-            absent = [unseen for record in sent if (unseen := wait_public_record(record))]
+            # Packages that were public before count too: npm users may still get a cached 404 for them.
+            absent = [unseen for record in manifest["packages"] if (record["metadata"]["name"] == "brewdoc") is main
+                      and (record in sent or record not in missing) and (unseen := wait_public_record(record))]
         if absent:
             raise ValueError("Published npm version is absent from the registry: " + ", ".join(absent)) from doubt
 
@@ -831,8 +847,9 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
             if public_evidence is None or read_json(public_evidence) != expected_public:
                 raise ValueError("npm smoke lacks matching central public byte evidence")
             for record in (selected, manifest["packages"][-1]):
-                if not public_record(record):
-                    raise ValueError("Public npm target pair is missing")
+                # npm skips a platform package without an error while the CDN near this host still answers 404.
+                if unseen := wait_public_record(record):
+                    raise ValueError(f"Public npm target pair is missing: {unseen}")
         else:
             check_public(input_dir)
     server = local_registry(input_dir, manifest) if mode == "local" else None
