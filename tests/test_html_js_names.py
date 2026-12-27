@@ -198,6 +198,10 @@ NAMES = {
         "out([get.call(p)===document.body,get.call(document),get.call(document.createElement('i'))])", [True, None, None]),
     "marks": ("performance.mark('a',{startTime:2});performance.mark('b',{startTime:5});const m=performance.measure('m','a','b');performance.clearMarks('a');"
         "out([m.startTime,m.duration,performance.getEntriesByName('m').length,performance.getEntriesByType('mark').map(e=>e.name)])", [2, 3, 1, ["b"]]),
+    # Next.js measures from "navigationStart" while it starts, and React removes the page if that throws.
+    "steps-of-loading": ("performance.mark('b',{startTime:5});const m=performance.measure('m','navigationStart','b'),"
+        "fails=name=>{try{performance.measure('f',name)}catch(e){return e.name}};out([m.startTime,m.duration,fails('unloadEventEnd'),fails('unknown')])",
+        [0, 5, "InvalidAccessError", "SyntaxError"]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"

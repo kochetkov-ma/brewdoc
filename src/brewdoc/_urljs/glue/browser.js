@@ -194,7 +194,13 @@
     const moment = (mark, usual) => {
       if (mark === undefined || mark === null) return usual;
       if (typeof mark === 'number') return mark;
-      const found = named(asString(mark), 'mark').at(-1);
+      const name = asString(mark), step = ownDescriptor(timingNames, name)?.value;
+      // The name of a loading step stands for its time. Next.js measures from `navigationStart`.
+      if (step !== undefined) {
+        if (!isOver(step)) throw new PageException('step is not over', 'InvalidAccessError');
+        return 0;
+      }
+      const found = named(name, 'mark').at(-1);
       if (!found) throw new PageException('mark is unknown', 'SyntaxError');
       return found.startTime;
     };
