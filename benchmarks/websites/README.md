@@ -24,6 +24,41 @@ Each observation retains the receipt and raw streams. Successful conversions
 also save `full.md` and the byte-bound `readable.md` prefix. A repeatable capture
 can still omit facts.
 
+## Replay recorded live pages
+
+[replay.py](replay.py) runs one BrewDoc version on recorded pages without
+network. It shows which facts of [live-pages.json](../competitors/live-pages.json)
+the Markdown contains. Use it before and after every change of the script engine.
+It needs `uv` and macOS or Linux. The recordings hold third-party pages, so they
+stay outside this repository.
+
+```sh
+python3 benchmarks/websites/replay.py run --store "$store" --source . --json after.json --work "$work" --jobs 4
+python3 benchmarks/websites/replay.py compare before.json after.json
+```
+
+- `--source` builds the checkout and installs it into its own environment inside
+  the store. This step may download packages. Add `--revision COMMIT` to test a
+  commit. `--env FOLDER` takes an environment that already has BrewDoc.
+- The first line names the version and the hash of the source that really ran.
+- Each page line shows found and expected facts, the page class, the exit code,
+  the capture state and the first cause in the receipt.
+- `recording incomplete` means that BrewDoc sent a request without a recorded
+  answer. Do not judge the page by its facts then. The JSON file lists the requests.
+- The JSON file also lists requests whose headers differ from the recording.
+- `--page TEXT` selects pages. `--repeat 3` runs each page three times and exits
+  with 1 if complete recordings give different Markdown.
+- `compare` lists every lost and won fact and exits with 1 if one was lost.
+
+A request matches by method, address and body. Clock values in addresses and
+bodies are ignored. Several answers of one address are given in recorded order,
+and the last one repeats. Pages see the date of their recording in UTC. The tool
+raises the two limits in real time (`--soft-window`, `--timeout`), so that a busy
+computer changes less. The processor limits of BrewDoc stay as they are.
+
+The operating system blocks the network for BrewDoc and its child processes.
+The tool first tries to connect and stops if that is possible.
+
 ## Score with independent references
 
 [score.py](score.py) requires a separately prepared reference directory.

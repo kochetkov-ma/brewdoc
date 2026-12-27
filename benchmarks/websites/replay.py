@@ -1,0 +1,399 @@
+"""Replay recorded live pages through one installed BrewDoc candidate without network, and compare two results."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+
+SCRIPT = Path(__file__).resolve()
+COMPETITORS = SCRIPT.parents[1] / "competitors"
+FORMAT = "brewdoc.replay/1"
+SANDBOX = "(version 1)(allow default)(deny network*)"
+CANARY = ("import socket\ntry: socket.create_connection(('1.1.1.1', 443), 3)\n"
+          "except PermissionError: print('blocked')\nexcept OSError as exc: print('not blocked', exc)")
+TRANSPORT = {"connection", "content-encoding", "content-length", "keep-alive", "transfer-encoding"}
+FIXED = {"host", "user-agent", "accept-encoding", "connection", "content-length"}  # The same for every request.
+
+
+def digest(data: bytes) -> str:
+    """Return the SHA-256 of bytes."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def tree(folder: Path) -> str:
+    """Return one hash over the names and bytes of all files except compiled bytecode."""
+    files = sorted(path for path in folder.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
+    return digest("".join(f"{path.relative_to(folder).as_posix()} {digest(path.read_bytes())}\n"
+                          for path in files).encode())
+
+
+def key(method: str, url: str, body: bytes) -> tuple[str, str, str]:
+    """Name a request by method, address and body; clock values in it differ in every run and become T."""
+    loose = re.sub(r"(?<!\d)1[78]\d{8}(?:\d{3})?(?!\d)", "T", url.partition("#")[0])
+    return method, loose, digest(re.sub(rb"(?<!\d)1[78]\d{8}(?:\d{3})?(?!\d)", b"T", body)) if body else ""
+
+
+class Recording:
+    """Answer requests of one page from the store and note what was asked."""
+
+    def __init__(self, answers: list[dict], bodies: Path):
+        self.answers, self.bodies, self.asked = {}, bodies, {}
+        self.missing, self.differences, self.unknown = [], [], 0
+        self.lock = threading.Lock()
+        for answer in answers:
+            name = key(answer["method"], answer["url"], b"")[:2] + (answer["request_body_sha256"],)
+            self.answers.setdefault(name, []).append(answer)
+
+    def answer(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
+        """Return the next answer of this request, the last one again when all were used, or None."""
+        name = key(method, url, body)
+        with self.lock:
+            known = self.answers.get(name)
+            if known is None:
+                self.missing.append(f"{method} {url}")
+                return None
+            same = [item for item in known if item["sent"] == sent] or known
+            slot = (name, json.dumps(same[0]["sent"], sort_keys=True))
+            position = self.asked[slot] = self.asked.get(slot, -1) + 1
+            chosen = same[min(position, len(same) - 1)]
+            if chosen["sent"] is None:
+                self.unknown += 1
+            elif chosen["sent"] != sent:
+                self.differences.append({"request": f"{method} {url}", "recorded": chosen["sent"], "sent": sent})
+            return chosen
+
+
+def wire(answer: dict, method: str, bodies: Path) -> bytes:
+    """Write one recorded answer as HTTP/1.1 with its decoded body and a matching length."""
+    body = b"" if method == "HEAD" else (bodies / answer["body_sha256"]).read_bytes()
+    headers = [(name, value) for name, value in answer["headers"] if name.lower() not in TRANSPORT]
+    lines = [f"HTTP/1.1 {answer['status']} Recorded", *(f"{name}: {value}" for name, value in headers),
+             f"Content-Length: {len(body)}", "", ""]
+    return "\r\n".join(lines).encode("latin-1", "replace") + body
+
+
+class RecordedSocket:
+    """Stand in for the connected socket, so that the candidate's own HTTP code sends and reads."""
+
+    def __init__(self, base: str, recording: Recording, refuse):
+        self.base, self.recording, self.refuse = base, recording, refuse
+        self.sent, self.pair = bytearray(), socket.socketpair()  # An open idle pair makes keep-alive checks pass.
+
+    def fileno(self) -> int:
+        """Give selectors a descriptor that never has data."""
+        return self.pair[0].fileno()
+
+    def sendall(self, data: bytes) -> None:
+        """Collect the request."""
+        self.sent += data
+
+    def makefile(self, *_args, **_options) -> io.BytesIO:
+        """Parse the collected request and return its recorded answer."""
+        head, _, body = bytes(self.sent).partition(b"\r\n\r\n")
+        self.sent.clear()
+        first, *lines = head.decode("latin-1").split("\r\n")
+        method, target, _ = first.split(" ")
+        sent = {name.lower(): value for name, _, value in (line.partition(": ") for line in lines)}
+        sent = {name: value for name, value in sent.items() if name not in FIXED}
+        answer = self.recording.answer(method, self.base + target, sent, body)
+        if answer is None:
+            raise self.refuse("URL transport failed", "connect")
+        if "failed" in answer:
+            raise self.refuse(answer["failed"], answer["stage"], *answer["values"])
+        return io.BytesIO(wire(answer, method, self.recording.bodies))
+
+    def settimeout(self, _seconds) -> None:
+        """Ignore time limits of a real connection."""
+
+    def shutdown(self, _how) -> None:
+        """Ignore the watchdog."""
+
+    def close(self) -> None:
+        """Release both descriptors."""
+        for end in self.pair:
+            end.close()
+
+
+def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: float) -> None:
+    """Convert one recorded page inside the candidate's interpreter and save Markdown, receipt and requests."""
+    import http.client
+
+    import brewdoc
+    from brewdoc import _urlpolicy, htmljs, htmlurl
+
+    for module, name in ((htmlurl, "_connect"), (htmlurl, "_dns_lookup"), (htmlurl, "_SOFT_WINDOW"),
+                         (htmljs, "child_command")):
+        if not hasattr(module, name):
+            raise SystemExit(f"{module.__name__}.{name} is gone: adapt replay.py to this candidate")
+    page = json.loads((store / "pages" / f"{page_id}.json").read_text(encoding="utf-8"))
+    recording = Recording(page["answers"], store / "bodies")
+
+    def refuse(message, stage, *values):
+        kind = _urlpolicy.URLResourceError if "limit exceeded" in message else _urlpolicy.BrewdocError
+        return _urlpolicy._error(message, stage, kind, *values)
+
+    def connect(url, *_args, **_options):
+        scheme, _, rest = url.partition("://")
+        host = re.split(r"[/?#]", rest, maxsplit=1)[0]
+        connection = http.client.HTTPConnection(host)
+        connection.auto_open = 0
+        connection.sock = RecordedSocket(f"{scheme}://{host}", recording, refuse)
+        return connection
+
+    command, marker = htmljs.child_command, out / "clock"
+
+    def child(operation, *arguments):
+        python, *rest = command(operation, *arguments)
+        if operation != "js":
+            return [python, *rest]
+        return [python, "-I", str(SCRIPT), "_worker", str(page["recorded_ms"]), str(marker), *rest[1:]]
+
+    htmlurl._connect, htmlurl._dns_lookup = connect, lambda *_args: ("93.184.216.34",)
+    htmlurl._SOFT_WINDOW, htmljs.child_command = soft, child
+    code, receipt, _ = htmlurl._run_url(page["url"], str(out / "page.md"), render_js="implicit", timeout=timeout)
+    ran = {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": code,
+           "missing": sorted(recording.missing), "headers_unknown": recording.unknown,
+           "header_differences": sorted(recording.differences, key=lambda item: json.dumps(item, sort_keys=True))}
+    (out / "receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
+    (out / "ran.json").write_text(json.dumps(ran), encoding="utf-8")
+
+
+def run_worker(recorded_ms: str, marker: str, script: str, *arguments: str) -> None:
+    """Start the candidate's script worker with the clock of the recording."""
+    read_text = Path.read_text
+
+    def read(path, *args, **options):
+        text = read_text(path, *args, **options)
+        if path.name != "linkedom-worker.js":
+            return text
+        Path(marker).touch()
+        return f"Date.now=()=>{int(recorded_ms)};\n" + text
+
+    Path.read_text = read
+    sys.argv = [script, *arguments]
+    runpy.run_path(script, run_name="__main__")
+
+
+def offline(command: list[str]) -> list[str]:
+    """Wrap a command so that the operating system refuses every connection of it and its children."""
+    if sys.platform == "darwin":
+        return ["/usr/bin/sandbox-exec", "-p", SANDBOX, *command]
+    return ["unshare", "--map-root-user", "--net", *command]
+
+
+def require_offline(python: Path) -> None:
+    """Refuse to run unless a connection attempt really fails for the reason of the block."""
+    answer = subprocess.run(offline([str(python), "-I", "-c", CANARY]), capture_output=True, text=True, check=False)
+    linux = sys.platform != "darwin" and "unreachable" in answer.stdout
+    if answer.stdout.strip() != "blocked" and not linux:
+        raise SystemExit(f"network is not blocked: {answer.stdout}{answer.stderr}")
+
+
+def install(source: Path, revision: str | None, envs: Path) -> tuple[Path, str]:
+    """Build one checkout or commit, install it with its locked dependencies and return its Python and source hash."""
+    with tempfile.TemporaryDirectory() as name:
+        if revision:
+            packed = subprocess.run(["git", "-C", str(source), "archive", revision], capture_output=True, check=True)
+            with tarfile.open(fileobj=io.BytesIO(packed.stdout)) as tar:
+                tar.extractall(name, filter="data")
+            source = Path(name)
+        wanted = tree(source / "src/brewdoc")
+        folder = envs / digest(f"{wanted}{digest((source / 'uv.lock').read_bytes())}".encode())[:16]
+        python = folder / "bin/python"
+        if not (folder / "ready").exists():
+            shutil.rmtree(folder, ignore_errors=True)
+            version = (source / ".python-version").read_text(encoding="utf-8").strip()
+            wheels, locked = Path(name) / "replay-wheel", Path(name) / "replay-locked.txt"
+            for command in (
+                    ["uv", "venv", "--quiet", "--python", version, str(folder)],
+                    ["uv", "export", "--quiet", "--locked", "--no-dev", "--no-emit-project", "--project", str(source),
+                     "--output-file", str(locked)],
+                    ["uv", "pip", "install", "--quiet", "--python", str(python), "-r", str(locked)],
+                    ["uv", "build", "--quiet", "--wheel", "--out-dir", str(wheels), str(source)]):
+                subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+            wheel, = wheels.glob("*.whl")
+            subprocess.run(["uv", "pip", "install", "--quiet", "--no-deps", "--python", str(python), str(wheel)], check=True)
+            (folder / "ready").touch()
+    return python, wanted
+
+
+def verify_store(store: Path) -> dict:
+    """Return the manifest after checking the hash of every page file and body."""
+    manifest = json.loads((store / "manifest.json").read_text(encoding="utf-8"))
+    if manifest["format"] != FORMAT:
+        raise SystemExit(f"store format {manifest['format']!r}, expected {FORMAT!r}")
+    damaged = [name for name, wanted in manifest["files"].items() if digest((store / name).read_bytes()) != wanted]
+    if damaged:
+        raise SystemExit(f"store files differ from the manifest: {damaged[:5]}")
+    return manifest
+
+
+def first_cause(code: int, receipt: dict) -> str | None:
+    """Return why the page was refused, else the first problem that its receipt lists."""
+    if code:
+        return receipt["reason"]
+    errors = (receipt.get("acquisition") or {}).get("errors") or []
+    return f"{errors[0]['category']} {errors[0].get('resource_url') or ''}".strip() if errors else None
+
+
+def judge(folder: Path, page: dict, facts) -> dict:
+    """Score one replayed page from the files that its process left."""
+    if not (folder / "ran.json").exists():
+        return {"class": page["class"], "exit": None, "state": "crashed", "cause": (folder / "stderr").read_text()[-300:],
+                "found": 0, "expected": len(page["facts"]), "facts": [[item["parts"], False] for item in page["facts"]],
+                "missing": [], "markdown_sha256": None}
+    ran = json.loads((folder / "ran.json").read_text(encoding="utf-8"))
+    receipt = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+    markdown = (folder / "page.md").read_bytes() if ran["exit"] == 0 else b""
+    text = facts.norm(markdown.decode())
+    hits = [[item["parts"], facts.found(item["parts"], text)] for item in page["facts"]]
+    acquisition = receipt["acquisition"]
+    scripts = (acquisition.get("snapshot") or {}).get("kind")
+    if scripts == "javascript_dom" and not (folder / "clock").exists():
+        raise SystemExit(f"{folder}: scripts ran without the clock of the recording")
+    return {"class": page["class"], "exit": ran["exit"], "state": acquisition["capture_status"], "snapshot": scripts,
+            "cause": first_cause(ran["exit"], receipt), "found": sum(hit for _, hit in hits), "expected": len(hits),
+            "facts": hits, "missing": ran["missing"], "headers_unknown": ran["headers_unknown"],
+            "header_differences": ran["header_differences"], "markdown_sha256": digest(markdown) if markdown else None,
+            "version": ran["version"], "folder": ran["folder"]}
+
+
+def totals(pages: dict[str, dict]) -> dict:
+    """Add found and expected facts per class, and pages whose recording lacks an answer."""
+    result = {}
+    for page in pages.values():
+        row = result.setdefault(page["class"], {"found": 0, "expected": 0, "pages": 0, "incomplete": 0})
+        row["found"] += page["found"]
+        row["expected"] += page["expected"]
+        row["pages"] += 1
+        row["incomplete"] += bool(page["missing"])
+    return dict(sorted(result.items()))
+
+
+def compare(before: dict, after: dict) -> tuple[list[str], int]:
+    """List every lost and won fact and return exit code 1 when one was lost."""
+    lines, lost = [], 0
+    for page_id, old in before["pages"].items():
+        new = after["pages"].get(page_id, {"facts": [], "cause": "page not replayed", "missing": []})
+        hits = {json.dumps(parts): hit for parts, hit in new["facts"]}
+        for parts, hit in old["facts"]:
+            now = hits.get(json.dumps(parts), False)
+            if hit != now:
+                lost += hit
+                lines.append(f"{'LOST' if hit else 'WON'} {page_id} {' ... '.join(parts)}")
+        if old["cause"] != new["cause"]:
+            lines.append(f"CAUSE {page_id} {old['cause']} -> {new['cause']}")
+        if new["missing"]:
+            lines.append(f"INCOMPLETE {page_id} {len(new['missing'])} requests without a recorded answer")
+    return lines, int(lost > 0)
+
+
+def replay(options) -> int:
+    """Run the chosen pages, print one line per page and save the result."""
+    manifest = verify_store(options.store)
+    python, wanted = ((options.env / "bin/python").absolute(), None) if options.env else install(
+        options.source, options.revision, options.store / "envs")
+    require_offline(python)
+    spec = importlib.util.spec_from_file_location("facts", COMPETITORS / "facts.py")
+    facts = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(facts)
+    listed = {page["id"]: page for page in json.loads((COMPETITORS / "live-pages.json").read_text(encoding="utf-8"))["pages"]}
+    chosen = [name for name in manifest["pages"] if not options.page or any(part in name for part in options.page)]
+    environment = {name: value for name, value in os.environ.items() if not name.startswith(("PYTHON", "BREWDOC"))}
+
+    def one(job):
+        name, turn = job
+        folder = options.work / f"{turn}" / name
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        with (folder / "stderr").open("wb") as errors:
+            subprocess.run(offline([str(python), "-I", str(SCRIPT), "_page", str(options.store), name, str(folder),
+                                    str(options.soft_window), str(options.timeout)]), env=environment | {"TZ": "UTC"},
+                           stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, check=False)
+        return judge(folder, listed.get(name, {"class": "extra", "facts": []}), facts)
+
+    jobs = [(name, turn) for turn in range(options.repeat) for name in chosen]
+    with ThreadPoolExecutor(options.jobs) as pool:
+        judged = dict(zip(jobs, pool.map(one, jobs), strict=True))
+    pages, stable, unstable = {}, [], []
+    for name in chosen:
+        turns = [judged[name, turn] for turn in range(options.repeat)]
+        pages[name] = turns[0]
+        hashes, complete = {turn["markdown_sha256"] for turn in turns}, not any(turn["missing"] for turn in turns)
+        if complete and len(hashes) > 1:
+            unstable.append(name)
+        elif complete and hashes != {None}:
+            stable.append(name)
+    folders = {(page.pop("version"), page.pop("folder")) for page in pages.values() if "version" in page}
+    if len(folders) != 1:
+        raise SystemExit(f"no page ran, or more than one candidate ran: {sorted(folders)}")
+    (version, folder), = folders
+    ran = tree(Path(folder))
+    if wanted not in (None, ran):
+        raise SystemExit(f"installed source {ran} is not the requested source {wanted}")
+    result = {"format": FORMAT, "candidate": {"version": version, "source_sha256": ran, "revision": options.revision},
+              "store_sha256": digest((options.store / "manifest.json").read_bytes()), "repeat": options.repeat,
+              "stable": stable, "unstable": unstable, "totals": totals(pages), "pages": pages}
+    options.json.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"BrewDoc {version}, source {ran}")
+    for name, page in pages.items():
+        verdict = f"recording incomplete ({len(page['missing'])})" if page["missing"] else "complete"
+        print(f"{page['found']}/{page['expected']} {page['class']} {name} exit={page['exit']} {page['state']} "
+              f"{verdict} | {page['cause'] or '-'}")
+    for kind, row in result["totals"].items():
+        print(f"TOTAL {kind} {row['found']}/{row['expected']} facts, {row['pages']} pages, {row['incomplete']} incomplete")
+    if options.repeat > 1:
+        print(f"REPEAT {options.repeat} times, complete recordings only: {len(stable)} pages with identical Markdown, "
+              f"different: {unstable or 'none'}")
+    return int(bool(unstable))
+
+
+def main() -> int:
+    """Read the options of one replay or comparison."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="replay recorded pages with one candidate")
+    run.add_argument("--store", type=Path, required=True)
+    candidate = run.add_mutually_exclusive_group(required=True)
+    candidate.add_argument("--source", type=Path, help="checkout to build and install")
+    candidate.add_argument("--env", type=Path, help="virtual environment with BrewDoc installed")
+    run.add_argument("--revision", help="commit of --source instead of its working files")
+    run.add_argument("--json", type=Path, required=True)
+    run.add_argument("--work", type=Path, required=True, help="folder for Markdown, receipts and logs")
+    run.add_argument("--page", action="append", help="part of a page ID, may repeat")
+    run.add_argument("--jobs", type=int, default=2)
+    run.add_argument("--repeat", type=int, default=1)
+    run.add_argument("--soft-window", type=float, default=120)
+    run.add_argument("--timeout", type=float, default=300)
+    difference = commands.add_parser("compare", help="list lost and won facts, exit 1 on a lost fact")
+    difference.add_argument("before", type=Path)
+    difference.add_argument("after", type=Path)
+    options = parser.parse_args()
+    if options.command == "compare":
+        lines, code = compare(*(json.loads(path.read_text(encoding="utf-8")) for path in (options.before, options.after)))
+        print("\n".join(lines) or "no difference")
+        return code
+    options.store, options.work = options.store.resolve(), options.work.resolve()
+    return replay(options)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["_page"]:
+        replay_page(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]))
+    elif sys.argv[1:2] == ["_worker"]:
+        run_worker(*sys.argv[2:])
+    else:
+        raise SystemExit(main())
