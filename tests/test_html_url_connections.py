@@ -3,6 +3,7 @@
 import contextlib
 import http.client
 import io
+import json
 import queue
 import socket
 import ssl
@@ -44,7 +45,7 @@ class Server:
 
     def __init__(self, monkeypatch, answers, addresses=None, late=None, tls=False):
         self.answers, self.addresses, self.late, self.tls = answers, addresses or {}, late or {}, tls
-        self.lookups, self.seen, self.threads = [], [], []
+        self.lookups, self.seen, self.sent, self.threads = [], [], [], []
         self.unsettled = queue.Queue()
         monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
         monkeypatch.setattr(htmlurl, "_connect", self.connect)
@@ -81,7 +82,8 @@ class Server:
                 body = reader.read(int(headers.get("Content-Length", 0)))
                 self.unsettled.put(target)
                 self.seen.append((number, method, origin + target, headers["Connection"], len(body)))
-                reply = self.answers.get(origin + target, answer())
+                self.sent.append((method, origin + target, {key.lower(): value for key, value in headers.items()}))
+                reply = self.answers.get((method, origin + target), self.answers.get(origin + target, answer()))
                 ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply
                 stream.sendall(held + (reply or b""))
                 held = self.late.get(origin + target, b"")
@@ -281,3 +283,155 @@ def test_slow_plain_http_answer_may_use_the_whole_remaining_time(monkeypatch):
     # THEN only the connect phase was limited to its share
     assert (connection.sock, stream.timeouts[0], stream.timeouts[-1]) == (stream, 3.0, 30.0), \
         "a server that thinks for some seconds must not fail"
+
+
+step_6 = pytest.mark.xfail(strict=True, reason="step 6")
+CLIENT = {"host", "user-agent", "accept-encoding", "connection"}  # The client sets these itself on every request.
+GRANT = "Access-Control-Allow-Origin: " + A
+SHOW = ".then(async r=>{show(r.status+' '+(await r.text()||r.headers.get('content-type')))}).catch(()=>show('failed'));"
+ANY = {"accept": "*/*"}
+FROM_A = {"origin": A}
+ASK = {"access-control-request-method": "GET", "access-control-request-headers": "x-client"}
+
+
+def hop(target, *headers):
+    """Return the raw bytes of one redirect."""
+    return answer(b"", "Location: " + target, *headers, status="302 Found")
+
+
+def visit(monkeypatch, script, answers):
+    """Run one page script in the real engine and client; return the server, the receipt and the Markdown."""
+    page = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s</script></body></html>" % script)
+    server = Server(monkeypatch, {A + "/": answer(page.encode()).replace(b"text/plain", b"text/html"), **answers})
+    _, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    assert server.finished(), "every connection must end with the capture"
+    return server, receipt, markdown
+
+
+def wire(monkeypatch, script, answers):
+    """Return the text that a page script shows, all that left after the page and the number of counted requests."""
+    server, receipt, markdown = visit(monkeypatch, script, answers)
+    sent = [(method, url, {key: value for key, value in headers.items() if key not in CLIENT}) for method, url, headers in server.sent[1:]]
+    return readable_markdown(markdown).strip() or receipt["reason"], sent, receipt["acquisition"]["counts"]["requests"]
+
+
+def ask(url, headers="", method="GET"):
+    """Return the script of one page request that shows its answer."""
+    return "fetch('%s',{method:'%s',headers:{%s}})%s" % (url, method, headers, SHOW)
+
+
+OWN, SIMPLE = "'X-Client':'web','Accept':'application/json'", "'Accept':'application/json','Accept-Language':'pt','Content-Language':'pt'"
+CLIENT_HEADER = "'X-Client':'web'"
+OWN_SENT, SIMPLE_SENT = {"x-client": "web", "accept": "application/json"}, {
+    "accept": "application/json", "accept-language": "pt", "content-language": "pt"}
+OPEN = answer(b"ok", GRANT)
+PERMIT = answer(b"", GRANT, "Access-Control-Allow-Headers: X-Client", status="204 No Content")
+ASKED = ("OPTIONS", B + "/d", ANY | FROM_A | ASK)
+WITH_CLIENT = ("GET", B + "/d", ANY | FROM_A | {"x-client": "web"})
+REQUESTS = {  # name: (script, answers, text shown, what left)
+    "own-site": (ask("/d", OWN), {}, "200 ok;", [("GET", A + "/d", OWN_SENT)]),
+    "own-site-redirect-inside": (ask("/d", OWN), {A + "/d": hop("/e")}, "200 ok;", [("GET", A + "/d", OWN_SENT), ("GET", A + "/e", OWN_SENT)]),
+    "own-site-redirect-outside": (ask("/d", OWN), {A + "/d": hop(B + "/e"), B + "/e": OPEN}, "200 ok;",
+                                  [("GET", A + "/d", OWN_SENT), ("GET", B + "/e", ANY | FROM_A)]),
+    "own-site-redirect-out-and-back": (ask("/d", OWN), {A + "/d": hop(B + "/e"), B + "/e": hop(A + "/f", GRANT)}, "200 ok;",
+                                       [("GET", A + "/d", OWN_SENT), ("GET", B + "/e", ANY | FROM_A), ("GET", A + "/f", ANY)]),
+    "other-site-simple-headers": (ask(B + "/d", SIMPLE), {B + "/d": OPEN}, "200 ok;", [("GET", B + "/d", FROM_A | SIMPLE_SENT)]),
+    "other-site-permitted": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): PERMIT, B + "/d": OPEN}, "200 ok;", [ASKED, WITH_CLIENT]),
+    "other-site-permits-all": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *"),
+                                                    B + "/d": OPEN}, "200 ok;", [ASKED, WITH_CLIENT]),
+    "other-site-permitted-then-redirect": (
+        ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): PERMIT, B + "/d": hop("https://c.test/e", GRANT),
+                                       "https://c.test/e": answer(b"ok", "Access-Control-Allow-Origin: *")}, "200 ok;",
+        [ASKED, WITH_CLIENT, ("GET", "https://c.test/e", ANY | FROM_A)]),
+    "other-site-other-header-permitted": (ask(B + "/d", CLIENT_HEADER), {
+        ("OPTIONS", B + "/d"): answer(b"", GRANT, "Access-Control-Allow-Headers: X-Other"), B + "/d": OPEN}, "failed;", [ASKED]),
+    "other-site-other-origin-permitted": (ask(B + "/d", CLIENT_HEADER), {
+        ("OPTIONS", B + "/d"): PERMIT.replace(A.encode(), b"https://c.test"), B + "/d": OPEN}, "failed;", [ASKED]),
+    "other-site-silent": (ask(B + "/d", CLIENT_HEADER), {B + "/d": OPEN}, "failed;", [ASKED]),
+    "other-site-refuses-with-a-status": (ask(B + "/d", CLIENT_HEADER), {
+        ("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"403 Forbidden"), B + "/d": OPEN}, "failed;", [ASKED]),
+    "other-site-redirects-the-question": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): hop("/e", GRANT), B + "/d": OPEN}, "failed;", [ASKED]),
+    "head-own-site": (ask("/d", method="HEAD"), {A + "/d": answer(b"", "Content-Length: 5", length=False)}, "200 text/plain;", [("HEAD", A + "/d", ANY)]),
+    "head-own-site-redirect-outside": (ask("/d", CLIENT_HEADER, "HEAD"), {A + "/d": hop(B + "/e"), B + "/e": answer(b"", GRANT, "Content-Length: 5", length=False)},
+                                       "200 text/plain;", [("HEAD", A + "/d", ANY | {"x-client": "web"}), ("HEAD", B + "/e", ANY | FROM_A)]),
+    "head-other-site": (ask(B + "/d", method="HEAD"), {B + "/d": answer(b"", GRANT, "Content-Length: 5", length=False)}, "200 text/plain;",
+                        [("HEAD", B + "/d", ANY | FROM_A)]),
+}
+
+
+@native_supported
+@pytest.mark.parametrize("script,answers,text,sent", [pytest.param(*row, id=name, marks=step_6) for name, row in REQUESTS.items()])
+def test_page_request_leaves_with_exactly_the_headers_that_its_target_may_get(monkeypatch, script, answers, text, sent):
+    # GIVEN a page that asks its own or another site with own headers, and servers that answer, forward or refuse
+    # WHEN the real engine and the real client run it
+    found = wire(monkeypatch, script, answers)
+    # THEN the page gets what a browser would give it, and each question and hop is one counted request
+    assert found == (text, sent, 1 + len(sent)), "own headers go to the own site, and elsewhere only after permission"
+
+
+NEVER = ["Cookie", "Cookie2", "Authorization", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
+         "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Allow-Origin", "Forwarded", "X-Forwarded-For",
+         "X-Forwarded-Host", "X-Real-IP", "Connection", "Keep-Alive", "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer",
+         "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding", "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override"]
+MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",
+             "X-Long": "forged" * 171, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
+
+
+@native_supported
+@pytest.mark.parametrize("site", [A, B], ids=["own-site", "other-site"])
+def test_forbidden_header_never_leaves(monkeypatch, site):
+    # GIVEN a page that adds one forbidden or malformed header per address, by fetch and by XMLHttpRequest, and a server that permits all
+    headers = list((dict.fromkeys(NEVER, "forged") | MALFORMED).items())
+    script = """const all=%s;all.forEach(([name,value],i)=>{
+  try{fetch('%s/fetch'+i,{headers:{[name]:value}}).catch(()=>{})}catch(e){}
+  try{const x=new XMLHttpRequest();x.open('GET','%s/xhr'+i);x.setRequestHeader(name,value);x.send()}catch(e){}});
+fetch('%s/plain')%s""" % (json.dumps(headers), site, site, site, SHOW)
+    grant = answer(b"ok", GRANT, "Access-Control-Allow-Headers: *, " + ", ".join(NEVER))
+    addresses = ["%s/%s%d" % (site, kind, index) for kind in ("fetch", "xhr") for index in range(len(headers))]
+    # WHEN the real engine and the real client run it
+    server, _, markdown = visit(monkeypatch, script, dict.fromkeys([*addresses, site + "/plain"], grant))
+    # THEN only the plain request surely arrives, and no other carries such a header or asks to send it
+    leaked = [(url, sent) for _, url, sent in server.sent[1:]
+              if "forged" in str(sent) or "access-control-request-headers" in sent]
+    assert (readable_markdown(markdown), leaked) == ("200 ok;\n", []), \
+        "a page must never set a header that names a user, a connection or another method"
+
+
+CHANGES = ["{method:'%s',body:'x=1'}" % method for method in ("POST", "PUT", "PATCH", "DELETE")] + [
+    "{method:'%s'}" % method for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT")]
+
+
+@native_supported
+@pytest.mark.parametrize("site", [A, B], ids=["own-site", "other-site"])
+def test_request_with_a_body_or_a_changing_method_never_leaves(monkeypatch, site):
+    # GIVEN a page that wants to send data or change something, one address per attempt, and a server that permits all
+    script = "".join("fetch('%s/%d',%s)%s" % (site, index, options, SHOW) for index, options in enumerate(CHANGES))
+    permit = answer(b"ok", GRANT, "Access-Control-Allow-Methods: POST, PUT, PATCH, DELETE, OPTIONS")
+    # WHEN the real engine and the real client run it
+    found = wire(monkeypatch, script, {"%s/%d" % (site, index): permit for index in range(len(CHANGES))})
+    # THEN nothing leaves but the request for the page
+    assert found == ("failed;" * len(CHANGES), [], 1), "a conversion must never change data on a server"
+
+
+@native_supported
+@step_6
+def test_oversized_data_answer_fails_only_its_own_request(monkeypatch):
+    # GIVEN a page that loads one answer above the size limit and one small answer
+    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    # WHEN the real engine runs it
+    found = wire(monkeypatch, ask("/big") + ask("/small"), {A + "/big": answer(b"x" * 1001)})
+    # THEN the page sees one failure and keeps the other answer
+    assert found == ("failed;200 ok;", [("GET", A + "/big", ANY), ("GET", A + "/small", ANY)], 3), \
+        "one large data file must not cost the whole page"
+
+
+@pytest.mark.parametrize("target", [
+    pytest.param("//a.js", marks=step_6), pytest.param("///a.js", marks=step_6), pytest.param("//a.js?b=1", marks=step_6),
+    pytest.param("//b.test/a.js", marks=step_6), "/a//b.js", "/a.js", "/?b=//c"])
+def test_request_target_reaches_the_server_as_written(monkeypatch, target):
+    # GIVEN an address whose path starts with one or more slashes
+    server = Server(monkeypatch, {})
+    # WHEN it is requested
+    bodies = asked(server, [A + target])
+    # THEN the server sees the same path
+    assert (bodies, [url for _, _, url, _, _ in server.seen]) == (["ok"], [A + target]), "an added slash asks for another file"
