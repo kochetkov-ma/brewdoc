@@ -105,8 +105,10 @@ Tables in `.odt` and `.odp`:
 |---|---:|
 | One web page, script or data answer | 8 MiB |
 | One document | 32 MiB |
-| All answers together | 32 MiB |
-| Requests | 100 |
+| All answers together, also broken ones | 32 MiB |
+| Headers and chunk sizes of one answer | 256 KiB |
+| Headers of one [request of a script](web-script-reference.md#requests-of-scripts) | 16 KiB |
+| Requests, with [CORS questions](web-script-reference.md#requests-of-scripts) | 150 |
 | Redirects | 10 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
@@ -117,16 +119,19 @@ Tables in `.odt` and `.odp`:
 | Limit | Value |
 |---|---:|
 | Time for scripts | 12 s, or half of `--timeout` |
-| Processor time of one step of page code, or of reading its result | 0.25 s |
+| Processor time of one step of page code, or of reading its result | 2 s |
 | Processor time of the engine process | 45 s |
 | Page after its scripts | 8 MiB |
-| Memory for scripts | 64 MiB |
-| Memory of the engine process | 256 MiB |
+| Memory for scripts | 128 MiB |
+| Memory of the engine process | 448 MiB |
+| Stack for nested calls, enough for several thousand. A deeper call gets a `RangeError`, as in a browser | 8 MiB |
 | Promise jobs | 2,000 |
 | Timers that ran | 200 |
 | Timers waiting at the same time | 200 |
 | Stored keys | 200 |
-| Stored text | 64 KiB |
+| Stored text | 1 MiB |
+
+One huge built-in operation, such as sorting a giant list of long texts, does not end at the limit of its step. Only the total wait ends it, with the page as loaded, or the 45 s of the engine process, with a refusal.
 
 ## Inspection report
 

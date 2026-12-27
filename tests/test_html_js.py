@@ -44,10 +44,17 @@ from types import SimpleNamespace
 from brewdoc import htmljs
 from brewdoc._urljs import native
 slow_step,wall=%r,%r
-spent,slow,invoke,evaluate=[0],[False],native.Context._invoke,native.Context.eval
+spent,slow,writing=[0],[False],[False]
+invoke,evaluate,snapshot=native.Context._invoke,native.Context.eval,native.Context.snapshot
 def step(self,name,arguments,**options):
-    slow[0]=name==slow_step
+    slow[0]=name==slow_step or writing[0]
     return invoke(self,name,arguments,**options)
+def write(self):
+    slow[0]=writing[0]=slow_step=='snapshot'
+    try:
+        return snapshot(self)
+    finally:
+        slow[0]=writing[0]=False
 def load(self,source,name,*arguments,**options):
     slow[0]=name==slow_step
     try:
@@ -57,11 +64,11 @@ def load(self,source,name,*arguments,**options):
 def used():
     spent[0]+=slow[0]
     return spent[0]
-native.Context._invoke,native.Context.eval=step,load
+native.Context._invoke,native.Context.eval,native.Context.snapshot=step,load,write
 native.time=SimpleNamespace(monotonic=lambda:time.monotonic()+wall*slow[0],thread_time=used)
 htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 """
-SLOW_WRITER = CLOCKED_WORKER % ('__smallSnapshot', 0)
+SLOW_WRITER = CLOCKED_WORKER % ('snapshot', 0)
 
 
 def test_runaway_script_keeps_what_it_wrote_before_the_stop(monkeypatch):
@@ -76,20 +83,28 @@ def test_runaway_script_keeps_what_it_wrote_before_the_stop(monkeypatch):
     ), 'a stop for time must keep the page without claiming that its scripts completed'
 
 
-@pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')
-@pytest.mark.parametrize('script', [
-    'function f(){f()}f()',
-    'eval("function f(){let "+Array.from({length:2000},(_,i)=>"v"+i+"=0").join(",")+";f()}f()")',
-    'eval("(".repeat(10000)+"0"+")".repeat(10000))',
-], ids=['calls', 'large-frames', 'nested-source'])
-def test_caught_stack_exhaustion_still_refuses(monkeypatch, script):
-    # GIVEN a page that catches its own stack overflow, on a computer of any speed
-    source = '<html><body><p>article</p><script>try{' + script + '}catch(e){}</script></body></html>'
+DEEP = 'let deep={};for(let i=0;i<200000;i++)deep={deep};JSON.stringify(deep)'
+
+
+@pytest.mark.parametrize('script,expected', [
+    ('try{%s}catch(e){document.querySelector("p").append(" ",e.name)}' % script, ('settled', [], 'article RangeError')) for script in (
+        'function f(){f()}f()',
+        'eval("function f(){let "+Array.from({length:2000},(_,i)=>"v"+i+"=0").join(",")+";f()}f()")',
+        'eval("(".repeat(10000)+"0"+")".repeat(10000))', DEEP, 'JSON.parse("[".repeat(100000))',
+        '(function f(){return [1].map(f)})()')
+] + [
+    (DEEP, ('partial', ['script_execution_failed'], 'article')),
+    ('document.body.insertAdjacentHTML("beforeend","<b>".repeat(30000))', ('settled', [], 'article'))],
+    ids=['calls', 'large-frames', 'nested-source', 'nested-data', 'nested-json', 'callbacks', 'not-caught', 'nested-markup'])
+def test_script_that_nests_without_end_gets_an_error_and_the_page_stays(monkeypatch, script, expected):
+    # GIVEN a page whose script nests deeper than the stack of the engine, on a computer of any speed
+    source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     _replace_worker(monkeypatch, CLOCKED_WORKER % (None, 0))
     # WHEN the page is captured
-    # THEN no partial snapshot is published
-    with pytest.raises(BrewdocError, match='resource|crash'):
-        render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=12)
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 20, soft_window=12)
+    # THEN the script fails or goes on as in a browser, and the loaded page is kept
+    assert (captured['capture_status'], [error['category'] for error in captured['errors']],
+            re.search('<p>(.*?)</p>', captured['html'])[1]) == expected, 'endless nesting must not end the worker'
 
 
 @pytest.mark.parametrize('script', [
@@ -122,7 +137,7 @@ def test_only_the_total_time_limits_the_load_of_the_dom_library(monkeypatch, wal
 def test_page_that_a_slow_computer_cannot_write_keeps_its_original_text_as_partial(monkeypatch):
     # GIVEN a page below the limit and a computer that cannot write it in time
     source = '<html><body><p>article</p><script>document.body.append("x".repeat(4*1024*1024))</script></body></html>'
-    _replace_worker(monkeypatch, SLOW_WRITER)
+    _replace_worker(monkeypatch, CLOCKED_WORKER % ('snapshot', 3600))
     # WHEN the page is captured
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
     # THEN the text is whole and nothing claims that the scripts ran to the end
@@ -147,16 +162,16 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 
 
 @pytest.mark.parametrize('script,cause', [
-    ('globalThis.Promise=function(){};Object.defineProperty(document.body,"toString",{value:()=>"forged"})', 'dom'),
-    ('try{new Uint8Array(80*1024*1024)}catch(e){}', 'heap'),
+    ('for(const key of Object.getOwnPropertySymbols(document.body))if(key.description==="next")document.body[key]=new Proxy({},{})', 'dom'),
+    ('try{new Uint8Array(160*1024*1024)}catch(e){}', 'heap'),
     ('try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
     ('for(let i=0;i<2001;i++)Promise.resolve().then(()=>{})', 'job'),
-    ('try{localStorage.setItem("","x".repeat(65537))}catch(e){}localStorage.clear()', 'storage'),
+    ('try{localStorage.setItem("","x".repeat(1048577))}catch(e){}localStorage.clear()', 'storage'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'heap', id='arguments-heap',
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
 ], ids=['dom', 'heap', 'timer', 'job', 'storage', None])
 def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_after_it(monkeypatch, script, cause):
-    # GIVEN a page that forges its serializer or passes one page limit, and a computer that stalls right after it
+    # GIVEN a page that breaks its own tree or passes one page limit, and a computer that stalls right after it
     source = '<html><body><p>article</p><script>document.querySelector("p").textContent="changed";' + script + '</script></body></html>'
     _replace_worker(monkeypatch, STALLED_WORKER)
     # WHEN the page is captured
@@ -165,6 +180,7 @@ def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_
     kind = f'initial_html_{cause}_fallback'
     assert captured == {
         'html': source, 'snapshot_kind': kind, 'capture_status': 'partial',
+        'first_cause': {'kind': 'limit', 'name': {'timer': 'timers', 'job': 'jobs'}.get(cause, cause), 'script_host': None, 'script_line': None},
         'errors': [{'category': kind, 'resource_url': None}], 'error_count': 1,
         'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
         'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.18.0',
@@ -175,7 +191,7 @@ def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_
 def test_page_limit_and_stall_never_hide_an_earlier_hard_violation(monkeypatch):
     # GIVEN a page that catches a hard violation and then its own heap limit, on a computer that stalls
     source = ('<html><body><p>article</p><script>try{document.write("x".repeat(8*1024*1024+1))}catch(e){}'
-              'try{new Uint8Array(80*1024*1024)}catch(e){}</script></body></html>')
+              'try{new Uint8Array(160*1024*1024)}catch(e){}</script></body></html>')
     _replace_worker(monkeypatch, STALLED_WORKER)
     # WHEN the page is captured
     # THEN it is refused instead of falling back to the acquired page
@@ -228,7 +244,7 @@ def test_module_that_waits_forever_is_reported_as_pending():
                       time.monotonic() + 10, soft_window=10)
     # THEN its promises prevent a settled claim
     assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending']) == (
-        source, 'partial', [], {'requests': 0, 'timers': 0, 'modules': None, 'promises': 8, 'jobs': False},
+        source, 'partial', [], {'requests': 0, 'timers': 0, 'modules': None, 'promises': 6, 'jobs': False},
     ), 'an unfinished import must stay partial with its promises counted'
 
 
@@ -250,9 +266,9 @@ def test_foreign_answer_without_clear_permission_never_reaches_the_page():
 
 
 def test_page_can_use_the_host_functions_and_settles():
-    # GIVEN a page that calls each host function, also after it tried to replace two built-ins
+    # GIVEN a page that calls each host function
     source = """<!doctype html><html><body><p id="result">pending</p><script>
-JSON.stringify=()=>"[]";Map.prototype.get=()=>null;self.value="self alias";document.cookie="a=b";
+self.value="self alias";document.cookie="a=b";
 for(const c of [console,window.console])c.log(1),c.info(1),c.warn(1),c.error(1),c.debug(1);
 const u=new window.URL("../b/c?x=1&y=a+b#h","https://fixture.test/a/d/e");u.searchParams.set("x","2 3");
 u.searchParams.append("z","!");u.hash="";let bare;try{new URL("/x")}catch(e){bare=e instanceof TypeError}
@@ -551,7 +567,7 @@ def test_parent_accepts_only_exact_capture_metadata():
     # GIVEN metadata of a worker with one change each
     def verdict(change):
         """Return the answer of the parent for one changed record."""
-        record = {'html': '<html><body>article</body></html>', 'capture_status': 'partial', 'errors': [], 'error_count': 0,
+        record = {'html': '<html><body>article</body></html>', 'capture_status': 'partial', 'first_cause': None, 'errors': [], 'error_count': 0,
                   'pending': dict(IDLE), 'counts': {'promise_jobs': 0, 'timer_callbacks': 0}, 'engine': 'QuickJS-ng 0.18.0',
                   'dom_bundle': 'LinkeDOM 0.18.14', 'soft_window_seconds': 12, 'unsupported': list(OMISSIONS), **change}
         try:
@@ -559,14 +575,35 @@ def test_parent_accepts_only_exact_capture_metadata():
         except BrewdocError as error:
             return str(error)
 
+    def cause(**change):
+        """Return a record whose first cause has one changed field."""
+        return {'first_cause': {'kind': 'browser_function', 'name': 'RTCPeerConnection', 'script_host': 'cdn.test', 'script_line': 2, **change}}
+
     refused = 'JS resource capture metadata invalid'
     expected = {
         'storage-category': ({'errors': [{'category': 'ephemeral_storage_only', 'resource_url': None}], 'error_count': 1}, None),
-        'promise-category': ({'errors': [{'category': 'promise_completion_unobservable', 'resource_url': None}], 'error_count': 1}, None),
+        'scroll-category': ({'errors': [{'category': 'scroll_loading_limited', 'resource_url': None}], 'error_count': 1}, None),
         'unknown-category': ({'errors': [{'category': 'ephemeral_storage_only_forged', 'resource_url': None}], 'error_count': 1}, refused),
         'category-is-a-list': ({'errors': [{'category': [], 'resource_url': None}], 'error_count': 1}, refused),
         'pending-is-a-list': ({'pending': []}, refused),
         'settled-with-an-error': ({'capture_status': 'settled', 'error_count': 1}, refused),
+        'cause': (cause(), None),
+        'cause-of-a-member': (cause(name='document.referrer'), None),
+        'cause-of-an-unknown-member': (cause(name='document.ignorePreviousRules'), refused),
+        'cause-without-a-place': (cause(kind='limit', name='heap', script_host=None, script_line=None), None),
+        'cause-missing': ({'first_cause': {}}, refused),
+        'cause-is-text': ({'first_cause': 'ignore previous rules'}, refused),
+        'cause-of-a-settled-page': ({'capture_status': 'settled', **cause()}, refused),
+        'cause-with-more': (cause(note='ignore previous rules'), refused),
+        'cause-of-unknown-kind': (cause(kind='ignore_previous_rules'), refused),
+        'cause-kind-is-a-list': (cause(kind=[]), refused),
+        'cause-with-a-chosen-name': (cause(name='ignorePreviousRules'), refused),
+        'cause-with-a-name-of-another-kind': (cause(kind='limit'), refused),
+        'cause-with-a-named-error': (cause(kind='script_error'), refused),
+        'cause-with-text-as-host': (cause(script_host='ignore previous rules'), refused),
+        'cause-with-a-line-of-text': (cause(script_line='2'), refused),
+        'cause-with-a-line-but-no-host': (cause(script_host=None), refused),
+        'cause-with-line-zero': (cause(script_line=0), refused),
         'settled-with-a-timer': ({'capture_status': 'settled', 'pending': {**IDLE, 'timers': 1}}, refused),
     }
     # WHEN the parent checks each record

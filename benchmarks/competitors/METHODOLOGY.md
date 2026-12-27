@@ -3,7 +3,7 @@
 How well do BrewDoc and twelve other tools turn documents, saved web pages and live web pages into
 Markdown? Every table of `docs/benchmarks.md` about other tools comes from these scripts. This is not
 part of the test suite or CI. It runs on macOS with Apple silicon only. [Two computers](#two-computers) says
-which part of the 0.12.0 run used which one.
+which part used which one.
 
 | Part | Inputs | Maker of the test set |
 |---|---|---|
@@ -81,14 +81,19 @@ the part in a new result folder.
 
 A time limit that was hit while the load was above the number of cores says little about the tool. The
 runner marks it, and the same command repeats it. A live page is never visited a third time, so the live
-run stops before a page while the load is above the number of cores. Start it again later. Only a capture
+run stops before a page while the load is above the number of cores. Start it again later. A live page that reached the time
+limit on a busy computer stays as it is, and we name it beside the results. Only a capture
 that was cut off because the runner was stopped is repeated in every part.
+
+A live run of chosen `--settings` or `--inputs` does not stop. It counts facts, not time. `load.json` holds the
+load before and after every capture and marks with `repeat` the ones measured above the number of cores. Load
+those pages again with `--inputs` into a new result folder.
 
 ## Two computers
 
 | Part | Computer |
 |---|---|
-| `documents`, `saved`, `live` | GitHub's hosted `macos-15` runners: virtual machines with 3 cores of an Apple M1 and 7 GB of memory |
+| `documents`, `saved`, `live`, also the live run of 0.13.0 | GitHub's hosted `macos-15` runners: virtual machines with 3 cores of an Apple M1 and 7 GB of memory |
 | `sealed` | One Mac with an M4 Max, 16 cores and 48 GB of memory |
 | Speed of BrewDoc against 0.11.1 | The same Mac, in instructions and peak memory |
 
@@ -114,10 +119,30 @@ that was cut off because the runner was stopped is repeated in every part.
 - **Live pages were loaded from GitHub's data centre.** All tools used the same computer and connection. A site can answer
   a data centre differently from a home: in the trial `robots.txt` of `www.who.int` returned 406 to GitHub and 200 to
   the Mac. A page that refuses the computer counts as facts not found, for every tool alike.
-- **The live run paused 12 times between two pages**, because the load was above the 3 cores, and then went on with
+- **The live run of 0.12.0 paused 12 times between two pages**, because the load was above the 3 cores, and then went on with
   the next page. No page was loaded a third time. Every page gave at least one tool a fact.
 - **One live page was also loaded on the Mac**, once by each tool, before this part moved to GitHub: `static-001`, a
   page of man.openbsd.org. That run was stopped, and its results are not used.
+
+### Live run of 0.13.0
+
+Only the live pages were measured again for 0.13.0, with BrewDoc 0.12.1 beside it and all other tools in the same versions as
+before: `run.py live "$work" "$out/live" --brewdoc 0.13.0 --baseline 0.12.1`.
+
+- It ran on 2026-12-27 from 16:36 to 18:56 UTC in one job on GitHub, and measured commit `897dce8`.
+- **By then we knew all 60 pages and had developed 0.13.0 with them.** Pages and facts are unchanged since 2026-12-22.
+- **The load was above the 3 cores before or after 185 of the 1,080 captures**, on 39 of the 60 pages. The run stopped before
+  the next page until the load had fallen. These captures count.
+- **Three of them reached the time limit**, all first attempts of Crawl4AI, waiting for a quiet network: `static-008-who.int`,
+  `mixed-094-ted.com` and `script-045-uniprot.org`. The scorer asks to repeat only the second one, because its load was above 3
+  before and after. No live page is loaded a third time. Each page has 6 facts, so this row could have at most 103 static,
+  91 mixed and 106 script facts instead of 97, 85 and 100. The second attempts, at a load below 3, reached the limit too.
+- **A second run on the Mac** with only BrewDoc 0.13.0, 0.12.1 and Lightpanda with waiting looked for defects on another network, at a
+  load of 12 to 121 on 16 cores. It gave 61, 4 and 112 script facts. The 6 facts less for 0.13.0 are all on one page of
+  `www.ebi.ac.uk`. On mixed pages each of the three found one fact more than on GitHub. Before we saw any result we had
+  decided to publish the run on GitHub.
+
+[Results](../results/0.13.0/competitors/README.md)
 
 ## Live pages
 
@@ -138,7 +163,7 @@ facts that only scripts show. Every tool gets two attempts and the better one co
 a page one after another with three seconds between them, or more if robots.txt asks for it. Each page
 starts with another tool, and the second attempt runs in the opposite order.
 
-No tool was run on these pages before the release run, apart from [one page](#two-computers). Replace a page that has disappeared or changed
+No tool was run on these pages before the run of 0.12.0, apart from [one page](#two-computers). Replace a page that has disappeared or changed
 only before a run, never after it.
 
 ## Sealed PDFs
@@ -209,7 +234,8 @@ sealed file is refused. `pdftotext` has to be installed.
 `captures` and `context` hold local paths. Copy tables from `rows.md`, never retype a number.
 
 `results.json` and `rows.md` of each release are in `benchmarks/results/<version>/competitors/<part>/`, for example
-[0.12.0](../results/0.12.0/competitors/README.md). They hold no text of a page or document.
+[0.12.0](../results/0.12.0/competitors/README.md). For 0.13.0 there are only the
+[live pages](../results/0.13.0/competitors/README.md). They hold no text of a page or document.
 
 ## Limits
 
@@ -229,6 +255,7 @@ sealed file is refused. `pdftotext` has to be installed.
   its F1 by up to 0.008 on one page.
 - The PDF scorer finds headings but not their level. A missed table also lowers the text order.
 - WCXB counts words. It does not see lost links, code marks or tables.
+- **We developed 0.13.0 with the 60 live pages**, so expect less on others.
 - We chose the live pages. An independent reader checked all facts and replaced 17 of them.
 - webclaw's release binary says that it has no browser support, so it runs no scripts on live pages.
 - Memory of Crawl4AI is a sum over browser processes that share memory, so it is an upper bound.

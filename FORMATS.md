@@ -6,7 +6,7 @@ The details of every format now have their own short page.
 |---|---|
 | All file endings at a glance | [Formats](docs/formats/README.md) |
 | One format | [PDF](docs/formats/pdf.md) · [Word](docs/formats/word.md) · [Slides](docs/formats/slides.md) · [Spreadsheets](docs/formats/spreadsheets.md) · [OpenDocument text](docs/formats/opendocument.md) · [HTML](docs/formats/html.md) · [EPUB](docs/formats/epub.md) · [Mail and text](docs/formats/mail-and-text.md) |
-| Web pages and online files | [Websites](docs/web.md) · [Scripts on web pages](docs/web-javascript.md) |
+| Web pages and online files | [Websites](docs/web.md) · [Scripts on web pages](docs/web-javascript.md) · [What page scripts can use](docs/web-script-reference.md) |
 | Sizes, counts and times | [Limits](docs/limits.md) |
 | Options and exit codes | [Command line](docs/cli.md) |
 

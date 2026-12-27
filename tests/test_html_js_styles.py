@@ -1,5 +1,6 @@
 """Scripts wait for styles that BrewDoc never requests, and call the node getters of the base class directly."""
 
+import json
 import time
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from brewdoc import htmlurl
 from brewdoc.htmljs import render
 from inspection_contract import readable_markdown
-from test_html_js_builtins import answers
+from test_html_js_builtins import answers, capture
 from test_html_js_content import IDLE, native_supported
 from test_html_url import ok, page_hop, serve
 
@@ -113,6 +114,21 @@ def test_visible_target_is_reported_once():
     # THEN every connected and visible target is in view once, so an endless feed stays finite
     assert (found, captured["errors"], captured["pending"]) == (expected, [], IDLE), \
         "lazy content must load, but only once per element"
+
+
+@pytest.mark.parametrize("watch", [
+    "io.observe(end)", "io.disconnect();io=new IntersectionObserver(seen);io.observe(end)"], ids=["left-alone", "watched-anew"])
+@pytest.mark.parametrize("parts,status,errors", [(3, "settled", []), (9, "partial", [{"category": "scroll_loading_limited", "resource_url": None}])])
+def test_marker_below_a_list_comes_into_view_again_when_the_list_grew(watch, parts, status, errors):
+    # GIVEN a list that loads its next part whenever the marker below it comes into view
+    script = ("const text=[],end=document.createElement('i');document.body.append(end);let n=0,again=false;"
+              "const seen=list=>{again=list[0].isIntersecting;if(!again||n===%d)return;fetch('/data').then(()=>{const row=document.createElement('b');"
+              "end.before(row);text.push(++n);out(text);%s})};let io=new IntersectionObserver(seen);io.observe(end)" % (parts, watch))
+    # WHEN the capture runs
+    captured, text = capture(script, lambda request: {"status": 200, "final_url": request["url"], "headers": (), "body": b"x"})
+    # THEN every part is loaded, and an endless list still stops after five
+    assert (json.loads(text), captured["capture_status"], captured["errors"]) == (list(range(1, min(parts, 5) + 1)), status, errors), \
+        "a list must not end after the part that its marker first asked for"
 
 
 @pytest.mark.parametrize("observer,more,requests", [

@@ -7,8 +7,14 @@ scenarios, 120 live pages, seven historical controls and a repeat of the
 55-document comparison. It reports provisional development scores separately
 from the independent sample. See the [offline capture instructions](../websites/README.md).
 
+The [0.13.0 live pages](0.13.0/competitors/README.md) hold the scores of BrewDoc 0.13.0, 0.12.1 and five other tools on
+60 public pages that we know. All other comparisons with other tools are still those of 0.12.0.
+
+The [sealed script pages](0.13.0/sealed-script-pages/README.md) compare 0.13.0 with 0.12.1
+on 30 pages drawn by lot. A gain is not proved.
+
 The [0.12.0 comparison with other tools](0.12.0/competitors/README.md) holds the scores behind the
-[results page](../../docs/benchmarks.md). [pdf-work.json](0.12.0/pdf-work.json) holds the work and memory of 68 PDF files
+[results page](../../docs/benchmarks.md), except its live pages. [pdf-work.json](0.12.0/pdf-work.json) holds the work and memory of 68 PDF files
 in 0.11.1 and 0.12.0. We used these files while writing the PDF rules, so they are no random sample.
 
 | Versions | Selection | Execution per pass and version | Source review |

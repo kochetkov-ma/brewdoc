@@ -24,6 +24,81 @@ Each observation retains the receipt and raw streams. Successful conversions
 also save `full.md` and the byte-bound `readable.md` prefix. A repeatable capture
 can still omit facts.
 
+## Replay recorded live pages
+
+[replay.py](replay.py) runs one BrewDoc version on recorded pages without
+network. It shows which facts of [live-pages.json](../competitors/live-pages.json)
+the Markdown contains. Use it before and after every change of the script engine.
+It needs `uv` and was tested on macOS. On Linux it blocks the network with
+`unshare`, which is not tested yet. The recordings hold third-party pages, so
+they stay outside this repository.
+
+```sh
+python3 benchmarks/websites/replay.py run --store "$store" --source . --json after.json --work "$work" --jobs 4
+python3 benchmarks/websites/replay.py compare before.json after.json
+```
+
+- `--source` builds the checkout and installs it into its own environment inside
+  the store. This step may download packages. Add `--revision COMMIT` to test a
+  commit. `--env FOLDER` takes an environment that already has BrewDoc.
+- The first line names the version and the hash of the source that really ran.
+- Each page line shows found and expected facts, the page class, the exit code,
+  the capture state and the first cause in the receipt.
+- `recording incomplete` means that BrewDoc sent a request without a recorded
+  answer. Do not judge the page by its facts then. The JSON file lists the requests.
+- The JSON file also lists requests whose headers differ from the recording.
+- `--page TEXT` selects pages. `--repeat 3` runs each page three times and exits
+  with 1 if complete recordings give different Markdown.
+- `compare` lists every lost and won fact and exits with 1 if one was lost.
+
+A request matches by method, address and body. Clock values in addresses and
+bodies are ignored. Several answers of one address are given in recorded order,
+and the last one repeats. Pages see the date of their recording in UTC. The tool
+raises the two limits in real time (`--soft-window`, `--timeout`), so that a busy
+computer changes less. The processor limits of BrewDoc stay as they are.
+
+The operating system blocks the network for BrewDoc and its child processes.
+The tool first tries to connect and stops if that is possible.
+
+A change of the script engine can send requests that nobody recorded. `record`
+fetches the requests that a run missed and adds the answers to the store. Repeat
+both steps until `record` exits with 1, which means that it added nothing:
+
+```sh
+while python3 benchmarks/websites/replay.py run --store "$store" --source . --json after.json --work "$work" --jobs 4 &&
+  python3 benchmarks/websites/replay.py record after.json --store "$store"; do :; done
+```
+
+- `record` is the only step that contacts the recorded sites. It sends GET, HEAD
+  and OPTIONS without a body, only to public addresses, with at least one second
+  between two requests to one host.
+- Each request carries the headers that BrewDoc wanted to send, except for a
+  neutral `User-Agent`. A site that answers by client name can answer differently.
+- It never replaces a recorded answer. New answers carry their time and headers.
+- The output lists each page with missing requests. `REPLAY AGAIN` means that new
+  answers were added. `INCOMPLETE` lists what cannot be recorded, with the reason:
+  a request with a body, another method, or a failed connection.
+- A failed request is not sent again. `--retry` sends it again.
+
+## How the sealed pages were chosen
+
+[select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) drew the 40
+[sealed script pages](sealed-script-pages.md) and picked their facts. The [result](../results/0.13.0/sealed-script-pages/README.md)
+of 0.13.0 is public. Both files are byte for byte those of the sealed archive, like `round.json`, the
+drand round, and `STRIKES.tsv`, the six facts that the reviewer struck, as place in the draw and number of the fact.
+Only the license in `package.json` and `package-lock.json` was changed, from the default of npm to that of BrewDoc.
+
+The program expects three more files in its folder:
+
+- `rules.json`: a copy of [sealed-script-pages.json](sealed-script-pages.json).
+- `tranco/49PKX.zip`: the Tranco list named in the rules.
+- `known-hosts.txt`: the 6,452 hosts that we knew. We do not publish this list. It is checked against its SHA-256, so
+  the program stops without it. [left-out.json](../results/0.13.0/sealed-script-pages/left-out.json) names the
+  190 hosts left out because of it.
+
+`node select.mjs` makes the first load, `--second-pass` the second one and `--pack FOLDER STRIKES.tsv` writes the set.
+It loads thousands of sites, and they have changed since: a new run gives other pages.
+
 ## Score with independent references
 
 [score.py](score.py) requires a separately prepared reference directory.

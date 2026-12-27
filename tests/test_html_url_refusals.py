@@ -286,7 +286,7 @@ def test_search_page_in_the_default_mode_names_the_option_that_allows_its_reques
     # THEN no POST is sent and the refusal points to the option instead of blaming the script
     assert (code, receipt["reason"], receipt["hint"], calls) == (
         1, "URL page needs a search request; retry with --render-js auto", "--render-js auto allows this one search by POST.",
-        [page]), "a GET-only stop must name the way to allow the search"
+        [page]), "a stop without POST must name the way to allow the search"
 
 
 UNSUPPORTED = "JS installed native prerequisites unsupported"

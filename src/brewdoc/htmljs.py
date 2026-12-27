@@ -13,15 +13,21 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 from multiprocessing.connection import Connection
 from urllib.parse import urljoin, urlsplit
 
+from ._html_encoding import _decode_bytes
 from .common import BrewdocError
 from ._standalone import child_command
-from ._urljs import LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE
-from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLSyntaxError,
-                         URLTimeoutError, _header, _remaining, _script_kind, _search_body, _stored_writes, _validate_url)
+from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE,
+                     THREAD_STACK, glue_source)
+from ._urljs import importmap
+from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
+from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+                         URLSyntaxError, URLTimeoutError, _header, _refused_header, _remaining, _script_kind,
+                         _search_body, _stored_writes, _validate_url)
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
 _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
@@ -29,7 +35,6 @@ _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
 _SHORT_END = re.compile(r"""if\s*\(["']ownerSVGElement["']\s*in start\)\s*out\.push\(["'] />["']\);\s*else if""")
 BYTE_LIMIT = 8 * 1048576
 IPC_LIMIT = 18 * 1048576
-PROCESS_LIMIT = 256 * 1048576
 SETTLE_MS = 500
 # Page time in milliseconds: a start-up and a request take a fixed time, and a jump is at least one pass or frame.
 START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16
@@ -39,12 +44,20 @@ STEP_US = 20
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer'))
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
-STACK_LIMIT = 1048576
+# Formats of numbers and dates that the browser layer has no data for.
+_FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'format_option_unsupported')
+# What the browser layer may report by name; anything else counts as a failed callback.
+_REPORTED = tuple({'category': name} for name in (
+    'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
+    'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
+_LISTED = 20  # The receipt lists so many errors and counts the others.
+_KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
 # Typed child stop causes -> parent-labelled original HTML; any other error refuses.
 _FALLBACKS = {'timing': 'initial_html_timeout_fallback', 'heap': 'initial_html_heap_fallback',
               'dom': 'initial_html_dom_fallback', **QUOTA_LABELS}
+_STOPPED = {label: 'time' if wire == 'timing' else wire for wire, label in _FALLBACKS.items()}
 
 
 def _capture_errors(errors: list[dict], limit: int) -> list[dict]:
@@ -62,7 +75,6 @@ OMISSIONS = (
     'no_cookies_or_credentials', 'no_browser_csp_enforcement',
     'no_closed_shadow_root_or_subframe_export', 'no_canvas_media_or_service_workers',
     'coarse_async_defer_and_module_event_order', 'document_write_buffered',
-    'protected_host_intrinsic_prototypes',
     'imported_module_completion_unobservable',
 )
 
@@ -111,8 +123,8 @@ def _check_runtime(*, deadline=None):
         if probe.returncode != int(signal.SIGUSR1):
             raise BrewdocError('JS native fault handler prerequisite unavailable')
         _SIGNAL_PREREQUISITE = True
-    for name in ('_vendor/linkedom-worker.js', '_urljs/glue.js'):
-        if not Path(__file__).with_name(name.split('/')[0]).joinpath(name.split('/')[1]).is_file():
+    for path in (Path(__file__).with_name('_vendor') / 'linkedom-worker.js', *GLUE_FILES):
+        if not path.is_file():
             raise BrewdocError('JS installed bundle unavailable')
 
 
@@ -228,7 +240,8 @@ def _verify_stack():
         size, guard = stack_size.value, status == 0 and guard_size.value > 0
     else:
         raise BrewdocError('JS guarded thread platform unsupported')
-    if not STACK_LIMIT - 16384 <= size <= STACK_LIMIT or not guard:
+    # glibc hands a new thread the larger stack of a finished one, so only a lower bound holds everywhere.
+    if size < THREAD_STACK - 16384 or not guard:
         raise BrewdocError('JS effective guarded stack prerequisite unavailable')
 
 
@@ -329,7 +342,7 @@ def _guarded_call(function, *, protect=False, probe=False):
     """Run native work entirely on one verified bounded operating-system stack."""
     if sys.platform == 'win32':
         from ._urljs.windows import guarded_call
-        return guarded_call(function, STACK_LIMIT)
+        return guarded_call(function, THREAD_STACK)
     result, failure = [], []
     def invoke():
         """Check the effective thread stack before creating native state."""
@@ -344,7 +357,7 @@ def _guarded_call(function, *, protect=False, probe=False):
         except Exception as exc:
             failure.append(exc)
     # musl can report page padding as usable stack. Keep the effective bound unchanged.
-    previous = threading.stack_size(STACK_LIMIT - 16384 if sys.platform == 'darwin' or _MUSL else STACK_LIMIT)
+    previous = threading.stack_size(THREAD_STACK - 16384 if sys.platform == 'darwin' or _MUSL else THREAD_STACK)
     try:
         thread = threading.Thread(target=invoke)
         thread.start()
@@ -404,9 +417,10 @@ def _host_response(request, fetch, document_url, base_url):
         raise URLPolicyError('JS unknown host request kind refused')
     if url is None:
         return {'error': 'ancillary_transport_failed'}
-    if not post and (request.get('method', 'GET') != 'GET' or request.get('body_present')):
+    method = request.get('method', 'GET')
+    if not post and (method not in ('GET', 'HEAD') or request.get('body_present')):
         return {'error': 'request_options_unsupported'}
-    if request.get('credentials', 'omit') not in ('same-origin', 'omit'):
+    if request.get('credentials', 'omit') not in ('same-origin', 'omit', *(() if post else ('include',))):
         return {'error': 'request_options_unsupported'}
     if request.get('mode', 'cors') not in ('cors', 'same-origin') or request.get('redirect', 'follow') != 'follow':
         return {'error': 'request_options_unsupported'}
@@ -429,19 +443,24 @@ def _host_response(request, fetch, document_url, base_url):
             return {'error': 'request_headers_unsupported'}
         if _search_body(url, _origin(document_url), request['body'], normalized['content-type']) is None:
             return {'error': 'request_options_unsupported'}
-    elif (len(normalized) != len(headers) or set(normalized) - {'accept', 'x-requested-with'}
-            or ('accept' in normalized and normalized['accept'] not in ('*/*', 'application/json, text/plain, */*'))
-            or ('x-requested-with' in normalized and (normalized['x-requested-with'] != 'XMLHttpRequest' or cross or kind != 'api'))
-            or (headers and kind != 'api')):
+    elif len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:
         return {'error': 'request_headers_unsupported'}
     if cross and request.get('mode') == 'same-origin':
         return {'error': 'cors_denied'}
+    # The host sends the usual type itself, and the usual marker to the site of the page.
+    marked = not cross and normalized.get('x-requested-with') == 'XMLHttpRequest'
+    own = {name: value for name, value in normalized.items()
+           if (name, value) != ('accept', '*/*') and not (marked and name == 'x-requested-with')}
     admitted = {'url': url, 'kind': kind,
                 'origin': _origin(document_url) if kind != 'script' else None,
-                'requested_with': 'x-requested-with' in normalized}
+                'requested_with': marked,
+                **({'headers': own} if own and not post else {}), **({'method': 'HEAD'} if method == 'HEAD' else {})}
     if post:
         admitted.update(method='POST', body=request['body'], content_type=normalized['content-type'])
-    response = fetch(admitted)
+    try:
+        response = fetch(admitted)
+    except URLPermissionError:
+        return {'error': 'cors_denied'}
     final_url = response.get('final_url', url)
     cross = _origin(final_url) != _origin(document_url)
     if cross and request.get('mode') == 'same-origin':
@@ -452,16 +471,26 @@ def _host_response(request, fetch, document_url, base_url):
     if cross and kind != 'script':
         try:
             allow_origin = _header(original_headers, 'access-control-allow-origin')
+            allow_credentials = _header(original_headers, 'access-control-allow-credentials')
         except URLPolicyError:
             return {'error': 'cors_denied'}
         if allow_origin not in ('*', _origin(document_url)):
+            return {'error': 'cors_denied'}
+        # No cookie was sent, but as in browsers a page that asked for them reads only an answer meant for it by name.
+        if request.get('credentials') == 'include' and (
+                allow_origin == '*' or allow_credentials != 'true'):
             return {'error': 'cors_denied'}
     body = response.get('body', b'')
     if isinstance(body, bytes):
         try:
             body = body.decode('utf-8', 'strict')
         except UnicodeError:
-            return {'error': 'resource_encoding_unsupported'}
+            # As in browsers, the answer may name another encoding. Bytes without a name are never guessed.
+            named = re.search(r'(?i);\s*charset\s*=\s*["\']?([\w.:-]+)', response_headers.get('content-type', ''))
+            try:
+                body = _decode_bytes(body, named[1] if named else None)
+            except BrewdocError:
+                return {'error': 'resource_encoding_unsupported'}
     if not isinstance(body, str) or len(body.encode('utf-8')) > BYTE_LIMIT:
         raise URLResourceError('JS resource response byte limit exceeded')
     exposed = {'cache-control', 'content-language', 'content-length', 'content-type',
@@ -635,24 +664,25 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                         watchdog.start()
             elif message.get('kind') == 'result':
                 result = message.get('result')
-                if not isinstance(result, dict) or not isinstance(result.get('html'), str):
-                    raise BrewdocError('JS resource capture invalid')
-                if not result['html'].strip() or len(result['html'].encode('utf-8')) > BYTE_LIMIT:
-                    raise BrewdocError('JS resource snapshot invalid or byte limit exceeded')
                 _validate_capture(result, soft_window, final_url)
                 if parent_error_count:
-                    result.update(errors=_capture_errors(parent_errors + result['errors'], 20), capture_status='partial',
+                    result.update(errors=_capture_errors(parent_errors + result['errors'], _LISTED), capture_status='partial',
                                   error_count=parent_error_count + result['error_count'])
                 return result
             elif message.get('kind') == 'error':
-                cause = next((name for wire, name in _FALLBACKS.items() if message == {'kind': 'error', 'cause': wire}), None)
+                fullest = message.pop('fullest', None)
+                if fullest is not None:
+                    _validate_page(fullest, final_url)
+                stop = next((name for wire, name in _FALLBACKS.items() if message == {'kind': 'error', 'cause': wire}), None)
                 asked = message.get('cause') == getattr(quota, 'quota', None)
-                if cause is None or message['cause'] == 'script_size' and not asked:
+                if stop is None or message['cause'] == 'script_size' and not asked:
                     raise BrewdocError('JS resource execution refused')
                 reported = fallback = True
                 if asked:
+                    quota.fullest = fullest
                     raise quota
-                return _initial_capture(source, soft_window, parent_errors, parent_error_count, cause)
+                return _initial_capture(source, soft_window, parent_errors, parent_error_count, stop) | (
+                    {'fullest': fullest} if fullest else {})
             else:
                 raise BrewdocError('JS resource IPC kind invalid')
     finally:
@@ -689,11 +719,12 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             parent.close()
 
 
-def _initial_capture(source, soft_window, errors=(), error_count=0, cause='initial_html_timeout_fallback'):
+def _initial_capture(source, soft_window, errors=(), error_count=0, label='initial_html_timeout_fallback'):
     """Label original acquired HTML without claiming observed JavaScript completion."""
-    recorded = _capture_errors([*errors, {'category': cause, 'resource_url': None}], 20)
-    return {'html': source, 'snapshot_kind': cause,
+    recorded = _capture_errors([*errors, {'category': label, 'resource_url': None}], _LISTED)
+    return {'html': source, 'snapshot_kind': label,
             'capture_status': 'partial',
+            'first_cause': cause('limit', _STOPPED[label]) if label in _STOPPED else None,
             'errors': recorded,
             'error_count': error_count + 1, 'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
             'counts': {'promise_jobs': None, 'timer_callbacks': None},
@@ -701,23 +732,34 @@ def _initial_capture(source, soft_window, errors=(), error_count=0, cause='initi
             'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
 
 
+def _validate_page(page, document_url):
+    """Refuse a serialized page with an invalid size, address or document base; drop the base after the check."""
+    if not isinstance(page, dict) or not isinstance(page.get('html'), str):
+        raise BrewdocError('JS resource capture invalid')
+    if not page['html'].strip() or len(page['html'].encode('utf-8')) > BYTE_LIMIT:
+        raise BrewdocError('JS resource snapshot invalid or byte limit exceeded')
+    if 'route_url' not in page:
+        return
+    from ._html_runtime import LexborHTMLParser
+    page['route_url'] = _validated_route(page['route_url'], document_url)
+    bound = page.pop('bound_base', None)
+    if not isinstance(bound, str) or len(bound.encode('utf-8', 'surrogatepass')) > 8192:
+        raise BrewdocError('JS resource base IPC invalid')
+    # A final mutation may have no following request. Check serialized HTML without invoking page code.
+    if re.search(r'<base\b', page['html'], re.I):
+        node = LexborHTMLParser(page['html']).css_first('base[href]')
+        href = node.attributes.get('href') if node is not None else ''
+        if href and href != bound and not re.match(r'/|https?://', href, re.I):
+            raise BrewdocError('JS resource ambiguous relative document base')
+
+
 def _validate_capture(result, soft_window, document_url=None):
     """Refuse malformed child metadata before the receipt consumes it."""
-    required = {'html', 'capture_status', 'errors', 'error_count', 'pending', 'counts',
-                'engine', 'dom_bundle', 'soft_window_seconds', 'unsupported'}
-    if 'route_url' in result:
-        from ._html_runtime import LexborHTMLParser
-        required.add('route_url')
-        result['route_url'] = _validated_route(result['route_url'], document_url)
-        bound = result.pop('bound_base', None)
-        if not isinstance(bound, str) or len(bound.encode('utf-8', 'surrogatepass')) > 8192:
-            raise BrewdocError('JS resource base IPC invalid')
-        # A final mutation may have no following request. Check serialized HTML without invoking page code.
-        if re.search(r'<base\b', result['html'], re.I):
-            node = LexborHTMLParser(result['html']).css_first('base[href]')
-            href = node.attributes['href'] if node is not None else ''
-            if href and href != bound and not re.match(r'/|https?://', href, re.I):
-                raise BrewdocError('JS resource ambiguous relative document base')
+    _validate_page(result, document_url)
+    required = {'html', 'capture_status', 'first_cause', 'errors', 'error_count', 'pending', 'counts',
+                'engine', 'dom_bundle', 'soft_window_seconds', 'unsupported', *{'route_url', 'fullest'} & set(result)}
+    if 'fullest' in result:
+        _validate_page(result['fullest'], document_url)
     if set(result) != required:
         raise BrewdocError('JS resource capture metadata invalid')
     valid = type(result['capture_status']) is str and result['capture_status'] in ('settled', 'partial')
@@ -727,8 +769,8 @@ def _validate_capture(result, soft_window, document_url=None):
                   'resource_encoding_unsupported', 'ancillary_transport_failed', 'script_resource_failed',
                   'script_execution_failed', 'javascript_callback_failed', 'unhandled_promise_rejection',
                   'csp_policy_unsupported', 'inline_style_only', 'ephemeral_storage_only',
-                  'promise_completion_unobservable', 'page_redirect_not_followed',
-                  'scroll_loading_limited', 'capture_timeout'}
+                  'page_redirect_not_followed', 'scroll_loading_limited', 'capture_timeout',
+                  'browser_function_unavailable', 'promise_completion_unobservable', *_FORMATS}
     errors = result['errors']
     valid = valid and isinstance(errors, list) and len(errors) <= 20
     valid = valid and all(isinstance(error, dict) and set(error) == {'category', 'resource_url'}
@@ -745,10 +787,16 @@ def _validate_capture(result, soft_window, document_url=None):
     valid = valid and isinstance(counts, dict) and set(counts) == {'promise_jobs', 'timer_callbacks'}
     valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= 2000
     valid = valid and type(counts['timer_callbacks']) is int and 0 <= counts['timer_callbacks'] <= 200
-    valid = valid and (result['capture_status'] != 'settled' or result['error_count'] == 0
+    valid = valid and valid_cause(result['first_cause'])
+    valid = valid and (result['capture_status'] != 'settled' or result['error_count'] == 0 and result['first_cause'] is None
                       and not errors and all(value == 0 for value in pending.values()))
     if not valid:
         raise BrewdocError('JS resource capture metadata invalid')
+
+
+def _refused_option(request):
+    """Name why the host refused a request without looking at its headers: its method or another option."""
+    return 'request_method', request['method'] if request['method'] != 'GET' or request['body_present'] else ''
 
 
 def _worker_fd(descriptor, parent_pid):
@@ -795,7 +843,9 @@ def _worker(channel, parent_pid):
         try:
             timing = isinstance(exc, URLTimeoutError) or isinstance(exc, NativeError) and exc.timing
             fallback = isinstance(exc, NativeError) and exc.fallback
-            _send(channel, {'kind': 'error', 'cause': fallback or ('timing' if timing else 'hard')})
+            fullest = getattr(exc, 'fullest', None) if fallback else None
+            _send(channel, {'kind': 'error', 'cause': fallback or ('timing' if timing else 'hard'),
+                            **({'fullest': fullest} if fullest else {})})
         except (OSError, BrewdocError):
             pass
     finally:
@@ -804,7 +854,7 @@ def _worker(channel, parent_pid):
 
 def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
-    from ._urljs.native import Context, NativeError, process_memory
+    from ._urljs.native import LONE_SURROGATE, Context, NativeError, process_memory
     started = time.monotonic()
     soft_end = started + soft_window
     errors = []
@@ -812,6 +862,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     unfetched = 0
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     requested = 0
+    ran = {}  # Address -> packed text of each script that ran. Only these addresses can appear in the first cause.
     def request(record):
         """Ask the authoritative parent for one bounded resource."""
         nonlocal requested
@@ -834,23 +885,26 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         response = request({'url': name, 'kind': 'module'})
         if response.get('error') or not 200 <= response['status'] < 300:
             raise BrewdocError('JS module resource failed')
+        ran[name] = ran[response['url']] = zlib.compress(response['body'].encode('utf-8'), 1)
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
+    measured, asked_at, unanswered = 0, None, False  # Text size now and before the first request; one had no good answer.
+    fullest, most = None, 0  # The state of the page that showed the most text so far, and its size.
     try:
         worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
         bundle, marker, suffix = worker.rpartition('\nexport {')
         bundle, short_ends = _SHORT_END.subn('if', bundle)
         if not marker or not suffix.endswith('};\n') or short_ends != 1:
             raise BrewdocError('JS installed DOM bundle shape refused')
-        glue = Path(__file__).with_name('_urljs').joinpath('glue.js').read_text(encoding='utf-8')
         # The budget of one call stops page code. This is our own fixed code, so only the total time limits it.
-        native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap', budget=math.inf)
+        native.eval('(()=>{' + bundle + '\n' + glue_source() + '\n})();', 'installed-bootstrap', budget=math.inf)
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
-                 'RunTimer', 'Clock', 'Task', 'Waiting', 'Errors', 'Ready', 'Shadow',
-                 'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript',
-                 'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation')
-        names += ('RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')
+                 'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
+                 'Loaded', 'StartScript', 'EndScript', 'AbortScript',
+                 'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise')
+        names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def reached_limit():
             """Refuse a hard violation, otherwise name the page limit that was hit, if any."""
@@ -861,18 +915,29 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def call(name, *args):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
-                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase',
-                     'RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')):
+                    ('AbortScript', 'Shown', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause',
+                     'Lacks')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
                 native.call('__smallTask')
-            value = native.snapshot() if name == 'Snapshot' else native.call('__small' + name, *args)
+            try:
+                value = native.snapshot() if name == 'Snapshot' else native.call('__small' + name, *args)
+            except NativeError as exc:
+                if not booted or exc.resource or exc.timing:
+                    raise
+                # Our own code fails only on a tree that the page broke. A hard violation is still found first.
+                raise NativeError('page tree unreadable', resource=True, fallback='dom') from exc
             reached = reached_limit()
             if process_memory() > PROCESS_LIMIT:
                 raise BrewdocError('JS resource process memory limit exceeded')
             if reached:
                 raise NativeError('page limit exceeded', resource=True, fallback=reached)
             return value
+        def records(name, *args):
+            """Read records of the page runtime; its JSON escapes half of a character pair, which no request can carry."""
+            text = call(name, *args)
+            found = json.loads(text)
+            return json.loads(LONE_SURROGATE.sub('\ufffd', json.dumps(found, ensure_ascii=False))) if '\\ud' in text else found
         def inspect_pending(timers=None):
             """Observe actual pending work without running completion callbacks."""
             if timers is None:
@@ -881,29 +946,82 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             return {'requests': int(call('Pending')) + unfetched, 'timers': len(timers),
                     'modules': modules if modules else None if unknown_modules else 0,
                     'promises': native.pending_promises, 'jobs': bool(native.lib.JS_IsJobPending(native.runtime))}
-        def finish(pending, *, timed=False):
+        def first_cause(stop, unfinished):
+            """Return what stopped the page first; a stop of the whole capture is the last candidate."""
+            native.blame_rejections()
+            found = records('Cause', int(unfinished))
+            if found is None:
+                return cause('limit', stop) if stop else None
+            if found['column'] and found['file'] in ran:
+                name = member_at(zlib.decompress(ran[found['file']]), found['line'], found['column'])
+                owner, _dot, member = name.rpartition('.')
+                if name and call('Lacks', owner, member) == '1':
+                    found.update(kind='browser_function', name=name)
+            return script_cause(found['kind'], found['name'], found['file'], found['line'], ran)
+        def page():
+            """Serialize the page with its address, if scripts changed that, and its document base."""
+            snapshot, route = call('Snapshot'), call('Route')
+            return {'html': snapshot, **({'route_url': route, 'bound_base': call('BoundBase')} if route != url else {})}
+        def shown():
+            """Measure the text of the page for the host; this work costs the page no time."""
+            steps = native.steps
+            try:
+                return int(call('Shown'))
+            finally:
+                native.steps = steps
+        def keep():
+            """Save the page whenever it shows more text than before, because later scripts may empty it."""
+            nonlocal fullest, most, measured
+            try:
+                size = measured = shown()
+            except NativeError as exc:
+                if exc.fallback != 'dom':
+                    raise  # A getter of the page can run here, and a limit that it hits ends the page as in any task.
+                return
+            if 4 * size <= 5 * most:
+                return  # A copy for every small addition would use up the time of the page.
+            steps, overrun = native.steps, native.overrun
+            try:
+                # The copy exists twice for a moment, and it must never use up the memory of the page.
+                if native.allocated_bytes + 4 * len(fullest['html'] if fullest else source) < _KEEP_BELOW:
+                    fullest, most = page(), size
+            except NativeError:
+                # Page code cannot run here, so only this copy failed. Limits that the page hit stop its next task.
+                native.heap_exhausted = native.snapshot_refused = False
+            finally:
+                native.steps, native.overrun = steps, overrun
+        def hides_work():
+            """Tell whether a `Promise` class of the page, whose state the engine cannot see, may hold failed or open work."""
+            return call('OwnPromise') == '1' and (
+                unanswered or asked_at is not None and measured <= asked_at or call('Waiting') == '1')
+        def finish(pending, *, timed=False, stop=None):
             """Serialize once through protected controls and retain sanitized observations."""
             if native.recovery_deadline is None:
                 call('Shadow')
             observed = json.loads(call('Errors'))
             recorded = errors + [
-                {'category': item['category'] if item in ({'category': 'inline_style_only'},
-                                                        {'category': 'ephemeral_storage_only'},
-                                                        {'category': 'request_options_unsupported'},
-                                                        {'category': 'request_headers_unsupported'},
-                                                        {'category': 'page_redirect_not_followed'},
-                                                        {'category': 'scroll_loading_limited'},
-                                                        {'category': 'promise_completion_unobservable'})
-                 else 'javascript_callback_failed', 'resource_url': None} for item in observed]
-            recorded.extend({'category': 'unhandled_promise_rejection', 'resource_url': None} for _ in range(native.rejections))
+                {'category': item['category'] if item in _REPORTED
+                 else 'javascript_callback_failed', 'resource_url': None} for item in observed['first']]
+            rejected = [{'category': 'unhandled_promise_rejection', 'resource_url': None}] * min(native.rejections, _LISTED)
+            uncounted = max(observed['count'] - _LISTED, 0) + native.rejections - len(rejected)
+            recorded.extend(rejected)
             if timed:
                 recorded.append({'category': 'capture_timeout', 'resource_url': None})
-            snapshot = call('Snapshot')
-            route = call('Route')
-            routing = {'route_url': route, 'bound_base': call('BoundBase')} if route != url else {}
-            return {'html': snapshot, **routing,
-                    'capture_status': 'partial' if timed or recorded or any(pending.values()) or unknown_modules else 'settled',
-                    'errors': _capture_errors(recorded, 20), 'error_count': len(recorded), 'pending': pending, 'counts': counts,
+            elif not recorded and hides_work():
+                recorded.append({'category': 'promise_completion_unobservable', 'resource_url': None})
+            first = first_cause(stop or ('time' if timed else None),
+                                timed or bool(recorded) or any(pending.values()) or unknown_modules)
+            final = page()
+            try:
+                size = shown()
+            except NativeError:
+                size = 0  # Too late or too large to measure, so the reader of the capture decides.
+            if 3 * size < most and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
+                final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
+            return {**final,
+                    'capture_status': 'partial' if timed or recorded or first or any(pending.values()) or unknown_modules else 'settled',
+                    'first_cause': first,
+                    'errors': _capture_errors(recorded, _LISTED), 'error_count': len(recorded) + uncounted, 'pending': pending, 'counts': counts,
                     'engine': _ENGINE, 'dom_bundle': _DOM_BUNDLE,
                     'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
         parsed = urlsplit(url)
@@ -917,6 +1035,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         call('ParseEnd')
         call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern)
         booted = True
+        native.steps = 0  # Our own start costs the page START_MS, however much work it is.
         if int(call('Policy')):
             errors.append({'category': 'csp_policy_unsupported', 'resource_url': None})
         original_base = call('Base')
@@ -938,7 +1057,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def scripts(*, initial=False):
             """Execute each discovered accepted script once; no source fetch starts after the soft window."""
             nonlocal unfetched
-            found = json.loads(call('Scripts'))
+            found = records('Scripts')
             if not found:
                 return 0
             # Resolve this entire discovery batch against the same base, even after an inline push.
@@ -948,6 +1067,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             script_base = _request_base(binding, url)
             for script in found:
                 script['kind'] = _script_kind(script['type'], script['nomodule'])
+                if script['type'].strip().lower() == 'importmap' and script['src'] is None:
+                    native.import_map = importmap.merge(native.import_map, importmap.read(script['text'], script_base))
             accepted = sorted((script for script in found if script['kind']),
                               key=lambda item: item['defer'] or item['kind'] == 'module')
             for position, script in enumerate(accepted):
@@ -963,9 +1084,13 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     response = request({'url': script['src'], 'kind': script['kind'], **binding})
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
+                        failed = _page_url(script_base, script['src']) or ''
+                        ran.setdefault(failed, zlib.compress(b''))
+                        call('Note', 'script_error', '', failed)
                         call('ScriptDone', script['index'], 0)
                         continue
                     text, name = response['body'], response['url']
+                ran[name] = zlib.compress(text.encode('utf-8'), 1)
                 unfetched_before = unfetched
                 active = not module
                 if active:
@@ -989,7 +1114,9 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                         call('EndScript')
                     if unfetched == unfetched_before:
                         errors.append({'category': 'script_execution_failed', 'resource_url': None})
+                        native.blame()
                 call('ScriptDone', script['index'], int(success))
+                keep()
             return len(found)
         def discover():
             """Run new scripts and report new styles as loaded, because page code may wait for either."""
@@ -997,23 +1124,33 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         scripts(initial=True)
         call('Ready')
         drain()
+        keep()
         call('Loaded')
         drain()
+        keep()
         jump, spent, idle = START_MS, 0, 0
+        late = set()  # Timers that running frames alone must not reach.
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise URLTimeoutError('JS loading deadline exceeded')
             work = STEP_US * native.steps + 1000 * REQUEST_MS * requested
             now = float(call('Clock', 1000 * jump + work - spent))
             jump, spent = 0, work
-            queue = json.loads(call('Requests'))
+            queue = records('Requests')
             for queued in queue:
                 # Unserved requests and their promises stay pending in the receipt.
                 if time.monotonic() >= soft_end:
-                    return finish(inspect_pending())
+                    return finish(inspect_pending(), stop='time')
+                asked_at = measured if asked_at is None else asked_at
                 response = request({**queued, 'kind': 'api'})
+                unanswered = unanswered or bool(response.get('error')) or not 200 <= response['status'] < 300
+                if response.get('error') == 'request_headers_unsupported':
+                    call('Refused', queued['id'], 'request_header', refused_header(queued['headers']))
+                elif response.get('error') == 'request_options_unsupported':
+                    call('Refused', queued['id'], *_refused_option(queued))
                 call('Complete', json.dumps({**response, 'id': queued['id']}))
             drain()
+            keep()
             added = discover()
             for timer in sorted(json.loads(call('Timers')), key=lambda item: (item['due'], item['id'])):
                 if timer['due'] > now:
@@ -1024,20 +1161,27 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     raise NativeError('timer callback limit exceeded', resource=True, fallback='timers')
                 call('RunTimer', timer['id'])
                 drain()
+                keep()
             timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))
             pending = inspect_pending(timers)
             if time.monotonic() >= soft_end:
                 # A page that still inserts scripts or styles is not finished, even with nothing pending.
-                return finish(pending, timed=bool(added) and not any(pending.values()))
+                return finish(pending, timed=bool(added) and not any(pending.values()),
+                              stop='time' if any(pending.values()) else None)
             # Look once more before settling: the last callback may have inserted a script or a style.
             if not (pending['requests'] or queue or added or pending['jobs'] or discover()):
                 # Nothing else can happen now, so page time jumps to the next timer.
                 step = min((0 if t['frame'] else t['due'] - now for t in timers), default=math.inf)
-                near = any(t['due'] <= now + SETTLE_MS or t['content'] and idle + t['due'] - now <= IDLE_MS
+                near = any(t['due'] <= now + SETTLE_MS and t['id'] not in late or t['content'] and idle + t['due'] - now <= IDLE_MS
                            for t in timers if not t['repeat'] and not t['frame'])
-                if idle + step > (IDLE_MS if near else WAITING_MS) or not near and (
-                        counts['timer_callbacks'] >= 100 or call('Waiting') != '1'):
+                if idle + step > (IDLE_MS if near else WAITING_MS) or not near and counts['timer_callbacks'] >= 100:
                     return finish(pending)
+                if not near and call('Waiting') != '1':
+                    # A transition or a counter shows its last text only after many frames or quick ticks of an interval.
+                    # They go on until a later timer would run.
+                    late.update(t['id'] for t in timers if not t['moving'])
+                    if all(not t['moving'] for t in timers) or any(t['id'] in late and t['due'] <= now + FRAME_MS for t in timers):
+                        return finish(pending)
                 jump = max(PASS_MS if near else FRAME_MS, math.ceil(step))
                 idle += jump
                 continue
@@ -1054,6 +1198,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     reached_limit()
                 except (NativeError, URLTimeoutError) as unread:
                     raise BrewdocError('JS page limit check failed') from unread
+                exc.fullest = fullest
             raise
         # Refuse an exceeded quota here: once told about timing, the parent may cancel this worker within one second.
         native.recovery_deadline = deadline + 1 if deadline is not None else time.monotonic() + 1
@@ -1063,6 +1208,6 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         _send(channel, {'kind': 'timing', 'recovery_deadline': native.recovery_deadline})
         if not booted:
             raise URLTimeoutError('JS initialization timing stop') from exc
-        return finish(inspect_pending(), timed=True)
+        return finish(inspect_pending(), timed=True, stop=isinstance(exc, NativeError) and native.overrun or 'time')
     finally:
         native.close()

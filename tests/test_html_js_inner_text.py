@@ -2,8 +2,9 @@
 
 import json
 
+from brewdoc._urljs import glue_source
 from brewdoc._urljs.native import Context
-from test_html_js_bootstrap import _installed_bundle, _installed_glue
+from test_html_js_bootstrap import _installed_bundle
 from test_html_js_builtins import answers
 from test_html_js_content import IDLE, native_supported
 
@@ -56,8 +57,8 @@ def test_inner_text_replaces_children_by_exact_text_and_breaks():
         "an assignment must keep the text of the page exactly and fail before it changes anything"
 
 
-def test_inner_text_preserves_installed_getter_style_override_svg_and_frozen_prototypes():
-    # GIVEN the actual installed accessors captured before the real Boot freezes DOM roots.
+def test_inner_text_preserves_installed_getter_style_override_svg_and_open_prototypes():
+    # GIVEN the actual installed accessors captured before the real Boot.
     instrumentation = """
 const own=Object.getOwnPropertyDescriptor.bind(Object);
 const originalGet=own(Element$1.prototype,'innerText').get;
@@ -79,7 +80,7 @@ globalThis.__testCurrent=()=>JSON.stringify({controls:controls(document),
   frozen:[Object.isFrozen(HTMLElement.prototype),Object.isFrozen(Element$1.prototype),Object.isFrozen(Object.prototype)]});
 """
     with Context({}.__getitem__) as native:
-        native.eval("(()=>{'use strict';" + _installed_bundle() + "\n" + instrumentation + "\n" + _installed_glue() + "})();", "inner-text-counterpart", budget=float("inf"))
+        native.eval("(()=>{'use strict';" + _installed_bundle() + "\n" + instrumentation + "\n" + glue_source() + "})();", "inner-text-counterpart", budget=float("inf"))
         native.save(["__testOriginal", "__testCurrent", "__smallParseStart", "__smallParseEnd", "__smallBoot"])
         original = json.loads(native.call("__testOriginal"))
         assert original["style"] == ["p{color:blue}", "p{color:blue}", True], "the installed style override must invalidate its native cached stylesheet"
@@ -89,6 +90,6 @@ globalThis.__testCurrent=()=>JSON.stringify({controls:controls(document),
         assert native.call("__smallParseEnd") == "1", "original parser finalization must complete before Boot"
         native.call("__smallBoot", "https://fixture.test/", json.dumps({"href": "https://fixture.test/", "origin": "https://fixture.test/"}))
         current = json.loads(native.call("__testCurrent"))
-    # THEN native getters/overrides and SVG semantics remain exact while roots stay frozen.
+    # THEN native getters/overrides and SVG semantics remain exact and no root is frozen.
     assert current == {"controls": original, "getterSame": True, "styleSame": [True, True],
-                       "elementSetter": "undefined", "frozen": [True, True, True]}, "the HTML setter must preserve native accessor identities, specialized style behavior and frozen roots"
+                       "elementSetter": "undefined", "frozen": [False, False, False]}, "the HTML setter must preserve native accessor identities, specialized style behavior and open roots"

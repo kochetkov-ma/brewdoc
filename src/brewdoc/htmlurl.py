@@ -5,6 +5,7 @@ from __future__ import annotations
 import codecs
 import hashlib
 import http.client
+import io
 import ipaddress
 import itertools
 import json
@@ -32,12 +33,17 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
-                              _embedded_snapshot, _failed_startup, _html_syntax, _lacks_text, _no_text_refusal,
-                              _own_host, _page_base, _page_check, _page_refusal, _primary_collapsed, _quiet, _record_partial,
-                              _script_gain, _sheet_url, _snapshot)
+                              _failed_startup, _html_syntax, _lacks_text,
+                              _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
+                              _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
+                              _sheet_url, _shows_loading, _snapshot)
+from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for
+from brewdoc._urlnotice import holds_content, only_notice
+from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
-                                URLQuotaError, URLResourceError, URLTimeoutError, _browser_target, _error, _header,
-                                _remaining, _request_key, _request_target, _search_body, _validate_url)
+                                URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_target,
+                                _error, _header, _needs_permission, _permits, _refused_header, _remaining,
+                                _request_key, _request_target, _search_body, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, media_name
 from brewdoc import htmltext
 from brewdoc.output import temporary_folder
@@ -45,7 +51,8 @@ from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, LOCAL_ONLY, 
                              _line, run)
 
 _AGGREGATE_LIMIT = 32 * 1048576
-_REQUEST_LIMIT = 100
+_REQUEST_LIMIT = 150
+_LINE_LIMIT = 256 * 1024  # Bytes of one answer that are not its body
 _DEFAULT_TIMEOUT = 30.0
 _MAX_TIMEOUT = min(threading.TIMEOUT_MAX, (2**31 - 1) / 1000)
 _SOFT_WINDOW = 12.0
@@ -217,11 +224,30 @@ def _interrupt_socket(stream: socket.socket) -> None:
         pass
 
 
+class _Lines(io.BufferedReader):
+    """Bound all that http.client reads line by line: interim answers, headers, chunk sizes and trailers."""
+
+    size = 0
+
+    def readline(self, size: int = -1) -> bytes:
+        """Read one line and count it."""
+        line = super().readline(size)
+        self.size += len(line)
+        if self.size > _LINE_LIMIT:
+            raise _too_large(_LINE_LIMIT)
+        return line
+
+
 class _Response(http.client.HTTPResponse):
-    """Accept only hexadecimal digits as a chunk size; http.client also takes signs and underscores."""
+    """Bound the bytes outside the body, and accept only hexadecimal digits as a chunk size."""
+
+    def __init__(self, *args, **options):
+        """Read the socket through the counter."""
+        super().__init__(*args, **options)
+        self.fp = _Lines(self.fp.detach(), io.DEFAULT_BUFFER_SIZE)
 
     def _read_next_chunk_size(self) -> int:
-        """Read one size line. `_read_response` bounds memory even if Python stops calling this."""
+        """Refuse signs and underscores. `_read_response` bounds memory even if Python stops calling this."""
         size = re.fullmatch(rb"([0-9A-Fa-f]+)[ \t]*(?:;.*)?\r?\n", self.fp.readline(65537), re.S)
         if size is None:
             raise ValueError("chunk size")
@@ -344,8 +370,8 @@ def _decoded(entity: bytes, encoding: str, deadline: float, limit: int) -> bytes
     return bytes(body)
 
 
-def _read_response(response, deadline: float, limit: int | None = None) -> tuple[bytes, bytes]:
-    """Bound transferred and inflated entity bytes while enforcing response framing."""
+def _read_response(response, deadline: float, limit: int | None = None, *, text: bool = False) -> tuple[bytes, bytes]:
+    """Bound transferred and inflated entity bytes while enforcing response framing. `text` expects no packed file."""
     limit = _BODY_LIMIT if limit is None else limit
     headers = tuple(response.getheaders())
     encoding = (_header(headers, "content-encoding") or "").lower()
@@ -357,23 +383,35 @@ def _read_response(response, deadline: float, limit: int | None = None) -> tuple
         raise _error("URL content encoding refused", "encoding")
     if length is not None and not re.fullmatch(r"[0-9]{1,18}", length):
         raise _error("URL response length invalid", "bytes", URLPolicyError)
+    if response.length == 0:  # An answer to HEAD, and 204 or 304, may state a length or chunks but has no body.
+        response.close()
+        return b"", b""
     if length is not None and int(length) > limit:
         raise _too_large(limit)
     entity = bytearray()
-    read = response.read1 if transfer else response.read  # `read` takes a negative chunk size as "all there is".
-    while True:
-        _remaining(deadline)
-        chunk = read(min(65536, limit + 1 - len(entity)))
-        if not chunk:
-            break
-        entity.extend(chunk)
-        if len(entity) > limit:
-            raise _too_large(limit)
-    if length is not None and int(length) != len(entity):
-        raise _error("URL response length mismatch", "bytes")
-    entity = bytes(entity)
-    coding = _CODINGS[encoding]
-    return entity, _decoded(entity, coding, deadline, limit) if coding and entity else entity
+    try:
+        while True:
+            _remaining(deadline)
+            # `read` takes a negative chunk size as "all there is" and loses what came before a break.
+            chunk = response.read1(min(65536, limit + 1 - len(entity)))
+            if not chunk:
+                break
+            entity.extend(chunk)
+            if len(entity) > limit:
+                raise _too_large(limit)
+        if length is not None and int(length) != len(entity):
+            raise _error("URL response length mismatch", "bytes")
+        entity = bytes(entity)
+        coding = _CODINGS[encoding]
+        body = _decoded(entity, coding, deadline, limit) if coding and entity else entity
+        # Some servers pack a stored gzip answer once more and name one coding. No text starts with these bytes.
+        if text and coding == "gzip" and body.startswith(b"\x1f\x8b\x08"):
+            entity = max(entity, body, key=len)  # The larger size counts, because a body can also unpack to less.
+            body = _decoded(body, coding, deadline, limit)
+        return entity, body
+    except (BrewdocError, OSError, http.client.HTTPException) as exc:
+        exc.received_bytes = len(entity)  # A page goes on after a failed request, but these bytes still count.
+        raise
 
 
 def _candidates(addresses: tuple[str, ...]) -> list[str]:
@@ -386,7 +424,8 @@ def _candidates(addresses: tuple[str, ...]) -> list[str]:
 
 def _request(url: str, deadline: float, accept: str, origin: str | None = None,
              requested_with: bool = False, connections: _Connections | None = None, *,
-             search_body: bytes | None = None, limit: int | None = None) -> dict:
+             search_body: bytes | None = None, limit: int | None = None, method: str = "GET",
+             page_headers: dict[str, str] | None = None) -> dict:
     """Perform one pinned request with bounded response buffers and owned cleanup.
     It never sends bytes twice, so a request on a kept connection that ends early fails."""
     parts = urlsplit(url)
@@ -424,8 +463,9 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
             headers["Origin"] = origin
         if requested_with and origin == "%s://%s" % (parts.scheme, parts.netloc):
             headers["X-Requested-With"] = "XMLHttpRequest"
+        headers |= {"Accept" if name == "accept" else name: value for name, value in (page_headers or {}).items()}
         if search_body is None:
-            connection.request("GET", target, headers=headers)
+            connection.request(method, target, headers=headers)
         else:
             headers["Content-Type"] = _SEARCH_CONTENT_TYPE
             connection.request("POST", target, body=search_body, headers=headers)
@@ -437,17 +477,21 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         types = list({value.partition(";")[0].strip().lower() for key, value in headers
                       if key.lower() == "content-type"})
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
-        entity, body = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit)
+        entity, body = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit, text=accept != _ACCEPT["html"])
         _remaining(deadline)
         if kept and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
             kept.idle[parts.scheme, parts.hostname], connection = connection, None
         return {"status": response.status, "headers": headers, "entity": entity, "body": body}
     except (OSError, http.client.HTTPException, zlib.error) as exc:
         if isinstance(exc, ssl.SSLError):
-            raise _error("URL TLS certificate refused" if isinstance(exc, ssl.SSLCertVerificationError)
-                         else "URL TLS failed", "tls") from exc
-        _remaining(deadline)
-        raise _error("URL transport failed", stage) from exc
+            error = _error("URL TLS certificate refused" if isinstance(exc, ssl.SSLCertVerificationError)
+                           else "URL TLS failed", "tls")
+        elif time.monotonic() >= deadline:
+            error = _error("URL deadline exceeded", "timeout", URLTimeoutError)
+        else:
+            error = _error("URL transport failed", stage)
+        error.received_bytes = getattr(exc, "received_bytes", 0)
+        raise error from exc
     finally:
         if watchdog is not None:
             watchdog.cancel()
@@ -656,9 +700,41 @@ def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...]) -> str |
     return _client_redirect(page, url, headers)
 
 
+def _check_request_count(budget: dict) -> None:
+    """Refuse one request too many."""
+    if budget["accepted_requests"] >= _REQUEST_LIMIT:
+        raise _error("URL request count limit exceeded: %d", "resource", URLResourceError, _REQUEST_LIMIT)
+
+
+def _answer_size(answer: dict) -> int:
+    """Return the larger of the received and the unpacked size, because a body can also unpack to less."""
+    return max(len(answer["entity"]), len(answer["body"]))
+
+
+def _charge(budget: dict, size: int) -> None:
+    """Count received bytes against the limit of all answers together."""
+    budget["decoded_bytes"] += size
+    if budget["decoded_bytes"] > _AGGREGATE_LIMIT:
+        raise _error("URL aggregate byte limit exceeded: %d", "resource", URLResourceError, _AGGREGATE_LIMIT)
+
+
+def _ask_permission(url: str, deadline: float, origin: str, method: str, names: list[str], budget: dict) -> None:
+    """Ask another site by a CORS preflight whether a page may send it these headers."""
+    _remaining(deadline)
+    _check_request_count(budget)
+    budget["accepted_requests"] += 1
+    answer = _request(url, deadline, _ACCEPT["api"], origin, False, budget.get("connections"), method="OPTIONS",
+                      page_headers={"Access-Control-Request-Method": method,
+                                    "Access-Control-Request-Headers": ",".join(names)})
+    _charge(budget, _answer_size(answer))
+    if not _permits(answer["status"], answer["headers"], origin, names):
+        raise _error("URL page request not permitted by its server", "javascript", URLPermissionError)
+
+
 def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
            budget: dict | None = None, origin: str | None = None,
-           requested_with: bool = False, search_body: str | None = None) -> dict:
+           requested_with: bool = False, search_body: str | None = None,
+           method: str = "GET", page_headers: dict[str, str] | None = None) -> dict:
     """Acquire one bounded resource, revalidating every redirect and shared budget."""
     requested = current = _validate_url(url)
     if kind not in _ACCEPT:
@@ -678,6 +754,10 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
         outgoing = _search_body(current, origin, search_body, _SEARCH_CONTENT_TYPE)
         if outgoing is None:
             raise _error("URL search request policy refused", "url", URLPolicyError)
+    own = {"method": method, "page_headers": page_headers} if page_headers or method != "GET" else {}
+    if own and (kind != "api" or origin is None or outgoing is not None or method not in ("GET", "HEAD")
+                or _refused_header(page_headers or {}) is not None):
+        raise _error("URL child request policy refused", "url", URLPolicyError)
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
     budget = budget if budget is not None else {"accepted_requests": 0, "decoded_bytes": 0}
     connections = budget.get("connections")
@@ -700,8 +780,10 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 cache[key] = None
             if outgoing is None:
                 _remaining(deadline)
-            if budget["accepted_requests"] >= _REQUEST_LIMIT:
-                raise _error("URL request count limit exceeded: %d", "resource", URLResourceError, _REQUEST_LIMIT)
+            site = "%s://%s" % urlsplit(current)[:2]
+            if page_headers and origin != site and (names := _needs_permission(page_headers)):
+                _ask_permission(current, deadline, origin, method, names, budget)
+            _check_request_count(budget)
             if outgoing is not None:
                 if budget["decoded_bytes"] + len(outgoing) > _AGGREGATE_LIMIT:
                     raise _error("URL aggregate byte limit exceeded: %d", "resource", URLResourceError,
@@ -719,12 +801,10 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                                     search_body=outgoing)
             else:
                 response = _request(current, deadline, _ACCEPT[kind], origin,
-                                    requested_with and origin == "%s://%s" % urlsplit(current)[:2], connections)
+                                    requested_with and origin == site, connections, **own)
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
-            budget["decoded_bytes"] += len(response["body"])
-            if budget["decoded_bytes"] > _AGGREGATE_LIMIT:
-                raise _error("URL aggregate byte limit exceeded: %d", "resource", URLResourceError, _AGGREGATE_LIMIT)
+            _charge(budget, _answer_size(response))
             if outgoing is not None and 300 <= response["status"] < 400:
                 raise _error("URL search redirect refused", "redirect", URLPolicyError)
             if response["status"] in _REDIRECTS:
@@ -732,6 +812,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 if not location:
                     raise _error("URL redirect target refused", "redirect", URLPolicyError)
                 target = _next_hop(current, location, redirects, response["status"])
+                if own and site != "%s://%s" % urlsplit(target)[:2]:
+                    page_headers = own["page_headers"] = None  # For good: the page chose them for this site.
                 redirects.append(current)
                 current = target
                 continue
@@ -759,7 +841,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                         "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"}
             response["headers"] = (tuple((key, value) for key, value in response["headers"]
                                          if key.lower() not in excluded)
-                                   + (("Content-Length", str(len(response["body"]))),))
+                                   + ((("Content-Length", str(len(response["body"]))),) if method != "HEAD" else
+                                      tuple(item for item in response["headers"] if item[0].lower() == "content-length")))
             response.update({"requested_url": requested, "final_url": current,
                              "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
                              "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
@@ -769,11 +852,16 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     cache[_request_key(resource)] = response
             return response
     except BrewdocError as exc:
-        if (kind in ("script", "module") and isinstance(exc, URLResourceError)
-                and getattr(exc, "acquisition_stage", None) == "bytes"):
-            quota = URLQuotaError(str(exc), "script_size")
-            vars(quota).update(vars(exc))
-            exc = quota
+        if isinstance(exc, URLResourceError) and getattr(exc, "acquisition_stage", None) == "bytes":
+            # An oversized script stops all scripts, but oversized data fails only its own request.
+            typed = (URLQuotaError(str(exc), "script_size") if kind in ("script", "module") else
+                     BrewdocError(str(exc)) if kind == "api" else exc)
+            vars(typed).update(vars(exc))
+            exc = typed
+        try:
+            _charge(budget, getattr(exc, "received_bytes", 0))
+        except URLResourceError as spent:
+            exc = spent
         exc.resource_url = current
         exc.http_status = None if response is None else response["status"]
         exc.redirect_count = len(redirects)
@@ -900,6 +988,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
             del response
+            if render_js and _runnable_scripts(source):
+                acquisition["first_cause"] = cause("scripts_not_started")
             if check.kind not in (None, "shell"):
                 raise _page_refusal(check.kind, acquisition["http_status"])
             static = source
@@ -930,7 +1020,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             raise _page_refusal(check.kind, acquisition["http_status"])
             if run_scripts:
                 stage = "javascript"
-                acquisition.update(javascript)
+                acquisition.update(javascript, first_cause=None)
                 # A page that is readable already waits for its scripts no longer than they may run.
                 stop = min(deadline, started + acquisition["soft_window_seconds"]) if check.sparse else deadline
                 unanswered = False
@@ -952,13 +1042,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         return _fetch(request["url"], deadline=deadline, kind="api", budget=budget,
                                       origin=request["origin"], search_body=request["body"])
                     if (not isinstance(request, dict) or request.get("kind") not in ("script", "module", "api")
-                            or request.get("method", "GET") != "GET" or request.get("body_present")
-                            or request.get("headers")):
+                            or request.get("method", "GET") not in ("GET", "HEAD") or request.get("body_present")):
                         raise URLPolicyError("URL child request policy refused")
                     kind = request["kind"]
                     address, mark, fragment = request["url"].partition("#")
                     host = urlsplit(address).hostname
-                    if check.sparse and not _own_host(host, own) and _TRACKERS.search(host):
+                    if (check.sparse or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
@@ -968,7 +1057,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         try:
                             answer = _fetch(address, deadline=stop, kind=kind, budget=budget,
                                             origin=request.get("origin"),
-                                            requested_with=request.get("requested_with", False))
+                                            requested_with=request.get("requested_with", False),
+                                            method=request.get("method", "GET"), page_headers=request.get("headers"))
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
                             answer, aliases = exc, (address, getattr(exc, "resource_url", address))
@@ -999,16 +1089,19 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     except (BrewdocError, OSError, ValueError) as exc:
                         if not check.sparse and not isinstance(exc, URLQuotaError):
                             raise
-                        cause = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
-                        capture = htmljs._initial_capture(source, soft_window, cause=cause)
+                        label = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
+                        capture = htmljs._initial_capture(source, soft_window, label=label) | {
+                            "fullest": getattr(exc, "fullest", None)}
+                        capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
-                source = capture["html"]
+                source, fullest = capture["html"], capture.get("fullest")
                 acquisition["capture_status"] = ("settled" if capture.get("capture_status") == "settled"
                                                   else "partial")
                 version = htmljs.QUICKJS_ENGINE if os.name == "nt" else htmljs.QUICKJS_PACKAGE
                 acquisition["engine"].update({"version": version, "dom_version": htmljs.LINKEDOM_VERSION})
+                acquisition["first_cause"] = capture.get("first_cause")
                 errors = capture.get("errors", [])
                 acquisition["error_count"] = capture.get("error_count", len(errors))
                 acquisition["errors"] = [{"category": error.get("category", "script"),
@@ -1025,6 +1118,25 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, final_url, (), before=check, sheets=rendered_styles, scripting=True, route_url=route_url,
                     require_content=implicit and snapshot_kind in ("initial_html_timeout_fallback",
                                                                    *QUOTA_LABELS.values()))
+                def shows_content(html: str, route: str) -> bool:
+                    """Tell whether a state of the page after its scripts holds something to read."""
+                    return holds_content(_snapshot(html, final_url, sheets=styles and styles.copy(), scripting=True,
+                                                   route_url=route)[0], route)
+
+                if fullest and before.kind == "shell" and (
+                        check.kind == "shell" or check.kind is None and not shows_content(source, route_url)):
+                    # A shell had nothing to lose, so an earlier state with content stands for a last one without.
+                    earlier_route = fullest.get("route_url", final_url)
+                    earlier_styles = styles.copy() if styles else styles
+                    earlier = _page_check(fullest["html"], final_url, (), before=before, sheets=earlier_styles, scripting=True,
+                                          route_url=earlier_route)
+                    if earlier.kind is None and shows_content(fullest["html"], earlier_route):
+                        source, route_url, rendered_styles, check = fullest["html"], earlier_route, earlier_styles, earlier
+                        if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
+                            acquisition["errors"] = [error for error in acquisition["errors"] if error["category"] != snapshot_kind]
+                            acquisition["error_count"] -= 1
+                            snapshot_kind = "javascript_dom"
+                        _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                 if before.sparse:
                     gain = loading = False
                     if check.kind is None:
@@ -1037,7 +1149,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if doubt:
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                     elif not gain:
-                        acquisition.update(capture_status="static", errors=[], error_count=0)
+                        acquisition.update(capture_status="static", errors=[], error_count=0, first_cause=None)
                 if check.kind not in (None, "shell"):
                     raise _page_refusal(check.kind, acquisition["http_status"], rendered=True)
                 elif (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
@@ -1047,16 +1159,33 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, check = static, PageCheck()
                     snapshot_kind = "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
+                elif before.kind is None and not before.sparse and snapshot_kind == "javascript_dom" and _scripts_lost_text(
+                        static, source, final_url, route_url, styles, rendered_styles):
+                    source, check, snapshot_kind = static, PageCheck(), "initial_html_content_fallback"
+                    _record_partial(acquisition, snapshot_kind)
                 elif snapshot_kind != "static_html":
+                    if before.kind == "shell" and check.kind is None:
+                        page = _snapshot(source, final_url, sheets=rendered_styles and rendered_styles.copy(),
+                                         scripting=True, route_url=route_url)[0]
+                        notice, content = only_notice(page, route_url), _shell_content(static)
+                        if content and (notice or not _stands_for(page, route_url, content[0], acquisition["capture_status"] == "settled")):
+                            check = before
+                        elif notice:
+                            raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
+                                         notice)
+                        del page
                     styles = rendered_styles
-            if check.kind:  # The last capture is still a shell: convert static embedded data or refuse.
-                if not (source := _embedded_snapshot(static)):
+            if check.kind:  # The last capture is still a shell: convert what the page holds without scripts or refuse.
+                if not (content := _shell_content(static)):
                     if implicit and acquisition["engine"] is None:
                         raise _error("URL page needs JavaScript and the engine is unavailable", "prerequisites")
                     raise _page_refusal(check.kind, acquisition["http_status"],
                                         rendered=acquisition["engine"] is not None)
-                _record_partial(acquisition, "javascript_required", acquisition["final_url"])
-                snapshot_kind = "embedded_data"
+                source, snapshot_kind = content
+                if snapshot_kind == "embedded_data":
+                    _record_partial(acquisition, "javascript_required", acquisition["final_url"])
+                else:
+                    _record_partial(acquisition, snapshot_kind)
             del static
             stage = "snapshot"
             scripted = snapshot_kind == "javascript_dom"
@@ -1064,6 +1193,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                        route_url=route_url if scripted else None)
             if _lacks_text(snapshot):
                 raise _no_text_refusal(source, rendered=acquisition["engine"] is not None)
+            if scripted and _shows_loading(snapshot):
+                acquisition["capture_status"] = "partial"
+                acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")
+            elif acquisition["first_cause"] == cause("scripts_not_started") and _shows_loading(snapshot, short=True):
+                acquisition["capture_status"] = "partial"
             del source
             if styles:
                 acquisition["unsupported_resources"].remove("stylesheets")
@@ -1094,7 +1228,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
         scripts = stage == "javascript"
         stage = getattr(exc, "acquisition_stage", stage)
-        scripts = scripts and stage not in ("challenge", "javascript_required")
+        scripts = scripts and stage not in ("challenge", "javascript_required", "no_readable_text")
         acquisition["capture_status"] = "refused"
         acquisition["refusal_stage"] = stage
         acquisition["counts"]["requests"] = budget["accepted_requests"]
@@ -1104,6 +1238,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         resource_url = getattr(exc, "resource_url", None) or (final_url if stage != "options" else None)
         acquisition["errors"] = [{"category": stage, "resource_url": resource_url and _display_url(resource_url)}]
         acquisition["error_count"] = 1
+        if scripts:
+            acquisition["first_cause"] = acquisition["first_cause"] or spent_budget(exc)
         acquisition["challenge"] = getattr(exc, "challenge", None)
         refusal = acquisition_refusal(exc, stage, scripts=scripts)
         suffix = getattr(exc, "document_suffix", suffix)

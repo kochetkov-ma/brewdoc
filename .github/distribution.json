@@ -100,13 +100,27 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_notes_version": "0.12.1",
-  "release_pr": 107,
-  "release_features": [],
+  "release_notes_version": "0.13.0",
+  "release_pr": 110,
+  "release_features": [
+    "**Changed:** `--article` also leaves out link lists, rows of teasers below an article, footers, share buttons, cookie notices, form fields and, outside forums, reader comments.",
+    "**Changed:** `--article` prints the whole page when the part that it found holds less than half of the text. 0.12.1 printed only that part. `article_fallback` in the receipt is then `true`, and the new `article_share` is the share of the text that was kept. A page can still lose text without a warning: 2 of 414 test pages kept less than half.",
+    "**Changed:** when the scripts of an empty page show only an error message, a cookie notice or share links, BrewDoc no longer converts that as the page. You get the summary that the page holds for search engines if it has at least 200 characters. A description alone is not enough: then the page is refused with the reason.",
+    "**Changed:** more web pages are marked `partial`, for example when they still show `Loading...` or when a script waits for a worker or a database.",
+    "**Limit:** many pages that build their content with scripts still fail or lose a part. [Tools with a whole browser](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/comparison.md) read more of them.",
+    "**Cost:** the 20 recorded pages that need scripts take 4.6 times the processor work of 0.12.1 in total, and 91 instead of 53 MiB of memory (median). Pages that run no scripts take about 5% more, local files about the same. [Measured](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/speed.md#web-pages).",
+    "Web pages that need scripts: on 20 live pages BrewDoc found 67 of 112 facts, 0.12.1 found 4. We developed with these pages, so expect less on others. On 30 pages drawn by lot and hidden from the developer it found 68 of 150, 0.12.1 found 32, and nothing on 15 of the 30. 9 pages are better, 2 worse: by our own rule no proof of a gain. Both were measured before the last fixes. [Results](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).",
+    "A web page may make 150 requests instead of 100, and its scripts may send headers of their own. Cookies and logins are never sent.",
+    "Scripts can format numbers, money and dates in English. For other languages the page shows plain values such as `1234.50 EUR` and is marked `partial`.",
+    "`first_cause` in the receipt names what stopped a web page first, for example a browser function that BrewDoc lacks.",
+    "Containers without Python: `install.sh` installs BrewDoc with one line on Debian, Ubuntu, Alpine, Amazon Linux and AlmaLinux. [The line for each system](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/INSTALL.md#containers).",
+    "New downloads and npm packages for Linux ARM64 and for Alpine, x64 and ARM64.",
+    "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/CHANGELOG.md)."
+  ],
   "release_fixes": [
-    "Pictures saved with `--artifact` from an encrypted PDF that opens without a password are now decrypted. If a picture has its own encryption filter or its AES data is found to be incomplete, it is saved as stored and the inspection report says so. Large pictures in older encrypted files no longer take minutes.",
-    "`--url`: when the scripts of a page reached a limit and the computer was very slow right after it, BrewDoc could refuse the page. If the original page has readable text, it now converts that and marks the result as partial.",
-    "`--url`: in rare cases BrewDoc refused a page because the time for its scripts ran out at an unlucky moment. It now converts the original page in the same way."
+    "`--url`: one data answer above 8 MiB or a script that calls itself without end no longer costs the whole page.",
+    "`--url`: fewer pages are refused as a captcha by mistake, for example when the address of a captcha service stands only in their settings.",
+    "`--url`: a page that shows random numbers gives the same Markdown each time."
   ],
   "release_examples": [],
   "releases": {

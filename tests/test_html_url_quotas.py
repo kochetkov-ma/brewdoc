@@ -19,11 +19,11 @@ DESCRIPTION = " ".join(["A steel kettle for two litres of water."] * 8)
 SHELL = ('<html><head><title>Kettle</title><script type="application/ld+json">{"@type":"Product","description":"%s"}'
          '</script></head><body><div id="root"></div>%%s</body></html>' % DESCRIPTION)
 SOURCE = '<script src="/a.js"></script>'
-LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(70000))}catch(e){}",
+LIMITS = {"storage": "try{localStorage.setItem('k','x'.repeat(1100000))}catch(e){}",
           "jobs": "let p=Promise.resolve();for(let i=0;i<2001;i++)p=p.then(()=>{});"}
 # A relative base after a changed address: a hard violation that a module can commit too.
 HARD = "history.pushState(null,'','/a/b');document.head.innerHTML='<base href=c/>';try{document.baseURI}catch(e){}"
-HEAP = "try{new Uint8Array(80*1048576)}catch(e){}"
+HEAP = "try{new Uint8Array(160*1048576)}catch(e){}"
 TIME_OVER = {"loading_deadline": 0.0}
 MODULE_LATE = {"host_error": URLTimeoutError("JS loading deadline exceeded")}
 

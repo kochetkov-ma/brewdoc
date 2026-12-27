@@ -12,18 +12,18 @@ This is the only time BrewDoc uses the network. How the content prints is on the
 
 ## Pages that need scripts
 
-**A page that builds its content with scripts will most likely fail.** In our [test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages) with 20 such pages BrewDoc found 4 of 112 facts and refused most pages. Take [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle`, which found all 112, or save the page in your browser and convert the file.
+**Pages that build their content with scripts often fail.** In our [live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages) BrewDoc found 67 of 112 facts on 20 such pages that we know, and nothing on 6 of them. [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle` found all 112. You can also convert a page saved in your browser.
 
 BrewDoc runs the scripts of a page only when content seems to be missing. Simple scripts can work.
 
 | Option | What happens |
 |---|---|
-| none | Runs scripts when needed. Sends only GET requests |
+| none | Runs scripts when needed. They may [only read](web-script-reference.md#requests-of-scripts) |
 | `--render-js auto` | The same, and also allows the search request of Hacker News Search |
 | `--render-js always` | Runs the scripts of every page. A heavy page can hit a limit and give less than without scripts |
 | `--no-render-js` | Never runs scripts |
 
-`--render-js` without a word means `always`. Scripts run in a small built-in engine, not in a browser. What it can do is on [Scripts on web pages](web-javascript.md).
+`--render-js` without a word means `always`. Scripts run in a small built-in engine, not in a browser. [Scripts on web pages](web-javascript.md) explains the result, and the [reference](web-script-reference.md) lists what scripts can use.
 
 `--timeout SECONDS` sets the longest total wait for the network and scripts, 30 by default. Scripts get at most 12 seconds of it. More time helps with a slow server, but not with a page that needs a real browser.
 
@@ -67,7 +67,7 @@ BrewDoc follows up to 10 redirects, by the server or by a page that only forward
 | `URL page has no readable text`, nothing after it | Empty page, only menus, forms and pictures, or its scripts do not work here | Check the address in a browser |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
-| `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser | Save the page in your browser and convert the file |
+| `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert the file |
 
 BrewDoc never solves a captcha and never logs in. It knows captcha pages only by fixed marks, so an unknown kind can come through as a page. So do login pages with another title.
 
@@ -82,7 +82,7 @@ BrewDoc never solves a captcha and never logs in. It knows captcha pages only by
 
 ## Limits
 
-8 MiB per web page, 32 MiB per document, 100 requests and 32 MiB in total. All numbers: [Web limits](limits.md#web-addresses).
+8 MiB per web page, 32 MiB per document, 150 requests and 32 MiB in total. All numbers: [Web limits](limits.md#web-addresses).
 
 ## Known problems
 

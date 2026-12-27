@@ -522,6 +522,7 @@ NO_LINKS = {
              '| cell `x` |\n| --- |', 0, 1),
     "button beside its card": ('<main><h2><a href="/porto">Porto</a></h2><button>Reserve</button></main>',
                                '#### Porto\n\nReserve', 2, 0),
+    "SVG link": ('<p>Map</p><svg><base xlink:href="/b"></base><a xlink:href="/x"><text>Porto</text></a></svg>', 'Map\n\nPorto', 2, 0),
 }
 
 
@@ -548,13 +549,13 @@ def test_no_links_still_checks_the_attribute_limit(tmp_path, monkeypatch):
 
 
 @supported_html
-@pytest.mark.parametrize("source,content,omissions,fallback", [
+@pytest.mark.parametrize("source,content,omissions,evidence", [
     pytest.param('<p>Out</p><article><p><a href="/k">Kept</a></p></article>', 'Kept\n',
-                 [ARTICLE_OMISSION, LINKS_OMISSION], {}, id="selected-article"),
+                 [ARTICLE_OMISSION, LINKS_OMISSION], {"article_share": 0.57}, id="selected-article"),
     pytest.param('<p><a href="/o">Only</a></p>', 'Only\n', [LINKS_OMISSION],
-                 {"article_fallback": True}, id="article-fallback"),
+                 {"article_fallback": True, "article_share": 1.0}, id="article-fallback"),
 ])
-def test_no_links_omission_survives_article_selection_and_fallback(tmp_path, source, content, omissions, fallback):
+def test_no_links_omission_survives_article_selection_and_fallback(tmp_path, source, content, omissions, evidence):
     # GIVEN a linked article page or a page without an article candidate
     path = tmp_path / "sample.html"
     path.write_bytes(source.encode("utf-8"))
@@ -563,7 +564,7 @@ def test_no_links_omission_survives_article_selection_and_fallback(tmp_path, sou
     result = rendering_result(service.run(path, article=True, links=False))
     # THEN the links omission follows any article omission, also when article mode falls back
     assert result == (0, dict(expected_receipt(path, None, 1), out=None,
-                              not_carried=[*HTML_OMISSIONS, *omissions], **fallback),
+                              not_carried=[*HTML_OMISSIONS, *omissions], **evidence),
                       disclosed_document(path, content, 1, omissions)), (
         "--no-links disclosure must not be dropped by article selection or its fallback")
 

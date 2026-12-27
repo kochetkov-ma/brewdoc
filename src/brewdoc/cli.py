@@ -30,7 +30,7 @@ examples:
   brewdoc report.pdf --out report.md
   brewdoc report.pdf --body-only --out report.md       no metadata or contents
   brewdoc book.xlsx --sheet Q1 --sheet Q2 --out q.md   two sheets, this order
-  brewdoc page.html --article --out page.md            main article only
+  brewdoc page.html --article --out page.md            main text only
   brewdoc --url https://example.com/ --out page.md     web page or online file
   brewdoc a.docx --out a.md --artifact inspection/report=a.json"""
 EPILOG = """\
@@ -129,7 +129,8 @@ def build_parser() -> _Parser:
                              "several and their order")
     html = parser.add_argument_group("HTML files and web pages")
     html.add_argument("--article", action="store_true",
-                      help="keep only the main article; the whole page if there is none")
+                      help="keep only the main text, without link lists, cards and comments; the whole page "
+                           "is searched when its main part holds less than half of the text")
     html.add_argument("--no-links", dest="links", action="store_false",
                       help="keep link text, drop link addresses from the readable text")
     web = parser.add_argument_group("web pages, only with --url")
@@ -137,7 +138,7 @@ def build_parser() -> _Parser:
     scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
                          help="page scripts: auto runs them when content looks missing, always forces them, "
                               "never turns them off; the flag alone means always; without it, auto "
-                              "with GET requests only")
+                              "without POST requests")
     scripts.add_argument("--no-render-js", action="store_true", help="same as --render-js never")
     web.add_argument("--fetch-css", action="store_true",
                      help="load the page's own stylesheets to leave out text they hide")

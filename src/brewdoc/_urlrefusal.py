@@ -82,9 +82,11 @@ REASONS = {
     "URL captcha or bot challenge refused: %s (HTTP %d)": "The site blocks automated readers. " + _SAVE,
     "URL page needs JavaScript; retry with --render-js auto": "Leave out --no-render-js and --render-js never.",
     "URL page content was not produced by the bounded JavaScript engine": _SAVE,
+    "URL page shows only %s after its scripts": _SAVE,
     _SEARCH: "--render-js auto allows this one search by POST.",
     **dict.fromkeys((
-        "URL child request policy refused", "URL controlled XHR marker refused", "URL request Origin refused",
+        "URL child request policy refused", "URL controlled XHR marker refused",
+        "URL page request not permitted by its server", "URL request Origin refused",
         "URL request kind refused", "URL search array entry limit exceeded", "URL search body byte limit exceeded",
         "URL search body depth limit exceeded", "URL search redirect refused", "URL search request policy refused",
         "URL stylesheet origin refused", "URL stylesheet request repeated"), _NO_SCRIPTS),

@@ -34,7 +34,7 @@ def htmlurl():
 class Response:
     """Expose bounded response reads without real sockets or ambient credentials."""
 
-    will_close = True
+    will_close, length = True, None
 
     def __init__(self, body, headers=()):
         self.stream = io.BytesIO(body)
@@ -44,7 +44,7 @@ class Response:
     def getheaders(self):
         return self.headers
 
-    def read(self, size):
+    def read1(self, size):
         self.read_sizes.append(size)
         return self.stream.read(size)
 
@@ -103,6 +103,7 @@ JS_ENVELOPE = {
 RAN_ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
               "dom_name": "linkedom", "dom_version": "0.18.14"}
 SETTLED = {"requests": 0, "timers": 0, "modules": 0, "promises": 0, "jobs": False}
+UNSTARTED = {"kind": "scripts_not_started", "name": "other", "script_host": None, "script_line": None}
 FRAGMENT_SHOWN = "https://example.com/page?q=[redacted]#[redacted]"
 PARTIAL_NOTICE = ". Partial page capture. Some content may be missing."
 
@@ -499,7 +500,7 @@ def test_private_dns_hard_failure_preserves_existing_output_and_exact_safe_recei
             "effective_base_url": None, "url_sha256": hashlib.sha256(requested.encode()).hexdigest(),
             "response": {"entity_bytes": None, "entity_sha256": None, "body_bytes": None, "body_sha256": None},
             "snapshot": {"kind": None, "bytes": None, "sha256": None}, "engine": None,
-            "capture_status": "refused", "errors": [{"category": "dns", "resource_url": shown}],
+            "capture_status": "refused", "first_cause": None, "errors": [{"category": "dns", "resource_url": shown}],
             "error_count": 1, "pending": {"requests": None, "timers": None, "modules": None, "promises": None, "jobs": None},
             "counts": {"requests": 1, "promise_jobs": 0, "timer_callbacks": 0},
             "unsupported_resources": ["scripts", "stylesheets", "images", "subframes", "media", "browser_state"],
@@ -634,7 +635,7 @@ def document_acquisition(url, final_url, body, snapshot, requests=1, http_status
             "response": {"entity_bytes": len(body), "entity_sha256": sha256(body),
                          "body_bytes": len(body), "body_sha256": sha256(body)},
             "snapshot": {"kind": "document", "bytes": len(snapshot), "sha256": sha256(snapshot)},
-            "engine": None, "capture_status": "static", "errors": [], "error_count": 0,
+            "engine": None, "capture_status": "static", "first_cause": None, "errors": [], "error_count": 0,
             "pending": PENDING, "counts": {"requests": requests, "promise_jobs": 0, "timer_callbacks": 0},
             "unsupported_resources": STATIC_RESOURCES, "refusal_stage": None,
             "soft_window_seconds": None, "soft_window_origin": None, "timeout_seconds": 30.0,
@@ -649,7 +650,7 @@ def refused(route, shown, url, stage, resource_url, **changes):
         "url_sha256": sha256(url.encode()),
         "response": {"entity_bytes": None, "entity_sha256": None, "body_bytes": None, "body_sha256": None},
         "snapshot": {"kind": None, "bytes": None, "sha256": None}, "engine": None,
-        "capture_status": "refused", "errors": [{"category": stage, "resource_url": resource_url}],
+        "capture_status": "refused", "first_cause": None, "errors": [{"category": stage, "resource_url": resource_url}],
         "error_count": 1, "pending": PENDING, "counts": {"requests": 1, "promise_jobs": 0, "timer_callbacks": 0},
         "unsupported_resources": STATIC_RESOURCES, "refusal_stage": stage,
         "soft_window_seconds": None, "soft_window_origin": None, "timeout_seconds": 30.0,
@@ -720,7 +721,7 @@ class Reset(Response):
 
     status = 200
 
-    def read(self, size):
+    def read1(self, size):
         raise ConnectionResetError("synthetic reset")
 
 
@@ -1594,7 +1595,7 @@ def test_javascript_modes_refuse_a_challenge_before_running_any_script(
     html = aws_waf(AWS_WAF_GOKU)
     events = scripted(htmlurl, monkeypatch, {PAGE: dict(page_hop(html), status=202)}, RENDERED_HN)
     expected = page_refused(PAGE, html.encode(), "challenge", CAPTCHA % ("aws-waf", 202), challenge="aws-waf",
-                            http_status=202, **envelope)
+                            http_status=202, first_cause=UNSTARTED, **envelope)
     assert events == [], "acquisition starts without events"
     # WHEN URL acquisition checks the decoded page
     result = htmlurl._run_url(PAGE, render_js=render_js)
@@ -1688,7 +1689,7 @@ def test_auto_without_a_runtime_preserves_embedded_content_with_a_warning(htmlur
     result = htmlurl._run_url(PAGE, render_js="implicit")
     # THEN the receipt discloses the omission and the Markdown retains the original facts
     expected = embedded(static_page(PAGE, AIRBNB_SHELL.encode(), snapshot), snapshot)
-    expected.update(render_js="auto", error_count=2)
+    expected.update(render_js="auto", error_count=2, first_cause=UNSTARTED)
     expected["errors"].insert(0, {"category": "javascript_unavailable", "resource_url": PAGE})
     assert (rendering_result(result), calls) == (
         (0, expected_url_success(receipt, expected), markdown), [PAGE],

@@ -184,12 +184,11 @@ def test_script_run_after_a_client_redirect_uses_only_the_new_pages_policy(monke
 
 
 EMPTY, WAITING = "URL page has no readable text", "URL page has no readable text without its scripts"
-BOOT = '<script src="/app.js" async></script>'
 
 
 @pytest.mark.parametrize("hop,mode,reason", [
     (page_hop("<html><head><title>Fares</title></head><body></body></html>"), "implicit", EMPTY),
-    (page_hop("<div></div>" + BOOT), "implicit", WAITING),
+    (page_hop("<div></div><script>1</script>"), "implicit", WAITING),
     (ok((("Content-Type", "text/markdown"),), b"\xef\xbb\xbf\r\n"), "implicit", EMPTY),
 ], ids=["empty-body", "scripts-in-auto", "byte-order-mark-and-blanks"])
 def test_page_without_text_refuses_and_keeps_the_output(monkeypatch, tmp_path, hop, mode, reason):

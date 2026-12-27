@@ -1,0 +1,307 @@
+  const evaluate = eval;
+  const least = Math.min.bind(Math), greatest = Math.max.bind(Math);
+  function setTimer(callback, delay = 0, repeat = false, args = [], frame = false) {
+    if (typeof callback !== 'function') {
+      const code = asString(callback);  // As in browsers, where a missing callback is the harmless text `undefined`.
+      callback = () => evaluate(code);
+    }
+    if (timers.size >= 200) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
+    const id = nextId++;
+    const milliseconds = least(greatest(asNumber(delay) || 0, 0), 2147483647);
+    const targets = hostList();
+    if (writePattern && !repeat && !frame && !(currentScript && rawAttribute(currentScript, 'src') !== null)) {
+      const source = functionSource(callback);
+      if (currentScript && scriptTargets && hasOwn(scriptTargets, source))
+        targets.push(scriptTargets[source]);
+      writePattern.lastIndex = 0;
+      let match;
+      while (targets.length < contentTargets.size && (match = executePattern(writePattern, source))) {
+        if (!match[1] || (match[4] === 'innerHTML' && !match[5])) continue;
+        const selector = match[1] === 'getElementById' ? '#' + match[3] : match[3];
+        let known = !contentTargets.has(selector);
+        for (let index = 0; index < targets.length; index++) known ||= targets[index] === selector;
+        if (!known) targets.push(selector);
+      }
+    }
+    timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame, targets });
+    return id;
+  }
+
+  // Text and bytes. Only UTF-8 is known, as every response reaches the page as UTF-8 text.
+  class TextEncoder {
+    get encoding() { return 'utf-8'; }
+    encode(text = '') {
+      return Uint8Array.from(unescape(encodeURL(asString(text).toWellFormed())), letter => letter.charCodeAt(0));
+    }
+    encodeInto(text, target) {
+      let read = 0, written = 0;
+      for (const letter of asString(text)) {
+        const bytes = this.encode(letter);
+        if (written + bytes.length > target.length) break;
+        target.set(bytes, written);
+        read += letter.length;
+        written += bytes.length;
+      }
+      return { read, written };
+    }
+  }
+  class TextDecoder {
+    #left = 0; #code = 0; #low = 0x80; #high = 0xbf; #started = false;
+    constructor(label = 'utf-8', { fatal = false, ignoreBOM = false } = {}) {
+      if (!/^\s*(?:utf-?8|unicode-1-1-utf-8)\s*$/i.test(label)) throw new RangeError('only UTF-8 supported');
+      this.encoding = 'utf-8';
+      this.fatal = !!fatal;
+      this.ignoreBOM = !!ignoreBOM;
+    }
+    decode(input = new Uint8Array(), { stream = false } = {}) {
+      const bytes = ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+        : new Uint8Array(input);
+      const parts = [];
+      const add = code => {
+        if (this.#started || code !== 0xfeff || this.ignoreBOM) parts.push(String.fromCodePoint(code));
+        this.#started = true;
+      };
+      const reset = () => { this.#left = 0; this.#low = 0x80; this.#high = 0xbf; };
+      const bad = () => {
+        reset();
+        if (this.fatal) { this.#started = false; throw new NativeTypeError('invalid UTF-8 text'); }
+        add(0xfffd);
+      };
+      for (let index = 0; index < bytes.length; index++) {
+        const byte = bytes[index];
+        if (this.#left) {
+          if (byte < this.#low || byte > this.#high) { bad(); index--; continue; }
+          this.#low = 0x80;
+          this.#high = 0xbf;
+          this.#code = this.#code << 6 | byte & 0x3f;
+          if (!--this.#left) add(this.#code);
+        } else if (byte < 0x80) add(byte);
+        else if (byte < 0xc2 || byte > 0xf4) bad();
+        else {
+          // The first byte sets the length; four of them also narrow the second byte.
+          this.#left = byte < 0xe0 ? 1 : byte < 0xf0 ? 2 : 3;
+          this.#code = byte & 0x3f >> this.#left;
+          this.#low = { 0xe0: 0xa0, 0xf0: 0x90 }[byte] ?? 0x80;
+          this.#high = { 0xed: 0x9f, 0xf4: 0x8f }[byte] ?? 0xbf;
+        }
+      }
+      if (!stream) {
+        if (this.#left) bad();
+        this.#started = false;
+      }
+      return parts.join('');
+    }
+  }
+
+  function structuredClone(value) {
+    const seen = new Map();
+    const copy = item => {
+      if (typeof item === 'function' || typeof item === 'symbol' || item instanceof DOMEventTarget)
+        throw error('DataCloneError', 'value cannot be cloned');
+      if (item === null || typeof item !== 'object') return item;
+      if (seen.has(item)) return seen.get(item);
+      const keep = result => { seen.set(item, result); return result; };
+      if (item instanceof asDate) return keep(new asDate(timeOf(item)));
+      if (item instanceof RegExp) return keep(new RegExp(item.source, item.flags));
+      if (item instanceof ArrayBuffer) return keep(item.slice(0));
+      if (ArrayBuffer.isView(item))
+        return keep(new item.constructor(copy(item.buffer), item.byteOffset, item.length ?? item.byteLength));
+      if (item instanceof Error) return keep(error(item.name, item.message));
+      if (item instanceof Map) {
+        const result = keep(new Map());
+        for (const [key, child] of item) result.set(copy(key), copy(child));
+        return result;
+      }
+      if (item instanceof Set) {
+        const result = keep(new Set());
+        for (const child of item) result.add(copy(child));
+        return result;
+      }
+      const result = keep(isArray(item) ? new Array(item.length) : {});
+      for (const [key, child] of entries(item))
+        defineProperty(result, key, { value: copy(child), configurable: true, enumerable: true, writable: true });
+      return result;
+    };
+    return copy(value);
+  }
+
+  // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up the 200 of a page, and
+  // fakestoreapi.com then waits in an endless chain of promises and loses its text.
+  class MessagePort extends DOMEventTarget {
+    #peer = null; #waiting = []; #handler = null;
+    static connect(one, two) { one.#peer = two; two.#peer = one; }
+    get onmessage() { return this.#handler; }
+    set onmessage(value) { this.#handler = typeof value === 'function' ? value : null; this.start(); }
+    postMessage(data) {
+      const event = new pageEvent('message');
+      event.data = structuredClone(data);
+      const peer = this.#peer;
+      if (peer?.#waiting) peer.#waiting.push(event);
+      else peer?.#deliver(event);
+    }
+    start() {
+      const waiting = this.#waiting ?? [];
+      this.#waiting = null;
+      for (const event of waiting) this.#deliver(event);
+    }
+    close() { if (this.#peer) this.#peer.#peer = null; this.#peer = null; }
+    #deliver(event) {
+      promiseThen(promiseResolve(), () => {
+        try { this.dispatchEvent(event); this.#handler?.(event); } catch (reason) { fail(reason); }
+      });
+    }
+  }
+  class MessageChannel {
+    port1 = new MessagePort();
+    port2 = new MessagePort();
+    constructor() { MessagePort.connect(this.port1, this.port2); }
+  }
+
+  // Styles are never applied, so a sheet only keeps its rules.
+  class CSSStyleSheet {
+    cssRules = [];
+    insertRule(rule, index = 0) { this.cssRules.splice(index, 0, { cssText: String(rule) }); return index; }
+    deleteRule(index) { this.cssRules.splice(index, 1); }
+    replaceSync() { this.cssRules = []; }
+    replace() { this.replaceSync(); return promiseResolve(this); }
+  }
+  // No layout exists, so no size ever changes.
+  class ResizeObserver {
+    constructor(callback) { if (typeof callback !== 'function') throw new NativeTypeError('observer callback required'); }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  const boxOf = saved(Element$1.prototype.getBoundingClientRect);
+  // Without a layout every connected, visible target counts as in view, and again when its list grew above it. An endless
+  // feed would load up to the request limit and lose the page, so later rounds stop and the receipt says so.
+  const reported = new WeakMap();  // Target -> elements above it in its parent when it was reported.
+  let watched = hostList(), inView = hostList(), viewRounds = 0, lookingAgain = false;
+  const without = (list, dropped) => {
+    const kept = hostList();
+    for (let index = 0; index < list.length; index++) if (!dropped(list[index])) kept.push(list[index]);
+    return kept;
+  };
+  const unwatch = dropped => { watched = without(watched, dropped); };
+  const counted = new WeakMap();  // Parent -> how far its rows are counted, with the rows above each child passed.
+  const rowsAbove = target => {
+    const parent = target.parentNode;
+    if (!parent) return 0;
+    let held = weakGet(counted, parent);
+    if (held?.changes !== treeChanges)
+      weakSet(counted, parent, held = { __proto__: null, changes: treeChanges, node: parent[NEXT], rows: 0, above: new WeakMap() });
+    for (; held.node && weakGet(held.above, target) === undefined; held.node = held.node[NEXT]) {
+      if (held.node.parentNode === parent) weakSet(held.above, held.node, held.rows);
+      held.rows += +(held.node.nodeType === 1);
+    }
+    return weakGet(held.above, target) ?? held.rows;
+  };
+  const cameBack = ({ target }) => attached(target) && rowsAbove(target) > weakGet(reported, target);
+  // New rows push a marker out of view, and a reader who scrolls on brings it back.
+  function lookAgain() {
+    if (lookingAgain) return;
+    lookingAgain = true;
+    promiseThen(promiseResolve(), () => {
+      let back = false;
+      for (let index = 0; index < inView.length; index++) back ||= cameBack(inView[index]);
+      if (!back || viewRounds > 5) { lookingAgain = false; return; }
+      setTimer(() => {
+        lookingAgain = false;
+        const items = without(inView, item => !cameBack(item));
+        tellViews(items, false);
+        if (!watched.length) setTimer(reportViews);
+        for (let index = 0; index < items.length; index++) if (!items[index].gone) watched.push(items[index]);
+        inView = without(inView, cameBack);
+      });
+    });
+  }
+  const attached = node => {
+    while (node.parentNode || node.host) node = node.parentNode || node.host;
+    return node === pageDocument;
+  };
+  function reportViews() {
+    unwatch(({ target }) => !attached(target) || concealed(target));
+    const batch = watched;
+    watched = hostList();
+    if (batch.length && ++viewRounds > 5) {
+      if (viewRounds === 6) errors.push({ category: 'scroll_loading_limited' });
+      return;
+    }
+    for (let index = 0; index < batch.length; index++) {
+      weakSet(reported, batch[index].target, rowsAbove(batch[index].target));
+      if (inView.length < 20) inView.push(batch[index]);
+    }
+    tellViews(batch, true);
+  }
+  function tellViews(batch, isIntersecting) {
+    // The list goes to the page, so it is an ordinary array.
+    const lists = hostMap();
+    for (let index = 0; index < batch.length; index++) {
+      const { observer, target } = batch[index];
+      const area = boxOf(target);
+      if (!lists.has(observer)) lists.set(observer, []);
+      const list = lists.get(observer);
+      setOwn(list, list.length, new IntersectionObserverEntry({ target, isIntersecting, intersectionRatio: +isIntersecting,
+        time: clock, rootBounds: null, boundingClientRect: area, intersectionRect: area }));
+    }
+    lists.each((list, observer) => {
+      try { observer.callback(list, observer); } catch (reason) { fail(reason); }
+    });
+  }
+  // Libraries look for these getters before they use the observer.
+  class IntersectionObserverEntry {
+    #seen;
+    constructor(seen) { this.#seen = seen; }
+    static { for (const name of ['target', 'isIntersecting', 'intersectionRatio', 'time', 'rootBounds', 'boundingClientRect', 'intersectionRect'])
+      defineProperty(this.prototype, name, { configurable: true, enumerable: true, get() { return this.#seen[name]; } }); }
+  }
+  class IntersectionObserver {
+    constructor(callback, { root = null, rootMargin = '0px', threshold = 0 } = {}) {
+      if (typeof callback !== 'function') throw new NativeTypeError('observer callback required');
+      this.callback = callback;
+      this.root = root;
+      this.rootMargin = rootMargin;
+      this.thresholds = [threshold].flat();
+    }
+    observe(target) {
+      const item = { __proto__: null, observer: this, target, gone: false };
+      if (weakGet(reported, target) !== undefined && !cameBack(item)) {
+        if (inView.length < 20) inView.push(item);
+        return;
+      }
+      if (!watched.length) setTimer(reportViews);
+      watched.push(item);
+    }
+    #drop(target) {
+      const dropped = item => item.observer === this && (!target || item.target === target) && (item.gone = true);
+      unwatch(dropped);
+      inView = without(inView, dropped);
+    }
+    unobserve(target) { this.#drop(target); }
+    disconnect() { this.#drop(null); }
+    takeRecords() { return []; }
+  }
+
+  // A repeatable sequence, so that the same page gives the same output. Never use it for a secret.
+  let randomState = 0x2545f491;
+  const nextRandom = () => {
+    randomState ^= randomState << 13;
+    randomState ^= randomState >>> 17;
+    randomState ^= randomState << 5;
+    return randomState >>> 0;
+  };
+  const randomByte = () => nextRandom() & 255;
+  setOwn(Math, 'random', function random() { return nextRandom() / 4294967296; }, false);
+  const crypto = {
+    getRandomValues(target) {
+      const bytes = new Uint8Array(target.buffer, target.byteOffset, target.byteLength);
+      if (bytes.length > 65536) throw error('QuotaExceededError', 'too many random bytes');
+      for (let index = 0; index < bytes.length; index++) bytes[index] = randomByte();
+      return target;
+    },
+    randomUUID() {
+      return '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, digit =>
+        (digit ^ randomByte() & 15 >> digit / 4).toString(16));
+    }
+  };

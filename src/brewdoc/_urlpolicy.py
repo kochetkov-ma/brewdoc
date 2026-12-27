@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 from brewdoc.common import BrewdocError
 
 _BODY_LIMIT = 8 * 1048576
+_HEADER_LIMIT = 16 * 1024
 _SEARCH_KEY_SHA256 = "3f95312b20bf7c1216841a364f20f791c979bf845e00ccb7ba516d45d616ad47"
 _SEARCH_CONTENT_TYPE = "application/x-www-form-urlencoded"
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
@@ -19,6 +20,15 @@ QUOTA_LABELS = {"storage": "initial_html_storage_fallback", "timers": "initial_h
                 "jobs": "initial_html_job_fallback", "script_size": "initial_html_script_size_fallback"}
 # Headers whose identical copies mean one value; repeated framing or encoding headers stay ambiguous.
 _REPEATABLE = frozenset({"content-type", "content-length", "content-disposition", "location"})
+# Headers that name a user, the sender, the connection or another method. A page never sets them.
+_NEVER = re.compile(
+    r"(?:set-)?cookie2?|authorization|proxy-.*|sec-.*|access-control-.*|host|origin|referer|user-agent|forwarded|"
+    r"x-forwarded-.*|x-real-ip|via|connection|keep-alive|content-length|transfer-encoding|upgrade|te|trailer|expect|"
+    r"date|dnt|accept-(?:charset|encoding)|x-http-method(?:-override)?|x-method-override")
+# Values that a browser sends to another site without asking it; every other header needs its permission.
+_LANGUAGE = re.compile(r"[0-9A-Za-z *,.;=-]{0,128}")
+_UNASKED = {"accept": re.compile(r"""[^"():<>?@\[\\\]{}]{0,128}"""), "accept-language": _LANGUAGE,
+            "content-language": _LANGUAGE}
 # WHATWG MIME Sniffing JavaScript MIME type essences.
 _SCRIPT_TYPES = frozenset({"application/ecmascript", "application/javascript", "application/x-ecmascript",
                            "application/x-javascript", "text/ecmascript", "text/javascript", "text/javascript1.0",
@@ -67,6 +77,10 @@ class URLQuotaError(URLResourceError):
         super().__init__(message)
         self.quota = quota
         self.label = QUOTA_LABELS[quota]
+
+
+class URLPermissionError(BrewdocError):
+    """Fail one page request that its server does not permit to other sites."""
 
 
 class URLTimeoutError(BrewdocError):
@@ -143,6 +157,34 @@ def _header(headers: tuple[tuple[str, str], ...], name: str) -> str | None:
                  else "redirect" if name == "location" else "bytes")
         raise _error("URL duplicate %s header refused", stage, URLPolicyError, name)
     return values[0] if values else None
+
+
+def _refused_header(headers: dict[str, object]) -> str | None:
+    """Return the first header that a page may not set, by its lower-case name or by the form of its value.
+    Too many headers together give an empty name."""
+    for name, value in headers.items():
+        # Many servers read `_`, and some read any other sign in a name, as `-`.
+        if (not re.fullmatch(r"[!#$%&'*+.^_`|~0-9a-z-]{1,64}", name) or _NEVER.fullmatch(re.sub("[^0-9a-z]", "-", name))
+                or type(value) is not str or not re.fullmatch(r"[\t\x20-\x7e]{0,1024}", value)):
+            return name
+    return "" if sum(len(name) + len(value) for name, value in headers.items()) > _HEADER_LIMIT else None
+
+
+def _needs_permission(headers: dict[str, str]) -> list[str]:
+    """Return the sorted headers that another site must permit before they are sent to it."""
+    return sorted(name for name, value in headers.items()
+                  if name not in _UNASKED or not _UNASKED[name].fullmatch(value))
+
+
+def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, names: list[str]) -> bool:
+    """Read the answer to a CORS preflight for a request without credentials."""
+    try:
+        allowed = _header(headers, "access-control-allow-origin")
+    except URLPolicyError:
+        return False
+    listed = {item.strip().lower() for key, value in headers if key.lower() == "access-control-allow-headers"
+              for item in value.split(",")}
+    return 200 <= status < 300 and allowed in ("*", origin) and ("*" in listed or listed.issuperset(names))
 
 
 def _search_body(url: str, origin: str | None, body: str, content_type: str) -> bytes | None:
@@ -228,8 +270,9 @@ def _search_body(url: str, origin: str | None, body: str, content_type: str) -> 
 
 
 def _request_target(parts) -> str:
-    return urlunsplit(("", "", quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~"),
-                       quote(parts.query, safe="/%?:@!$&'()*+,;=-._~"), ""))
+    """Join by hand, because `urlunsplit` puts two more slashes before a path that starts with two."""
+    path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~")
+    return path + "?" * bool(parts.query) + quote(parts.query, safe="/%?:@!$&'()*+,;=-._~")
 
 
 def _request_key(url: str) -> tuple[str, str]:

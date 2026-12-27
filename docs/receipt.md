@@ -1,8 +1,8 @@
 # Receipt
 
-For every document BrewDoc prints one line of JSON that says whether the conversion worked, what was found and what is missing.
+For every document BrewDoc prints one line of JSON: whether the conversion worked, what was found and what is missing.
 
-It is always line 1 of the output, also with `--out`. Only a wrong command (exit code 2) prints no receipt.
+It is line 1 of the output, also with `--out`. Only a wrong command (exit code 2) prints none.
 
 ## Read it in this order
 
@@ -20,19 +20,20 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | Field | Meaning |
 |---|---|
 | `file_ok` | Converted or refused |
-| `reason` | One sentence about the result, or the cause of the refusal |
-| `hint` | The next step. Only after a refusal |
+| `reason` | The result in one sentence, or the cause of the refusal |
+| `hint` | The next step after a refusal |
 | `source`, `out` | Name of the document, path of the Markdown file or `null` |
 | `route` | The reader: `pdf`, `doc`, `presentation`, `sheet`, `html`, `epub`, `text`, `eml`, `odt`, `odp` or `none` |
 | `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and their keys such as `page/000001`. No keys after a refusal |
 | `tables`, `text_regions`, `columns_split` | Counters of the content |
 | `not_carried` | What the Markdown leaves out |
-| `dropped`, `broken_ligature_words` | Counters of removed or repaired characters |
-| `artifacts`, `artifacts_total` | Files you can save with `--artifact`, and the number of all of them. Missing when nothing could be opened or loaded |
+| `dropped`, `broken_ligature_words` | Removed or repaired characters |
+| `artifacts`, `artifacts_total` | Files for `--artifact`, and the number of all. Missing when nothing could be opened or loaded |
 | `inspection` | Summary of the [inspection report](#inspection-report). Missing in the same cases |
 | `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout. The second only after a conversion |
-| `selected_sheets` | The chosen sheets. Only with `--sheet` |
-| `article_fallback` | `true` when `--article` found no article and the whole page was kept |
+| `selected_sheets` | Sheets chosen with `--sheet` |
+| `article_fallback` | `true` when `--article` used the whole page: it found nothing or less than half of the text, or [more long paragraphs](formats/html.md) stand outside the content than inside. Link lists, cards and forms are still left out |
+| `article_share` | Share of page text kept by `--article`, 0 to 1 |
 | `charset_fallback` | The guessed character set of an HTML file or a message |
 | `acquisition` | How a web page was loaded |
 
@@ -90,14 +91,15 @@ With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added:
 |---|---|
 | `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always` |
 | `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
+| `first_cause` | [What stopped the scripts first](web-javascript.md#the-first-cause), or `null` |
 | `errors`, `error_count` | Up to 16 problems, each with its [kind](web-javascript.md#why-a-capture-is-partial) and address |
-| `pending` | Requests, timers and promises that were still open |
+| `pending` | Requests, timers and promises still open |
 | `final_url`, `redirect_count`, `http_status` | Where the address led |
 | `render_js`, `mode` | The chosen script mode, and what really ran |
 | `charset`, `charset_source` | The character set of the page and where it was named |
-| `refusal_stage`, `challenge` | The step that refused, and a captcha or login that was found |
+| `refusal_stage`, `challenge` | The step that refused, and a captcha or login found |
 
-Query values in addresses are removed from the receipt.
+Query values in addresses are removed.
 
 ## Artifacts
 
@@ -114,11 +116,11 @@ brewdoc book.xlsx --out book.md --artifact inspection/report=report.json
 | `vba/project/000001` | The macro project, unchanged | `.xlsm` `.xlsb` |
 | `inspection/payload/000001` | A picture, decrypted if needed, an attached file or other part, unchanged | All |
 
-The receipt lists the first three kinds, the report all keys. `inspection/report` can be saved even after a refusal.
+The receipt lists the first three kinds, the report all keys. `inspection/report` also works after a refusal.
 
 ## Source summary
 
-The Markdown ends with a short list of what else the source holds. It is left out when there is nothing to list. The end of [calamine-any_sheets.xlsx](../tests/fixtures/xlsx/calamine-any_sheets.xlsx), with `--sheet Visible`:
+The Markdown ends with a short list of what else the source holds, if there is anything to list. The end of [calamine-any_sheets.xlsx](../tests/fixtures/xlsx/calamine-any_sheets.xlsx), with `--sheet Visible`:
 
 ```markdown
 ## Source summary
@@ -131,15 +133,15 @@ To save the full report, add `--artifact inspection/report=report.json`.
 ```
 
 - **Kinds:** macros, scripts, actions, attachments, hidden parts, links, form fields, formulas, pictures, comments, deleted text, and other files inside that are not converted.
-- **Links** are counted, and only addresses that the text lacks are named.
+- **Links** are counted. Only addresses that the text lacks are named.
 - **Gaps** come first: `Source check incomplete in …:` with each reason once.
-- **Size:** at most 2 KB. Longer lists end with `and 12 more`.
+- **Size:** at most 2 KB. Longer ones end with `and 12 more`.
 
 A program can cut the file at the comment `<!-- brewdoc-inspection/1 … -->` before it.
 
 ## Inspection report
 
-The report is a second look at the original file. It lists every link, script, macro, form, formula, hidden sheet, attachment and picture with its exact place.
+The report lists every link, script, macro, form, formula, hidden sheet, attachment and picture of the original file with its exact place.
 
 - `coverage` says for each kind if it was read: `complete`, `partial`, `unavailable` or `not_applicable`, with the reason.
 - `findings` holds the items, `artifacts` the parts that you can save.

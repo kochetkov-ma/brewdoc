@@ -45,7 +45,7 @@ def read(monkeypatch, body, answers=None, mode="implicit", **options):
 @pytest.mark.parametrize("script,expected", [
     (FILL + "throw new Error('stop')", ("partial", "javascript_dom", ["script_execution_failed"], CONTACT_TEXT + PRICE)),
     ("localStorage.getItem('k')", KEPT), ("setInterval(()=>{},50)", DOUBT),
-    ("try{localStorage.setItem('k','x'.repeat(70000))}catch(e){}",
+    ("try{localStorage.setItem('k','x'.repeat(1100000))}catch(e){}",
      ("partial", "static_html", ["initial_html_storage_fallback", UNSURE], CONTACT_TEXT)),
 ], ids=["filled-then-failed", "storage-read", "endless-interval", "storage-limit"])
 def test_short_page_keeps_its_text_whatever_the_engine_reports(monkeypatch, script, expected):

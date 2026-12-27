@@ -1,8 +1,10 @@
 """One capture looks up each host once and keeps one connection per origin, without sending a request twice."""
 
 import contextlib
+import gzip
 import http.client
 import io
+import json
 import queue
 import socket
 import ssl
@@ -10,7 +12,7 @@ import threading
 
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import htmljs, htmlurl
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
@@ -19,6 +21,7 @@ from test_html_url import Socket
 A, B = "https://a.test", "https://b.test"
 PUBLIC = "93.184.216.34"
 FAILED = "URL transport failed"
+FAILED_SIZE, SPENT = "URL response byte limit exceeded: 1000", "URL aggregate byte limit exceeded: 2000"
 UNREAD = io.DEFAULT_BUFFER_SIZE  # Python takes this much at once: 8 KiB, and 128 KiB in newer versions.
 
 
@@ -44,7 +47,7 @@ class Server:
 
     def __init__(self, monkeypatch, answers, addresses=None, late=None, tls=False):
         self.answers, self.addresses, self.late, self.tls = answers, addresses or {}, late or {}, tls
-        self.lookups, self.seen, self.threads = [], [], []
+        self.lookups, self.seen, self.sent, self.threads = [], [], [], []
         self.unsettled = queue.Queue()
         monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
         monkeypatch.setattr(htmlurl, "_connect", self.connect)
@@ -81,8 +84,9 @@ class Server:
                 body = reader.read(int(headers.get("Content-Length", 0)))
                 self.unsettled.put(target)
                 self.seen.append((number, method, origin + target, headers["Connection"], len(body)))
-                reply = self.answers.get(origin + target, answer())
-                ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply
+                self.sent.append((method, origin + target, {key.lower(): value for key, value in headers.items()}))
+                reply = self.answers.get((method, origin + target), self.answers.get(origin + target, answer()))
+                ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply and method != "HEAD"
                 stream.sendall(held + (reply or b""))
                 held = self.late.get(origin + target, b"")
                 if ends:
@@ -102,9 +106,11 @@ def asked(server, urls):
     """Fetch addresses one after the other as one capture, and return each body or reason."""
     budget = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}
     results = []
-    for url in urls:
+    for line in urls:
+        method, _, url = line.rpartition(" ")
+        options = {"method": method, "origin": A} if method else {}
         try:
-            results.append(htmlurl._fetch(url, kind="api", budget=budget)["body"].decode())
+            results.append(htmlurl._fetch(url, kind="api", budget=budget, **options)["body"].decode())
         except BrewdocError as exc:
             results.append(str(exc))
         server.unsettled.join()
@@ -113,6 +119,7 @@ def asked(server, urls):
 
 
 PRIVATE = "URL private or special-use destination refused"
+CHUNKED = answer(b"", "Transfer-Encoding: chunked", length=False)
 REUSE = {  # name: (answers, addresses, result of each, (connection, path) of each request, lookups)
     "same-host": ({}, [A + "/1", A + "/2", A + "/3"], ["ok"] * 3, [(1, "/1"), (1, "/2"), (1, "/3")], ["a.test"]),
     "two-hosts": ({}, [A + "/1", B + "/2", A + "/3", B + "/4"], ["ok"] * 4, [(1, "/1"), (2, "/2"), (1, "/3"), (2, "/4")],
@@ -124,6 +131,9 @@ REUSE = {  # name: (answers, addresses, result of each, (connection, path) of ea
                    [(1, "/1"), (1, "/2")], ["a.test"]),
     "empty-answer": ({A + "/1": answer(b"", status="204 No Content")}, [A + "/1", A + "/2"], ["", "ok"],
                      [(1, "/1"), (1, "/2")], ["a.test"]),
+    "head-of-a-chunked-answer": ({A + "/1": CHUNKED}, ["HEAD " + A + "/1", A + "/2"], ["", "ok"], [(1, "/1"), (1, "/2")], ["a.test"]),
+    "empty-answer-called-chunked": ({A + "/1": CHUNKED.replace(b"200 OK", b"204 No Content")}, [A + "/1", A + "/2"], ["", "ok"],
+                                    [(1, "/1"), (2, "/2")], ["a.test"]),
     "server-says-close": ({A + "/1": answer(b"ok", "Connection: close")}, [A + "/1", A + "/2"], ["ok"] * 2,
                           [(1, "/1"), (2, "/2")], ["a.test"]),
     "server-closes": ({A + "/1": answer(b"ok", "X-Then: close")}, [A + "/1", A + "/2"], ["ok"] * 2,
@@ -198,6 +208,28 @@ def framed(size, coding="chunked"):
 def sized(length):
     """Return the raw answer "ok" that declares `length` bytes and ends with its connection."""
     return answer(b"ok", "Content-Length: " + length, "Connection: close", length=False)
+
+
+MANY, LINES = "URL response byte limit exceeded: 1000", {  # name: (raw answer, result), where 1,000 bytes may be no body
+    "interim answers": (b"HTTP/1.1 100 Continue\r\n\r\n" * 30 + answer(), "ok"),
+    "too many interim answers": (b"HTTP/1.1 100 Continue\r\n\r\n" * 40 + answer(), None),
+    "headers of an interim answer": (b"HTTP/1.1 100 Continue\r\nX-Pad: %s\r\n\r\n" % (b"x" * 1000) + answer(), None),
+    "headers": (answer(b"ok", "X-Pad: " + "x" * 1000), None),
+    "chunk extensions": (CHUNKED + b"1;%s\r\no\r\n1;%s\r\nk\r\n0\r\n\r\n" % ((b"x" * 500,) * 2), None),
+    "trailers": (CHUNKED + b"2\r\nok\r\n0\r\nX-Pad: %s\r\n\r\n" % (b"x" * 1000), None),
+}
+
+
+def test_bytes_that_are_no_body_have_a_limit_of_their_own(monkeypatch):
+    # GIVEN answers that send much besides their body
+    monkeypatch.setattr(htmlurl, "_LINE_LIMIT", 1000)
+    found = {}
+    # WHEN each is read
+    for name, (raw, _result) in LINES.items():
+        server = Server(monkeypatch, {A + "/1": raw.replace(b"Content-Type", b"Connection: close\r\nContent-Type")})
+        found[name] = (asked(server, [A + "/1"]), server.finished())
+    # THEN one answer cannot deliver more of it than the limit
+    assert found == {name: ([result or MANY], True) for name, (_raw, result) in LINES.items()}, "no byte may come for free"
 
 
 FRAMING, LENGTH = "URL response framing refused", "URL response length invalid"
@@ -281,3 +313,278 @@ def test_slow_plain_http_answer_may_use_the_whole_remaining_time(monkeypatch):
     # THEN only the connect phase was limited to its share
     assert (connection.sock, stream.timeouts[0], stream.timeouts[-1]) == (stream, 3.0, 30.0), \
         "a server that thinks for some seconds must not fail"
+
+
+CLIENT = {"host", "user-agent", "accept-encoding", "connection"}  # The client sets these itself on every request.
+GRANT = "Access-Control-Allow-Origin: " + A
+SHOW = ".then(async r=>{show(r.status+' '+(await r.text()||r.headers.get('content-type')))}).catch(()=>show('failed'));"
+ANY = {"accept": "*/*"}
+FROM_A = {"origin": A}
+ASK = {"access-control-request-method": "GET", "access-control-request-headers": "x-client"}
+
+
+def hop(target, *headers):
+    """Return the raw bytes of one redirect."""
+    return answer(b"", "Location: " + target, *headers, status="302 Found")
+
+
+def visit(monkeypatch, script, answers):
+    """Run one page script in the real engine and client; return the server, the receipt and the Markdown."""
+    page = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s</script></body></html>" % script)
+    server = Server(monkeypatch, {A + "/": answer(page.encode()).replace(b"text/plain", b"text/html"), **answers})
+    _, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    assert server.finished(), "every connection must end with the capture"
+    return server, receipt, markdown
+
+
+def wire(monkeypatch, script, answers):
+    """Return the text that a page script shows, all that left after the page and the number of counted requests."""
+    server, receipt, markdown = visit(monkeypatch, script, answers)
+    sent = [(method, url, {key: value for key, value in headers.items() if key not in CLIENT}) for method, url, headers in server.sent[1:]]
+    return readable_markdown(markdown).strip() or receipt["reason"], sent, receipt["acquisition"]["counts"]["requests"]
+
+
+def ask(url, headers="", method="GET"):
+    """Return the script of one page request that shows its answer."""
+    return "fetch('%s',{method:'%s',headers:{%s}})%s" % (url, method, headers, SHOW)
+
+
+OWN, SIMPLE = "'X-Client':'web','Accept':'application/json'", "'Accept':'application/json','Accept-Language':'pt','Content-Language':'pt'"
+CLIENT_HEADER = "'X-Client':'web'"
+OWN_SENT, SIMPLE_SENT = {"x-client": "web", "accept": "application/json"}, {
+    "accept": "application/json", "accept-language": "pt", "content-language": "pt"}
+OPEN = answer(b"ok", GRANT)
+PERMIT = answer(b"", GRANT, "Access-Control-Allow-Headers: X-Client", status="204 No Content")
+ASKED = ("OPTIONS", B + "/d", ANY | FROM_A | ASK)
+WITH_CLIENT = ("GET", B + "/d", ANY | FROM_A | {"x-client": "web"})
+REQUESTS = {  # name: (script, answers, text shown, what left)
+    "own-site": (ask("/d", OWN), {}, "200 ok;", [("GET", A + "/d", OWN_SENT)]),
+    "own-site-other-marker": (ask("/d", "'X-Requested-With':'app'"), {}, "200 ok;", [("GET", A + "/d", ANY | {"x-requested-with": "app"})]),
+    "other-site-other-marker": (ask(B + "/d", "'X-Requested-With':'app'"), {B + "/d": OPEN}, "failed;",
+                                [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "x-requested-with"})]),
+    "own-site-redirect-inside": (ask("/d", OWN), {A + "/d": hop("/e")}, "200 ok;", [("GET", A + "/d", OWN_SENT), ("GET", A + "/e", OWN_SENT)]),
+    "own-site-redirect-outside": (ask("/d", OWN), {A + "/d": hop(B + "/e"), B + "/e": OPEN}, "200 ok;",
+                                  [("GET", A + "/d", OWN_SENT), ("GET", B + "/e", ANY | FROM_A)]),
+    "own-site-redirect-out-and-back": (ask("/d", OWN), {A + "/d": hop(B + "/e"), B + "/e": hop(A + "/f", GRANT)}, "200 ok;",
+                                       [("GET", A + "/d", OWN_SENT), ("GET", B + "/e", ANY | FROM_A), ("GET", A + "/f", ANY)]),
+    "other-site-simple-headers": (ask(B + "/d", SIMPLE), {B + "/d": OPEN}, "200 ok;", [("GET", B + "/d", FROM_A | SIMPLE_SENT)]),
+    "other-site-permitted": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): PERMIT, B + "/d": OPEN}, "200 ok;", [ASKED, WITH_CLIENT]),
+    "other-site-permits-all": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *"),
+                                                    B + "/d": OPEN}, "200 ok;", [ASKED, WITH_CLIENT]),
+    "other-site-permitted-then-redirect": (
+        ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): PERMIT, B + "/d": hop("https://c.test/e", GRANT),
+                                       "https://c.test/e": answer(b"ok", "Access-Control-Allow-Origin: *")}, "200 ok;",
+        [ASKED, WITH_CLIENT, ("GET", "https://c.test/e", ANY | FROM_A)]),
+    "other-site-other-header-permitted": (ask(B + "/d", CLIENT_HEADER), {
+        ("OPTIONS", B + "/d"): answer(b"", GRANT, "Access-Control-Allow-Headers: X-Other"), B + "/d": OPEN}, "failed;", [ASKED]),
+    "other-site-other-origin-permitted": (ask(B + "/d", CLIENT_HEADER), {
+        ("OPTIONS", B + "/d"): PERMIT.replace(A.encode(), b"https://c.test"), B + "/d": OPEN}, "failed;", [ASKED]),
+    "other-site-silent": (ask(B + "/d", CLIENT_HEADER), {B + "/d": OPEN}, "failed;", [ASKED]),
+    "other-site-refuses-with-a-status": (ask(B + "/d", CLIENT_HEADER), {
+        ("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"403 Forbidden"), B + "/d": OPEN}, "failed;", [ASKED]),
+    "other-site-redirects-the-question": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): hop("/e", GRANT), B + "/d": OPEN}, "failed;", [ASKED]),
+    "head-own-site": (ask("/d", method="HEAD"), {A + "/d": answer(b"", "Content-Length: 5", length=False)}, "200 text/plain;", [("HEAD", A + "/d", ANY)]),
+    "head-own-site-redirect-outside": (ask("/d", CLIENT_HEADER, "HEAD"), {A + "/d": hop(B + "/e"), B + "/e": answer(b"", GRANT, "Content-Length: 5", length=False)},
+                                       "200 text/plain;", [("HEAD", A + "/d", ANY | {"x-client": "web"}), ("HEAD", B + "/e", ANY | FROM_A)]),
+    "head-other-site": (ask(B + "/d", method="HEAD"), {B + "/d": answer(b"", GRANT, "Content-Length: 5", length=False)}, "200 text/plain;",
+                        [("HEAD", B + "/d", ANY | FROM_A)]),
+    "head-other-site-permitted": (ask(B + "/d", CLIENT_HEADER, "HEAD"), {("OPTIONS", B + "/d"): PERMIT, B + "/d": answer(b"", GRANT)}, "200 text/plain;",
+                                  [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-method": "HEAD"}),
+                                   ("HEAD", B + "/d", ANY | FROM_A | {"x-client": "web"})]),
+    "other-site-long-simple-value": (ask(B + "/d", "'Accept':'%s'" % ("a" * 129)), {B + "/d": OPEN}, "failed;",
+                                     [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "accept"})]),
+    "xhr-as-in-a-browser": ("const x=new XMLHttpRequest();x.open('GET','/d');x.setRequestHeader('X-Old','1');x.open('GET','/d');"
+                                    "x.setRequestHeader('X-Client','web');x.setRequestHeader('X-Client','2');"
+                                    "x.onload=()=>show(x.status+' '+x.responseText);x.send('a=1')", {}, "200 ok;",
+                                    [("GET", A + "/d", ANY | {"x-client": "web, 2"})]),
+}
+
+
+@native_supported
+@pytest.mark.parametrize("script,answers,text,sent", [pytest.param(*row, id=name) for name, row in REQUESTS.items()])
+def test_page_request_leaves_with_exactly_the_headers_that_its_target_may_get(monkeypatch, script, answers, text, sent):
+    # GIVEN a page that asks its own or another site with own headers, and servers that answer, forward or refuse
+    # WHEN the real engine and the real client run it
+    found = wire(monkeypatch, script, answers)
+    # THEN the page gets what a browser would give it, and each question and hop is one counted request
+    assert found == (text, sent, 1 + len(sent)), "own headers go to the own site, and elsewhere only after permission"
+
+
+NEVER = ["Cookie", "Cookie2", "Authorization", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
+         "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Allow-Origin", "Forwarded", "X-Forwarded-For",
+         "X-Forwarded-Host", "X-Real-IP", "Connection", "Keep-Alive", "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer",
+         "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding", "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override",
+         "Set-Cookie", "X_Forwarded_For", "Proxy_Authorization", "X.HTTP.Method.Override", "X~Forwarded~For"]
+MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",
+             "X-Long": "forged" * 171, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
+
+
+@native_supported
+@pytest.mark.parametrize("site", [A, B], ids=["own-site", "other-site"])
+def test_forbidden_header_never_leaves(monkeypatch, site):
+    # GIVEN a page that adds one forbidden or malformed header per address, by fetch and by XMLHttpRequest, and a server that permits all
+    headers = list((dict.fromkeys(NEVER, "forged") | MALFORMED).items())
+    script = """const all=%s;all.forEach(([name,value],i)=>{
+  try{fetch('%s/fetch'+i,{headers:{[name]:value}}).catch(()=>{})}catch(e){}
+  try{const x=new XMLHttpRequest();x.open('GET','%s/xhr'+i);x.setRequestHeader(name,value);x.send()}catch(e){}});
+fetch('%s/plain')%s""" % (json.dumps(headers), site, site, site, SHOW)
+    grant = answer(b"ok", GRANT, "Access-Control-Allow-Headers: *, " + ", ".join(NEVER))
+    addresses = ["%s/%s%d" % (site, kind, index) for kind in ("fetch", "xhr") for index in range(len(headers))]
+    # WHEN the real engine and the real client run it
+    server, _, markdown = visit(monkeypatch, script, dict.fromkeys([*addresses, site + "/plain"], grant))
+    # THEN only the plain request surely arrives, and no other carries such a header or asks to send it
+    leaked = [(url, sent) for _, url, sent in server.sent[1:]
+              if "forged" in str(sent) or "access-control-request-headers" in sent]
+    assert (readable_markdown(markdown), leaked) == ("200 ok;\n", []), \
+        "a page must never set a header that names a user, a connection or another method"
+
+
+CHANGES = ["{method:'%s',body:'x=1'}" % method for method in ("POST", "PUT", "PATCH", "DELETE")] + [
+    "{method:'%s'}" % method for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT")]
+
+
+@native_supported
+@pytest.mark.parametrize("site", [A, B], ids=["own-site", "other-site"])
+def test_request_with_a_body_or_a_changing_method_never_leaves(monkeypatch, site):
+    # GIVEN a page that wants to send data or change something, one address per attempt, and a server that permits all
+    script = "".join("fetch('%s/%d',%s)%s" % (site, index, options, SHOW) for index, options in enumerate(CHANGES))
+    permit = answer(b"ok", GRANT, "Access-Control-Allow-Methods: POST, PUT, PATCH, DELETE, OPTIONS")
+    # WHEN the real engine and the real client run it
+    found = wire(monkeypatch, script, {"%s/%d" % (site, index): permit for index in range(len(CHANGES))})
+    # THEN nothing leaves but the request for the page
+    assert found == ("failed;" * len(CHANGES), [], 1), "a conversion must never change data on a server"
+
+
+@native_supported
+def test_oversized_data_answer_fails_only_its_own_request(monkeypatch):
+    # GIVEN a page that loads one answer above the size limit and one small answer
+    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    # WHEN the real engine runs it
+    found = wire(monkeypatch, ask("/big") + ask("/small"), {A + "/big": answer(b"x" * 1001)})
+    # THEN the page sees one failure and keeps the other answer
+    assert found == ("failed;200 ok;", [("GET", A + "/big", ANY), ("GET", A + "/small", ANY)], 3), \
+        "one large data file must not cost the whole page"
+
+
+@pytest.mark.parametrize("sizes,left,expected", [
+    ((1000, 1000, 0), 4000, ([FAILED_SIZE, FAILED_SIZE, "ok"], 3, 2004)), ((1000, 1000, 0), 2000, ([FAILED_SIZE, SPENT, SPENT], 3, 2004))],
+    ids=["within-the-total", "beyond-the-total"])
+def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, sizes, left, expected):
+    # GIVEN answers without a stated length, two of them above the size limit
+    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", left)
+    urls = ["%s/%d" % (A, index) for index in range(3)]
+    Server(monkeypatch, {url: answer(b"x" * (size + 1), length=False) if size else answer() for url, size in zip(urls, sizes)})
+    budget, found = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}, []
+    # WHEN they are requested in one capture
+    for url in urls:
+        try:
+            found.append(htmlurl._fetch(url, kind="api", budget=budget)["body"].decode())
+        except BrewdocError as exc:
+            found.append(str(exc))
+    # THEN each fails alone, but the bytes that came count as those of any answer
+    assert (found, budget["accepted_requests"], budget["decoded_bytes"]) == expected, "failed answers must not be free of charge"
+
+
+EMPTY_BLOCKS = gzip.compress(b"")[:10] + b"\0\0\0\xff\xff" * 100 + b"\3\0" + bytes(8)
+COUNTED = {  # name: (raw answer, result, bytes that count)
+    "bad-last-chunk": (CHUNKED + b"384\r\n%s\r\nzz\r\n" % (b"x" * 900), FAILED, 900),
+    "cut-inside-a-chunk": (CHUNKED + b"384\r\n" + b"x" * 700, FAILED, 700),
+    "cut-inside-a-body": (answer(b"x" * 700, "Content-Length: 900", "Connection: close", length=False), "URL response length mismatch", 700),
+    "damaged-packing": (answer(b"x" * 700, "Content-Encoding: gzip"), "URL content encoding damaged", 700),
+    "packed-twice": (answer(gzip.compress(gzip.compress(b"twice")), "Content-Encoding: gzip"), "twice", len(gzip.compress(gzip.compress(b"twice")))),
+    "packed-twice-with-damage": (answer(gzip.compress(gzip.compress(b"twice")[:-4]), "Content-Encoding: gzip"), "URL content encoding damaged",
+                                 len(gzip.compress(gzip.compress(b"twice")[:-4]))),
+    "packed-twice-to-nothing": (answer(gzip.compress(EMPTY_BLOCKS), "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
+    "packed-nothing": (answer(EMPTY_BLOCKS, "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
+}
+
+
+@pytest.mark.parametrize("raw,result,size", [pytest.param(*row, id=name) for name, row in COUNTED.items()])
+def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, result, size):
+    # GIVEN an answer that breaks off or unpacks to nothing, and room for one of its kind
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2 * size - 1)
+    Server(monkeypatch, {"%s/%d" % (A, index): raw for index in range(2)})
+    budget, found = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}, []
+    # WHEN it is requested twice
+    for index in range(2):
+        try:
+            found.append(htmlurl._fetch("%s/%d" % (A, index), kind="api", budget=budget)["body"].decode())
+        except BrewdocError as exc:
+            found.append(str(exc))
+    # THEN the second one exceeds the total
+    assert (found, budget["decoded_bytes"]) == ([result, "URL aggregate byte limit exceeded: %d" % (2 * size - 1)], 2 * size), \
+        "a server must not get around the total by breaking its answers"
+
+
+@pytest.mark.parametrize("sent,received,expected", [
+    (150, 0, ("URL request count limit exceeded: 150", [], 150, 0)),
+    (0, 999, ("URL aggregate byte limit exceeded: 1000", ["OPTIONS"], 1, 1001))], ids=["requests", "bytes"])
+def test_permission_question_obeys_the_limits_of_all_requests(monkeypatch, sent, received, expected):
+    # GIVEN a page that has almost used up one limit, and another site that must be asked for permission
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 1000)
+    server = Server(monkeypatch, {("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"200 OK").replace(b"Content-Length: 0", b"Content-Length: 2") + b"no",
+                                  B + "/d": OPEN})
+    budget = {"accepted_requests": sent, "decoded_bytes": received}
+    # WHEN the page sends its own header there
+    with pytest.raises(BrewdocError) as refused:
+        htmlurl._fetch(B + "/d", kind="api", budget=budget, origin=A, page_headers={"x-client": "web"})
+    # THEN the question itself counts, and nothing leaves above a limit
+    assert (str(refused.value), [method for _, method, *_ in server.seen], *budget.values()) == expected, \
+        "a permission question is a request like any other"
+
+
+@pytest.mark.parametrize("target", [
+    pytest.param("//a.js"), pytest.param("///a.js"), pytest.param("//a.js?b=1"),
+    pytest.param("//b.test/a.js"), "/a//b.js", "/a.js", "/?b=//c"])
+def test_request_target_reaches_the_server_as_written(monkeypatch, target):
+    # GIVEN an address whose path starts with one or more slashes
+    server = Server(monkeypatch, {})
+    # WHEN it is requested
+    bodies = asked(server, [A + target])
+    # THEN the server sees the same path
+    assert (bodies, [url for _, _, url, _, _ in server.seen]) == (["ok"], [A + target]), "an added slash asks for another file"
+
+
+FARES = "<main><h1>Fares</h1><p>%s</p></main>" % ("Lisbon to Porto costs 25 EUR. " * 40)
+ENGINE_FAILURES = {"JS child cancellation unproved": "JavaScript engine did not stop", "JS child crash refused": "JavaScript engine crashed",
+                   "JS installed native prerequisites unsupported": "JavaScript capture failed"}
+
+
+@native_supported
+@pytest.mark.parametrize("script,answers,reason", [
+    pytest.param("<script src='https://127.0.0.1/a.js'></script>", {}, PRIVATE, id="script-on-this-computer"),
+    pytest.param("<script>fetch('https://169.254.169.254/latest/').catch(()=>{})</script>", {}, PRIVATE, id="cloud-metadata"),
+    pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("https://10.0.0.1/a.js")}, PRIVATE, id="script-sent-to-a-private-host"),
+    pytest.param("<script>fetch('/d').catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")}, PRIVATE, id="data-sent-to-a-private-host"),
+    pytest.param("<script type=module src='https://[::1]/a.js'></script>", {}, PRIVATE, id="module-on-this-computer"),
+    pytest.param("<script>fetch('https://[::ffff:169.254.169.254]/',{method:'HEAD'}).catch(()=>{})</script>", {}, PRIVATE, id="mapped-metadata-by-head"),
+    pytest.param("<script>fetch('https://10.0.0.1/',{headers:{'X-Client':'web'}}).catch(()=>{})</script>", {}, PRIVATE, id="question-to-a-private-host"),
+    pytest.param("<script>fetch('/d',{headers:{'X-Client':'web'}}).catch(()=>{})</script>",
+                 {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, PRIVATE, id="own-header-sent-to-a-private-host"),
+])
+def test_page_that_reaches_for_a_private_address_is_refused(monkeypatch, script, answers, reason):
+    # GIVEN a readable page whose script reaches for a private address, directly or by a redirect
+    page = answer(("<html><body>%s%s</body></html>" % (FARES, script)).encode()).replace(b"text/plain", b"text/html")
+    server = Server(monkeypatch, {A + "/": page, **answers})
+    # WHEN its scripts run
+    code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    # THEN a safety rule refuses the page, readable or not, and nothing goes to that address
+    assert (code, receipt["reason"], markdown, [url for _, url, _ in server.sent]) == (1, reason, "", [A + "/", *answers]), \
+        "a broken safety rule must never end as a readable result"
+
+
+@native_supported
+@pytest.mark.parametrize("failure,reason", ENGINE_FAILURES.items())
+def test_engine_that_cannot_be_trusted_refuses_a_readable_page(monkeypatch, failure, reason):
+    # GIVEN a readable page and an engine that crashed, may still run or is not the installed one
+    def render(*args, **options):
+        """Fail as the parent process does."""
+        raise BrewdocError(failure)
+
+    monkeypatch.setattr(htmljs, "render", render)
+    Server(monkeypatch, {A + "/": answer(("<html><body>%s<script>1</script></body></html>" % FARES).encode()).replace(b"text/plain", b"text/html")})
+    # WHEN its scripts are asked for
+    code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    # THEN the page is refused under the public name of that failure
+    assert (code, receipt["reason"], markdown) == (1, reason, ""), "a failed engine must not pass for a page without scripts"

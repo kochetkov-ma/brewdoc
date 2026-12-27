@@ -38,7 +38,7 @@ WINDOWS_ENGINE = {
 }
 SDIST_MARKDOWN = {"FORMATS.md", "INSTALL.md", "README.md"}
 # Reviewed byte limits: downloads by suffix, what --url adds to an installation, and a whole macOS ARM64 installation.
-PACKAGE_LIMITS = {".whl": 1_110_000, ".gz": 1_100_000}
+PACKAGE_LIMITS = {".whl": 1_220_000, ".gz": 1_160_000}
 # Checks of `brewdoc --self-check`: every installer compares this exact count.
 SELF_CHECKS = 39
 URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 40_000_000
@@ -1270,7 +1270,7 @@ def probe_article(console: str) -> dict:
     source.write_text('<html><body><p>Unmarked page</p></body></html>', encoding="utf-8")
     plain = brewdoc.run(source)
     fallback = brewdoc.run(source, article=True)
-    if fallback != (0, {**plain[1], "article_fallback": True}, plain[2]):
+    if fallback != (0, {**plain[1], "article_fallback": True, "article_share": 1.0}, plain[2]):
         raise ValueError("Installed article fallback differs from the default page")
     cli.append(check_cli(subprocess.run([console, str(source), "--article"], capture_output=True, timeout=120),
                          fallback))

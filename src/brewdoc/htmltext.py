@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from itertools import count
+from itertools import count, islice
 from pathlib import Path
 from urllib.parse import unquote, urljoin
 
@@ -23,6 +23,10 @@ ARTICLE_OMISSION = (
     "complete page coverage is not claimed"
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
+_TITLE, _LINK, _LABEL, _DATA = 1, 2, 4, 8              # an `h1`; an `a`; a picture or any heading; code or a data table
+_CARD, _LIST = 16, 32                                  # a picture or a heading that links to another page; a list
+_NOTHING = (0, 0, 0, 0)
+_CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
 _SCRIPTS = {"sup": "super", "sub": "sub"}
 # A script holding one of these is not one power, unit or index.
@@ -32,6 +36,36 @@ _BUTTON_SCOPES = _HEADINGS | {"article", "main", "section", "li", "p", "figure",
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
 _LAYOUT_BLOCKS = _HEADINGS | {"p", "div", "ul", "ol", "table", "blockquote", "pre"}
 _NOT_DATA = _HEADINGS | _PREFORMATTED | {"table", "blockquote"}
+_SECTIONS = _BLOCKS | {"ul", "ol", "li", "blockquote", "table"}
+# A link that fills one of these is still a part of the text around it.
+_TEXT_PARTS = frozenset({"p", "li", "dt", "dd", "td", "th"})
+# Names in the `id` or `class` of blocks that sites put around their text.
+_FURNITURE_NAMES = frozenset("""
+    addtoany breadcrumb breadcrumbs byline consent cookie cookiebot cookies copyright footer gdpr lightbox modal
+    newsletter onetrust pagination popup recommendations related share sharedaddy sharing sidebar similar
+    social tags toc upsell upsells""".split())
+# Words that may stand before and after such a name. With any other word it names a topic: `share-price`, `tag-cookies`.
+_NAME_STARTS = frozenset("article blog comment entry global news page post single site story widget".split())
+_NAME_ENDS = frozenset("""
+    area articles banner bar block box button buttons container dialog form heading icons inner items links list notice
+    outer pages panel posts products section signup stories title widget widgets wrap wrapper""".split())
+_CONTENT_TAGS = frozenset({"article", "dt", "dd", "li", "table", "td", "th"})  # a name on these tells the topic
+_WHOLE_NAMES = frozenset({"author-byline", "newsletter-subscribe"})  # the words alone may name a topic
+_CONSENT_IDS = frozenset({"CybotCookiebotDialog", "onetrust-banner-sdk", "onetrust-consent-sdk", "onetrust-pc-sdk"})
+_SIDEBARS = frozenset({"left-sidebar", "right-sidebar", "sidebar", "sidebar-left", "sidebar-right"})
+_COLUMN = re.compile(r"(?:col|columns?)(?:-|$)|span\d")
+_COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpdcom", "wpdiscuz"})
+# On a forum the comments are the text. Its frame says so by a name or by a schema.org type.
+_FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
+                          "topic"})
+_FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
+_NO_FIELDS = frozenset({"button", "checkbox", "hidden", "image", "radio", "reset", "submit"})
+# A bare anchor, a place in a page, a picture or an address of another kind is no page to go on to.
+_NO_PAGE = re.compile(r"$|(?!https?:)[a-z][a-z0-9+.-]*:|[^#]*#|[^?#]*\.(?:avif|gif|jpe?g|png|svg|webp)(?:\?|$)", re.I)
+_PRICE = re.compile("[$\xa2-\xa5\u20a0-\u20cf]|\\b(?:CHF|CZK|DKK|EUR|GBP|NOK|PLN|SEK|USD)\\b")
+_CUT_SHORT = re.compile(r"(?:\.\.\.|\u2026)\]?[ \t]*$", re.M)
+_HEADLINE = 20                                         # fewer characters name a person or a product
+_PARAGRAPH = 80                                        # fewer characters are a label or a note
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
 _ELEMENT_LIMIT = 200_000
@@ -779,6 +813,34 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
     return blocks
 
 
+def _streamed_places(area) -> list:
+    """Return the `B:n` and `P:n` placeholders of React, which wait for a part `S:n`."""
+    return [node for node in area.css("template[id]") if (node.attributes["id"] or "").startswith(("B:", "P:"))]
+
+
+def _show_streamed(body) -> None:
+    """Put each hidden `S:n` part that React sent at its placeholder, as its script would, and show it."""
+    places = _streamed_places(body)
+    awaited = {"S:" + place.attributes["id"][2:] for place in places}
+    parts, inner = {}, set()
+    for node in body.css("div[hidden][id]") if awaited else ():
+        if node.attributes["id"] in awaited:
+            del node.attrs["hidden"]
+            if node.parent.mem_id == body.mem_id and node.attributes["id"] not in parts:
+                parts[node.attributes["id"]] = node
+                inner.update(place.mem_id for place in _streamed_places(node))
+    # A move copies a part. From the outside in, each is copied once, and a circle of parts stays where it is.
+    pending = [place for place in places if place.mem_id not in inner]
+    for place in pending:
+        part = parts.get("S:" + place.attributes["id"][2:])
+        if part is None or len(list(islice(_ancestors(place), _DEPTH_LIMIT))) == _DEPTH_LIMIT:
+            continue
+        del parts[part.attributes["id"]]
+        place.insert_before(part)
+        part.decompose()
+        pending += _streamed_places(place.prev)
+
+
 def _article_roots(body, landmarks: dict) -> tuple[list, list]:
     """Select visible top-level mains outside articles, else visible top-level articles.
     Return a page heading that stands alone before them, if any, and the selection."""
@@ -857,6 +919,187 @@ def _skip_navigation(root, landmarks: dict) -> None:
         landmarks.setdefault("skipped", set()).update(skipped)
 
 
+def _names(node) -> set:
+    """Return the lower-case words of `class` and `id`; the `id` of a section only repeats its heading."""
+    names = (node.attributes.get("class") or "")[:1000]
+    if node.tag != "section" and "section" not in names.split():
+        names += " " + (node.attributes.get("id") or "")[:1000]
+    return set(_words(names))
+
+
+def _words(name: str) -> list[str]:
+    """Split a name into lower-case words; a capital letter inside it starts a word."""
+    return re.findall("[a-z0-9]+", re.sub("([a-z])([A-Z])", r"\1 \2", name).lower())
+
+
+def _is_named(node, names: frozenset) -> bool:
+    """Tell a block with a whole class or `id` that is one of `names`, alone or with general words around it.
+    An `id` on a paragraph, a section or a block with a class or a heading is a link target of a document tool."""
+    def matches(name: str) -> bool:
+        """Compare what is left of a name without its first and last general words."""
+        if name in _WHOLE_NAMES:
+            return True
+        words = _words(name) if re.fullmatch("[A-Za-z0-9_-]{1,100}", name) and "--" not in name else []
+        while words and words[0] in _NAME_STARTS:
+            del words[0]
+        while words and (words[-1] in _NAME_ENDS or words[-1].isdigit()):
+            del words[-1]
+        return bool(words) and names.issuperset(words)
+
+    classes, label = (node.attributes.get("class") or "").split(), (node.attributes.get("id") or "").strip()
+    return node.tag not in _CONTENT_TAGS and (
+        label in _CONSENT_IDS or any(map(matches, classes))
+        or not _SIDEBARS.isdisjoint((label, *classes)) and any(map(_COLUMN.match, classes))
+        or not classes and node.tag not in ("p", "section") and (matches(label) or label in _SIDEBARS)
+        and not _holds(node, lambda child: child.tag in _HEADINGS))
+
+
+def _is_forum(roots: list) -> bool:
+    """Tell a page of questions or discussions by names around `roots` or schema.org types anywhere."""
+    around = {node.mem_id: node for root in roots for node in (root, *_ancestors(root))}
+    return any(_names(node) & _FORUM_NAMES for node in around.values()) or _holds(
+        next(node for node in around.values() if node.parent is None),
+        lambda child: _FORUM_TYPE.search(child.attributes.get("itemtype") or ""))
+
+
+def _is_field(node) -> bool:
+    """Tell a control that a reader fills in from a button and from a box to tick, which recipes and quizzes hold."""
+    return node.tag in ("select", "textarea") or (
+        node.tag == "input" and (node.attributes.get("type") or "").lower() not in _NO_FIELDS)
+
+
+def _leads_on(link) -> bool:
+    """Tell a link to another page; `--no-links` keeps the address in `data-href`."""
+    return _NO_PAGE.match(link.attributes.get("href") or link.attributes.get("data-href") or "") is None
+
+
+def _measure(root, landmarks: dict, data: set) -> dict:
+    """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links,
+    flags of what it is or holds (`_TITLE` to `_LIST`) and its number of form fields."""
+    measures, pending = {}, [(root, False, None)]
+    while pending:
+        node, linked, children = pending.pop()
+        if children is None:
+            if node.tag not in ("-text", "-comment") and not _dropped(node) and not _page_landmark(node, landmarks):
+                linked, children = linked or node.tag == "a", _children(node)
+                pending.append((node, linked, children))
+                pending.extend((child, linked, None) for child in children)
+            continue
+        text = sum(len(_SPACE.sub(" ", child.text()).strip()) for child in children if child.tag == "-text")
+        inner = [measures[child.mem_id] for child in children if child.mem_id in measures]
+        links, fields = text * linked, sum(map(_is_field, children))
+        marks = (_TITLE * (node.tag == "h1") | _LINK * (node.tag == "a" and _leads_on(node))
+                 | _LABEL * (node.tag == "img" or node.tag in _HEADINGS)
+                 | _DATA * (node.tag == "pre" or node.mem_id in data) | _LIST * (node.tag in ("ul", "ol")))
+        for size, inner_links, inner_marks, inner_fields in inner:
+            text, links, marks, fields = text + size, links + inner_links, marks | inner_marks, fields + inner_fields
+        if node.tag == "a" and marks & _LABEL and marks & _LINK or node.tag in _HEADINGS and marks & _LINK:
+            marks |= _CARD
+        measures[node.mem_id] = text, links, marks, fields
+    return measures
+
+
+def _describes(card) -> bool:
+    """Tell an entry that an author wrote, without a picture and with a full sentence outside links, from a teaser."""
+    texts = [text for part in card.css("p") if part.css_first("a") is None and (text := part.text().strip())]
+    return bool(texts) and texts[-1][-1] in ".!?:)\u3002" and not texts[-1].endswith("...") and not _holds(
+        card, lambda child: child.tag == "img")
+
+
+def _is_card_row(node, measures: dict) -> bool:
+    """Tell three or more short parts of one kind, each with a linked picture or heading."""
+    cards = [(child.tag, *measures[child.mem_id]) for child in _children(node)
+             if measures.get(child.mem_id, _NOTHING)[0]]
+    return (len(cards) >= 3 and len({tag for tag, *_ in cards}) == 1
+            and cards[0][0] in ("a", "article", "div", "li", "section")
+            and all(size <= 600 and marks & _CARD for _tag, size, _links, marks, _fields in cards)
+            and not all(_describes(child) for child in _children(node) if measures.get(child.mem_id, _NOTHING)[0]))
+
+
+def _is_teaser_row(node, measures: dict) -> bool:
+    """Tell cards that announce other pages: linked headlines, most with little beside them or a text cut short.
+    A price, a list or code belongs to an entry of the page itself."""
+    cards = [(child, *measures[child.mem_id]) for child in _children(node) if measures.get(child.mem_id, _NOTHING)[0]]
+    return (sum(linked for _card, _size, linked, *_ in cards) >= _HEADLINE * len(cards)
+            and not any(marks & (_LIST | _DATA) or _PRICE.search(card.text()) for card, *_, marks, _fields in cards)
+            and 2 * sum(2 * linked >= size or _CUT_SHORT.search(card.text(separator="\n")) is not None
+                        for card, size, linked, *_ in cards) > len(cards))
+
+
+def _before_title(root, measures: dict, text: int) -> set:
+    """Find the blocks that stand wholly before the only `h1` of `root`, by `mem_id`, if they hold a fifth or less."""
+    titles = [title for title in root.css("h1") if measures.get(title.mem_id, _NOTHING)[0]]
+    if len(titles) != 1:
+        return set()
+    found, size, node = set(), 0, titles[0]
+    while node.mem_id != root.mem_id:
+        around = _children(node.parent)
+        before = around[:[child.mem_id for child in around].index(node.mem_id)]
+        # Loose text would lose the words that a link or an emphasis holds.
+        if not any(child.tag == "-text" and child.text().strip() for child in before):
+            shown = {child.mem_id for child in before if child.mem_id in measures}
+            found |= shown
+            size += sum(measures[number][0] for number in shown)
+        node = node.parent
+    return found if 5 * size <= text else set()
+
+
+def _furniture(roots: list, landmarks: dict, data: set) -> set:
+    """Find the outermost blocks of `roots` that are no main text, by `mem_id`; `data` names the data tables.
+    A block with over half of the text is searched inside; blocks that together hold as much all stay."""
+    measured = [(root, _measure(root, landmarks, data)) for root in roots]
+    text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
+    found, cut, is_list, prose, cards = set(), 0, 2 * links >= text, 0, 0
+    names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
+    for root, measures in measured:
+        early, pending = _before_title(root, measures, text), _children(root)[::-1]
+        while pending:
+            node = pending.pop()
+            size, linked, marks, fields = measures.get(node.mem_id, _NOTHING)
+            if not size:
+                continue
+            small, is_block = 2 * size <= text, node.tag in _SECTIONS
+            cuts = small and (node.mem_id in early or is_block and (
+                node.tag == "footer" or not marks & _TITLE and _is_named(node, names)
+                or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
+                    and node.tag not in ("table", "td", "th"))))
+            if not cuts and is_block and not is_list:
+                if _is_card_row(node, measures):
+                    teasers = _is_teaser_row(node, measures)
+                    cards += size * teasers
+                    if not teasers or cards > prose:   # teasers follow a longer text; other cards are the content
+                        continue
+                    cuts = True
+                else:
+                    cuts = small and node.tag not in _TEXT_PARTS and not marks & _DATA and 5 * linked >= 4 * size
+            if cuts:
+                found.add(node.mem_id)
+                cut += size
+            elif node.tag != "blockquote":             # a quote and the line that names its source stay whole
+                prose += size - linked if node.tag == "p" and size - linked >= _PARAGRAPH else 0
+                pending.extend(_children(node)[::-1])
+    return found if 2 * cut <= text else set()
+
+
+def _misses_prose(body, roots: list, landmarks: dict, page_text: int) -> bool:
+    """Tell a selection beside which more text stands in long paragraphs than in it, a fifth of the page or more."""
+    names, chosen = _FURNITURE_NAMES | _COMMENT_NAMES, {root.mem_id for root in roots}
+    around = {parent.mem_id for root in roots for parent in _ancestors(root)}
+    prose, pending = [0, 0], [(body, False)]
+    while pending:
+        node, inside = pending.pop()
+        inside = inside or node.mem_id in chosen
+        if (node.tag in ("-text", "-comment", "a", "aside", "footer") or _dropped(node) or _page_landmark(node, landmarks)
+                or not inside and node.mem_id not in around and _is_named(node, names)):
+            continue
+        if node.tag == "p":
+            size = _text_size(node, landmarks)
+            prose[inside] += size if size >= _PARAGRAPH else 0
+        else:
+            pending.extend((child, inside) for child in _children(node))
+    return prose[0] > prose[1] and 5 * prose[0] >= page_text
+
+
 def _aside_table_article(body, tables: dict):
     """Keep a sole article with a multirow data table, excluding its surrounding sidebar."""
     for table in body.css("body > aside > article > table"):
@@ -908,7 +1151,7 @@ def _repeated(size: int, text: str) -> int:
 def _prepare_destinations(parser, links: bool) -> None:
     """Trim link and image addresses, resolve them against `<base href>`, use the first `srcset` URL, name icon links
     by `aria-labelledby` and hide permalinks of a sign or an icon. Without `links`, every href goes."""
-    base = next((href for node in parser.css("base[href]") if (href := (node.attributes["href"] or "").strip())), "")
+    base = next((href for node in parser.css("base[href]") if (href := (node.attributes.get("href") or "").strip())), "")
     base = base if len(base) <= 2048 and _target(base)[0] in ("relative", "external") else ""
     spoken, silent, named, size = set(), [], [], 0
     for node in parser.css("a[href], img"):
@@ -924,7 +1167,9 @@ def _prepare_destinations(parser, links: bool) -> None:
                         part.decompose()               # a heading that names another link leaves its sign out
                 continue
             if not links:
-                del node.attrs["href"]
+                node.attrs["data-href"] = source
+                if "href" in attributes:               # `[href]` also finds the `xlink:href` of an SVG link
+                    del node.attrs["href"]
                 continue
             if labels := _labels(node):
                 named.append((node, labels))
@@ -970,13 +1215,26 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     body = parser.body
     landmarks = {}
     visible = not any(_hidden(parent) for parent in _ancestors(body))
+    if article:
+        _show_streamed(body)
     heading, roots = _article_roots(body, landmarks) if article and visible else ([], [])
     for root in roots:
         _skip_navigation(root, landmarks)
-    tables = _prepare_tables(_table_layouts(body, {root.mem_id for root in roots}), landmarks)
+    page_text = _text_size(body, landmarks) if article and visible else 0
+    if (2 * sum(_text_size(root, landmarks) for root in heading + roots) < page_text
+            or roots and _misses_prose(body, roots, landmarks, page_text)):
+        heading, roots = [], []                        # the main text is not, or not only, in this selection
+    layouts = _table_layouts(body, {root.mem_id for root in roots})
+    data = {table.mem_id for table, (*_, layout, _reached) in layouts.items() if not layout}
+    menus = set() if roots else landmarks.get("skipped", set())
+    if article and visible and (cuts := _furniture(roots or [body], landmarks, data) | menus):
+        landmarks.setdefault("skipped", set()).update(cuts)
+        tally["article_cuts"] = len(cuts)
+    tables = _prepare_tables(layouts, landmarks)
     aside_article = _aside_table_article(body, tables) if visible and tables and not roots else None
     if article and aside_article is not None:
-        roots = [aside_article]
+        page_text += (aside_text := _text_size(aside_article, landmarks))
+        roots = [aside_article] if 2 * aside_text >= page_text else []
     title = next((label for node in parser.head.css("title")
                   if (label := _SPACE.sub(" ", node.text()).strip())), "Untitled")
     counts = tally["text_regions"], tally["tables"]
@@ -985,8 +1243,13 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         blocks = [block for root in heading for block in _html_blocks(root, tally, tables, landmarks)] + blocks
     elif article:
         tally["article_fallback"] = True
-        landmarks.pop("skipped", None)
-        blocks = []
+        if roots:                                      # the selection shows nothing, so its cuts mean nothing
+            landmarks.pop("skipped", None)
+            tally.pop("article_cuts", None)
+        blocks, heading, roots = [], [], [body, *filter(None, [aside_article])]
+    if article:
+        kept = sum(_text_size(root, landmarks) for root in heading + roots)
+        tally["article_share"] = round(kept / page_text, 2) if page_text else 1.0
     if visible and not blocks:
         blocks = _html_blocks(body, tally, tables, landmarks, aside_article=aside_article)
     return title, blocks
@@ -1007,7 +1270,8 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
     selected = article and "article_fallback" not in tally
     omissions = ((ARTICLE_OMISSION,) if selected else ()) + (() if links else (LINKS_OMISSION,))
     rendered = _assemble(path, ROUTE.name, ROUTE.unit_kind, 1, [(1, title, blocks)], tally,
-                         not_carried=ROUTE.not_carried + omissions, preserve_unicode=True, escaped=True)
+                         not_carried=ROUTE.not_carried + omissions, preserve_unicode=True, escaped=True,
+                         found=(_CUTS % tally["article_cuts"],) if "article_cuts" in tally else ())
     if len(rendered[0].encode("utf-8")) > _MARKDOWN_BYTE_LIMIT:
         raise BrewdocError("HTML Markdown byte limit exceeded: %d" % _MARKDOWN_BYTE_LIMIT)
     return rendered

@@ -5,9 +5,9 @@ Choose the way that fits you.
 | You have | Use | Works on |
 |---|---|---|
 | Python 3.12 or newer | [pip](#pip), [uv](#uv) or [pipx](#pipx) | Windows, macOS, Linux |
-| Node.js 24.21 to 26 | [npm](#npm-and-npx) | macOS with Apple Silicon, Linux x64. After 0.12.1 also Linux ARM64 and Alpine |
+| Node.js 24.21 to 26 | [npm](#npm-and-npx) | macOS with Apple Silicon, Linux x64 and ARM64, Alpine |
 | Homebrew | [Homebrew](#homebrew) | macOS 15 or newer with Apple Silicon, Linux x64 |
-| None of these | [Standalone download](#standalone) or [one line in a Dockerfile](#containers) | Windows x64, macOS with Apple Silicon, Linux x64. After 0.12.1 also Linux ARM64 and Alpine |
+| None of these | [Standalone download](#standalone) or [one line in a Dockerfile](#containers) | Windows x64, macOS with Apple Silicon, Linux x64 and ARM64, Alpine |
 
 Every way installs the same program, including the engine for web pages with scripts. After the installation local files are converted offline, and nothing is downloaded later.
 
@@ -26,7 +26,7 @@ macOS and Linux, in a folder of its own:
 
 ```sh
 python3.12 -m venv brewdoc-env
-brewdoc-env/bin/python -m pip install "brewdoc==0.12.1"
+brewdoc-env/bin/python -m pip install "brewdoc==0.13.0"
 brewdoc-env/bin/brewdoc report.pdf --out report.md
 ```
 
@@ -34,13 +34,13 @@ Windows PowerShell:
 
 ```powershell
 py -3.12 -m venv brewdoc-env
-.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.12.1"
+.\brewdoc-env\Scripts\python.exe -m pip install "brewdoc==0.13.0"
 .\brewdoc-env\Scripts\brewdoc.exe report.pdf --out report.md
 ```
 
 - **Update:** the same install command with `"brewdoc==X.Y.Z"`.
 - **Remove:** delete the folder `brewdoc-env`.
-- **Container:** `RUN pip install brewdoc==0.12.1` in an image with Python 3.12.
+- **Container:** `RUN pip install brewdoc==0.13.0` in an image with Python 3.12.
 - `python -m brewdoc` works like `brewdoc`. Old commands with `brewdoc[render-js]` still work, the addition changes nothing.
 
 ## uv
@@ -50,13 +50,13 @@ Needs [uv](https://docs.astral.sh/uv/getting-started/installation/), which also 
 Run it once without installing:
 
 ```sh
-uvx --python 3.12 --from "brewdoc==0.12.1" brewdoc report.pdf --out report.md
+uvx --python 3.12 --from "brewdoc==0.13.0" brewdoc report.pdf --out report.md
 ```
 
 Install it as a command:
 
 ```sh
-uv tool install --python 3.12 "brewdoc==0.12.1"
+uv tool install --python 3.12 "brewdoc==0.13.0"
 uv tool update-shell
 ```
 
@@ -71,7 +71,7 @@ Open a new terminal, so that it finds the command.
 Needs [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) and Python 3.12.
 
 ```sh
-pipx install --python 3.12 "brewdoc==0.12.1"
+pipx install --python 3.12 "brewdoc==0.13.0"
 pipx ensurepath
 ```
 
@@ -85,13 +85,13 @@ Open a new terminal, so that it finds the command.
 Needs Node.js 24.21 to 26. The package brings its own Python. Keep optional packages switched on, because the program is in one of them.
 
 ```sh
-npm install --global brewdoc@0.12.1
+npm install --global brewdoc@0.13.0
 ```
 
 Run it once without installing:
 
 ```sh
-npx --yes --package brewdoc@0.12.1 brewdoc report.pdf --out report.md
+npx --yes --package brewdoc@0.13.0 brewdoc report.pdf --out report.md
 ```
 
 - **Update:** `npm install --global brewdoc@X.Y.Z`
@@ -114,20 +114,20 @@ Download the archive for your system, check it and unpack it. Keep the whole fol
 macOS with Apple Silicon:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1/brewdoc-0.12.1-macos-arm64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1/SHA256SUMS"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.13.0/brewdoc-0.13.0-macos-arm64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.13.0/SHA256SUMS"
 shasum -a 256 --ignore-missing -c SHA256SUMS
-tar -xzf brewdoc-0.12.1-macos-arm64.tar.gz
+tar -xzf brewdoc-0.13.0-macos-arm64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
 Linux x64:
 
 ```sh
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1/brewdoc-0.12.1-linux-x64.tar.gz"
-curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1/SHA256SUMS"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.13.0/brewdoc-0.13.0-linux-x64.tar.gz"
+curl -fLO "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.13.0/SHA256SUMS"
 sha256sum --ignore-missing -c SHA256SUMS
-tar -xzf brewdoc-0.12.1-linux-x64.tar.gz
+tar -xzf brewdoc-0.13.0-linux-x64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
@@ -136,8 +136,8 @@ Go on only if the check prints `OK` behind the archive name.
 Windows PowerShell:
 
 ```powershell
-$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.12.1"
-Invoke-WebRequest "$base/brewdoc-0.12.1-windows-x64.zip" -OutFile brewdoc.zip
+$base = "https://github.com/kochetkov-ma/brewdoc/releases/download/v0.13.0"
+Invoke-WebRequest "$base/brewdoc-0.13.0-windows-x64.zip" -OutFile brewdoc.zip
 Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
 (Get-FileHash brewdoc.zip).Hash.ToLower()
 Select-String "windows-x64.zip" SHA256SUMS
@@ -154,7 +154,7 @@ Go on only if the two long values are equal.
 
 ## Containers
 
-Every release after 0.12.1 has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image:
+Every release from 0.13.0 on has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image:
 
 ```dockerfile
 # Debian and Ubuntu
@@ -194,8 +194,8 @@ It adds `/usr/local/lib/brewdoc` and `/usr/local/bin/brewdoc`. Check it with `RU
 | Windows x64 | Yes | Standalone, for Windows 10 or later, tested on Windows Server 2025 |
 | macOS, Apple Silicon | Yes | Yes, tested on macOS 15 |
 | Linux x64 with glibc (Debian, Ubuntu) | Yes | Yes, with glibc 2.28 or newer: RHEL 8 and 9, Amazon Linux 2023, Debian 12, Ubuntu 22.04 and later |
-| Linux ARM64 with glibc | Yes | Standalone and npm after 0.12.1, with glibc 2.28 or newer |
-| Alpine Linux, x64 and ARM64 | Yes | Standalone and npm after 0.12.1, for Alpine 3.22 or newer |
+| Linux ARM64 with glibc | Yes | Standalone and npm, with glibc 2.28 or newer |
+| Alpine Linux, x64 and ARM64 | Yes | Standalone and npm, for Alpine 3.22 or newer |
 | Intel Mac | Not tested and not supported. Web pages convert without scripts | No |
 | Windows ARM64, 32-bit systems | Not supported | No |
 

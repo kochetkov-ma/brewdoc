@@ -239,6 +239,10 @@ WRITE = '<script>document.getElementById("rows").textContent="Station 9"</script
 RECORD = ('<article><p id="catalog">%s</p><header><h1>Salem</h1></header><section hidden><h2>About</h2></section></article>'
           "<footer>About</footer>")
 MODULE, DEFER, APP = ('<script %s src="/boot.js"></script>' % kind for kind in ("type=module", "defer", ""))
+OTHER_LABELS = ("Wird geladen", "Daten werden geladen\u2026", "Lade Daten...", "Laden\u2026", "Bitte warten", "Chargement en cours", "Chargement des prix\u2026",
+                "Veuillez patienter\u2026", "Cargando", "Cargando precios...", "Por favor, espere", "Carregando\u2026", "A carregar", "Aguarde\u2026",
+                "\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430\u2026", "\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u0442\u0441\u044f",
+                "\u041f\u043e\u0436\u0430\u043b\u0443\u0439\u0441\u0442\u0430, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435")
 PRELOAD = "<app-root></app-root>" + '<link rel="modulepreload" href="/chunk.js">' * 3
 CONTACT = '<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class="list"></div></main>'
 LONG = "Lisbon to Porto costs 25 EUR. " * 12
@@ -258,7 +262,7 @@ STARTUP = {
     "menu and an empty main": auto("shell", "<nav>Home</nav><main></main>" + DEFER),
     "empty custom element": auto("shell", "<app-root></app-root>" + MODULE), "preloaded module": auto("shell", PRELOAD + MODULE),
     "preload beside content": auto(None, CATALOG + PRELOAD + MODULE),
-    "async module": auto(None, PRELOAD + MODULE.replace("src", "async src")),
+    "async module": auto("shell", PRELOAD + MODULE.replace("src", "async src")),
     "empty named div": auto("shell", '<div id="catalog"></div>' + APP),
     "loading its own heading": auto("shell", RECORD % "Loading <!-- -->Salem<!-- -->…" + MODULE),
     "text about loading": auto(None, RECORD % "Guide to loading Salem." + MODULE),
@@ -276,7 +280,23 @@ STARTUP = {
     "write into a button": auto(None, CATALOG + "<button>Bookmark<span id=rows></span></button>" + WRITE),
     "short page with a place to fill": auto("sparse", CONTACT + APP),
     "no place to fill": auto(None, "<main><p>Lisbon.</p></main>" + APP),
+    "module imported by an inline script": auto("shell", "<div><script>{import('/start.js').then(run)}</script></div>"),
+    "text beside an inline import": auto(None, "<main><p>Lisbon.</p><div class=list></div></main><script>import('/start.js')</script>"),
+    "inline script without an import": auto(None, "<nav>Home</nav><script>important('/start.js')</script>"),
+    "only a loading label": auto("shell", "<header>Shop</header><nav>Home</nav><main><div class=spin>Loading...</div></main>" + APP),
+    "loading label without scripts": auto(None, "<main><p>Loading...</p></main>"),
+    "loading label beside a tracker": auto(None, "<p>Loading...</p><script src=https://www.google-analytics.com/a.js></script>"),
+    "loading label below a short text": auto("sparse", "<div>Shop</div><p>Loading\u2026</p>" + APP),
+    "loading labels in other languages": auto("shell", "".join("<p>%s</p>" % text for text in OTHER_LABELS) + APP),
+    "foreign label over a written place": auto("shell", "<main><p id=rows>Wird geladen\u2026</p></main>" + WRITE),
+    "foreign label below a heading": auto("shell", "<main><h1>Preise</h1><p>Lade Preise\u2026</p></main>" + APP),
+    "loading label beside 400 characters": auto("sparse", "<main><p>%s</p><span>Loading</span></main>" % LONG + APP),
+    "loading label beside 1,000 characters": auto(None, "<main><p>%s</p><span>Loading</span></main>" % (LONG * 3) + APP),
+    "heading and button about loading": auto(None, "<main><h1>Loading</h1><p>Lisbon.</p><button>Loading</button></main>" + APP),
     "place beside 300 characters": auto(None, "<main><p>%s</p><div class=list></div></main>" % LONG + APP),
+    **{"ordinary text: " + text: auto(None, "<main><p>%s</p></main>" % text + APP) for text in (
+        "Laden", "Lade", "Chargement", "\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430", "Laden der Woche...", "Das Auto wird geladen",
+        "Cargando la mochila con agua", "Esperem.")},
     "only a tracker": auto(None, CONTACT + "<script src=https://www.google-analytics.com/a.js></script>"),
     "only an inline script": auto(None, CONTACT + "<script>1</script>"),
     "place outside main": auto(None, "<main><p>Lisbon.</p></main><footer><div class=list></div></footer>" + APP),
@@ -297,6 +317,8 @@ STARTUP = {
     "footer notice, waiting picture": auto("shell", "<main>%s<div><img src=wait.gif></div></main>" % LONG + FOOTER),
 }
 
+SCORE = '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>'
+BOXED = '<p>Verify.</p><div class="%s" data-sitekey="k"></div><script>tag.src="https://%s"</script>'
 WAITING = '<script src="/app.js"></script><p>Enable JavaScript</p>'
 EMPTY = "<div id=app></div>" + APP
 OUTDATED = "<h1>Your browser is unsupported, sorry.</h1><p>Use a recent version of Firefox.</p>"
@@ -314,6 +336,9 @@ SCRIPTED = {
     "notice for old browsers": after("shell", EMPTY, OUTDATED),
     "one line for old browsers": after("shell", EMPTY, "<p>Please upgrade your browser.</p>"),
     "notice with a long help text": after("shell", EMPTY, OUTDATED + "<p>%s</p>" % LONG),
+    "robot question of a score check": after("recaptcha", EMPTY, "<p>Verify that you are not a robot.</p>" + SCORE),
+    "score check beside content": after(None, EMPTY + SCORE, "<p>%s</p>" % LONG + SCORE),
+    "nothing but a box": after("recaptcha", EMPTY, BOXED % ("g-recaptcha", "www.google.com/recaptcha/api.js") + EMPTY),
     "content with such a line": after(None, EMPTY, "<h1>Fares</h1><p>%s</p><p>Please upgrade your browser.</p>" % LONG),
     "long page with such a heading": after(None, EMPTY, "<p>%s</p>" % (LONG * 3) + OUTDATED),
     "page about browsers": after(None, "<main><p>Update your browser: how to do it.</p></main>" + APP,
@@ -507,6 +532,9 @@ def test_snapshot_freezes_targets_charset_and_base():
         "frames with an ad marker": ('<frameset itemscope itemtype="https://schema.org/WPAdBlock"></frameset>',
                                      b'<html><head></head><frameset itemscope="" itemtype="https://schema.org/WPAdBlock">'
                                      b"</frameset></html>", PAGE),
+        "SVG links": ('<svg><base xlink:href="/b"></base><a xlink:href="/x"><text>a</text></a></svg><base href="c/"><a href="d">b</a>',
+                      b'<html><head></head><body><svg><base xlink:href="/b"></base><a xlink:href="/x"><text>a</text></a></svg>'
+                      b'<base href="https://example.com/c/"><a href="https://example.com/c/d">b</a></body></html>', "https://example.com/c/"),
         "embedded style": ("<style>.old{display:none}</style><p class=old>5</p>", b"<html><head><style>.old{display:none}</style>"
                            b'</head><body><p class="old" hidden="">5</p></body></html>', PAGE)}
     # WHEN each is frozen
@@ -546,13 +574,14 @@ def test_script_gain_counts_every_part_a_reader_had():
     pages = {
         "filled": (CONTACT, filled, (True, False)), "nothing added": (CONTACT, CONTACT, (None, False)),
         "closed answer": (answer % ("", ""), answer % ("", ""), (None, False)),
-        "closed answer and more": (answer % ("", ""), answer % ("", "<p>More</p>"), (False, False)),
-        "opened answer": (answer % ("", ""), answer % (" open", ""), (True, False)),
+        "closed answer and more": (answer % ("", ""), answer % ("", "<p>More</p>"), (True, False)),
+        "opened answer": (answer % ("", ""), answer % (" open", ""), (None, False)),
         "replaced": (CONTACT, "<main><h1>Session expired</h1></main>", (False, False)),
         "loading label replaced": ("<h1>Offers</h1><p>Loading prices...</p>", "<h1>Offers</h1><p>Kettle 25 EUR</p>", (True, False)),
         "text about loading replaced": ("<p>Loading dock opens at 9.</p>", "<p>Offers of the week</p>", (False, False)),
         "still loading": (CONTACT, CONTACT.replace("></div>", ">Loading...</div>"), (None, True)),
         "picture removed": ("<p>Map</p><img src=/a.png alt=Porto>", "<p>Map</p><p>New</p>", (False, False)),
+        "link to nowhere": ("<a href=/a.pdf>Fares</a>", "<a href=#>Fares</a><p>New</p>", (False, False)),
         "link lost": ("<a href=/a.pdf>Fares</a>", "<a href='javascript:void(0)'>Fares</a><p>New</p>", (False, False)),
         "table flattened": ("<table><tr><td>1<td>2</table>", "<p>1 2</p><p>New</p>", (False, False)),
         "sign lost": ("<p>Oslo \u22125 degrees</p>", "<p>Oslo 5 degrees</p>", (False, False)),
@@ -577,3 +606,70 @@ def test_full_receipt_keeps_every_entry_about_the_whole_page():
     assert ([error["category"] for error in acquisition["errors"]], acquisition["error_count"]) == (
         ["script_resource_failed"] * 13 + ["capture_timeout", "csp_policy_unsupported", "content_not_confirmed"], 32), \
         "a reader must see why the page is in doubt"
+
+
+SETTINGS = "<main><h1>Explore projects</h1><p>42 projects match.</p></main><script>window.gon={address:'%s'}</script>"
+FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"></iframe>'
+
+
+@pytest.mark.parametrize("decision,body", [
+    pytest.param(None, SETTINGS % "https://www.recaptcha.net/recaptcha/api.js", id="recaptcha-in-settings"),
+    pytest.param(None, SETTINGS % "https://js.hcaptcha.com/1/api.js", id="hcaptcha-in-settings"),
+    pytest.param(None, SETTINGS % "https://challenges.cloudflare.com/turnstile/v0/api.js", id="turnstile-in-settings"),
+    pytest.param(None, SETTINGS % "https://a1.us-east-1.token.awswaf.com/a1/challenge.js", id="aws-in-settings"),
+    pytest.param(None, '<h1>Forms</h1><p>We use <a href="https://www.hcaptcha.com/">hcaptcha.com</a>.</p>', id="link-to-a-captcha"),
+    pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1", id="recaptcha-frame"),
+    pytest.param("hcaptcha", FRAME % "//newassets.hcaptcha.com/captcha/v1/a/static/hcaptcha.html", id="hcaptcha-frame"),
+    pytest.param("cloudflare", FRAME % "https://challenges.cloudflare.com/turnstile/v0/b", id="turnstile-frame"),
+    pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.recaptcha.net/recaptcha/api.js"></script>', id="recaptcha-script"),
+    pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.google.com/recaptcha/api.js?onload=a&amp;render=explicit"></script>', id="recaptcha-box"),
+    pytest.param(None, "<p>%s</p>" % LONG + '<script src="https://www.recaptcha.net/recaptcha/enterprise.js?hl=en&amp;render=6LcA-b_1"></script>'
+                 '<script src="https://www.gstatic.com/recaptcha/releases/a1/recaptcha__en.js"></script>'
+                 '<iframe src="https://www.recaptcha.net/recaptcha/enterprise/anchor?k=6LcA-b_1&amp;size=invisible&amp;cb=1"></iframe>', id="recaptcha-score"),
+    pytest.param("recaptcha", "<p>Please verify that you are not a robot to continue.</p>" + SCORE, id="robot-question-with-a-score"),
+    pytest.param("recaptcha", "<p>Please verify that you are not a robot to continue. %s</p>" % LONG + SCORE, id="long-robot-question-with-a-score"),
+    pytest.param("recaptcha", '<h1>One moment, we verify your visit</h1><form id="f" action="/v" method="post"></form>' + SCORE
+                 + '<script>document.getElementById("f").submit()</script>', id="form-that-sends-itself"),
+    pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1&amp;size=invisible", id="lone-invisible-frame"),
+    pytest.param("recaptcha", "<p>%s</p>" % LONG + '<div class="g-recaptcha"></div>' + SCORE, id="score-script-beside-a-box"),
+    pytest.param("recaptcha", SCORE, id="nothing-but-a-score-script"),
+    pytest.param("recaptcha", '<div id="app"></div>' + SCORE, id="empty-mount-and-a-score-script"),
+    pytest.param("hcaptcha", '<div id="app"></div><script src="https://js.hcaptcha.com/1/api.js"></script>', id="empty-mount-and-hcaptcha"),
+    pytest.param("shell", SCORE + '<script src="/app.js"></script>', id="empty-page-with-its-own-script"),
+    pytest.param("shell", "<p>Press.</p>" + SCORE + '<script src="/app.js"></script>', id="short-page-with-its-own-script"),
+    pytest.param("recaptcha", BOXED % ("g-recaptcha", "www.google.com/recaptcha/api.js"), id="recaptcha-box-with-a-late-script"),
+    pytest.param("hcaptcha", BOXED % ("h-captcha", "js.hcaptcha.com/1/api.js"), id="hcaptcha-box-with-a-late-script"),
+    pytest.param("cloudflare", BOXED % ("cf-turnstile", "challenges.cloudflare.com/turnstile/v0/api.js"), id="turnstile-box-with-a-late-script"),
+    pytest.param(None, "<h1>How checks work</h1><p>A check sets _cf_chl_opt or gokuProps, adds __cf_chl_f_tk or loads "
+                 "/.well-known/ddos-guard/check.js.</p>", id="article-about-checks"),
+    pytest.param("ddos-guard", '<p>One moment.</p><script src="/.well-known/ddos-guard/js-challenge/index.js"></script>', id="ddos-guard-script"),
+    pytest.param("aws-waf", '<p>One moment.</p><script>window.gokuProps={"key":"a"}</script>', id="aws-settings"),
+    pytest.param("cloudflare", '<p>A verificar se é humano.</p><form action="/?__cf_chl_f_tk=a"></form>'
+                 '<script>window._cf_chl_opt={cType:"managed"}</script>', id="cloudflare-form-in-another-language"),
+    pytest.param(None, '<p>Fares.</p><script>window.__CF$cv$params={r:"a"};tag.src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"</script>',
+                 id="cloudflare-watching-an-ordinary-page"),
+    pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1"
+                 + '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>', id="recaptcha-score-and-frame"),
+])
+def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
+    # GIVEN a short page with a captcha address in its settings, a link, a script or a frame
+    # WHEN it is checked
+    found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto").kind
+    # THEN only an address that the page loads counts
+    assert found == decision, "a captcha address in plain text must not refuse a readable page, and a loaded one must"
+
+
+@pytest.mark.parametrize("starts,body", [
+    pytest.param("shell", '<div class="page"></div><script src="/app.js"></script>', id="mount-without-a-name"),
+    pytest.param("shell", '<div class="page"><div></div></div><script async src="/app.js"></script>', id="nested-mount"),
+    pytest.param("shell", '<script type="module" src="/app.js"></script>', id="script-alone"),
+    pytest.param(None, '<div class="page"></div>', id="no-script"),
+    pytest.param(None, '<div class="page"></div><script type="application/json" src="/data.json"></script>', id="data-only"),
+    pytest.param(None, "<p>%s</p>" % LONG + '<script src="/app.js"></script>', id="readable-page"),
+])
+def test_page_without_readable_text_starts_the_scripts_it_links(starts, body):
+    # GIVEN a page with or without readable text and with or without a linked script
+    # WHEN Auto checks it
+    found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto").kind
+    # THEN an empty page that links a script needs it
+    assert found == starts, "an empty page must start its linked scripts instead of being refused as unreadable"

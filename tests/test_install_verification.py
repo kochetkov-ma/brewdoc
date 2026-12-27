@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -20,6 +21,8 @@ import types
 import zipfile
 
 import pytest
+
+from brewdoc._urljs import GLUE_FILES
 
 CHECKOUT = Path(__file__).resolve().parents[1]
 HELPER = CHECKOUT / ".github/workflows/verify_install.py"
@@ -724,8 +727,8 @@ def test_url_runtime_counts_the_real_engine_package_and_the_bundled_scripts(monk
     rows = [row for row in csv.reader(engine.read_text("RECORD").splitlines()) if not row[0].endswith(".pyc")]
     assert sum(name.endswith(".so") for name, *_rest in rows) == 1, "the package brings one native engine"
     recorded = {Path(verification.os.path.normpath(engine.locate_file(name))): size for name, _digest, size in rows}
-    bundled = [source / "brewdoc" / name for name in (
-        "_urljs/glue.js", "_vendor/linkedom-worker.js", "_vendor/quickjs-windows-x64.dll", "_vendor/quickjs-windows-x64-LICENSE.txt")]
+    bundled = [*GLUE_FILES, *(source / "brewdoc" / name for name in (
+        "_vendor/linkedom-worker.js", "_vendor/quickjs-windows-x64.dll", "_vendor/quickjs-windows-x64-LICENSE.txt"))]
     expected = {path: int(size or path.stat().st_size) for path, size in recorded.items()}  # RECORD has no size for itself
     expected |= {path: path.stat().st_size for path in bundled}
     monkeypatch.setattr(verification.sys, "prefix", source.anchor)
@@ -745,8 +748,9 @@ def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
     # THEN recipe and notice name exactly these files and their upstream archives
     assert (library, f"Included worker SHA256: {library}\n" in notices[0], f"Archive SHA256: {worker.LINKEDOM[1]}\n" in notices[0],
             reader.identity(files), "LICENSE.txt" in files,
-            f"Source: {reader.SOURCE}\nArchive SHA256: {reader.SOURCE_SHA256}\n" in notices[1]) == (
-        worker.WORKER_SHA256, True, True, reader.COPY_SHA256, True, True), "no unreviewed or edited copy may ship under the old notice"
+            f"Source: {reader.SOURCE}\nArchive SHA256: {reader.SOURCE_SHA256}\n" in notices[1],
+            re.findall(r"^The tables in brewdoc/(\S+) are a selection from this data\.\n\nUNICODE LICENSE V3$", notices[0], re.M)) == (
+        worker.WORKER_SHA256, True, True, reader.COPY_SHA256, True, True, ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
 
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
@@ -958,8 +962,8 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
 
 
 @pytest.mark.parametrize("pack,limit,details", [
-    (prepare_sized_pair, 1_110_000, ["brewdoc.whl"]),
-    (prepare_sized_pair, 1_100_000, ["brewdoc.tar.gz"]),
+    (prepare_sized_pair, 1_220_000, ["brewdoc.whl"]),
+    (prepare_sized_pair, 1_160_000, ["brewdoc.tar.gz"]),
     (pack_sized_bundle, 18_600_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
     (pack_sized_bundle, 17_800_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
     (pack_sized_bundle, 17_400_000, ["brewdoc-windows-x64.zip", "windows-x64"]),

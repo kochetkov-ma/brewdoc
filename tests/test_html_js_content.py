@@ -27,22 +27,29 @@ UNSUPPORTED = {'error': 'request_headers_unsupported'}
 def test_only_fixed_request_headers_reach_the_host():
     # GIVEN requests with permitted, forged, doubled and misplaced headers
     marker = {'X-Requested-With': 'XMLHttpRequest'}
+    full = {'x-%02d' % number: 'a' * 1020 for number in range(16)}  # 16 KiB of names and values
     data, other = 'https://fixture.test/data', 'https://elsewhere.test/data'
 
-    def sent(marked):
+    def sent(marked, url=data, **own):
         """Return the only record that may reach the transport."""
-        return [{'url': data, 'kind': 'api', 'origin': 'https://fixture.test', 'requested_with': marked}]
+        return [{'url': url, 'kind': 'api', 'origin': 'https://fixture.test', 'requested_with': marked, **own}]
 
     cases = {
         'any-type': ({'Accept': '*/*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
-        'json-type': ({'Accept': 'application/json, text/plain, */*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
+        'json-type': ({'Accept': 'application/json, text/plain, */*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={
+            'accept': 'application/json, text/plain, */*'}))),
         'marker': ({'Accept': '*/*', **marker}, 'api', data, ({**ANSWERED, 'url': data}, sent(True))),
         'authorization': ({'Authorization': 'secret'}, 'api', data, (UNSUPPORTED, [])),
         'cookie': ({'Cookie': 'secret'}, 'api', data, (UNSUPPORTED, [])),
-        'other-type': ({'Accept': 'text/html'}, 'api', data, (UNSUPPORTED, [])),
-        'forged-marker': ({'X-Requested-With': 'forged'}, 'api', data, (UNSUPPORTED, [])),
+        'other-type': ({'Accept': 'text/html'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'accept': 'text/html'}))),
+        'own-name': ({'X-Client': 'web'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'x-client': 'web'}))),
+        'own-name-with-a-number': ({'X-Client': 1}, 'api', data, (UNSUPPORTED, [])),
+        'other-marker': ({'X-Requested-With': 'other'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'x-requested-with': 'other'}))),
+        'most-headers': (full, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers=full))),
+        'too-many-headers': ({**full, 'y': ''}, 'api', data, (UNSUPPORTED, [])),
         'doubled': ({'Accept': '*/*', 'accept': '*/*'}, 'api', data, (UNSUPPORTED, [])),
-        'marker-to-another-site': (marker, 'api', other, (UNSUPPORTED, [])),
+        'marker-to-another-site': (marker, 'api', other, (
+            {'error': 'cors_denied'}, sent(False, other, headers={'x-requested-with': 'XMLHttpRequest'}))),
         'marker-on-a-script': (marker, 'script', data, (UNSUPPORTED, [])),
         'marker-on-a-module': (marker, 'module', data, (UNSUPPORTED, [])),
     }
@@ -56,8 +63,32 @@ def test_only_fixed_request_headers_reach_the_host():
 
     # WHEN each request passes the host boundary
     found, expected = outcomes(cases, ask)
-    # THEN no header of the page itself reaches the transport
-    assert found == expected, 'only exact reviewed header values may be sent, and only by the host'
+    # THEN only data requests carry headers of the page, and none that names a user or is not well formed
+    assert found == expected, 'the parent must decide which headers of a page may be sent'
+
+
+def test_request_with_cookies_is_sent_without_them_and_read_only_by_name():
+    # GIVEN requests that ask for cookies, and answers with different permissions
+    own, other, origin = 'https://fixture.test/data', 'https://elsewhere.test/data', 'https://fixture.test'
+    name, cookies = 'Access-Control-Allow-Origin', ('Access-Control-Allow-Credentials', 'true')
+    cases = {'own-site': ('include', own, (), 'content'), 'named-site': ('include', other, ((name, origin), cookies), 'content'),
+             'any-site': ('include', other, ((name, '*'), cookies), 'cors_denied'),
+             'named-site-without-cookies': ('include', other, ((name, origin),), 'cors_denied'),
+             'named-site-with-two-answers': ('include', other, ((name, origin), cookies, cookies), 'cors_denied'),
+             'no-cookies-asked': ('omit', other, ((name, '*'),), 'content'), 'unknown-word': ('all', own, (), 'request_options_unsupported')}
+    sent = []
+
+    def ask(credentials, url, headers):
+        """Return what the page may read, or why it may not, and keep what reached the transport."""
+        answer = htmljs._host_response({'url': url, 'credentials': credentials}, lambda record: (sent.append(record), {
+            'headers': headers, 'body': b'content', 'final_url': record['url']})[1], origin + '/', origin + '/')
+        return answer.get('error') or answer['body']
+
+    # WHEN each passes the host boundary
+    found, expected = outcomes(cases, ask)
+    # THEN another site must name the page and allow cookies, and no request says that cookies were asked for
+    assert (found, sent) == (expected, [{'url': cases[row][1], 'kind': 'api', 'origin': origin, 'requested_with': False}
+                                        for row in list(cases)[:-1]]), 'asking for cookies must never weaken a check or send one'
 
 
 def test_controlled_xhr_marker_is_stripped_on_every_cross_origin_redirect(monkeypatch):

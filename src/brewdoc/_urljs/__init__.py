@@ -1,6 +1,47 @@
 """Private installed JavaScript capture assets."""
 
+from pathlib import Path
+
 QUICKJS_PACKAGE = "0.18.0.2"
 QUICKJS_ENGINE = "0.18.0"
 WINDOWS_DLL_SHA256 = "43e6f8785be497add2a62f08d62d4ed86c2bcf39d540b3052f90f7c877d1262c"
 LINKEDOM_VERSION = "0.18.14"
+# Limits of the worker. On Linux the process limit covers all addresses, so it is far above the memory for scripts.
+HEAP_LIMIT = 128 * 1048576
+PROCESS_LIMIT = 448 * 1048576
+# Nested calls get a RangeError at the first size, before they reach the end of the thread. The rest is for callbacks.
+SCRIPT_STACK = 8 * 1048576
+THREAD_STACK = SCRIPT_STACK + 262144
+STEP_SECONDS = 2.0
+STORAGE_LIMIT = 1048576
+
+# The browser layer in load order. All files share one function scope, so this order is part of the behavior.
+GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
+    "core.js",     # saved built-ins, containers of the host, shared state, reading nodes
+    "cause.js",    # first cause of an incomplete page, with positions from the engine
+    "parser.js",   # first parse in steps, missing head and body
+    "storage.js",  # UTF-8 size, localStorage and sessionStorage
+    "address.js",  # strict HTTP address parser, copy of history state
+    "nodes.js",    # live child lists, markup, walkers, choice of a select
+    "components.js",  # callbacks of custom elements, slots
+    "dom.js",      # missing classes and members of LinkeDOM
+    "events.js",   # listeners and the way of an event through the page
+    "history.js",  # document base, location, link clicks, refresh, history
+    "url.js",      # URL and URLSearchParams
+    "network.js",  # Headers, abort signals, Request, fetch
+    "names.js",    # timers, text encoding, cloning, messages, observers, random numbers
+    "streams.js",  # ReadableStream of the page's own data
+    "response.js",  # Response
+    "browser.js",  # databases, fonts, times, digest, members of document and navigator
+    "kinds.js",  # events, files, connections and other common names, members of window and document
+    "elements.js",  # members of tables, forms, media, drawings and text
+    "formats.js",  # number, date and sort formats of Intl: English ones, neutral ones for the rest
+    "boot.js",     # canvas, installation of all names on the page, XMLHttpRequest
+    "host.js",     # calls of the worker: scripts, timers, requests, shadow trees
+))
+
+
+def glue_source() -> str:
+    """Join the browser layer into the one function that its files share."""
+    return "(function () {\n  const STORAGE_LIMIT = %d;\n" % STORAGE_LIMIT + "\n".join(
+        path.read_text(encoding="utf-8") for path in GLUE_FILES) + "})();\n"

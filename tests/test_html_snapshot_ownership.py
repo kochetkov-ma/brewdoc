@@ -1,4 +1,4 @@
-"""Preserve native descriptor ownership across Python allocation failures."""
+"""Free every native descriptor of the writer exactly once."""
 
 from collections import Counter
 import json
@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from brewdoc import htmljs
-from brewdoc._urljs import native as native_module
+from brewdoc._urljs import glue_source, native as native_module
 
 
 pytestmark = pytest.mark.skipif(sys.platform != 'linux', reason='Native ownership proofs require isolated Linux.')
@@ -22,12 +22,9 @@ def healthy_native():
     worker = Path(htmljs.__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text()
     bundle, marker, suffix = worker.rpartition('\nexport {')
     assert (marker, suffix.endswith('};\n')) == ('\nexport {', True), 'The fixture must load the real installed DOM export boundary.'
-    glue = Path(htmljs.__file__).with_name('_urljs').joinpath('glue.js').read_text()
     with native_module.Context({}.__getitem__) as native:
-        native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'ownership-bootstrap', budget=float('inf'))
-        native.save(['__smallParseStart', '__smallParseEnd', '__smallBoot', '__smallSnapshot',
-                     '__smallRawRoot', '__smallRawCurrent', '__smallRawAdvance',
-                     '__smallRawKey', '__smallRawDependency'])
+        native.eval('(()=>{' + bundle + '\n' + glue_source() + '\n})();', 'ownership-bootstrap', budget=float('inf'))
+        native.save(['__smallParseStart', '__smallParseEnd', '__smallBoot', '__smallRawRoot', '__smallRawKey'])
         assert native.call('__smallParseStart', SOURCE) == '0', 'The ordinary input must finish its initial parse without a checkpoint.'
         assert native.call('__smallParseEnd') == '1', 'The ordinary document must finish parsing before boot.'
         native.call('__smallBoot', 'https://fixture.test/', json.dumps({'href': 'https://fixture.test/'}))
@@ -42,83 +39,39 @@ def _signature(descriptor):
                                    for field in ('value', 'getter', 'setter'))
 
 
-class _RejectingRecords(list):
-    """Reject journal growth after the native descriptor is acquired."""
-
-    def append(self, record):
-        """Leave the journal empty when its allocation fails."""
-        raise MemoryError('synthetic descriptor allocation failure')
-
-
-def test_descriptor_allocation_failure_releases_the_original_owned_fields_once(healthy_native, monkeypatch):
-    # GIVEN a real document reference owned by an ordinary paragraph descriptor.
+def test_writer_frees_every_descriptor_once_also_when_it_refuses(healthy_native, monkeypatch):
+    # GIVEN an ordinary document, and the same document after its page put a proxy between two nodes
     native = healthy_native
-    with native:
-        paragraph = native.call_raw('__ownedParagraph')
-        try:
-            descriptor = native.own_descriptor(paragraph, 'ownerDocument')
-            assert descriptor is not None, 'The ordinary paragraph must expose its owned document descriptor.'
-            assert (descriptor.value.tag, descriptor.getter.tag, descriptor.setter.tag) == (-1, 3, 3), 'The real descriptor must own one document object and no accessor references.'
-            acquired = _signature(descriptor)
-            freed = []
-            original_free = native.free_descriptor
+    native.eval("""globalThis.__break=()=>{const key=Object.getOwnPropertySymbols(document.body).find(one=>one.description==='next');
+document.body[key]=new Proxy({},{})}""", 'break')
+    native.save(['__break'])
+    acquired, freed = [], []
+    original_read, original_free = native.own_descriptor, native.free_descriptor
 
-            def free(value):
-                """Observe each actual native release before its fields are cleared."""
-                freed.append(_signature(value))
-                original_free(value)
-
-            monkeypatch.setattr(native, 'free_descriptor', free)
-            records = _RejectingRecords()
-            # WHEN Python cannot store the acquired native descriptor.
-            with pytest.raises(MemoryError, match='^synthetic descriptor allocation failure$'):
-                native._retain_descriptor(descriptor, records)
-            # THEN the original fields are freed once and no incomplete ownership entry remains.
-            assert (records, freed, tuple(getattr(descriptor, field).tag for field in ('value', 'getter', 'setter'))) == (
-                [], [acquired], (3, 3, 3),
-            ), 'Allocation failure must release exactly the acquired native fields and clear their handles.'
-        finally:
-            native.lib.JS_FreeValue(native.context, paragraph)
-    assert (native.context, native.runtime, native.allocated_bytes, native.allocations, native.handles) == (
-        None, None, 0, {}, {},
-    ), 'A failed ownership transfer must leave no native allocations or saved handles after close.'
-
-
-def test_ordinary_snapshot_retains_every_descriptor_until_serialization_and_frees_it_once(healthy_native, monkeypatch):
-    # GIVEN an ordinary document and observations of real ownership transfers and releases.
-    native = healthy_native
-    document = native.call_raw('__smallRawRoot')
-    document_descriptor = (7, ((-1, document.u.pointer), (3, None), (3, None)))
-    native.lib.JS_FreeValue(native.context, document)
-    acquired, freed, serialization = [], [], []
-    original_retain, original_free, original_call = native._retain_descriptor, native.free_descriptor, native.call
-
-    def retain(descriptor, records):
-        """Record successful ownership transfers without altering their lifetime."""
-        original_retain(descriptor, records)
-        acquired.append(_signature(descriptor))
+    def read(value, key):
+        """Record each acquired descriptor."""
+        descriptor = original_read(value, key)
+        if descriptor is not None:
+            acquired.append(_signature(descriptor))
+        return descriptor
 
     def free(descriptor):
-        """Record actual releases, including reconstructed cleanup descriptors."""
+        """Record each release before its fields are cleared."""
         freed.append(_signature(descriptor))
         original_free(descriptor)
 
-    def serialize(*arguments):
-        """Observe ownership while the real saved serializer executes."""
-        serialization.append((len(acquired), len(freed)))
-        return original_call(*arguments)
-
-    monkeypatch.setattr(native, '_retain_descriptor', retain)
+    monkeypatch.setattr(native, 'own_descriptor', read)
     monkeypatch.setattr(native, 'free_descriptor', free)
-    monkeypatch.setattr(native, 'call', serialize)
-    # WHEN the unchanged native serializer publishes the healthy document.
+    # WHEN both are written
     with native:
-        snapshot = native.snapshot()
-    # THEN all fields survive serialization and every acquired descriptor is released once.
-    assert document_descriptor in acquired, 'The snapshot must acquire the real ordinary ownerDocument reference before publishing HTML.'
-    assert (snapshot, serialization, Counter(freed)) == (
-        SOURCE, [(len(acquired), 0)], Counter(acquired),
-    ), 'The exact healthy HTML must survive with no early, missing or duplicate descriptor release.'
+        written = native.snapshot()
+        whole = Counter(freed) == Counter(acquired), native.snapshot() == written
+        native.call('__break')
+        with pytest.raises(native_module.NativeError, match='snapshot inspection refused'):
+            native.snapshot()
+    # THEN the HTML is exact, a second reading gives the same, and nothing is freed twice or left
+    assert (written, whole, Counter(freed) == Counter(acquired)) == (SOURCE, (True, True), True), \
+        'the writer must release exactly what it acquired'
     assert (native.context, native.runtime, native.allocated_bytes, native.allocations, native.handles) == (
         None, None, 0, {}, {},
-    ), 'Successful snapshot cleanup must release native allocations and saved handles completely.'
+    ), 'closing must release all native memory and saved handles'

@@ -77,7 +77,7 @@ examples:
   brewdoc report.pdf --out report.md
   brewdoc report.pdf --body-only --out report.md       no metadata or contents
   brewdoc book.xlsx --sheet Q1 --sheet Q2 --out q.md   two sheets, this order
-  brewdoc page.html --article --out page.md            main article only
+  brewdoc page.html --article --out page.md            main text only
   brewdoc --url https://example.com/ --out page.md     web page or online file
   brewdoc a.docx --out a.md --artifact inspection/report=a.json
 
@@ -104,8 +104,9 @@ spreadsheets:
                         repeat to choose several and their order
 
 HTML files and web pages:
-  --article             keep only the main article; the whole page if there is
-                        none
+  --article             keep only the main text, without link lists, cards and
+                        comments; the whole page is searched when its main
+                        part holds less than half of the text
   --no-links            keep link text, drop link addresses from the readable
                         text
 
@@ -113,8 +114,8 @@ web pages, only with --url:
   --render-js [{auto,always,never}]
                         page scripts: auto runs them when content looks
                         missing, always forces them, never turns them off; the
-                        flag alone means always; without it, auto with GET
-                        requests only
+                        flag alone means always; without it, auto without POST
+                        requests
   --no-render-js        same as --render-js never
   --fetch-css           load the page's own stylesheets to leave out text they
                         hide
@@ -145,7 +146,7 @@ not supported:
   .doc .ppt .rtf .csv and images
 
 Formats and limits:
-  https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/FORMATS.md
+  https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/FORMATS.md
 ```
 
 Up: [BrewDoc](../README.md) · Next: [Receipt](receipt.md) · [Formats](formats/README.md)

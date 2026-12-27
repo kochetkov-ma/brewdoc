@@ -125,6 +125,8 @@ def _line(route: Route, file_ok: bool, reason: str, path, tally: dict | None = N
             line["selected_sheets"] = list(selected_sheets)
         if "article_fallback" in tally:
             line["article_fallback"] = True
+        if "article_share" in tally:
+            line["article_share"] = tally["article_share"]
         if "charset_fallback" in tally:
             line["charset_fallback"] = tally["charset_fallback"]
     if inspection is not None:

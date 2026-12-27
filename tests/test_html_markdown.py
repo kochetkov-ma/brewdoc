@@ -528,11 +528,11 @@ def test_html_keeps_its_meaning_in_markdown(tmp_path, rows):
 # name: (source, body in article mode).
 ARTICLES = {
     "title-before-the-article": (
-        '<p>Out</p><h1>Title</h1><p>By line</p><article><p>Text</p></article><p>After</p>', '### Title\n\nText'),
+        '<p>Out</p><h1>Title</h1><p>By line</p><article><p>The whole story</p></article><p>After</p>', '### Title\n\nThe whole story'),
     "title-in-the-page-header": ('<header><h1>Title</h1></header><main><p>Text</p></main>', '### Title\n\nText'),
-    "two-titles-are-ambiguous": ('<h1>Site</h1><h1>Title</h1><article><p>Text</p></article>', 'Text'),
+    "two-titles-are-ambiguous": ('<h1>Site</h1><h1>Title</h1><article><p>The story</p></article>', 'The story'),
     "title-alone-is-no-article": ('<h1>Title</h1><main></main><p>Text</p>', '### Title\n\nText'),
-    "title-after-the-article": ('<article><p>Text</p></article><h1>Related</h1>', 'Text'),
+    "title-after-the-article": ('<article><p>The story</p></article><h1>Related</h1>', 'The story'),
     "menu-without-links": ('<article><nav><p>Part 2</p></nav><p>Text</p></article>', 'Part 2\n\nText'),
     "menu-of-an-article-without-readable-content": (
         '<main><nav><a href="/a">Menu</a></nav><math><semantics><annotation>x</annotation></semantics></math></main>',
