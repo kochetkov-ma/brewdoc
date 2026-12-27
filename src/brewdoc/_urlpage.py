@@ -26,7 +26,7 @@ _WEAK_CHALLENGES = {"ddos-guard": ("/.well-known/ddos-guard/",), "aws-waf": ("to
                     "generic": ("checking your browser", "проверка браузера", "проверяем браузер",
                                 "проверка вашего браузера", "please enable cookies", "вы не робот",
                                 "are you a robot")}
-# Script hosts that lose to shell evidence.
+# Captcha services: they count only in the address of a script or frame, and lose to shell evidence.
 _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
                             "challenges.cloudflare.com/turnstile"})
 # An empty app root is shell evidence only below this visible text length.
@@ -81,6 +81,7 @@ class PageCheck:
     primary_empty: bool | None = None  # None unless one primary section holds all visible text.
     linked_view: tuple | None = None  # Sparse page state beside a labelled noscript link.
     sparse: bool = False  # A readable short page that an outside script may still fill.
+    empty: bool = False  # Nothing to read without the linked scripts.
     old_browser: bool = False  # A short page that tells the reader to change the browser.
 
 
@@ -105,21 +106,34 @@ def _has_page_text(body) -> bool:
 _WORDS = re.compile(r"(?<!\w)[-+\u2212](?=[\s$\xa2-\xa5\u20a0-\u20cf]*\d)|[$\xa2-\xa5\u20a0-\u20cf]|\w+")
 
 
-def _page_parts(snapshot: bytes) -> tuple[list[str], bool]:
-    """Return what a reader gets from a snapshot, in order, and whether a loading label stands in it.
-    Words count, and a mark for each link, picture text, table row and cell; noscript text does not."""
-    parser = htmltext.LexborHTMLParser(snapshot)
+def _page_body(page: str | bytes):
+    """Parse a snapshot and return its body without code and noscript text."""
+    parser = htmltext.LexborHTMLParser(page)
     parser.strip_tags(["script", "style", "template", "noscript"])
-    parts, loading = [], False
-    for node in _page_nodes(parser.body) if parser.body is not None else ():
+    return parser.body
+
+
+def _page_units(area) -> tuple[list[tuple[str, ...]], bool]:
+    """Return what a reader gets, one tuple per text, and whether a loading label stands in it. Words count,
+    and a mark before them for each link, picture text, table row and cell."""
+    units, marks, loading = [], [], False
+    for node in _page_nodes(area) if area is not None else ():
         if node.tag == "-text" and _LOADING.fullmatch(node.text()):
             loading = True
         elif node.tag in ("-text", "img"):
             words = _WORDS.findall(node.text() if node.tag == "-text" else node.attributes.get("alt") or "")
-            parts += ["<img>", *words] if words and node.tag == "img" else words
+            if words:
+                units.append((*marks, *["<img>"] * (node.tag == "img"), *words))
+                marks = []
         elif node.tag in ("tr", "td", "th") or node.tag == "a" and htmltext._target(node.attributes.get("href"))[1]:
-            parts.append("<cell>" if node.tag in ("td", "th") else "<%s>" % node.tag)
-    return parts, loading
+            marks.append("<cell>" if node.tag in ("td", "th") else "<%s>" % node.tag)
+    return units + [tuple(marks)] * bool(marks), loading
+
+
+def _page_parts(snapshot: bytes) -> tuple[list[str], bool]:
+    """Return the words and marks of a whole snapshot in order, and whether a loading label stands in it."""
+    units, loading = _page_units(_page_body(snapshot))
+    return [part for unit in units for part in unit], loading
 
 
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
@@ -666,6 +680,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return PageCheck("login")
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
+    # A captcha counts only by an address that the page loads, never by its settings, links or text.
+    loaded = "\n".join((node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]"))
     noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
                             base=_page_base(parser, url) if sheets else None)
     if auto and scripts:
@@ -673,11 +689,11 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
                    if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
-    sparse = old_browser = False
+    sparse = empty = old_browser = False
 
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
-        return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, old_browser)
+        return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
@@ -732,7 +748,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         # Additional startup hints must never exempt a page from challenge checks.
         shell = scripts and (notice or empty_root)
         found = (name for name, markers in _WEAK_CHALLENGES.items()
-                 if any(marker in (notices if name == "generic" else lowered())
+                 if any(marker in (notices if name == "generic" else loaded if marker in _CAPTCHA_HOSTS else lowered())
                         for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
         if challenge := next(found, None):
             return decided(challenge)
@@ -753,15 +769,20 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
             notice = None
     if empty_root or notice:
         return decided("shell")
-    if not auto or not shown:
+    if render_js is None or not shown:
         return decided(None)
-    if targets or deferred and not primary_text or mount and not visible:
+    if auto and (targets or deferred and not primary_text or mount and not visible):
         return decided("shell")
-    if visible < _SHELL_TEXT_LIMIT and (writes or external and "javascript must be enabled" in fallback.lower()):
+    if auto and visible < _SHELL_TEXT_LIMIT and (
+            writes or external and "javascript must be enabled" in fallback.lower()):
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
-    sparse = filler and _sparse_area(_main_area(body) or body)
+    bare = (filler or not auto) and not _has_page_text(body)
+    empty = bare and _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0])
+    if empty:
+        return decided("shell")
+    sparse = filler and (bare or _sparse_area(_main_area(body) or body))
     return decided(None)
 
 

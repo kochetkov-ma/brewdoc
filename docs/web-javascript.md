@@ -26,9 +26,10 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The main section holds only a loading message, and a script file is linked.
 - The main section is empty, and a module or a deferred script is linked.
 - A short page writes its content with `document.write`.
+- The page has no readable text outside its menu and footer, and links a script file that is no known tracker.
 - The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. BrewDoc then runs the scripts only to be sure: they can add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
 
-A captcha is refused before any script runs, and so is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
+A captcha is refused before any script runs. The address of a captcha service counts only if a script or frame loads it, not in settings or links. Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
 
 BrewDoc can miss a page that looks complete but loads more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause). `--render-js always` can help with such a page.
 
@@ -73,7 +74,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `promise_completion_unobservable`: A script changed how promises work, so their end is not visible
 - `page_redirect_not_followed`: A script opened another address. The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
-- `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted
+- `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page an earlier state with more text was converted
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
@@ -157,6 +158,9 @@ These headers stop a request:
 | A page limit is reached: script size, timers, promise jobs, storage, memory | Scripts stop and the original page is converted. `partial`, see the kinds below |
 | The time is over | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
+| With `--render-js always`, scripts remove words, links, table cells or numbers from a main section of 300 characters or more | The original page. `partial`. A changed value, such as a new price, keeps the page after scripts |
+| Scripts fill an empty page and later nearly empty it, or stop at a limit | The state that showed the most text. `partial` with `content_not_confirmed` |
+| Scripts of an empty page show less than half of its summary for search engines, and not twice as much text | The summary, or the hidden text that React sent with the page. `partial` |
 | The page needs more than 150 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, or breaks a safety rule | Refused |
 | The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
@@ -198,7 +202,7 @@ The numbers for requests, sizes, timers, memory and time are on the [limits page
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
 - Most pages that build their content only in the browser, often with a framework, give little or no text. They are refused or `partial`.
 - A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
-- On some empty pages the scripts are never started, and the page is refused as one without readable text.
+- Closed `<details>` are left out after scripts ran, also when `--render-js always` runs them on a readable page.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
 - On a very busy or slow computer a large page may hit the time limit and come out `partial`.
 - A script that waits for a long time in a loop instead of using a timer is stopped after 0.25 seconds of work. The result is `partial`.

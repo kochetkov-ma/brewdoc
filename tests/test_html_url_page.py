@@ -258,7 +258,7 @@ STARTUP = {
     "menu and an empty main": auto("shell", "<nav>Home</nav><main></main>" + DEFER),
     "empty custom element": auto("shell", "<app-root></app-root>" + MODULE), "preloaded module": auto("shell", PRELOAD + MODULE),
     "preload beside content": auto(None, CATALOG + PRELOAD + MODULE),
-    "async module": auto(None, PRELOAD + MODULE.replace("src", "async src")),
+    "async module": auto("shell", PRELOAD + MODULE.replace("src", "async src")),
     "empty named div": auto("shell", '<div id="catalog"></div>' + APP),
     "loading its own heading": auto("shell", RECORD % "Loading <!-- -->Salem<!-- -->…" + MODULE),
     "text about loading": auto(None, RECORD % "Guide to loading Salem." + MODULE),
@@ -579,17 +579,16 @@ def test_full_receipt_keeps_every_entry_about_the_whole_page():
         "a reader must see why the page is in doubt"
 
 
-step_4 = pytest.mark.xfail(strict=True, reason="step 4")
 SETTINGS = "<main><h1>Explore projects</h1><p>42 projects match.</p></main><script>window.gon={address:'%s'}</script>"
 FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"></iframe>'
 
 
 @pytest.mark.parametrize("decision,body", [
-    pytest.param(None, SETTINGS % "https://www.recaptcha.net/recaptcha/api.js", id="recaptcha-in-settings", marks=step_4),
-    pytest.param(None, SETTINGS % "https://js.hcaptcha.com/1/api.js", id="hcaptcha-in-settings", marks=step_4),
-    pytest.param(None, SETTINGS % "https://challenges.cloudflare.com/turnstile/v0/api.js", id="turnstile-in-settings", marks=step_4),
-    pytest.param(None, SETTINGS % "https://a1.us-east-1.token.awswaf.com/a1/challenge.js", id="aws-in-settings", marks=step_4),
-    pytest.param(None, '<h1>Forms</h1><p>We use <a href="https://www.hcaptcha.com/">hcaptcha.com</a>.</p>', id="link-to-a-captcha", marks=step_4),
+    pytest.param(None, SETTINGS % "https://www.recaptcha.net/recaptcha/api.js", id="recaptcha-in-settings"),
+    pytest.param(None, SETTINGS % "https://js.hcaptcha.com/1/api.js", id="hcaptcha-in-settings"),
+    pytest.param(None, SETTINGS % "https://challenges.cloudflare.com/turnstile/v0/api.js", id="turnstile-in-settings"),
+    pytest.param(None, SETTINGS % "https://a1.us-east-1.token.awswaf.com/a1/challenge.js", id="aws-in-settings"),
+    pytest.param(None, '<h1>Forms</h1><p>We use <a href="https://www.hcaptcha.com/">hcaptcha.com</a>.</p>', id="link-to-a-captcha"),
     pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1", id="recaptcha-frame"),
     pytest.param("hcaptcha", FRAME % "//newassets.hcaptcha.com/captcha/v1/a/static/hcaptcha.html", id="hcaptcha-frame"),
     pytest.param("cloudflare", FRAME % "https://challenges.cloudflare.com/turnstile/v0/b", id="turnstile-frame"),
@@ -604,9 +603,9 @@ def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
 
 
 @pytest.mark.parametrize("starts,body", [
-    pytest.param("shell", '<div class="page"></div><script src="/app.js"></script>', id="mount-without-a-name", marks=step_4),
-    pytest.param("shell", '<div class="page"><div></div></div><script async src="/app.js"></script>', id="nested-mount", marks=step_4),
-    pytest.param("shell", '<script type="module" src="/app.js"></script>', id="script-alone", marks=step_4),
+    pytest.param("shell", '<div class="page"></div><script src="/app.js"></script>', id="mount-without-a-name"),
+    pytest.param("shell", '<div class="page"><div></div></div><script async src="/app.js"></script>', id="nested-mount"),
+    pytest.param("shell", '<script type="module" src="/app.js"></script>', id="script-alone"),
     pytest.param(None, '<div class="page"></div>', id="no-script"),
     pytest.param(None, '<div class="page"></div><script type="application/json" src="/data.json"></script>', id="data-only"),
     pytest.param(None, "<p>%s</p>" % LONG + '<script src="/app.js"></script>', id="readable-page"),

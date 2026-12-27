@@ -105,6 +105,16 @@
     }
     return +(waiting && !concealed(area));
   };
+  // Characters that the page shows now, without menus, footers and side notes. Reading `body` would add a missing head.
+  globalThis.__smallShown = () => {
+    let size = 0;
+    for (let node = pageDocument[NEXT]; node && node !== pageDocument[END]; node = node[NEXT]) {
+      if (node.nodeType === 3) size += trimText(node[VALUE]).length;
+      else if (node.nodeType === 1 && (rawAttribute(node, 'hidden') !== null || hiddenByStyle(rawAttribute(node, 'style')) ||
+        executePattern(/^(?:aside|footer|head|nav|noscript|script|style|template)$/, lowerCase(node.localName)))) node = node[END];
+    }
+    return size;
+  };
   globalThis.__smallTimers = checkContent => {
     const waiting = create(null);
     return controlJSON([...timers].map(([id, { due, repeat, frame, targets }]) => ({

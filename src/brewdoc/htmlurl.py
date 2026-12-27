@@ -32,10 +32,11 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
-                              _embedded_snapshot, _failed_startup, _html_syntax, _lacks_text,
+                              _failed_startup, _html_syntax, _lacks_text,
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
                               _sheet_url, _shows_loading, _snapshot)
+from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_target,
@@ -1009,7 +1010,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     kind = request["kind"]
                     address, mark, fragment = request["url"].partition("#")
                     host = urlsplit(address).hostname
-                    if check.sparse and not _own_host(host, own) and _TRACKERS.search(host):
+                    if (check.sparse or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
@@ -1052,12 +1053,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if not check.sparse and not isinstance(exc, URLQuotaError):
                             raise
                         label = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
-                        capture = htmljs._initial_capture(source, soft_window, label=label)
+                        capture = htmljs._initial_capture(source, soft_window, label=label) | {
+                            "fullest": getattr(exc, "fullest", None)}
                         capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
-                source = capture["html"]
+                source, fullest = capture["html"], capture.get("fullest")
                 acquisition["capture_status"] = ("settled" if capture.get("capture_status") == "settled"
                                                   else "partial")
                 version = htmljs.QUICKJS_ENGINE if os.name == "nt" else htmljs.QUICKJS_PACKAGE
@@ -1079,6 +1081,17 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, final_url, (), before=check, sheets=rendered_styles, scripting=True, route_url=route_url,
                     require_content=implicit and snapshot_kind in ("initial_html_timeout_fallback",
                                                                    *QUOTA_LABELS.values()))
+                if fullest and before.kind == "shell" and check.kind in (None, "shell"):
+                    # A shell had nothing to lose, so the state that showed the most text stands for a later empty one.
+                    source, route_url = fullest["html"], fullest.get("route_url", final_url)
+                    rendered_styles = styles.copy() if styles else styles
+                    check = _page_check(source, final_url, (), before=before, sheets=rendered_styles, scripting=True,
+                                        route_url=route_url)
+                    if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
+                        acquisition["errors"] = [error for error in acquisition["errors"] if error["category"] != snapshot_kind]
+                        acquisition["error_count"] -= 1
+                        snapshot_kind = "javascript_dom"
+                    _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                 if before.sparse:
                     gain = loading = False
                     if check.kind is None:
@@ -1101,16 +1114,28 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, check = static, PageCheck()
                     snapshot_kind = "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
+                elif before.kind is None and not before.sparse and snapshot_kind == "javascript_dom" and _scripts_lost_text(
+                        static, source, final_url, route_url, styles, rendered_styles):
+                    source, check, snapshot_kind = static, PageCheck(), "initial_html_content_fallback"
+                    _record_partial(acquisition, snapshot_kind)
                 elif snapshot_kind != "static_html":
+                    if before.kind == "shell" and check.kind is None and (content := _shell_content(static)) and (
+                            not _stands_for(_snapshot(
+                                source, final_url, sheets=rendered_styles and rendered_styles.copy(), scripting=True,
+                                route_url=route_url)[0], content[0])):
+                        check = before
                     styles = rendered_styles
-            if check.kind:  # The last capture is still a shell: convert static embedded data or refuse.
-                if not (source := _embedded_snapshot(static)):
+            if check.kind:  # The last capture is still a shell: convert what the page holds without scripts or refuse.
+                if not (content := _shell_content(static)):
                     if implicit and acquisition["engine"] is None:
                         raise _error("URL page needs JavaScript and the engine is unavailable", "prerequisites")
                     raise _page_refusal(check.kind, acquisition["http_status"],
                                         rendered=acquisition["engine"] is not None)
-                _record_partial(acquisition, "javascript_required", acquisition["final_url"])
-                snapshot_kind = "embedded_data"
+                source, snapshot_kind = content
+                if snapshot_kind == "embedded_data":
+                    _record_partial(acquisition, "javascript_required", acquisition["final_url"])
+                else:
+                    _record_partial(acquisition, snapshot_kind)
             del static
             stage = "snapshot"
             scripted = snapshot_kind == "javascript_dom"

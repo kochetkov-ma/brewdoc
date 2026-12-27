@@ -10,6 +10,8 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - A web page may need 150 requests instead of 100. A data answer above 8 MiB no longer costs the whole page.
 - Addresses whose path starts with `//` are requested as written.
 - `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
+- Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state.
+- A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it.
 - `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.
 - `--article` uses the whole page when it finds less than half of the text. Receipt: `article_share`, the share kept.
 
