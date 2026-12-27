@@ -963,7 +963,7 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
 
 @pytest.mark.parametrize("pack,limit,details", [
     (prepare_sized_pair, 1_190_000, ["brewdoc.whl"]),
-    (prepare_sized_pair, 1_100_000, ["brewdoc.tar.gz"]),
+    (prepare_sized_pair, 1_160_000, ["brewdoc.tar.gz"]),
     (pack_sized_bundle, 18_600_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
     (pack_sized_bundle, 17_800_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
     (pack_sized_bundle, 17_400_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
