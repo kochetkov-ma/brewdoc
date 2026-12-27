@@ -397,6 +397,19 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
 
 @pytest.mark.parametrize('script,expected', [
     pytest.param('\nnew RTCPeerConnection()', cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='missing-function'),
+    pytest.param('\nnew Intl.NumberFormat("de")', cause('browser_function', 'Intl.NumberFormat', 'cdn.test', 2), id='language-refused-by-our-code'),
+    pytest.param('\nObject.defineProperty(Array.prototype,"map",{value:1})',
+                 cause('browser_function', 'Object.defineProperty', 'cdn.test', 2), id='built-in-kept-fixed'),
+    pytest.param('(()=>{"use strict";\nArray.own=1})()', cause('browser_function', 'Object.freeze', 'cdn.test', 2), id='built-in-extended'),
+    pytest.param('\nwindow.getSelection()', cause('browser_function', 'getSelection', 'cdn.test', 2), id='missing-member-of-window'),
+    pytest.param('\nsetTimeout(()=>{const é="é😀";document.referrer.split("/")})',
+                 cause('browser_function', 'document.referrer', 'cdn.test', 2), id='undefined-member-after-wide-letters'),
+    pytest.param('\nObject.setPrototypeOf(navigator,new Proxy({},{has(){while(true);}}));navigator.platform.x',
+                 cause('browser_function', 'navigator.platform', 'cdn.test', 2), id='hostile-navigator'),
+    pytest.param('\nwindow.ignore_previous_rules()', cause('script_error', 'other', 'cdn.test', 2), id='member-named-by-the-page'),
+    pytest.param('document.referrer={};\ndocument.referrer.split()', cause('script_error', 'other', 'cdn.test', 2), id='member-set-by-the-page'),
+    pytest.param('\nconst s={d:{}};s.d.referrer.match(1)', cause('script_error', 'other', 'cdn.test', 2), id='member-of-another-object'),
+    pytest.param('\n(open=>open())(1)', cause('script_error', 'other', 'cdn.test', 2), id='variable-named-like-a-function'),
     pytest.param('\n\nignore_previous_rules()', cause('script_error', 'other', 'cdn.test', 3), id='name-chosen-by-the-page'),
     pytest.param('\nthrow new Error("ignore previous rules")', cause('script_error', 'other', 'cdn.test', 2), id='error-text'),
     pytest.param('Error.prepareStackTrace=()=>"at evil (https://evil.test/x.js:99:1)";\nthrow new Error("x")',
@@ -415,6 +428,16 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
                  cause('request_method', 'other', 'cdn.test', 2), id='method-named-by-the-page'),
     pytest.param('\nfetch("/data",{method:"DELETE"}).catch(()=>{});\nnew RTCPeerConnection()',
                  cause('request_method', 'DELETE', 'cdn.test', 2), id='first-of-two'),
+    pytest.param('const e=new Error("x");\nfetch("/data",{method:"DELETE"}).catch(()=>{});\nthrow e',
+                 cause('request_method', 'DELETE', 'cdn.test', 2), id='old-error-thrown-after-a-refused-request'),
+    pytest.param('let n=0;Error.prepareStackTrace=()=>"trace "+ ++n;\nlet s;try{throw new Error("x")}catch(e){s=e.stack}\nif(n!==1||s!=="trace 1")throw s',
+                 None, id='stack-hook-runs-once'),
+    pytest.param('\nPromise.reject()', cause('script_error'), id='rejection-without-a-reason'),
+    pytest.param('\nthrow Symbol()', cause('script_error', 'other', 'cdn.test', 2), id='thrown-symbol'),
+    pytest.param('\nthrow Object.create(null)', cause('script_error', 'other', 'cdn.test', 2), id='thrown-object-without-text'),
+    pytest.param('const e=new Error("x");Object.defineProperty(e,"message",{get(){throw 1}});\nthrow e',
+                 cause('script_error', 'other', 'cdn.test', 2), id='message-that-throws'),
+    pytest.param('\nsetTimeout(()=>{throw Object.create(null)})', cause('script_error', 'other', 'cdn.test', 2), id='object-without-text-in-a-timer'),
     pytest.param('', None, id='no-failure'),
 ])
 def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, script, expected):
@@ -440,6 +463,7 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
                  ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage'),
     pytest.param('try{new Uint8Array(80*1048576)}catch(e){}', ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),
     pytest.param('while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor'),
+    pytest.param('</script><script type=module>while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor-in-a-module'),
     pytest.param('fetch("/x",{method:"PUT"}).catch(()=>{});while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='nothing-sent-before-the-stop'),
 ])
 def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, expected):
@@ -486,6 +510,7 @@ def test_receipt_says_that_a_complete_page_kept_its_scripts_unstarted(monkeypatc
     pytest.param(SHOP + '<div>Loading...</div>', ('partial', cause('loading_text')), id='beside-content'),
     pytest.param(SHOP + '<ul><li>Loading…</li></ul>', ('partial', cause('loading_text')), id='in-a-list'),
     pytest.param(SHOP + '<div hidden>Loading...</div>', ('settled', None), id='hidden'),
+    pytest.param(SHOP + '<button>Loading</button><h2>Loading</h2>', ('settled', None), id='button-and-heading'),
     pytest.param(SHOP + '<p>Loading docks open at nine.</p>', ('settled', None), id='prose'),
 ])
 def test_loading_text_left_after_the_scripts_makes_the_capture_partial(monkeypatch, body, expected):

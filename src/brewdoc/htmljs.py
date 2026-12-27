@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 from multiprocessing.connection import Connection
 from urllib.parse import urljoin, urlsplit
@@ -20,7 +21,7 @@ from urllib.parse import urljoin, urlsplit
 from .common import BrewdocError
 from ._standalone import child_command
 from ._urljs import GLUE_FILES, LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
-from ._urljs.causes import cause, refused_header, script_cause, valid_cause
+from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLSyntaxError,
                          URLTimeoutError, _header, _remaining, _script_kind, _search_body, _stored_writes, _validate_url)
 
@@ -825,7 +826,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     unfetched = 0
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     requested = 0
-    ran = set()  # Addresses of all scripts that ran. Only they can appear in the first cause.
+    ran = {}  # Address -> packed text of each script that ran. Only these addresses can appear in the first cause.
     def request(record):
         """Ask the authoritative parent for one bounded resource."""
         nonlocal requested
@@ -848,7 +849,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         response = request({'url': name, 'kind': 'module'})
         if response.get('error') or not 200 <= response['status'] < 300:
             raise BrewdocError('JS module resource failed')
-        ran.update((name, response['url']))
+        ran[name] = ran[response['url']] = zlib.compress(response['body'].encode('utf-8'), 1)
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
@@ -864,7 +865,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause')
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks')
         names += ('RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')
         native.save(['__small' + name for name in names])
         def reached_limit():
@@ -876,7 +877,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def call(name, *args):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
-                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause',
+                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause', 'Lacks',
                      'RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
@@ -902,6 +903,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             found = json.loads(call('Cause', int(unfinished)))
             if found is None:
                 return cause('limit', stop) if stop else None
+            if found['column'] and found['file'] in ran:
+                name = member_at(zlib.decompress(ran[found['file']]), found['line'], found['column'])
+                owner, _dot, member = name.rpartition('.')
+                if name and call('Lacks', owner, member) == '1':
+                    found.update(kind='browser_function', name=name)
             return script_cause(found['kind'], found['name'], found['file'], found['line'], ran)
         def finish(pending, *, timed=False, stop=None):
             """Serialize once through protected controls and retain sanitized observations."""
@@ -989,12 +995,12 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
                         failed = _page_url(script_base, script['src']) or ''
-                        ran.add(failed)
+                        ran.setdefault(failed, zlib.compress(b''))
                         call('Note', 'script_error', '', failed)
                         call('ScriptDone', script['index'], 0)
                         continue
                     text, name = response['body'], response['url']
-                ran.add(name)
+                ran[name] = zlib.compress(text.encode('utf-8'), 1)
                 unfetched_before = unfetched
                 active = not module
                 if active:

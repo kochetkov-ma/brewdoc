@@ -144,7 +144,7 @@ The report lists every link, script, macro, form, formula, hidden sheet, attachm
 
 - `coverage` says for each kind if it was read: `complete`, `partial`, `unavailable` or `not_applicable`, with the reason.
 - `findings` holds the items, `artifacts` the parts that you can save.
-- Nothing in the document is executed or opened.
+- Nothing in the document is executed, calculated or opened.
 - Gaps and reached [limits](limits.md#inspection-report) stand in `coverage` and `limits`.
 
 ## Layout of the Markdown file

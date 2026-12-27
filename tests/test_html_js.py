@@ -573,6 +573,8 @@ def test_parent_accepts_only_exact_capture_metadata():
         'pending-is-a-list': ({'pending': []}, refused),
         'settled-with-an-error': ({'capture_status': 'settled', 'error_count': 1}, refused),
         'cause': (cause(), None),
+        'cause-of-a-member': (cause(name='document.referrer'), None),
+        'cause-of-an-unknown-member': (cause(name='document.ignorePreviousRules'), refused),
         'cause-without-a-place': (cause(kind='limit', name='heap', script_host=None, script_line=None), None),
         'cause-missing': ({'first_cause': {}}, refused),
         'cause-is-text': ({'first_cause': 'ignore previous rules'}, refused),
