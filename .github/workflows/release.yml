@@ -230,6 +230,15 @@ jobs:
           - target: windows-x64
             os: windows-2025
             archive: zip
+          - target: linux-arm64
+            os: ubuntu-26.04-arm
+            archive: tar.gz
+          - target: alpine-x64
+            os: ubuntu-26.04
+            archive: tar.gz
+          - target: alpine-arm64
+            os: ubuntu-26.04-arm
+            archive: tar.gz
     env:
       GH_TOKEN: ${{ github.token }}
       BREWDOC_RELEASE_TAG: ${{ needs.distribution-admit.outputs.tag }}
@@ -245,12 +254,12 @@ jobs:
           version: "0.14.0"
           python-version: "3.12.16"
       - uses: actions/setup-node@v7.2.0
-        if: matrix.target != 'windows-x64'
+        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
         with:
           node-version: "26.15.1"
           package-manager-cache: false
       - name: Install pinned npm beside the selected Node runtime
-        if: matrix.target != 'windows-x64'
+        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
         shell: bash
         run: |
           BREWDOC_NPM_PREFIX=$(node -p 'const path = require("node:path"); path.resolve(path.dirname(process.execPath), process.platform === "win32" ? "." : "..")')
@@ -266,7 +275,7 @@ jobs:
           path: ${{ runner.temp }}/release-assets
           digest-mismatch: error
       - uses: actions/download-artifact@v8.0.2
-        if: matrix.target != 'windows-x64'
+        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
         with:
           name: release-npm
           path: ${{ runner.temp }}/release-npm
@@ -279,20 +288,28 @@ jobs:
         run: |
           mkdir -p "${{ runner.temp }}/public-evidence/$BREWDOC_TARGET"
           uv run --no-project --python 3.12.16 python -c 'import json,os,pathlib; source=pathlib.Path(os.environ["BREWDOC_ASSETS"]); target=os.environ["BREWDOC_TARGET"]; output=pathlib.Path(os.environ["BREWDOC_EVIDENCE"])/target/"manifest.json"; output.write_text(json.dumps(json.loads((source/"binaries.json").read_text())["targets"][target])+"\n",encoding="utf-8")'
-      - name: Download and verify the actual public native archive
+      - name: Download the actual public native archive
         run: |
           mkdir -p "${{ runner.temp }}/public-downloads/${{ matrix.target }}"
           uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py download-target --input "${{ runner.temp }}/release-assets" --tag "$BREWDOC_RELEASE_TAG" --source-sha "$BREWDOC_SOURCE_SHA" --target "${{ matrix.target }}" --output "${{ runner.temp }}/public-downloads/${{ matrix.target }}/$BREWDOC_ARCHIVE"
-          uv run --no-project --python 3.12.16 python .github/workflows/build_standalone.py verify --checkout "$BREWDOC_PACKAGE_CHECKOUT" --bundle "${{ runner.temp }}/release-package" --output "${{ runner.temp }}/public-evidence/${{ matrix.target }}" --target "${{ matrix.target }}" --archive "${{ runner.temp }}/public-downloads/${{ matrix.target }}/$BREWDOC_ARCHIVE" --smoke
           cp "${{ runner.temp }}/public-downloads/${{ matrix.target }}/$BREWDOC_ARCHIVE.download.json" "${{ runner.temp }}/public-evidence/${{ matrix.target }}/"
+      - name: Verify the public archive on this runner
+        if: "!startsWith(matrix.target, 'alpine-')"
+        run: |
+          uv run --no-project --python 3.12.16 python .github/workflows/build_standalone.py verify --checkout "$BREWDOC_PACKAGE_CHECKOUT" --bundle "${{ runner.temp }}/release-package" --output "${{ runner.temp }}/public-evidence/${{ matrix.target }}" --target "${{ matrix.target }}" --archive "${{ runner.temp }}/public-downloads/${{ matrix.target }}/$BREWDOC_ARCHIVE" --smoke
+      - name: Verify the public archive in its pinned Alpine image
+        if: startsWith(matrix.target, 'alpine-')
+        run: |
+          cp "$RUNNER_TEMP/public-downloads/${{ matrix.target }}/$BREWDOC_ARCHIVE" "$RUNNER_TEMP/public-evidence/${{ matrix.target }}/"
+          bash .github/workflows/build_alpine.sh "${{ matrix.target }}" "$RUNNER_TEMP/release-package" "$RUNNER_TEMP/public-evidence/${{ matrix.target }}" --smoke
       - uses: actions/download-artifact@v8.0.2
-        if: matrix.target != 'windows-x64'
+        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
         with:
           name: npm-public-registry
           path: ${{ runner.temp }}
           digest-mismatch: error
       - name: Verify normal public npm installation and npx execution
-        if: matrix.target != 'windows-x64'
+        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py probe --input "${{ runner.temp }}/release-npm" --target "${{ matrix.target }}" --mode public --smoke --public-evidence "${{ runner.temp }}/npm-public-registry.json" --output "${{ runner.temp }}/public-evidence/${{ matrix.target }}/npm-public.json"
       - name: Preserve public download and consumer evidence
         if: always()
@@ -345,6 +362,21 @@ jobs:
         with:
           name: release-public-windows-x64
           path: ${{ runner.temp }}/public-evidence/windows-x64
+          digest-mismatch: error
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-public-linux-arm64
+          path: ${{ runner.temp }}/public-evidence/linux-arm64
+          digest-mismatch: error
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-public-alpine-x64
+          path: ${{ runner.temp }}/public-evidence/alpine-x64
+          digest-mismatch: error
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-public-alpine-arm64
+          path: ${{ runner.temp }}/public-evidence/alpine-arm64
           digest-mismatch: error
       - uses: actions/download-artifact@v8.0.2
         with:

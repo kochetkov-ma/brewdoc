@@ -86,16 +86,17 @@ rendered anchor behavior or consumer availability.
 | Channel | Targets | Required public proof |
 |---|---|---|
 | PyPI | Declared Python compatibility | Wheel/sdist bytes, fresh registry installs, API/CLI/self-check |
-| GitHub native | Linux x64/glibc, Windows x64, macOS ARM64 | Three exact public archives/checksums and native consumers |
+| GitHub native | Targets of `distribution.json`: Linux x64 and ARM64/glibc, Alpine x64 and ARM64, Windows x64, macOS ARM64 | Every exact public archive/checksum and native consumer |
 | npm | Linux x64/glibc, macOS ARM64 | Platform packages before main, exact bytes/integrity and npm/npx consumers on both hosts |
 | Homebrew | Linux x64/system glibc 2.28+, macOS 15+ ARM64 | Public formula commits and installed lifecycle/bundle parity on both hosts |
 
 Do not publish Windows npm. Windows uses GitHub native or Python. Homebrew is
 unavailable until its public formula and consumer acceptance pass.
 
-The Linux archive promises `minimum_libc` in `distribution.json`. The build takes wheels for that glibc,
-copies no library of the build machine and refuses a file that needs a newer glibc. CI verifies the same
-archive on five more Linux systems with `test_linux_systems.sh`, including a page that writes its text
+A Linux archive promises `minimum_libc` in `distribution.json`. The build takes wheels for that C library,
+copies no library of the build machine and refuses a file that needs a newer glibc. `build_alpine.sh`
+builds the Alpine archives inside a container, because Actions do not run in Alpine on ARM64. CI verifies each
+Linux archive on more systems with `test_linux_systems.sh` (five for glibc, Alpine 3.22 and 3.25 for musl), including a page that writes its text
 after a timer and needs no website. If `example.org` is down, the step only warns that HTTPS is not
 verified there. If an image cannot be downloaded, its registry is down: rerun the failed job later, since
 `ci.yml` publishes nothing. If that takes too long, change the address in the script. AlmaLinux, Debian and
@@ -162,7 +163,7 @@ The Debian suite stops after 15 minutes. CI does not check that this script ran,
 Use Python 3.12.16 (`.python-version`) and Node 26.15.1 ([tool pins](.github/distribution.json)). Verify final wheel and
 sdist installations outside the source checkout; source tests do not prove installability.
 CI runs the default tests and the Node launcher suite on Linux, small install, native, npm and JavaScript
-smoke checks, and four actual Windows source DNS lifecycle cases. Native proof covers three hosts,
+smoke checks, and four actual Windows source DNS lifecycle cases. Native proof covers every target,
 npm proof covers Linux/macOS and JavaScript proof covers Windows, Alpine and Debian on x64.
 A pull request limited to `docs/` and the [listed files](.github/workflows/release_assets.py) runs only the
 `unit tests` job. Every push to main runs all checks. Tag a fully verified producer commit.
