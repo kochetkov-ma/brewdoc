@@ -113,9 +113,9 @@ def _page_body(page: str | bytes):
     return parser.body
 
 
-def _page_units(area) -> tuple[list[tuple[str, ...]], bool]:
-    """Return what a reader gets, one tuple per text, and whether a loading label stands in it. Words count,
-    and a mark before them for each link, picture text, table row and cell."""
+def _page_units(area, base: str = "") -> tuple[list[tuple[str, ...]], bool]:
+    """Return what a reader gets, one tuple per text, and whether a loading label stands in it. Words count, and a
+    mark before them for each picture text, table row, cell and link, but no link to `base`: that was "#"."""
     units, marks, loading = [], [], False
     for node in _page_nodes(area) if area is not None else ():
         if node.tag == "-text" and _LOADING.fullmatch(node.text()):
@@ -125,25 +125,26 @@ def _page_units(area) -> tuple[list[tuple[str, ...]], bool]:
             if words:
                 units.append((*marks, *["<img>"] * (node.tag == "img"), *words))
                 marks = []
-        elif node.tag in ("tr", "td", "th") or node.tag == "a" and htmltext._target(node.attributes.get("href"))[1]:
+        elif node.tag in ("tr", "td", "th") or node.tag == "a" and (
+                htmltext._target(node.attributes.get("href"))[1] or base) != base:
             marks.append("<cell>" if node.tag in ("td", "th") else "<%s>" % node.tag)
     return units + [tuple(marks)] * bool(marks), loading
 
 
-def _page_parts(snapshot: bytes) -> tuple[list[str], bool]:
+def _page_parts(snapshot: bytes, base: str = "") -> tuple[list[str], bool]:
     """Return the words and marks of a whole snapshot in order, and whether a loading label stands in it."""
-    units, loading = _page_units(_page_body(snapshot))
+    units, loading = _page_units(_page_body(snapshot), base.partition("#")[0])
     return [part for unit in units for part in unit], loading
 
 
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
                  styles) -> tuple[bool | None, bool]:
     """Tell what scripts did to the readable page and whether it still loads: True kept every part, None changed
-    nothing, False lost some. Scripts hide closed details, so both views of the static page count."""
+    nothing, False lost some. Style sheets may ask for scripts, so both views of the static page count."""
     def parts(html: str, sheets, scripting: bool, route: str | None = None) -> tuple[list[str], bool]:
         """Return the parts that conversion of this page would read."""
-        return _page_parts(_snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=scripting,
-                                     route_url=route)[0])
+        return _page_parts(*_snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=scripting,
+                                      route_url=route))
     try:
         after, loading = parts(scripted, styles, True, route_url)
     except BrewdocError:
@@ -247,33 +248,14 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
     return bool(marked)
 
 
-def _hide_inactive_content(parser) -> None:
-    """Keep inactive DOM nodes available to inspection outside the scripted readable view."""
-    for node in parser.css("noscript"):
-        node.attrs["hidden"] = ""
-    for details in parser.css("details:not([open])"):
-        summary = False
-        for child in htmltext._children(details):
-            if child.tag == "summary" and not summary:
-                summary = True
-            elif child.tag == "-text":
-                if child.text().strip():
-                    wrapper = parser.create_node("span")
-                    wrapper.attrs["hidden"] = ""
-                    wrapper.insert_child(child.text())
-                    child.replace_with(wrapper)
-            elif child.tag != "-comment":
-                child.attrs["hidden"] = ""
-
-
 def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_url=None) -> tuple[bytes, str]:
     """Normalize URL-only declarations and inert relative targets through the HTML parser."""
     parser = htmltext.LexborHTMLParser(html)
     sheet_base = _page_base(parser, final_url) if sheets else None
     base = _page_base(parser, final_url, normalize=True, route_url=route_url)
     _url_visibility(parser, html, sheets=sheets, base=sheet_base, scripting=scripting)
-    if scripting:
-        _hide_inactive_content(parser)
+    for node in parser.css("noscript") if scripting else ():
+        node.attrs["hidden"] = ""  # Inspection still reads it.
     for node in parser.css("meta[charset]"):
         node.attrs["charset"] = "utf-8"
     for node in parser.css("meta[http-equiv]"):

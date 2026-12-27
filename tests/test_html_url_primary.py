@@ -173,12 +173,8 @@ def test_captcha_word_outside_the_path_keeps_the_catalog(monkeypatch):
         0, "settled", URL, URL + "?next=[redacted]#[redacted]", "Pear 8 EUR\n"), "only the path can name a challenge"
 
 
-@pytest.mark.parametrize("mode,kind,expected", [
-    (False, "static_html", "Before\n\nMore **items**\n\nAfter\n\nExtra\n\nHidden 14\n\n"
-                           "Open\n\nShown 8\n\nNested\n\nHidden 22\n\nHidden 35\n"),
-    ("always", "javascript_dom", "More **items**\n\nOpen\n\nShown 8\n\nNested\n"),
-], ids=["static", "scripted"])
-def test_only_scripted_snapshots_collapse_closed_details(monkeypatch, mode, kind, expected):
+@pytest.mark.parametrize("mode,kind", [(False, "static_html"), ("always", "javascript_dom")], ids=["static", "scripted"])
+def test_closed_details_keep_their_text_with_and_without_scripts(monkeypatch, mode, kind):
     # GIVEN closed disclosures with duplicate, nested and absent summaries inside a page
     html = ('<main><details>Before<summary>More <b>items</b></summary>After<summary>Extra</summary>'
             '<p>Hidden 14</p></details><details open="false"><summary>Open</summary><p>Shown 8</p>'
@@ -197,12 +193,12 @@ def test_only_scripted_snapshots_collapse_closed_details(monkeypatch, mode, kind
     assert html.count("<details") == 4, "one disclosure is open by attribute presence"
     # WHEN rendering the same markup with and without a browser DOM
     code, receipt, markdown = rendering_result(htmlurl._run_url(URL, render_js=mode, body_only=True))
-    # THEN inspection keeps source and DOM text independently of visible disclosure state
+    # THEN a reader gets the text behind every summary, and inspection keeps source and DOM text
     texts = [item["text"] for item in reports[-1]["findings"]]
     evidence = tuple(map(texts.count, ("Hidden 14", "Hidden 22", "Hidden 35")))
     assert (code, receipt["acquisition"]["snapshot"]["kind"], markdown, evidence, calls) == (
-        0, kind, expected, (2, 2, 2), [URL],
-    ), "keep only the first closed summary in scripted output and preserve every inspected record"
+        0, kind, "Before\n\nMore **items**\n\nAfter\n\nExtra\n\nHidden 14\n\nOpen\n\nShown 8\n\nNested\n\nHidden 22\n\nHidden 35\n",
+        (2, 2, 2), [URL]), "running the scripts must not cost the text that a click would open"
 
 
 PROSE = "Tickets are sold at every station and on board. " * 25

@@ -11,7 +11,8 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - With `--url`, broken answers also count against the limit of 32 MiB, and headers have [limits of their own](docs/limits.md#web-addresses).
 - Addresses whose path starts with `//` are requested as written.
 - `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
-- Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state.
+- Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state. [Which page wins](docs/web-javascript.md#which-page-wins) is documented.
+- The text of closed `<details>` is printed also after scripts ran.
 - A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. The receipt no longer has `promise_completion_unobservable`.
 - Pages built with Lit show the data that they request. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, and import maps work.
