@@ -24,6 +24,7 @@ ARTICLE_OMISSION = (
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
 _TITLE, _LINK, _LABEL, _DATA = 1, 2, 4, 8              # an `h1`; an `a`; a picture or any heading; code or a data table
+_CARD = 16                                             # a link that holds a picture or a heading, or is held by one
 _NOTHING = (0, 0, 0, 0)
 _CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
@@ -909,7 +910,7 @@ def _is_field(node) -> bool:
 
 def _measure(root, landmarks: dict, data: set) -> dict:
     """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links,
-    flags of what it is or holds (`_TITLE` to `_DATA`) and its number of form fields."""
+    flags of what it is or holds (`_TITLE` to `_CARD`) and its number of form fields."""
     measures, pending = {}, [(root, False, None)]
     while pending:
         node, linked, children = pending.pop()
@@ -927,17 +928,19 @@ def _measure(root, landmarks: dict, data: set) -> dict:
                  | _DATA * (node.tag == "pre" or node.mem_id in data))
         for size, inner_links, inner_marks, inner_fields in inner:
             text, links, marks, fields = text + size, links + inner_links, marks | inner_marks, fields + inner_fields
+        if node.tag == "a" and marks & _LABEL or node.tag in _HEADINGS and marks & _LINK:
+            marks |= _CARD
         measures[node.mem_id] = text, links, marks, fields
     return measures
 
 
 def _is_card_row(node, measures: dict) -> bool:
-    """Tell three or more short parts of one kind, each with a link and with a picture or a heading."""
+    """Tell three or more short parts of one kind, each with a linked picture or heading."""
     cards = [(child.tag, *measures[child.mem_id]) for child in _children(node)
              if measures.get(child.mem_id, _NOTHING)[0]]
     return (len(cards) >= 3 and len({tag for tag, *_ in cards}) == 1
             and cards[0][0] in ("a", "article", "div", "li", "section")
-            and all(size <= 600 and marks & _LINK and marks & _LABEL for _tag, size, _links, marks, _fields in cards))
+            and all(size <= 600 and marks & _CARD for _tag, size, _links, marks, _fields in cards))
 
 
 def _before_title(root, measures: dict, text: int) -> set:

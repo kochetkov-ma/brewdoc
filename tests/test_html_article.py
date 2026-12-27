@@ -132,9 +132,12 @@ PAGES = {
         '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, True),
     "cards inside the article": (
         '<article><p>The story of the day is long</p><div>'
-        + '<div><h3>Next</h3><p>Go <a href="/n">on</a></p></div>' * 3 + '</div><ul>'
+        + '<div><h3><a href="/n">Next</a></h3><p>Go on</p></div>' * 3 + '</div><ul>'
         + '<li><h3>Step</h3><p>Do</p></li>' * 3 + '</ul></article>',
         "The story of the day is long\n\n" + "\n\n".join(["- ##### Step\n\n  Do"] * 3), 7, 0, False),
+    "questions with a link in the answer inside the article": (
+        '<article><p>The story of the day is long</p><div>' + '<div><h3>Why?</h3><p>See <a href="/n">it</a></p></div>' * 3
+        + '</div></article>', "The story of the day is long" + "\n\n##### Why?\n\nSee [it](/n)" * 3, 7, 0, False),
     "short text before the only title": (
         '<main><p>News</p><div><p>1 May</p><h1>Rain in the north</h1></div><p>It rained all day in the north</p></main>',
         "### Rain in the north\n\nIt rained all day in the north", 2, 0, False),
