@@ -31,9 +31,9 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | `artifacts`, `artifacts_total` | Files for `--artifact`, and the number of all. Missing when nothing could be opened or loaded |
 | `inspection` | Summary of the [inspection report](#inspection-report). Missing in the same cases |
 | `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout. The second only after a conversion |
-| `selected_sheets` | The sheets chosen with `--sheet` |
+| `selected_sheets` | Sheets chosen with `--sheet` |
 | `article_fallback` | `true` when `--article` found less than half of the text and kept the whole page |
-| `article_share` | Share of the page text kept by `--article`, 0 to 1 |
+| `article_share` | Share of page text kept by `--article`, 0 to 1 |
 | `charset_fallback` | The guessed character set of an HTML file or a message |
 | `acquisition` | How a web page was loaded |
 

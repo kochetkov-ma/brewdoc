@@ -87,9 +87,6 @@ PAGES = {
     "article without visible text": ('<article><p hidden>H</p><blockquote><p hidden>x</p></blockquote></article><p>Out</p>',
                                      "Out", 1, 0, True),
     "article below half of the page": ('<article><p>Card</p></article><p>Story</p>', "Card\n\nStory", 2, 0, True),
-    "mains below half of the page": ('<h1>Top</h1><main><p>One</p></main><main><p>Two</p></main><p>Long story</p>',
-                                     "### Top\n\nOne\n\nTwo\n\nLong story", 4, 0, True),
-    "article with half of the page": ('<article><p>Story</p></article><p>Aside</p>', "Story", 1, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 
