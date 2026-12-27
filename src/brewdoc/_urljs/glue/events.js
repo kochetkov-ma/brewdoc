@@ -9,6 +9,7 @@
     const once = given && !!options.once, signal = given ? options.signal : undefined;
     if (signal?.aborted) return;
     const target = this ?? hostGlobal, name = asString(type);
+    if (name === 'slotchange' && target.nodeType) { slotsWatched = true; slotsChanged(target); }
     let known = weakGet(wm, target);
     if (!known) weakSet(wm, target, known = new Map());
     let phases = mapGet(known, name);

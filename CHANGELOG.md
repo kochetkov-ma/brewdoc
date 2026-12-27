@@ -15,7 +15,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - The text of closed `<details>` is printed also after scripts ran.
 - A web page without readable text starts its scripts. A captcha address in the settings of a page and a reCAPTCHA that only rates visits no longer refuse it.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#what-happens-when-something-fails).
-- Pages built with Lit show the data that they request. Custom elements start inside other components, and events go through slots. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, import maps work, and a listener that fails does not stop the others.
+- Pages built with Lit show the data that they request. Custom elements start inside other components, and events go through slots. Shadow trees that a server sends are shown once scripts ran. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, import maps work, and a listener that fails does not stop the others.
 - Pages with the common library core-js no longer lose the class names of their elements.
 - Pages with an old SVG link (`xlink:href`) and data that a server packs twice with gzip are read.
 - Short animations finish: numbers that count up, also with an interval, and parts that fade in show their last state.

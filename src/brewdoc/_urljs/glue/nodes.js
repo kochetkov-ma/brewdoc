@@ -177,6 +177,7 @@
   };
   for (const owner of [Element$1, CharacterData$1, DocumentType$1])
     setMethod(owner.prototype, 'remove', function () {
+      if (slotsWatched && this.parentNode && weakGet(shadowRoots, this.parentNode)) slotsChanged(this.parentNode);
       beforeRemoval(this);
       linking(() => remove(this[PREV], this, getEnd(this)[NEXT]));
       if (reactive && this.nodeType === 1) react([this], triggerDisconnected);
@@ -198,6 +199,7 @@
     }
     linking(() => applyFunction(linkBefore, this, [node, before]));
     if (nodes) react(nodes, joined);
+    if (slotsWatched && weakGet(shadowRoots, this)) slotsChanged(this);
     return node;
   });
   const built = work => { building++; try { return work(); } finally { building--; } };

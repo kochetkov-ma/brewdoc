@@ -49,7 +49,6 @@
     for (const [name, value] of entries({ TextEncoder, TextDecoder, structuredClone, AbortSignal, AbortController, Request,
       MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, IntersectionObserverEntry, ResizeObserver,
       crypto })) expose(name, value);
-    pageDocument.adoptedStyleSheets = [];
     pseudos['popover-open'] = () => false;  // The selector library throws on this name.
     const implementation = {
       hasFeature: () => true,
@@ -139,6 +138,7 @@
     }
     if (contentTargets.size) writePattern = new RegExp(pattern, 'g');
     pageEvent = view.Event;
+    openSentRoots(pageDocument);
     dispatchWindow = event => applyFunction(sendEvent, hostGlobal, [event]);
     for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver',
                        'Document', 'Element'])

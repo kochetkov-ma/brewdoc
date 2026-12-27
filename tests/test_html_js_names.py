@@ -331,6 +331,10 @@ DOM_REPAIRS = {
     "animation-of-an-element": ("const a=document.querySelector('p').animate([],100);a.onfinish=()=>a.finished.then(x=>out([x===a,a.playState,a instanceof Animation]))",
         [True, "finished", True]),
     "player": ("const v=document.createElement('video');v.pause();v.play().catch(e=>out([e.name,v.paused,v.canPlayType('video/mp4')]))", ["NotAllowedError", True, ""]),
+    "changes-of-a-slot": ("(async()=>{const h=document.createElement('div'),r=h.attachShadow({mode:'open'}),seen=[];h.append('a');r.innerHTML='<slot></slot>';document.body.append(h);"
+        "r.adoptedStyleSheets.push(new CSSStyleSheet());const s=r.firstChild;s.addEventListener('slotchange',e=>seen.push(e.target.assignedNodes().length));"
+        "await 0;await 0;h.append('b',document.createElement('i'));h.lastChild.id='x';await 0;await 0;h.lastChild.remove();await 0;await 0;out([seen,r.adoptedStyleSheets.length])})()",
+        [[1, 3, 2], 1]),
     # Stencil hands the first argument of its constructor on, which browsers leave empty.
     "arguments-of-a-component": ("customElements.define('x-row',class extends HTMLElement{constructor(self){super(self);self=this;self.kind=typeof arguments[0]}});"
         "const d=document.createElement('div');d.append(document.createElement('x-row'));d.innerHTML+='<x-row></x-row>';document.body.append(d);"
