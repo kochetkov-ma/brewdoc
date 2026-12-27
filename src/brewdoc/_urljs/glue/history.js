@@ -38,13 +38,17 @@
       const at = indexOfText(address, '#');
       return at < 0 ? address : sliceText(address, 0, at);
     };
+    // The host may write letters into the first address that a browser shows encoded.
+    let read = null;
+    const placeOf = () => read?.from === route.href ? read.url : (read = { from: route.href, url: parseURL(route.href) }).url;
     const leave = target => {
       const text = asString(target);
       if (foreignURL(text)) return;
       let next;
+      const now = placeOf();
       try { next = anchorURL(text, pageDocument.baseURI); } catch { /* A damaged address leaves the page too. */ }
-      if (next?.hash && next.protocol === route.protocol && next.host === route.host &&
-          next.pathname === route.pathname && next.search === route.search)
+      if (next?.hash && next.protocol === now.protocol && next.host === now.host &&
+          next.pathname === now.pathname && next.search === now.search)
         location.hash = next.hash;
       else if (!left) {
         left = true;
@@ -56,15 +60,10 @@
       replace: leave,
       reload() { leave(withoutHash(route.href)); },
       origin: initial.origin,
-      toString() { return route.href; },
-      get hash() { return route.hash === '#' ? '' : route.hash; },
+      toString() { return placeOf().href; },
+      get hash() { return shownPart(placeOf(), 'hash'); },
       set hash(value) {
-        const given = asString(value);
-        let raw = '';
-        for (let index = 0, letter; index < given.length; index += letter.length) {
-          letter = executePattern(/^[^]/u, sliceText(given, index, index + 2))[0];
-          raw += matches(/[^\x21-\x7e]|["<>`]/u, letter) ? encodeURL(letter) : letter;
-        }
+        const raw = percentEncode(asString(value), encodeSets.fragment);
         const next = raw && !startsWith(raw, '#') ? '#' + raw : raw;
         if (next === route.hash) return;
         const oldURL = route.href, newURL = withoutHash(oldURL) + next;
@@ -78,9 +77,9 @@
         route = { __proto__: null, ...route, href: newURL, hash: next };
       }
     };
-    defineProperty(location, 'href', { enumerable: true, get: () => route.href, set: leave });
+    defineProperty(location, 'href', { enumerable: true, get: () => placeOf().href, set: leave });
     for (const key of ['protocol', 'hostname', 'host', 'port', 'pathname', 'search'])
-      defineProperty(location, key, { enumerable: true, get: () => route[key], set() { location.reload(); } });
+      defineProperty(location, key, { enumerable: true, get: () => shownPart(placeOf(), key), set() { location.reload(); } });
     Object.freeze(location);
     for (const owner of [hostGlobal, pageDocument]) defineProperty(owner, 'location', { get: () => location, set: leave });
     // A click by script opens a link as a reader's click does, unless the page handles it or the link opens elsewhere.
@@ -100,23 +99,26 @@
       const target = executePattern(/^\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?["']?([^"']+)/i, content ?? '')?.[1];
       if (target) leave(target);
     };
-    defineProperty(pageDocument, 'URL', { get: () => route.href });
+    defineProperty(pageDocument, 'URL', { get: () => placeOf().href });
     defineProperty(pageDocument, 'baseURI', { get() { readBase(); return baseURL || route.href; } });
     function change(data, url, push) {
       const saved = copyState(data);
       const next = url == null || url === '' ? route : anchorURL(url, pageDocument.baseURI);
-      if (next.protocol + '//' + next.host !== initial.origin || utf8Bytes(next.href) > 8192 || matches(/\s/, next.href))
+      if (next.protocol + '//' + next.host !== initial.origin || next.username || next.password ||
+          utf8Bytes(next.href) > 8192 || next !== route && matches(/%(?![0-9a-f]{2})/i, next.href))
         throw error('SecurityError', 'invalid history URL');
       route = next;
       state = saved;
       if (push) length++;
     }
     // Routers wrap these methods. The route itself stays in this closure, so a page changes only its own object.
-    defineProperty(hostGlobal, 'history', { value: {
-      scrollRestoration: 'auto',
-      get length() { return length; },
-      get state() { return state; },
-      pushState(data, unused, url) { change(data, url, true); },
+    class History {
+      scrollRestoration = 'auto';
+      get length() { return length; }
+      get state() { return state; }
+      pushState(data, unused, url) { change(data, url, true); }
       replaceState(data, unused, url) { change(data, url, false); }
-    } });
+    }
+    defineProperty(hostGlobal, 'History', { value: History, configurable: true, writable: true });
+    defineProperty(hostGlobal, 'history', { value: new History() });
   }

@@ -30,7 +30,33 @@ NAMES = {
         "'javascript:alert(1)','https://user:secret@example.test/','https://\u00e9xample.test/'].map(href=>{const a=document.createElement('a');"
         "a.href=href;try{return ['protocol','host','hostname','port','pathname','search','hash'].map(part=>a[part]).join('|')}catch(e){return e.name}}))",
         ["https:|example.test|example.test||/products|?q=1|#top", "https:|site.test|site.test||/products|?q=1|#top",
-         "https:|[2606:4700:4700::1111]|[2606:4700:4700::1111]||/products||", "TypeError", "TypeError", "TypeError"]),
+         "https:|[2606:4700:4700::1111]|[2606:4700:4700::1111]||/products||", "javascript:||||alert(1)||",
+         "https:|example.test|example.test||/||", "https:|xn--xample-9ua.test|xn--xample-9ua.test||/||"]),
+    "anchor-writes": ("const a=document.createElement('a');const seen=[a.href,a.host,a.protocol];a.href='https://[';seen.push(a.href,a.host,a.protocol,a.origin);"
+        "a.href='/x y?a#b';seen.push(a.href,a.origin);a.search='q=\u00e9';a.hash='';a.port='81';a.username='me';out([...seen,a.getAttribute('href')])",
+        ["", "", ":", "https://[", "", ":", "", "https://site.test/x%20y?a#b", "https://site.test", "https://me@site.test:81/x%20y?q=%C3%A9"]),
+    # Expected values are those of the URL standard. Node 24.24.0 gives the same.
+    "addresses": ("const base='https://a.test/b/c?d#e';out([['https://user:se cret@example.test/'],['http://b\u00fccher.example:80'],['https://\uff11\uff12\uff17.1'],"
+        "['http://0x7f.1/'],['https://EX%61MPLE.test'],['https://fa\u00df.de/\u00fc?\u00fc#\u00fc'],['https://[1:0:0:2::3]:443'],[' https:\\\\\\\\x.test\\\\a b\\\\..\\\\c '],"
+        "['/%2e%2E/x|y',base],['?q=\\'<',base],['',base],['https:z',base],['//x.test',base],['#f','mailto:a@b.test'],['blob:https://a.test/1'],"
+        "['x'],['https://a b'],['https://[1::2::3]'],['https://a.test:65536'],['https://\u200d.test'],['http://1.2.3.256'],['y','mailto:a@b.test']]"
+        ".map(given=>{try{const u=new URL(...given);return u.href+' '+u.origin}catch(e){return e.name}}))",
+        ["https://user:se%20cret@example.test/ https://example.test", "http://xn--bcher-kva.example/ http://xn--bcher-kva.example",
+         "https://127.0.0.1/ https://127.0.0.1", "http://127.0.0.1/ http://127.0.0.1", "https://example.test/ https://example.test",
+         "https://xn--fa-hia.de/%C3%BC?%C3%BC#%C3%BC https://xn--fa-hia.de", "https://[1:0:0:2::3]/ https://[1:0:0:2::3]",
+         "https://x.test/c https://x.test", "https://a.test/x|y https://a.test", "https://a.test/b/c?q=%27%3C https://a.test",
+         "https://a.test/b/c?d https://a.test", "https://a.test/b/z https://a.test", "https://x.test/ https://x.test", "mailto:a@b.test#f null",
+         "blob:https://a.test/1 https://a.test", *["TypeError"] * 7]),
+    "address-writes": ("const change=(from,name,value)=>{const u=new URL(from);u[name]=value;return u.href};out([['protocol','http'],['protocol','foo'],"
+        "['host','x.test:90/z'],['hostname','y.test:90'],['port','443'],['port','8a'],['port','a'],['username','a:b'],['pathname','\\\\p?#'],['search',''],"
+        "['hash','\u00e9']].map(([name,value])=>change('https://h.test:81/a?b#c',name,value)).concat(change('mailto:x','pathname','y')))",
+        ["http://h.test:81/a?b#c", "https://h.test:81/a?b#c", "https://x.test:90/a?b#c", "https://h.test:81/a?b#c", "https://h.test/a?b#c",
+         "https://h.test:8/a?b#c", "https://h.test:81/a?b#c", "https://a%3Ab@h.test:81/a?b#c", "https://h.test:81/p%3F%23?b#c",
+         "https://h.test:81/a#c", "https://h.test:81/a?b#%C3%A9", "mailto:x"]),
+    "address-checks": ("out([URL.canParse('/x'),URL.canParse('/x','https://a.test'),URL.parse('x'),URL.parse('x','https://a.test/b').href])",
+        [False, True, None, "https://a.test/x"]),
+    "damaged-query": ("const q=new URLSearchParams('a=%E9+b&c=%zz&d=%C3%A9');q.append('e','\\ud800');out([q.get('a'),q.get('c'),q.get('d'),String(q)])",
+        ["\ufffd b", "%zz", "\u00e9", "a=%EF%BF%BD+b&c=%25zz&d=%C3%A9&e=%EF%BF%BD"]),
     "response-headers": ("const x=new XMLHttpRequest();x.onload=()=>out(x.responseText+':'+x.getAllResponseHeaders());x.open('GET','/data');x.send()",
         "article:content-type: text/plain\r\n"),
     "window-classes": ("out('Document Element Text Comment HTMLScriptElement HTMLDivElement HTMLInputElement HTMLImageElement HTMLTemplateElement SVGElement "
@@ -144,10 +170,35 @@ NAMES = {
         [True, [False, "a"], [False, "b"], [True, None]]),
     "stream-read-while-pulling": ("let n=0;const r=new ReadableStream({async pull(c){await null;c.enqueue(++n)}},{highWaterMark:0}).getReader();"
         "Promise.all([r.read(),r.read(),r.read()]).then(all=>out(all.map(x=>x.value)))", [1, 2, 3]),
+    "blob": ("const b=new Blob(['a\\u00e9',new Uint8Array([33]),new Blob(['z'])],{type:'Text/Plain'}),a=URL.createObjectURL(b);"
+        "Promise.all([b.text(),b.slice(1,3).text(),b.arrayBuffer(),(async()=>{for await(const c of b.stream())return c.length})()]).then(([all,part,raw,size])=>"
+        "out([b.size,b.type,all,part,raw.byteLength,size,a.startsWith('blob:https://site.test/'),a===URL.createObjectURL(b)]))",
+        [5, "text/plain", "a\u00e9!z", "\u00e9", 5, 5, True, False]),
+    # No worker runs, so a page must hear that its script did not load.
+    "worker": ("const w=new Worker('/w.js'),seen=[];w.onerror=e=>{seen.push(e.type,e.target===w);out(seen)};w.onmessage=()=>seen.push('answer');"
+        "w.postMessage({n:1});seen.push('later')", ["later", "error", True]),
+    "history-class": ("const push=History.prototype.pushState;History.prototype.pushState=function(...args){args[2]+='?seen';return push.apply(this,args)};"
+        "history.pushState(null,'','/c');History.prototype.pushState=push;out([history instanceof History,location.search])", [True, "?seen"]),
+    "text-timer": ("globalThis.told=out;setTimeout(undefined);setTimeout('told(1+1)',5)", 2),
+    "font-set": ("const f=new FontFace('Own','url(/own.woff2)');document.fonts.add(f);f.load().catch(e=>document.fonts.ready.then(set=>"
+        "out([e.name,f.status,set===document.fonts,set.size,set.has(f),set.check('12px Own'),set.check('12px Other')])))",
+        ["NetworkError", "error", True, 1, True, False, True]),
+    "transform-stream": ("const seen=[],source=new ReadableStream({start(c){c.enqueue(1);c.enqueue(2);c.close()}});"
+        "(async()=>{for await(const n of source.pipeThrough(new TransformStream({transform(n,c){c.enqueue(n*2)},flush(c){c.enqueue('end')}})))"
+        "seen.push(n);out([seen,source.locked])})()", [[2, 4, "end"], False]),
+    "write-of-the-document": ("const {configurable,enumerable,writable,value}=Object.getOwnPropertyDescriptor(Document.prototype,'write');"
+        "out([configurable,enumerable,writable,value===document.write])", [True, True, True, True]),
+    # Consent scripts replace both ways to set an address, and each of them uses the other one.
+    "reflected-attribute": ("const own=Element.prototype.setAttribute,src=Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype,'src');let n=0;"
+        "Element.prototype.setAttribute=function(name,value){if(name==='src'){if(++n>9)throw Error('again');this.src=value}else own.call(this,name,value)};"
+        "const s=document.createElement('script');s.setAttribute('src','/a.js');Element.prototype.setAttribute=own;out([n,s.getAttribute('src')])",
+        [1, "/a.js"]),
+    "parent-getter": ("const {get}=Object.getOwnPropertyDescriptor(Node.prototype,'parentNode');const p=document.querySelector('p');"
+        "out([get.call(p)===document.body,get.call(document),get.call(document.createElement('i'))])", [True, None, None]),
+    "marks": ("performance.mark('a',{startTime:2});performance.mark('b',{startTime:5});const m=performance.measure('m','a','b');performance.clearMarks('a');"
+        "out([m.startTime,m.duration,performance.getEntriesByName('m').length,performance.getEntriesByType('mark').map(e=>e.name)])", [2, 3, 1, ["b"]]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
-STEP_7 = ("html-document", "node-filter", "append-of-each-parent", "platform", "referrer", "screen", "font-face", "post-message", "indexed-db",
-          "timing", "digest", "stream", "stream-read-while-pulling", "focus-state")
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
 DOM_REPAIRS = {
     "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
@@ -221,18 +272,33 @@ def test_browser_names_answer_as_pages_expect():
                 "headers": (("Content-Type", "text/plain"), ("Set-Cookie", "secret=1"))} if record["url"].endswith("/data") else None
 
     # WHEN the capture runs
-    captured, found, expected = answers({name: row for name, row in NAMES.items() if name not in STEP_7}, fetch=fetch)
+    captured, found, expected = answers(NAMES, fetch=fetch)
     # THEN each name gives the expected values, nothing is left open, and each incomplete surface is named once
     assert (found, captured["capture_status"], captured["errors"], captured["pending"], requests) == (
         expected, "partial", [{"category": name, "resource_url": None} for name in ("inline_style_only", "ephemeral_storage_only")],
         IDLE, ["https://site.test/data"]), "a missing or wrong name stops the whole page"
 
 
-step_7 = pytest.mark.xfail(strict=True, reason="step 7")
+def test_address_with_other_letters_reaches_the_host_as_a_plain_one():
+    # GIVEN a page that requests addresses with other letters, spaces, a hidden local number and a password
+    requests = []
+
+    def fetch(record):
+        """Record each address that passed the checks of the host."""
+        requests.append(record["url"])
+        return {"status": 200, "final_url": record["url"], "body": b"", "headers": (("Access-Control-Allow-Origin", "*"),)}
+
+    script = ("Promise.all(['/a b?q=\u00e9 1','https://\u00e9xample.test/x','https://\uff11\uff12\uff17.1/','https://user:pw@site.test/']"
+              ".map(address=>fetch(address).then(()=>'read',e=>e.name))).then(out)")
+    # WHEN the capture runs it
+    captured, text = capture(script, fetch=fetch)
+    # THEN the host checks and requests the form that a browser sends, and never the one with a password
+    assert (json.loads(text), requests) == (
+        ["read"] * 3 + ["TypeError"], ["https://site.test/a%20b?q=%C3%A9%201", "https://xn--xample-9ua.test/x", "https://127.0.0.1/"]), "an address must not pass the host in a form that it cannot judge"
+
 
 
 @pytest.mark.parametrize("row", [
-    *(pytest.param(NAMES[name], id=name, marks=step_7) for name in STEP_7),
     *(pytest.param(row, id=name) for name, row in DOM_REPAIRS.items()),
 ])
 def test_name_or_dom_behavior_follows_the_web_standard(row):

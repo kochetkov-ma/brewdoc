@@ -1,10 +1,12 @@
   // English formats in UTC. Any other language, time zone or option throws, because a guess could change what a number
   // or a date says.
+  const isEnglish = locale => /^en(?:-US)?$/i.test(locale);
+  const localeList = locales => locales === undefined ? [] : isArray(locales) ? locales : [locales];
   const formatKind = (name, choices, build) => {
     const kind = function (locales, options) {
       if (!new.target) return new kind(locales, options);
-      const locale = isArray(locales) ? locales[0] : locales;
-      if (locale !== undefined && !/^en(?:-US)?$/i.test(locale)) throw new RangeError('only English formats supported');
+      const [locale] = localeList(locales);
+      if (locale !== undefined && !isEnglish(locale)) throw new RangeError('only English formats supported');
       const given = {};
       for (const [key, value] of entries(options ?? {})) {
         if (value === undefined) continue;
@@ -15,11 +17,14 @@
       build(this, given);
     };
     defineProperty(kind, 'name', { value: name });
+    kind.supportedLocalesOf = locales => localeList(locales).filter(isEnglish);
     return kind;
   };
   const digitCounts = Array.from({ length: 21 }, (_, count) => count);
-  const NumberFormat = formatKind('NumberFormat', { style: ['decimal'], notation: ['standard'], useGrouping: [true, false],
-    minimumFractionDigits: digitCounts, maximumFractionDigits: digitCounts }, (own, given) => {
+  const compactSteps = ['', 'K', 'M', 'B', 'T'];
+  const NumberFormat = formatKind('NumberFormat', { style: ['decimal'], notation: ['standard', 'compact'], compactDisplay: ['short'],
+    useGrouping: [true, false], minimumFractionDigits: digitCounts, maximumFractionDigits: digitCounts }, (own, given) => {
+    const compact = given.notation === 'compact', chosen = given.minimumFractionDigits ?? given.maximumFractionDigits;
     const least = given.minimumFractionDigits ?? 0;
     const most = given.maximumFractionDigits ?? Math.max(least, 3);
     if (least > most) throw new RangeError('fraction digits contradict each other');
@@ -30,14 +35,26 @@
       const text = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(asString(number).replace(/^-/, ''));
       if (!text) return Number.isNaN(number) ? 'NaN' : sign + '\u221e';
       const [, whole, part = '', exponent = 0] = text;
-      const extra = BigInt(part.length - exponent - most);
-      let digits = BigInt(whole + part);
-      if (extra > 0n) digits = (digits + 10n ** extra / 2n) / 10n ** extra;
-      else digits *= 10n ** -extra;
-      const all = asString(digits).padStart(most + 1, '0');
-      const integer = all.slice(0, all.length - most), fraction = all.slice(all.length - most);
-      const kept = fraction.slice(0, least) + fraction.slice(least).replace(/0+$/, '');
-      return sign + (given.useGrouping === false ? integer : integer.replace(/\B(?=(\d{3})+$)/g, ',')) + (kept && '.' + kept);
+      const digits = BigInt(whole + part), places = part.length - exponent;
+      const round = (scale, kept) => {
+        const extra = BigInt(scale - kept);
+        return asString(extra > 0n ? (digits + 10n ** extra / 2n) / 10n ** extra : digits * 10n ** -extra).padStart(kept + 1, '0');
+      };
+      // Digits before the point; zero or less for a number below one.
+      const size = digits ? asString(digits).length - places : 1;
+      let step = compact ? Math.min(Math.max(Math.ceil(size / 3) - 1, 0), 4) : 0;
+      // Without fraction digits a compact number keeps two digits, or its whole part.
+      const kept = () => compact && chosen === undefined ? Math.max(2 - size + 3 * step, 0) : most;
+      let count = kept(), all = round(places + 3 * step, count);
+      if (compact && step < 4 && all.length - count > 3) {
+        step++;
+        count = kept();
+        all = round(places + 3 * step, count);
+      }
+      const integer = all.slice(0, all.length - count), fraction = all.slice(all.length - count);
+      const shown = fraction.slice(0, least) + fraction.slice(least).replace(/0+$/, '');
+      const grouped = given.useGrouping ?? !(compact && integer.length < 5);
+      return sign + (grouped ? integer.replace(/\B(?=(\d{3})+$)/g, ',') : integer) + (shown && '.' + shown) + compactSteps[step];
     };
   });
   const monthNames = 'January February March April May June July August September October November December'.split(' ');

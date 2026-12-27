@@ -1,12 +1,10 @@
 # Scripts on web pages
 
-This page lists when BrewDoc runs the scripts of a web page, what its engine supports and what happens when a script fails.
-
-It is for people who need to know why a page came out incomplete. The short guide is [Websites](web.md).
+When BrewDoc runs the scripts of a web page, what its engine supports, and why a page can come out incomplete. The short guide is [Websites](web.md).
 
 ## The engine
 
-BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both are part of the installation, and nothing is downloaded at run time. There is no browser, no layout and no screen. **Most pages that build their whole content with scripts need more than this engine:** BrewDoc found 4 of 112 facts on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
+BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both are installed with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Most pages that build their whole content with scripts need more than this engine:** BrewDoc found 4 of 112 facts on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
 
 | Installation | Scripts |
 |---|---|
@@ -87,7 +85,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 `acquisition.first_cause` in the receipt names what went wrong first. Later errors are often only its result.
 
 ```json
-{"kind": "browser_function", "name": "FontFace", "script_host": "www.example.com", "script_line": 1}
+{"kind": "browser_function", "name": "WebSocket", "script_host": "www.example.com", "script_line": 1}
 ```
 
 | `kind` | Meaning | `name` |
@@ -116,20 +114,22 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Visibility | `IntersectionObserver` reports every shown element as visible, once |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
-| Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL`, `<base>` |
-| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` for English and UTC. Another language or time zone is an error. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
+| Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
+| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, streams, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
+| Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
-| Screen | A fixed width of 1,024 pixels, `matchMedia` for screen and width |
+| Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
 
-**Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
+**Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing. `document.referrer` and `navigator.platform` are empty.
 
-A page opened by `https` gets no scripts or data from `http` addresses, as in a browser, and the capture is then `partial`. A redirect from `https` to `http` refuses the page.
+**Always fails, as if switched off in a browser:** `indexedDB`, `Worker`, loading a `FontFace`.
 
-**Not supported:** clicks of a user, frames, workers, WebSockets, closed shadow roots, audio and video, logins, POST requests.
+As in a browser, a page opened by `https` gets no scripts or data from `http`, and the capture is `partial`. A redirect from `https` to `http` refuses the page.
 
-One exception for POST: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search request without any user data.
+**Not supported:** clicks of a user, frames, WebSockets, closed shadow roots, audio and video, logins, POST requests.
+
+One exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without any user data.
 
 ## Requests of scripts
 
@@ -193,7 +193,7 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 
 ## Limits
 
-The numbers for requests, sizes, timers, memory and time are on the [limits page](limits.md#scripts).
+See the [limits page](limits.md#scripts).
 
 ## Known problems
 

@@ -61,6 +61,7 @@
       if (!drawings.has(this)) drawings.set(this, drawing(this));
       return drawings.get(this);
     };
+    installBrowser();
   }
 
   globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern) => {
@@ -79,7 +80,6 @@
     defineProperty(view.document, 'defaultView', { configurable: true, enumerable: true, get: () => hostGlobal });
     globalThis.document = view.document;
     Object.defineProperty(view.document, 'currentScript', { get: () => currentScript ?? null });
-    Object.defineProperty(view.document, 'cookie', { get: () => '', set() {} });
     const silent = () => {};
     globalThis.console = { log: silent, info: silent, warn: silent, error: logError, debug: silent };
     globalThis.URL = URL;
@@ -161,12 +161,23 @@
     installHistory(parse(locationJSON));
     const anchorPrototype = view.HTMLAnchorElement.prototype;
     const href = Object.getOwnPropertyDescriptor(anchorPrototype, 'href');
-    const readHref = element => stringAttribute.get(element, 'href').trim();
+    // An address that no browser can read stays as written, and its parts are empty.
+    const target = link => {
+      if (!link.hasAttribute('href')) return null;
+      try { return anchorURL(link.getAttribute('href')); } catch { return null; }
+    };
     Object.defineProperty(anchorPrototype, 'href', {
-      configurable: true, get() { const raw = readHref(this); return raw ? anchorURL(raw).href : ''; }, set: href.set
+      configurable: true, get() { return target(this)?.href ?? stringAttribute.get(this, 'href'); }, set: href.set
     });
-    for (const component of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'])
-      Object.defineProperty(anchorPrototype, component, { configurable: true, get() { return anchorURL(readHref(this))[component]; } });
+    Object.defineProperty(anchorPrototype, 'origin', { configurable: true, get() { return target(this)?.origin ?? ''; } });
+    for (const name of urlFields)
+      Object.defineProperty(anchorPrototype, name, { configurable: true, get() {
+        const url = target(this);
+        return url ? shownPart(url, name) : name === 'protocol' ? ':' : '';
+      }, set(value) {
+        const url = target(this);
+        if (url) this.setAttribute('href', changeURL(url, name, value).href);
+      } });
     globalThis.getComputedStyle = element => {
       if (!element || element.nodeType !== 1) throw new TypeError('inline style requires an element');
       if (!inlineStyleUsed) { inlineStyleUsed = true; errors.push({ category: 'inline_style_only' }); }
