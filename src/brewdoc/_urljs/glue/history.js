@@ -31,7 +31,34 @@
     initialOrigin = initial.origin;
     baseElement = baseWithAddress();
     baseValue = baseElement && rawAttribute(baseElement, 'href') || '';
-    let length = 1, state = null;
+    let entry = { __proto__: null, route, state: null }, steps = hostList(), at = 0;
+    steps.push(entry);
+    const enter = (next, state, push) => {
+      route = next;
+      entry = { __proto__: null, route, state };
+      if (push) steps.length = ++at;
+      steps[at] = entry;
+    };
+    const hashChanged = (oldURL, newURL) => {
+      const event = new pageEvent('hashchange');
+      event.oldURL = oldURL;
+      event.newURL = newURL;
+      dispatchWindow(event);
+    };
+    const stateChanged = () => { dispatchWindow(new eventKinds.PopStateEvent('popstate', { __proto__: null, state: entry.state })); };
+    // Steps outside the list would leave for a page before or after this one, so they do nothing.
+    const go = delta => {
+      const by = truncate(asNumber(delta)) || 0;
+      if (!by) { location.reload(); return; }
+      setTimer(() => {
+        if (!steps[at + by]) return;
+        const old = route;
+        entry = steps[at += by];
+        route = entry.route;
+        stateChanged();
+        if (old.hash !== route.hash && withoutHash(old.href) === withoutHash(route.href)) hashChanged(old.href, route.href);
+      });
+    };
     // A page that leaves for another document keeps running here, because redirects by script are not followed.
     let left = false;
     const withoutHash = address => {
@@ -41,7 +68,7 @@
     // The host may write letters into the first address that a browser shows encoded.
     let read = null;
     const placeOf = () => read?.from === route.href ? read.url : (read = { from: route.href, url: parseURL(route.href) }).url;
-    const leave = target => {
+    const leave = (target, push = true) => {
       const text = asString(target);
       if (foreignURL(text)) return;
       let next;
@@ -49,39 +76,37 @@
       try { next = anchorURL(text, pageDocument.baseURI); } catch { /* A damaged address leaves the page too. */ }
       if (next?.hash && next.protocol === now.protocol && next.host === now.host &&
           next.pathname === now.pathname && next.search === now.search)
-        location.hash = next.hash;
+        moveTo(next.hash, push);
       else if (!left) {
         left = true;
         errors.push({ category: 'page_redirect_not_followed' });
       }
     };
+    const moveTo = (hash, push) => {
+      if (hash === route.hash) return;
+      const oldURL = route.href, newURL = withoutHash(oldURL) + hash;
+      if (utf8Bytes(newURL) > 8192 || matches(/%(?![0-9a-f]{2})/i, hash)) throw new NativeTypeError('invalid hash');
+      enter({ __proto__: null, ...route, href: newURL, hash }, null, push);
+      setTimer(() => hashChanged(oldURL, newURL));
+      stateChanged();
+    };
     const location = {
-      assign: leave,
-      replace: leave,
+      assign(target) { leave(target); },
+      replace(target) { leave(target, false); },
       reload() { leave(withoutHash(route.href)); },
       origin: initial.origin,
       toString() { return placeOf().href; },
       get hash() { return shownPart(placeOf(), 'hash'); },
       set hash(value) {
         const raw = percentEncode(asString(value), encodeSets.fragment);
-        const next = raw && !startsWith(raw, '#') ? '#' + raw : raw;
-        if (next === route.hash) return;
-        const oldURL = route.href, newURL = withoutHash(oldURL) + next;
-        if (utf8Bytes(newURL) > 8192 || matches(/%(?![0-9a-f]{2})/i, next)) throw new NativeTypeError('invalid hash');
-        setTimer(() => {
-          const event = new pageEvent('hashchange');
-          event.oldURL = oldURL;
-          event.newURL = newURL;
-          dispatchWindow(event);
-        });
-        route = { __proto__: null, ...route, href: newURL, hash: next };
+        moveTo(raw && !startsWith(raw, '#') ? '#' + raw : raw, true);
       }
     };
-    defineProperty(location, 'href', { enumerable: true, get: () => placeOf().href, set: leave });
+    defineProperty(location, 'href', { enumerable: true, get: () => placeOf().href, set: location.assign });
     for (const key of ['protocol', 'hostname', 'host', 'port', 'pathname', 'search'])
       defineProperty(location, key, { enumerable: true, get: () => shownPart(placeOf(), key), set() { location.reload(); } });
     Object.freeze(location);
-    for (const owner of [hostGlobal, pageDocument]) defineProperty(owner, 'location', { get: () => location, set: leave });
+    for (const owner of [hostGlobal, pageDocument]) defineProperty(owner, 'location', { get: () => location, set: location.assign });
     // A click by script opens a link as a reader's click does, unless the page handles it or the link opens elsewhere.
     HTMLElement.prototype.click = function () {
       const event = new pageEvent('click', { bubbles: true, cancelable: true });
@@ -107,15 +132,16 @@
       if (next.protocol + '//' + next.host !== initial.origin || next.username || next.password ||
           utf8Bytes(next.href) > 8192 || next !== route && matches(/%(?![0-9a-f]{2})/i, next.href))
         throw error('SecurityError', 'invalid history URL');
-      route = next;
-      state = saved;
-      if (push) length++;
+      enter(next, saved, push);
     }
     // Routers wrap these methods. The route itself stays in this closure, so a page changes only its own object.
     class History {
       scrollRestoration = 'auto';
-      get length() { return length; }
-      get state() { return state; }
+      get length() { return steps.length; }
+      get state() { return entry.state; }
+      back() { go(-1); }
+      forward() { go(1); }
+      go(delta = 0) { go(delta); }
       pushState(data, unused, url) { change(data, url, true); }
       replaceState(data, unused, url) { change(data, url, false); }
     }

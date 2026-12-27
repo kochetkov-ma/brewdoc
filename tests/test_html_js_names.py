@@ -21,7 +21,7 @@ NAMES = {
         "dispatchEvent(new Event('stock'));window.dispatchEvent(new Event('stock'));addEventListener('load',()=>out([count,"
         "...['addEventListener','removeEventListener','dispatchEvent'].map(name=>(0,eval)(name)===window[name])]))", [1, True, True, True]),
     "fresh-history": ("out([history.length,history.state,location.pathname,typeof history.go,typeof history.back,typeof history.forward])",
-        [1, None, "/", "undefined", "undefined", "undefined"]),
+        [1, None, "/", "function", "function", "function"]),
     "fresh-name": ("const initial=window.name;window.name=42;out([initial,typeof name,name,window.name])", ["", "string", "42", "42"]),
     "fresh-width": ("const seen=[typeof window.innerWidth,window.innerWidth,globalThis.innerWidth];window.innerWidth=320;seen.push(innerWidth);"
         "innerWidth=480;out([...seen,window.innerWidth])", ["number", 1024, 1024, 320, 480]),
@@ -204,15 +204,22 @@ STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('s
 COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
              "disconnectedCallback(){seen.push('-'+this.id)}});")
 DOM_REPAIRS = {
+    "history-steps": ("(async()=>{const seen=[],step=()=>new Promise(done=>setTimeout(done,20)),hash=url=>new URL(url).hash;onpopstate=e=>seen.push(['pop',e.state,"
+        "location.search+location.hash]);addEventListener('hashchange',e=>seen.push(['hash',hash(e.oldURL),hash(e.newURL)]));"
+        "history.pushState({n:1},'','?p=1');location.hash='x';seen.push(history.state,history.length);await step();history.back();seen.push('later');"
+        "await step();history.go(-1);await step();history.go(9);history.forward();await step();history.pushState(3,'','?p=3');"
+        "location.replace('#y');await step();seen.push(history.length);onpopstate=null;history.go(-2);await step();out([seen,location.href,history.state])})()",
+        [[["pop", None, "?p=1#x"], None, 3, ["hash", "", "#x"], "later", ["pop", {"n": 1}, "?p=1"], ["hash", "#x", ""], ["pop", None, ""],
+          ["pop", {"n": 1}, "?p=1"], ["pop", None, "?p=3#y"], ["hash", "", "#y"], 3], "https://site.test/", None]),
     "handler-attributes": ("window.seen=[];const d=document.createElement('div');d.innerHTML='<a href=\"/x\" onclick=\"seen.push(event.type,this.tagName,"
         "tagName,typeof getElementById);return false\">x</a><b onclick=\"seen.push(1)\"></b>';document.body.append(d);const [a,b]=d.children,"
         "f=()=>seen.push('f');a.addEventListener('click',e=>seen.push(e.defaultPrevented));a.click();b.addEventListener('click',()=>seen.push('l'));"
         "b.click();b.onclick=()=>seen.push(2);b.click();b.setAttribute('onclick','seen.push(3)');b.click();seen.push(b.onclick.name);"
         "b.removeAttribute('onclick');b.click();b.onclick=f;b.addEventListener('click',f);b.click();b.onclick=null;b.click();out([...seen,b.onclick])",
         ["click", "A", "A", "function", True, 1, "l", 2, "l", 3, "l", "onclick", "l", "l", "f", "f", "l", "f", None]),
-    "body-handlers": ("window.seen=[];const add=name=>()=>seen.push(name);document.addEventListener('DOMContentLoaded',add('ready'));document.body.onresize="
+    "body-handlers": ("window.seen=[];window.done=out;const add=name=>()=>seen.push(name);document.addEventListener('DOMContentLoaded',add('ready'));document.body.onresize="
         "add('size');dispatchEvent(new Event('resize'));seen.push(window.onresize===document.body.onresize);document.body.setAttribute('onload',"
-        "'seen.push(this===window,event.type);setTimeout(()=>out(seen))');addEventListener('load',add('listener'))",
+        "'seen.push(this===window,event.type);setTimeout(()=>done(seen))');addEventListener('load',add('listener'))",
         ["size", True, "ready", True, "load", "listener"]),
     "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
         "e=>seen.push(name+' '+e.eventPhase),capture);on('body',document.body);on('body-capture',document.body,true);on('p',p);"
