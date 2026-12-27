@@ -33,8 +33,7 @@ def shown(monkeypatch, body, after, mode="always", **capture):
     ('<app-root></app-root><script type="module" src="/boot.js"></script>', "Station 9\n"),
     ('<article><p id="rows">Loading <!-- -->Salem<!-- -->…</p><h1>Salem</h1></article>'
      '<script>setTimeout(()=>{document.getElementById("rows").textContent="Station 9"},50)</script>', "Station 9\n\n# Salem\n"),
-    pytest.param('<div class="page"><app-root></app-root></div><script async src="/boot.js"></script>', "Station 9\n",
-                 marks=pytest.mark.xfail(strict=True, reason="step 4")),
+    ('<div class="page"><app-root></app-root></div><script async src="/boot.js"></script>', "Station 9\n"),
 ], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text"])
 def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, text):
     # GIVEN a page whose only record comes from its script
@@ -206,7 +205,6 @@ def test_only_scripted_snapshots_collapse_closed_details(monkeypatch, mode, kind
     ), "keep only the first closed summary in scripted output and preserve every inspected record"
 
 
-step_3 = pytest.mark.xfail(strict=True, reason="step 3")
 PROSE = "Tickets are sold at every station and on board. " * 25
 FARES = ('<nav><a href="/news">News</a></nav><main><h1>Fares</h1><p>%s</p><p>Zone 3 costs 27 EUR.</p><p>See <a href="/a.pdf">all fares</a>.</p>'
          "<table><tr><th>Zone</th><th>EUR</th></tr><tr><td>1</td><td>12</td></tr><tr><td>2</td><td>19</td></tr></table>%s</main>")
@@ -217,13 +215,13 @@ RESTORED = (0, "partial", FALLBACK, [FALLBACK], FARES_TEXT % (PROSE.strip(), "\n
 
 
 @pytest.mark.parametrize("after,expected", [
-    pytest.param("<div id=app></div>", RESTORED, id="page-emptied", marks=step_3),
-    pytest.param("<main><h1>Fares</h1><p>Something went wrong.</p></main>", RESTORED, id="page-replaced-by-an-error", marks=step_3),
-    pytest.param(LOADED.replace("<p>%s</p>" % PROSE, ""), RESTORED, id="words-lost", marks=step_3),
-    pytest.param(LOADED.replace('<a href="/a.pdf">all fares</a>', "all fares"), RESTORED, id="link-lost", marks=step_3),
-    pytest.param(LOADED.replace("<tr><td>2</td><td>19</td></tr>", ""), RESTORED, id="table-row-lost", marks=step_3),
-    pytest.param(LOADED.replace("<td>19</td>", "<td></td>"), RESTORED, id="table-cell-lost", marks=step_3),
-    pytest.param(LOADED.replace("costs 27 EUR", "costs EUR"), RESTORED, id="number-lost", marks=step_3),
+    pytest.param("<div id=app></div>", RESTORED, id="page-emptied"),
+    pytest.param("<main><h1>Fares</h1><p>Something went wrong.</p></main>", RESTORED, id="page-replaced-by-an-error"),
+    pytest.param(LOADED.replace("<p>%s</p>" % PROSE, ""), RESTORED, id="words-lost"),
+    pytest.param(LOADED.replace('<a href="/a.pdf">all fares</a>', "all fares"), RESTORED, id="link-lost"),
+    pytest.param(LOADED.replace("<tr><td>2</td><td>19</td></tr>", ""), RESTORED, id="table-row-lost"),
+    pytest.param(LOADED.replace("<td>19</td>", "<td></td>"), RESTORED, id="table-cell-lost"),
+    pytest.param(LOADED.replace("costs 27 EUR", "costs EUR"), RESTORED, id="number-lost"),
     pytest.param(LOADED.replace("Loading…", "Zone 4 costs 31 EUR."), (
         0, "settled", "javascript_dom", [], FARES_TEXT % (PROSE.strip(), "\n\nZone 4 costs 31 EUR.")), id="placeholder-replaced"),
     pytest.param(FARES[FARES.index("<main>"):] % (PROSE, "<p>Zone 4 costs 31 EUR.</p>"), (
@@ -245,7 +243,7 @@ SUMMARY_SHELL = ('<html><head><title>Ferry trips</title><script type="applicatio
 
 @pytest.mark.parametrize("rendered,expected", [
     pytest.param("<header>Search</header><p>%s</p>" % ("Sign in to see more. " * 12), (
-        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="frame-only", marks=step_3),
+        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="frame-only"),
     pytest.param("<h1>Ferry trips</h1><p>%s</p><p>42 files</p>" % SUMMARY, (
         0, "settled", "javascript_dom", [], "# Ferry trips\n\n%s\n\n42 files\n" % SUMMARY.strip()), id="summary-and-more"),
 ])
@@ -260,9 +258,9 @@ def test_scripts_never_cost_a_shell_its_embedded_data(monkeypatch, rendered, exp
 @native_supported
 @pytest.mark.parametrize("later,expected", [
     pytest.param("root.innerHTML=''", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
-                 id="emptied-later", marks=step_3),
+                 id="emptied-later"),
     pytest.param("root.innerHTML='<p>Error</p>'", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
-                 id="error-later", marks=step_3),
+                 id="error-later"),
     pytest.param("root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
                  id="more-later"),
 ])
