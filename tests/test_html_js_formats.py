@@ -96,6 +96,17 @@ FORMATS = {
          "1 mo. ago", "in 0 hours", "this hour", "in 0 hr.", "3 quarters ago", "3 quarters ago", "3 qtrs. ago", "a", "a", "a",
          "a and b", "a or b", "a & b", "a, b, and c", "a, b, or c", "a, b, & c", "Germany", "Brazilian Portuguese", "French",
          "French (Belgium)", "Euro", "en-US", "Arab"]),
+    "units": ("[['kilometer',1234.5],['day',1],['day',-2],['celsius',21],['foot',6],['mile-per-hour',55]].map(([unit,n])=>['short','narrow','long']"
+        ".map(unitDisplay=>new Intl.NumberFormat('en',{style:'unit',unit,unitDisplay}).format(n)).join('|'))",
+        ["1,234.5 km|1,234.5km|1,234.5 kilometers", "1 day|1d|1 day", "-2 days|-2d|-2 days", "21\u00b0C|21\u00b0C|21 degrees Celsius",
+         "6 ft|6\u2032|6 feet", "55 mph|55mph|55 miles per hour"]),
+    "ranges": ("[[3,5],[3,3],[-3,5]].flatMap(x=>[{},{style:'currency',currency:'USD'},{style:'unit',unit:'kilometer'}]"
+        ".map(o=>new Intl.NumberFormat('en',o).formatRange(...x))).concat(new Intl.DateTimeFormat('en',{timeZone:'UTC'}).formatRange(0,1e10),"
+        "new Intl.DateTimeFormat('en',{dateStyle:'medium',timeZone:'UTC'}).formatRange(0,1))",
+        ["3\u20135", "$3.00 \u2013 $5.00", "3\u20135 km", "~3", "~$3.00", "~3 km", "-3 \u2013 5", "-$3.00 \u2013 $5.00", "-3 \u2013 5 km",
+         "1/1/1970\u2009\u2013\u20094/26/1970", "Jan 1, 1970"]),
+    "parts-of-words": ("[new Intl.ListFormat('en').formatToParts(['a','b','c']),new Intl.RelativeTimeFormat('en').formatToParts(-3,'day')]"
+        ".map(x=>x.map(p=>p.type+p.value).join('|'))", ["elementa|literal, |elementb|literal, and |elementc", "integer3|literal days ago"]),
     "supported-languages": ("[Intl.NumberFormat.supportedLocalesOf(['en-US']),Intl.NumberFormat.supportedLocalesOf('en')]", [["en-US"], ["en"]]),
 }
 
