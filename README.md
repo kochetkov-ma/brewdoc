@@ -16,7 +16,7 @@ python -m pip install "brewdoc==0.13.0"
 
 You need Python 3.12 or newer. If pip refuses with `externally-managed-environment`, use [a folder of its own][install] or uv. With [uv](https://docs.astral.sh/uv/), pipx, npm, Homebrew or a download without Python: [all ways to install][install].
 
-**In a container** with Python use pip or [uvx][install]. Without Python, [one line][containers] installs it on Debian, Ubuntu, Amazon Linux, AlmaLinux and Alpine.
+**In a container** with Python use pip or [uvx][install]. Without Python, [one line][install] installs it on Debian, Ubuntu, Amazon Linux, AlmaLinux and Alpine.
 
 ## Convert your first file
 
@@ -104,7 +104,6 @@ Problems and questions: [issues](https://github.com/kochetkov-ma/brewdoc/issues)
 Related projects: [BrewPage](https://brewpage.app) publishes HTML, Markdown and files under a link · [its MCP server](https://github.com/kochetkov-ma/brewpage-openapi/tree/main/mcp-server) · [claude-brewcode](https://github.com/kochetkov-ma/claude-brewcode), plugins for Claude Code (its brewdoc plugin is a different tool) · [brewcode.app](https://brewcode.app) · [Yasna](https://yasna.bot), an assistant for Telegram and MAX
 
 [install]: https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/INSTALL.md
-[containers]: https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/INSTALL.md#containers
 [cli]: https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/cli.md
 [web]: https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/web.md
 [js]: https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/web-javascript.md
