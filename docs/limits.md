@@ -107,8 +107,8 @@ Tables in `.odt` and `.odp`:
 | One document | 32 MiB |
 | All answers together, also broken ones | 32 MiB |
 | Headers and chunk sizes of one answer | 256 KiB |
-| Headers of one [request of a script](web-javascript.md#requests-of-scripts) | 16 KiB |
-| Requests, with [CORS questions](web-javascript.md#requests-of-scripts) | 150 |
+| Headers of one [request of a script](web-script-reference.md#requests-of-scripts) | 16 KiB |
+| Requests, with [CORS questions](web-script-reference.md#requests-of-scripts) | 150 |
 | Redirects | 10 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |

@@ -46,8 +46,6 @@ Two files do not count in the averages, by a rule added after the download: Popp
 
 ## Which files can each tool read?
 
-BrewDoc and Xberg convert the most, 54 of 56 files.
-
 | Tool | Converted | Refused with a reason | Not supported | Failed |
 |---|---:|---:|---:|---:|
 | BrewDoc 0.12.0 | 54 | 2 | 0 | 0 |
@@ -63,7 +61,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 ## Which tool finds the main text of a saved web page?
 
-**Trafilatura is best with an F1 of 0.883, BrewDoc has 0.849.** Trafilatura leaves out clearly more menus and other unwanted text. BrewDoc keeps the most of the main text. With default output BrewDoc has an F1 of 0.741 and Trafilatura 0.885.
+**Trafilatura is best with an F1 of 0.883, BrewDoc has 0.849.** With default output BrewDoc has an F1 of 0.741 and Trafilatura 0.885.
 
 | Tool | F1 | Precision | Recall |
 |---|---:|---:|---:|
@@ -75,9 +73,11 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 366 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. 139 are also in its development part, and 6 have no reference text. The author also wrote rs-trafilatura.
 
+**0.13.0, not released yet:** F1 0.849 → 0.887 against 0.12.1, precision 0.787 → 0.840, recall 0.980 → 0.982. 0.12.1 lost more than half of the text of 4 pages without a warning, now none. We measured these pages three times during development, so expect less on others.
+
 ## Which tool finds the facts on live web pages?
 
-**On pages that need scripts BrewDoc finds almost nothing: 4 of 112 facts.** Lightpanda finds all 112 and Crawl4AI 100 when told to wait for the page. **Script pages are no better than in 0.11.0**, mixed pages rose from 98 to 103 facts.
+**On pages that need scripts BrewDoc 0.12.0 finds almost nothing.** 0.13.0 was [tested offline](web-javascript.md#the-engine) so far.
 
 BrewDoc refused 29 of its 40 loads of script pages, marked 9 as partial and passed 2 as complete with 1 of 6 facts. In 120 loads 0.11.0 called an empty file a success 14 times, 0.12.0 never.
 
