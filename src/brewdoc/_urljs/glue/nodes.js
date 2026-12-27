@@ -420,13 +420,14 @@
     if (held?.elements) visit(held.elements.state);
   };
   // All moves and removals pass here. They call no method of a node, because a page can replace each of them.
-  const iterators = hostList();
+  const iterators = hostList(), ranges = hostList();
   const unlink = node => {
     const parent = node.parentNode, last = getEnd(node);
     if (!parent) return;
     if (slotsWatched && weakGet(shadowRoots, parent)) slotsChanged(parent);
     if (parent[LIVE]) eachList(parent, list => { list.removed(node); });
     if (iterators.length) NodeIterator.leave(node);
+    if (ranges.length) leaveRanges(node);
     noteChange(node, -1);
     setAdjacent(node[PREV], last[NEXT]);
     node[PREV] = last[NEXT] = node.parentNode = null;
@@ -845,7 +846,7 @@
   Object.assign(globalExports, { TreeWalker, NodeIterator });
 
   // LinkeDOM knows only whole nodes as the ends of a range. An end is a place in a node: before a child or a character.
-  // Unlike in browsers, a range follows only the changes that it makes itself.
+  // An end inside a removed node moves to its place. Unlike in browsers, other changes do not renumber an end.
   const isData = node => node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11;
   const sizeOf = node => node.nodeType === 10 ? 0 : isData(node) ? node[VALUE].length : node.childNodes.length;
   const childAt = ({ node, at }) => node.childNodes[at] ?? null;
@@ -896,9 +897,26 @@
     if (last) cut(last, { node: last, at: 0 }, end);
   };
   // LinkeDOM keeps the two ends in these fields of a range. A new range stands before the document.
+  const setEnds = (range, start, end = start) => {
+    if (!range[END]) ranges.push(new NodeWeakRef(range));
+    range[START] = start;
+    range[END] = end;
+  };
   const endsOf = range => {
-    range[START] ??= range[END] = { node: pageDocument, at: 0 };
+    if (!range[END]) setEnds(range, { node: pageDocument, at: 0 });
     return { start: range[START], end: range[END] };
+  };
+  const leaveRanges = removed => {
+    const deep = firstOf(removed), leaves = ({ node }) => node === removed || deep && within(removed, node);
+    let kept = 0, place = null;
+    for (let index = 0; index < ranges.length; index++) {
+      const range = readRef(ranges[index]);
+      if (!range) continue;
+      ranges[kept++] = ranges[index];
+      if (leaves(range[START])) range[START] = place ??= beside(removed);
+      if (leaves(range[END])) range[END] = place ??= beside(removed);
+    }
+    ranges.length = kept;
   };
   const setEnd = (range, key, node, at) => {
     if (at > sizeOf(node)) forbid('IndexSizeError', 'the place is behind the end of the node');
@@ -917,19 +935,18 @@
       after = beside(node, 1);
     }
     cutOut(start, end, into, removing);
-    if (removing) range[START] = range[END] = after;
+    if (removing) setEnds(range, after);
     return into;
   };
   members(Range, {
     setStart(node, at) { setEnd(this, START, node, at >>> 0); },
     setEnd(node, at) { setEnd(this, END, node, at >>> 0); },
-    collapse(toStart) { const { start, end } = endsOf(this); this[START] = this[END] = toStart ? start : end; },
-    selectNode(node) { this[START] = beside(node); this[END] = beside(node, 1); },
-    selectNodeContents(node) { this[START] = { node, at: 0 }; this[END] = ending(node); },
+    collapse(toStart) { const { start, end } = endsOf(this); setEnds(this, toStart ? start : end); },
+    selectNode(node) { setEnds(this, beside(node), beside(node, 1)); },
+    selectNodeContents(node) { setEnds(this, { node, at: 0 }, ending(node)); },
     cloneRange() {
       const { start, end } = endsOf(this), copy = new Range();
-      copy[START] = start;
-      copy[END] = end;
+      setEnds(copy, start, end);
       return copy;
     },
     compareBoundaryPoints(how, other) {

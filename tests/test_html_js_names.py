@@ -457,6 +457,10 @@ DOM_REPAIRS = {
         "r.deleteContents();seen.push(d.innerHTML);r.selectNodeContents(c);r.insertNode(x);seen.push(d.innerHTML);r.selectNodeContents(c);"
         "seen.push(r.extractContents().textContent);out([...seen,d.innerHTML])",
         ["12", "<li></li><li></li><li>3</li>", "<li></li><li></li><li><b></b>3</li>", "3", "<li></li><li></li><li></li>"]),
+    "range-whose-nodes-leave": (ITEMS + "const r=document.createRange(),q=document.createRange(),at=x=>[x.startContainer===d,x.startOffset,x.endContainer===d,x.endOffset];"
+        "r.setStart(a.firstChild,1);r.setEnd(c.firstChild,1);q.selectNodeContents(b.firstChild);a.remove();seen.push(at(r),String(r));d.innerHTML='4';"
+        "r.deleteContents();out([...seen,at(r),at(q),q.collapsed,d.innerHTML])",
+        [[True, 0, False, 1], "23", [True, 0, True, 0], [True, 0, True, 0], True, "4"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
