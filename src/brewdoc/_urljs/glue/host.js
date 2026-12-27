@@ -54,7 +54,7 @@
     if (record.error) state.reject(error(record.name || 'TypeError', record.error));
     else {
       // A page that breaks what `Response` needs gets an error. The request has ended either way.
-      try { state.resolve(new Response(record)); } catch (reason) { state.reject(reason); }
+      try { state.resolve(answerOf(record)); } catch (reason) { state.reject(reason); }
     }
   };
   function hiddenByStyle(style) {

@@ -369,8 +369,8 @@ def _decoded(entity: bytes, encoding: str, deadline: float, limit: int) -> bytes
     return bytes(body)
 
 
-def _read_response(response, deadline: float, limit: int | None = None) -> tuple[bytes, bytes]:
-    """Bound transferred and inflated entity bytes while enforcing response framing."""
+def _read_response(response, deadline: float, limit: int | None = None, *, text: bool = False) -> tuple[bytes, bytes]:
+    """Bound transferred and inflated entity bytes while enforcing response framing. `text` expects no packed file."""
     limit = _BODY_LIMIT if limit is None else limit
     headers = tuple(response.getheaders())
     encoding = (_header(headers, "content-encoding") or "").lower()
@@ -402,7 +402,12 @@ def _read_response(response, deadline: float, limit: int | None = None) -> tuple
             raise _error("URL response length mismatch", "bytes")
         entity = bytes(entity)
         coding = _CODINGS[encoding]
-        return entity, _decoded(entity, coding, deadline, limit) if coding and entity else entity
+        body = _decoded(entity, coding, deadline, limit) if coding and entity else entity
+        # Some servers pack a stored gzip answer once more and name one coding. No text starts with these bytes.
+        if text and coding == "gzip" and body.startswith(b"\x1f\x8b\x08"):
+            entity = max(entity, body, key=len)  # The larger size counts, because a body can also unpack to less.
+            body = _decoded(body, coding, deadline, limit)
+        return entity, body
     except (BrewdocError, OSError, http.client.HTTPException) as exc:
         exc.received_bytes = len(entity)  # A page goes on after a failed request, but these bytes still count.
         raise
@@ -471,7 +476,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         types = list({value.partition(";")[0].strip().lower() for key, value in headers
                       if key.lower() == "content-type"})
         document = accept == _ACCEPT["html"] and len(types) == 1 and _MEDIA.get(types[0], ".html") != ".html"
-        entity, body = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit)
+        entity, body = _read_response(response, deadline, _AGGREGATE_LIMIT if document else limit, text=accept != _ACCEPT["html"])
         _remaining(deadline)
         if kept and response.status >= 200 and not response.will_close:  # After 1xx the real answer still follows.
             kept.idle[parts.scheme, parts.hostname], connection = connection, None

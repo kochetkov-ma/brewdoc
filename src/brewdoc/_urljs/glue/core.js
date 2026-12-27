@@ -3,12 +3,14 @@
     Set, String, Symbol, TypeError, Uint8Array, Uint8ClampedArray, WeakMap, WeakSet, decodeURIComponent, encodeURIComponent,
     parseInt, unescape } = globalThis;
   const hostGlobal = globalThis;
+  const builtInNames = new Set(Reflect.ownKeys(globalThis));
   const saved = method => Function.call.bind(method);
   const mapGet = saved(Map.prototype.get), mapSet = saved(Map.prototype.set), mapHas = saved(Map.prototype.has);
   const mapDelete = saved(Map.prototype.delete), mapEach = saved(Map.prototype.forEach);
   const mapSize = saved(Object.getOwnPropertyDescriptor(Map.prototype, 'size').get);
   const weakGet = saved(WeakMap.prototype.get), weakSet = saved(WeakMap.prototype.set);
   const markSeen = saved(WeakSet.prototype.add), wasSeen = saved(WeakSet.prototype.has);
+  const kindTag = Symbol.toStringTag;
   // Containers of the host. They inherit nothing, so no setter, iterator or method of the page takes part.
   const defineProperty = Object.defineProperty.bind(Object);
   const setPrototype = Object.setPrototypeOf.bind(Object);

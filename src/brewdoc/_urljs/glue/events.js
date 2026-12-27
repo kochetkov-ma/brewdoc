@@ -22,11 +22,11 @@
     const phases = mapGet(weakGet(wm, this ?? hostGlobal) ?? new Map(), asString(type));
     if (phases) mapDelete((isObject(options) ? options.capture : options) ? phases.capture : phases.bubble, listener);
   }
-  // Out of a shadow tree only a composed event goes on. The load of a part never reaches the window.
+  // The load of a part never reaches the window. A child of a host goes on through the slot that shows it.
   const parentOf = (node, event) => {
     if (node.nodeType === 9) return event.type === 'load' ? null : node[EVENT_TARGET] ?? null;
-    if (node.nodeType === 11) return event.composed && node.host || null;
-    return node.nodeType ? node.parentNode : null;
+    if (node.nodeType === 11) return node.host ?? null;
+    return node.nodeType ? slotOf(node) ?? node.parentNode : null;
   };
   function callListeners({ node, target }, event, type, capture) {
     const phases = mapGet(weakGet(wm, node) ?? new Map(), type);
@@ -53,12 +53,17 @@
   function sendEvent(event) {
     if (nesting >= NESTING_LIMIT) throw new RangeError('Maximum call stack size exceeded');
     const path = hostList(), shown = [], type = asString(event.type);
-    let target = this ?? hostGlobal;
+    let target = this ?? hostGlobal, home = rootOf(target), closed = null;
     for (let node = target; node;) {
       path.push({ __proto__: null, node, target });
-      setOwn(shown, shown.length, { currentTarget: node, target });
-      const next = parentOf(node, event);
-      if (next && node.nodeType === 11) target = next;  // Outside its tree the host stands for its content.
+      let next = parentOf(node, event);
+      if (!closed) setOwn(shown, shown.length, { currentTarget: node, target });
+      if (node === closed) closed = null;
+      else if (!closed && next && next !== node.parentNode && node.parentNode && !node.assignedSlot) closed = rootOf(next);
+      if (node === home && node.nodeType === 11) {
+        if (!event.composed) next = null;  // Out of its own shadow tree only a composed event goes on.
+        else if (next) home = rootOf(target = next);  // Outside its tree the host stands for its content.
+      }
       node = next;
     }
     setOwn(event, 'target', path[0].target);

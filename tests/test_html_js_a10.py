@@ -137,7 +137,7 @@ return [accepted,Object.keys(storage)]""", [[], []]),
 ()=>{delete storage[token]},()=>Object.defineProperty(storage,'x',{value:'x'}),()=>Object.setPrototypeOf(storage,{}),
 ()=>Object.preventExtensions(storage),()=>Object.seal(storage),()=>Object.freeze(storage)].map(tried),
 Object.keys(storage),Object.getPrototypeOf(storage)===Storage.prototype,Object.isExtensible(storage)]""",
-                              [["TypeError"] * 9, [], True, True]),
+                              [["TypeError"] * 2 + ["accepted"] + ["TypeError"] * 6, [], True, True]),
     }
     # WHEN one page runs every case
     facts = facts_of({name: code for name, (code, _) in cases.items()}, status="partial", categories=("ephemeral_storage_only",))

@@ -20,6 +20,32 @@
     kind.supportedLocalesOf = locales => localeList(locales).filter(isEnglish);
     return kind;
   };
+  // The parts of a language name. They say nothing about a format, so every well-formed name is allowed.
+  class Locale {
+    #language; #script; #region; #rest;
+    constructor(tag, options) {
+      if (typeof tag !== 'string' && !isObject(tag)) throw new NativeTypeError('language name required');
+      const found = /^([a-z]{2,3}|[a-z]{5,8})(?:-([a-z]{4}))?(?:-([a-z]{2}|\d{3}))?((?:-(?:[a-z\d]{5,8}|\d[a-z\d]{3}))*)((?:-[a-z\d](?:-[a-z\d]{2,8})+)*)$/i
+        .exec(asString(tag));
+      if (!found) throw new RangeError('language name invalid');
+      const chosen = (name, pattern, usual) => {
+        const value = options?.[name];
+        if (value === undefined) return usual;
+        if (!matches(pattern, asString(value))) throw new RangeError('language option invalid');
+        return asString(value);
+      };
+      const script = chosen('script', /^[a-z]{4}$/i, found[2]);
+      this.#language = chosen('language', /^(?:[a-z]{2,3}|[a-z]{5,8})$/i, found[1]).toLowerCase();
+      this.#script = script && script[0].toUpperCase() + script.slice(1).toLowerCase();
+      this.#region = chosen('region', /^(?:[a-z]{2}|\d{3})$/i, found[3])?.toUpperCase();
+      this.#rest = [found[4].toLowerCase(), found[5].toLowerCase()];
+    }
+    get language() { return this.#language; }
+    get script() { return this.#script; }
+    get region() { return this.#region; }
+    get baseName() { return [this.#language, this.#script, this.#region].filter(Boolean).join('-') + this.#rest[0]; }
+    toString() { return this.baseName + this.#rest[1]; }
+  }
   const digitCounts = Array.from({ length: 21 }, (_, count) => count);
   const compactSteps = ['', 'K', 'M', 'B', 'T'];
   const NumberFormat = formatKind('NumberFormat', { style: ['decimal'], notation: ['standard', 'compact'], compactDisplay: ['short'],

@@ -75,28 +75,7 @@
     clone() { return new Request(this); }
   }
 
-  class Response {
-    constructor(record) {
-      this.status = record.status;
-      this.ok = this.status >= 200 && this.status < 300;
-      this.url = record.url;
-      this.redirected = record.redirected;
-      this.headers = new Headers(record.headers);
-      this.bodyUsed = false;
-      this.payload = record.body;
-    }
-    text() {
-      if (this.bodyUsed) return promiseReject(new TypeError('body already consumed'));
-      this.bodyUsed = true;
-      return promiseResolve(this.payload);
-    }
-    json() { return promiseThen(this.text(), text => parse(text)); }
-    clone() {
-      if (this.bodyUsed) throw new TypeError('body already consumed');
-      return new Response({ status: this.status, url: this.url, headers: plainHeaders(this.headers),
-        body: this.payload, redirected: this.redirected });
-    }
-  }
+  let answerOf;  // Makes the answer to a request, see response.js.
 
   // Only the search page may send a body, so only there is an oversized one a violation; elsewhere it just stays here.
   function overBound(message) {
@@ -148,7 +127,7 @@
       const hidden = options.mode === 'no-cors';
       // No script may read such an answer from another site, so no text depends on it and nothing is sent.
       if (hidden && foreignOrigin(input)) {
-        resolve(new Response({ status: 0, url: '', headers: {}, body: '', redirected: false })); return;
+        resolve(answerOf({ status: 0, url: '', headers: {}, body: null, type: 'opaque' })); return;
       }
       const { body } = options;
       const request = { __proto__: null, id, ...base, url: address, method: upperCase(asString(options.method || 'GET')),

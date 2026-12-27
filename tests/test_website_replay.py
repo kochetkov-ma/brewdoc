@@ -64,6 +64,20 @@ def test_recording_answers_only_known_requests(tool, tmp_path, answers, requests
     assert actual == expected, "the answers, gaps or header differences are wrong"
 
 
+def test_answer_that_was_packed_twice_reaches_the_candidate_packed_twice(tool, tmp_path):
+    # GIVEN a body that the recorder unpacked once and that is still packed, with and without a named coding
+    packed = gzip.compress(b"text", mtime=0)
+    (tmp_path / "body").write_bytes(packed)
+    answer = {"status": 200, "body_sha256": "body", "headers": [["Content-Encoding", "gzip"], ["X-A", "1"]]}
+    # WHEN it is written as the server sent it
+    sent = [tool.wire({**answer, "headers": headers}, "GET", tmp_path) for headers in (answer["headers"], answer["headers"][1:])]
+    # THEN only the named coding is applied again
+    twice = gzip.compress(packed, mtime=0)
+    assert sent == [b"HTTP/1.1 200 Recorded\r\nX-A: 1\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n%s" % (len(twice), twice),
+                    b"HTTP/1.1 200 Recorded\r\nX-A: 1\r\nContent-Length: %d\r\n\r\n%s" % (len(packed), packed)], \
+        "the replay must not repair what the candidate has to read"
+
+
 @pytest.fixture
 def site():
     """Serve every path as compressed text on this computer and list what was asked."""

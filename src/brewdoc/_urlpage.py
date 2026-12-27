@@ -29,6 +29,9 @@ _WEAK_CHALLENGES = {"ddos-guard": ("/.well-known/ddos-guard/",), "aws-waf": ("to
 # Captcha services: they count only in the address of a script or frame, and lose to shell evidence.
 _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
                             "challenges.cloudflare.com/turnstile"})
+# reCAPTCHA for one site key only rates a visit. Its frame says that it stays invisible.
+_SCORE_CHECK = re.compile(r"/recaptcha/(?:(?:api|enterprise)\.js\?(?:[^#]*&)?render=(?!(?:explicit|onload)(?:&|$))[\w-]"
+                          r"|(?:api2|enterprise)/anchor\?(?:[^#]*&)?size=invisible(?:&|$))")
 # An empty app root is shell evidence only below this visible text length.
 _SHELL_TEXT_LIMIT = 200
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
@@ -155,9 +158,14 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
     return all(part in rest for part in parts(static, before_styles, False)[0]), loading
 
 
+def _base_node(parser):
+    """Return the first `<base href>`; the selector also finds an SVG element with `xlink:href`."""
+    return next((node for node in parser.css("base[href]") if "href" in node.attributes), None)
+
+
 def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: str | None = None) -> str:
     """Resolve the same first base for stylesheet lookup and snapshot links."""
-    base = parser.css_first("base[href]")
+    base = _base_node(parser)
     if base is not None:
         try:
             href = base.attributes["href"]
@@ -263,8 +271,8 @@ def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_
             node.attrs["content"] = "text/html; charset=utf-8"
     for selector, attribute in (("a[href]", "href"), ("img[src]", "src")):
         for node in parser.css(selector):
-            value = node.attributes[attribute]
-            if htmltext._target(value)[0] == "relative":
+            value = node.attributes.get(attribute)  # `[href]` also finds the `xlink:href` of an SVG link.
+            if value is not None and htmltext._target(value)[0] == "relative":
                 node.attrs[attribute] = urljoin(base, value)
     snapshot = parser.html.encode("utf-8")
     if not snapshot or len(snapshot) > _BODY_LIMIT:
@@ -596,10 +604,10 @@ def _linked_alternative(parser) -> tuple | None:
         mount = node.is_element_node and "-" in node.tag and node.parent.tag == "body"
         if not mount and node.tag not in ("body", "div", "p", "span", "br", "img", "a", "noscript", "-comment"):
             return None
-    if not any(node.text(strip=True) and htmltext._target(node.attributes["href"])[1]
+    if not any(node.text(strip=True) and htmltext._target(node.attributes.get("href"))[1]
                for node in body.css("noscript a[href]")):
         return None
-    base = parser.css_first("base[href]")
+    base = _base_node(parser)
     href = base.attributes["href"] if base is not None else None
     head = parser.head.text() if parser.head is not None else ""
     return href, head, hashlib.sha256(body.html.encode("utf-8")).digest()
@@ -636,6 +644,15 @@ def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rende
     return context is not None and context == _primary_context(original, rendered=False)
 
 
+def _without_score_check(sources) -> str:
+    """Join loaded addresses without those of a reCAPTCHA that only rates a visit and never hides a page."""
+    sources = list(sources)
+    kept = [source for source in sources if not _SCORE_CHECK.search(source)]
+    if len(kept) < len(sources):  # Its library comes from an address of its own.
+        kept = [source for source in kept if "/recaptcha/releases/" not in source]
+    return "\n".join(kept)
+
+
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
                 render_js: str | None = None, before: PageCheck | None = None, sheets=None, parser=None,
                 scripting=False, route_url=None, require_content: bool = False, own: frozenset = frozenset()) -> PageCheck:
@@ -663,7 +680,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
     # A captcha counts only by an address that the page loads, never by its settings, links or text.
-    loaded = "\n".join((node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]"))
+    loaded = _without_score_check((node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]"))
     noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
                             base=_page_base(parser, url) if sheets else None)
     if auto and scripts:

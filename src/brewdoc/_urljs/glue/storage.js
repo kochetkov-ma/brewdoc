@@ -76,17 +76,15 @@
     const storage = new Proxy(target, {
       get(object, name) {
         touch();
-        if (typeof name === 'symbol') throw new TypeError('storage symbol key unsupported');
-        return reserved[name] ? object[name] : stored.get(name);
+        return typeof name === 'symbol' || reserved[name] || !stored.has(name) ? object[name] : stored.get(name);
       },
       set(object, name, value) { setItem(name, value); return true; },
       deleteProperty(object, name) { removeItem(name); return true; },
-      has(object, name) { touch(); return reserved[name] || stored.has(dataKey(name)); },
+      has(object, name) { touch(); return name in object || stored.has(name); },
       ownKeys() { touch(); return keyList(); },
       getOwnPropertyDescriptor(object, name) {
         touch();
-        if (typeof name === 'symbol') throw new TypeError('storage symbol key unsupported');
-        if (reserved[name]) return ownDescriptor(object, name);
+        if (typeof name === 'symbol' || reserved[name]) return ownDescriptor(object, name);
         return stored.has(name) ? { __proto__: null, value: stored.get(name), configurable: true, enumerable: true, writable: true } : undefined;
       },
       defineProperty: unsupported, setPrototypeOf: unsupported, preventExtensions: unsupported

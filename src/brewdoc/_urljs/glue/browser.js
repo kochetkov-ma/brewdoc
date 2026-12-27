@@ -243,6 +243,16 @@
     })
   };
 
+  // `Object.prototype.toString` names the kind of an object. By that name libraries tell a node from their own data.
+  function tagKinds() {
+    const tag = (owner, value) => defineProperty(owner, kindTag, { value, configurable: true });
+    for (const name of ownKeys(hostGlobal)) {
+      const kind = builtInNames.has(name) || name === 'Image' ? null : ownValue(hostGlobal, name);
+      if (typeof kind === 'function' && kind.prototype && !hasOwn(kind.prototype, kindTag)) tag(kind.prototype, name);
+    }
+    tag(hostGlobal, 'Window');
+  }
+
   function installBrowser() {
     const expose = (name, value) => defineProperty(hostGlobal, name, { value, configurable: true, writable: true });
     const own = (owner, name, field) => defineProperty(owner.prototype, name, { configurable: true, enumerable: true, ...field });

@@ -492,6 +492,10 @@ COUNTED = {  # name: (raw answer, result, bytes that count)
     "cut-inside-a-chunk": (CHUNKED + b"384\r\n" + b"x" * 700, FAILED, 700),
     "cut-inside-a-body": (answer(b"x" * 700, "Content-Length: 900", "Connection: close", length=False), "URL response length mismatch", 700),
     "damaged-packing": (answer(b"x" * 700, "Content-Encoding: gzip"), "URL content encoding damaged", 700),
+    "packed-twice": (answer(gzip.compress(gzip.compress(b"twice")), "Content-Encoding: gzip"), "twice", len(gzip.compress(gzip.compress(b"twice")))),
+    "packed-twice-with-damage": (answer(gzip.compress(gzip.compress(b"twice")[:-4]), "Content-Encoding: gzip"), "URL content encoding damaged",
+                                 len(gzip.compress(gzip.compress(b"twice")[:-4]))),
+    "packed-twice-to-nothing": (answer(gzip.compress(EMPTY_BLOCKS), "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
     "packed-nothing": (answer(EMPTY_BLOCKS, "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
 }
 

@@ -136,7 +136,8 @@ NAMES = {
     "inline-style": ("const p=document.createElement('p');p.setAttribute('style','display:block;color:red');out([getComputedStyle(p).getPropertyValue('color'),"
         "getComputedStyle(p).display])", ["red", "block"]),
     "storage-class": ("localStorage.setItem('k','v');Storage.prototype.setItem.call(localStorage,'j','w');"
-        "out([localStorage instanceof Storage,Storage.prototype.getItem.call(localStorage,'k'),localStorage.j])", [True, "v", "w"]),
+        "out([localStorage instanceof Storage,Storage.prototype.getItem.call(localStorage,'k'),localStorage.j,String(localStorage),localStorage.none,'k' in localStorage])",
+        [True, "v", "w", "[object Storage]", None, True]),
     "html-document": ("const own=(kind,name)=>Object.getOwnPropertyDescriptor(kind.prototype,name);"
         "out([document instanceof HTMLDocument,typeof (own(Document,'getElementsByTagName')||own(HTMLDocument,'getElementsByTagName')).value,"
         "(own(Document,'cookie')||own(HTMLDocument,'cookie')).get.call(document)])", [True, "function", ""]),
@@ -200,6 +201,8 @@ NAMES = {
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
+COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
+             "disconnectedCallback(){seen.push('-'+this.id)}});")
 DOM_REPAIRS = {
     "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
         "e=>seen.push(name+' '+e.eventPhase),capture);on('body',document.body);on('body-capture',document.body,true);on('p',p);"
@@ -257,6 +260,43 @@ DOM_REPAIRS = {
     "options-of-a-select": ("const s=document.createElement('select');s.innerHTML='<option disabled>Pick<option> Red  pear <optgroup><option value=p>Plum</optgroup>';"
         "const seen=[s.selectedIndex,s.value,s.options[1].selected];s.options[2].selected=true;seen.push(s.value,s.selectedIndex);s.selectedIndex=-1;"
         "seen.push(s.value);s.append(document.createElement('option'));out([...seen,s.selectedIndex])", [1, "Red pear", True, "p", 2, "", 1]),
+    "custom-elements-around-a-host": (COMPONENT + "define('x-row');const o=document.createElement('p'),h=document.createElement('div');o.append(h);"
+        "h.attachShadow({mode:'open'}).innerHTML='<x-row id=shadow></x-row>';h.innerHTML='<x-row id=light></x-row>';document.body.append(o);o.remove();out(seen)",
+        ["+shadow", "+light", "-shadow", "-light"]),
+    "custom-elements-defined-late": (COMPONENT + "const h=document.createElement('div'),e=document.createElement('x-late');document.body.append(h);e.id='made';"
+        "h.attachShadow({mode:'open'}).innerHTML='<template><x-late id=inert></x-late></template><x-late id=shadow></x-late>';define('x-late');"
+        "h.append(e);h.remove();out(seen)", ["+shadow", "+made", "-shadow", "-made"]),
+    "event-through-a-slot": (STOCK + "const h=document.createElement('div'),r=h.attachShadow({mode:'open'});r.innerHTML='<p><slot></slot></p><u><slot name=foot></slot></u>';"
+        "h.innerHTML='<i></i><b slot=foot></b>';document.body.append(h);r.querySelector('p').addEventListener('stock',e=>seen.push(e.target.localName,e.composedPath()"
+        ".slice(0,5).map(n=>n===r?'root':n.localName)));for(const child of h.children)stock(child,{bubbles:true});const [i,b]=h.children,slot=b.assignedSlot;"
+        "seen.push(slot.name,slot.assignedElements()[0]===b,r.firstChild.firstChild.assignedNodes().length,b.getRootNode()===document,"
+        "slot.getRootNode()===r,slot.getRootNode({composed:true})===document);h.remove();out(seen)",
+        ["i", ["i", "slot", "p", "root", "div"], "foot", True, 1, True, True, True]),
+    # Angular reads each answer from its stream.
+    "answer-as-a-stream": ("(async()=>{const r=new Response('a\u00e9'),c=r.clone(),seen=[r.bodyUsed];for await(const part of r.body)seen.push([...part]);"
+        "seen.push(r.bodyUsed,await c.text(),await r.text().catch(e=>e.name));const made=Response.json({n:1},{status:201}),part=new Response(new Uint8Array([65,66]));"
+        "out([...seen,made.ok,made.status,made.headers.get('content-type'),(await made.json()).n,(await part.arrayBuffer()).byteLength,new Response(null).body])})()",
+        [False, [97, 195, 169], True, "a\u00e9", "TypeError", True, 201, "application/json", 1, 2, None]),
+    "observed-attributes-assigned": ("class A extends HTMLElement{attributeChangedCallback(n){this.n=n}}A.observedAttributes=['q'];customElements.define('x-list',A);"
+        "const e=document.createElement('x-list');e.setAttribute('q','1');A.observedAttributes=['z'];out([e.n,A.observedAttributes,HTMLElement.observedAttributes])",
+        ["q", ["z"], None]),
+    # DOMPurify takes these getters from the prototype and calls them on nodes it does not trust.
+    "getters-of-a-node": ("const get=name=>Object.getOwnPropertyDescriptor(Node.prototype,name).get,p=document.querySelector('p');"
+        "out([get('nodeType').call(p),get('nodeType').call(p.firstChild),get('ownerDocument').call(p)===document,get('ownerDocument').call(document)])",
+        [1, 3, True, None]),
+    "classes-of-elements": ("const kinds={div:'Div',h3:'Heading',p:'Paragraph',ol:'OList',table:'Table',tbody:'TableSection',tr:'TableRow',td:'TableCell',form:'Form',dialog:'Dialog',b:''};"
+        "out(Object.entries(kinds).filter(([tag,name])=>document.createElement(tag).constructor!==window[`HTML${name}Element`]))", []),
+    # 4 comes later, 8 holds the other, 16 is inside it.
+    "order-of-nodes": ("const d=document.createElement('div');d.innerHTML='<a><b></b><i></i></a><u><s></s></u>';const [a,b,i,u,s]=d.querySelectorAll('*'),at=(x,y)=>x.compareDocumentPosition(y);"
+        "out([at(a,b),at(b,a),at(b,s),at(s,b),at(i,u),at(u,i),at(a,a),Node.DOCUMENT_POSITION_CONTAINED_BY,at(a,document)&Node.DOCUMENT_POSITION_DISCONNECTED])",
+        [20, 10, 4, 2, 4, 2, 0, 16, 1]),
+    # Vue 2 watches every object of the kind `Object`. With the document among them it never ends.
+    "kinds": ("const p=document.querySelector('p');out([document,p.firstChild,document.createDocumentFragment(),window,new Event('x'),p.childNodes,"
+        "new URL('a:b'),history,Object.create({}),[],new Date].map(x=>Object.prototype.toString.call(x).slice(8,-1)))",
+        ["HTMLDocument", "Text", "DocumentFragment", "Window", "Event", "NodeList", "URL", "History", "Object", "Array", "Date"]),
+    "language-names": ("const l=new Intl.Locale('EN-latn-us-u-ca-buddhist'),bad=[];for(const t of ['','e','en_US',7])try{new Intl.Locale(t)}catch(e){bad.push(e.name)}"
+        "out([l.language,l.script,l.region,l.baseName,String(l),String(new Intl.Locale('pt',{region:'br'})),bad])",
+        ["en", "Latn", "US", "en-Latn-US", "en-Latn-US-u-ca-buddhist", "pt-BR", ["RangeError"] * 3 + ["TypeError"]]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
@@ -309,16 +349,20 @@ def test_name_or_dom_behavior_follows_the_web_standard(row):
     assert (found, captured["errors"], captured["pending"]) == (expected, [], IDLE), "the page must go on as in a browser"
 
 
-def test_listener_that_dispatches_its_own_event_without_end_keeps_the_page():
-    # GIVEN a listener that sends its own event again each time
-    script = ("const t=new EventTarget();let n=0;t.addEventListener('stock',()=>{n++;t.dispatchEvent(new Event('stock'))});"
-              "t.dispatchEvent(new Event('stock'));out(n>1)")
+@pytest.mark.parametrize("script", [
+    pytest.param("const t=new EventTarget();let n=0;t.addEventListener('stock',()=>{n++;t.dispatchEvent(new Event('stock'))});"
+                 "t.dispatchEvent(new Event('stock'));out(n>1)", id="listener-without-end"),
+    pytest.param("customElements.define('x-row',class extends HTMLElement{connectedCallback(){throw new Error('no stock')}});"
+                 "const row=document.createElement('x-row');document.body.append(row);out(row.isConnected);row.remove()", id="custom-element"),
+])
+def test_callback_that_fails_does_not_stop_the_code_that_caused_it(script):
+    # GIVEN a listener that sends its own event again each time, or an element that fails when it joins the page
     # WHEN the capture runs it
     captured, text = capture(script)
-    # THEN the script goes on after the full stack, as in a browser, and the receipt names one failed callback
+    # THEN the script goes on, as in a browser, and the receipt names one failed callback
     assert (text, captured["capture_status"], captured["errors"], captured["pending"]) == (
         "true", "partial", [{"category": "javascript_callback_failed", "resource_url": None}], IDLE), \
-        "endless nesting may fail a listener but must not end the engine"
+        "a failed callback must neither stop its caller nor end the engine"
 
 
 def test_import_map_gives_modules_their_addresses():

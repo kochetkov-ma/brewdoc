@@ -1,6 +1,6 @@
 # Scripts on web pages
 
-When BrewDoc runs the scripts of a web page, what its engine supports, and why a page can come out incomplete. The short guide is [Websites](web.md).
+When BrewDoc runs the scripts of a web page, what its engine supports, and why a page can come out incomplete.
 
 ## The engine
 
@@ -27,7 +27,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The page has no readable text outside its menu and footer, and links a script file that is no known tracker.
 - The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. BrewDoc then runs the scripts only to be sure: they can add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
 
-A captcha is refused before any script runs. The address of a captcha service counts only if a script or frame loads it, not in settings or links. Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
+A captcha is refused before any script runs. The address of a captcha service counts only if a script or frame loads it, not in settings or links. A reCAPTCHA that only rates a visit (`render=<site key>`) does not count. Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
 
 BrewDoc can miss a page that looks complete but loads more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause). `--render-js always` can help with such a page.
 
@@ -42,7 +42,7 @@ When nothing is left over and nothing failed, the capture is `settled`, otherwis
 
 **Page time** is a clock of its own. It counts 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When nothing else is left to do, it jumps to the next timer. So the load of your computer does not decide which timers run. `Date` starts at the real date in the time zone of your computer, so a page that prints today's date changes every day.
 
-In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`.
+In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`, also on a busy computer.
 
 ## Why a capture is partial
 
@@ -64,13 +64,13 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site does not allow the request
-- `request_options_unsupported`: A request with a body, cookies or a method other than GET and HEAD
+- `request_options_unsupported`: A request with a body, or a method other than GET and HEAD
 - `request_headers_unsupported`: A request with a [refused header](#requests-of-scripts)
 - `resource_encoding_unsupported`: A loaded file is not UTF-8
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
-- `page_redirect_not_followed`: A script opened another address. The page before it was converted
+- `page_redirect_not_followed`: A script opened another address (`location.href = …`). The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page an earlier state with more text was converted
 - `capture_timeout`: The time for scripts was over
@@ -110,14 +110,14 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Area | Supported |
 |---|---|
 | Scripts | Classic scripts, modules, static and dynamic imports, import maps |
-| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots, `MutationObserver`, `DOMContentLoaded`, `load` |
+| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, `MutationObserver`, `DOMContentLoaded`, `load` |
 | Built-ins | Scripts may change built-in functions, as polyfills do. That changes only what they see themselves, not what BrewDoc reads, reports or requests. `window` is the global object |
 | Visibility | `IntersectionObserver` reports every shown element as visible, once |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
-| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, streams, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
+| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
+| Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
@@ -142,6 +142,8 @@ Scripts may only read. Redirects and CORS questions count as requests.
 | GET or HEAD to another site | With `Accept`, `Accept-Language` and `Content-Language`. For others BrewDoc first asks by OPTIONS |
 | A redirect to another site | Without the headers of the script |
 | With a body or another method | No, except the search above |
+
+A request that asks for cookies goes out without them. As in browsers, the page then reads the answer of another site only if that site names it and sends `Access-Control-Allow-Credentials: true`.
 
 These headers stop a request:
 
@@ -202,9 +204,7 @@ See the [limits page](limits.md#scripts).
 
 ## Known problems
 
-- A redirect made by a script (`location.href = …`) is not followed.
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
-- Most pages that build their content only in the browser, often with a framework, give little or no text. They are refused or `partial`.
 - A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
 - On a very busy or slow computer a large page may hit the time limit and come out `partial`.

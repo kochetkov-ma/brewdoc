@@ -23,7 +23,7 @@
     // LinkeDOM offers these classes only as members of window.
     for (const name of [...ownKeys(globalExports), 'DOMParser', 'Image'])
       if (!(name in hostGlobal)) expose(name, view[name]);
-    expose('Intl', { NumberFormat, DateTimeFormat, Collator });
+    expose('Intl', { NumberFormat, DateTimeFormat, Collator, Locale });
     const plainNumber = Number.prototype.toLocaleString;
     Number.prototype.toLocaleString = function (locales, options) {
       // The engine ignores both arguments. Keep its plain digits where the English format does not apply.
@@ -300,6 +300,7 @@
         const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
+            credentials: !post && credentials ? 'include' : 'same-origin',
             ...(post ? { body } : {}) }, post ? { with_credentials: credentials,
               headers_conflict: this.#headersConflict } : null, this.#base), response => {
             this.status = response.status; this.responseURL = response.url;
@@ -320,6 +321,7 @@
       abort() { this.controller?.abort(); }
     };
     installNames(view);
+    tagKinds();
     nameFunctions();
     parseState = 'bound';
   };

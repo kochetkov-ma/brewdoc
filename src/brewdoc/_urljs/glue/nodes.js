@@ -128,10 +128,17 @@
     if (iterators.length) NodeIterator.leave(node);
   };
   for (const owner of [Element$1, CharacterData$1, DocumentType$1])
-    setMethod(owner.prototype, 'remove', function () { beforeRemoval(this); remove(this[PREV], this, getEnd(this)[NEXT]); });
+    setMethod(owner.prototype, 'remove', function () {
+      beforeRemoval(this);
+      linking(() => remove(this[PREV], this, getEnd(this)[NEXT]));
+      if (reactive && this.nodeType === 1) react([this], triggerDisconnected);
+    });
   const linkBefore = ParentNode.prototype.insertBefore;
   setMethod(ParentNode.prototype, 'insertBefore', function (node, before = null) {
-    if ((this[LIVE] || node.nodeType === 11 && node[LIVE]) && node !== before && node !== this) {
+    if (node === before) return node;
+    if (node.nodeType === 1 && node !== this && node.parentNode) node.remove();
+    const nodes = reactive && (node.nodeType === 11 ? childNodesOf(node) : node.nodeType === 1 && [node]);
+    if ((this[LIVE] || node.nodeType === 11 && node[LIVE]) && node !== this) {
       let count = 1, elements = +(node.nodeType === 1);
       if (node.nodeType === 11) {
         count = elements = 0;
@@ -141,7 +148,9 @@
       const place = before && before.nodeType !== -1 ? before : null;
       eachList(this, list => { list.added(list.elements ? elements : count, place); });
     }
-    return applyFunction(linkBefore, this, [node, before]);
+    linking(() => applyFunction(linkBefore, this, [node, before]));
+    if (nodes) react(nodes, joined);
+    return node;
   });
   const built = work => { building++; try { return work(); } finally { building--; } };
   const copyNode = Element$1.prototype.cloneNode;
@@ -335,22 +344,6 @@
   setMethod(Document$1.prototype, 'createTreeWalker', (root, show = -1, filter = null) => new TreeWalker(root, show, filter));
   setMethod(Document$1.prototype, 'createNodeIterator', (root, show = -1, filter = null) => new NodeIterator(root, show, filter));
   Object.assign(globalExports, { TreeWalker, NodeIterator });
-
-  // Browsers read `observedAttributes` once, when a class is defined. Lit prepares its class in that getter.
-  const { define } = CustomElementRegistry.prototype;
-  setMethod(CustomElementRegistry.prototype, 'define', function (name, kind, options) {
-    if (typeof kind === 'function' && !this.get(name) && kind.prototype?.attributeChangedCallback) {
-      const names = [...kind.observedAttributes ?? []].map(asString), own = ownDescriptor(kind, 'observedAttributes');
-      const above = prototypeOf(kind);
-      // A class derived from this one still gets its own answer.
-      defineValue(kind, 'observedAttributes', { configurable: true, get() {
-        if (this === kind) return names;
-        if (!own) return Reflect.get(above, 'observedAttributes', this);
-        return own.get ? applyFunction(own.get, this, []) : own.value;
-      } });
-    }
-    return applyFunction(define, this, [name, kind, options ?? {}]);
-  });
 
   // The choice of a select stands in the `selected` attribute. A value that no option has leaves nothing chosen.
   const unchosen = new WeakMap();

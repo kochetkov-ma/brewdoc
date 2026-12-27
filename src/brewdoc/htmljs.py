@@ -411,7 +411,7 @@ def _host_response(request, fetch, document_url, base_url):
     method = request.get('method', 'GET')
     if not post and (method not in ('GET', 'HEAD') or request.get('body_present')):
         return {'error': 'request_options_unsupported'}
-    if request.get('credentials', 'omit') not in ('same-origin', 'omit'):
+    if request.get('credentials', 'omit') not in ('same-origin', 'omit', *(() if post else ('include',))):
         return {'error': 'request_options_unsupported'}
     if request.get('mode', 'cors') not in ('cors', 'same-origin') or request.get('redirect', 'follow') != 'follow':
         return {'error': 'request_options_unsupported'}
@@ -462,9 +462,14 @@ def _host_response(request, fetch, document_url, base_url):
     if cross and kind != 'script':
         try:
             allow_origin = _header(original_headers, 'access-control-allow-origin')
+            allow_credentials = _header(original_headers, 'access-control-allow-credentials')
         except URLPolicyError:
             return {'error': 'cors_denied'}
         if allow_origin not in ('*', _origin(document_url)):
+            return {'error': 'cors_denied'}
+        # No cookie was sent, but as in browsers a page that asked for them reads only an answer meant for it by name.
+        if request.get('credentials') == 'include' and (
+                allow_origin == '*' or allow_credentials != 'true'):
             return {'error': 'cors_denied'}
     body = response.get('body', b'')
     if isinstance(body, bytes):
@@ -729,7 +734,7 @@ def _validate_page(page, document_url):
     # A final mutation may have no following request. Check serialized HTML without invoking page code.
     if re.search(r'<base\b', page['html'], re.I):
         node = LexborHTMLParser(page['html']).css_first('base[href]')
-        href = node.attributes['href'] if node is not None else ''
+        href = node.attributes.get('href') if node is not None else ''
         if href and href != bound and not re.match(r'/|https?://', href, re.I):
             raise BrewdocError('JS resource ambiguous relative document base')
 
@@ -776,12 +781,8 @@ def _validate_capture(result, soft_window, document_url=None):
 
 
 def _refused_option(request):
-    """Name why the host refused a request without looking at its headers: its method, or cookies it asked for."""
-    if request['method'] != 'GET' or request['body_present']:
-        return 'request_method', request['method']
-    if request['credentials'] == 'include':
-        return 'request_header', 'cookie'
-    return 'request_method', ''
+    """Name why the host refused a request without looking at its headers: its method or another option."""
+    return 'request_method', request['method'] if request['method'] != 'GET' or request['body_present'] else ''
 
 
 def _worker_fd(descriptor, parent_pid):

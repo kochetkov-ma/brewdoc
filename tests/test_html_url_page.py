@@ -507,6 +507,9 @@ def test_snapshot_freezes_targets_charset_and_base():
         "frames with an ad marker": ('<frameset itemscope itemtype="https://schema.org/WPAdBlock"></frameset>',
                                      b'<html><head></head><frameset itemscope="" itemtype="https://schema.org/WPAdBlock">'
                                      b"</frameset></html>", PAGE),
+        "SVG links": ('<svg><base xlink:href="/b"></base><a xlink:href="/x"><text>a</text></a></svg><base href="c/"><a href="d">b</a>',
+                      b'<html><head></head><body><svg><base xlink:href="/b"></base><a xlink:href="/x"><text>a</text></a></svg>'
+                      b'<base href="https://example.com/c/"><a href="https://example.com/c/d">b</a></body></html>', "https://example.com/c/"),
         "embedded style": ("<style>.old{display:none}</style><p class=old>5</p>", b"<html><head><style>.old{display:none}</style>"
                            b'</head><body><p class="old" hidden="">5</p></body></html>', PAGE)}
     # WHEN each is frozen
@@ -594,6 +597,12 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
     pytest.param("hcaptcha", FRAME % "//newassets.hcaptcha.com/captcha/v1/a/static/hcaptcha.html", id="hcaptcha-frame"),
     pytest.param("cloudflare", FRAME % "https://challenges.cloudflare.com/turnstile/v0/b", id="turnstile-frame"),
     pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.recaptcha.net/recaptcha/api.js"></script>', id="recaptcha-script"),
+    pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.google.com/recaptcha/api.js?onload=a&amp;render=explicit"></script>', id="recaptcha-box"),
+    pytest.param(None, '<p>Press.</p><script src="https://www.recaptcha.net/recaptcha/enterprise.js?hl=en&amp;render=6LcA-b_1"></script>'
+                 '<script src="https://www.gstatic.com/recaptcha/releases/a1/recaptcha__en.js"></script>'
+                 '<iframe src="https://www.recaptcha.net/recaptcha/enterprise/anchor?k=6LcA-b_1&amp;size=invisible&amp;cb=1"></iframe>', id="recaptcha-score"),
+    pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1"
+                 + '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>', id="recaptcha-score-and-frame"),
 ])
 def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
     # GIVEN a short page with a captcha address in its settings, a link, a script or a frame
