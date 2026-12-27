@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+import gzip
 import hashlib
 import http.client
 import importlib.util
@@ -91,6 +92,9 @@ def wire(answer: dict, method: str, bodies: Path) -> bytes:
     """Write one recorded answer as HTTP/1.1 with its decoded body and a matching length."""
     body = b"" if method == "HEAD" else (bodies / answer["body_sha256"]).read_bytes()
     headers = [(name, value) for name, value in answer["headers"] if name.lower() not in TRANSPORT]
+    if body[:3] == b"\x1f\x8b\x08" and any((name.lower(), value.lower()) == ("content-encoding", "gzip") for name, value in answer["headers"]):
+        body = gzip.compress(body, mtime=0)  # The server packed it twice, and the recording holds it unpacked once.
+        headers.append(("Content-Encoding", "gzip"))
     lines = [f"HTTP/1.1 {answer['status']} Recorded", *(f"{name}: {value}" for name, value in headers),
              f"Content-Length: {len(body)}", "", ""]
     return "\r\n".join(lines).encode("latin-1", "replace") + body
