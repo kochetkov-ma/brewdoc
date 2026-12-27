@@ -74,7 +74,13 @@ _VOID = frozenset('area base br col embed hr img input keygen link menuitem meta
 _EMPTY_ATTRIBUTES = frozenset('''allowfullscreen allowpaymentrequest async autofocus autoplay checked class contenteditable
     controls default defer disabled draggable formnovalidate hidden id ismap itemscope loop multiple muted nomodule novalidate
     open playsinline readonly required reversed selected style truespeed'''.split())
-_PLAIN_TEXT = frozenset(('script', 'style', 'title', 'textarea'))
+_PLAIN_TEXT = {'script': True, 'style': True, 'title': False, 'textarea': False}  # True: no character has an escape.
+# Text that would end its own script, style or comment would become a part of the page. `<!--` and `<script` would keep the
+# script open to the end of the page. In scripts and JSON, `<\/` is `</` and `\u003c` is `<`.
+_ENDS_CODE = re.compile('<(?=/(?:script|style))', re.IGNORECASE)
+_OPENS_CODE = re.compile('<(?=script)', re.IGNORECASE)
+_ENDS_COMMENT = re.compile('((?:^-?|--!?))>')
+_NO_ATTRIBUTE = re.compile(r'[\s/>]')
 # The engine looks at the limit after 10,000 calls and loop rounds. This function uses up all but the last one.
 _USE_UP = b'(function () { let left = 9997; while (left--); })'
 LONE_SURROGATE = re.compile('[\ud800-\udfff]')
@@ -636,7 +642,7 @@ class Context:
         links = [self.call_raw('__smallRawKey', index) for index in range(4)]
         following, closing, opening, content = links
         out, written, seen, stack = [], 0, set(), []
-        opened, raw = False, 0  # An open tag still takes attributes; `raw` counts open elements with plain text.
+        opened, raw, code = False, 0, False  # An open tag still takes attributes; `raw` counts open elements with plain text.
 
         def data(node, key):
             """Return the value and, for text, its content; an accessor or a missing field refuses the page."""
@@ -700,14 +706,18 @@ class Context:
                 elif kind == 2:
                     if opened and not raw or opened and stack[-1][3]:
                         name, value = text(node, 'name'), text(node, content)
-                        if value or name not in _EMPTY_ATTRIBUTES:
-                            put(' ' + name + '="' + value.replace('"', '&quot;') + '"')
+                        if _NO_ATTRIBUTE.search(name):
+                            pass  # A browser refuses such a name, and here it would end the tag.
+                        elif value or name not in _EMPTY_ATTRIBUTES:
+                            put(' ' + name + '="' + value.replace('&', '&amp;').replace('"', '&quot;') + '"')
                         elif name not in ('id', 'class', 'style'):
                             put(' ' + name)
                 elif kind in (1, 9, 11):
                     name, plain = '', False
                     if kind == 1:
                         name = text(node, 'localName')
+                        if name.lower() in ('plaintext', 'xmp'):
+                            name = 'pre'  # These have no escapes, and nothing would end a `plaintext`.
                         # An SVG element carries its owner as own data, and there `style` and `title` are ordinary.
                         plain = name.lower() in _PLAIN_TEXT and self._lacks(node, 'ownerSVGElement')
                         if not raw:
@@ -717,13 +727,16 @@ class Context:
                     if end.tag != -1:
                         self._refuse_snapshot()
                     stack.append((identity, end.u.pointer, name, plain))
+                    if plain and not raw:
+                        code = _PLAIN_TEXT[name.lower()]
                     raw += plain
                 elif kind in (3, 4, 8, 10):
                     if not raw:
                         put(('>' if opened else '') + self._markup(kind, node, content, text, data))
                         opened = False
                     elif kind in (3, 4):
-                        put(('>' if opened else '') + text(node, content))
+                        words = text(node, content)
+                        put(('>' if opened else '') + (self._code(words) if code else words.translate(_ESCAPES)))
                         opened = False
                 else:
                     self._refuse_snapshot()
@@ -731,6 +744,12 @@ class Context:
         finally:
             for value in (root, *links):
                 self.lib.JS_FreeValue(self.context, value)
+
+    @staticmethod
+    def _code(words):
+        """Keep the text of a script or style from ending its element or from hiding what follows."""
+        words = _ENDS_CODE.sub(r'<\\', words)
+        return _OPENS_CODE.sub(r'\\u003c', words) if '<!--' in words else words
 
     def _lacks(self, node, key):
         """Tell whether a node has no own field of this name."""
@@ -740,11 +759,11 @@ class Context:
         return descriptor is None
 
     def _markup(self, kind, node, content, text, data):
-        """Write a text, a marked section, a comment or a document type as the DOM library does."""
-        if kind == 3:
+        """Write a text, a comment or a document type. HTML has no marked sections, so they are text."""
+        if kind in (3, 4):
             return text(node, content).translate(_ESCAPES)
         if kind != 10:
-            return ('<!--%s-->' if kind == 8 else '<![CDATA[%s]]>') % text(node, content)
+            return '<!--%s-->' % _ENDS_COMMENT.sub(r'\1&gt;', text(node, content))
         public, system = text(node, 'publicId'), text(node, 'systemId')
         parts = [data(node, 'name')[1] or '']
         if public:

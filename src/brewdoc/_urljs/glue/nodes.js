@@ -97,17 +97,23 @@
     item(index) { return this[index >>> 0] ?? null; }
     forEach(visit, self) { for (let index = 0; index < this.length; index++) applyFunction(visit, self, [this[index], index, this]); }
     includes(node) {
-      const { parent, elements } = weakGet(listStates, this);
+      const { parent, elements, fits, build } = weakGet(listStates, this);
+      if (build) { for (let index = 0; index < this.length; index++) if (this[index] === node) return true; return false; }
+      if (fits) return !!node && node.nodeType === 1 && fits(node) && inside(parent, node, Infinity);
       return !!node && node.parentNode === parent && (!elements || node.nodeType === 1);
     }
   }
+  const liveView = state => {
+    const view = new Proxy(create(LiveNodes.prototype), state);
+    weakSet(listStates, view, state);
+    return view;
+  };
   const childList = (parent, elements) => {
     const held = parent[LIVE] ??= { __proto__: null, all: null, elements: null };
     const name = elements ? 'elements' : 'all';
     if (!held[name]) {
-      const state = new ChildList(parent, elements), view = new Proxy(create(LiveNodes.prototype), state);
-      weakSet(listStates, view, state);
-      held[name] = { __proto__: null, state, view };
+      const state = new ChildList(parent, elements);
+      held[name] = { __proto__: null, state, view: liveView(state) };
     }
     return held[name].view;
   };
@@ -175,12 +181,18 @@
   for (const [name, empty] of entries({ childNodes: () => new NodeList(), children: () => new NodeList(), firstChild: () => null, lastChild: () => null,
     firstElementChild: () => null, lastElementChild: () => null }))
     defineProperty(HTMLTemplateElement.prototype, name, { configurable: true, enumerable: true, get: empty });
+  // The content is copied once. A loop that takes out its first child would never end if an empty content was filled again.
+  const opened = new WeakSet();
+  let anyOpened = false;
   defineProperty(HTMLTemplateElement.prototype, 'content', { configurable: true, enumerable: true, get() {
     const content = this[CONTENT];
-    if (!firstOf(content)) for (let node = firstOf(this); node; node = childAfter(node)) content.appendChild(node.cloneNode(true));
+    if (wasSeen(opened, this)) return content;
+    markSeen(opened, this);
+    anyOpened = true;
+    for (let node = firstOf(this); node; node = childAfter(node)) insertNode(content, node.cloneNode(true));
     return content;
   } });
-  for (const { prototype } of [Element$1, DocumentFragment$1]) for (let owner = prototype; owner; owner = prototypeOf(owner)) {
+  for (const { prototype } of [Element$1, DocumentFragment$1, ShadowRoot$1]) for (let owner = prototype; owner; owner = prototypeOf(owner)) {
     const field = ownDescriptor(owner, 'textContent');
     if (!field) continue;
     defineProperty(prototype, 'textContent', { ...field, configurable: true, get() {
@@ -192,83 +204,405 @@
     } });
     break;
   }
-  // The finders of LinkeDOM, without the inside of templates.
-  const below = (parent, fits, one) => {
-    const found = new NodeList();
-    for (let node = parent[NEXT]; node !== parent[END]; node = node[NEXT]) {
-      if (node.nodeType !== 1) continue;
-      if (fits(node)) { if (one) return node; found.push(node); }
-      if (isTemplate(node)) node = node[END];
+  // Lists of all matching elements below a node stay current too. Each keeps its size and one place in the links with the
+  // number of hits up to it. A change tells the eight lists read last how many hits it moves, so loops over them stay linear.
+  const found = hostList(), LISTS = 8, STEPS = 256, UNREAD = 16;
+  let unread = 0, treeChanges = 0;
+  const inside = (root, node, limit) => {
+    for (node = node.parentNode; node && limit-- > 0; node = node.parentNode) {
+      if (node === root) return true;
+      if (isTemplate(node)) return false;
     }
-    return one ? null : found;
+    return node ? null : false;
+  };
+  const stepBack = node => {
+    if (node.nodeType === -1 && isTemplate(node[START])) return node[START];
+    node = node[PREV];
+    while (node.nodeType === 2) node = node[PREV];
+    return node;
+  };
+  class FoundList extends ChildList {
+    constructor(parent, name, fits) { super(parent, true); this.name = name; this.fits = fits; this.known = false; }
+    forget() { this.size = -1; this.at = 0; this.node = this.parent; }
+    fresh() {
+      unread = 0;
+      if (this.known) return this;
+      this.forget();
+      if (building) return this;
+      if (found.length === LISTS) {
+        found[0].known = false;
+        for (let index = 1; index < LISTS; index++) found[index - 1] = found[index];
+        found.length--;
+      }
+      found.push(this);
+      this.known = true;
+      return this;
+    }
+    isHit(node) { return node.nodeType === 1 && node !== this.parent && this.fits(node); }
+    after(node) {
+      if (isTemplate(this.parent)) return null;
+      node = (isTemplate(node) ? node[END] : node)[NEXT];
+      return node === this.parent[END] ? null : node;
+    }
+    count() {
+      if (this.size < 0) {
+        let size = this.at;
+        for (let node = this.after(this.node); node; node = this.after(node)) if (this.isHit(node)) size++;
+        this.size = size;
+      }
+      return this.size;
+    }
+    read(index) {
+      const wanted = index + 1;
+      let way = greatest(wanted - this.at, this.at - wanted);
+      if (this.size >= 0) {
+        if (wanted > this.size) return undefined;
+        if (this.size - wanted < way) { way = this.size - wanted; this.at = this.size; this.node = this.parent[END]; }
+      }
+      if (wanted < way) { this.at = 0; this.node = this.parent; }
+      while (this.at < wanted) {
+        const next = this.after(this.node);
+        if (!next) { this.size = this.at; return undefined; }
+        this.node = next;
+        if (this.isHit(next)) this.at++;
+      }
+      while (this.at > wanted || !this.isHit(this.node)) {
+        if (this.isHit(this.node)) this.at--;
+        this.node = stepBack(this.node);
+      }
+      return this.node;
+    }
+    // `sign` hits per hit joined or left between two places that stay. Elsewhere the place is lost, but not the size.
+    move(hits, before, after) {
+      if (this.size >= 0) this.size += hits;
+      if (this.node === after || this.node === this.parent[END]) this.at += hits;
+      else if (this.node !== before && getEnd(this.node) !== before && this.node !== this.parent) { this.at = 0; this.node = this.parent; }
+    }
+    // The fields of a form also answer by their names.
+    named(target, key) {
+      if (!this.byName || !key || typeof key !== 'string' || key in target) return undefined;
+      this.fresh();
+      for (let node = this.after(this.parent); node; node = this.after(node))
+        if (this.isHit(node) && (rawAttribute(node, 'id') === key || rawAttribute(node, 'name') === key)) return node;
+      return undefined;
+    }
+    get(target, key) { return super.get(target, key) ?? this.named(target, key); }
+    has(target, key) { return super.has(target, key) || !!this.named(target, key); }
+  }
+  // Lists in an order of their own, such as the rows of a table, are built again after a change of the tree.
+  class BuiltList extends ChildList {
+    constructor(parent, build) { super(parent, true); this.build = build; this.changes = -1; this.items = null; }
+    fresh() {
+      if (this.changes !== treeChanges || building) { this.items = this.build(this.parent); this.changes = treeChanges; }
+      return this;
+    }
+    count() { return this.items.length; }
+    read(index) { return this.items[index]; }
+  }
+  const builtLists = new WeakMap();
+  const builtList = (parent, name, build) => {
+    let held = weakGet(builtLists, parent);
+    if (!held) weakSet(builtLists, parent, held = create(null));
+    return held[name] ??= liveView(new BuiltList(parent, build));
+  };
+  const forgetFound = () => {
+    for (let index = 0; index < found.length; index++) found[index].known = false;
+    found.length = 0;
+  };
+  // Called while the node stands in the tree: after it joins and before it leaves.
+  const noteChange = (node, sign) => {
+    treeChanges++;
+    if (!found.length) return;
+    if (changing) mixed = true;
+    if (++unread > UNREAD) { forgetFound(); return; }
+    const last = getEnd(node);
+    for (let index = 0; index < found.length; index++) { found[index].hits = 0; found[index].held = -1; found[index].whole = false; }
+    for (let next = node, steps = 0; ; next = next[NEXT]) {
+      if (++steps > STEPS) { forgetFound(); return; }
+      if (next.nodeType !== 2) for (let index = 0; index < found.length; index++) {
+        const list = found[index];
+        if (next === list.parent) list.whole = true;
+        else if (next.nodeType === 1 && list.fits(next)) list.hits++;
+        if (next === list.node) list.held = list.hits;
+      }
+      if (next === last) break;
+      if (isTemplate(next)) { next = next[END]; if (next === last) break; }
+    }
+    for (let index = 0; index < found.length; index++) {
+      const list = found[index];
+      if (list.whole || !list.hits && list.held < 0) continue;
+      if (list.held >= 0) {
+        if (list.size >= 0) list.size -= list.hits;
+        list.at -= list.held;
+        list.node = stepBack(node);
+        continue;
+      }
+      const within = inside(list.parent, node, STEPS);
+      if (within === null) { forgetFound(); return; }
+      if (within) list.move(sign * list.hits, stepBack(node), last[NEXT]);
+    }
+  };
+  // A new class moves an element in or out of the lists that ask for classes.
+  let changing = null, mixed = false;
+  const classChange = (element, work) => {
+    if (changing) { if (changing !== element) mixed = true; return work(); }
+    if (++unread > UNREAD) { forgetFound(); return work(); }
+    changing = element;
+    mixed = false;
+    const lists = hostList();
+    for (let index = 0; index < found.length; index++)
+      if (startsWith(found[index].name, 'class ')) lists.push({ __proto__: null, list: found[index], was: found[index].isHit(element) });
+    try { return work(); } finally {
+      changing = null;
+      for (let index = 0; index < lists.length; index++) {
+        const { list, was } = lists[index], hits = list.isHit(element) - was;
+        if (!hits || !list.known) continue;
+        const within = mixed ? null : inside(list.parent, element, STEPS);
+        if (within === null) { forgetFound(); break; }
+        if (within && list.node === element) { list.at += hits; if (list.size >= 0) list.size += hits; }
+        else if (within) list.move(hits, stepBack(element), null);
+      }
+    }
+  };
+  const watchClass = (owner, names, elementOf) => {
+    for (const name of names) {
+      const field = ownDescriptor(owner, name), key = field?.set ? 'set' : 'value', act = field?.[key];
+      if (act) defineProperty(owner, name, { ...field, [key](...given) {
+        const element = found.length ? elementOf(this, given[0]) : null;
+        return element ? classChange(element, () => applyFunction(act, this, given)) : applyFunction(act, this, given);
+      } });
+    }
+  };
+  const isClass = name => name === 'class' || name?.name === 'class';
+  for (const { prototype } of [Element$1, SVGElement$1]) {
+    watchClass(prototype, ['setAttribute', 'removeAttribute', 'setAttributeNode', 'removeAttributeNode'], (element, name) => isClass(name) ? element : null);
+    watchClass(prototype, ['className'], element => element);
+  }
+  watchClass(DOMTokenList.prototype, ['add', 'remove', 'toggle', 'replace'], list => list[OWNER_ELEMENT]);
+  watchClass(Attr$1.prototype, ['value'], attribute => attribute.name === 'class' ? attribute.ownerElement : null);
+  const findBelow = (parent, name, fits, byName = false) => {
+    for (let index = 0; index < found.length; index++)
+      if (found[index].parent === parent && found[index].name === name) return found[index].view;
+    const state = new FoundList(parent, name, fits);
+    state.byName = byName;
+    return state.view = liveView(state);
   };
   setMethod(ParentNode.prototype, 'getElementsByTagName', function (name) {
     const exact = asString(name), lower = lowerCase(exact);
-    return below(this, node => exact === '*' || node.localName === exact || node.localName === lower);
+    return findBelow(this, 'tag ' + exact, node => exact === '*' || node.localName === exact || node.localName === lower);
   });
   setMethod(ParentNode.prototype, 'getElementsByClassName', function (names) {
-    const all = asString(names).split(/\s+/).filter(Boolean);
-    return below(this, node => {
-      const held = all.length && rawAttribute(node, 'class');
-      return !!held && all.every(name => (' ' + held.replace(/\s/g, ' ') + ' ').includes(' ' + name + ' '));
+    const all = asString(names).split(/\s+/).filter(Boolean), parts = hostList();
+    for (let index = 0; index < all.length; index++) parts.push(' ' + all[index] + ' ');
+    return findBelow(this, 'class ' + all.join(' '), node => {
+      const held = parts.length && rawAttribute(node, 'class');
+      if (!held) return false;
+      const text = ' ' + held.replace(/\s/g, ' ') + ' ';
+      for (let index = 0; index < parts.length; index++) if (indexOfText(text, parts[index]) < 0) return false;
+      return true;
     });
   });
   setMethod(NonElementParentNode.prototype, 'getElementById', function (id) {
     const name = asString(id);
-    return name ? below(this, node => rawAttribute(node, 'id') === name, true) : null;
+    for (let node = this[NEXT]; name && node !== this[END]; node = (isTemplate(node) ? node[END] : node)[NEXT])
+      if (node.nodeType === 1 && rawAttribute(node, 'id') === name) return node;
+    return null;
   });
   const eachList = (parent, visit) => {
     const held = parent[LIVE];
     if (held?.all) visit(held.all.state);
     if (held?.elements) visit(held.elements.state);
   };
-  // Every removal passes here, before any callback of the page can look at the lists.
+  // All moves and removals pass here. They call no method of a node, because a page can replace each of them.
   const iterators = hostList();
-  const beforeRemoval = node => {
-    const parent = node.parentNode;
+  const unlink = node => {
+    const parent = node.parentNode, last = getEnd(node);
     if (!parent) return;
+    if (slotsWatched && weakGet(shadowRoots, parent)) slotsChanged(parent);
     if (parent[LIVE]) eachList(parent, list => { list.removed(node); });
     if (iterators.length) NodeIterator.leave(node);
+    noteChange(node, -1);
+    setAdjacent(node[PREV], last[NEXT]);
+    node[PREV] = last[NEXT] = node.parentNode = null;
+    moCallback(node, parent);
   };
-  for (const owner of [Element$1, CharacterData$1, DocumentType$1])
-    setMethod(owner.prototype, 'remove', function () {
-      if (slotsWatched && this.parentNode && weakGet(shadowRoots, this.parentNode)) slotsChanged(this.parentNode);
-      beforeRemoval(this);
-      linking(() => remove(this[PREV], this, getEnd(this)[NEXT]));
-      if (reactive && this.nodeType === 1) react([this], triggerDisconnected);
-    });
-  const linkBefore = ParentNode.prototype.insertBefore;
-  setMethod(ParentNode.prototype, 'insertBefore', function (node, before = null) {
-    if (node === before) return node;
-    if (node.nodeType === 1 && node !== this && node.parentNode) node.remove();
-    const nodes = reactive && (node.nodeType === 11 ? childNodesOf(node) : node.nodeType === 1 && [node]);
-    if ((this[LIVE] || node.nodeType === 11 && node[LIVE]) && node !== this) {
-      let count = 1, elements = +(node.nodeType === 1);
-      if (node.nodeType === 11) {
-        count = elements = 0;
-        for (let child = firstOf(node); child; child = childAfter(child)) { count++; elements += child.nodeType === 1; }
-        eachList(node, list => { list.forget(); });
-      } else if (node.parentNode) node.remove();
-      const place = before && before.nodeType !== -1 ? before : null;
-      eachList(this, list => { list.added(list.elements ? elements : count, place); });
+  const link = (parent, node, before) => {
+    unlink(node);
+    if (parent[LIVE]) eachList(parent, list => { if (!list.elements || node.nodeType === 1) list.added(1, before); });
+    const next = before ?? parent[END];
+    node.parentNode = parent;
+    knownBoundaries(next[PREV], node, next);
+    noteChange(node, 1);
+    moCallback(node, null);
+  };
+  const detach = node => {
+    unlink(node);
+    if (reactive && node.nodeType === 1) react([node]);
+  };
+  const refill = (parent, nodes) => {
+    const gone = reactive && childNodesOf(parent);
+    for (let node = firstOf(parent); node; node = firstOf(parent)) unlink(node);
+    for (let index = 0; index < nodes.length; index++) link(parent, nodes[index]);
+    settle(parent, nodes, gone);
+  };
+  const forbid = (name, message) => { throw new DOMException(message, name); };
+  const checkPlace = (parent, node, before) => {
+    if (!node || !isNode(node)) throw new NativeTypeError('parameter is not a node');
+    if (node === parent || firstOf(node) || isTemplate(node) || weakGet(shadowRoots, node))
+      for (let above = parent; above; above = above.parentNode ?? above.host ?? (above.nodeType === 11 ? above[PRIVATE] : null))
+        if (above === node) forbid('HierarchyRequestError', 'a node cannot stand inside itself');
+    if (node.nodeType === 2 || node.nodeType === 9) forbid('HierarchyRequestError', 'this kind of node has no parent');
+    if (before && before.parentNode !== parent) forbid('NotFoundError', 'the place is not a child of this node');
+  };
+  // As in browsers, callbacks run after the whole change. The given nodes leave their places before the old ones.
+  const settle = (parent, nodes, gone) => {
+    if (reactive) {
+      const all = hostList();
+      for (let index = 0; index < nodes.length; index++) all.push(nodes[index]);
+      for (let index = 0; gone && index < gone.length; index++) if (!gone[index].parentNode) all.push(gone[index]);
+      react(all);
     }
-    linking(() => applyFunction(linkBefore, this, [node, before]));
-    if (nodes) react(nodes, joined);
     if (inView.length) lookAgain();
-    if (slotsWatched && weakGet(shadowRoots, this)) slotsChanged(this);
+    if (slotsWatched && weakGet(shadowRoots, parent)) slotsChanged(parent);
+  };
+  const partsOf = node => node.nodeType === 11 ? childNodesOf(node) : [node];
+  const insertNode = (parent, node, before = null, gone) => {
+    if (before?.nodeType === -1) before = null;  // LinkeDOM names the end of a parent as the place.
+    checkPlace(parent, node, before);
+    if (node === before) before = childAfter(node);
+    const nodes = partsOf(node);
+    for (let index = 0; index < nodes.length; index++) link(parent, nodes[index], before);
+    settle(parent, nodes, gone);
     return node;
+  };
+  const replaceNode = (parent, node, old) => {
+    checkPlace(parent, node, old ?? {});
+    if (node === old) return insertNode(parent, node, old);
+    const after = childAfter(old), next = after === node ? childAfter(node) : after;
+    unlink(old);
+    insertNode(parent, node, next, [old]);
+  };
+  // Several nodes and texts go through a fragment, which takes them out of their old places first.
+  const oneNode = (owner, nodes) => {
+    const document = owner.ownerDocument ?? owner, made = node => isNode(node) ? node : new Text$1(document, node);
+    if (nodes.length === 1) return made(nodes[0]);
+    const fragment = new DocumentFragment$1(document);
+    for (let index = 0; index < nodes.length; index++) {
+      const node = made(nodes[index]), parts = partsOf(node);
+      checkPlace(fragment, node);
+      for (let at = 0; at < parts.length; at++) link(fragment, parts[at]);
+    }
+    return fragment;
+  };
+  const siblingOutside = (node, nodes, step) => {
+    const given = new WeakSet();
+    for (let index = 0; index < nodes.length; index++) if (isObject(nodes[index])) markSeen(given, nodes[index]);
+    for (node = step(node); node && wasSeen(given, node);) node = step(node);
+    return node;
+  };
+  const members = (owner, methods) => { for (const [name, value] of entries(methods)) setMethod(owner.prototype, name, value); };
+  members(ParentNode, {
+    insertBefore(node, before) { return insertNode(this, node, before); },
+    appendChild(node) { return insertNode(this, node); },
+    removeChild(node) {
+      if (!isObject(node) || !isNode(node)) throw new NativeTypeError('parameter is not a node');
+      if (node.parentNode !== this) forbid('NotFoundError', 'node is not a child');
+      detach(node);
+      return node;
+    },
+    replaceChild(node, old) { replaceNode(this, node, old); return old; },
+    append(...nodes) { insertNode(this, oneNode(this, nodes)); },
+    prepend(...nodes) { const node = oneNode(this, nodes); insertNode(this, node, firstOf(this)); },
+    replaceChildren(...nodes) {
+      const node = oneNode(this, nodes);
+      checkPlace(this, node);
+      refill(this, partsOf(node));
+    },
+    normalize() {
+      for (let node = this[NEXT], next; node !== this[END]; node = next) {
+        next = node[NEXT];
+        if (node.nodeType !== 3) continue;
+        if (!node[VALUE]) { unlink(node); continue; }
+        for (; next.nodeType === 3; next = node[NEXT]) {
+          if (next[VALUE]) node.data += next[VALUE];
+          unlink(next);
+        }
+      }
+    }
   });
+  for (const owner of [Element$1, CharacterData$1, DocumentType$1]) members(owner, {
+    remove() { detach(this); },
+    before(...nodes) {
+      const { parentNode } = this;
+      if (!parentNode) return;
+      const place = siblingOutside(this, nodes, childBefore), node = oneNode(this, nodes);
+      insertNode(parentNode, node, place ? childAfter(place) : firstOf(parentNode));
+    },
+    after(...nodes) {
+      const { parentNode } = this;
+      if (!parentNode) return;
+      const place = siblingOutside(this, nodes, childAfter);
+      insertNode(parentNode, oneNode(this, nodes), place);
+    },
+    replaceWith(...nodes) {
+      const { parentNode } = this;
+      if (!parentNode) return;
+      const place = siblingOutside(this, nodes, childAfter), node = oneNode(this, nodes);
+      if (this.parentNode === parentNode) replaceNode(parentNode, node, this); else insertNode(parentNode, node, place);
+    }
+  });
+  const insertBeside = (element, position, node) => {
+    const name = lowerCase(asString(position)), { parentNode } = element;
+    if (name === 'afterbegin') return insertNode(element, node, firstOf(element));
+    if (name === 'beforeend') return insertNode(element, node);
+    if (name !== 'beforebegin' && name !== 'afterend') forbid('SyntaxError', 'unknown position');
+    return parentNode && insertNode(parentNode, node, name === 'afterend' ? childAfter(element) : element);
+  };
+  members(Element$1, {
+    insertAdjacentElement(position, element) { return insertBeside(this, position, element); },
+    insertAdjacentHTML(position, html) { insertBeside(this, position, htmlToFragment(this.ownerDocument, asString(html))); },
+    insertAdjacentText(position, text) { insertBeside(this, position, new Text$1(this.ownerDocument, text)); }
+  });
+  for (const { prototype } of [Element$1, DocumentFragment$1, ShadowRoot$1])
+    defineProperty(prototype, 'textContent', { ...ownDescriptor(prototype, 'textContent'), set(text) {
+      refill(this, text === null || text === undefined || text === '' ? [] : [new Text$1(this.ownerDocument, text)]);
+    } });
+  defineProperty(Element$1.prototype, 'outerHTML', { configurable: true, enumerable: true, get() { writeContents(this); return asString(this); }, set(html) {
+    if (this.parentNode) replaceNode(this.parentNode, htmlToFragment(this.ownerDocument, html === null ? '' : asString(html)), this);
+  } });
   const built = work => { building++; try { return work(); } finally { building--; } };
+  // Copies and markup are made from the links of a template, so changes of its content go there first.
+  const writeContents = root => {
+    if (anyOpened && root[END]) for (let node = root; node !== root[END]; node = node[NEXT]) {
+      if (!isTemplate(node)) continue;
+      const end = node[END];
+      if (wasSeen(opened, node)) {
+        let last = node;
+        while (last[NEXT].nodeType === 2) last = last[NEXT];
+        knownAdjacent(last, end);
+        for (let child = firstOf(node[CONTENT]); child; child = childAfter(child)) {
+          const copy = child.cloneNode(true);
+          copy.parentNode = node;
+          knownBoundaries(end[PREV], copy, end);
+        }
+      }
+      if (node === root) return;
+      node = end;
+    }
+  };
   const copyNode = Element$1.prototype.cloneNode;
-  setMethod(Element$1.prototype, 'cloneNode', function (deep = false) { return built(() => applyFunction(copyNode, this, [deep])); });
+  setMethod(Element$1.prototype, 'cloneNode', function (deep = false) {
+    if (deep) writeContents(this);
+    return built(() => applyFunction(copyNode, this, [deep]));
+  });
 
   // Markup is read and written along the links, because one live list for each parsed element would fill the memory.
-  const insertChild = saved(ParentNode.prototype.insertBefore), emptyNode = saved(ParentNode.prototype.replaceChildren);
   const markup = {
     configurable: true, enumerable: true,
     get() {
       let text = '';
-      for (let node = firstOf(this[CONTENT] && firstOf(this[CONTENT]) ? this[CONTENT] : this); node; node = childAfter(node)) text += node;
+      writeContents(this);
+      for (let node = firstOf(this); node; node = childAfter(node)) text += node;
       return text;
     },
     set(value) {
@@ -278,12 +612,31 @@
       if (text) built(() => parseFromString(made, ignoreCase(this), text));
       for (let node = made[NEXT]; node; node = node[NEXT]) node.ownerDocument = ownerDocument;
       for (let node = firstOf(made); node; node = childAfter(node)) nodes.push(node);
-      if (this[CONTENT]) emptyNode(this[CONTENT]);  // A template takes its new content on the next look.
-      emptyNode(this);
-      for (let index = 0; index < nodes.length; index++) insertChild(this, nodes[index], this[END]);
+      if (this[CONTENT]) { refill(this[CONTENT], []); opened.delete(this); }  // The next look takes the new content.
+      refill(this, nodes);
     }
   };
   for (const owner of [Element$1, ShadowRoot$1]) defineProperty(owner.prototype, 'innerHTML', markup);
+  // The content of a title and a text field is text: read as markup it has escapes, and markup that is set loses them.
+  const escaped = text => asString(new Text$1(pageDocument, text)), shellOf = saved(Element$1.prototype.toString);
+  for (const kind of [HTMLTitleElement, HTMLTextAreaElement]) {
+    defineProperty(kind.prototype, 'innerHTML', { configurable: true, enumerable: true, get() { return escaped(textOf(this)); },
+      set(value) { this.textContent = value === null ? '' : textOf(htmlToFragment(this.ownerDocument, asString(value).replace(/</g, '&lt;'))); } });
+    setMethod(kind.prototype, 'toString', function () {
+      const shell = shellOf(this.cloneNode()), end = lastIndexOfText(shell, '</');
+      return sliceText(shell, 0, end) + escaped(textOf(this)) + sliceText(shell, end);
+    });
+  }
+  const { data } = Object.getOwnPropertyDescriptors(CharacterData$1.prototype);
+  for (const name of ['data', 'nodeValue', 'textContent'])
+    defineProperty(CharacterData$1.prototype, name, { ...data, set(value) { applyFunction(data.set, this, [value === null ? '' : value]); } });
+  const attributeText = Attr$1.prototype.toString;
+  setMethod(Attr$1.prototype, 'toString', function () {
+    if (!this[VALUE] || !ignoreCase(this)) return applyFunction(attributeText, this, []);
+    // Plain text as the pattern: a regular expression costs engine steps for each character of a long value.
+    return this.name + '="' + this[VALUE].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('\xa0', '&nbsp;')
+      .replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '"';
+  });
   const parseText = DOMParser.prototype.parseFromString;
   setMethod(DOMParser.prototype, 'parseFromString', function (source, type, ...globals) {
     if (parseState !== 'bound') return applyFunction(parseText, this, [source, type, ...globals]);
@@ -298,7 +651,31 @@
     parser.cbs.oncomment?.(text);
     parser.startIndex = end + 1;
   };
-  const { onprocessinginstruction, ondeclaration, endOpenTag } = Parser$1.prototype;
+  // The parser reports each escape apart, but browsers make one text of all words between two tags.
+  const joinWords = parser => {
+    const { cbs } = parser, joined = parser.cbs = create(null);
+    let words = '';
+    for (const name of ['onopentag', 'onclosetag', 'oncomment', 'onprocessinginstruction', 'oncdatastart', 'oncdataend', 'onend'])
+      joined[name] = (...given) => {
+        if (words) cbs.ontext(words);
+        words = '';
+        if (cbs[name]) applyFunction(cbs[name], cbs, given);
+      };
+    joined.ontext = text => { words += text; };
+  };
+  const { onprocessinginstruction, ondeclaration, endOpenTag, oncdata } = Parser$1.prototype;
+  for (const name of ['ontext', 'ontextentity']) {
+    const act = Parser$1.prototype[name];
+    setMethod(Parser$1.prototype, name, function (from, end) {
+      if (prototypeOf(this.cbs)) joinWords(this);
+      applyFunction(act, this, [from, end]);
+    });
+  }
+  // A marked section inside a drawing is text. Elsewhere in HTML it is a comment.
+  setMethod(Parser$1.prototype, 'oncdata', function (start, end, offset) {
+    if (this.htmlMode && this.foreignContext[0]) { this.ontext(start, end - offset); this.startIndex = end + 1; }
+    else applyFunction(oncdata, this, [start, end, offset]);
+  });
   setMethod(Parser$1.prototype, 'onprocessinginstruction', function (start, end) {
     if (!this.htmlMode) return applyFunction(onprocessinginstruction, this, [start, end]);
     comment(this, '?' + this.getSlice(start, end), end);
@@ -307,6 +684,16 @@
     const text = this.getSlice(start, end);
     if (!this.htmlMode || matches(/^doctype/i, text)) return applyFunction(ondeclaration, this, [start, end]);
     comment(this, text, end);
+  });
+  // The parser reads escapes in a title, but not in a text field.
+  const { startSpecial, stateInSpecialTag } = Tokenizer.prototype;
+  setMethod(Tokenizer.prototype, 'startSpecial', function (sequence, offset) {
+    applyFunction(startSpecial, this, [sequence, offset]);
+    if (sequence !== Sequences.TextareaEnd) { delete this.stateInSpecialTag; return; }
+    setOwn(this, 'stateInSpecialTag', code => {
+      if (this.sequenceIndex || code === 60) applyFunction(stateInSpecialTag, this, [code]);
+      else if (code === 38) this.startEntity();
+    });
   });
   // SVG keeps the case of its names, and the HTML parser restores it.
   const svgNames = create(null);
@@ -324,7 +711,7 @@
 
   // Walkers follow the document order of the links: a node, its attributes, its children and its end.
   const nodeAfter = (node, root) => {
-    const end = root[END];
+    const end = !isTemplate(root) && root[END];
     let next = end ? (isTemplate(node) ? node[END] : node)[NEXT] : null;
     while (next && next !== end && (next.nodeType === 2 || next.nodeType === -1)) next = next[NEXT];
     return next === end ? null : next;
@@ -451,6 +838,150 @@
   setMethod(Document$1.prototype, 'createNodeIterator', (root, show = -1, filter = null) => new NodeIterator(root, show, filter));
   Object.assign(globalExports, { TreeWalker, NodeIterator });
 
+  // LinkeDOM knows only whole nodes as the ends of a range. An end is a place in a node: before a child or a character.
+  // Unlike in browsers, a range follows only the changes that it makes itself.
+  const isData = node => node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11;
+  const sizeOf = node => node.nodeType === 10 ? 0 : isData(node) ? node[VALUE].length : node.childNodes.length;
+  const childAt = ({ node, at }) => node.childNodes[at] ?? null;
+  const ending = node => ({ node, at: sizeOf(node) });
+  const beside = (node, further = 0) => {
+    const { parentNode } = node;
+    if (!parentNode) forbid('InvalidNodeTypeError', 'the node has no parent');
+    let at = further;
+    for (node = childBefore(node); node; node = childBefore(node)) at++;
+    return { node: parentNode, at };
+  };
+  const within = (above, node) => {
+    while (node && node !== above) node = node.parentNode;
+    return !!node;
+  };
+  const branch = (above, node) => {
+    while (node !== above && node.parentNode !== above) node = node.parentNode;
+    return node;
+  };
+  const isAfter = (one, two) => {
+    if (one.node === two.node) return one.at > two.at;
+    if (within(one.node, two.node)) return beside(branch(one.node, two.node)).at < one.at;
+    if (within(two.node, one.node)) return beside(branch(two.node, one.node)).at >= two.at;
+    return (one.node.compareDocumentPosition(two.node) & 2) > 0;
+  };
+  const commonOf = (one, two) => {
+    while (!within(one, two)) one = one.parentNode;
+    return one;
+  };
+  // Copy what stands between two places into `into`, or move it there, or only remove it. Nodes cut by an end are split.
+  const cutOut = (start, end, into, removing) => {
+    const common = commonOf(start.node, end.node);
+    if (isData(common)) {
+      const { data } = common;
+      if (into) insertNode(into, common.cloneNode()).data = sliceText(data, start.at, end.at);
+      if (removing) common.data = sliceText(data, 0, start.at) + sliceText(data, end.at);
+      return;
+    }
+    const first = start.node !== common && branch(common, start.node), last = end.node !== common && branch(common, end.node);
+    const nodes = hostList(), stop = last || childAt(end);
+    const cut = (node, from, to) => cutOut(from, to, into && !isData(node) ? insertNode(into, node.cloneNode()) : into, removing);
+    for (let node = first ? childAfter(first) : childAt(start); node && node !== stop; node = childAfter(node)) nodes.push(node);
+    if (first) cut(first, start, ending(first));
+    for (let index = 0; index < nodes.length; index++) {
+      if (into) insertNode(into, removing ? nodes[index] : nodes[index].cloneNode(true));
+      else detach(nodes[index]);
+    }
+    if (last) cut(last, { node: last, at: 0 }, end);
+  };
+  // LinkeDOM keeps the two ends in these fields of a range. A new range stands before the document.
+  const endsOf = range => {
+    range[START] ??= range[END] = { node: pageDocument, at: 0 };
+    return { start: range[START], end: range[END] };
+  };
+  const setEnd = (range, key, node, at) => {
+    if (at > sizeOf(node)) forbid('IndexSizeError', 'the place is behind the end of the node');
+    const other = key === START ? END : START, place = { node, at };
+    endsOf(range);
+    range[key] = place;
+    if (rootOf(node) !== rootOf(range[other].node) || isAfter(range[START], range[END])) range[other] = place;
+  };
+  const cutRange = (range, into, removing) => {
+    const { start, end } = endsOf(range);
+    if (range.collapsed) return into;
+    let after = start;
+    if (removing && !within(start.node, end.node)) {
+      let { node } = start;
+      while (!within(node.parentNode, end.node)) node = node.parentNode;
+      after = beside(node, 1);
+    }
+    cutOut(start, end, into, removing);
+    if (removing) range[START] = range[END] = after;
+    return into;
+  };
+  members(Range, {
+    setStart(node, at) { setEnd(this, START, node, at >>> 0); },
+    setEnd(node, at) { setEnd(this, END, node, at >>> 0); },
+    collapse(toStart) { const { start, end } = endsOf(this); this[START] = this[END] = toStart ? start : end; },
+    selectNode(node) { this[START] = beside(node); this[END] = beside(node, 1); },
+    selectNodeContents(node) { this[START] = { node, at: 0 }; this[END] = ending(node); },
+    cloneRange() {
+      const { start, end } = endsOf(this), copy = new Range();
+      copy[START] = start;
+      copy[END] = end;
+      return copy;
+    },
+    compareBoundaryPoints(how, other) {
+      const mine = endsOf(this)[how === 0 || how === 3 ? 'start' : 'end'], its = endsOf(other)[how < 2 ? 'start' : 'end'];
+      return isAfter(mine, its) ? 1 : isAfter(its, mine) ? -1 : 0;
+    },
+    deleteContents() { cutRange(this, null, true); },
+    extractContents() { return cutRange(this, new DocumentFragment$1(pageDocument), true); },
+    cloneContents() { return cutRange(this, new DocumentFragment$1(pageDocument), false); },
+    insertNode(node) {
+      const { start, end: given } = endsOf(this), { collapsed } = this, inText = isData(start.node);
+      const parent = inText ? start.node.parentNode : start.node;
+      if (!parent || inText && start.node.nodeType !== 3) forbid('HierarchyRequestError', 'nothing can stand here');
+      const end = node.parentNode && within(node, given.node) ? beside(node) : given;  // The end leaves with the node.
+      let before = inText ? start.node : childAt(start), last = !isData(end.node) && childAt(end);
+      checkPlace(parent, node, before);
+      if (inText) {
+        before = start.node.splitText(start.at);
+        if (end.node === start.node) this[END] = { node: before, at: end.at - start.at };
+      }
+      if (before === node) before = childAfter(node);
+      if (last === node) last = childAfter(node);
+      const first = partsOf(node)[0];
+      insertNode(parent, node, before);
+      // A callback can have moved the nodes away.
+      const place = (parent, next) => next && next.parentNode === parent ? beside(next) : ending(parent);
+      if (!inText && first) this[START] = place(parent, first);
+      if (collapsed) this[END] = place(parent, before);
+      else if (!isData(end.node)) this[END] = place(end.node, last);
+    },
+    surroundContents(parent) {
+      const { start, end } = endsOf(this), common = commonOf(start.node, end.node);
+      for (const { node } of [start, end])
+        if (node !== common && branch(common, node).nodeType !== 3) forbid('InvalidStateError', 'an end stands inside a node');
+      const content = this.extractContents();
+      refill(parent, []);
+      this.insertNode(parent);
+      insertNode(parent, content);
+      this.selectNode(parent);
+    },
+    createContextualFragment(html) {
+      const { node } = endsOf(this).start, document = node.ownerDocument ?? node;
+      if (!('ownerSVGElement' in node)) return htmlToFragment(document, asString(html));
+      const made = new DocumentFragment$1(document), nodes = childNodesOf(htmlToFragment(document, '<svg>' + html + '</svg>').firstChild);
+      for (let index = 0; index < nodes.length; index++) insertNode(made, nodes[index]);
+      return made;
+    },
+    toString() { return this.cloneContents().textContent; }
+  });
+  for (const [name, key] of [['Start', START], ['End', END]]) {
+    setMethod(Range.prototype, `set${name}Before`, function (node) { const { node: parent, at } = beside(node); setEnd(this, key, parent, at); });
+    setMethod(Range.prototype, `set${name}After`, function (node) { const { node: parent, at } = beside(node, 1); setEnd(this, key, parent, at); });
+  }
+  for (const [name, read] of entries({ startContainer: ({ start }) => start.node, startOffset: ({ start }) => start.at,
+    endContainer: ({ end }) => end.node, endOffset: ({ end }) => end.at, commonAncestorContainer: ({ start, end }) => commonOf(start.node, end.node),
+    collapsed: ({ start, end }) => start.node === end.node && start.at === end.at }))
+    defineProperty(Range.prototype, name, { configurable: true, enumerable: true, get() { return read(endsOf(this)); }, set() {} });
+  for (const [value, name] of entries(['START_TO_START', 'START_TO_END', 'END_TO_END', 'END_TO_START'])) Range[name] = asNumber(value);
   // The choice of a select stands in the `selected` attribute. A value that no option has leaves nothing chosen.
   const unchosen = new WeakMap();
   const optionsOf = select => {

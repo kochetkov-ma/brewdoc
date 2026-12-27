@@ -203,6 +203,8 @@ NAMES = {
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
 COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
              "disconnectedCallback(){seen.push('-'+this.id)}});")
+ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
+         "seen=[],see=()=>seen.push(d.textContent);")
 DOM_REPAIRS = {
     "endless-animation": ("const a=document.body.animate([],{duration:10,iterations:Infinity});a.onfinish=()=>out('finished');"
         "setTimeout(()=>out([a.playState,a.currentTime>=100]),100)", ["running", True]),
@@ -404,6 +406,51 @@ DOM_REPAIRS = {
     # zone.js wraps an observer by the members that `for in` finds on it.
     "members-of-classes-are-listed": ("const o=new IntersectionObserver(()=>{}),seen=[];for(const name in o)if(/^(observe|disconnect|constructor)$/.test(name))seen.push(name);"
         "out(seen.sort())", ["disconnect", "observe"]),
+    # An old snippet for browsers without `remove`, and a component with its own `remove`.
+    "page-replaces-remove": (ITEMS + "customElements.define('x-row',class extends HTMLElement{remove(){this.gone=1}});Element.prototype.remove=function(){this.parentNode"
+        ".removeChild(this)};d.append(a);d.insertBefore(c,b);d.removeChild(b);see();d.innerHTML='<x-row>4</x-row>';d.textContent='new';see();out(seen)",
+        ["31", "new"]),
+    "nodes-beside-themselves": (ITEMS + "b.before(b);b.after(b);b.replaceWith(b);see();c.before(...[...d.children].reverse());see();"
+        "c.after(a,c,'x');see();b.before(a,'y',b);see();a.replaceWith(c,a);see();d.append(b,a);see();d.prepend(b,'z');see();d.replaceChildren(b,a);see();"
+        "a.insertAdjacentElement('afterend',a);a.insertAdjacentHTML('beforeBegin','<i>4</i>');see();const f=document.createDocumentFragment();f.append(b,a);"
+        "a.after(b);d.append(f);see();d.replaceChild(b,b);d.replaceChild(a,b);see();out(seen)",
+        ["123", "321", "13x2", "3x1y2", "x31y2", "x3y21", "2zx3y1", "21", "241", "412", "41"]),
+    "nodes-out-of-a-template": ("const t=document.createElement('template'),d=document.createElement('div');t.innerHTML='<b>1</b><i>2</i>';"
+        "while(t.content.firstChild)d.append(t.content.firstChild);const seen=[d.innerHTML,t.innerHTML];t.innerHTML='<u>3</u>';d.append(t.content);out([...seen,d.textContent])",
+        ["<b>1</b><i>2</i>", "", "123"]),
+    "place-that-no-node-can-take": (ITEMS + "const p=document.createElement('p'),t=document.createElement('template');for(const work of [()=>a.append(d),()=>a.insertBefore(a,null),"
+        "()=>d.replaceChild(d,a),()=>t.content.append(t),()=>d.insertBefore(a,p),()=>d.removeChild(p),()=>d.replaceChild(a,p),()=>d.appendChild('x'),"
+        "()=>a.insertAdjacentHTML('middle','x')])try{work();seen.push('done')}catch(e){seen.push(e.name)}see();out(seen)",
+        ["HierarchyRequestError"] * 4 + ["NotFoundError"] * 3 + ["TypeError", "SyntaxError", "123"]),
+    "component-that-moves": (ITEMS + "customElements.define('x-row',class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}disconnectedCallback(){seen.push('-'+this.id);"
+        "document.getElementById('gone')?.remove()}});d.innerHTML='<x-row id=x><x-row id=y></x-row></x-row><b id=gone></b>3';d.insertBefore(d.firstChild,d.children[1]);"
+        "see();d.append(d.firstChild);see();out([...seen,d.innerHTML])",
+        ["+x", "+y", *["-x", "+x", "-y", "+y", "3"] * 2, '3<x-row id="x"><x-row id="y"></x-row></x-row>']),
+    "list-with-a-new-node-before-its-last-place": (ITEMS + "const l=d.childNodes,p=document.createElement('p');see(l[1]);d.insertBefore(p,l[1]);out([l[1]===p,l[2]===b,l[3]===c,l[0]===a])",
+        [True, True, True, True]),
+    # A text field that decodes markup is a common way to read escapes.
+    "markup-of-text-fields": ("const d=document.createElement('div'),t=document.createElement('textarea');t.innerHTML='&lt;b&gt; &amp;amp; <i>x</i>';"
+        "const seen=[t.value,t.innerHTML];t.textContent='</textarea><h1>4</h1> &amp;';t.title='a &lt; \"b\"';d.append(t);d.innerHTML+='';out([...seen,d.innerHTML,d.firstChild.title,d.firstChild.textContent])",
+        ["<b> &amp; <i>x</i>", "&lt;b&gt; &amp;amp; &lt;i&gt;x&lt;/i&gt;",
+         '<textarea title="a &amp;lt; &quot;b&quot;">&lt;/textarea&gt;&lt;h1&gt;4&lt;/h1&gt; &amp;amp;</textarea>', 'a &lt; "b"', "</textarea><h1>4</h1> &amp;"]),
+    "lists-that-stay-current": (ITEMS + "const t=d.getElementsByTagName('li'),k=d.getElementsByClassName('row'),count=()=>seen.push([t.length,k.length]);a.className='row';"
+        "c.setAttribute('class','new row');count();b.innerHTML='<ul><li class=row>4</li></ul>';count();while(k.length)k[0].classList.remove('row');count();"
+        "for(let i=t.length-1;i>1;i--)t[i].remove();count();while(t.length)t[0].parentNode.removeChild(t[0]);count();see();"
+        "d.innerHTML='<table><tr><tr><tr></table><form><input name=q><p><input></form>';const rows=d.querySelector('table').rows,fields=d.querySelector('form').elements;"
+        "while(rows.length>1)d.querySelector('table').deleteRow(1);seen.push(rows.length,fields.q===fields[0]);while(fields.length)fields[0].remove();out([...seen,fields.q===undefined])",
+        [[3, 2], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
+    "nodes-of-one-markup-join-before-callbacks": (ITEMS + "customElements.define('x-near',class extends HTMLElement{connectedCallback(){seen.push(this.nextSibling.data)}});"
+        "d.innerHTML='<x-near></x-near>a &amp; b';const t=d.lastChild,e=document.createElement('p');t.data=null;try{e.append(e)}catch(x){seen.push(x.name)}"
+        "e.attachShadow({mode:'open'}).textContent='tree';out([...seen,d.childNodes.length,t.data,e.shadowRoot.textContent])",
+        ["a & b", "HierarchyRequestError", 2, "", "tree"]),
+    "copies-of-changed-templates": (ITEMS + "d.innerHTML='<template><b>1</b></template>';d.firstChild.content.append('2');"
+        "out([d.innerHTML,d.cloneNode(true).firstChild.content.textContent])", ["<template><b>1</b>2</template>", "12"]),
+    "marked-section-in-a-drawing": (ITEMS + "d.innerHTML='<svg><text><![CDATA[a < b]]></text></svg>';out([d.textContent,d.innerHTML])",
+        ["a < b", "<svg><text>a &lt; b</text></svg>"]),
+    "range-inside-nodes": (ITEMS + "const r=document.createRange(),x=document.createElement('b');r.setStart(a.firstChild,0);r.setEnd(b.firstChild,1);seen.push(String(r));"
+        "r.deleteContents();seen.push(d.innerHTML);r.selectNodeContents(c);r.insertNode(x);seen.push(d.innerHTML);r.selectNodeContents(c);"
+        "seen.push(r.extractContents().textContent);out([...seen,d.innerHTML])",
+        ["12", "<li></li><li></li><li>3</li>", "<li></li><li></li><li><b></b>3</li>", "3", "<li></li><li></li><li></li>"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
@@ -484,6 +531,25 @@ def test_callback_that_fails_does_not_stop_the_code_that_caused_it(script):
         "a failed callback must neither stop its caller nor end the engine"
 
 
+def test_text_that_looks_like_markup_stays_text_in_the_written_page():
+    # GIVEN a script that writes markup into every place where a browser reads only text
+    leak = "<h1>Leak</h1>"
+    script = ("const make=(name,text)=>{const e=document.createElement(name);e.textContent=text;document.body.append(e)};document.title='Use <'+'/title>%s';"
+              "make('textarea','<'+'/textarea>%s &amp;');make('style','<'+'/style>%s');make('script','\"<'+'/script>%s\"');make('script','\"<!-- <'+'script>\"');"
+              "make('plaintext','row');make('xmp','<'+'/xmp>%s');for(const text of ['-->%s','>%s','->%s','--!>%s','note'])document.body.append(document.createComment(text));"
+              "document.body.title='a &lt; b'" % ((leak,) * 9))
+    # WHEN the page is captured
+    captured = render("<html><head><title>t</title></head><body><script>" + script + "</script></body></html>", "https://site.test/",
+                      lambda request: None, time.monotonic() + 20, soft_window=10)
+    # THEN no text ends its own element, and none hides what follows
+    head, body = captured["html"].split("<script>" + script + "</script>")
+    assert (head, body) == (
+        "<html><head><title>Use &lt;/title&gt;&lt;h1&gt;Leak&lt;/h1&gt;</title></head><body title=\"a &amp;lt; b\">",
+        "<textarea>&lt;/textarea&gt;&lt;h1&gt;Leak&lt;/h1&gt; &amp;amp;</textarea><style><\\/style>%s</style><script>\"<\\/script>%s\"</script>"
+        "<script>\"<!-- \\u003cscript>\"</script><pre>row</pre><pre>&lt;/xmp&gt;&lt;h1&gt;Leak&lt;/h1&gt;</pre><!----&gt;%s--><!--&gt;%s--><!---&gt;%s--><!----!&gt;%s--><!--note--></body></html>"
+        % ((leak,) * 6)), "text of the page must not become a heading or swallow the rest"
+
+
 def test_import_map_gives_modules_their_addresses():
     # GIVEN a page whose modules use names that only its import map explains, one of them by its beginning
     source = ('<html><body><p>pending</p><script type="importmap">{"imports":{"stock":"/lib/stock.js","tools/":"/lib/"}}</script>'
@@ -532,7 +598,10 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
         "read": "for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName",
         "insert": "for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length",
         "remove-from-the-end": "for(let i=d.childNodes.length-1;i>=20000;i--)d.childNodes[i].remove();n=d.children.length",
+        "found-by-tag": "const l=d.getElementsByTagName('b');for(let i=0;i<10000;i++){l[0].remove();n+=l.length>0}",
+        "found-by-class": "const l=d.getElementsByClassName('row');for(let i=0;i<5000;i++)d.children[i].className='row';while(l.length){l[0].classList.remove('row');n++}",
         "remove-from-the-start": "while(d.childNodes.length){d.removeChild(d.childNodes[0]);n++}",
+        "write-a-long-value": "d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000",
     }
     source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b'),seen=[];"
               "for(let i=0;i<20000;i++)d.append(make())</script>%s</body></html>" % "".join(
@@ -541,7 +610,7 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
     # THEN no loop reaches the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
-        "20000,40000,20000,20000", "settled", []), "a list that is built again after each change makes such a loop quadratic"
+        "20000,40000,20000,10000,5000,10000,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"
