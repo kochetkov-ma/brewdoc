@@ -331,6 +331,11 @@ DOM_REPAIRS = {
     "animation-of-an-element": ("const a=document.querySelector('p').animate([],100);a.onfinish=()=>a.finished.then(x=>out([x===a,a.playState,a instanceof Animation]))",
         [True, "finished", True]),
     "player": ("const v=document.createElement('video');v.pause();v.play().catch(e=>out([e.name,v.paused,v.canPlayType('video/mp4')]))", ["NotAllowedError", True, ""]),
+    # Alpine and jQuery templates: what stands inside a template is no part of the page.
+    "inside-of-a-template": ("const d=document.createElement('div');d.innerHTML='<template><i class=x id=i>a</i></template><i class=\"y x\">b</i>';document.body.append(d);"
+        "const t=d.firstChild;t.content.append('z');out([t.childNodes.length,t.firstElementChild,t.innerHTML,document.getElementsByClassName('x y').length,"
+        "d.getElementsByTagName('I').length,document.getElementById('i'),d.textContent,document.createTreeWalker(d,4).nextNode().data])",
+        [0, None, '<i class="x" id="i">a</i>z', 1, 1, None, "b", "b"]),
     # zone.js wraps an observer by the members that `for in` finds on it.
     "members-of-classes-are-listed": ("const o=new IntersectionObserver(()=>{}),seen=[];for(const name in o)if(/^(observe|disconnect|constructor)$/.test(name))seen.push(name);"
         "out(seen.sort())", ["disconnect", "observe"]),

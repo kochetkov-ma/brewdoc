@@ -19,7 +19,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Pages with the common library core-js no longer lose the class names of their elements.
 - Pages with an old SVG link (`xlink:href`) and data that a server packs twice with gzip are read.
 - Short animations finish: numbers that count up, also with an interval, and parts that fade in show their last state.
-- Angular pages show data that they request after a delay (RxJS) or when a part comes into view (zone.js).
+- Angular pages show data that they request after a delay (RxJS) or when a part comes into view (zone.js). Alpine lists no longer end with a script error.
 - Scripts format money, percent, dates, plurals and relative times in English, for example `$1,234.50` and `1/1/2026`.
 - Pages with random numbers give the same Markdown each time.
 - More web pages start, because scripts find [the names they ask for](docs/web-javascript.md#what-scripts-can-use), such as `HTMLDocument`, `HTMLDivElement`, `screen`, `ReadableStream` and `Intl.Locale`, short English numbers such as `1.2K`, form fields, table rows, keyboard events, `FormData` and `CSS.supports`, and answers as streams.

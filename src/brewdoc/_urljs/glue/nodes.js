@@ -113,12 +113,60 @@
   };
   for (const [name, elements] of [['childNodes', false], ['children', true]])
     defineProperty(ParentNode.prototype, name, { configurable: true, enumerable: true, get() { return childList(this, elements); } });
+  const setMethod = (owner, name, value) => defineProperty(owner, name, { value, configurable: true, writable: true });
+  // The markup of a template stands between its links, but as in browsers it belongs to `content` alone.
+  const isTemplate = node => node.nodeType === 1 && node.localName === 'template';
+  const childIn = parent => isTemplate(parent) ? null : firstOf(parent), lastIn = parent => isTemplate(parent) ? null : lastOf(parent);
+  for (const [name, empty] of entries({ childNodes: () => new NodeList(), children: () => new NodeList(), firstChild: () => null, lastChild: () => null,
+    firstElementChild: () => null, lastElementChild: () => null }))
+    defineProperty(HTMLTemplateElement.prototype, name, { configurable: true, enumerable: true, get: empty });
+  defineProperty(HTMLTemplateElement.prototype, 'content', { configurable: true, enumerable: true, get() {
+    const content = this[CONTENT];
+    if (!firstOf(content)) for (let node = firstOf(this); node; node = childAfter(node)) content.appendChild(node.cloneNode(true));
+    return content;
+  } });
+  for (const { prototype } of [Element$1, DocumentFragment$1]) for (let owner = prototype; owner; owner = prototypeOf(owner)) {
+    const field = ownDescriptor(owner, 'textContent');
+    if (!field) continue;
+    defineProperty(prototype, 'textContent', { ...field, configurable: true, get() {
+      let text = '';
+      for (let node = isTemplate(this) ? null : this[NEXT]; node && node !== this[END]; node = node[NEXT])
+        if (node.nodeType === 3 || node.nodeType === 4) text += node[VALUE];
+        else if (isTemplate(node)) node = node[END];
+      return text;
+    } });
+    break;
+  }
+  // The finders of LinkeDOM, without the inside of templates.
+  const below = (parent, fits, one) => {
+    const found = new NodeList();
+    for (let node = parent[NEXT]; node !== parent[END]; node = node[NEXT]) {
+      if (node.nodeType !== 1) continue;
+      if (fits(node)) { if (one) return node; found.push(node); }
+      if (isTemplate(node)) node = node[END];
+    }
+    return one ? null : found;
+  };
+  setMethod(ParentNode.prototype, 'getElementsByTagName', function (name) {
+    const exact = asString(name), lower = lowerCase(exact);
+    return below(this, node => exact === '*' || node.localName === exact || node.localName === lower);
+  });
+  setMethod(ParentNode.prototype, 'getElementsByClassName', function (names) {
+    const all = asString(names).split(/\s+/).filter(Boolean);
+    return below(this, node => {
+      const held = all.length && rawAttribute(node, 'class');
+      return !!held && all.every(name => (' ' + held.replace(/\s/g, ' ') + ' ').includes(' ' + name + ' '));
+    });
+  });
+  setMethod(NonElementParentNode.prototype, 'getElementById', function (id) {
+    const name = asString(id);
+    return name ? below(this, node => rawAttribute(node, 'id') === name, true) : null;
+  });
   const eachList = (parent, visit) => {
     const held = parent[LIVE];
     if (held?.all) visit(held.all.state);
     if (held?.elements) visit(held.elements.state);
   };
-  const setMethod = (owner, name, value) => defineProperty(owner, name, { value, configurable: true, writable: true });
   // Every removal passes here, before any callback of the page can look at the lists.
   const iterators = hostList();
   const beforeRemoval = node => {
@@ -162,7 +210,7 @@
     configurable: true, enumerable: true,
     get() {
       let text = '';
-      for (let node = firstOf(this); node; node = childAfter(node)) text += node;
+      for (let node = firstOf(this[CONTENT] && firstOf(this[CONTENT]) ? this[CONTENT] : this); node; node = childAfter(node)) text += node;
       return text;
     },
     set(value) {
@@ -219,7 +267,7 @@
   // Walkers follow the document order of the links: a node, its attributes, its children and its end.
   const nodeAfter = (node, root) => {
     const end = root[END];
-    let next = end ? node[NEXT] : null;
+    let next = end ? (isTemplate(node) ? node[END] : node)[NEXT] : null;
     while (next && next !== end && (next.nodeType === 2 || next.nodeType === -1)) next = next[NEXT];
     return next === end ? null : next;
   };
@@ -267,10 +315,10 @@
       }
       return null;
     }
-    firstChild() { return this.#child(firstOf, childAfter); }
-    lastChild() { return this.#child(lastOf, childBefore); }
-    nextSibling() { return this.#sibling(firstOf, childAfter); }
-    previousSibling() { return this.#sibling(lastOf, childBefore); }
+    firstChild() { return this.#child(childIn, childAfter); }
+    lastChild() { return this.#child(lastIn, childBefore); }
+    nextSibling() { return this.#sibling(childIn, childAfter); }
+    previousSibling() { return this.#sibling(lastIn, childBefore); }
     nextNode() {
       let node = this.currentNode;
       for (let result = 1; (node = nodeAfter(result === 2 ? getEnd(node) : node, this.root));)
@@ -282,7 +330,7 @@
         for (let next = childBefore(node); next; next = childBefore(node)) {
           node = next;
           let result = wanted(this, node);
-          for (let last; result !== 2 && (last = lastOf(node));) result = wanted(this, node = last);
+          for (let last; result !== 2 && (last = lastIn(node));) result = wanted(this, node = last);
           if (result === 1) return this.#take(node);
         }
         node = node.parentNode;
@@ -295,7 +343,7 @@
     if (node === root) return null;
     let previous = childBefore(node);
     if (!previous) return node.parentNode;
-    for (let last; (last = lastOf(previous));) previous = last;
+    for (let last; (last = lastIn(previous));) previous = last;
     return previous;
   };
   class NodeIterator {

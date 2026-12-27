@@ -130,13 +130,6 @@
         replaceChildren(this, fragment);
       }
     });
-    const descendants = Function.call.bind(ParentNode.prototype.querySelectorAll);
-    const documentDescendants = Function.call.bind(view.Document.prototype.querySelectorAll);
-    const namedElements = Function.call.bind(ParentNode.prototype.getElementsByTagName);
-    ParentNode.prototype.getElementsByTagName = function (name) {
-      if (name !== '*') return namedElements(this, name);
-      return this.nodeType === 9 ? documentDescendants(this, '*') : descendants(this, '*');
-    };
     queryOne = pageDocument.querySelector.bind(pageDocument);
     // The parent already corroborated each initial loading label against its section.
     contentTargets = hostMap();
