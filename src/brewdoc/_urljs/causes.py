@@ -4,6 +4,8 @@ import re
 from collections.abc import Collection
 from urllib.parse import urlsplit
 
+from brewdoc._urlpolicy import _refused_header
+
 KINDS = ("browser_function", "script_error", "request_header", "request_method", "limit", "scripts_not_started",
          "loading_text")
 # Global names of browsers, supported by the engine or not.
@@ -95,13 +97,15 @@ MEMBERS = frozenset("""
     performance.setResourceTimingBufferSize performance.timing performance.toJSON
 """.split())
 HEADERS = frozenset("""
-    accept accept-charset accept-encoding accept-language authorization cache-control content-encoding content-language
-    content-length content-type cookie cookie2 connection date dnt etag expect forwarded from host if-match
-    if-modified-since if-none-match if-range if-unmodified-since keep-alive last-event-id link origin pragma prefer
-    priority proxy-authorization range referer save-data sec-fetch-dest sec-fetch-mode sec-fetch-site sec-fetch-user te
-    traceparent tracestate trailer transfer-encoding upgrade user-agent via x-amz-date x-amz-security-token x-amz-target
-    x-api-key x-auth-token x-client-version x-correlation-id x-csrf-token x-csrftoken x-forwarded-for x-forwarded-host
-    x-http-method-override x-request-id x-requested-with x-xsrf-token
+    accept accept-charset accept-encoding accept-language access-control-allow-headers access-control-allow-methods
+    access-control-allow-origin access-control-request-headers access-control-request-method authorization
+    cache-control connection content-encoding content-language content-length content-type cookie cookie2 date dnt
+    etag expect forwarded from host if-match if-modified-since if-none-match if-range if-unmodified-since keep-alive
+    last-event-id link origin pragma prefer priority proxy-authorization proxy-connection range referer save-data
+    sec-fetch-dest sec-fetch-mode sec-fetch-site sec-fetch-user set-cookie te traceparent tracestate trailer
+    transfer-encoding upgrade user-agent via x-amz-date x-amz-security-token x-amz-target x-api-key x-auth-token
+    x-client-version x-correlation-id x-csrf-token x-csrftoken x-forwarded-for x-forwarded-host x-forwarded-proto
+    x-http-method x-http-method-override x-method-override x-real-ip x-request-id x-requested-with x-xsrf-token
 """.split())
 METHODS = frozenset(("CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"))
 LIMITS = frozenset(("bytes", "cpu_step", "dom", "heap", "jobs", "requests", "script_size", "storage", "time", "timers"))
@@ -153,8 +157,7 @@ def valid_cause(value: object) -> bool:
 
 def refused_header(headers: dict[str, object]) -> str:
     """Name the first header that the host does not send for a page."""
-    names = [name.lower() for name in headers]
-    return next((name for name in names if name not in ("accept", "x-requested-with")), names[0] if names else "")
+    return _refused_header(headers) or next((name for name in headers if name not in ("accept", "content-type")), "")
 
 
 def spent_budget(error: BaseException) -> dict | None:

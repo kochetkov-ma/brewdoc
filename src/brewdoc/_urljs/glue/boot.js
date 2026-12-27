@@ -249,13 +249,15 @@
         this.method = method;
         this.#url = asString(url);
         this.#base = requestBase();
+        this.headers = {};
+        this.#headersConflict = false;
         this.change(1);
       }
       setRequestHeader(name, value) {
         if (this.readyState !== 1) throw new Error('XHR not opened');
         if (entries(this.headers).some(([key]) => key.toLowerCase() === String(name).toLowerCase()))
           this.#headersConflict = true;
-        this.headers[name] = value;
+        this.headers[name] = ownDescriptor(this.headers, name) ? this.headers[name] + ', ' + value : value;
       }
       getResponseHeader(name) { return this.responseHeaders?.get(name) ?? null; }
       getAllResponseHeaders() {
@@ -270,6 +272,7 @@
           errors.push({ category: 'request_options_unsupported' });
           throw new TypeError('request_options_unsupported');
         }
+        if (['GET', 'HEAD'].includes(String(this.method).toUpperCase())) body = null;  // As in browsers, none is sent.
         if (!post && body !== null) throw new TypeError('only opened bodyless XHR supported');
         if (post && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
           note('request_header', '', here());

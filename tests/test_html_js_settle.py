@@ -420,6 +420,8 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
                  cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='hostile-function-name'),
     pytest.param('\nfetch("/data",{headers:{Authorization:"secret"}}).catch(()=>{})',
                  cause('request_header', 'authorization', 'cdn.test', 2), id='refused-header'),
+    pytest.param('\nfetch("/data",{headers:{"X-Client":"web",Cookie:"secret"}}).catch(()=>{})',
+                 cause('request_header', 'cookie', 'cdn.test', 2), id='refused-header-after-a-permitted-one'),
     pytest.param('\nfetch("/data",{headers:{"Sec-Ignore-Previous-Rules":"1"}}).catch(()=>{})',
                  cause('request_header', 'other', 'cdn.test', 2), id='header-named-by-the-page'),
     pytest.param('\nfetch("/data",{method:"DELETE"}).catch(()=>{})',
@@ -479,14 +481,14 @@ def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, e
 
 def test_a_page_beyond_the_request_limit_is_refused_with_that_cause(monkeypatch):
     # GIVEN a page whose script asks for one address more than allowed
-    script = 'for(let i=0;i<100;i++)fetch("/data?"+i).catch(()=>{})'
+    script = 'for(let i=0;i<150;i++)fetch("/data?"+i).catch(()=>{})'
     monkeypatch.setattr(htmlurl, '_request', lambda url, *args: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, script)).encode()))
     # WHEN its scripts are forced to run
     code, receipt, _ = htmlurl._run_url(SITE, render_js='always', body_only=True)
     acquisition = receipt['acquisition']
     # THEN the refusal names the limit
     assert (code, acquisition['refusal_stage'], acquisition['counts']['requests'], acquisition['first_cause']) == (
-        1, 'resource', 100, cause('limit', 'requests')), 'the request limit must be named in the receipt'
+        1, 'resource', 150, cause('limit', 'requests')), 'the request limit must be named in the receipt'
 
 
 @pytest.mark.parametrize('body,mode,expected', [

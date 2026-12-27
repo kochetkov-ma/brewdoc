@@ -29,20 +29,24 @@ def test_only_fixed_request_headers_reach_the_host():
     marker = {'X-Requested-With': 'XMLHttpRequest'}
     data, other = 'https://fixture.test/data', 'https://elsewhere.test/data'
 
-    def sent(marked):
+    def sent(marked, url=data, **own):
         """Return the only record that may reach the transport."""
-        return [{'url': data, 'kind': 'api', 'origin': 'https://fixture.test', 'requested_with': marked}]
+        return [{'url': url, 'kind': 'api', 'origin': 'https://fixture.test', 'requested_with': marked, **own}]
 
     cases = {
         'any-type': ({'Accept': '*/*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
-        'json-type': ({'Accept': 'application/json, text/plain, */*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
+        'json-type': ({'Accept': 'application/json, text/plain, */*'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={
+            'accept': 'application/json, text/plain, */*'}))),
         'marker': ({'Accept': '*/*', **marker}, 'api', data, ({**ANSWERED, 'url': data}, sent(True))),
         'authorization': ({'Authorization': 'secret'}, 'api', data, (UNSUPPORTED, [])),
         'cookie': ({'Cookie': 'secret'}, 'api', data, (UNSUPPORTED, [])),
-        'other-type': ({'Accept': 'text/html'}, 'api', data, (UNSUPPORTED, [])),
+        'other-type': ({'Accept': 'text/html'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'accept': 'text/html'}))),
+        'own-name': ({'X-Client': 'web'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'x-client': 'web'}))),
+        'own-name-with-a-number': ({'X-Client': 1}, 'api', data, (UNSUPPORTED, [])),
         'forged-marker': ({'X-Requested-With': 'forged'}, 'api', data, (UNSUPPORTED, [])),
         'doubled': ({'Accept': '*/*', 'accept': '*/*'}, 'api', data, (UNSUPPORTED, [])),
-        'marker-to-another-site': (marker, 'api', other, (UNSUPPORTED, [])),
+        'marker-to-another-site': (marker, 'api', other, (
+            {'error': 'cors_denied'}, sent(False, other, headers={'x-requested-with': 'XMLHttpRequest'}))),
         'marker-on-a-script': (marker, 'script', data, (UNSUPPORTED, [])),
         'marker-on-a-module': (marker, 'module', data, (UNSUPPORTED, [])),
     }
@@ -56,8 +60,8 @@ def test_only_fixed_request_headers_reach_the_host():
 
     # WHEN each request passes the host boundary
     found, expected = outcomes(cases, ask)
-    # THEN no header of the page itself reaches the transport
-    assert found == expected, 'only exact reviewed header values may be sent, and only by the host'
+    # THEN only data requests carry headers of the page, and none that names a user or is not well formed
+    assert found == expected, 'the parent must decide which headers of a page may be sent'
 
 
 def test_controlled_xhr_marker_is_stripped_on_every_cross_origin_redirect(monkeypatch):

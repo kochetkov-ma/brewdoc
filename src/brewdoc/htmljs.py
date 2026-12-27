@@ -22,8 +22,9 @@ from .common import BrewdocError
 from ._standalone import child_command
 from ._urljs import GLUE_FILES, LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
-from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLSyntaxError,
-                         URLTimeoutError, _header, _remaining, _script_kind, _search_body, _stored_writes, _validate_url)
+from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+                         URLSyntaxError, URLTimeoutError, _header, _refused_header, _remaining, _script_kind,
+                         _search_body, _stored_writes, _validate_url)
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
 _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
@@ -407,7 +408,8 @@ def _host_response(request, fetch, document_url, base_url):
         raise URLPolicyError('JS unknown host request kind refused')
     if url is None:
         return {'error': 'ancillary_transport_failed'}
-    if not post and (request.get('method', 'GET') != 'GET' or request.get('body_present')):
+    method = request.get('method', 'GET')
+    if not post and (method not in ('GET', 'HEAD') or request.get('body_present')):
         return {'error': 'request_options_unsupported'}
     if request.get('credentials', 'omit') not in ('same-origin', 'omit'):
         return {'error': 'request_options_unsupported'}
@@ -432,19 +434,23 @@ def _host_response(request, fetch, document_url, base_url):
             return {'error': 'request_headers_unsupported'}
         if _search_body(url, _origin(document_url), request['body'], normalized['content-type']) is None:
             return {'error': 'request_options_unsupported'}
-    elif (len(normalized) != len(headers) or set(normalized) - {'accept', 'x-requested-with'}
-            or ('accept' in normalized and normalized['accept'] not in ('*/*', 'application/json, text/plain, */*'))
-            or ('x-requested-with' in normalized and (normalized['x-requested-with'] != 'XMLHttpRequest' or cross or kind != 'api'))
-            or (headers and kind != 'api')):
+    elif len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:
         return {'error': 'request_headers_unsupported'}
     if cross and request.get('mode') == 'same-origin':
         return {'error': 'cors_denied'}
+    # The host sends the usual type itself, and the usual marker to the site of the page.
+    own = {name: value for name, value in normalized.items()
+           if (name, value) != ('accept', '*/*') and (cross or name != 'x-requested-with')}
     admitted = {'url': url, 'kind': kind,
                 'origin': _origin(document_url) if kind != 'script' else None,
-                'requested_with': 'x-requested-with' in normalized}
+                'requested_with': not cross and 'x-requested-with' in normalized,
+                **({'headers': own} if own and not post else {}), **({'method': 'HEAD'} if method == 'HEAD' else {})}
     if post:
         admitted.update(method='POST', body=request['body'], content_type=normalized['content-type'])
-    response = fetch(admitted)
+    try:
+        response = fetch(admitted)
+    except URLPermissionError:
+        return {'error': 'cors_denied'}
     final_url = response.get('final_url', url)
     cross = _origin(final_url) != _origin(document_url)
     if cross and request.get('mode') == 'same-origin':

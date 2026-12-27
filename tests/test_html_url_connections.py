@@ -20,6 +20,7 @@ from test_html_url import Socket
 A, B = "https://a.test", "https://b.test"
 PUBLIC = "93.184.216.34"
 FAILED = "URL transport failed"
+FAILED_SIZE, SPENT = "URL response byte limit exceeded: 1000", "URL aggregate byte limit exceeded: 2000"
 UNREAD = io.DEFAULT_BUFFER_SIZE  # Python takes this much at once: 8 KiB, and 128 KiB in newer versions.
 
 
@@ -285,7 +286,6 @@ def test_slow_plain_http_answer_may_use_the_whole_remaining_time(monkeypatch):
         "a server that thinks for some seconds must not fail"
 
 
-step_6 = pytest.mark.xfail(strict=True, reason="step 6")
 CLIENT = {"host", "user-agent", "accept-encoding", "connection"}  # The client sets these itself on every request.
 GRANT = "Access-Control-Allow-Origin: " + A
 SHOW = ".then(async r=>{show(r.status+' '+(await r.text()||r.headers.get('content-type')))}).catch(()=>show('failed'));"
@@ -356,11 +356,20 @@ REQUESTS = {  # name: (script, answers, text shown, what left)
                                        "200 text/plain;", [("HEAD", A + "/d", ANY | {"x-client": "web"}), ("HEAD", B + "/e", ANY | FROM_A)]),
     "head-other-site": (ask(B + "/d", method="HEAD"), {B + "/d": answer(b"", GRANT, "Content-Length: 5", length=False)}, "200 text/plain;",
                         [("HEAD", B + "/d", ANY | FROM_A)]),
+    "head-other-site-permitted": (ask(B + "/d", CLIENT_HEADER, "HEAD"), {("OPTIONS", B + "/d"): PERMIT, B + "/d": answer(b"", GRANT)}, "200 text/plain;",
+                                  [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-method": "HEAD"}),
+                                   ("HEAD", B + "/d", ANY | FROM_A | {"x-client": "web"})]),
+    "other-site-long-simple-value": (ask(B + "/d", "'Accept':'%s'" % ("a" * 129)), {B + "/d": OPEN}, "failed;",
+                                     [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "accept"})]),
+    "xhr-as-in-a-browser": ("const x=new XMLHttpRequest();x.open('GET','/d');x.setRequestHeader('X-Old','1');x.open('GET','/d');"
+                                    "x.setRequestHeader('X-Client','web');x.setRequestHeader('X-Client','2');"
+                                    "x.onload=()=>show(x.status+' '+x.responseText);x.send('a=1')", {}, "200 ok;",
+                                    [("GET", A + "/d", ANY | {"x-client": "web, 2"})]),
 }
 
 
 @native_supported
-@pytest.mark.parametrize("script,answers,text,sent", [pytest.param(*row, id=name, marks=step_6) for name, row in REQUESTS.items()])
+@pytest.mark.parametrize("script,answers,text,sent", [pytest.param(*row, id=name) for name, row in REQUESTS.items()])
 def test_page_request_leaves_with_exactly_the_headers_that_its_target_may_get(monkeypatch, script, answers, text, sent):
     # GIVEN a page that asks its own or another site with own headers, and servers that answer, forward or refuse
     # WHEN the real engine and the real client run it
@@ -372,7 +381,8 @@ def test_page_request_leaves_with_exactly_the_headers_that_its_target_may_get(mo
 NEVER = ["Cookie", "Cookie2", "Authorization", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
          "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Allow-Origin", "Forwarded", "X-Forwarded-For",
          "X-Forwarded-Host", "X-Real-IP", "Connection", "Keep-Alive", "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer",
-         "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding", "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override"]
+         "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding", "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override",
+         "Set-Cookie", "X_Forwarded_For", "Proxy_Authorization"]
 MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",
              "X-Long": "forged" * 171, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
 
@@ -414,7 +424,6 @@ def test_request_with_a_body_or_a_changing_method_never_leaves(monkeypatch, site
 
 
 @native_supported
-@step_6
 def test_oversized_data_answer_fails_only_its_own_request(monkeypatch):
     # GIVEN a page that loads one answer above the size limit and one small answer
     monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
@@ -425,9 +434,29 @@ def test_oversized_data_answer_fails_only_its_own_request(monkeypatch):
         "one large data file must not cost the whole page"
 
 
+@pytest.mark.parametrize("sizes,left,expected", [
+    ((1000, 1000, 0), 4000, ([FAILED_SIZE, FAILED_SIZE, "ok"], 3, 2004)), ((1000, 1000, 0), 2000, ([FAILED_SIZE, SPENT, SPENT], 3, 2004))],
+    ids=["within-the-total", "beyond-the-total"])
+def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, sizes, left, expected):
+    # GIVEN answers without a stated length, two of them above the size limit
+    monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 1000)
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", left)
+    urls = ["%s/%d" % (A, index) for index in range(3)]
+    Server(monkeypatch, {url: answer(b"x" * (size + 1), length=False) if size else answer() for url, size in zip(urls, sizes)})
+    budget, found = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}, []
+    # WHEN they are requested in one capture
+    for url in urls:
+        try:
+            found.append(htmlurl._fetch(url, kind="api", budget=budget)["body"].decode())
+        except BrewdocError as exc:
+            found.append(str(exc))
+    # THEN each fails alone, but the bytes that came count as those of any answer
+    assert (found, budget["accepted_requests"], budget["decoded_bytes"]) == expected, "failed answers must not be free of charge"
+
+
 @pytest.mark.parametrize("target", [
-    pytest.param("//a.js", marks=step_6), pytest.param("///a.js", marks=step_6), pytest.param("//a.js?b=1", marks=step_6),
-    pytest.param("//b.test/a.js", marks=step_6), "/a//b.js", "/a.js", "/?b=//c"])
+    pytest.param("//a.js"), pytest.param("///a.js"), pytest.param("//a.js?b=1"),
+    pytest.param("//b.test/a.js"), "/a//b.js", "/a.js", "/?b=//c"])
 def test_request_target_reaches_the_server_as_written(monkeypatch, target):
     # GIVEN an address whose path starts with one or more slashes
     server = Server(monkeypatch, {})
@@ -448,6 +477,11 @@ ENGINE_FAILURES = {"JS child cancellation unproved": "JavaScript engine did not 
     pytest.param("<script>fetch('https://169.254.169.254/latest/').catch(()=>{})</script>", {}, PRIVATE, id="cloud-metadata"),
     pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("https://10.0.0.1/a.js")}, PRIVATE, id="script-sent-to-a-private-host"),
     pytest.param("<script>fetch('/d').catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")}, PRIVATE, id="data-sent-to-a-private-host"),
+    pytest.param("<script type=module src='https://[::1]/a.js'></script>", {}, PRIVATE, id="module-on-this-computer"),
+    pytest.param("<script>fetch('https://[::ffff:169.254.169.254]/',{method:'HEAD'}).catch(()=>{})</script>", {}, PRIVATE, id="mapped-metadata-by-head"),
+    pytest.param("<script>fetch('https://10.0.0.1/',{headers:{'X-Client':'web'}}).catch(()=>{})</script>", {}, PRIVATE, id="question-to-a-private-host"),
+    pytest.param("<script>fetch('/d',{headers:{'X-Client':'web'}}).catch(()=>{})</script>",
+                 {A + "/d": hop("https://[::ffff:10.0.0.1]/d")}, PRIVATE, id="own-header-sent-to-a-private-host"),
 ])
 def test_page_that_reaches_for_a_private_address_is_refused(monkeypatch, script, answers, reason):
     # GIVEN a readable page whose script reaches for a private address, directly or by a redirect

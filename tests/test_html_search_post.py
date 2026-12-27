@@ -226,14 +226,14 @@ FULL, SENT = 32 * 1048576, len(BODY.encode())
 
 
 @pytest.mark.parametrize("budget,left,reply,expected", [
-    ((99, FULL - SENT - 5), 10, b"reply", (b"reply", (100, FULL), [BODY.encode()])),
-    ((100, 0), 10, b"", (htmlurl.URLResourceError, (100, 0), [])),
+    ((149, FULL - SENT - 5), 10, b"reply", (b"reply", (150, FULL), [BODY.encode()])),
+    ((150, 0), 10, b"", (htmlurl.URLResourceError, (150, 0), [])),
     ((0, FULL - SENT + 1), 10, b"", (htmlurl.URLResourceError, (0, FULL - SENT + 1), [])),
     ((0, FULL - SENT), 10, b"x", (htmlurl.URLResourceError, (1, FULL + 1), [BODY.encode()])),
-    ((100, 0), -1, b"", (htmlurl.URLResourceError, (100, 0), [])),
+    ((150, 0), -1, b"", (htmlurl.URLResourceError, (150, 0), [])),
     ((0, FULL), -1, b"", (htmlurl.URLResourceError, (0, FULL), [])),
     ((0, 0), -1, b"", (htmlurl.URLTimeoutError, (0, 0), [])),
-], ids=["at-both-limits", "request-101", "sent-byte-too-many", "received-byte-too-many", "late-request-101",
+], ids=["at-both-limits", "request-151", "sent-byte-too-many", "received-byte-too-many", "late-request-151",
         "late-byte-too-many", "late"])
 def test_search_counts_against_the_shared_limits_of_the_page(budget, left, reply, expected, trusted_search_key, monkeypatch):
     # GIVEN what a page has used up already, and the time that is left

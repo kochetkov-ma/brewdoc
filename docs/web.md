@@ -18,7 +18,7 @@ BrewDoc runs the scripts of a page only when content seems to be missing. Simple
 
 | Option | What happens |
 |---|---|
-| none | Runs scripts when needed. Sends only GET requests |
+| none | Runs scripts when needed. They may [only read](web-javascript.md#requests-of-scripts) |
 | `--render-js auto` | The same, and also allows the search request of Hacker News Search |
 | `--render-js always` | Runs the scripts of every page. A heavy page can hit a limit and give less than without scripts |
 | `--no-render-js` | Never runs scripts |
@@ -82,7 +82,7 @@ BrewDoc never solves a captcha and never logs in. It knows captcha pages only by
 
 ## Limits
 
-8 MiB per web page, 32 MiB per document, 100 requests and 32 MiB in total. All numbers: [Web limits](limits.md#web-addresses).
+8 MiB per web page, 32 MiB per document, 150 requests and 32 MiB in total. All numbers: [Web limits](limits.md#web-addresses).
 
 ## Known problems
 

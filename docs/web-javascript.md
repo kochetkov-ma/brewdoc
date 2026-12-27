@@ -64,8 +64,8 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site does not allow the request
-- `request_options_unsupported`: A request with POST, cookies or another special option
-- `request_headers_unsupported`: A request with its own headers
+- `request_options_unsupported`: A request with a body, cookies or a method other than GET and HEAD
+- `request_headers_unsupported`: A request with a [refused header](#requests-of-scripts)
 - `resource_encoding_unsupported`: A loaded file is not UTF-8
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
@@ -94,7 +94,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 |---|---|---|
 | `browser_function` | A script used a browser function that BrewDoc lacks or limits | The function |
 | `script_error` | A script failed for another reason, or its file did not load | `other` |
-| `request_header` | A request with a header that BrewDoc does not send | The header |
+| `request_header` | A request with a [refused header](#requests-of-scripts) | The header |
 | `request_method` | A request with a method or an option that BrewDoc does not send | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes` or `dom` |
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` if you switched scripts off | `other` |
@@ -115,7 +115,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Page | Reading and changing elements, events, open shadow roots, `MutationObserver`, `DOMContentLoaded`, `load` |
 | Visibility | `IntersectionObserver` reports every shown element as visible, once |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
-| Network | `fetch` and `XMLHttpRequest` with GET. Other sites must allow it by CORS |
+| Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL`, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` for English and UTC. Another language or time zone is an error. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
@@ -131,16 +131,33 @@ A page opened by `https` gets no scripts and no data from `http` addresses, as i
 
 There is one exception for POST. On `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search request without any user data.
 
+## Requests of scripts
+
+Scripts may only read. Redirects and CORS questions count as requests.
+
+| Request | Sent |
+|---|---|
+| GET or HEAD to the page's own scheme and host | With the headers of the script |
+| GET or HEAD to another site | With `Accept`, `Accept-Language` and `Content-Language`. For others BrewDoc first asks by OPTIONS |
+| A redirect to another site | Without the headers of the script |
+| With a body or another method | No, except the search above |
+
+These headers stop a request:
+
+- `Cookie`, `Authorization`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
+- Headers for the connection, length, encoding or date, or for another method, such as `X-HTTP-Method-Override`
+- `X-Requested-With` other than `XMLHttpRequest`, a name over 64 or a value over 1,024 characters, or characters outside ASCII
+
 ## What happens when something fails
 
 | Event | Result |
 |---|---|
 | One script has an error | The other scripts run on. `partial` |
-| A script file or data request fails | The page continues without it. `partial` |
+| A script file or data request fails, or a data answer is above 8 MiB | The page continues without it. `partial` |
 | A page limit is reached: script size, timers, promise jobs, storage, memory | Scripts stop and the original page is converted. `partial`, see the kinds below |
 | The time is over | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
-| The page needs more than 100 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
+| The page needs more than 150 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, or breaks a safety rule | Refused |
 | The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
 | The engine crashes or cannot be stopped | Refused |

@@ -106,7 +106,7 @@ Tables in `.odt` and `.odp`:
 | One web page, script or data answer | 8 MiB |
 | One document | 32 MiB |
 | All answers together | 32 MiB |
-| Requests | 100 |
+| Requests, with [CORS questions](web-javascript.md#requests-of-scripts) | 150 |
 | Redirects | 10 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
