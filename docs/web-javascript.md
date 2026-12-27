@@ -4,7 +4,7 @@ When BrewDoc runs the scripts of a web page, what its engine supports, and why a
 
 ## The engine
 
-BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both come with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Many pages that build their content with scripts need more than this engine:** on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages), recorded on 26 December 2026, BrewDoc finds 64 of 112 facts (0.12.1: 4). We developed with these pages, so expect less on others.
+BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both come with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Many pages that build their content with scripts need more than this engine:** on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages), recorded on 26 December 2026 and replayed offline, BrewDoc finds 64 of 112 facts and 0.12.1 finds 4. The linked live test measured 0.12.0, also 4. We developed with these pages, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
