@@ -75,6 +75,8 @@ _EMPTY_ATTRIBUTES = frozenset('''allowfullscreen allowpaymentrequest async autof
     controls default defer disabled draggable formnovalidate hidden id ismap itemscope loop multiple muted nomodule novalidate
     open playsinline readonly required reversed selected style truespeed'''.split())
 _PLAIN_TEXT = frozenset(('script', 'style', 'title', 'textarea'))
+# The engine looks at the limit after 10,000 calls and loop rounds. This function uses up all but the last one.
+_USE_UP = b'(function () { let left = 9997; while (left--); })'
 LONE_SURROGATE = re.compile('[\ud800-\udfff]')
 _ESCAPES = str.maketrans({'<': '&lt;', '>': '&gt;', '&': '&amp;', '\xa0': '&#160;'})
 
@@ -235,7 +237,8 @@ class Context:
         if not self.runtime:
             raise NativeError('native runtime allocation failed', resource=True)
         self.lib.JS_SetMemoryLimit(self.runtime, ctypes.c_size_t(-1).value)
-        self.lib.JS_SetMaxStackSize(self.runtime, SCRIPT_STACK if guarded_stack else 1048576)
+        self.stack = SCRIPT_STACK if guarded_stack else 1048576
+        self.lib.JS_SetMaxStackSize(self.runtime, self.stack)
         self.lib.JS_SetCanBlock(self.runtime, False)
         self.context = self.lib.JS_NewContext(self.runtime)
         if not self.context:
@@ -249,6 +252,7 @@ class Context:
         self.deadline = time.thread_time() + STEP_SECONDS
         prototype = b'InternalError.prototype'
         self.handles['_nativeInternalError'] = self.lib.JS_Eval(self.context, prototype, len(prototype), b'bootstrap', 0)
+        self.handles['_useUp'] = self.lib.JS_Eval(self.context, _USE_UP, len(_USE_UP), b'bootstrap', 0)
 
     def _allocate(self, size, pointer=None, clear=False):
         """Enforce requested native bytes and remember every allocation denial."""
@@ -311,12 +315,17 @@ class Context:
         if self.interrupted and self.overrun is None:
             late = self._active_deadline is not None and time.monotonic() >= self._active_deadline
             self.overrun = 'time' if late else 'cpu_step'
-        if self.interrupted and '__smallUntrace' in self.handles:
-            # The engine drops an exception of its error hook, also this stop. Without the hook the next one works.
-            value = self.lib.JS_Call(self.context, self.handles['__smallUntrace'], _UNDEFINED, 0, None)
+        # Promises, iterators and error hooks drop a stop. This lets the next call or loop round of any caller stop too.
+        use_up = self.handles.pop('_useUp', None) if self.interrupted else None  # Absent while it runs itself.
+        if use_up is not None:
+            # A script at the end of its stack must not keep this call from running.
+            self.lib.JS_SetMaxStackSize(self.runtime, self.stack + 65536)
+            value = self.lib.JS_Call(self.context, use_up, _UNDEFINED, 0, None)
+            self.lib.JS_SetMaxStackSize(self.runtime, self.stack)
             if value.tag == 6:
                 value = self.lib.JS_GetException(self.context)
             self.lib.JS_FreeValue(self.context, value)
+            self.handles['_useUp'] = use_up
         return int(self.interrupted)
 
     def _release(self, identity):

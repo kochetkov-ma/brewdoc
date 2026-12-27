@@ -38,22 +38,33 @@ def test_limit_that_a_getter_hits_while_the_page_is_measured_stays_in_the_receip
         expected, "a page must not hide the limit that it hit"
 
 
-def test_loop_that_makes_errors_ends_at_the_time_limit():
-    # GIVEN loops that spend nearly all their time in our hook for new errors, where the engine drops a stop
-    loops = {"made": "new Error('x')", "thrown": "try{throw new Error('x')}catch(e){}", "number": "try{throw 1}catch(e){}",
-             "engine": "try{null.x}catch(e){}", "rejected": "Promise.reject(new Error('x'))",
-             "own-hook": "Error.prepareStackTrace=(e,sites)=>sites.map(String).join();new Error('x').stack"}
+def test_loop_ends_at_the_time_limit_whoever_calls_its_code():
+    # GIVEN callers inside the engine, of which promises, iterators, imports and error hooks drop a stop
+    work, closing = "for(;;);", "{[Symbol.iterator]:()=>({next:()=>({value:1}),return(){%s}})}"
+    callers = {
+        "loop": "%s", "executor": "new Promise(()=>{%s})", "async": "(async()=>{%s})()", "async-generator": "(async function*(){%s})().next()",
+        "then": "Promise.resolve({get then(){%s}})", "all": "Promise.all({[Symbol.iterator](){%s}})", "import": "import({toString(){%s}})",
+        "resolve": "Promise.any.call(class extends Promise{static resolve(){%s}},[1])", "close": "for(const x of " + closing + ")throw 1",
+        "getter": "({get a(){%s}}).a", "setter": "({set a(v){%s}}).a=1", "proxy": "'a' in new Proxy({},{has(){%s}})", "text": "`${{toString(){%s}}}`",
+        "number": "+{valueOf(){%s}}", "sort": "[2,1].sort(()=>{%s})", "replace": "'a'.replace(/a/,()=>{%s})", "reviver": "JSON.parse('[1]',()=>{%s})",
+        "static": "class A{static{%s}}", "generator": "[...(function*(){%s})()]", "stack": "Error.prepareStackTrace=()=>{%s};new Error('x').stack",
+        "nested": "new Promise(()=>{for(let i=0;i<9;i++)Promise.race({[Symbol.iterator](){%s}})})"}
+    pages = {name: "for(let i=0;i<1e3;i++)try{%s}catch(e){}" % body.replace("%s", work) for name, body in callers.items()}
+    pages |= {"made": "for(let i=0;i<1e5;i++)new Error('x')", "thrown": "for(let i=0;i<1e5;i++)try{null.x}catch(e){}", "rejected": "for(let i=0;i<1e5;i++)Promise.reject(new Error('x'))",
+              "end-of-stack": "function f(){try{f()}catch(e){}for(let i=0;i<1e3;i++)new Promise(()=>{for(;;);})}f()"}
     stops = {}
-    for name, body in loops.items():
+    for name, source in pages.items():
         with page_context() as page:
-            page.save(["__smallUntrace"])
-            before = page.steps
-            # WHEN the time is already over at the first look of the engine
+            late = []
+            look = page._interrupt
+            page.callbacks = (native._INTERRUPT(lambda *a: late.append(page.interrupted) or look(*a)), *page.callbacks[1:])
+            page.lib.JS_SetInterruptHandler(page.runtime, page.callbacks[0], None)
+            # WHEN a script runs far longer than its time
             with pytest.raises(native.NativeError) as stopped:
-                page.eval("for(let i=0;i<1e5;i++){%s}" % body, "page", budget=0)
-            stops[name] = stopped.value.timing, page.steps - before <= 2
-    # THEN the engine looks at most once more before it ends the loop
-    assert stops == dict.fromkeys(loops, (True, True)), "an error hook must not keep a script alive after its limit"
+                page.eval(source, "page", budget=0.01)
+            stops[name] = stopped.value.timing, page.overrun, sum(late) <= 8
+    # THEN the engine looks only a few times more before it has left every loop
+    assert stops == dict.fromkeys(pages, (True, "cpu_step", True)), "no caller may keep a script alive after its limit"
 
 
 def capture_here(monkeypatch, body):
