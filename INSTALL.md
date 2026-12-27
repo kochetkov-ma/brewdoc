@@ -174,6 +174,17 @@ Keep `brewdoc --version` at the end, or a failed download will not stop the buil
 - **Remove:** delete `lib/brewdoc` and `bin/brewdoc` there.
 - A read-only container needs `--tmpfs /tmp`.
 
+**Without a download step**, copy the program from its image. It holds nothing else and is only for `COPY`:
+
+```dockerfile
+# Debian, Ubuntu, Amazon Linux, AlmaLinux
+COPY --from=ghcr.io/kochetkov-ma/brewdoc:X.Y.Z / /
+# Alpine
+COPY --from=ghcr.io/kochetkov-ma/brewdoc:X.Y.Z-alpine / /
+```
+
+It adds `/usr/local/lib/brewdoc` and `/usr/local/bin/brewdoc`. Check it with `RUN brewdoc --version`. The wrong line for a system fails there.
+
 ## Platforms
 
 | System | Python package | Standalone, npm, Homebrew |

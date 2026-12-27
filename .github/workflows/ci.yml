@@ -274,6 +274,9 @@ jobs:
       - name: Install the same archive with the documented line of INSTALL.md in plain images
         if: "!cancelled()"
         run: bash .github/workflows/test_install_script.sh "$RUNNER_TEMP/ci-native-${{ matrix.target }}"
+      - name: Copy the program of the same archive from its image with the documented line
+        if: "!cancelled()"
+        run: bash .github/workflows/test_image.sh "$RUNNER_TEMP/ci-native-${{ matrix.target }}"
 
   assemble:
     name: assemble release assets

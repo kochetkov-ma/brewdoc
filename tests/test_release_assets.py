@@ -472,7 +472,7 @@ def test_every_script_call_in_the_workflows_fits_the_parser_of_its_script(monkey
         accepted.setdefault(name, []).append(place)
     # THEN a renamed option or operation cannot reach a release run
     assert {name: len(places) for name, places in accepted.items()} == {
-        "build_npm": 7, "build_standalone": 4, "pypi_consumer": 1, "release_assets": 9, "release_guide": 3, "verify_homebrew": 1,
+        "build_npm": 7, "build_standalone": 4, "program_image": 2, "pypi_consumer": 1, "release_assets": 9, "release_guide": 3, "verify_homebrew": 1,
         "verify_install": 5}, "each call must be found and accepted, a new one needs a new count"
 
 
