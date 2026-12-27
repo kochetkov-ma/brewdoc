@@ -134,15 +134,13 @@
     const most = given.maximumFractionDigits ?? Math.max(least, code ? usual : percent ? 0 : 3);
     const precise = given.maximumSignificantDigits;
     if (least > most) throw new RangeError('fraction digits contradict each other');
-    // Pages divide by these digits, so the answer names them as a browser does.
+    // Pages divide by these digits. What this answers gives the same text again, so a compact number keeps its own rules.
     own.resolvedOptions = () => {
-      const all = asked(), short = all.notation === 'compact', free = short && chosen === undefined && precise === undefined;
+      const all = asked(), short = all.notation === 'compact';
       return { ...all, ...code && { currency: code, currencyDisplay: all.currencyDisplay ?? 'symbol', currencySign: 'standard' },
         ...unit && { unitDisplay: all.unitDisplay ?? 'short' }, ...short && { compactDisplay: all.compactDisplay ?? 'short' },
-        ...precise === undefined && { minimumFractionDigits: least, maximumFractionDigits: free ? 0 : most },
-        ...(free || precise !== undefined) && { minimumSignificantDigits: 1, maximumSignificantDigits: precise ?? 2 },
-        ...free && { roundingPriority: 'morePrecision' },
-        useGrouping: all.useGrouping === true ? 'always' : all.useGrouping === false || all.useGrouping === 'always' ? all.useGrouping : short ? 'min2' : 'auto' };
+        ...!short && precise === undefined && { minimumFractionDigits: least, maximumFractionDigits: most },
+        useGrouping: all.useGrouping === true ? 'always' : all.useGrouping ?? 'auto' };
     };
     const unitParts = one => {
       const text = unitText(unit, given.unitDisplay, one);
@@ -231,9 +229,6 @@
       timeZoneName: { long: 'short', full: 'long' }[timeStyle] });
     if (!parts.some(name => fields[name])) fields = { ...fields, year: 'numeric', month: 'numeric', day: 'numeric' };
     const dated = fields.year || fields.month || fields.day;
-    const half = fields.hour && !(fields.hour12 === false || fields.hour12 === undefined && fields.hourCycle === 'h23');
-    const asked = own.resolvedOptions;
-    own.resolvedOptions = () => ({ ...asked(), ...!dateStyle && !timeStyle && fields, ...fields.hour && { hourCycle: half ? 'h12' : 'h23', hour12: half } });
     // Nobody writes these fields together, so their English order is not known here.
     const odd = (fields.weekday || fields.year) && fields.day && !fields.month || fields.weekday && dated && !fields.day ||
       fields.hour && fields.second && !fields.minute;
@@ -269,6 +264,7 @@
       if (foreign || odd) return isoTexts(date, weekday, month);
       const calendar = wordy ? [[month, day].filter(Boolean).join(' '), year].filter(Boolean).join(day ? ', ' : ' ')
         : [month, day, year].filter(Boolean).join('/');
+      const half = fields.hour && !(fields.hour12 === false || fields.hour12 === undefined && fields.hourCycle === 'h23');
       const shown = half ? hour % 12 || 12 : hour;
       const last = (name, value, follows) => fields[name] && mark(name, follows ? two(value) : asString(value));
       const clockTime = [fields.hour && mark('hour', fields.hour === '2-digit' || !half ? two(shown) : asString(shown)),

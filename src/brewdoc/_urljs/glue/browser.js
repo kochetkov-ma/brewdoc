@@ -158,10 +158,12 @@
   };
   URL.revokeObjectURL = () => {};
 
-  // Times of the page. Steps of the loading take fixed times, because pages wait until a step has a time above 0.
+  // Times of the page. Every step of the loading that is over took no time.
   const timeline = [];
+  const entryKey = {};  // Only this file makes entries. A page can make a mark.
   class PerformanceEntry {
-    constructor(name, entryType, startTime, duration, more) {
+    constructor(key, name, entryType, startTime, duration, more) {
+      if (key !== entryKey) throw new NativeTypeError('Illegal constructor');
       Object.assign(this, { name, entryType, startTime, duration, ...more });
     }
     toJSON() { return { ...this }; }
@@ -169,24 +171,25 @@
   // Measuring scripts ask for the class of an entry.
   class PerformanceResourceTiming extends PerformanceEntry {}
   class PerformanceNavigationTiming extends PerformanceResourceTiming {}
-  class PerformanceMark extends PerformanceEntry {}
+  class PerformanceMark extends PerformanceEntry {
+    constructor(name, given) { super(entryKey, asString(name), 'mark', given?.startTime ?? readClock(), 0, { detail: given?.detail ?? null }); }
+  }
   class PerformanceMeasure extends PerformanceEntry {}
   const timingNames = { navigationStart: '', fetchStart: '', domainLookupStart: '', domainLookupEnd: '', connectStart: '',
     connectEnd: '', secureConnectionStart: '', requestStart: '', responseStart: '', responseEnd: '', domLoading: '',
     domInteractive: 'interactive', domContentLoadedEventStart: 'interactive', domContentLoadedEventEnd: 'interactive',
     domComplete: 'complete', loadEventStart: 'complete', loadEventEnd: 'complete', unloadEventStart: 'never',
     unloadEventEnd: 'never', redirectStart: 'never', redirectEnd: 'never' };
-  const timeOfStep = name => {
-    const step = timingNames[name], state = pageDocument.readyState;
-    if (!step) return name === 'navigationStart' ? 0 : 1;
-    return step === 'interactive' && state !== 'loading' ? 2 : step === 'complete' && state === 'complete' ? 3 : 0;
-  };
+  const isOver = step => !step || pageDocument.readyState === 'complete' && step !== 'never' ||
+    pageDocument.readyState === 'interactive' && step === 'interactive';
+  // Pages wait until a step has a time above 0. This is the first look at the clock, so no step is ahead of it.
+  const timeOfStep = name => isOver(timingNames[name]) ? 0.00001 : 0;
   function installTimes(performance) {
     const timing = {}, spent = name => ({ enumerable: true, configurable: true, get: () => timeOfStep(name) });
-    for (const name of ownNamesOf(timingNames))
-      defineProperty(timing, name, { enumerable: true, get: () => name === 'navigationStart' || timeOfStep(name) ? born + timeOfStep(name) : 0 });
+    for (const [name, step] of entries(timingNames))
+      defineProperty(timing, name, { enumerable: true, get: () => isOver(step) ? born : 0 });
     defineProperty(timing, 'toJSON', { value: () => ({ ...timing }) });
-    const loading = new PerformanceNavigationTiming(route.href, 'navigation', 0, 0, { initiatorType: 'navigation', type: 'navigate',
+    const loading = new PerformanceNavigationTiming(entryKey, route.href, 'navigation', 0, 0, { initiatorType: 'navigation', type: 'navigate',
       redirectCount: 0, nextHopProtocol: '', transferSize: 0, encodedBodySize: 0, decodedBodySize: 0 });
     for (const name of ownNamesOf(timingNames)) if (name !== 'navigationStart' && name !== 'domLoading') defineProperty(loading, name, spent(name));
     defineProperty(loading, 'duration', spent('loadEventEnd'));
@@ -196,8 +199,7 @@
       for (let index = timeline.length - 1; index >= 0; index--)
         if (timeline[index].entryType === type && (name === undefined || timeline[index].name === asString(name))) timeline.splice(index, 1);
     };
-    const note = (name, type, start, end, detail) => {
-      const entry = new (type === 'mark' ? PerformanceMark : PerformanceMeasure)(asString(name), type, start, end - start, { detail: detail ?? null });
+    const note = entry => {
       timeline.push(entry);
       return entry;
     };
@@ -208,7 +210,7 @@
       // The name of a loading step stands for its time. Next.js measures from `navigationStart`.
       if (hasOwn(timingNames, name)) {
         if (!timing[name]) throw new PageException('step is not over', 'InvalidAccessError');
-        return timeOfStep(name);
+        return 0;
       }
       const found = named(name, 'mark').at(-1);
       if (!found) throw new PageException('mark is unknown', 'SyntaxError');
@@ -218,16 +220,13 @@
       timing, navigation: { type: 0, redirectCount: 0 },
       getEntries: () => [...timeline], getEntriesByName: (name, type) => named(asString(name), type),
       getEntriesByType: type => timeline.filter(entry => entry.entryType === asString(type)),
-      mark(name, given) {
-        const start = given?.startTime ?? readClock();
-        return note(name, 'mark', start, start, given?.detail);
-      },
+      mark: (name, given) => note(new PerformanceMark(name, given)),
       measure(name, from, to) {
         const given = from !== null && typeof from === 'object' ? { end: to, ...from } : { start: from, end: to };
         const end = given.end === undefined && given.duration !== undefined ? moment(given.start, 0) + given.duration
           : moment(given.end, readClock());
         const start = given.start === undefined && given.duration !== undefined ? end - given.duration : moment(given.start, 0);
-        return note(name, 'measure', start, end, given.detail);
+        return note(new PerformanceMeasure(entryKey, asString(name), 'measure', start, end - start, { detail: given.detail ?? null }));
       },
       clearMarks: forget('mark'), clearMeasures: forget('measure')
     });

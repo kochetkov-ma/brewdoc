@@ -109,20 +109,20 @@ FORMATS = {
          "Jan 1, 1970 \u2013 Feb 5, 1971", "Thursday, January 1 \u2013 Sunday, January 4, 1970"]),
     "parts-of-words": ("[new Intl.ListFormat('en').formatToParts(['a','b','c']),new Intl.RelativeTimeFormat('en').formatToParts(-3,'day')]"
         ".map(x=>x.map(p=>p.type+p.value).join('|'))", ["elementa|literal, |elementb|literal, and |elementc", "integer3|literal days ago"]),
-    # Pages divide an amount in cents by these digits. Chromium 158 gives the same values.
+    # Pages divide an amount in cents by these digits. Chromium 158 gives the same ones, and others for a compact number.
     "resolved-digits": ("[{style:'currency',currency:'usd'},{style:'currency',currency:'JPY'},{style:'currency',currency:'KWD'},{},{style:'percent'},"
         "{minimumFractionDigits:5},{style:'currency',currency:'USD',maximumFractionDigits:0},{style:'currency',currency:'USD',minimumFractionDigits:0},"
         "{notation:'compact'}].map(given=>new Intl.NumberFormat('en-US',given).resolvedOptions())"
-        ".map(o=>[o.style,o.currency??null,o.minimumFractionDigits,o.maximumFractionDigits,o.minimumIntegerDigits,o.notation,o.useGrouping])",
+        ".map(o=>[o.style,o.currency??null,o.minimumFractionDigits??null,o.maximumFractionDigits??null,o.minimumIntegerDigits,o.notation,o.useGrouping])",
         [["currency", "USD", 2, 2, 1, "standard", "auto"], ["currency", "JPY", 0, 0, 1, "standard", "auto"],
          ["currency", "KWD", 3, 3, 1, "standard", "auto"], ["decimal", None, 0, 3, 1, "standard", "auto"],
          ["percent", None, 0, 0, 1, "standard", "auto"], ["decimal", None, 5, 5, 1, "standard", "auto"],
          ["currency", "USD", 0, 0, 1, "standard", "auto"], ["currency", "USD", 0, 2, 1, "standard", "auto"],
-         ["decimal", None, 0, 0, 1, "compact", "min2"]]),
+         ["decimal", None, None, None, 1, "compact", "auto"]]),
     "resolved-dates-and-words": ("[new Intl.DateTimeFormat('en-US',{timeZone:'UTC'}),new Intl.DateTimeFormat('en-US',{timeZone:'UTC',timeStyle:'short'}),"
         "new Intl.PluralRules('en-US'),new Intl.Collator('en-US')].map(f=>f.resolvedOptions()).map(o=>[o.locale,o.calendar??null,o.timeZone??null,"
-        "o.day??null,o.hourCycle??null,o.type??null,o.maximumFractionDigits??null,o.usage??null])",
-        [["en-US", "gregory", "UTC", "numeric", None, None, None, None], ["en-US", "gregory", "UTC", None, "h12", None, None, None],
+        "o.day??null,o.timeStyle??null,o.type??null,o.maximumFractionDigits??null,o.usage??null])",
+        [["en-US", "gregory", "UTC", None, None, None, None, None], ["en-US", "gregory", "UTC", None, "short", None, None, None],
          ["en-US", None, None, None, None, "cardinal", 3, None], ["en-US", None, None, None, None, None, None, "sort"]]),
     "supported-languages": ("[Intl.NumberFormat.supportedLocalesOf(['en-US']),Intl.NumberFormat.supportedLocalesOf('en')]", [["en-US"], ["en"]]),
 }
@@ -135,6 +135,26 @@ def test_english_formats_equal_a_full_implementation():
     # THEN each text is the one a browser shows, or the script stops
     assert (found, captured["capture_status"], captured["pending"]) == (expected, "settled", IDLE), \
         "a format must never change what a number or a date says"
+
+
+ROUND_TRIPS = """const style=[{},{style:'percent'},{style:'currency',currency:'usd'},{style:'currency',currency:'JPY'},{style:'unit',unit:'day',unitDisplay:'long'}],
+size=[{},{notation:'compact'},{notation:'compact',compactDisplay:'long',useGrouping:true}],digits=[{},{maximumFractionDigits:0},{maximumFractionDigits:1},
+{minimumFractionDigits:2,maximumFractionDigits:4},{maximumSignificantDigits:3},{minimumIntegerDigits:2},{useGrouping:false},{signDisplay:'always'}],
+times=[{},{dateStyle:'medium',timeStyle:'short'},{hour:'numeric',minute:'numeric'},{hour:'numeric',hour12:false},{month:'long'}],
+numbers=[0,-3.456,999.5,1234.5678,123456,1e9],sets=[...style.flatMap(a=>size.flatMap(b=>digits.map(c=>['NumberFormat',{...a,...b,...c},numbers]))),
+...times.map(given=>['DateTimeFormat',{timeZone:'UTC',...given},[54245000]]),...[{},{type:'ordinal'}].map(given=>['PluralRules',given,[0,1,2,3,1.5]])];
+out(sets.map(([kind,given,values])=>{let format=new Intl[kind](%s,given);if(%s)format=new Intl[kind](%s,format.resolvedOptions());
+return values.map(value=>kind==='PluralRules'?format.select(value):format.format(value))}))"""
+
+
+@pytest.mark.parametrize("locale", ["en-US", "de-DE", "ja-JP"])
+def test_answered_options_give_the_same_text_again(locale):
+    # GIVEN formats with 127 sets of options, once as made and once made again from what they answer about themselves
+    name = json.dumps(locale)
+    # WHEN both format the same values
+    first, again = (answers({"texts": (ROUND_TRIPS % (name, repeated, name), None)}) for repeated in ("false", "true"))
+    # THEN every text and every note of the receipt is the same
+    assert (again[1], again[0]["errors"]) == (first[1], first[0]["errors"]), "a page that copies a format must not print other values"
 
 
 def test_formats_take_no_memory_of_their_own():

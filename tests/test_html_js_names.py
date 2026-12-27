@@ -210,12 +210,16 @@ NAMES = {
     "steps-of-loading": ("performance.mark('b',{startTime:5});const m=performance.measure('m','navigationStart','b'),"
         "fails=name=>{try{performance.measure('f',name)}catch(e){return e.name}};out([m.startTime,m.duration,fails('unloadEventEnd'),fails('unknown')])",
         [0, 5, "InvalidAccessError", "SyntaxError"]),
-    # A page may wait in steps of 100 ms until the end of the loading has a time.
+    # A page may wait until the end of the loading has a time. It subtracts such a time from the clock, so none is ahead of it.
     "end-of-loading": ("const e=performance.getEntriesByType('navigation')[0],t=performance.timing,wait=()=>e.loadEventEnd>0?out([e.duration===e.loadEventEnd,"
-        "e.responseEnd>0,e.domInteractive>=e.responseEnd,e.loadEventEnd>=e.domInteractive,e.redirectEnd,t.redirectEnd,"
+        "e.responseEnd>0,e.domInteractive>=e.responseEnd,e.loadEventEnd>=e.domInteractive,e.redirectEnd,t.redirectEnd,Date.now()>=t.loadEventEnd,performance.now()>=e.loadEventEnd,"
+        "performance.measure('m','loadEventEnd').duration>=0,"
         "Math.abs(t.loadEventEnd-t.navigationStart-e.loadEventEnd)<=2,JSON.parse(JSON.stringify(e)).loadEventEnd>0,e instanceof PerformanceNavigationTiming,e instanceof PerformanceResourceTiming,"
         "performance.mark('n') instanceof PerformanceMark,performance.measure('n') instanceof PerformanceMeasure]):setTimeout(wait,100);wait()",
-        [True, True, True, True, 0, 0, *[True] * 6]),
+        [True, True, True, True, 0, 0, *[True] * 9]),
+    "entries-made-by-a-page": ("const made=name=>{try{return new self[name]('a','b',1,2).name}catch(e){return e.name}},m=new PerformanceMark('a',{startTime:3,detail:4});"
+        "out([made('PerformanceEntry'),made('PerformanceNavigationTiming'),made('PerformanceMeasure'),m.name,m.startTime,m.detail,performance.getEntriesByName('a').length])",
+        [*["TypeError"] * 3, "a", 3, 4, 0]),
     "marks-without-options": ("performance.mark('b',{startTime:5});out([performance.measure('m',{},'b').duration,performance.measure('m',null,'b').duration,"
         "performance.mark('x',null).detail])", [5, 5, None]),
     # zone.js copies only the fields that a new reader has.
