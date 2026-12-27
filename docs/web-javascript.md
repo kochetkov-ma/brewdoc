@@ -27,7 +27,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The page has no readable text outside its menu and footer, and links a script file that is no known tracker.
 - The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. BrewDoc then runs the scripts only to be sure: they can add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
 
-A captcha is refused before any script runs. The address of a captcha service counts only if a script or frame loads it, not in settings or links. Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
+A captcha is refused before any script runs. The address of a captcha service counts only if a script or frame loads it, not in settings or links. A reCAPTCHA that only rates a visit (`render=<site key>`) does not count. Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
 
 BrewDoc can miss a page that looks complete but loads more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause). `--render-js always` can help with such a page.
 

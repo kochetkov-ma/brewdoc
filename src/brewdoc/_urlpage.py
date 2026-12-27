@@ -29,6 +29,9 @@ _WEAK_CHALLENGES = {"ddos-guard": ("/.well-known/ddos-guard/",), "aws-waf": ("to
 # Captcha services: they count only in the address of a script or frame, and lose to shell evidence.
 _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
                             "challenges.cloudflare.com/turnstile"})
+# reCAPTCHA for one site key only rates a visit. Its frame says that it stays invisible.
+_SCORE_CHECK = re.compile(r"/recaptcha/(?:(?:api|enterprise)\.js\?(?:[^#]*&)?render=(?!(?:explicit|onload)(?:&|$))[\w-]"
+                          r"|(?:api2|enterprise)/anchor\?(?:[^#]*&)?size=invisible(?:&|$))")
 # An empty app root is shell evidence only below this visible text length.
 _SHELL_TEXT_LIMIT = 200
 _NO_JAVASCRIPT = ("enable javascript", "javascript enabled", "включите javascript", "отключен javascript")
@@ -659,6 +662,15 @@ def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rende
     return context is not None and context == _primary_context(original, rendered=False)
 
 
+def _without_score_check(sources) -> str:
+    """Join loaded addresses without those of a reCAPTCHA that only rates a visit and never hides a page."""
+    sources = list(sources)
+    kept = [source for source in sources if not _SCORE_CHECK.search(source)]
+    if len(kept) < len(sources):  # Its library comes from an address of its own.
+        kept = [source for source in kept if "/recaptcha/releases/" not in source]
+    return "\n".join(kept)
+
+
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
                 render_js: str | None = None, before: PageCheck | None = None, sheets=None, parser=None,
                 scripting=False, route_url=None, require_content: bool = False, own: frozenset = frozenset()) -> PageCheck:
@@ -686,7 +698,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
     # A captcha counts only by an address that the page loads, never by its settings, links or text.
-    loaded = "\n".join((node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]"))
+    loaded = _without_score_check((node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]"))
     noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
                             base=_page_base(parser, url) if sheets else None)
     if auto and scripts:

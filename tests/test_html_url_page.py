@@ -596,6 +596,12 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
     pytest.param("hcaptcha", FRAME % "//newassets.hcaptcha.com/captcha/v1/a/static/hcaptcha.html", id="hcaptcha-frame"),
     pytest.param("cloudflare", FRAME % "https://challenges.cloudflare.com/turnstile/v0/b", id="turnstile-frame"),
     pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.recaptcha.net/recaptcha/api.js"></script>', id="recaptcha-script"),
+    pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.google.com/recaptcha/api.js?onload=a&amp;render=explicit"></script>', id="recaptcha-box"),
+    pytest.param(None, '<p>Press.</p><script src="https://www.recaptcha.net/recaptcha/enterprise.js?hl=en&amp;render=6LcA-b_1"></script>'
+                 '<script src="https://www.gstatic.com/recaptcha/releases/a1/recaptcha__en.js"></script>'
+                 '<iframe src="https://www.recaptcha.net/recaptcha/enterprise/anchor?k=6LcA-b_1&amp;size=invisible&amp;cb=1"></iframe>', id="recaptcha-score"),
+    pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1"
+                 + '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>', id="recaptcha-score-and-frame"),
 ])
 def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
     # GIVEN a short page with a captcha address in its settings, a link, a script or a frame

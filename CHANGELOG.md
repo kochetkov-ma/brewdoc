@@ -12,7 +12,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Addresses whose path starts with `//` are requested as written.
 - `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
 - Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state.
-- A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it.
+- A web page without readable text starts its scripts. A captcha address in the settings of a page and a reCAPTCHA that only rates visits no longer refuse it.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. The receipt no longer has `promise_completion_unobservable`.
 - Pages built with Lit show the data that they request. Custom elements hear when they join the page inside another component, and events go through slots. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, import maps work, and a listener that fails does not stop the others.
 - Pages with an old SVG link (`xlink:href`) and data that a server packs twice with gzip are read.
