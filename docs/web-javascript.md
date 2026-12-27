@@ -52,6 +52,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 
 - The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
+- A script waits for the answer of a worker or a database, or loads a font. A mere test for these functions does not count.
 - A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`.
@@ -71,6 +72,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `resource_encoding_unsupported`: A loaded file is not UTF-8
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
+- `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail here. `first_cause` names the function if nothing else went wrong
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
 - `page_redirect_not_followed`: A script opened another address (`location.href = …`). The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
