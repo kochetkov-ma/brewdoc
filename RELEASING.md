@@ -97,7 +97,9 @@ A Linux archive promises `minimum_libc` in `distribution.json`. The build takes 
 copies no library of the build machine and refuses a file that needs a newer glibc. `build_alpine.sh`
 builds the Alpine archives inside a container, because Actions do not run in Alpine on ARM64. CI verifies each
 Linux archive on more systems with `test_linux_systems.sh` (five for glibc, Alpine 3.22 and 3.25 for musl), including a page that writes its text
-after a timer and needs no website. If `example.org` is down, the step only warns that HTTPS is not
+after a timer and needs no website. `test_install_script.sh` then installs the archive with the Dockerfile
+line of `INSTALL.md` in eight plain images. `release_assets.py` fills `install.sh` with the version and the
+archive hashes, so its public address is the pin. If `example.org` is down, the step only warns that HTTPS is not
 verified there. If an image cannot be downloaded, its registry is down: rerun the failed job later, since
 `ci.yml` publishes nothing. If that takes too long, change the address in the script. AlmaLinux, Debian and
 Ubuntu have the same digest under `public.ecr.aws/docker/library/`, and Red Hat has it as `redhat/ubi9` on

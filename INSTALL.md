@@ -154,7 +154,7 @@ The two long values must be equal. Go on only then.
 
 ## Containers
 
-Every release after 0.12.1 has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and puts it in place. A missing tool is named with the command that installs it. Copy the line for your image:
+Every release after 0.12.1 has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and puts it in place. Copy the line for your image:
 
 ```dockerfile
 # Debian and Ubuntu
@@ -167,12 +167,12 @@ RUN dnf install -y tar gzip && curl -fsSL https://github.com/kochetkov-ma/brewdo
 RUN curl -fsSL https://github.com/kochetkov-ma/brewdoc/releases/download/vX.Y.Z/install.sh | sh && brewdoc --version
 ```
 
-Keep `brewdoc --version` at the end. Without it a failed download does not stop the build.
+Keep `brewdoc --version` at the end, or a failed download will not stop the build.
 
-- As root the script installs into `/usr/local`, otherwise into `~/.local`, and then `~/.local/bin` must be in your `PATH`.
+- As root it installs into `/usr/local`, otherwise into `~/.local`, and then `~/.local/bin` must be in your `PATH`.
 - **Update:** the same line with a newer version. If it fails, the old version stays.
-- **Remove:** delete `lib/brewdoc` and `bin/brewdoc` in that folder.
-- Start a container with a read-only file system with `--tmpfs /tmp`.
+- **Remove:** delete `lib/brewdoc` and `bin/brewdoc` there.
+- A read-only container needs `--tmpfs /tmp`.
 
 ## Platforms
 
@@ -181,8 +181,8 @@ Keep `brewdoc --version` at the end. Without it a failed download does not stop 
 | Windows x64 | Yes | Standalone, for Windows 10 or later, tested on Windows Server 2025 |
 | macOS, Apple Silicon | Yes | Yes, tested on macOS 15 |
 | Linux x64 with glibc (Debian, Ubuntu) | Yes | Yes, with glibc 2.28 or newer: RHEL 8 and 9, Amazon Linux 2023, Debian 12, Ubuntu 22.04 and later |
-| Linux ARM64 with glibc | Yes | Standalone, in releases after 0.12.1, with glibc 2.28 or newer |
-| Alpine Linux, x64 and ARM64 | Yes | Standalone, in releases after 0.12.1, for Alpine 3.22 or newer |
+| Linux ARM64 with glibc | Yes | Standalone after 0.12.1, with glibc 2.28 or newer |
+| Alpine Linux, x64 and ARM64 | Yes | Standalone after 0.12.1, for Alpine 3.22 or newer |
 | Intel Mac | Not tested and not supported. Web pages convert without scripts | No |
 | Windows ARM64, 32-bit systems | Not supported | No |
 
