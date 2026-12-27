@@ -120,14 +120,16 @@ def test_english_formats_equal_a_full_implementation():
         "a format must never change what a number or a date says"
 
 
-def test_page_may_keep_one_format_per_date():
-    # GIVEN a page that keeps two formats of the same kind for each of 20,000 dates, as a list of versions does
+def test_formats_take_no_memory_of_their_own():
+    # GIVEN a page that drops one format of each kind and keeps 40,000 formats of two kinds, as a long list of dates does
     # WHEN the capture runs it
-    captured, text = capture("const kept=Array.from({length:20000},()=>['short','long'].map(month=>new Intl.DateTimeFormat('en',{month,day:'numeric',"
-        "year:'numeric',timeZone:'UTC'})));out([kept.length,...kept.at(-1).map(format=>format.format(0))])")
-    # THEN the formats fit into the memory of the page, and each kind keeps its own options
+    captured, text = capture("const left=['NumberFormat','DateTimeFormat','Collator','PluralRules','RelativeTimeFormat','ListFormat','DisplayNames']"
+        ".map(kind=>[kind,new WeakRef(new Intl[kind]('en',{type:kind==='DisplayNames'?'region':undefined}))]).filter(([,made])=>made.deref()).map(([kind])=>kind);"
+        "const kept=Array.from({length:20000},()=>['short','long'].map(month=>new Intl.DateTimeFormat('en',{month,day:'numeric',"
+        "year:'numeric',timeZone:'UTC'})));out([left,kept.length,...kept.at(-1).map(format=>format.format(0))])")
+    # THEN a dropped format is gone at once without the garbage collector, and the kept ones fit and keep their own options
     assert (json.loads(html.unescape(text)), captured["capture_status"], captured["first_cause"]) == (
-        [20000, "Jan 1, 1970", "January 1, 1970"], "settled", None), "equal formats must not each take memory of their own"
+        [[], 20000, "Jan 1, 1970", "January 1, 1970"], "settled", None), "formats must not use up the memory of the page"
 
 
 ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new Intl.DateTimeFormat(l,{timeZone:'UTC',...o}).format(t);"

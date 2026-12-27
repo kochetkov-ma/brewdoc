@@ -8,7 +8,8 @@
     errors.push({ category: 'format_' + kind + '_unsupported' });
     unformatted ??= earlier(null, 'browser_function', 'Intl.' + name, here());
   };
-  // Pages keep thousands of equal formats, so the functions are made once for each set of options.
+  // Pages make thousands of equal formats. Functions of their own, which refer to each other, would pile up as garbage
+  // until the heap is full, so they are made once for each set of options.
   const formatKind = (name, choices, build) => {
     const built = create(null);
     const kind = function (locales, options) {
