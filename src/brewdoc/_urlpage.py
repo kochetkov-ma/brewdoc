@@ -22,13 +22,17 @@ _RECEIPT_ERROR_LIMIT = 16
 _PAGE_TEXT_LIMIT = 1000
 _WEAK_CHALLENGES = {"ddos-guard": ("/.well-known/ddos-guard/",), "aws-waf": ("token.awswaf.com", "gokuprops"),
                     "hcaptcha": ("hcaptcha.com",), "recaptcha": ("/recaptcha/",),
-                    "cloudflare": ("challenges.cloudflare.com/turnstile",),
+                    "cloudflare": ("challenges.cloudflare.com/turnstile", "_cf_chl_opt", "__cf_chl_f_tk"),
                     "generic": ("checking your browser", "проверка браузера", "проверяем браузер",
                                 "проверка вашего браузера", "please enable cookies", "вы не робот",
                                 "are you a robot")}
 # Captcha services: they count only in the address of a script or frame, and lose to shell evidence.
 _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
                             "challenges.cloudflare.com/turnstile"})
+# The box that a visitor must answer. Its script may come from another script, so any address on the page counts.
+_CAPTCHA_BOX = ".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]"
+_ROBOT_QUESTION = re.compile(r"not a robot|\bare (?:a )?human\b|\bverify (?:that )?you(?:r visit| are)\b|kein roboter|"
+                             r"pas un robot|n[ãa]o (?:é|sou) um rob[ôo]|no (?:eres|soy) un robot|не робот", re.I)
 # reCAPTCHA for one site key only rates a visit. Its frame says that it stays invisible.
 _SCORE_CHECK = re.compile(r"/recaptcha/(?:(?:api|enterprise)\.js\?(?:[^#]*&)?render=(?!(?:explicit|onload)(?:&|$))[\w-]"
                           r"|(?:api2|enterprise)/anchor\?(?:[^#]*&)?size=invisible(?:&|$))")
@@ -644,13 +648,21 @@ def _primary_collapsed(before: PageCheck, after: PageCheck, original: str, rende
     return context is not None and context == _primary_context(original, rendered=False)
 
 
-def _without_score_check(sources) -> str:
-    """Join loaded addresses without those of a reCAPTCHA that only rates a visit and never hides a page."""
-    sources = list(sources)
+def _loaded_captchas(parser, page) -> tuple[str, bool, bool]:
+    """Return where to look for captcha services, whether a check only rates the visit, and whether a box stands there."""
+    if parser.css_first(_CAPTCHA_BOX) is not None:
+        return page(), False, True
+    sources = [(node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]")]
     kept = [source for source in sources if not _SCORE_CHECK.search(source)]
-    if len(kept) < len(sources):  # Its library comes from an address of its own.
+    rated = len(kept) < len(sources)
+    if rated:  # Its library comes from an address of its own.
         kept = [source for source in kept if "/recaptcha/releases/" not in source]
-    return "\n".join(kept)
+    return "\n".join(kept), rated, False
+
+
+def _names_captcha(source: str) -> bool:
+    """Tell whether a script comes from a captcha service, so that it fills no page."""
+    return any(host in source.lower() for host in _CAPTCHA_HOSTS)
 
 
 def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
@@ -679,8 +691,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return PageCheck("login")
     # Collect shell evidence before stripping; Lexbor parses body noscript content into elements.
     scripts = parser.css("script")
-    # A captcha counts only by an address that the page loads, never by its settings, links or text.
-    loaded = _without_score_check((node.attributes["src"] or "").lower() for node in parser.css("script[src], iframe[src], frame[src]"))
+    # Without a box, a captcha counts only by an address that the page loads, never by its settings, links or text.
+    loaded, rated, box = _loaded_captchas(parser, lowered)
     noise = _url_visibility(parser, html, checking=True, sheets=sheets, scripting=scripting,
                             base=_page_base(parser, url) if sheets else None)
     if auto and scripts:
@@ -697,8 +709,10 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
     external, mount = _external_startup(scripts) if auto else (False, False)
-    filler = external and any((source := (script.attributes.get("src") or "").strip()) and not _tracked(source, own)
-                              for script in scripts)
+    own_scripts = [script for script in scripts if not _names_captcha(script.attributes.get("src") or "")]
+    linked = compared and any((source := (script.attributes.get("src") or "").strip()) and not _tracked(source, own)
+                              for script in own_scripts)
+    filler = external and linked
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
         for node in reversed(parser.css("[hidden], [aria-hidden], [style]")):
@@ -745,12 +759,15 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         old_browser = _OLD_BROWSER.search(text if visible < _SHELL_TEXT_LIMIT else "\n".join(
             node.text(separator=" ") for node in body.css("h1, h2")[:_NODE_LIMIT])) is not None
         # Additional startup hints must never exempt a page from challenge checks.
-        shell = scripts and (notice or empty_root)
+        shell = own_scripts and (notice or empty_root) and not (box and before is not None and visible < _SHELL_TEXT_LIMIT)
         found = (name for name, markers in _WEAK_CHALLENGES.items()
                  if any(marker in (notices if name == "generic" else loaded if marker in _CAPTCHA_HOSTS else lowered())
                         for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
         if challenge := next(found, None):
             return decided(challenge)
+        if rated and not shell and (visible < _SHELL_TEXT_LIMIT or _ROBOT_QUESTION.search(text)):
+            # Its own scripts may still fill the page. Without them, or after them, nothing but the check is left.
+            return decided("shell" if linked and before is None else "recaptcha")
     if require_content and (not primary_text or re.fullmatch(r"loading\s*(?:…|\.\.\.)", primary_text, re.I)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
