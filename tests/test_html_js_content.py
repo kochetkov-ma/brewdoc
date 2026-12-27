@@ -44,7 +44,7 @@ def test_only_fixed_request_headers_reach_the_host():
         'other-type': ({'Accept': 'text/html'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'accept': 'text/html'}))),
         'own-name': ({'X-Client': 'web'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'x-client': 'web'}))),
         'own-name-with-a-number': ({'X-Client': 1}, 'api', data, (UNSUPPORTED, [])),
-        'forged-marker': ({'X-Requested-With': 'forged'}, 'api', data, (UNSUPPORTED, [])),
+        'other-marker': ({'X-Requested-With': 'other'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'x-requested-with': 'other'}))),
         'most-headers': (full, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers=full))),
         'too-many-headers': ({**full, 'y': ''}, 'api', data, (UNSUPPORTED, [])),
         'doubled': ({'Accept': '*/*', 'accept': '*/*'}, 'api', data, (UNSUPPORTED, [])),

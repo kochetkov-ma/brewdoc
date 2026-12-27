@@ -438,11 +438,12 @@ def _host_response(request, fetch, document_url, base_url):
     if cross and request.get('mode') == 'same-origin':
         return {'error': 'cors_denied'}
     # The host sends the usual type itself, and the usual marker to the site of the page.
+    marked = not cross and normalized.get('x-requested-with') == 'XMLHttpRequest'
     own = {name: value for name, value in normalized.items()
-           if (name, value) != ('accept', '*/*') and (cross or name != 'x-requested-with')}
+           if (name, value) != ('accept', '*/*') and not (marked and name == 'x-requested-with')}
     admitted = {'url': url, 'kind': kind,
                 'origin': _origin(document_url) if kind != 'script' else None,
-                'requested_with': not cross and 'x-requested-with' in normalized,
+                'requested_with': marked,
                 **({'headers': own} if own and not post else {}), **({'method': 'HEAD'} if method == 'HEAD' else {})}
     if post:
         admitted.update(method='POST', body=request['body'], content_type=normalized['content-type'])

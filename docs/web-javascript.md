@@ -146,7 +146,7 @@ These headers stop a request:
 
 - `Cookie`, `Authorization`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
 - Headers for the connection, length, encoding or date, or for another method, such as `X-HTTP-Method-Override`
-- `X-Requested-With` other than `XMLHttpRequest`, a name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
+- A name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
 
 ## What happens when something fails
 

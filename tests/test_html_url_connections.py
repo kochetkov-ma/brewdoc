@@ -359,6 +359,9 @@ ASKED = ("OPTIONS", B + "/d", ANY | FROM_A | ASK)
 WITH_CLIENT = ("GET", B + "/d", ANY | FROM_A | {"x-client": "web"})
 REQUESTS = {  # name: (script, answers, text shown, what left)
     "own-site": (ask("/d", OWN), {}, "200 ok;", [("GET", A + "/d", OWN_SENT)]),
+    "own-site-other-marker": (ask("/d", "'X-Requested-With':'app'"), {}, "200 ok;", [("GET", A + "/d", ANY | {"x-requested-with": "app"})]),
+    "other-site-other-marker": (ask(B + "/d", "'X-Requested-With':'app'"), {B + "/d": OPEN}, "failed;",
+                                [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "x-requested-with"})]),
     "own-site-redirect-inside": (ask("/d", OWN), {A + "/d": hop("/e")}, "200 ok;", [("GET", A + "/d", OWN_SENT), ("GET", A + "/e", OWN_SENT)]),
     "own-site-redirect-outside": (ask("/d", OWN), {A + "/d": hop(B + "/e"), B + "/e": OPEN}, "200 ok;",
                                   [("GET", A + "/d", OWN_SENT), ("GET", B + "/e", ANY | FROM_A)]),
