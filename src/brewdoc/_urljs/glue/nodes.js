@@ -633,7 +633,9 @@
   const attributeText = Attr$1.prototype.toString;
   setMethod(Attr$1.prototype, 'toString', function () {
     if (!this[VALUE] || !ignoreCase(this)) return applyFunction(attributeText, this, []);
-    return this.name + '="' + this[VALUE].replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/\xa0/g, '&nbsp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"';
+    // Plain text as the pattern: a regular expression costs engine steps for each character of a long value.
+    return this.name + '="' + this[VALUE].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('\xa0', '&nbsp;')
+      .replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '"';
   });
   const parseText = DOMParser.prototype.parseFromString;
   setMethod(DOMParser.prototype, 'parseFromString', function (source, type, ...globals) {

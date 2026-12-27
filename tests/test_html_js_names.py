@@ -601,6 +601,7 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
         "found-by-tag": "const l=d.getElementsByTagName('b');for(let i=0;i<10000;i++){l[0].remove();n+=l.length>0}",
         "found-by-class": "const l=d.getElementsByClassName('row');for(let i=0;i<5000;i++)d.children[i].className='row';while(l.length){l[0].classList.remove('row');n++}",
         "remove-from-the-start": "while(d.childNodes.length){d.removeChild(d.childNodes[0]);n++}",
+        "write-a-long-value": "d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000",
     }
     source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b'),seen=[];"
               "for(let i=0;i<20000;i++)d.append(make())</script>%s</body></html>" % "".join(
@@ -609,7 +610,7 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
     # THEN no loop reaches the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
-        "20000,40000,20000,10000,5000,10000", "settled", []), "a list that is built again after each change makes such a loop quadratic"
+        "20000,40000,20000,10000,5000,10000,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"
