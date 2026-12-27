@@ -132,6 +132,10 @@ PAGES = {
     "long text before the only title": (
         '<main><p>It rained all day in the north</p><h1>More rain</h1><p>Tomorrow</p></main>',
         "It rained all day in the north\n\n### More rain\n\nTomorrow", 3, 0, False),
+    "boxes to tick inside the article": (
+        '<article><p>The story of the day is long</p><div><label><input type="checkbox"> Salt</label>'
+        '<label><input type="checkbox"> Oil</label></div><div><p>Which?</p><input type="radio"> One<input type="radio"> Two'
+        '</div></article>', "The story of the day is long\n\nSalt\n\nOil\n\nWhich?\n\nOne Two", 5, 0, False),
     "form fields and boxes in a list inside the article": (
         '<article><p>The story of the day is long</p><div><p>Write to us</p><input name="n"><input type="email"></div>'
         '<div><p>Find</p><input type="search"><input type="submit"></div><ul><li><input type="checkbox"> Salt</li>'

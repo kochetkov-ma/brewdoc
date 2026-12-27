@@ -48,7 +48,7 @@ _COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpd
 _FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
                           "topic"})
 _FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
-_NO_FIELDS = frozenset({"button", "hidden", "image", "reset", "submit"})
+_NO_FIELDS = frozenset({"button", "checkbox", "hidden", "image", "radio", "reset", "submit"})
 _PARAGRAPH = 80                                        # fewer characters are a label or a note
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
@@ -902,10 +902,9 @@ def _is_forum(roots: list) -> bool:
 
 
 def _is_field(node) -> bool:
-    """Tell a control that a reader fills in or ticks from a button and from a box in a list or a table."""
-    kind = (node.attributes.get("type") or "").lower()
-    return (node.tag in ("select", "textarea") or node.tag == "input" and kind not in _NO_FIELDS
-            and not (kind in ("checkbox", "radio") and any(parent.tag in ("li", "tr") for parent in _ancestors(node))))
+    """Tell a control that a reader fills in from a button and from a box to tick, which recipes and quizzes hold."""
+    return node.tag in ("select", "textarea") or (
+        node.tag == "input" and (node.attributes.get("type") or "").lower() not in _NO_FIELDS)
 
 
 def _measure(root, landmarks: dict) -> dict:
