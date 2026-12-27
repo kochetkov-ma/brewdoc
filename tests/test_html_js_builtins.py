@@ -204,7 +204,6 @@ def test_window_is_the_global_object(code, expected):
     assert (found, captured["capture_status"]) == ({"window": expected}, "settled"), "window must be the global object"
 
 
-@pytest.mark.xfail(strict=True, reason="step 5")
 def test_random_numbers_are_the_same_in_every_run():
     # GIVEN a page that prints random numbers
     code = "const n=Array.from({length:4},()=>Math.random());out([n,new Set(n).size,n.every(x=>x>=0&&x<1)])"

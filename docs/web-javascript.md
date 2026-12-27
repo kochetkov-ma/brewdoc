@@ -116,7 +116,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET. Other sites must allow it by CORS |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL`, `<base>` |
-| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
+| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` for English and UTC. Another language or time zone is an error. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed width of 1,024 pixels, `matchMedia` for screen and width |

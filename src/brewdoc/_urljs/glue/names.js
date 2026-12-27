@@ -214,12 +214,14 @@
 
   // A repeatable sequence, so that the same page gives the same output. Never use it for a secret.
   let randomState = 0x2545f491;
-  const randomByte = () => {
+  const nextRandom = () => {
     randomState ^= randomState << 13;
     randomState ^= randomState >>> 17;
     randomState ^= randomState << 5;
-    return randomState & 255;
+    return randomState >>> 0;
   };
+  const randomByte = () => nextRandom() & 255;
+  setOwn(Math, 'random', function random() { return nextRandom() / 4294967296; }, false);
   const crypto = {
     getRandomValues(target) {
       const bytes = new Uint8Array(target.buffer, target.byteOffset, target.byteLength);
