@@ -68,6 +68,7 @@ class _Allocators(ctypes.Structure):
 
 
 _LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800
+REASONS_LIMIT = 256  # The receipt names one cause and lists 20 errors.
 # How LinkeDOM writes HTML: elements without an end, attributes without a value, elements with plain text.
 _VOID = frozenset('area base br col embed hr img input keygen link menuitem meta param source track wbr'.split())
 _EMPTY_ATTRIBUTES = frozenset('''allowfullscreen allowpaymentrequest async autofocus autoplay checked class contenteditable
@@ -213,9 +214,10 @@ class Context:
         self.context = None
         self.handles = {}
         self.root_modules = []
-        self.promises = {}
-        self.unhandled = {}
-        self.reasons = {}
+        # The host keeps its own data outside the memory for scripts, so what it stores per promise must stay small.
+        self.promises = {}  # Address of each open promise. The host owns one reference to it.
+        self.reasons = {}  # Address of a rejected promise, also owned -> reason; only the first REASONS_LIMIT.
+        self.rejections = 0  # All rejections without a handler.
         self.failure = None  # The last script exception, owned until `blame` hands it over.
         self.overrun = None
         self.fetch_module = fetch_module
@@ -311,28 +313,38 @@ class Context:
             self.overrun = 'time' if late else 'cpu_step'
         return int(self.interrupted)
 
+    def _release(self, identity):
+        """Give back the reference to a promise that the host keeps by its address."""
+        self.lib.JS_FreeValue(self.context, _Value(_Union(pointer=identity), -1))
+
     def _rejection(self, context, promise, reason, handled, opaque):
+        """Count every rejection, but own only the first promises and reasons: a page can make a million of them."""
         identity = promise.u.pointer
         if handled:
-            for table in (self.unhandled, self.reasons):
-                retained = table.pop(identity, None)
-                if retained is not None:
-                    self.lib.JS_FreeValue(context, retained)
-        else:
-            retained = self.promises.pop(identity, None)
-            if identity not in self.unhandled:
-                self.unhandled[identity] = retained if retained is not None else self.lib.JS_DupValue(context, promise)
-                if not self.interrupted:  # The engine rejects a module that a limit stopped. That is no error of the page.
-                    self.reasons[identity] = self.lib.JS_DupValue(context, reason)
+            self.rejections -= 1
+            if identity in self.reasons:
+                self.lib.JS_FreeValue(context, self.reasons.pop(identity))
+                self._release(identity)
+            return
+        self.rejections += 1
+        owned = identity in self.promises
+        self.promises.pop(identity, None)
+        # The engine rejects a module that a limit stopped. That is no error of the page.
+        if len(self.reasons) < REASONS_LIMIT and not self.interrupted:
+            if not owned:
+                self.lib.JS_DupValue(context, promise)
+            self.reasons[identity] = self.lib.JS_DupValue(context, reason)
+        elif owned:
+            self._release(identity)
 
     def _promise(self, context, event, promise, parent, opaque):
         identity = promise.u.pointer
         if event == 0:
-            self.promises[identity] = self.lib.JS_DupValue(context, promise)
-        elif event == 3 and self.lib.JS_PromiseState(context, promise) != 0:
-            retained = self.promises.pop(identity, None)
-            if retained is not None:
-                self.lib.JS_FreeValue(context, retained)
+            self.lib.JS_DupValue(context, promise)
+            self.promises[identity] = None
+        elif event == 3 and identity in self.promises and self.lib.JS_PromiseState(context, promise) != 0:
+            del self.promises[identity]
+            self._release(identity)
 
     def _throw(self, message):
         value = self._string(message)
@@ -741,11 +753,6 @@ class Context:
         return count
 
     @property
-    def rejections(self):
-        """Count retained promises whose rejections still have no handler."""
-        return len(self.unhandled)
-
-    @property
     def pending(self):
         """Return the conservative unresolved script and module promise count."""
         return self.pending_promises
@@ -753,10 +760,10 @@ class Context:
     @property
     def pending_promises(self):
         """Observe actual promise states, including imported and adopted work."""
-        for identity, value in list(self.promises.items()):
-            if self.lib.JS_PromiseState(self.context, value) != 0:
-                self.promises.pop(identity)
-                self.lib.JS_FreeValue(self.context, value)
+        for identity in list(self.promises):
+            if self.lib.JS_PromiseState(self.context, _Value(_Union(pointer=identity), -1)) != 0:
+                del self.promises[identity]
+                self._release(identity)
         return len(self.promises)
 
     @property
@@ -767,12 +774,13 @@ class Context:
     def close(self):
         """Release owned native values before their context and runtime."""
         if self.context:
-            for value in [*self.handles.values(), *self.promises.values(), *self.unhandled.values(), *self.reasons.values(),
-                          *self.root_modules, *([self.failure] if self.failure is not None else [])]:
+            for value in [*self.handles.values(), *self.reasons.values(), *self.root_modules,
+                          *([self.failure] if self.failure is not None else [])]:
                 self.lib.JS_FreeValue(self.context, value)
+            for identity in (*self.promises, *self.reasons):
+                self._release(identity)
             self.handles.clear()
             self.promises.clear()
-            self.unhandled.clear()
             self.reasons.clear()
             self.failure = None
             self.root_modules.clear()

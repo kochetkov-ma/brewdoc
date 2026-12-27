@@ -458,7 +458,7 @@ def test_every_way_to_leave_the_page_is_recorded():
             native.save(["probe", "__smallShadow"])
             place = native.call("probe")
             native.call("__smallShadow")
-            found[name] = place, json.loads(native.call("__smallErrors"))
+            found[name] = place, json.loads(native.call("__smallErrors"))["first"]
     # THEN the page stays where it is and the receipt gets one entry
     assert found == {name: ("/", [{"category": "page_redirect_not_followed"}]) for name in LEAVES}, \
         "the page before a redirect must not pass as the whole answer"

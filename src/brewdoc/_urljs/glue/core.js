@@ -34,7 +34,8 @@
   const requests = hostList();
   const pending = hostMap();
   const timers = hostMap();
-  const errors = hostList();
+  // The receipt lists only the first errors, and a page can cause a million.
+  const errors = { __proto__: null, first: hostList(), count: 0, push(item) { if (errors.count++ < 20) errors.first.push(item); } };
   const parse = JSON.parse.bind(JSON);
   const stringify = JSON.stringify.bind(JSON);
   const NativePromise = Promise;
