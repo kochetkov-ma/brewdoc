@@ -75,6 +75,7 @@
   }]);
   new Error();
   applyFunction(engineHook, Error, [trace]);
+  globalThis.__smallUntrace = () => applyFunction(engineHook, Error, [undefined]);
   defineProperty(Error, 'prepareStackTrace', { configurable: true, enumerable: false,
     get() { return pageHook; }, set(value) { pageHook = value; } });
 
@@ -91,7 +92,7 @@
 
   function here() {
     ownTrace = true;
-    try { return weakGet(places, new NativeError()); } finally { ownTrace = false; }
+    try { return weakGet(places, new NativeError()) ?? nowhere(''); } finally { ownTrace = false; }
   }
   const earlier = (current, kind, name, { moment, file, line, column }) =>
     current && current.moment <= moment ? current : { kind, name, moment, file, line, column };

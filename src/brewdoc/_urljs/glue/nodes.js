@@ -113,6 +113,61 @@
   };
   for (const [name, elements] of [['childNodes', false], ['children', true]])
     defineProperty(ParentNode.prototype, name, { configurable: true, enumerable: true, get() { return childList(this, elements); } });
+  // The list of attributes stays current too: React empties an element with `while (list.length)` on one list.
+  class NamedNodeMap {
+    get length() { return weakGet(listStates, this).count(); }
+    item(index) { return this[index >>> 0] ?? null; }
+    getNamedItem(name) { return weakGet(listStates, this).parent.getAttributeNode(name); }
+    setNamedItem(attribute) { return weakGet(listStates, this).parent.setAttributeNode(attribute) ?? null; }
+    removeNamedItem(name) {
+      const found = this.getNamedItem(name);
+      if (!found) throw error('NotFoundError', 'no such attribute');
+      weakGet(listStates, this).parent.removeAttributeNode(found);
+      return found;
+    }
+    getNamedItemNS(space, name) { return this.getNamedItem(name); }
+    setNamedItemNS(attribute) { return this.setNamedItem(attribute); }
+    removeNamedItemNS(space, name) { return this.removeNamedItem(name); }
+    *[Symbol.iterator]() { for (let index = 0; index < this.length; index++) yield this[index]; }
+  }
+  class AttributeList extends ChildList {
+    fresh() { return this; }
+    count() {
+      let size = 0;
+      for (let node = this.parent[NEXT]; node?.nodeType === 2; node = node[NEXT]) size++;
+      return size;
+    }
+    read(index) {
+      let node = this.parent[NEXT];
+      for (; node?.nodeType === 2 && index > 0; index--) node = node[NEXT];
+      return node?.nodeType === 2 ? node : undefined;
+    }
+    get(target, key) {
+      if (key === 'length') return this.count();
+      const index = placeOf(key);
+      if (index >= 0) return this.read(index);
+      return key in target || typeof key !== 'string' ? target[key] : this.parent.getAttributeNode(key) ?? undefined;
+    }
+  }
+  const attributeLists = new WeakMap();
+  let upgraded = null;  // LinkeDOM takes the attributes off an element that it upgrades and puts them back from its copy.
+  defineProperty(Element$1.prototype, 'attributes', { configurable: true, enumerable: true, get() {
+    let view = weakGet(attributeLists, this);
+    if (!view) {
+      const state = new AttributeList(this);
+      view = new Proxy(create(NamedNodeMap.prototype), state);
+      weakSet(listStates, view, state);
+      weakSet(attributeLists, this, view);
+    }
+    if (upgraded !== this) return view;
+    upgraded = null;
+    return [...view];
+  } });
+  const { upgrade } = CustomElementRegistry.prototype;
+  defineProperty(CustomElementRegistry.prototype, 'upgrade', { configurable: true, writable: true, value(element) {
+    upgraded = element;
+    try { applyFunction(upgrade, this, [element]); } finally { upgraded = null; }
+  } });
   const eachList = (parent, visit) => {
     const held = parent[LIVE];
     if (held?.all) visit(held.all.state);

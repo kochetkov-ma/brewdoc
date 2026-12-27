@@ -43,6 +43,7 @@ STEP_US = 20
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer'))
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
+_LISTED = 20  # The receipt lists so many errors and counts the others.
 _KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
@@ -653,7 +654,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 result = message.get('result')
                 _validate_capture(result, soft_window, final_url)
                 if parent_error_count:
-                    result.update(errors=_capture_errors(parent_errors + result['errors'], 20), capture_status='partial',
+                    result.update(errors=_capture_errors(parent_errors + result['errors'], _LISTED), capture_status='partial',
                                   error_count=parent_error_count + result['error_count'])
                 return result
             elif message.get('kind') == 'error':
@@ -708,7 +709,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
 
 def _initial_capture(source, soft_window, errors=(), error_count=0, label='initial_html_timeout_fallback'):
     """Label original acquired HTML without claiming observed JavaScript completion."""
-    recorded = _capture_errors([*errors, {'category': label, 'resource_url': None}], 20)
+    recorded = _capture_errors([*errors, {'category': label, 'resource_url': None}], _LISTED)
     return {'html': source, 'snapshot_kind': label,
             'capture_status': 'partial',
             'first_cause': cause('limit', _STOPPED[label]) if label in _STOPPED else None,
@@ -890,7 +891,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise')
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Untrace')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def reached_limit():
@@ -993,8 +994,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                                                         {'category': 'request_headers_unsupported'},
                                                         {'category': 'page_redirect_not_followed'},
                                                         {'category': 'scroll_loading_limited'})
-                 else 'javascript_callback_failed', 'resource_url': None} for item in observed]
-            recorded.extend({'category': 'unhandled_promise_rejection', 'resource_url': None} for _ in range(native.rejections))
+                 else 'javascript_callback_failed', 'resource_url': None} for item in observed['first']]
+            rejected = [{'category': 'unhandled_promise_rejection', 'resource_url': None}] * min(native.rejections, _LISTED)
+            uncounted = max(observed['count'] - _LISTED, 0) + native.rejections - len(rejected)
+            recorded.extend(rejected)
             if timed:
                 recorded.append({'category': 'capture_timeout', 'resource_url': None})
             elif not recorded and hides_work():
@@ -1011,7 +1014,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             return {**final,
                     'capture_status': 'partial' if timed or recorded or first or any(pending.values()) or unknown_modules else 'settled',
                     'first_cause': first,
-                    'errors': _capture_errors(recorded, 20), 'error_count': len(recorded), 'pending': pending, 'counts': counts,
+                    'errors': _capture_errors(recorded, _LISTED), 'error_count': len(recorded) + uncounted, 'pending': pending, 'counts': counts,
                     'engine': _ENGINE, 'dom_bundle': _DOM_BUNDLE,
                     'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
         parsed = urlsplit(url)

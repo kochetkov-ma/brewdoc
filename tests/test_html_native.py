@@ -182,6 +182,21 @@ def test_native_pending_work_and_rejections_follow_the_promise_states():
 
 
 @native_supported
+def test_host_counts_every_rejection_but_stores_only_the_first():
+    # GIVEN a page that rejects 5,000 promises and handles all but the first and the last of them
+    script = "globalThis.all=[];for(let i=0;i<5000;i++)all.push(Promise.reject(i))"
+    with Context({}.__getitem__) as context:
+        # WHEN the rejections happen and handlers arrive later
+        stored = lambda: sum(len(kept) for name, kept in vars(context).items() if isinstance(kept, dict) and name != "allocations")
+        before = stored()
+        context.eval(script, "page")
+        rejected = context.rejections, stored() - before, context.pending
+        context.eval("for(const promise of all.slice(1,-1))promise.catch(()=>{})", "handlers")
+        handled = context.rejections, stored() - before, context.pending
+    # THEN the counts are exact, while the host holds 256 reasons at most
+    assert (rejected, handled) == ((5000, 256, 0), (2, 1 + 4998, 4998)), "the host must not grow with each rejection"
+
+
 def test_native_time_of_a_failed_host_fetch_is_not_charged_to_the_script(monkeypatch):
     # GIVEN a CPU clock that only the host fetch advances, far beyond the budget of a script
     clock = [0.0]

@@ -240,6 +240,15 @@ DOM_REPAIRS = {
     "live-children": ("const d=document.createElement('div'),c=d.children,n=d.childNodes;d.append('a',document.createElement('i'));"
         "const grown=[c.length,n.length,c[0]===d.lastChild];d.textContent='';out([grown,c.length,n.length,c===d.children,n===d.childNodes])",
         [[1, 2, True], 0, 0, True, True]),
+    # React empties an element so. With a list that is a copy, the loop never ends.
+    "live-attributes": ("const d=document.createElement('div'),a=d.attributes;d.innerHTML='<p id=one class=two data-n=3></p>';const p=d.firstChild,"
+        "l=p.attributes,read=[l.length,l[0].name,l.item(1).value,l.item(9),l.id.value,l.none===undefined,[...l].map(n=>n.name),Object.keys(l)];"
+        "let turns=0;while(l.length&&turns++<9)p.removeAttributeNode(l[0]);p.setAttribute('n','1');l.removeNamedItem('n');"
+        "out([...read,turns,l.length,l[0]===undefined,l===p.attributes,l instanceof a.constructor,p.className,d.innerHTML])",
+        [3, "id", "two", None, "one", True, ["id", "class", "data-n"], ["0", "1", "2"], 3, 0, True, True, True, "", "<p></p>"]),
+    "attributes-of-an-upgraded-element": ("const d=document.createElement('div');d.innerHTML='<x-late id=a n=1></x-late>';document.body.append(d);const e=d.firstChild,"
+        "l=e.attributes;let seen;customElements.define('x-late',class extends HTMLElement{connectedCallback(){seen=this.getAttribute('n')}});"
+        "out([seen,l.length,e.id,e.getAttribute('n')]);d.remove()", ["1", 2, "a", "1"]),
     "attributes-of-a-custom-element": ("const seen=[];customElements.define('x-seen',class extends HTMLElement{static get observedAttributes(){"
         "seen.push('asked');return ['n']}attributeChangedCallback(...change){seen.push(change.slice(0,3))}});seen.push('defined');"
         "document.createElement('x-seen').setAttribute('n','1');out(seen)", ["asked", "defined", ["n", None, "1"]]),
@@ -503,7 +512,7 @@ def test_every_way_to_leave_the_page_is_recorded():
             native.save(["probe", "__smallShadow"])
             place = native.call("probe")
             native.call("__smallShadow")
-            found[name] = place, json.loads(native.call("__smallErrors"))
+            found[name] = place, json.loads(native.call("__smallErrors"))["first"]
     # THEN the page stays where it is and the receipt gets one entry
     assert found == {name: ("/", [{"category": "page_redirect_not_followed"}]) for name in LEAVES}, \
         "the page before a redirect must not pass as the whole answer"
