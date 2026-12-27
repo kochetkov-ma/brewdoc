@@ -932,9 +932,10 @@
     extractContents() { return cutRange(this, new DocumentFragment$1(pageDocument), true); },
     cloneContents() { return cutRange(this, new DocumentFragment$1(pageDocument), false); },
     insertNode(node) {
-      const { start, end } = endsOf(this), { collapsed } = this, inText = isData(start.node);
+      const { start, end: given } = endsOf(this), { collapsed } = this, inText = isData(start.node);
       const parent = inText ? start.node.parentNode : start.node;
       if (!parent || inText && start.node.nodeType !== 3) forbid('HierarchyRequestError', 'nothing can stand here');
+      const end = node.parentNode && within(node, given.node) ? beside(node) : given;  // The end leaves with the node.
       let before = inText ? start.node : childAt(start), last = !isData(end.node) && childAt(end);
       checkPlace(parent, node, before);
       if (inText) {

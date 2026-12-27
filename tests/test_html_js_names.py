@@ -439,6 +439,18 @@ DOM_REPAIRS = {
         "d.innerHTML='<table><tr><tr><tr></table><form><input name=q><p><input></form>';const rows=d.querySelector('table').rows,fields=d.querySelector('form').elements;"
         "while(rows.length>1)d.querySelector('table').deleteRow(1);seen.push(rows.length,fields.q===fields[0]);while(fields.length)fields[0].remove();out([...seen,fields.q===undefined])",
         [[3, 2], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
+    "nodes-of-one-markup-join-before-callbacks": (ITEMS + "customElements.define('x-near',class extends HTMLElement{connectedCallback(){seen.push(this.nextSibling.data)}});"
+        "d.innerHTML='<x-near></x-near>a &amp; b';const t=d.lastChild,e=document.createElement('p');t.data=null;try{e.append(e)}catch(x){seen.push(x.name)}"
+        "e.attachShadow({mode:'open'}).textContent='tree';out([...seen,d.childNodes.length,t.data,e.shadowRoot.textContent])",
+        ["a & b", "HierarchyRequestError", 2, "", "tree"]),
+    "copies-of-changed-templates": (ITEMS + "d.innerHTML='<template><b>1</b></template>';d.firstChild.content.append('2');"
+        "out([d.innerHTML,d.cloneNode(true).firstChild.content.textContent])", ["<template><b>1</b>2</template>", "12"]),
+    "marked-section-in-a-drawing": (ITEMS + "d.innerHTML='<svg><text><![CDATA[a < b]]></text></svg>';out([d.textContent,d.innerHTML])",
+        ["a < b", "<svg><text>a &lt; b</text></svg>"]),
+    "range-inside-nodes": (ITEMS + "const r=document.createRange(),x=document.createElement('b');r.setStart(a.firstChild,0);r.setEnd(b.firstChild,1);seen.push(String(r));"
+        "r.deleteContents();seen.push(d.innerHTML);r.selectNodeContents(c);r.insertNode(x);seen.push(d.innerHTML);r.selectNodeContents(c);"
+        "seen.push(r.extractContents().textContent);out([...seen,d.innerHTML])",
+        ["12", "<li></li><li></li><li>3</li>", "<li></li><li></li><li><b></b>3</li>", "3", "<li></li><li></li><li></li>"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
