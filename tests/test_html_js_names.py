@@ -456,6 +456,11 @@ DOM_REPAIRS = {
     "list-read-while-an-attribute-is-replaced": (ITEMS + "const k=d.getElementsByClassName('row'),n=document.createAttribute('class');n.value='row new';let last;customElements.define('x-new',"
         "class extends HTMLElement{static observedAttributes=['class'];attributeChangedCallback(){last=k.length}});a.className='row';d.insertAdjacentHTML('beforeend','<x-new class=row></x-new>');"
         "d.lastChild.setAttributeNode(n);out([last,k.length,k[1].className])", [2, 2, "row new"]),
+    "first-list-read-while-an-attribute-is-replaced": ("document.body.insertAdjacentHTML('beforeend','<x-t class=ready name=n>1</x-t><x-t class=tab name=o>2</x-t><x-t class=ready name=n>3</x-t>');"
+        "const ready=()=>document.getElementsByClassName('ready'),named=()=>document.getElementsByName('n'),t=document.querySelector('.tab');let first=null;customElements.define('x-t',"
+        "class extends HTMLElement{static observedAttributes=['class','name'];attributeChangedCallback(){const now=first;first=null;now?.().length}});const seen=[];"
+        "for(const [name,value,list] of [['class','tab ready',ready],['name','n',named]]){const a=document.createAttribute(name);a.value=value;first=list;t.setAttributeNode(a);"
+        "seen.push([...list()].map(e=>e.textContent).join(''))}out(seen)", ["123", "123"]),
     "callbacks-that-change-more-or-throw": ("document.body.insertAdjacentHTML('beforeend','<div id=d><x-step id=t></x-step><x-step id=u></x-step></div>');"
         "const d=document.getElementById('d'),t=document.getElementById('t'),u=document.getElementById('u'),seen=[],k=document.getElementsByClassName('k'),n=document.getElementsByName('k'),"
         "count=()=>{const now=[k.length,n.length].join();if(now!==seen.at(-1))seen.push(now)};let work=null;customElements.define('x-step',class extends HTMLElement{static observedAttributes=['class','name'];"

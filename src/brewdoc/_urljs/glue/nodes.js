@@ -361,8 +361,9 @@
       if (within) list.move(sign * list.hits, stepBack(node), last[NEXT]);
     }
   };
-  // A new class, address or name moves an element in or out of the lists that ask for it.
-  const asked = create(null);
+  // A new class, address or name moves an element in or out of the lists that ask for it. Every write of one is
+  // recorded, because a callback in the middle of it can read the first list of the page.
+  const LISTED = { __proto__: null, class: true, name: true, href: true };
   // The write of an attribute whose lists are corrected at its end. Its callbacks run before that end, so the first
   // list, write or node that one of them touches makes all lists forget, and the callback goes on like other code.
   let writing = null;
@@ -400,7 +401,7 @@
       const field = ownDescriptor(owner, name), key = field?.set ? 'set' : 'value', act = field?.[key];
       if (act) defineProperty(owner, name, { ...field, [key](...given) {
         valueChanges++;
-        const changed = nameOf(this, given[0]), element = typeof changed === 'string' && asked[changed] ? elementOf(this) : null;
+        const changed = nameOf(this, given[0]), element = typeof changed === 'string' && LISTED[changed] ? elementOf(this) : null;
         return element ? attributeChange(element, changed, () => applyFunction(act, this, given)) : applyFunction(act, this, given);
       } });
     }
@@ -421,7 +422,6 @@
     const state = new FoundList(parent, name, fits);
     state.byName = byName;
     state.attribute = attribute;
-    if (attribute) asked[attribute] = true;
     return state.view = liveView(state);
   };
   setMethod(ParentNode.prototype, 'getElementsByTagName', function (name) {
