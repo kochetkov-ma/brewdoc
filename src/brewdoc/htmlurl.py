@@ -16,7 +16,6 @@ import selectors
 import socket
 import ssl
 import subprocess
-import tempfile
 import threading
 import time
 import zlib
@@ -41,6 +40,7 @@ from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE
                                 _remaining, _request_key, _request_target, _search_body, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, media_name
 from brewdoc import htmltext
+from brewdoc.output import temporary_folder
 from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, LOCAL_ONLY, ROUTES, _html_receipt_route,
                              _line, run)
 
@@ -1074,7 +1074,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                     "bytes": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
         acquisition["counts"]["requests"] = budget["accepted_requests"]
         stage = "conversion"
-        with tempfile.TemporaryDirectory(prefix="brewdoc-url-") as folder:
+        with temporary_folder("brewdoc-url-") as folder:
             path = Path(folder) / ("url-%s%s" % (url_hash[:16], suffix))
             path.write_bytes(snapshot)
             del snapshot

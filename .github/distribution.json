@@ -9,8 +9,11 @@
       "system": "Linux",
       "machine": "x86_64",
       "archive": "tar.gz",
+      "label": "Linux x64/glibc",
+      "archive_limit": 18600000,
       "verification_floor": "AlmaLinux 8, glibc 2.28",
-      "minimum_glibc": "2.28",
+      "libc": "glibc",
+      "minimum_libc": "2.28",
       "render_js": true
     },
     "windows-x64": {
@@ -18,6 +21,8 @@
       "system": "Windows",
       "machine": "AMD64",
       "archive": "zip",
+      "label": "Windows x64",
+      "archive_limit": 17400000,
       "verification_floor": "Windows Server 2025 runner",
       "render_js": true
     },
@@ -26,7 +31,47 @@
       "system": "Darwin",
       "machine": "arm64",
       "archive": "tar.gz",
+      "label": "macOS ARM64",
+      "archive_limit": 17800000,
       "verification_floor": "macOS 15 on Apple Silicon",
+      "render_js": true
+    },
+    "linux-arm64": {
+      "runner": "ubuntu-26.04-arm",
+      "system": "Linux",
+      "machine": "aarch64",
+      "archive": "tar.gz",
+      "label": "Linux ARM64/glibc",
+      "archive_limit": 18400000,
+      "verification_floor": "AlmaLinux 8, glibc 2.28",
+      "libc": "glibc",
+      "minimum_libc": "2.28",
+      "render_js": true
+    },
+    "alpine-x64": {
+      "runner": "ubuntu-26.04",
+      "image": "python:3.12.16-alpine3.24@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89",
+      "system": "Linux",
+      "machine": "x86_64",
+      "archive": "tar.gz",
+      "label": "Alpine x64",
+      "archive_limit": 18400000,
+      "verification_floor": "Alpine 3.22, musl 1.2.5",
+      "libc": "musl",
+      "minimum_libc": "1.2.5",
+      "render_js": true
+    },
+    "alpine-arm64": {
+      "runner": "ubuntu-26.04-arm",
+      "image": "python:3.12.16-alpine3.24@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89",
+      "system": "Linux",
+      "machine": "aarch64",
+      "archive": "tar.gz",
+      "label": "Alpine ARM64",
+      "archive_limit": 18200000,
+      "verification_floor": "Alpine 3.22, musl 1.2.5",
+      "libc": "musl",
+      "minimum_libc": "1.2.5",
       "render_js": true
     }
   },
@@ -41,9 +86,13 @@
     "name": "brewdoc",
     "packages": {
       "linux-x64": "brewdoc-linux-x64-glibc",
-      "macos-arm64": "brewdoc-darwin-arm64"
+      "macos-arm64": "brewdoc-darwin-arm64",
+      "linux-arm64": "brewdoc-linux-arm64-glibc",
+      "alpine-x64": "brewdoc-linux-x64-musl",
+      "alpine-arm64": "brewdoc-linux-arm64-musl"
     },
     "node": "26.15.1",
+    "alpine_image": "node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f",
     "npm": "12.2.3"
   },
   "signing": {

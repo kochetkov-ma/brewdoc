@@ -1,8 +1,10 @@
 # BrewDoc
 
-> Converts one document or web page to Markdown and reports what is missing. Command line program and Python library. Offline for local files. No OCR, no AI model, no cloud service.
+> Converts one document or web page to Markdown and reports what is missing. Command line program and Python library. Offline for local files. No OCR, AI model or cloud service.
 
 Install: `python -m pip install "brewdoc==0.12.1"`
+
+In containers: pip or `uvx`. After 0.12.1 also `install.sh`, without Python
 
 Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .htm .epub .eml .md .txt
 
@@ -16,19 +18,19 @@ Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .htm .epub .
 
 Always use `--out`. Line 1 of the output is JSON: `file_ok` true or false, `reason`, after a refusal `hint` with the next step, `not_carried` with the losses.
 
-If the source holds more than the text shows, such as macros, comments or hidden sheets, the Markdown ends with `## Source summary`. `--body-only` leaves it out.
+If the source holds more, such as macros, comments or hidden sheets, the Markdown ends with `## Source summary`. `--body-only` leaves it out.
 
 Exit codes: 0 converted, 1 refused (read `reason` and `hint`), 2 wrong command (read standard error).
 
 Web pages: `acquisition.capture_status` is `partial` when something may be missing. Pages that build their content with scripts mostly fail: use a browser tool.
 
-One input per run. No folders, no standard input.
+One input per run. No folders or standard input.
 
 ## Pages
 
 - [Command line](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/cli.md): help text, exit codes, common mistakes
-- [Receipt](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/receipt.md): every JSON field, extra files, layout of the Markdown
-- [Formats](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/README.md): what each format keeps and loses
+- [Receipt](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/receipt.md): JSON fields, extra files, Markdown layout
+- [Formats](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/formats/README.md): what each keeps and loses
 - [Websites](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/web.md): `--url`, scripts, partial results, refusals
 - [Python API](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/python-api.md): `brewdoc.run` and the other functions
 - [Limits](https://github.com/kochetkov-ma/brewdoc/blob/v0.12.1/docs/limits.md): sizes, counts and times

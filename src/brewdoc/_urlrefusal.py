@@ -27,6 +27,7 @@ REASONS = {
     "fetch_css must be True or False": _OPTION,
     "URL timeout must be a finite positive number": "Give --timeout a number of seconds, such as 30.",
     "URL timeout exceeds supported clock range (maximum %s seconds)": "Give --timeout a smaller number of seconds.",
+    "no folder for temporary files can be written": "Set TMPDIR to a folder that can be written.",
     "URL syntax refused": "Put the address in quotes, write a space as %20 and keep it under 8,192 bytes.",
     "URL scheme refused": "Start the address with https://, for example https://example.com/.",
     "URL credentials refused": "Remove the user name and password. BrewDoc reads public pages only.",

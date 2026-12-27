@@ -650,7 +650,7 @@ def test_changed_inspection_evidence_cannot_hide_behind_unchanged_readable_text(
 
 
 def test_only_the_selected_interpreter_and_runner_pass():
-    # GIVEN the three runners of CI, whose Linux system is the pinned runner
+    # GIVEN the runners and the build image of every target, whose Linux system is the pinned runner
     runner = json.loads((CHECKOUT / ".github/distribution.json").read_text(encoding="utf-8"))["targets"]["linux-x64"]["runner"]
     normal = {"implementation": "CPython", "gil_disabled": False, "pointer_bits": 64, "abi_flags": ""}
     linux = {**normal, "version": "3.13.15", "system": "Linux", "machine": "x86_64", "libc": ["glibc", "2.43"],
@@ -659,16 +659,22 @@ def test_only_the_selected_interpreter_and_runner_pass():
              "soabi": "cpython-315-darwin", "os_name": "Darwin", "os_version": "15.8.1"}
     windows = {**normal, "version": "3.14.7", "system": "Windows", "machine": "AMD64", "libc": ["", ""],
                "soabi": "cp314-win_amd64", "os_name": "Windows Server 2025 Datacenter", "os_version": "10.0.26100"}
+    arm = {**linux, "machine": "aarch64", "soabi": "cpython-313-aarch64-linux-gnu"}
+    alpine = {**linux, "libc": ["", ""], "soabi": "cpython-313-x86_64-linux-musl", "os_name": "alpine", "os_version": "3.24.2"}
+    alpine_arm = {**alpine, "machine": "aarch64", "soabi": "cpython-313-aarch64-linux-musl"}
     changes = ({"implementation": "PyPy"}, {"version": "3.13.14"}, {"system": "Darwin"}, {"machine": "aarch64"},
                {"libc": ["musl", "1.2.5"]}, {"soabi": "cpython-314-x86_64-linux-gnu"}, {"gil_disabled": True}, {"pointer_bits": 32},
                {"abi_flags": "t"}, {"os_name": "debian"}, {"os_version": "24.04"})
     # WHEN each identity is compared with its cell of the matrix
     accepted = [refusal(verification.check_runtime, identity, identity["version"], target)
-                for identity, target in ((linux, "linux-x64"), (macos, "macos-arm64"), (windows, "windows-x64"))]
+                for identity, target in ((linux, "linux-x64"), (macos, "macos-arm64"), (windows, "windows-x64"),
+                                         (arm, "linux-arm64"), (alpine, "alpine-x64"), (alpine_arm, "alpine-arm64"))]
     refused = {str(change): refusal(verification.check_runtime, {**linux, **change}, "3.13.15", "linux-x64") for change in changes}
+    refused["glibc on Alpine"] = refusal(verification.check_runtime, linux, "3.13.15", "alpine-x64")
+    refused["old Alpine"] = refusal(verification.check_runtime, {**alpine, "os_version": "3.21.5"}, "3.13.15", "alpine-x64")
     # THEN no other interpreter, system or ABI can stand in
-    assert (accepted, refused) == (["accepted"] * 3, dict.fromkeys(
-        map(str, changes), "Installed verification runtime differs from the selected cell")), "a compatibility result must name its real runtime"
+    assert (accepted, refused) == (["accepted"] * 6, dict.fromkeys(
+        [*map(str, changes), "glibc on Alpine", "old Alpine"], "Installed verification runtime differs from the selected cell")), "a compatibility result must name its real runtime"
 
 
 def test_missing_engine_must_stop_before_any_request():
@@ -943,7 +949,7 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
     builder = pack_script("build_npm")
     native = types.SimpleNamespace(verifier=lambda: verification, admit_manifest=lambda path: {
         "target": "macos-arm64", "version": PROJECT_VERSION, "schema": 1, "source_sha": "a" * 40,
-        "archive": {"bytes": 0}, "inventory": {}})
+        "archive": {"bytes": 0, "filename": "archive"}, "inventory": {}}, extract_archive=lambda *args: None)
     monkeypatch.setattr(builder, "native_builder", lambda: native)
     monkeypatch.setattr(builder, "stage_native", lambda *args, **options: {})
     monkeypatch.setattr(builder, "pack_directory", lambda *args: {"filename": name, "bytes": size})
@@ -954,11 +960,14 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
 @pytest.mark.parametrize("pack,limit,details", [
     (prepare_sized_pair, 1_110_000, ["brewdoc.whl"]),
     (prepare_sized_pair, 1_100_000, ["brewdoc.tar.gz"]),
-    (pack_sized_bundle, 19_700_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
-    (pack_sized_bundle, 18_900_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
-    (pack_sized_bundle, 18_700_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
-    (pack_sized_npm, 900_000, ["brewdoc-darwin-arm64.tgz"]),
-], ids=["wheel", "sdist", "linux", "macos", "windows", "npm-over-native"])
+    (pack_sized_bundle, 18_600_000, ["brewdoc-linux-x64.tar.gz", "linux-x64"]),
+    (pack_sized_bundle, 17_800_000, ["brewdoc-macos-arm64.tar.gz", "macos-arm64"]),
+    (pack_sized_bundle, 17_400_000, ["brewdoc-windows-x64.zip", "windows-x64"]),
+    (pack_sized_bundle, 18_400_000, ["brewdoc-linux-arm64.tar.gz", "linux-arm64"]),
+    (pack_sized_bundle, 18_400_000, ["brewdoc-alpine-x64.tar.gz", "alpine-x64"]),
+    (pack_sized_bundle, 18_200_000, ["brewdoc-alpine-arm64.tar.gz", "alpine-arm64"]),
+    (pack_sized_npm, 1_100_000, ["brewdoc-darwin-arm64.tgz"]),
+], ids=["wheel", "sdist", "linux", "macos", "windows", "linux-arm64", "alpine-x64", "alpine-arm64", "npm-over-native"])
 def test_every_download_is_refused_one_byte_above_its_reviewed_limit(tmp_path, monkeypatch, pack, limit, details):
     # GIVEN one packing step whose archive is a single byte above the reviewed limit
     name = details[0]

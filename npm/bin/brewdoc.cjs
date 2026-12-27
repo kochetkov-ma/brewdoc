@@ -5,33 +5,44 @@ const { spawn } = require('node:child_process');
 const { existsSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 
-/** Select only admitted targets and supported libc versions. */
-function selectTarget(targets, platform, arch, glibc) {
-  if (platform === 'win32') return undefined;
-  return Object.values(targets).find(target => {
-    if (target.os !== platform || target.cpu !== arch) return false;
-    if (target.libc !== 'glibc') return true;
-    const observed = typeof glibc === 'string' && glibc.match(/^([0-9]+)\.([0-9]+)(?:\.[0-9]+)*$/);
-    const minimum = target.minimumLibc.split('.').map(Number);
-    return Boolean(observed) && (Number(observed[1]) > minimum[0]
-      || (Number(observed[1]) === minimum[0] && Number(observed[2]) >= minimum[1]));
-  });
+/** Name the C library of a Linux system by the same signs as npm, so that both choose the same package. */
+function systemLibc({ header, sharedObjects = [] }) {
+  if (header.glibcVersionRuntime) return { name: 'glibc', version: header.glibcVersionRuntime };
+  return sharedObjects.some(file => /libc\.musl-|ld-musl-/.test(file)) ? { name: 'musl' } : null;
+}
+
+/** Return the package for this system, or the reason why none fits. */
+function selectTarget(targets, platform, arch, libc) {
+  if (platform === 'win32') {
+    return { reason: 'npm is unsupported on Windows; download the standalone Windows archive from https://github.com/kochetkov-ma/brewdoc/releases' };
+  }
+  const system = `${platform}/${arch}${platform === 'linux' ? ` with ${libc ? libc.name : 'an unknown C library'}` : ''}`;
+  const target = Object.values(targets).find(row => row.os === platform && row.cpu === arch && (!row.libc || row.libc === libc?.name));
+  if (!target) return { reason: `there is no npm package for ${system}` };
+  if (target.libc === 'glibc') {
+    const [major, minor] = libc.version.split('.').map(Number);
+    const [oldestMajor, oldestMinor] = target.minimumLibc.split('.').map(Number);
+    if (!(major > oldestMajor || (major === oldestMajor && minor >= oldestMinor))) {
+      return { reason: `glibc ${libc.version} of this system is too old, BrewDoc needs glibc ${target.minimumLibc} or newer` };
+    }
+  }
+  return { target };
 }
 
 /** Run the installed native CLI without changing its streams. */
 function launch() {
   const metadata = require('../package.json');
-  const glibc = process.platform === 'linux' ? process.report.getReport().header.glibcVersionRuntime : null;
-  const target = selectTarget(metadata.brewdocTargets, process.platform, process.arch, glibc);
+  // Without this the report asks the name server for every open connection.
+  process.report.excludeNetwork = true;
+  const libc = process.platform === 'linux' ? systemLibc(process.report.getReport()) : null;
+  const { target, reason } = selectTarget(metadata.brewdocTargets, process.platform, process.arch, libc);
   const fallback = 'Use Python: python -m pip install brewdoc (or uv tool install brewdoc / pipx install brewdoc).';
   function refuse(reason) {
     process.stderr.write(`brewdoc: ${reason}. ${fallback}\n`);
     process.exitCode = 1;
   }
   if (!target) {
-    refuse(process.platform === 'win32'
-      ? 'npm is unsupported on Windows; download the standalone Windows archive from https://github.com/kochetkov-ma/brewdoc/releases'
-      : `unsupported native target ${process.platform}/${process.arch} or operating-system/libc version`);
+    refuse(reason);
     return;
   }
   let executable;
@@ -81,5 +92,5 @@ function launch() {
   });
 }
 
-module.exports = { selectTarget };
+module.exports = { selectTarget, systemLibc };
 if (require.main === module) launch();

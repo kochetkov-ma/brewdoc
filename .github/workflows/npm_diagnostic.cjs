@@ -4,6 +4,8 @@ const { createCipheriv, createHash, publicEncrypt, randomBytes, constants } = re
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
+const { name: mainPackage, packages } = require('../distribution.json').npm;
+
 /** Encrypt one bounded publication summary without producing plaintext output. */
 function encrypt(payload) {
   if (payload.length > 8192) throw new Error('Invalid diagnostic');
@@ -12,7 +14,7 @@ function encrypt(payload) {
     'run_id', 'run_attempt', 'code', 'cause', 'summary'];
   if (!value || Array.isArray(value) || Object.keys(value).length !== fields.length
       || fields.some(field => !Object.hasOwn(value, field)) || value.schema !== 1
-      || !['brewdoc-linux-x64-glibc', 'brewdoc-darwin-arm64', 'brewdoc'].includes(value.package)
+      || ![...Object.values(packages), mainPackage].includes(value.package)
       || typeof value.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(value.version)
       || typeof value.tarball_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.tarball_sha256)
       || ['source_sha', 'controller_sha'].some(field => typeof value[field] !== 'string' || !/^[a-f0-9]{40}$/.test(value[field]))

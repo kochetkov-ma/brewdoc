@@ -12,7 +12,7 @@ const {
 const { tmpdir } = require('node:os');
 const { basename, dirname, join, resolve } = require('node:path');
 const test = require('node:test');
-const { selectTarget } = require('../bin/brewdoc.cjs');
+const { selectTarget, systemLibc } = require('../bin/brewdoc.cjs');
 
 const PYTHON_FALLBACK = 'Use Python: python -m pip install brewdoc '
   + '(or uv tool install brewdoc / pipx install brewdoc).';
@@ -59,6 +59,7 @@ function diagnosticInstallation(t) {
   mkdirSync(workflows, { recursive: true });
   const helper = join(workflows, 'npm_diagnostic.cjs');
   copyFileSync(resolve(__dirname, '../../.github/workflows/npm_diagnostic.cjs'), helper);
+  copyFileSync(resolve(__dirname, '../../.github/distribution.json'), join(directory, '.github', 'distribution.json'));
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 3072 });
   const pem = publicKey.export({ type: 'spki', format: 'pem' });
   writeFileSync(join(directory, '.github', 'npm-diagnostic-public.pem'), pem);
@@ -224,8 +225,6 @@ test('spawn error produces one diagnostic and status one', async t => {
   const executable = nativeExecutable(directory);
   rmSync(executable);
   mkdirSync(executable);
-  assert.deepEqual(selectTarget({}, process.platform, process.arch, null), undefined,
-    'Empty-target precondition changed');
   // WHEN the operating system refuses to spawn that path.
   const child = spawn(process.execPath, [launcher, '--self-check']);
   child.stdin.end();
@@ -239,16 +238,35 @@ test('spawn error produces one diagnostic and status one', async t => {
     'Spawn failure emitted an unexpected diagnostic');
 });
 
-test('selects a binary only for an admitted system, libc and architecture', () => {
-  // GIVEN one Linux package for glibc 2.35 or newer, and old metadata that still lists Windows.
-  const linux = { os: 'linux', cpu: 'x64', libc: 'glibc', minimumLibc: '2.35' };
-  const windows = { os: 'win32', cpu: 'x64', package: 'brewdoc-win32-x64', executable: 'binary/brewdoc.exe' };
-  // WHEN the exact minimum, an older libc, musl, another architecture and Windows ask for a package.
-  const selected = [['linux', 'x64', '2.35'], ['linux', 'x64', '3.0'], ['linux', 'x64', '2.34'], ['linux', 'x64', null],
-    ['linux', 'arm64', '2.39'], ['win32', 'x64', null]].map(host => selectTarget({ linux, windows }, ...host));
-  // THEN only a glibc that is new enough reaches a native executable.
-  assert.deepEqual(selected, [linux, linux, undefined, undefined, undefined, undefined],
-    'An unsupported host selected a binary');
+test('selects the package of the system, its C library and processor or names the reason', () => {
+  // GIVEN the packages of the release table and what Node reports about each system.
+  const target = (os, cpu, libc) => ({ os, cpu, ...(libc && { libc, minimumLibc: { glibc: '2.28', musl: '1.2.5' }[libc] }) });
+  const targets = { gnuX64: target('linux', 'x64', 'glibc'), gnuArm: target('linux', 'arm64', 'glibc'), mac: target('darwin', 'arm64'),
+    muslX64: target('linux', 'x64', 'musl'), muslArm: target('linux', 'arm64', 'musl'), windows: target('win32', 'x64') };
+  const glibc = version => ({ header: { glibcVersionRuntime: version }, sharedObjects: ['linux-vdso.so.1', '/lib64/libc.so.6'] });
+  const musl = cpu => ({ header: {}, sharedObjects: ['/usr/lib/libstdc++.so.6', `/lib/ld-musl-${cpu}.so.1`] });
+  const old = version => `glibc ${version} of this system is too old, BrewDoc needs glibc 2.28 or newer`;
+  const none = system => `there is no npm package for ${system}`;
+  const { muslX64: _x64, muslArm: _arm, ...before } = targets;
+  const rows = [
+    ['oldest glibc', targets, 'linux', 'x64', glibc('2.28'), 'gnuX64'], ['new glibc', targets, 'linux', 'arm64', glibc('2.41'), 'gnuArm'],
+    ['next major glibc', targets, 'linux', 'x64', glibc('3.0'), 'gnuX64'], ['old glibc', targets, 'linux', 'x64', glibc('2.27'), old('2.27')],
+    ['old glibc on ARM64', targets, 'linux', 'arm64', glibc('2.17'), old('2.17')],
+    ['musl', targets, 'linux', 'x64', musl('x86_64'), 'muslX64'], ['musl on ARM64', targets, 'linux', 'arm64', musl('aarch64'), 'muslArm'],
+    ['musl without its package', before, 'linux', 'x64', musl('x86_64'), none('linux/x64 with musl')],
+    ['other C library', targets, 'linux', 'x64', { header: {} }, none('linux/x64 with an unknown C library')],
+    ['other processor', targets, 'linux', 's390x', glibc('2.41'), none('linux/s390x with glibc')],
+    ['macOS', targets, 'darwin', 'arm64', null, 'mac'], ['Intel Mac', targets, 'darwin', 'x64', null, none('darwin/x64')],
+    ['Windows', targets, 'win32', 'x64', null, 'npm is unsupported on Windows; download the standalone Windows archive from '
+      + 'https://github.com/kochetkov-ma/brewdoc/releases'],
+  ];
+  // WHEN the launcher selects one for each system.
+  const actual = rows.map(([name, table, platform, arch, report]) => {
+    const { target: selected, reason } = selectTarget(table, platform, arch, report && systemLibc(report));
+    return [name, reason ?? Object.keys(table).find(key => table[key] === selected)];
+  });
+  // THEN an old glibc never gets the musl program and every refusal says what is missing.
+  assert.deepEqual(actual, rows.map(row => [row[0], row[5]]), 'An unsupported system selected a program or got a wrong reason');
 });
 
 test('forwards SIGTERM and preserves signal termination', {

@@ -39,7 +39,7 @@ def public_native(tag: str, output: Path) -> tuple[dict, dict]:
         raise ValueError("Homebrew input release is not public and stable")
     rows = release["assets"]
     by_name = {row["name"]: row for row in rows}
-    if len(rows) != len(by_name) or len(rows) != 12:
+    if len(rows) != len(by_name):
         raise ValueError("Homebrew public release asset set differs")
     output.mkdir()
     for name in ("release-manifest.json", "binaries.json", "SHA256SUMS"):
@@ -65,8 +65,17 @@ def public_native(tag: str, output: Path) -> tuple[dict, dict]:
         raise ValueError("Homebrew native control bytes differ")
     if (output / "SHA256SUMS").read_text(encoding="ascii") != assets.checksums(seal["assets"]):
         raise ValueError("Homebrew public checksums differ")
-    if set(binaries["targets"]) != set(assets.TARGETS):
+    # A published release keeps the targets that it had when it was built.
+    if not {"linux-x64", "macos-arm64"} <= set(binaries["targets"]) <= set(assets.TARGETS):
         raise ValueError("Homebrew public native targets differ")
+    # Every release has these files; install.sh and more npm packages came later.
+    version = seal["version"]
+    archives = {record["archive"]["filename"] for record in binaries["targets"].values()}
+    packages = {f"{name}-{version}.tgz" for name in (*assets.POLICY["npm"]["packages"].values(), "brewdoc")}
+    required = archives | {f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz", "binaries.json", "npm-manifest.json",
+                           *(f"{name}-{version}.tgz" for name in ("brewdoc-linux-x64-glibc", "brewdoc-darwin-arm64", "brewdoc"))}
+    if not required <= set(seal["assets"]) <= required | packages | {"install.sh"}:
+        raise ValueError("Homebrew public release asset set differs")
     for target, record in binaries["targets"].items():
         native.validate_manifest(record)
         if (record["version"], record["source_sha"], record["target"]) != (
@@ -106,12 +115,17 @@ def refusal_form(version: str) -> dict:
     return {"inspection": release >= (0, 8, 0), "current": release >= (0, 12, 0)}
 
 
-def installed_probe(binary: Path, manifest: dict, work: Path, *, refusal: dict) -> dict:
+def self_check_count(version: str) -> int:
+    """The self-check gained the page with a delayed script after 0.12.1."""
+    return native.verifier().SELF_CHECKS if tuple(int(part) for part in version.split(".")) > (0, 12, 1) else 38
+
+
+def installed_probe(binary: Path, manifest: dict, work: Path, *, checks: int, refusal: dict) -> dict:
     """Exercise existing sealed probes and process boundaries through the installed executable."""
     work.mkdir()
     environment = native.consumer_environment(work)
     check = native.command([str(binary), "--self-check"], cwd=work, env=environment, timeout=30)
-    if (check.stdout, check.stderr) != (b"self-check: ok (38 checks)\n", b""):
+    if (check.stdout, check.stderr) != (f"self-check: ok ({checks} checks)\n".encode("ascii"), b""):
         raise ValueError("Installed Homebrew self-check differs")
     probes = []
     if native.verification_scope(manifest) != "smoke":
@@ -139,7 +153,7 @@ def installed_probe(binary: Path, manifest: dict, work: Path, *, refusal: dict) 
         probes.append(row["probe"])
     refused = native.zip_xml_refusal_probe([str(binary)], work, environment, **refusal)
     children = native.child_checks(binary, work, environment, True)
-    return {"self_check": 38, "probes": probes, "zip_xml_refusal": refused, "children": children}
+    return {"self_check": checks, "probes": probes, "zip_xml_refusal": refused, "children": children}
 
 
 def verify(args: argparse.Namespace) -> None:
@@ -225,6 +239,7 @@ def verify(args: argparse.Namespace) -> None:
             reports[phase] = {"identity": expected, "keg": str(keg),
                               "consumer": installed_probe(
                                   linked, manifest, work / phase,
+                                  checks=self_check_count(aggregate["version"]),
                                   refusal=refusal_form(aggregate["version"]))}
             assets.write_json(args.output / (phase + "-consumer.json"), reports[phase])
         brew("unlink", FORMULA)

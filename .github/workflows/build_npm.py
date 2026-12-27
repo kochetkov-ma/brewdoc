@@ -18,6 +18,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -37,13 +38,16 @@ REGISTRY_POLL_INTERVAL = 15
 PACKAGE_LISTS = ("application/json", "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*")
 # The full list grows by about 3 KB per version.
 PACKAGE_LIST_LIMIT = 5_000_000
-TOOLS = json.loads((ROOT / ".github/distribution.json").read_text(encoding="utf-8"))["npm"]
+POLICY = json.loads((ROOT / ".github/distribution.json").read_text(encoding="utf-8"))
+NATIVE, TOOLS = POLICY["targets"], POLICY["npm"]
 NODE_VERSION, NPM_VERSION = TOOLS["node"], TOOLS["npm"]
-# Reviewed growth over the native archive: manifests add 0.23 MB and npm's own compression about 0.5 MB.
-PACKAGE_OVERHEAD = 900_000
-PACKAGES = {"linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}
-TARGETS = {"linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc", "executable": "binary/brewdoc"},
-           "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc"}}
+# Most growth measured over the native archive, 987,586 bytes for Alpine ARM64: npm packs less tightly and adds manifests.
+PACKAGE_OVERHEAD = 1_100_000
+PACKAGES = TOOLS["packages"]
+CPUS = {"x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}
+TARGETS = {key: {"os": NATIVE[key]["system"].lower(), "cpu": CPUS[NATIVE[key]["machine"]],
+                 **({"libc": NATIVE[key]["libc"]} if "libc" in NATIVE[key] else {}), "executable": "binary/brewdoc"}
+           for key in PACKAGES}
 PUBLISH_CAUSES = {"E400": "bad-request", "E401": "authentication-rejected", "E403": "registry-forbidden",
                   "E404": "registry-not-found", "E409": "version-conflict", "E429": "rate-limit",
                   "E413": "payload-too-large", "E422": "registry-unprocessable",
@@ -126,12 +130,11 @@ def package_metadata(version: str, target: str | None = None) -> dict:
         metadata.update({key: [value] for key, value in TARGETS[target].items() if key != "executable"})
         metadata["files"] = ["binary/", "native-manifest.json", "native-verification.json"]
     else:
-        minimum = read_json(ROOT / ".github/distribution.json")["targets"]["linux-x64"]["minimum_glibc"]
         metadata.update({"bin": {"brewdoc": "bin/brewdoc.cjs"}, "files": ["bin/"],
                          "engines": {"node": ">=24.21.0 <27"},
                          "optionalDependencies": {name: version for name in PACKAGES.values()},
                          "brewdocTargets": {key: {**value, "package": PACKAGES[key],
-                             **({"minimumLibc": minimum} if key == "linux-x64" else {})} for key, value in TARGETS.items()}})
+                             **({"minimumLibc": NATIVE[key]["minimum_libc"]} if "libc" in value else {})} for key, value in TARGETS.items()}})
     return metadata
 
 
@@ -476,10 +479,12 @@ def pack_native(native_dir: Path, output: Path) -> None:
         raise ValueError("Native manifest target, version or schema differs")
     archive = manifest["archive"]
     output.mkdir(parents=True, exist_ok=False)
+    # Pack the files of the archive itself: the Alpine build leaves no folder on the runner.
     with tempfile.TemporaryDirectory(prefix="brewdoc-npm-stage-") as temporary:
         folder = Path(temporary) / "package"
         write_package(folder, package_metadata(version, target))
-        mappings = stage_native(native_dir / "bundle/brewdoc", manifest["inventory"], folder / "binary")
+        native_builder().extract_archive(native_dir / archive["filename"], Path(temporary) / "bundle", manifest["inventory"])
+        mappings = stage_native(Path(temporary) / "bundle/brewdoc", manifest["inventory"], folder / "binary")
         write_json(folder / "native-manifest.json", manifest)
         write_json(folder / "native-verification.json", verification)
         record = pack_directory(folder, output, {"target": target, "version": version, "source_sha": manifest["source_sha"],
@@ -493,8 +498,8 @@ def aggregate(input_dir: Path, output: Path) -> None:
     """Admit the complete platform set before creating the main CLI package."""
     paths = sorted(input_dir.rglob("platform-record.json"))
     records = {read_json(path)["target"]: (path, read_json(path)) for path in paths}
-    if len(paths) != 2 or set(records) != set(PACKAGES):
-        raise ValueError("npm aggregation requires exactly two platform records")
+    if len(paths) != len(PACKAGES) or set(records) != set(PACKAGES):
+        raise ValueError("npm aggregation requires exactly one record of each platform")
     version = release_version()
     identities = {(record["version"], record["source_sha"]) for _, record in records.values()}
     if len(identities) != 1 or next(iter(identities))[0] != version:
@@ -526,7 +531,7 @@ def aggregate(input_dir: Path, output: Path) -> None:
 
 
 def verify_release(input_dir: Path) -> dict:
-    """Admit exactly three npm package archives with one version and source identity."""
+    """Admit exactly one archive per platform and the main package, with one version and source identity."""
     manifest = read_json(input_dir / "npm-manifest.json")
     version = manifest["version"]
     expected_names = [*PACKAGES.values(), "brewdoc"]
@@ -621,29 +626,53 @@ def wait_public_record(record: dict) -> str | None:
     return missing
 
 
+def check_names() -> None:
+    """Require every platform name on npm with the owners of the main package; reads only."""
+    owners = {}
+    for name in ("brewdoc", *PACKAGES.values()):
+        # The own query avoids a cached 404 of a name that was created a moment ago.
+        address = urllib.request.Request(f"{REGISTRY}/{name}?check={uuid.uuid4().hex}", headers={"Accept": PACKAGE_LISTS[0]})
+        body = registry_read(address, 30, PACKAGE_LIST_LIMIT)
+        owners[name] = None if body is None else sorted({row["name"] for row in json.loads(body).get("maintainers", [])})
+    if not (expected := owners.pop("brewdoc")):
+        raise ValueError("npm shows no owner of brewdoc")
+    wrong = [f"{name} " + ("does not exist" if found is None else f"belongs to {', '.join(found) or 'nobody'}")
+             for name, found in owners.items() if found != expected]
+    if wrong:
+        raise ValueError(f"npm names are not ready: {', '.join(wrong)}. RELEASING.md says what to do under New npm names")
+
+
 def publish(input_dir: Path) -> None:
-    """Publish both missing platforms, wait until npm shows them, then do the same for the main package."""
+    """Publish every missing platform, wait until npm shows them all, then do the same for the main package."""
     manifest = verify_release(input_dir)
     with tempfile.TemporaryDirectory(prefix="brewdoc-npm-version-") as temporary:
         check_tools(isolated_environment(Path(temporary)), input_dir)
     # Every existing version is compared first, so a conflict stops the release before any upload.
     missing = [record for record in manifest["packages"] if not public_record(record)]
-    for main in (False, True):
-        sent, doubt = [], None
+    *platforms, main = manifest["packages"]
+    for group in (platforms, [main]):
+        sent, refused, doubt = [], [], None
         try:
-            for record in missing:
-                if (record["metadata"]["name"] == "brewdoc") is main:
+            for record in group:
+                if record in missing:
                     try:
                         run_npm(["publish", str((input_dir / record["filename"]).resolve()), "--ignore-scripts", "--access", "public", "--provenance", "--json"],
                                 input_dir, os.environ.copy(), publication=record)
                     except (UploadUncertain, subprocess.TimeoutExpired) as error:
                         doubt = error
+                    except RuntimeError as error:
+                        if record is main:
+                            raise
+                        refused.append(f"{record['metadata']['name']} ({error})")
+                        continue
                     sent.append(record)
         finally:
             # Also after a refused upload: a rerun must not publish over a version that npm still processes.
             # Packages that were public before count too: npm users may still get a cached 404 for them.
-            absent = [unseen for record in manifest["packages"] if (record["metadata"]["name"] == "brewdoc") is main
-                      and (record in sent or record not in missing) and (unseen := wait_public_record(record))]
+            absent = [unseen for record in group if (record in sent or record not in missing) and (unseen := wait_public_record(record))]
+        if refused:
+            raise RuntimeError(f"npm refused {', '.join(refused)}. The main package was not published: its users would "
+                               "get nothing or a foreign program under these names. RELEASING.md says what to do under New npm names") from doubt
         if absent:
             raise ValueError("Published npm version is absent from the registry: " + ", ".join(absent)) from doubt
 
@@ -655,13 +684,18 @@ def check_public(input_dir: Path, output: Path | None = None) -> None:
         if unseen := wait_public_record(record):
             raise ValueError(f"Public npm version is missing: {unseen}")
     if output is not None:
-        write_json(output, {"schema": 1, "verdict": "PASS", "version": manifest["version"],
-                           "source_sha": manifest["source_sha"], "verification_scope": verification_scope(manifest),
-                           "packages": {record["metadata"]["name"]: record["integrity"] for record in manifest["packages"]}})
+        write_json(output, registry_evidence(manifest))
+
+
+def registry_evidence(manifest: dict) -> dict:
+    """Bind the public packages of one release."""
+    return {"schema": 1, "verdict": "PASS", "version": manifest["version"], "source_sha": manifest["source_sha"],
+            "verification_scope": verification_scope(manifest),
+            "packages": {record["metadata"]["name"]: record["integrity"] for record in manifest["packages"]}}
 
 
 def local_registry(input_dir: Path, manifest: dict) -> ThreadingHTTPServer:
-    """Serve only the three admitted packages for real offline npm resolution."""
+    """Serve only the admitted packages for real offline npm resolution."""
     records = {record["metadata"]["name"]: record for record in manifest["packages"]}
 
     class Handler(BaseHTTPRequestHandler):
@@ -720,7 +754,7 @@ def consumer_probe(arguments: list[str], work: Path, environment: dict, native: 
     """Check installed CLI outputs against the same sealed native oracle."""
     helper = native_builder()
     check = cli_result(arguments, ["--self-check"], work, environment, 45)
-    if (check.returncode, check.stdout, check.stderr) != (0, ("self-check: ok (38 checks)" + os.linesep).encode("ascii"), b""):
+    if (check.returncode, check.stdout, check.stderr) != (0, (f"self-check: ok ({helper.verifier().SELF_CHECKS} checks)" + os.linesep).encode("ascii"), b""):
         raise ValueError(f"npm consumer self-check changed (exit {check.returncode}; "
                          f"stdout={check.stdout[:512]!r}; stderr={check.stderr[:512]!r})")
     packet = helper.verifier().admit_inspection(native, version=native["version"], source_sha=native["source_sha"])
@@ -736,7 +770,7 @@ def consumer_probe(arguments: list[str], work: Path, environment: dict, native: 
         copied.parent.mkdir(exist_ok=True)
         copied.write_bytes(payload)
         helper.check_output(cli_result(arguments, [str(copied)], work, environment), row)
-        return {"self_check": 38, "selected_package": selected_package, "fixtures": [],
+        return {"self_check": helper.verifier().SELF_CHECKS, "selected_package": selected_package, "fixtures": [],
                 "probes": [{"probe": "epub2", "path": row["path"], "markdown_sha256": row["markdown_sha256"]}], **inspection}
     help_result = cli_result(arguments, ["--help"], work, environment, 45)
     if help_result.returncode != 0 or help_result.stderr or not help_result.stdout.startswith(b"usage: brewdoc"):
@@ -759,7 +793,7 @@ def consumer_probe(arguments: list[str], work: Path, environment: dict, native: 
     if (result.returncode, receipt["file_ok"], receipt["units"], destination.read_bytes(), result.stderr) != (
             1, False, 0, b"preserve existing output\n", b""):
         raise ValueError("npm consumer changed atomic malformed refusal")
-    return {"self_check": 38, "selected_package": selected_package, "fixtures": fixtures,
+    return {"self_check": helper.verifier().SELF_CHECKS, "selected_package": selected_package, "fixtures": fixtures,
             "atomic_refusal": True, "help_sha256": digest(help_result.stdout), **inspection}
 
 
@@ -836,15 +870,11 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
         raise ValueError("npm consumer verification scope differs")
     selected = next(record for record in manifest["packages"] if record.get("target") == target)
     system, machine = platform.system(), platform.machine().lower()
-    expected = {"linux-x64": ("Linux", "x86_64"), "macos-arm64": ("Darwin", "arm64")}
-    if (system, machine) != expected[target]:
+    if (system, machine) != (NATIVE[target]["system"], NATIVE[target]["machine"]):
         raise ValueError("npm consumer must run on its matching native target")
     if mode == "public":
         if smoke:
-            expected_public = {"schema": 1, "verdict": "PASS", "version": manifest["version"],
-                               "source_sha": manifest["source_sha"], "verification_scope": scope,
-                               "packages": {record["metadata"]["name"]: record["integrity"] for record in manifest["packages"]}}
-            if public_evidence is None or read_json(public_evidence) != expected_public:
+            if public_evidence is None or read_json(public_evidence) != registry_evidence(manifest):
                 raise ValueError("npm smoke lacks matching central public byte evidence")
             for record in (selected, manifest["packages"][-1]):
                 # npm skips a platform package without an error while the CDN near this host still answers 404.
@@ -864,7 +894,8 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
             environment["NPM_CONFIG_REGISTRY"] = f"http://127.0.0.1:{server.server_port}" if server else REGISTRY
             node = npm_command([])[0]
             environment["PATH"] = str(Path(node).parent)
-            environment["NPM_CONFIG_SCRIPT_SHELL"] = str(Path(shutil.which("sh")).resolve())
+            # Not the target of a link: BusyBox takes its command from the name sh.
+            environment["NPM_CONFIG_SCRIPT_SHELL"] = shutil.which("sh")
             package = f"brewdoc@{manifest['version']}"
             global_prefix, local_prefix = work / "global", work / "local"
             run_npm(["install", "--global", "--prefix", str(global_prefix), "--ignore-scripts", package], work, environment)
@@ -872,8 +903,9 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
                 local_prefix.mkdir()
                 write_json(local_prefix / "package.json", {"name": "brewdoc-consumer-proof", "version": "1.0.0", "private": True})
                 run_npm(["install", "--prefix", str(local_prefix), "--ignore-scripts", "--save-exact", package], work, environment)
+            helper = native_builder()
             npx_check = run_npm(["--yes", f"--package={package}", "brewdoc", "--self-check"], work, environment, npx=True)
-            if smoke and (npx_check.stdout, npx_check.stderr) != (("self-check: ok (38 checks)" + os.linesep).encode("ascii"), b""):
+            if smoke and (npx_check.stdout, npx_check.stderr) != ((f"self-check: ok ({helper.verifier().SELF_CHECKS} checks)" + os.linesep).encode("ascii"), b""):
                 raise ValueError("npx smoke self-check changed")
             npx_packages = list((work / "config/cache/_npx").glob("*/node_modules/brewdoc"))
             if len(npx_packages) != 1:
@@ -883,7 +915,6 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
                 packages["local"] = local_prefix / "node_modules/brewdoc"
             packages["npx"] = npx_packages[0]
             consumers = {}
-            helper = native_builder()
             for name, folder in packages.items():
                 installed_identity(folder, manifest["packages"][-1], dependencies=True)
                 resolution = subprocess.run([node, "-e", "process.stdout.write(require.resolve(process.argv[1],{paths:[process.argv[2]]}))",
@@ -908,7 +939,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
                 if name == "npx":
                     arguments = npm_command(["--yes", f"--package={package}", "brewdoc"], npx=True)
                 if smoke and name == "npx":
-                    consumers[name] = {"self_check": 38, "selected_package": selected["metadata"]["name"], "fixtures": [], "probes": []}
+                    consumers[name] = {"self_check": helper.verifier().SELF_CHECKS, "selected_package": selected["metadata"]["name"], "fixtures": [], "probes": []}
                     if packet is not None:
                         consumers[name]["inspection"] = helper.probe_inspection_cli(arguments, consumer_work, environment, packet)
                 else:
@@ -938,7 +969,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
 def main() -> None:
     """Dispatch only bounded npm distribution operations."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["pack", "aggregate", "verify", "publish", "check-public", "probe"])
+    parser.add_argument("operation", choices=["pack", "aggregate", "verify", "publish", "check-public", "check-names", "probe"])
     parser.add_argument("--native-dir", type=Path)
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path)
@@ -949,7 +980,7 @@ def main() -> None:
     parser.add_argument("--node", default=NODE_VERSION, help="Require this exact Node version for a consumer probe")
     args = parser.parse_args()
     required = {"pack": ("native_dir", "output"), "aggregate": ("input", "output"),
-                "probe": ("input", "target", "output")}.get(args.operation, ("input",))
+                "probe": ("input", "target", "output"), "check-names": ()}.get(args.operation, ("input",))
     for name in required:
         if getattr(args, name) is None:
             parser.error(f"{args.operation} requires --{name.replace('_', '-')}")
@@ -961,6 +992,8 @@ def main() -> None:
         verify_release(args.input.resolve())
     elif args.operation == "publish":
         publish(args.input.resolve())
+    elif args.operation == "check-names":
+        check_names()
     elif args.operation == "check-public":
         check_public(args.input.resolve(), args.output.resolve() if args.output else None)
     else:

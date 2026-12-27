@@ -8,7 +8,10 @@ import importlib.util
 import io
 import json
 import os
+import platform
+import random
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -180,19 +183,72 @@ def test_bundle_drops_unused_files_and_keeps_engines_metadata_and_licenses():
     assert actual == unused, "a dropped engine or license would break the bundle"
 
 
+def test_bundled_code_loses_only_its_docstrings():
+    # GIVEN docstrings of every kind, also texts that the code uses, an assert and a dataclass
+    source = '''"""Module text."""
+from dataclasses import dataclass
+@dataclass
+class Row:
+    """Class text."""
+    size: int
+    def used(self):
+        """Used text."""
+        return "Used text."
+def check(size):
+    """Function text."""
+    assert size == 1, "size"
+    return (lambda: "lambda")(), [name for name in ("a", "b") if name != "a"]
+class Used:
+    """Used class text."""
+    text = "Used class text."
+'''
+    # WHEN the build prepares the code of that module, also when the module uses its own text
+    namespace, reader, lines = {"__name__": "bundled"}, {"__name__": "reader"}, []
+    exec(BUILDER.without_docstrings(compile(source, "bundled.py", "exec")), namespace)  # noqa: S102
+    exec(BUILDER.without_docstrings(compile(source + 'text = "Module text."\n', "reader.py", "exec")), reader)  # noqa: S102
+    row, check, used = namespace["Row"], namespace["check"], namespace["Used"]
+    try:
+        check(2)
+    except AssertionError as failure:
+        lines = [str(failure), failure.__traceback__.tb_next.tb_lineno]
+    # THEN results, asserts and line numbers of errors stay the same
+    assert (namespace["__doc__"], row.__doc__, row.used.__doc__, check.__doc__, row(1), row(1).used(), check(1), lines) == (
+        None, "Row(size: int)", "Used text.", None, row(1), "Used text.", ("lambda", ["b"]), ["size", 12]), "only unread text may go"
+    assert (used.__doc__, used.text, reader["__doc__"], reader["text"]) == (*["Used class text."] * 2, *["Module text."] * 2), (
+        "a text that the code reads must stay")
+
+
 def test_freeze_report_admits_only_reviewed_importers_of_excluded_modules(monkeypatch):
-    # GIVEN the five reviewed rows of a real PyInstaller report and one possible difference
+    # GIVEN the reviewed rows of a real PyInstaller report and one possible difference
     report = """missing module named msvcrt - imported by subprocess (optional), getpass (optional)
 missing module named 'xmlrpc.client' - imported by multiprocessing.connection (delayed)
 excluded module named _pydecimal - imported by decimal (optional)
 excluded module named _pydatetime - imported by datetime (optional)
 excluded module named tarfile - imported by shutil (delayed)
 excluded module named unittest - imported by pdfminer.ccitt (delayed, conditional)
-"""
+excluded module named _pickle - imported by pickle (optional)
+excluded module named _uuid - imported by uuid (optional)
+excluded module named pprint - imported by pickle (conditional), sysconfig (delayed)
+excluded module named py_compile - imported by zipfile (delayed)
+excluded module named tracemalloc - imported by warnings (delayed, conditional, optional)
+excluded module named importlib._bootstrap - imported by importlib (top-level), importlib._abc (top-level), importlib.util (top-level), \
+importlib.machinery (top-level)
+excluded module named importlib._bootstrap_external - imported by importlib (optional), importlib.util (top-level), \
+importlib.machinery (top-level), importlib.abc (top-level)
+excluded module named multiprocessing.spawn - imported by multiprocessing.context (delayed, conditional), \
+/build/PyInstaller/hooks/rthooks/pyi_rth_multiprocessing.py (delayed)
+excluded module named multiprocessing.resource_tracker - imported by multiprocessing (delayed), multiprocessing.util (delayed)
+excluded module named multiprocessing.forkserver - imported by multiprocessing (delayed), multiprocessing.util (delayed), \
+multiprocessing.context (delayed)
+""" + "".join(f"excluded module named multiprocessing.{name} - imported by multiprocessing.context (delayed)\n" for name in (
+        "managers", "pool", "popen_fork", "popen_forkserver", "popen_spawn_posix", "popen_spawn_win32", "queues", "sharedctypes", "synchronize")) + "".join(
+        f"excluded module named {name} - imported by {', '.join(f'{importer} (delayed)' for importer in importers)}\n"
+        for name, importers in BUILDER.foreign_modules(platform.system()).items())
     review = "Review the importers of excluded modules: "
     rows = {"reviewed": ("", report, "accepted"),
             "new importer": ("", report.replace("shutil (delayed)", "shutil (delayed), brewdoc.epub (top-level)"), review + "tarfile"),
             "lost importer": ("", report.replace("excluded module named unittest", "missing module named other"), review + "unittest"),
+            "module of a hook": ("", report + "excluded module named xml.sax - imported by brewdoc.epub (top-level)\n", review + "xml.sax"),
             "strip": ("WARNING: Failed to run strip on 'libpython3.12.dylib'!", report, "PyInstaller could not strip every native library")}
     # WHEN the build reads each report
     actual = {name: refusal(BUILDER.check_freeze, log, text) for name, (log, text, _message) in rows.items()}
@@ -202,7 +258,16 @@ excluded module named unittest - imported by pdfminer.ccitt (delayed, conditiona
     assert actual == {**{name: row[-1] for name, row in rows.items()}, "new exclusion": review + "msvcrt"}, "exclusions must stay harmless"
 
 
-def test_linux_bundle_keeps_its_promised_glibc(tmp_path, monkeypatch):
+def test_each_bundle_leaves_out_only_the_modules_of_other_systems():
+    # GIVEN the modules that serve one system each
+    windows, macos = ["truststore._windows", "brewdoc._urljs.windows"], ["truststore._macos"]
+    # WHEN each system asks for the modules of the others
+    actual = {system: sorted(BUILDER.foreign_modules(system)) for system in ("Linux", "Darwin", "Windows")}
+    # THEN Windows keeps its script worker, and Windows and macOS keep their certificate check
+    assert actual == {"Linux": sorted(windows + macos), "Darwin": sorted(windows), "Windows": macos}, "HTTPS and scripts need them"
+
+
+def test_linux_bundle_keeps_its_promised_c_library(tmp_path, monkeypatch):
     # GIVEN native files with different needs, and hosts with different C libraries
     path = tmp_path / "_internal/package/engine.so"
     path.parent.mkdir(parents=True)
@@ -210,19 +275,29 @@ def test_linux_bundle_keeps_its_promised_glibc(tmp_path, monkeypatch):
     files = {b"\x7fELF\0GLIBC_2.2.5\0GLIBC_2.28\0": "accepted", b"text that names GLIBC_2.99\0": "accepted",
              b"\x7fELF\0GLIBC_2.4\0GLIBC_2.34\0": "engine.so needs GLIBC_2.34, " + promise,
              b"\x7fELF\0GLIBC_ABI_DT_RELR\0": "engine.so needs GLIBC_ABI_DT_RELR, " + promise}
-    refused = "Linux standalone requires glibc 2.28"
-    hosts = {("glibc", "2.28"): "accepted", ("glibc", "2.5"): refused, ("", ""): refused}
+    refused, alpine = "Linux standalone requires glibc 2.28", "Linux standalone requires musl 1.2.5"
+    foreign = "Standalone builds require the matching native operating system and architecture"
+    hosts = {("linux-x64", "x86_64", "glibc", "2.28"): "accepted", ("linux-x64", "x86_64", "glibc", "2.5"): refused,
+             ("linux-x64", "x86_64", "", ""): refused, ("linux-x64", "x86_64", "musl", "2.30"): refused,
+             ("linux-arm64", "aarch64", "glibc", "2.43"): "accepted", ("linux-arm64", "x86_64", "glibc", "2.43"): foreign,
+             ("alpine-x64", "x86_64", "musl", "1.2.5"): "accepted", ("alpine-x64", "x86_64", "glibc", "2.43"): alpine,
+             ("alpine-arm64", "aarch64", "musl", "1.2.10"): "accepted", ("alpine-arm64", "aarch64", "musl", "1.2.4"): alpine}
+    # musl wheels name no minimum, and macOS and Windows need no choice
+    wheels = {"linux-x64": ["--python-platform", "x86_64-manylinux_2_28"], "linux-arm64": ["--python-platform", "aarch64-manylinux_2_28"],
+              "alpine-x64": ["--python-platform", "x86_64-unknown-linux-musl"],
+              "alpine-arm64": ["--python-platform", "aarch64-unknown-linux-musl"], "macos-arm64": [], "windows-x64": []}
     # WHEN the build checks each file and each host
     needs, admitted = {}, {}
     for payload in files:
         path.write_bytes(payload)
         needs[payload] = refusal(BUILDER.check_glibc, tmp_path, "2.28")
-    for library in hosts:
-        monkeypatch.setattr(BUILDER, "platform", SimpleNamespace(
-            system=lambda: "Linux", machine=lambda: "x86_64", libc_ver=lambda library=library: library))
-        admitted[library] = refusal(BUILDER.facts, CHECKOUT, "linux-x64")
+    for target, machine, *library in hosts:
+        monkeypatch.setattr(BUILDER, "platform", SimpleNamespace(system=lambda: "Linux", machine=lambda machine=machine: machine))
+        monkeypatch.setattr(BUILDER, "host_libc", lambda _machine, library=library: library)
+        admitted[target, machine, *library] = refusal(BUILDER.facts, CHECKOUT, target)
+    chosen = {target: BUILDER.wheel_platform(row) for target, row in BUILDER.TARGETS.items()}
     # THEN nothing newer than the promise enters, and versions compare as numbers
-    assert (needs, admitted) == (files, hosts), "the archive must start on every system that it names"
+    assert (needs, admitted, chosen) == (files, hosts, wheels), "the archive must start on every system that it names"
 
 
 # Notices of the build tools
@@ -250,17 +325,17 @@ def test_bundle_keeps_the_complete_source_of_every_included_hook(tmp_path, monke
     environment, scripts, versions, _packages = hook_sources(tmp_path, monkeypatch)
     # WHEN the build captures them before the freeze and keeps them afterwards
     captured = BUILDER.capture_native_sources([], scripts, environment, versions)
-    retained, hooks = BUILDER.collect_runtime_hook_notices(tmp_path / "brewdoc", captured["hooks"])
-    # THEN each notice holds the whole file and names its tool, without a path of the build machine
+    hooks = BUILDER.collect_runtime_hook_notices(tmp_path / "brewdoc", captured["hooks"])
+    # THEN each hook names its tool and its heading in LICENSES.txt, without a path of the build machine
     expected = []
     for name, component, version in [("pyi_rth_cryptography_openssl.py", "pyinstaller-hooks-contrib", "2026.11"),
                                      ("pyi_rth_inspect.py", "pyinstaller", "6.22.3")]:
         payload = b"hook, copyright 2024: " + component.encode()
         identity = {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
-        notice = {"path": "licenses/installed/runtime-hooks/" + name, **identity}
-        assert (tmp_path / "brewdoc" / notice["path"]).read_bytes() == payload, "the license asks for the original text"
+        notice = {"path": "licenses/LICENSES.txt", "heading": "licenses/installed/runtime-hooks/" + name}
+        assert (tmp_path / "brewdoc" / notice["heading"]).read_bytes() == payload, "the license asks for the original text"
         expected.append({"name": name, "component": component, "version": version, **identity, "notice": notice})
-    assert (hooks, retained) == (expected, [row["notice"] for row in expected]), "each notice is bound to its tool"
+    assert hooks == expected, "each notice is bound to its tool"
 
 
 def test_foreign_libraries_and_unknown_hooks_never_enter_the_bundle(tmp_path, monkeypatch):
@@ -304,6 +379,22 @@ def test_changed_hook_evidence_writes_no_notice(tmp_path, monkeypatch):
     assert (actual, (tmp_path / "brewdoc").exists()) == ({name: row[-1] for name, row in rows.items()}, False), "a notice must match its hook"
 
 
+def test_all_notices_share_one_file_with_every_text_complete(tmp_path):
+    # GIVEN two packages with the same license, one own text without a final line break, and the source record
+    texts = {"installed/a/LICENSE": b"MIT\r\n", "installed/b/LICENSE": b"MIT\r\n", "supplemental/c/NOTICE": "© C".encode(),
+             "supplemental/provenance.json": b"{}\n"}
+    for name, payload in texts.items():
+        (tmp_path / "licenses" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "licenses" / name).write_bytes(payload)
+    # WHEN the build merges them
+    BUILDER.merge_notices(tmp_path / "licenses")
+    # THEN each different text stands once and unchanged below the names of all its files
+    actual = {path.relative_to(tmp_path).as_posix(): path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    assert actual == {"licenses/provenance.json": b"{}\n", "licenses/LICENSES.txt": BUILDER.NOTICES_HEADER.encode() + (
+        "\n===== licenses/installed/a/LICENSE\n===== licenses/installed/b/LICENSE\n\nMIT\r\n\n"
+        "\n===== licenses/supplemental/c/NOTICE\n\n© C\n").encode()}, "the licenses ask for their complete text"
+
+
 # Archives
 
 
@@ -344,6 +435,18 @@ def test_archive_names_stay_inside_the_single_bundle_folder():
     actual = {name: refusal(BUILDER.relative_name, name) for name in [*unsafe, "brewdoc/file"]}
     # THEN only the ordinary one passes
     assert actual == {**{name: "Unsafe standalone path: " + name for name in unsafe}, "brewdoc/file": "accepted"}, "no name may escape"
+
+
+def test_archives_are_smaller_than_plain_gzip_and_open_everywhere():
+    # GIVEN tables, text and random bytes, which need different code tables, and the smallest inputs
+    table = b"".join(struct.pack("<HH", number % 700, number) for number in range(60000))
+    data = table + (CHECKOUT / "uv.lock").read_bytes() + random.Random(1).randbytes(100_000) + table[:99_999]
+    # WHEN the build compresses them twice
+    packed = [BUILDER.compress_gzip(data) for _again in range(2)]
+    # THEN the bytes repeat, an ordinary reader restores the data, and the file is smaller than from Python's own writer
+    assert (packed[0] == packed[1], gzip.decompress(packed[0]) == data, len(packed[0]) < len(gzip.compress(data, 9)) - 1000,
+            [gzip.decompress(BUILDER.compress_gzip(small)) for small in (b"", b"a")]) == (True, True, True, [b"", b"a"]), (
+        "every system unpacks gzip, so only the encoder may change")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="A Windows bundle has no symbolic links")
@@ -498,16 +601,24 @@ def test_manifest_accepts_only_complete_seals_of_reviewed_targets():
         """Add records to the inventory."""
         return "0.7.1", {"inventory": {**native_manifest("0.7.1")["inventory"], **records}}
 
+    def notice(path):
+        """Name the notice of one hook in an archive that holds only LICENSES.txt."""
+        hook = {"name": "pyi_rth_inspect.py", "notice": {"path": path}}
+        return "0.7.1", {**inventory(**{"brewdoc/licenses/LICENSES.txt": file})[1], "runtime": {"native_hooks": [hook]}}
+
     rows = {
         "smoke": (("0.7.1", {}), "accepted"), "old smoke": (("0.3.1", {}), "accepted"), "full": (("0.7.1", full), "accepted"),
         "old full": (("0.3.1", {**full_fields(OLD_SUFFIXES, False), "python": "3.12.14"}), "accepted"),
-        "target": (("0.7.1", {"target": "linux-arm64"}), identity), "python": (("0.7.1", {"python": "3.12.3"}), identity),
+        **{target: (("0.7.1", {"target": target}), "accepted") for target in BUILDER.TARGETS},
+        "target": (("0.7.1", {"target": "linux-riscv64"}), identity), "python": (("0.7.1", {"python": "3.12.3"}), identity),
         "old python": (("0.12.0", {"python": "3.12.14"}), identity), "version": (("0.07.1", {}), identity),
         "source": (("0.7.1", {"source_sha": "f" * 39}), "Invalid standalone source or artifact hash"),
         "archive": (("0.7.1", {"archive": {"filename": "../external", "bytes": 1, "sha256": SHA["a"]}}), "Invalid standalone archive identity"),
         "executable": (("0.7.1", {"executable": "brewdoc/other"}), "Invalid standalone executable path"),
         "no root": (("0.7.1", {"inventory": {"brewdoc/brewdoc": file}}), "Standalone inventory has no root directory"),
         "no executable": (("0.7.1", {"inventory": {"brewdoc": {"kind": "directory", "mode": 0o755}}}), "Standalone inventory has no executable"),
+        "notice": (notice("licenses/LICENSES.txt"), "accepted"),
+        "no notice": (notice("licenses/installed/runtime-hooks/pyi_rth_inspect.py"), "Standalone archive lacks the notice of pyi_rth_inspect.py"),
         "alias": (inventory(**{"brewdoc/a": file, "brewdoc/A": file}), "Ambiguous standalone inventory or invalid mode"),
         "mode": (inventory(**{"brewdoc/a": {**file, "mode": 0o4755}}), "Ambiguous standalone inventory or invalid mode"),
         "file": (inventory(**{"brewdoc/a": {**file, "sha256": "x"}}), "Invalid standalone file identity"),
@@ -545,7 +656,7 @@ def native_record(folder, target="linux-x64", version="0.7.1", *, inspection=Non
     manifest["inventory"] = BUILDER.archive_bundle(root, asset, "zip" if windows else "tar.gz")
     manifest["archive"].update(bytes=asset.stat().st_size, sha256=BUILDER.digest(asset))
     report = {"schema": 1, "verdict": "PASS", "source_sha": manifest["source_sha"], "version": version, "target": target,
-              "archive_sha256": manifest["archive"]["sha256"], "verification_scope": manifest["verification_scope"], "self_check": 38,
+              "archive_sha256": manifest["archive"]["sha256"], "verification_scope": manifest["verification_scope"], "self_check": 39,
               "fixtures": [], "probes": ["epub2", "formula"],
               **({"inspection": VERIFIER.expected_inspection_result(inspection)} if inspection else {})}
     BUILDER.write_json(folder / target / "manifest.json", manifest)
@@ -561,7 +672,7 @@ def test_archive_is_accepted_only_with_the_complete_report_of_its_native_check(t
     foreign, incomplete = "Standalone artifact lacks matching native acceptance", "Standalone synthetic smoke verification is incomplete"
     evidence = "Consumer inspection evidence differs from its sealed packet"
     rows = {"verdict": ("old", {"verdict": "FAIL"}, foreign), "source": ("old", {"source_sha": "d" * 40}, foreign),
-            "archive": ("old", {"archive_sha256": SHA["b"]}, foreign), "self-check": ("old", {"self_check": 37}, incomplete),
+            "archive": ("old", {"archive_sha256": SHA["b"]}, foreign), "self-check": ("old", {"self_check": 38}, incomplete),
             "corpus": ("old", {"fixtures": [{"path": "corpus.pdf"}]}, incomplete), "probe": ("old", {"probes": ["epub2"]}, incomplete),
             "scope": ("old", {"verification_scope": "full"}, "Standalone verification scope differs from its manifest"),
             "unexpected inspection": ("old", {"inspection": {}}, "Unexpected inspection verification without a sealed packet"),
@@ -582,9 +693,9 @@ def test_archive_is_accepted_only_with_the_complete_report_of_its_native_check(t
     assert actual == {**{name: row[-1] for name, row in rows.items()}, "bytes": "Standalone accepted archive changed"}, "a PASS alone proves nothing"
 
 
-def test_release_needs_all_three_targets_of_one_source(tmp_path, monkeypatch):
-    # GIVEN three accepted archives, written on a host with Windows line ends
-    records = {target: native_record(tmp_path / "complete", target) for target in ("linux-x64", "macos-arm64", "windows-x64")}
+def test_release_needs_every_target_of_one_source(tmp_path, monkeypatch):
+    # GIVEN one accepted archive per target, written on a host with Windows line ends
+    records = {target: native_record(tmp_path / "complete", target) for target in BUILDER.TARGETS}
     write = Path.write_text
     monkeypatch.setattr(Path, "write_text", lambda path, text, encoding=None, errors=None, newline=None: write(
         path, text, encoding=encoding, errors=errors, newline=newline or "\r\n"))
@@ -605,16 +716,17 @@ def test_release_needs_all_three_targets_of_one_source(tmp_path, monkeypatch):
 def test_release_refuses_a_missing_repeated_or_foreign_target(tmp_path):
     # GIVEN folders in which one target is missing, repeated or of another source
     full = full_fields(OLD_SUFFIXES + (".odt", ".odp", ".eml", ".md", ".txt"))
-    folders = {"missing": [{}, {}], "source": [{}, {}, {"source_sha": "b" * 40}], "scope": [{}, {}, full], "wheel": [{}, {}, {"wheel_sha256": SHA["a"]}]}
+    others = [{}] * (len(BUILDER.TARGETS) - 1)
+    folders = {"missing": others, "source": [*others, {"source_sha": "b" * 40}], "scope": [*others, full], "wheel": [*others, {"wheel_sha256": SHA["a"]}]}
     for name, changes in folders.items():
-        for target, change in zip(("linux-x64", "macos-arm64", "windows-x64"), changes, strict=False):
+        for target, change in zip(BUILDER.TARGETS, changes, strict=False):
             native_record(tmp_path / name, target, **change)
     native_record(tmp_path / "repeated/first")
     native_record(tmp_path / "repeated/second")
     # WHEN each folder becomes a release
     actual = {name: refusal(BUILDER.aggregate, tmp_path / name, tmp_path / "release") for name in (*folders, "repeated")}
     # THEN nothing is prepared for publication
-    one = "Standalone release requires three native targets with one source identity"
+    one = "Standalone release requires every native target with one source identity"
     assert (actual, (tmp_path / "release").exists()) == (
         {**dict.fromkeys(folders, one), "repeated": "Unknown or duplicated standalone target"}, False), "a release is complete or absent"
 
@@ -852,7 +964,7 @@ def test_verified_archive_runs_every_check_and_its_report_admits_the_release(tmp
     BUILDER.write_json(output / "manifest.json", manifest)
     BUILDER.write_json(bundle / "ci-package/manifest.json", {"version": "0.7.1", "checkout_sha": "a" * 40})
     settled = subprocess.CompletedProcess([], 0, b'{"acquisition": {"capture_status": "settled"}}\n', b"")
-    fixed = {("--self-check",): subprocess.CompletedProcess([], 0, ("self-check: ok (38 checks)" + os.linesep).encode(), b""),
+    fixed = {("--self-check",): subprocess.CompletedProcess([], 0, ("self-check: ok (39 checks)" + os.linesep).encode(), b""),
              ("--url", BUILDER.PUBLIC_PAGE, "--timeout", "30"): tls_answer(None, 0),
              ("--url", "https://self-signed.badssl.com/", "--timeout", "30"): tls_answer("tls"),
              ("--url", BUILDER.PUBLIC_PAGE, "--render-js", "--timeout", "5"): settled}

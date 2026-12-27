@@ -282,7 +282,7 @@ def native_verification(native, result):
     """Return what the consumer of one native archive reports."""
     windows = {"exited_owner": {"code": 1, "stdout_bytes": 0, "stderr_bytes": 0}, "job": {"kind": "ready"}}
     return {"schema": 1, "verdict": "PASS", "verification_scope": "smoke", "source_sha": native["source_sha"], "version": native["version"],
-            "target": native["target"], "archive_sha256": native["archive"]["sha256"], "self_check": 38,
+            "target": native["target"], "archive_sha256": native["archive"]["sha256"], "self_check": 39,
             "probes": ["epub2", "formula"], "fixtures": [], "https": {"file_ok": True, "acquisition": {"capture_status": "static"}},
             "invalid_tls": {"acquisition": {"refusal_stage": "tls"}}, "inspection": result,
             "children": {"dns": ["127.0.0.1"], "worker": {}} | (windows if native["target"] == "windows-x64" else {}),
@@ -327,7 +327,7 @@ def npm_consumer(target, npm, native, result, mode="local"):
     """Return what one npm host reports about a global installation and npx."""
     epub = next(row for row in native["probes"] if row["probe"] == "epub2")
     probe = {"probe": "epub2", "path": epub["path"], "markdown_sha256": epub["markdown_sha256"]}
-    consumer = {"self_check": 38, "selected_package": NPM.PACKAGES[target], "fixtures": [], "inspection": result}
+    consumer = {"self_check": 39, "selected_package": NPM.PACKAGES[target], "fixtures": [], "inspection": result}
     return {"schema": 1, "verdict": "PASS", "verification_scope": "smoke", "mode": mode, "target": target, "version": npm["version"],
             "source_sha": npm["source_sha"], "node": npm["node"], "npm": npm["npm"],
             "packages": {row["metadata"]["name"]: row["integrity"] for row in npm["packages"]},
@@ -472,7 +472,7 @@ def test_every_script_call_in_the_workflows_fits_the_parser_of_its_script(monkey
         accepted.setdefault(name, []).append(place)
     # THEN a renamed option or operation cannot reach a release run
     assert {name: len(places) for name, places in accepted.items()} == {
-        "build_npm": 7, "build_standalone": 4, "pypi_consumer": 1, "release_assets": 9, "release_guide": 3, "verify_homebrew": 1,
+        "build_npm": 8, "build_standalone": 4, "program_image": 2, "pypi_consumer": 1, "release_assets": 9, "release_guide": 3, "verify_homebrew": 1,
         "verify_install": 5}, "each call must be found and accepted, a new one needs a new count"
 
 
@@ -598,11 +598,11 @@ def test_release_reuses_the_unchanged_files_of_the_producer(current):
         {name: (number, "sha256:" + hashlib.sha256(payload).hexdigest()) for number, (name, payload) in enumerate(current.transports.items(), 1)}), \
         "the receipt must name the real producer"
     names = [WHEEL, SDIST, "binaries.json", *(row["archive"]["filename"] for row in current.targets.values()), "npm-manifest.json",
-             *(row["filename"] for row in current.npm["packages"])]
+             *(row["filename"] for row in current.npm["packages"]), "install.sh"]
     assert current.manifest == {
         "schema": 1, "repository": "kochetkov-ma/brewdoc", "version": PROJECT_VERSION, "tag": TAG, "source_sha": current.source_sha,
         "assets": {name: RELEASE.identity(current.folder / name) for name in names}, "npm": True, "inspection": current.descriptor,
-        "producer": producer, "body": {"bytes": len(BODY), "sha256": hashlib.sha256(BODY).hexdigest()}}, "the manifest must list ten files"
+        "producer": producer, "body": {"bytes": len(BODY), "sha256": hashlib.sha256(BODY).hexdigest()}}, "the manifest must list every file"
     assert (sorted(path.name for path in current.folder.iterdir()), current.outputs.read_text(encoding="utf-8")) == (
         sorted([*names, "SHA256SUMS", "release-manifest.json", "staged-body.md"]),
         f"version={PROJECT_VERSION}\ntag={TAG}\nsource_sha={current.source_sha}\n"), "nothing else may be uploaded"
@@ -709,7 +709,7 @@ def test_prepare_refuses_files_that_do_not_belong_to_the_package(tmp_path, githu
         "commit": (part("bundle", edited(inputs["bundle"], "ci-package/manifest.json", lambda value: value.update(checkout_sha="b" * 40))),
                    "Package source or version differs from checkout"),
         "empty body": (lambda work: {"body": write(work / "body.md", b"")}, "Missing, linked or oversized release asset"),
-        "no npm": (lambda _work: {"npm": None}, "The new release requires all three npm packages")}
+        "no npm": (lambda _work: {"npm": None}, "The new release requires every npm package")}
     actual = {}
     # WHEN each set is prepared
     for name, (change, _message) in rows.items():
@@ -732,12 +732,15 @@ def test_sealed_folder_is_checked_again_before_each_remote_step(tmp_path, github
     identity, package = "Release tag, repository or source differs", "Inspection packet differs from the independent package descriptor"
     rows = {
         "unchanged": ({}, "accepted"), "wheel": ({WHEEL: b"x" * current.uploads[WHEEL]["bytes"]}, "Release asset bytes changed"),
+        "installer": ({"install.sh": b"x" * current.uploads["install.sh"]["bytes"], **manifest(assets=current.manifest["assets"] | {
+            "install.sh": {"bytes": current.uploads["install.sh"]["bytes"], "sha256": hashlib.sha256(
+                b"x" * current.uploads["install.sh"]["bytes"]).hexdigest()}})}, "Sealed install script differs from its archives"),
         "extra file": ({"extra.zip": b"other"}, "Release directory has missing or unexpected files"),
         "body": ({"staged-body.md": b"other"}, "Staged release body changed"), "sums": ({"SHA256SUMS": b"other"}, "Release checksums changed"),
         "no Windows": ({windows: None, **manifest(assets=kept), "SHA256SUMS": RELEASE.checksums(kept).encode()}, "Sealed native archive differs"),
         "extra asset": (manifest(assets=current.manifest["assets"] | {"extra.zip": {"bytes": 5, "sha256": "f" * 64}}),
                         "Sealed release asset set differs"),
-        "no npm": (manifest(npm=False), "The new release requires all three npm packages"), "repository": (manifest(repository="fork/brewdoc"), identity),
+        "no npm": (manifest(npm=False), "The new release requires every npm package"), "repository": (manifest(repository="fork/brewdoc"), identity),
         "no descriptor": (edited(folder, seal, lambda value: value.pop("inspection")),
                           "Required release inspection descriptor is missing or malformed"),
         "foreign native": (edited(folder, "binaries.json", lambda value: value["targets"]["linux-x64"].update(
@@ -856,11 +859,12 @@ def test_staging_resumes_only_an_identical_release(github, current):
     removed = [github.assets.pop()["name"] for _count in range(2)]
     resumed = (RELEASE.stage(current.folder, current.manifest), github.writes)
     other = {WHEEL: b"x" * current.uploads[WHEEL]["bytes"]}
+    files = len(current.uploads)
     body, bytes_differ = "Existing release staged body differs", "Existing release asset bytes differ"
-    rows = {"draft body": (True, {"body": "other"}, {}, 12, body), "draft bytes": (True, {}, other, 12, bytes_differ),
-            "public body": (False, {"body": "other"}, {}, 12, body), "public bytes": (False, {}, other, 12, "Public asset bytes differ"),
-            "public part": (False, {}, {}, 11, "Release asset set is incomplete"), "complete draft": (True, {}, {}, 12, "accepted"),
-            "complete public": (False, {}, {}, 12, "accepted")}
+    rows = {"draft body": (True, {"body": "other"}, {}, files, body), "draft bytes": (True, {}, other, files, bytes_differ),
+            "public body": (False, {"body": "other"}, {}, files, body), "public bytes": (False, {}, other, files, "Public asset bytes differ"),
+            "public part": (False, {}, {}, files - 1, "Release asset set is incomplete"), "complete draft": (True, {}, {}, files, "accepted"),
+            "complete public": (False, {}, {}, files, "accepted")}
     actual = {}
     # WHEN staging runs again
     for name, (draft, change, remote, count, _message) in rows.items():
@@ -878,8 +882,8 @@ def test_publication_needs_the_complete_draft_and_unchanged_local_files(tmp_path
     # GIVEN drafts with a missing file or another text, a manifest without npm, and local files that change after staging
     manifest, folder = current.manifest, variant(current.folder, tmp_path / "folder", {})
     actual = {}
-    for name, (change, count, sealed) in {"part": ({}, 11, manifest), "body": ({"body": "other"}, 12, manifest),
-                                          "no npm": ({}, 12, manifest | {"npm": False})}.items():
+    for name, (change, count, sealed) in {"part": ({}, -1, manifest), "body": ({"body": "other"}, None, manifest),
+                                          "no npm": ({}, None, manifest | {"npm": False})}.items():
         github.publish(current, draft=True)
         github.release |= change
         github.assets = github.assets[:count]
@@ -897,7 +901,7 @@ def test_publication_needs_the_complete_draft_and_unchanged_local_files(tmp_path
     actual["changed"] = refusal(RELEASE.main, ["stage-publish", "--input", str(folder), "--tag", TAG, "--source-sha", current.source_sha])
     # THEN nothing becomes visible
     assert (actual, github.writes) == ({"part": "Release asset set is incomplete", "body": "Release body differs from admitted staged body",
-        "no npm": "The new release requires all three npm packages", "changed": "Release asset bytes changed"}, []), "a public release is final"
+        "no npm": "The new release requires every npm package", "changed": "Release asset bytes changed"}, []), "a public release is final"
 
 
 def test_public_download_stays_on_the_artifact_hosts_and_inside_its_size(tmp_path, github):
@@ -978,7 +982,7 @@ def test_native_report_must_prove_every_check_of_the_same_release(current):
     rows = {
         **{target: ((target, lambda native, report: None), "accepted") for target in RELEASE.TARGETS},
         **{f"changed {key}": (("linux-x64", lambda _native, report, key=key, value=value: report.update({key: value})), differs) for key, value in {
-            "self_check": 37, "verdict": "FAIL", "source_sha": "b" * 40, "archive_sha256": "d" * 64, "probes": ["epub2"],
+            "self_check": 38, "verdict": "FAIL", "source_sha": "b" * 40, "archive_sha256": "d" * 64, "probes": ["epub2"],
             "fixtures": [{"path": "foreign.pdf"}], "target": "macos-arm64"}.items()},
         "scope": (("linux-x64", lambda _native, report: report.update(verification_scope="full")), "Native consumer verification scope differs"),
         "no inspection": (("linux-x64", lambda _native, report: report.pop("inspection")), packet),
@@ -1048,7 +1052,7 @@ def test_npm_report_must_prove_both_ways_to_start_the_published_packages(current
         "integrity": (lambda report: report["packages"].update(brewdoc="sha512-other"), identity),
         "no npx": (lambda report: report["consumers"].pop("npx"), identity),
         "scope": (lambda report: report.update(verification_scope="full"), "npm consumer verification scope differs"),
-        "self-check": (lambda report: report["consumers"]["npx"].update(self_check=37), smoke),
+        "self-check": (lambda report: report["consumers"]["npx"].update(self_check=38), smoke),
         "other package": (lambda report: report["consumers"]["global"].update(selected_package="brewdoc-darwin-arm64"), smoke),
         "no conversion": (lambda report: report["consumers"]["global"].update(probes=[]), smoke),
         "no global inspection": (lambda report: report["consumers"]["global"].pop("inspection"), packet),
@@ -1084,7 +1088,7 @@ def test_reports_of_the_first_releases_with_eleven_documents_still_pass(current)
         records[target] = (native, report)
     refused = {"javascript": {"acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}}
     package = NPM.PACKAGES["linux-x64"]
-    consumer = {"self_check": 38, "selected_package": package, "atomic_refusal": True, "help_sha256": "e" * 64, "fixtures": fixtures}
+    consumer = {"self_check": 39, "selected_package": package, "atomic_refusal": True, "help_sha256": "e" * 64, "fixtures": fixtures}
     npm = current.npm | facts
     report = RELEASE.read_json(current.evidence / "linux-x64/npm-public.json") | facts | {"consumers": dict.fromkeys(("global", "local", "npx"), consumer)}
     manifest = {"version": "0.3.0", "source_sha": current.source_sha}
@@ -1126,7 +1130,7 @@ def test_public_admission_reads_every_channel_and_consumer(tmp_path, github, cur
         **{f"no {name}": ({"files": {name: None}}, missing) for name in (
             "linux-x64/npm-public.json", "macos-arm64/npm-public.json", "windows-x64/verification.json", "npm-public-registry.json")},
         "no Windows": ({"files": {f"windows-x64/{name}.json": None for name in ("archive.download", "verification")}},
-                       "Public acceptance requires exactly three native report directories"),
+                       "Public acceptance requires exactly one native report directory per target"),
         "npm bytes": (report("npm-public-registry.json", packages={}), "Central public npm byte evidence differs"),
         "no wheel": ({"files": {"pypi-wheel.json": None}}, routes), "no sdist": ({"files": {"pypi-sdist.json": None}}, routes),
         "same route": (report("pypi-sdist.json", route="wheel"), python), "Python commit": (report("pypi-sdist.json", source_sha="e" * 40), python),
@@ -1152,7 +1156,7 @@ def test_public_admission_reads_every_channel_and_consumer(tmp_path, github, cur
         "schema": 1, "version": PROJECT_VERSION, "source_sha": current.source_sha, "pypi": {"published": True},
         "github": {"assets": {name: current.uploads[name] for name in (row["archive"]["filename"] for row in current.targets.values())}},
         "npm": {"packages": {row["metadata"]["name"]: {"version": PROJECT_VERSION, "integrity": row["integrity"]} for row in current.npm["packages"]}},
-        "consumers": {"linux-x64": unix, "windows-x64": {"native": "PASS"}, "macos-arm64": unix}, "inspection": current.descriptor,
+        "consumers": {target: unix if target in NPM.PACKAGES else {"native": "PASS"} for target in current.targets}, "inspection": current.descriptor,
         "pypi_consumers": {"wheel": "PASS", "sdist": "PASS"}}, "every channel needs its own proof"
     assert (actual, github.writes) == ({name: message for name, (_change, message) in rows.items()}, []), "one missing proof stops the release"
 
@@ -1163,6 +1167,8 @@ def test_final_notes_are_only_the_guide_of_the_admitted_release(tmp_path, github
     guide, availability = RELEASE.helper("release_guide"), tmp_path / "availability.json"
     RELEASE.write_json(availability, RELEASE.admit_public(current.folder, current.manifest, current.evidence, inspection=current.descriptor))
     text = guide.render(guide.admit(current.checkout, current.folder / "binaries.json", current.folder / "npm-manifest.json", "public", availability))
+    assert [line for line in text.splitlines() if line.startswith("npm/npx: ")] == [
+        "npm/npx: Linux x64/glibc, macOS ARM64, Linux ARM64/glibc, Alpine x64 and Alpine ARM64."], "notes name every system with a public package"
     body, other = write(tmp_path / "public-body.md", text.encode()), write(tmp_path / "other.md", b"Unverified claims.\n")
     partial = variant(current.evidence, tmp_path / "partial", {"pypi-sdist.json": None})
 

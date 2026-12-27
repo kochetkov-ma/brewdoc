@@ -30,9 +30,9 @@ def release(tmp_path):
     (tmp_path / "src/brewdoc").mkdir(parents=True)
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n', encoding="utf-8")
     (tmp_path / "src/brewdoc/__init__.py").write_text('__version__ = "1.2.3"\n', encoding="utf-8")
-    targets = {"linux-x64": {"archive": "tar.gz", "render_js": True, "verification_floor": "Ubuntu 22.04, glibc 2.35"},
-               "windows-x64": {"archive": "zip", "render_js": False, "verification_floor": "Windows"},
-               "macos-arm64": {"archive": "tar.gz", "render_js": True, "verification_floor": "macOS"}}
+    targets = {"linux-x64": {"archive": "tar.gz", "label": "Linux x64/glibc", "render_js": True, "verification_floor": "Ubuntu 22.04, glibc 2.35"},
+               "windows-x64": {"archive": "zip", "label": "Windows x64", "render_js": False, "verification_floor": "Windows"},
+               "macos-arm64": {"archive": "tar.gz", "label": "macOS ARM64", "render_js": True, "verification_floor": "macOS"}}
     policy = {"schema": 1, "python": "3.12.16", "targets": targets,
               "release_notes_version": "1.2.3", "release_features": ["Accepted conversion"],
               "signing": {"linux": "Checksums", "windows": "Unsigned", "macos": "Ad hoc"},
@@ -308,7 +308,7 @@ def test_notes_link_every_section_and_offer_only_admitted_channels(release, caps
         0, "", " | ".join(f"[{title}](#user-content-{name})" for name, title in names), names,
         ['python -m pip install "brewdoc==1.2.3"', 'uv tool install --python 3.12 "brewdoc==1.2.3"',
          'pipx install --python 3.12 "brewdoc==1.2.3"', *npm, "brewdoc --self-check", "brewdoc file.pdf --out file.md"],
-        [*archives, "SHA256SUMS"], ["README.md", "INSTALL.md", "FORMATS.md"], condition, 1), "users must find commands that work"
+        [*archives, "SHA256SUMS", "install.sh"], ["README.md", "INSTALL.md", "FORMATS.md"], condition, 1), "users must find commands that work"
 
 
 def test_notes_refuse_a_navigation_link_that_would_not_scroll(release):
