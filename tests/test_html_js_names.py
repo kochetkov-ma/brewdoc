@@ -388,6 +388,12 @@ DOM_REPAIRS = {
         "const seen=[t.value,t.innerHTML];t.textContent='</textarea><h1>4</h1> &amp;';t.title='a &lt; \"b\"';d.append(t);d.innerHTML+='';out([...seen,d.innerHTML,d.firstChild.title,d.firstChild.textContent])",
         ["<b> &amp; <i>x</i>", "&lt;b&gt; &amp;amp; &lt;i&gt;x&lt;/i&gt;",
          '<textarea title="a &amp;lt; &quot;b&quot;">&lt;/textarea&gt;&lt;h1&gt;4&lt;/h1&gt; &amp;amp;</textarea>', 'a &lt; "b"', "</textarea><h1>4</h1> &amp;"]),
+    "lists-that-stay-current": (ITEMS + "const t=d.getElementsByTagName('li'),k=d.getElementsByClassName('row'),count=()=>seen.push([t.length,k.length]);a.className='row';"
+        "c.setAttribute('class','new row');count();b.innerHTML='<ul><li class=row>4</li></ul>';count();while(k.length)k[0].classList.remove('row');count();"
+        "for(let i=t.length-1;i>1;i--)t[i].remove();count();while(t.length)t[0].parentNode.removeChild(t[0]);count();see();"
+        "d.innerHTML='<table><tr><tr><tr></table><form><input name=q><p><input></form>';const rows=d.querySelector('table').rows,fields=d.querySelector('form').elements;"
+        "while(rows.length>1)d.querySelector('table').deleteRow(1);seen.push(rows.length,fields.q===fields[0]);while(fields.length)fields[0].remove();out([...seen,fields.q===undefined])",
+        [[3, 2], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
@@ -535,6 +541,8 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
         "read": "for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName",
         "insert": "for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length",
         "remove-from-the-end": "for(let i=d.childNodes.length-1;i>=20000;i--)d.childNodes[i].remove();n=d.children.length",
+        "found-by-tag": "const l=d.getElementsByTagName('b');for(let i=0;i<10000;i++){l[0].remove();n+=l.length>0}",
+        "found-by-class": "const l=d.getElementsByClassName('row');for(let i=0;i<5000;i++)d.children[i].className='row';while(l.length){l[0].classList.remove('row');n++}",
         "remove-from-the-start": "while(d.childNodes.length){d.removeChild(d.childNodes[0]);n++}",
     }
     source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b'),seen=[];"
@@ -544,7 +552,7 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
     # THEN no loop reaches the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
-        "20000,40000,20000,20000", "settled", []), "a list that is built again after each change makes such a loop quadratic"
+        "20000,40000,20000,10000,5000,10000", "settled", []), "a list that is built again after each change makes such a loop quadratic"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"

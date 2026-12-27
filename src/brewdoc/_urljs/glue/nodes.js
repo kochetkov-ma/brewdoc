@@ -97,17 +97,23 @@
     item(index) { return this[index >>> 0] ?? null; }
     forEach(visit, self) { for (let index = 0; index < this.length; index++) applyFunction(visit, self, [this[index], index, this]); }
     includes(node) {
-      const { parent, elements } = weakGet(listStates, this);
+      const { parent, elements, fits, build } = weakGet(listStates, this);
+      if (build) { for (let index = 0; index < this.length; index++) if (this[index] === node) return true; return false; }
+      if (fits) return !!node && node.nodeType === 1 && fits(node) && inside(parent, node, Infinity);
       return !!node && node.parentNode === parent && (!elements || node.nodeType === 1);
     }
   }
+  const liveView = state => {
+    const view = new Proxy(create(LiveNodes.prototype), state);
+    weakSet(listStates, view, state);
+    return view;
+  };
   const childList = (parent, elements) => {
     const held = parent[LIVE] ??= { __proto__: null, all: null, elements: null };
     const name = elements ? 'elements' : 'all';
     if (!held[name]) {
-      const state = new ChildList(parent, elements), view = new Proxy(create(LiveNodes.prototype), state);
-      weakSet(listStates, view, state);
-      held[name] = { __proto__: null, state, view };
+      const state = new ChildList(parent, elements);
+      held[name] = { __proto__: null, state, view: liveView(state) };
     }
     return held[name].view;
   };
@@ -196,30 +202,208 @@
     } });
     break;
   }
-  // The finders of LinkeDOM, without the inside of templates.
-  const below = (parent, fits, one) => {
-    const found = new NodeList();
-    for (let node = parent[NEXT]; node !== parent[END]; node = node[NEXT]) {
-      if (node.nodeType !== 1) continue;
-      if (fits(node)) { if (one) return node; found.push(node); }
-      if (isTemplate(node)) node = node[END];
+  // Lists of all matching elements below a node stay current too. Each keeps its size and one place in the links with the
+  // number of hits up to it. A change tells the eight lists read last how many hits it moves, so loops over them stay linear.
+  const found = hostList(), LISTS = 8, STEPS = 256, UNREAD = 16;
+  let unread = 0, treeChanges = 0;
+  const inside = (root, node, limit) => {
+    for (node = node.parentNode; node && limit-- > 0; node = node.parentNode) {
+      if (node === root) return true;
+      if (isTemplate(node)) return false;
     }
-    return one ? null : found;
+    return node ? null : false;
+  };
+  const stepBack = node => {
+    if (node.nodeType === -1 && isTemplate(node[START])) return node[START];
+    node = node[PREV];
+    while (node.nodeType === 2) node = node[PREV];
+    return node;
+  };
+  class FoundList extends ChildList {
+    constructor(parent, name, fits) { super(parent, true); this.name = name; this.fits = fits; this.known = false; }
+    forget() { this.size = -1; this.at = 0; this.node = this.parent; }
+    fresh() {
+      unread = 0;
+      if (this.known) return this;
+      this.forget();
+      if (building) return this;
+      if (found.length === LISTS) {
+        found[0].known = false;
+        for (let index = 1; index < LISTS; index++) found[index - 1] = found[index];
+        found.length--;
+      }
+      found.push(this);
+      this.known = true;
+      return this;
+    }
+    isHit(node) { return node.nodeType === 1 && node !== this.parent && this.fits(node); }
+    after(node) {
+      node = (isTemplate(node) ? node[END] : node)[NEXT];
+      return node === this.parent[END] ? null : node;
+    }
+    count() {
+      if (this.size < 0) {
+        let size = this.at;
+        for (let node = this.after(this.node); node; node = this.after(node)) if (this.isHit(node)) size++;
+        this.size = size;
+      }
+      return this.size;
+    }
+    read(index) {
+      const wanted = index + 1;
+      let way = greatest(wanted - this.at, this.at - wanted);
+      if (this.size >= 0) {
+        if (wanted > this.size) return undefined;
+        if (this.size - wanted < way) { way = this.size - wanted; this.at = this.size; this.node = this.parent[END]; }
+      }
+      if (wanted < way) { this.at = 0; this.node = this.parent; }
+      while (this.at < wanted) {
+        const next = this.after(this.node);
+        if (!next) { this.size = this.at; return undefined; }
+        this.node = next;
+        if (this.isHit(next)) this.at++;
+      }
+      while (this.at > wanted || !this.isHit(this.node)) {
+        if (this.isHit(this.node)) this.at--;
+        this.node = stepBack(this.node);
+      }
+      return this.node;
+    }
+    // `sign` hits per hit joined or left between two places that stay. Elsewhere the place is lost, but not the size.
+    move(hits, before, after) {
+      if (this.size >= 0) this.size += hits;
+      if (this.node === after || this.node === this.parent[END]) this.at += hits;
+      else if (this.node !== before && getEnd(this.node) !== before && this.node !== this.parent) { this.at = 0; this.node = this.parent; }
+    }
+    // The fields of a form also answer by their names.
+    named(target, key) {
+      if (!this.byName || !key || typeof key !== 'string' || key in target) return undefined;
+      this.fresh();
+      for (let node = this.after(this.parent); node; node = this.after(node))
+        if (this.isHit(node) && (rawAttribute(node, 'id') === key || rawAttribute(node, 'name') === key)) return node;
+      return undefined;
+    }
+    get(target, key) { return super.get(target, key) ?? this.named(target, key); }
+    has(target, key) { return super.has(target, key) || !!this.named(target, key); }
+  }
+  // Lists in an order of their own, such as the rows of a table, are built again after a change of the tree.
+  class BuiltList extends ChildList {
+    constructor(parent, build) { super(parent, true); this.build = build; this.changes = -1; this.items = null; }
+    fresh() {
+      if (this.changes !== treeChanges || building) { this.items = this.build(this.parent); this.changes = treeChanges; }
+      return this;
+    }
+    count() { return this.items.length; }
+    read(index) { return this.items[index]; }
+  }
+  const builtLists = new WeakMap();
+  const builtList = (parent, name, build) => {
+    let held = weakGet(builtLists, parent);
+    if (!held) weakSet(builtLists, parent, held = create(null));
+    return held[name] ??= liveView(new BuiltList(parent, build));
+  };
+  const forgetFound = () => {
+    for (let index = 0; index < found.length; index++) found[index].known = false;
+    found.length = 0;
+  };
+  // Called while the node stands in the tree: after it joins and before it leaves.
+  const noteChange = (node, sign) => {
+    treeChanges++;
+    if (!found.length) return;
+    if (changing) mixed = true;
+    if (++unread > UNREAD) { forgetFound(); return; }
+    const last = getEnd(node);
+    for (let index = 0; index < found.length; index++) { found[index].hits = 0; found[index].held = -1; found[index].whole = false; }
+    for (let next = node, steps = 0; ; next = next[NEXT]) {
+      if (++steps > STEPS) { forgetFound(); return; }
+      if (next.nodeType !== 2) for (let index = 0; index < found.length; index++) {
+        const list = found[index];
+        if (next === list.parent) list.whole = true;
+        else if (next.nodeType === 1 && list.fits(next)) list.hits++;
+        if (next === list.node) list.held = list.hits;
+      }
+      if (next === last) break;
+      if (isTemplate(next)) { next = next[END]; if (next === last) break; }
+    }
+    for (let index = 0; index < found.length; index++) {
+      const list = found[index];
+      if (list.whole || !list.hits && list.held < 0) continue;
+      if (list.held >= 0) {
+        if (list.size >= 0) list.size -= list.hits;
+        list.at -= list.held;
+        list.node = stepBack(node);
+        continue;
+      }
+      const within = inside(list.parent, node, STEPS);
+      if (within === null) { forgetFound(); return; }
+      if (within) list.move(sign * list.hits, stepBack(node), last[NEXT]);
+    }
+  };
+  // A new class moves an element in or out of the lists that ask for classes.
+  let changing = null, mixed = false;
+  const classChange = (element, work) => {
+    if (changing) { if (changing !== element) mixed = true; return work(); }
+    if (++unread > UNREAD) { forgetFound(); return work(); }
+    changing = element;
+    mixed = false;
+    const lists = hostList();
+    for (let index = 0; index < found.length; index++)
+      if (startsWith(found[index].name, 'class ')) lists.push({ __proto__: null, list: found[index], was: found[index].isHit(element) });
+    try { return work(); } finally {
+      changing = null;
+      for (let index = 0; index < lists.length; index++) {
+        const { list, was } = lists[index], hits = list.isHit(element) - was;
+        if (!hits || !list.known) continue;
+        const within = mixed ? null : inside(list.parent, element, STEPS);
+        if (within === null) { forgetFound(); break; }
+        if (within && list.node === element) { list.at += hits; if (list.size >= 0) list.size += hits; }
+        else if (within) list.move(hits, stepBack(element), null);
+      }
+    }
+  };
+  const watchClass = (owner, names, elementOf) => {
+    for (const name of names) {
+      const field = ownDescriptor(owner, name), key = field?.set ? 'set' : 'value', act = field?.[key];
+      if (act) defineProperty(owner, name, { ...field, [key](...given) {
+        const element = found.length ? elementOf(this, given[0]) : null;
+        return element ? classChange(element, () => applyFunction(act, this, given)) : applyFunction(act, this, given);
+      } });
+    }
+  };
+  const isClass = name => name === 'class' || name?.name === 'class';
+  for (const { prototype } of [Element$1, SVGElement$1]) {
+    watchClass(prototype, ['setAttribute', 'removeAttribute', 'setAttributeNode', 'removeAttributeNode'], (element, name) => isClass(name) ? element : null);
+    watchClass(prototype, ['className'], element => element);
+  }
+  watchClass(DOMTokenList.prototype, ['add', 'remove', 'toggle', 'replace'], list => list[OWNER_ELEMENT]);
+  watchClass(Attr$1.prototype, ['value'], attribute => attribute.name === 'class' ? attribute.ownerElement : null);
+  const findBelow = (parent, name, fits, byName = false) => {
+    for (let index = 0; index < found.length; index++)
+      if (found[index].parent === parent && found[index].name === name) return found[index].view;
+    const state = new FoundList(parent, name, fits);
+    state.byName = byName;
+    return state.view = liveView(state);
   };
   setMethod(ParentNode.prototype, 'getElementsByTagName', function (name) {
     const exact = asString(name), lower = lowerCase(exact);
-    return below(this, node => exact === '*' || node.localName === exact || node.localName === lower);
+    return findBelow(this, 'tag ' + exact, node => exact === '*' || node.localName === exact || node.localName === lower);
   });
   setMethod(ParentNode.prototype, 'getElementsByClassName', function (names) {
-    const all = asString(names).split(/\s+/).filter(Boolean);
-    return below(this, node => {
-      const held = all.length && rawAttribute(node, 'class');
-      return !!held && all.every(name => (' ' + held.replace(/\s/g, ' ') + ' ').includes(' ' + name + ' '));
+    const all = asString(names).split(/\s+/).filter(Boolean), parts = hostList();
+    for (let index = 0; index < all.length; index++) parts.push(' ' + all[index] + ' ');
+    return findBelow(this, 'class ' + all.join(' '), node => {
+      const held = parts.length && rawAttribute(node, 'class');
+      if (!held) return false;
+      const text = ' ' + held.replace(/\s/g, ' ') + ' ';
+      for (let index = 0; index < parts.length; index++) if (indexOfText(text, parts[index]) < 0) return false;
+      return true;
     });
   });
   setMethod(NonElementParentNode.prototype, 'getElementById', function (id) {
     const name = asString(id);
-    return name ? below(this, node => rawAttribute(node, 'id') === name, true) : null;
+    for (let node = this[NEXT]; name && node !== this[END]; node = (isTemplate(node) ? node[END] : node)[NEXT])
+      if (node.nodeType === 1 && rawAttribute(node, 'id') === name) return node;
+    return null;
   });
   const eachList = (parent, visit) => {
     const held = parent[LIVE];
@@ -234,6 +418,7 @@
     if (slotsWatched && weakGet(shadowRoots, parent)) slotsChanged(parent);
     if (parent[LIVE]) eachList(parent, list => { list.removed(node); });
     if (iterators.length) NodeIterator.leave(node);
+    noteChange(node, -1);
     setAdjacent(node[PREV], last[NEXT]);
     node[PREV] = last[NEXT] = node.parentNode = null;
     moCallback(node, parent);
@@ -244,6 +429,7 @@
     const next = before ?? parent[END];
     node.parentNode = parent;
     knownBoundaries(next[PREV], node, next);
+    noteChange(node, 1);
     moCallback(node, null);
   };
   const detach = node => {

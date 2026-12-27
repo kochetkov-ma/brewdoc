@@ -28,8 +28,8 @@
     if (index < -1 || !node && index !== -1) throw new DOMException('position is not in the table', 'IndexSizeError');
     node?.remove();
   };
-  reader(HTMLTableElement, 'rows', function () { return NodeList.from(rowsOf(this)); });
-  reader(HTMLTableElement, 'tBodies', function () { return NodeList.from(childrenNamed(this, /^tbody$/)); });
+  reader(HTMLTableElement, 'rows', function () { return builtList(this, 'rows', rowsOf); });
+  reader(HTMLTableElement, 'tBodies', function () { return builtList(this, 'tBodies', table => childrenNamed(table, /^tbody$/)); });
   for (const [field, made, name] of [['tHead', 'THead', 'thead'], ['tFoot', 'TFoot', 'tfoot'], ['caption', 'Caption', 'caption']]) {
     const names = new RegExp('^' + name + '$');
     reader(HTMLTableElement, field, function () { return childrenNamed(this, names)[0] ?? null; });
@@ -52,10 +52,10 @@
     return insertAt(rows, index, 'tr', rows.length ? this : childrenNamed(this, /^tbody$/).at(-1) ?? this.createTBody());
   });
   setMethod(HTMLTableElement.prototype, 'deleteRow', function (index) { removeAt(rowsOf(this), index); });
-  reader(Section, 'rows', function () { return NodeList.from(childrenNamed(this, /^tr$/)); });
+  reader(Section, 'rows', function () { return builtList(this, 'rows', part => childrenNamed(part, /^tr$/)); });
   setMethod(Section.prototype, 'insertRow', function (index = -1) { return insertAt(childrenNamed(this, /^tr$/), index, 'tr', this); });
   setMethod(Section.prototype, 'deleteRow', function (index) { removeAt(childrenNamed(this, /^tr$/), index); });
-  reader(HTMLTableRowElement, 'cells', function () { return NodeList.from(childrenNamed(this, /^t[dh]$/)); });
+  reader(HTMLTableRowElement, 'cells', function () { return builtList(this, 'cells', row => childrenNamed(row, /^t[dh]$/)); });
   setMethod(HTMLTableRowElement.prototype, 'insertCell', function (index = -1) { return insertAt(childrenNamed(this, /^t[dh]$/), index, 'td', this); });
   setMethod(HTMLTableRowElement.prototype, 'deleteCell', function (index) { removeAt(childrenNamed(this, /^t[dh]$/), index); });
   reader(HTMLTableRowElement, 'rowIndex', function () { const table = this.closest('table'); return table ? rowsOf(table).indexOf(this) : -1; });
@@ -64,12 +64,8 @@
 
   // Forms.
   const fieldKinds = [HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement, HTMLButtonElement];
-  const fieldsOf = form => {
-    const fields = NodeList.from(form.querySelectorAll('button,fieldset,input,object,output,select,textarea'));
-    for (const field of fields) for (const name of [field.getAttribute('id'), field.getAttribute('name')])
-      if (name && !(name in fields)) defineProperty(fields, name, { configurable: true, value: field });
-    return fields;
-  };
+  const fieldsOf = form => findBelow(form, 'fields',
+    node => matches(/^(?:button|fieldset|input|object|output|select|textarea)$/, node.localName), true);
   for (const kind of [HTMLFormElement, HTMLFieldSetElement]) reader(kind, 'elements', function () { return fieldsOf(this); });
   reader(HTMLFormElement, 'length', function () { return fieldsOf(this).length; });
   reflect(HTMLFormElement, { action: 'action', method: 'method', target: 'target', enctype: 'enctype' });

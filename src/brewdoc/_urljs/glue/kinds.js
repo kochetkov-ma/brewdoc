@@ -213,8 +213,10 @@
       doNotTrack: null, plugins: [], mimeTypes: [],
       permissions: { query: options => promiseResolve(Object.assign(new DOMEventTarget(), { name: options?.name, state: 'denied', onchange: null })) } });
     const member = (name, field) => defineProperty(Document$1.prototype, name, { configurable: true, enumerable: true, ...field });
-    for (const [name, selector] of entries({ forms: 'form', images: 'img', scripts: 'script', links: 'a[href],area[href]', anchors: 'a[name]',
-      embeds: 'embed', plugins: 'embed' })) member(name, { get() { return this.querySelectorAll(selector); } });
+    for (const [name, tag] of entries({ forms: 'form', images: 'img', scripts: 'script', embeds: 'embed', plugins: 'embed' }))
+      member(name, { get() { return findBelow(this, 'tag ' + tag, node => node.localName === tag); } });
+    for (const [name, selector] of entries({ links: 'a[href],area[href]', anchors: 'a[name]' }))
+      member(name, { get() { return this.querySelectorAll(selector); } });
     member('styleSheets', { get() { return [...this.querySelectorAll('style')].map(style => style.sheet); } });
     member('activeElement', { get() { return this.body; } });
     member('scrollingElement', { get() { return this.documentElement; } });
