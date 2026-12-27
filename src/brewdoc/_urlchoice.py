@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from brewdoc import htmltext
-from brewdoc._urlnotice import _AMOUNT, _LABEL_WORDS, _is_label, _near_cookies, _read_notice, _text_of
+from brewdoc._urlnotice import _AMOUNT, _near_cookies, _read_notice, _text_of
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area, _page_body,
                               _page_nodes, _page_units, _snapshot)
 from brewdoc.common import BrewdocError
@@ -29,7 +29,7 @@ _SHORT = 8
 _GROWTH = 10
 # A summary with more words than this can be a whole article, which a tenth of its words cannot replace.
 _WHOLE = 100
-_CODE, _LINK = frozenset({"code", "pre"}), frozenset({"a"})
+_CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
 # Runs without a common anchor are split again only so often, which keeps the work in proportion to the page.
@@ -190,8 +190,6 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     if errors:
         shown = [node for node in rest if not _inside(node, _ASIDE) and not _near_cookies(node, errors) and (
             _AMOUNT.search(_text_of(node)) or not _TROUBLE.search(_text_of(node)))]
-        if len(shown) <= _LABEL_WORDS:  # So few short names with links are a menu.
-            shown = [node for node in shown if not (_inside(node, _LINK) and _is_label(_text_of(node)))]
         return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))
     return bool(rest) and (settled or any(
         word.isdecimal() and word not in held for node in rest if not _inside(node, _CODE)

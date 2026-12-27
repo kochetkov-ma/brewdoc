@@ -262,13 +262,13 @@ def linked(names) -> str:
     pytest.param("<h1>Something went wrong</h1><p>Error 7</p>", (
         0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-number"),
     pytest.param(FAILED_PART + "<h2>Timetable</h2><p>If the issue persists, it's likely a problem on our side.</p>"
-                 "<div><div>We use cookies to analyze traffic.</div><div>OK, got it.</div></div>" + linked(PORTS[:3]), (
-        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-title-and-a-menu"),
+                 "<div><div>We use cookies to analyze traffic.</div><div>OK, got it.</div></div>", (
+        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-title-and-a-cookie-line"),
     pytest.param(FAILED_PART + "<ul><li>Adult 8 EUR</li><li>Child 4 EUR</li></ul>", (
         0, "settled", "javascript_dom", [], "Something went wrong\n\n- Adult 8 EUR\n- Child 4 EUR\n"), id="prices-beside-an-error"),
-    pytest.param(FAILED_PART + "<main><nav>%s</nav></main>" % linked(PORTS), (
+    pytest.param(FAILED_PART + linked(PORTS[:3]), (
         0, "settled", "javascript_dom", [], "Something went wrong\n\n%s\n" % "\n\n".join(
-            "[%s](https://fixture.test/%s)" % (name, name) for name in PORTS)), id="list-of-links-beside-an-error"),
+            "[%s](https://fixture.test/%s)" % (name, name) for name in PORTS[:3])), id="list-of-links-beside-an-error"),
     pytest.param("".join("<button>%s</button>" % name for name in PORTS[:4]).join(("<main>", "</main>")), (
         0, "settled", "javascript_dom", [], " ".join(PORTS[:4]) + "\n"), id="answers-as-buttons"),
 ])
