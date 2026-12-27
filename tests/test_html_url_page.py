@@ -297,6 +297,8 @@ STARTUP = {
     "footer notice, waiting picture": auto("shell", "<main>%s<div><img src=wait.gif></div></main>" % LONG + FOOTER),
 }
 
+SCORE = '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>'
+BOXED = '<p>Verify.</p><div class="%s" data-sitekey="k"></div><script>tag.src="https://%s"</script>'
 WAITING = '<script src="/app.js"></script><p>Enable JavaScript</p>'
 EMPTY = "<div id=app></div>" + APP
 OUTDATED = "<h1>Your browser is unsupported, sorry.</h1><p>Use a recent version of Firefox.</p>"
@@ -314,6 +316,9 @@ SCRIPTED = {
     "notice for old browsers": after("shell", EMPTY, OUTDATED),
     "one line for old browsers": after("shell", EMPTY, "<p>Please upgrade your browser.</p>"),
     "notice with a long help text": after("shell", EMPTY, OUTDATED + "<p>%s</p>" % LONG),
+    "robot question of a score check": after("recaptcha", EMPTY, "<p>Verify that you are not a robot.</p>" + SCORE),
+    "score check beside content": after(None, EMPTY + SCORE, "<p>%s</p>" % LONG + SCORE),
+    "nothing but a box": after("recaptcha", EMPTY, BOXED % ("g-recaptcha", "www.google.com/recaptcha/api.js") + EMPTY),
     "content with such a line": after(None, EMPTY, "<h1>Fares</h1><p>%s</p><p>Please upgrade your browser.</p>" % LONG),
     "long page with such a heading": after(None, EMPTY, "<p>%s</p>" % (LONG * 3) + OUTDATED),
     "page about browsers": after(None, "<main><p>Update your browser: how to do it.</p></main>" + APP,
@@ -598,9 +603,27 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
     pytest.param("cloudflare", FRAME % "https://challenges.cloudflare.com/turnstile/v0/b", id="turnstile-frame"),
     pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.recaptcha.net/recaptcha/api.js"></script>', id="recaptcha-script"),
     pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.google.com/recaptcha/api.js?onload=a&amp;render=explicit"></script>', id="recaptcha-box"),
-    pytest.param(None, '<p>Press.</p><script src="https://www.recaptcha.net/recaptcha/enterprise.js?hl=en&amp;render=6LcA-b_1"></script>'
+    pytest.param(None, "<p>%s</p>" % LONG + '<script src="https://www.recaptcha.net/recaptcha/enterprise.js?hl=en&amp;render=6LcA-b_1"></script>'
                  '<script src="https://www.gstatic.com/recaptcha/releases/a1/recaptcha__en.js"></script>'
                  '<iframe src="https://www.recaptcha.net/recaptcha/enterprise/anchor?k=6LcA-b_1&amp;size=invisible&amp;cb=1"></iframe>', id="recaptcha-score"),
+    pytest.param("recaptcha", "<p>Please verify that you are not a robot to continue.</p>" + SCORE, id="robot-question-with-a-score"),
+    pytest.param("recaptcha", "<p>Please verify that you are not a robot to continue. %s</p>" % LONG + SCORE, id="long-robot-question-with-a-score"),
+    pytest.param("recaptcha", '<h1>One moment, we verify your visit</h1><form id="f" action="/v" method="post"></form>' + SCORE
+                 + '<script>document.getElementById("f").submit()</script>', id="form-that-sends-itself"),
+    pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1&amp;size=invisible", id="lone-invisible-frame"),
+    pytest.param("recaptcha", "<p>%s</p>" % LONG + '<div class="g-recaptcha"></div>' + SCORE, id="score-script-beside-a-box"),
+    pytest.param("recaptcha", SCORE, id="nothing-but-a-score-script"),
+    pytest.param("recaptcha", '<div id="app"></div>' + SCORE, id="empty-mount-and-a-score-script"),
+    pytest.param("hcaptcha", '<div id="app"></div><script src="https://js.hcaptcha.com/1/api.js"></script>', id="empty-mount-and-hcaptcha"),
+    pytest.param("shell", SCORE + '<script src="/app.js"></script>', id="empty-page-with-its-own-script"),
+    pytest.param("shell", "<p>Press.</p>" + SCORE + '<script src="/app.js"></script>', id="short-page-with-its-own-script"),
+    pytest.param("recaptcha", BOXED % ("g-recaptcha", "www.google.com/recaptcha/api.js"), id="recaptcha-box-with-a-late-script"),
+    pytest.param("hcaptcha", BOXED % ("h-captcha", "js.hcaptcha.com/1/api.js"), id="hcaptcha-box-with-a-late-script"),
+    pytest.param("cloudflare", BOXED % ("cf-turnstile", "challenges.cloudflare.com/turnstile/v0/api.js"), id="turnstile-box-with-a-late-script"),
+    pytest.param("cloudflare", '<p>A verificar se é humano.</p><form action="/?__cf_chl_f_tk=a"></form>'
+                 '<script>window._cf_chl_opt={cType:"managed"}</script>', id="cloudflare-form-in-another-language"),
+    pytest.param(None, '<p>Fares.</p><script>window.__CF$cv$params={r:"a"};tag.src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"</script>',
+                 id="cloudflare-watching-an-ordinary-page"),
     pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1"
                  + '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>', id="recaptcha-score-and-frame"),
 ])
