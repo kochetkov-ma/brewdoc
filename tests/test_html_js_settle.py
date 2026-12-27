@@ -450,6 +450,18 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
     pytest.param('const e=new Error("x");Object.defineProperty(e,"message",{get(){throw 1}});\nthrow e',
                  cause('script_error', 'other', 'cdn.test', 2), id='message-that-throws'),
     pytest.param('\nsetTimeout(()=>{throw Object.create(null)})', cause('script_error', 'other', 'cdn.test', 2), id='object-without-text-in-a-timer'),
+    pytest.param('\nconst w=new Worker("/w.js");\nw.onmessage=e=>document.body.append(e.data)', cause('browser_function', 'Worker', 'cdn.test', 2), id='answer-of-a-worker'),
+    pytest.param('\nconst w=new Worker("/w.js");setTimeout(()=>{\nw.postMessage(1);w.addEventListener("message",()=>{},{once:true})},50)',
+                 cause('browser_function', 'Worker', 'cdn.test', 2), id='late-listener-for-a-worker'),
+    pytest.param('\nconst r=indexedDB.open("a",1);r.onerror=()=>{};\nr.onsuccess=()=>{}', cause('browser_function', 'indexedDB', 'cdn.test', 2), id='database'),
+    pytest.param('Array.prototype.some=()=>{throw 1};\nconst r=indexedDB.open("a",1),f=()=>{};r.addEventListener("error",()=>r.removeEventListener("success",f));r.addEventListener("success",f)',
+                 cause('browser_function', 'indexedDB', 'cdn.test', 2), id='listener-for-a-database-until-its-error'),
+    pytest.param('\nindexedDB.open("a",2).onupgradeneeded=()=>{}', cause('browser_function', 'indexedDB', 'cdn.test', 2), id='new-database'),
+    pytest.param('\nnew FontFace("Own","url(/own.woff2)").load().catch(()=>{})', cause('browser_function', 'FontFace', 'cdn.test', 2), id='font'),
+    pytest.param('indexedDB.open("a").onsuccess=()=>{};\nfetch("/data",{method:"DELETE"}).catch(()=>{})',
+                 cause('request_method', 'DELETE', 'cdn.test', 2), id='failure-after-a-database'),
+    pytest.param('if(window.Worker&&"indexedDB" in window&&window.FontFace&&document.fonts){const w=new Worker("/w.js");w.onerror=()=>{};w.postMessage(1);w.terminate();'
+                 'new FontFace("a","url(a)");indexedDB.open("a").onerror=()=>{};document.fonts.load("1em a")}', None, id='functions-only-tested'),
     pytest.param('', None, id='no-failure'),
 ])
 def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, script, expected):

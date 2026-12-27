@@ -11,6 +11,20 @@
     applyFunction(sendEvent, target, [event]);
   }
 
+  // The page may lack what it waits for. `place` is where it asked. Any other cause explains more.
+  const lacking = { __proto__: null };
+  function lack(name, place) {
+    if (lacking[name]) return;
+    lacking[name] = true;
+    logged = earlier(logged, 'browser_function', name, place);
+    errors.push({ category: 'browser_function_unavailable' });
+  }
+  // Nobody waits for an answer without a handler or listener for it, as in a mere test for the function.
+  const listensFor = (target, type) => {
+    const phases = mapGet(weakGet(wm, target) ?? new Map(), type);
+    return typeof ownValue(target, 'on' + type) === 'function' || !!phases && mapSize(phases.capture) + mapSize(phases.bubble) > 0;
+  };
+
   function postMessage(message, options, transfer) {
     const given = options !== null && typeof options === 'object' ? options : { targetOrigin: options, transfer };
     const wanted = given.targetOrigin === undefined ? '/' : asString(given.targetOrigin), data = structuredClone(message);
@@ -33,7 +47,9 @@
       return this;
     }
     static refuse(request) {
+      const place = here();
       later(() => {
+        if (listensFor(request, 'success') || listensFor(request, 'upgradeneeded')) lack('indexedDB', place);
         request.readyState = 'done';
         request.#error = new PageException('no database available', 'InvalidStateError');
         tell(request, 'error', { bubbles: true, cancelable: true });
@@ -70,6 +86,7 @@
       const { loaded } = this;
       if (this.status === 'unloaded') {
         this.status = 'loading';
+        lack('FontFace', here());  // Nothing shows whether the page waits for the promise.
         later(() => { this.status = 'error'; this.#end(new PageException('font not requested', 'NetworkError')); });
       }
       return loaded;
@@ -100,13 +117,17 @@
 
   // No second program runs, so a worker ends as one whose script did not load.
   class Worker extends DOMEventTarget {
-    onmessage = null; onerror = null; onmessageerror = null;
+    onmessage = null; onerror = null; onmessageerror = null; #place = here();
     constructor(address) {
       super();
       try { new URL(address, pageDocument.baseURI); } catch { throw new PageException('invalid worker address', 'SyntaxError'); }
-      later(() => tell(this, 'error', { cancelable: true, message: '', filename: '', lineno: 0, colno: 0, error: null }));
+      later(() => {
+        this.#check();
+        tell(this, 'error', { cancelable: true, message: '', filename: '', lineno: 0, colno: 0, error: null });
+      });
     }
-    postMessage(message) { structuredClone(message); }
+    #check() { if (listensFor(this, 'message')) lack('Worker', this.#place); }
+    postMessage(message) { structuredClone(message); later(() => this.#check()); }
     terminate() {}
   }
 

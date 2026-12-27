@@ -764,6 +764,7 @@ def _validate_capture(result, soft_window, document_url=None):
                   'script_execution_failed', 'javascript_callback_failed', 'unhandled_promise_rejection',
                   'csp_policy_unsupported', 'inline_style_only', 'ephemeral_storage_only',
                   'page_redirect_not_followed', 'scroll_loading_limited', 'capture_timeout',
+                  'browser_function_unavailable',
                   'promise_completion_unobservable'}
     errors = result['errors']
     valid = valid and isinstance(errors, list) and len(errors) <= 20
@@ -999,7 +1000,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                                                         {'category': 'request_options_unsupported'},
                                                         {'category': 'request_headers_unsupported'},
                                                         {'category': 'page_redirect_not_followed'},
-                                                        {'category': 'scroll_loading_limited'})
+                                                        {'category': 'scroll_loading_limited'},
+                                                        {'category': 'browser_function_unavailable'})
                  else 'javascript_callback_failed', 'resource_url': None} for item in observed['first']]
             rejected = [{'category': 'unhandled_promise_rejection', 'resource_url': None}] * min(native.rejections, _LISTED)
             uncounted = max(observed['count'] - _LISTED, 0) + native.rejections - len(rejected)
