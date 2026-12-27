@@ -39,6 +39,12 @@ _SHARING = re.compile(r"(?:share|follow|find) ?(?:this|us|on|via|with|page|artic
 # Only a footer without a tag of its own needs this: it holds a link to such a page.
 _LEGAL = re.compile(r"\b(?:privacy|terms (?:of|and)|legal notice|imprint|impressum|datenschutz|mentions légales"
                     r"|confidentialité|aviso legal|privacidad\w*|конфиденциальност\w*)", re.I)
+# A price, a weight or a time of day. No notice names one.
+_AMOUNT = re.compile(r"[$\xa3-\xa5\u20a0-\u20cf]|\d\s*(?:eur|usd|gbp|chf|brl|rub|k?g|ml)\b|\b\d{1,2}:\d\d\b", re.I)
+# Chinese and Japanese write without spaces, so each of their signs counts as a word.
+_WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+")
+# A button or a link home says this much at most, and so many of them may stand beside a notice.
+_LABEL_WORDS, _LABELS = 6, 3
 _CONSENT_NAMES = ("cookie", "consent", "gdpr", "onetrust")
 _SHARE_NAMES = frozenset({"addtoany", "share", "sharedaddy", "sharing", "social"})
 _PATH_NAMES = frozenset({"breadcrumb", "breadcrumbs", "pagination"})
@@ -60,34 +66,72 @@ def _is_wrapper(node) -> bool:
         "main, article, table, h1, " + _APP_ROOTS) is not None
 
 
+def _is_label(text: str) -> bool:
+    """Tell the words on a button, such as "Back to the start page", from an entry of a list or a sentence."""
+    return len(_WORD.findall(text)) <= _LABEL_WORDS and re.search(r"[\d.@\u3002]", text) is None
+
+
+def _is_path(node) -> bool:
+    """Tell a path or a row of page numbers from a list of entries: few short names, at most one without a link."""
+    named = [part for part in _page_nodes(node) if part.tag == "-text" and re.search(r"[^\W\d_]{2}", part.text())]
+    links = [any(parent.tag == "a" for parent in htmltext._ancestors(part)) for part in named]
+    return len(named) <= _LABEL_WORDS and links.count(False) <= 1 and all(_is_label(part.text()) for part in named)
+
+
+def _asks_consent(node) -> bool:
+    """Recognize a cookie notice by its name or role and its text."""
+    if not (any(name.startswith(_CONSENT_NAMES) for name in htmltext._names(node)) or htmltext._role(node) in _DIALOGS):
+        return False
+    text = node.text(separator=" ")
+    return bool(_COOKIES.search(text) and _AGREE.search(text)) and not _AMOUNT.search(text)
+
+
+def _holds_banner(node) -> bool:
+    """Tell whether a whole cookie notice with a button stands inside, so that the rest may be the page."""
+    return any(inner.mem_id != node.mem_id and inner.css_first("button, [role=button], input") is not None
+               and _asks_consent(inner) and _COOKIES.search("".join(
+                   part.text() for part in _page_nodes(inner) if part.tag == "-text"))
+               for inner in node.css("[class], [id], [role]"))
+
+
 def _named_kind(node) -> str | None:
     """Name the furniture that one element is by its role, its names and, for a cookie notice, its text."""
     names = htmltext._names(node)
-    if node.tag == "nav" or htmltext._role(node) == "navigation" or names & _PATH_NAMES:
+    menu = node.tag == "nav" or htmltext._role(node) == "navigation"
+    if menu or names & _PATH_NAMES and node.css_first("a[href]") is not None and _is_path(node):
         return None if _is_wrapper(node) else _NAVIGATION
-    if (any(name.startswith(_CONSENT_NAMES) for name in names) or htmltext._role(node) in _DIALOGS) and not _is_wrapper(node):
-        text = node.text(separator=" ")
-        if _COOKIES.search(text) and _AGREE.search(text):
-            return _CONSENT
+    if _asks_consent(node) and not _is_wrapper(node) and not _holds_banner(node):
+        return _CONSENT
     return _SHARE if names & _SHARE_NAMES and not _is_wrapper(node) else None
 
 
-def _leads(link, url) -> str:
-    """Tell where a link goes: "home" also stands for this page itself, else "site" or "away"."""
+def _leads(link, url, places=frozenset()) -> str:
+    """Tell where a link goes: "home" also stands for one of the `places` on this page, else "site" or "away".
+    Any other fragment is the address of a view, such as `#/item/7`."""
     try:
         target = urlsplit(link.attributes["href"])
         host = target.hostname
     except ValueError:
         return "site"
+    if target.scheme in ("javascript", "mailto"):
+        return "home"
     if host not in (None, url.hostname):
         return "away"
-    return "home" if target.path in ("", "/", url.path) and not target.query else "site"
+    return "home" if (target.path in ("", "/", url.path) and not target.query
+                      and (not target.fragment.strip("!/") or target.fragment in places)) else "site"
+
+
+def _shares(link, text: str, url) -> bool:
+    """Recognize a link that shares the page: the short name of a service, and no page of this site."""
+    text = _SHARING.sub("", text)
+    return (_is_label(text) and len(_WORD.findall(text)) <= 2
+            and (_leads(link, url) != "site" or "share" in link.attributes["href"].lower()))
 
 
 def _is_footer(branch, url) -> bool:
     """Recognize a footer without a tag: mostly links, one to legal terms and none to another page of the site."""
     links = [(link, _LEGAL.search(link.text(separator=" "))) for link in branch.css("a[href]")]
-    return (any(legal for _link, legal in links)
+    return (not _AMOUNT.search(branch.text(separator=" ")) and any(legal for _link, legal in links)
             and branch.css_first("main, article, table, h1, h2, h3") is None
             and all(legal or _leads(link, url) != "site" for link, legal in links)
             and 2 * sum(len(link.text(strip=True)) for link, _legal in links) >= len(branch.text(strip=True)))
@@ -114,35 +158,48 @@ def only_notice(snapshot: bytes, url: str) -> str | None:
     parser.strip_tags(["script", "style", "template", "noscript"])
     if parser.body is None or len(parser.body.text()) > _TEXT_LIMIT:
         return None
-    address, kinds, found, errors, forms, rest = urlsplit(url), {}, set(), set(), False, []
-    for node in _page_nodes(parser.body):
-        text = node.text().strip() if node.tag == "-text" else ""
-        icon = node.tag == "img" and node.attributes.get("alt")
-        if not (icon or any(map(str.isalnum, text))) or _WAITING.fullmatch(text):
+    contexts = {}
+    buttons = [node for node in parser.body.css("button") if htmltext._contextual_button(node, contexts)
+               and not any(map(htmltext._hidden, htmltext._ancestors(node)))]
+    places = {node.attributes.get("id") for node in parser.body.css("[id]")} | {"top"}
+    address, kinds, found, errors, forms, menu, rest, labels = urlsplit(url), {}, set(), set(), False, False, [], {}
+    for node in (*_page_nodes(parser.body), *buttons):
+        text = (node.attributes.get("alt") or "" if node.tag == "img" else
+                node.text(separator=" ") if node.tag in ("-text", "button") else "").strip()
+        if not any(map(str.isalnum, text)) or _WAITING.fullmatch(text):
             continue
         around = list(htmltext._ancestors(node))
         if len(around) > htmltext._DEPTH_LIMIT:
             return None
         for parent in around:
             if parent.mem_id not in kinds:
-                kinds[parent.mem_id] = _named_kind(parent), htmltext._role(parent) in _DIALOGS and any(
-                    map(htmltext._is_field, parent.css("input, select, textarea")))
-        kind = next((kinds[parent.mem_id][0] for parent in around if kinds[parent.mem_id][0]), None)
+                kind = _named_kind(parent)
+                kinds[parent.mem_id] = kind, htmltext._role(parent) in _DIALOGS and any(
+                    map(htmltext._is_field, parent.css("input, select, textarea"))), kind == _NAVIGATION and not _is_path(parent)
+        kind, _form, entries = next((kinds[parent.mem_id] for parent in around if kinds[parent.mem_id][0]), (None, False, False))
         link = next((parent for parent in around if parent.tag == "a" and parent.attributes.get("href")), None)
-        if kind == _SHARE and link is None and not _SHARING.fullmatch(text):
-            kind = None  # Such as the price of a share.
+        button = next((parent for parent in (node, *around) if parent.tag == "button" or htmltext._role(parent) == "button"), None)
+        owner = button or link
+        label = text if node.tag == "img" or owner is None else owner.text(separator=" ")
+        if kind == _SHARE and not (_shares(link, label, address) if link is not None else _SHARING.fullmatch(text)):
+            kind = None  # Such as the price of a share, or a list of posts.
         if kind is None and _says_failure(text):
             kind = _ERROR
             errors.update(parent.mem_id for parent in around)
         if kind:
             found.add(kind)
+            menu = menu or entries
         elif any(kinds[parent.mem_id][1] for parent in around):
             forms = True  # A question to the reader, such as how satisfied he is.
-        elif not (any(parent.tag == "button" or htmltext._role(parent) == "button" for parent in around)
-                  or link is not None and (_leads(link, address) == "home" or icon and urlsplit(
-                      node.attributes.get("src") or "").path.lower().endswith(".svg"))):
+        elif _is_label(label) and (button is not None or link is not None and (
+                _leads(link, address, places) == "home" or node.tag == "img" and urlsplit(
+                    node.attributes.get("src") or "").path.lower().endswith(".svg"))):
+            labels[owner.mem_id] = node
+        else:
             rest.append(node)
-    if not found or (forms or rest) and not (errors and _only_footers(rest, errors, address)):
+    if len(labels) > _LABELS:
+        rest.extend(labels.values())  # So many are a list, not the way out of a notice.
+    if not found or menu and not errors or (forms or rest) and not (errors and _only_footers(rest, errors, address)):
         return None
     return next(kind for kind in _KINDS if kind in found)
 
