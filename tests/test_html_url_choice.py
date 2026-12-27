@@ -106,3 +106,15 @@ def test_scripted_page_wins_only_with_the_whole_main_text(monkeypatch, table, wi
     found, expected = outcomes(rows, lambda loaded, scripted: shown(monkeypatch, loaded, scripted))
     # THEN the page that holds the whole main text is the result, and the receipt names a fallback
     assert found == expected, "changed values are no loss, but no text, link, cell or number may vanish"
+
+
+def test_streamed_part_of_a_shell_is_read_at_its_place(monkeypatch):
+    # GIVEN an empty page whose content React sent hidden behind it, with buttons that count only beside content
+    release = "<section><h2>Changes in 3.0.24</h2><button>Manual Install</button><p>%s</p></section>" % HISTORY
+    page = ('<header><template id="B:0"></template></header><main><template id="B:1"></template></main><footer>Imprint</footer>'
+            '<div hidden id="S:0"><p>Search apps</p></div><div hidden id="S:1">%s</div><script src="/app.js"></script>' % release)
+    # WHEN its scripts show nothing
+    result = shown(monkeypatch, page, "", mode="auto")
+    # THEN the part in the main section keeps its buttons, and the part in the header is left out like any header
+    assert result == (0, "partial", FALLBACK, [FALLBACK], "# Changes in 3.0.24\n\nManual Install\n\n%s\n" % HISTORY.strip()), (
+        "a streamed part is judged where a browser shows it")

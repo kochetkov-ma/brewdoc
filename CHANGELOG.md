@@ -26,7 +26,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Scripts read web addresses as browsers do, also with spaces and letters such as `é`. The checks stay the same.
 - Scripts of a web page may use more: 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256).
 - A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.
-- `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.
+- `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites, at the place where the site puts it.
 - `--article` uses the whole page when it finds less than half of the text. Receipt: `article_share`, the share kept.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
