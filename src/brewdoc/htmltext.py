@@ -890,11 +890,12 @@ def _names(node) -> set:
     return set(re.findall("[a-z0-9]+", re.sub("([a-z])([A-Z])", r"\1 \2", names).lower()))
 
 
-def _is_forum(root) -> bool:
-    """Tell a page of questions or discussions by names around `root` or schema.org types anywhere."""
-    around = [root, *_ancestors(root)]
-    return any(_names(node) & _FORUM_NAMES for node in around) or _holds(
-        around[-1], lambda child: _FORUM_TYPE.search(child.attributes.get("itemtype") or ""))
+def _is_forum(roots: list) -> bool:
+    """Tell a page of questions or discussions by names around `roots` or schema.org types anywhere."""
+    around = {node.mem_id: node for root in roots for node in (root, *_ancestors(root))}
+    return any(_names(node) & _FORUM_NAMES for node in around.values()) or _holds(
+        next(node for node in around.values() if node.parent is None),
+        lambda child: _FORUM_TYPE.search(child.attributes.get("itemtype") or ""))
 
 
 def _is_field(node) -> bool:
@@ -960,7 +961,7 @@ def _furniture(roots: list, landmarks: dict) -> set:
     measured = [(root, _measure(root, landmarks)) for root in roots]
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
     found, cut, is_list = set(), 0, 2 * links >= text
-    names = _FURNITURE_NAMES if any(map(_is_forum, roots)) else _FURNITURE_NAMES | _COMMENT_NAMES
+    names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
     for root, measures in measured:
         early, pending = _before_title(root, measures, text), _children(root)
         while pending:

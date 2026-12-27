@@ -10,7 +10,7 @@ import pytest
 from inspection_contract import rendering_bytes, rendering_result, rendering_stdout
 
 import brewdoc
-from brewdoc import cli, htmljs, htmltext, htmlurl
+from brewdoc import _htmltree, cli, htmljs, htmltext, htmlurl
 from test_contract import refused_receipt, zero_tally
 from test_html import (ARTICLE_OMISSION, HTML_OMISSIONS, LINKS_OMISSION, expected_document, expected_receipt,
                        expected_refusal, supported_html)
@@ -149,6 +149,23 @@ def test_article_mode_selects_visible_mains_then_articles_then_the_whole_page(tm
     # THEN body, counters and the fallback signal are exact
     assert rendered == {name: tuple(expected) for name, (_source, *expected) in PAGES.items()}, (
         "article mode must keep all of the main content, nothing beside it, and say when it found none")
+
+
+@supported_html
+def test_the_work_of_article_mode_grows_with_the_number_of_articles_and_not_with_its_square(tmp_path, monkeypatch):
+    # GIVEN pages of 20, 40 and 60 small articles and a counter of the elements that are walked
+    path, walked, read = tmp_path / "sample.html", [], _htmltree._children
+    for module in (_htmltree, htmltext):
+        monkeypatch.setattr(module, "_children", lambda node: walked.append(node.tag) or read(node))
+    # WHEN each is rendered in article mode
+    work = []
+    for number in (20, 40, 60):
+        path.write_text("<article><p>Short</p></article>" * number, encoding="utf-8")
+        walked.clear()
+        brewdoc.render_html(path, article=True)
+        work.append(len(walked))
+    # THEN 20 more articles always cost the same
+    assert work[2] - work[1] == work[1] - work[0], "no rule may walk the page once per article: %s" % work
 
 
 EMPTY_PAGES = {
