@@ -11,7 +11,7 @@ import threading
 
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import htmljs, htmlurl
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
@@ -435,3 +435,42 @@ def test_request_target_reaches_the_server_as_written(monkeypatch, target):
     bodies = asked(server, [A + target])
     # THEN the server sees the same path
     assert (bodies, [url for _, _, url, _, _ in server.seen]) == (["ok"], [A + target]), "an added slash asks for another file"
+
+
+FARES = "<main><h1>Fares</h1><p>%s</p></main>" % ("Lisbon to Porto costs 25 EUR. " * 40)
+ENGINE_FAILURES = {"JS child cancellation unproved": "JavaScript engine did not stop", "JS child crash refused": "JavaScript engine crashed",
+                   "JS installed native prerequisites unsupported": "JavaScript capture failed"}
+
+
+@native_supported
+@pytest.mark.parametrize("script,answers,reason", [
+    pytest.param("<script src='https://127.0.0.1/a.js'></script>", {}, PRIVATE, id="script-on-this-computer"),
+    pytest.param("<script>fetch('https://169.254.169.254/latest/').catch(()=>{})</script>", {}, PRIVATE, id="cloud-metadata"),
+    pytest.param("<script src='/a.js'></script>", {A + "/a.js": hop("https://10.0.0.1/a.js")}, PRIVATE, id="script-sent-to-a-private-host"),
+    pytest.param("<script>fetch('/d').catch(()=>{})</script>", {A + "/d": hop("https://10.0.0.1/d")}, PRIVATE, id="data-sent-to-a-private-host"),
+])
+def test_page_that_reaches_for_a_private_address_is_refused(monkeypatch, script, answers, reason):
+    # GIVEN a readable page whose script reaches for a private address, directly or by a redirect
+    page = answer(("<html><body>%s%s</body></html>" % (FARES, script)).encode()).replace(b"text/plain", b"text/html")
+    server = Server(monkeypatch, {A + "/": page, **answers})
+    # WHEN its scripts run
+    code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    # THEN a safety rule refuses the page, readable or not, and nothing goes to that address
+    assert (code, receipt["reason"], markdown, [url for _, url, _ in server.sent]) == (1, reason, "", [A + "/", *answers]), \
+        "a broken safety rule must never end as a readable result"
+
+
+@native_supported
+@pytest.mark.parametrize("failure,reason", ENGINE_FAILURES.items())
+def test_engine_that_cannot_be_trusted_refuses_a_readable_page(monkeypatch, failure, reason):
+    # GIVEN a readable page and an engine that crashed, may still run or is not the installed one
+    def render(*args, **options):
+        """Fail as the parent process does."""
+        raise BrewdocError(failure)
+
+    monkeypatch.setattr(htmljs, "render", render)
+    Server(monkeypatch, {A + "/": answer(("<html><body>%s<script>1</script></body></html>" % FARES).encode()).replace(b"text/plain", b"text/html")})
+    # WHEN its scripts are asked for
+    code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    # THEN the page is refused under the public name of that failure
+    assert (code, receipt["reason"], markdown) == (1, reason, ""), "a failed engine must not pass for a page without scripts"
