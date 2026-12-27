@@ -1,6 +1,7 @@
 """One capture looks up each host once and keeps one connection per origin, without sending a request twice."""
 
 import contextlib
+import gzip
 import http.client
 import io
 import json
@@ -85,7 +86,7 @@ class Server:
                 self.seen.append((number, method, origin + target, headers["Connection"], len(body)))
                 self.sent.append((method, origin + target, {key.lower(): value for key, value in headers.items()}))
                 reply = self.answers.get((method, origin + target), self.answers.get(origin + target, answer()))
-                ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply
+                ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply and method != "HEAD"
                 stream.sendall(held + (reply or b""))
                 held = self.late.get(origin + target, b"")
                 if ends:
@@ -105,9 +106,11 @@ def asked(server, urls):
     """Fetch addresses one after the other as one capture, and return each body or reason."""
     budget = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}
     results = []
-    for url in urls:
+    for line in urls:
+        method, _, url = line.rpartition(" ")
+        options = {"method": method, "origin": A} if method else {}
         try:
-            results.append(htmlurl._fetch(url, kind="api", budget=budget)["body"].decode())
+            results.append(htmlurl._fetch(url, kind="api", budget=budget, **options)["body"].decode())
         except BrewdocError as exc:
             results.append(str(exc))
         server.unsettled.join()
@@ -116,6 +119,7 @@ def asked(server, urls):
 
 
 PRIVATE = "URL private or special-use destination refused"
+CHUNKED = answer(b"", "Transfer-Encoding: chunked", length=False)
 REUSE = {  # name: (answers, addresses, result of each, (connection, path) of each request, lookups)
     "same-host": ({}, [A + "/1", A + "/2", A + "/3"], ["ok"] * 3, [(1, "/1"), (1, "/2"), (1, "/3")], ["a.test"]),
     "two-hosts": ({}, [A + "/1", B + "/2", A + "/3", B + "/4"], ["ok"] * 4, [(1, "/1"), (2, "/2"), (1, "/3"), (2, "/4")],
@@ -127,6 +131,9 @@ REUSE = {  # name: (answers, addresses, result of each, (connection, path) of ea
                    [(1, "/1"), (1, "/2")], ["a.test"]),
     "empty-answer": ({A + "/1": answer(b"", status="204 No Content")}, [A + "/1", A + "/2"], ["", "ok"],
                      [(1, "/1"), (1, "/2")], ["a.test"]),
+    "head-of-a-chunked-answer": ({A + "/1": CHUNKED}, ["HEAD " + A + "/1", A + "/2"], ["", "ok"], [(1, "/1"), (1, "/2")], ["a.test"]),
+    "empty-answer-called-chunked": ({A + "/1": CHUNKED.replace(b"200 OK", b"204 No Content")}, [A + "/1", A + "/2"], ["", "ok"],
+                                    [(1, "/1"), (2, "/2")], ["a.test"]),
     "server-says-close": ({A + "/1": answer(b"ok", "Connection: close")}, [A + "/1", A + "/2"], ["ok"] * 2,
                           [(1, "/1"), (2, "/2")], ["a.test"]),
     "server-closes": ({A + "/1": answer(b"ok", "X-Then: close")}, [A + "/1", A + "/2"], ["ok"] * 2,
@@ -201,6 +208,28 @@ def framed(size, coding="chunked"):
 def sized(length):
     """Return the raw answer "ok" that declares `length` bytes and ends with its connection."""
     return answer(b"ok", "Content-Length: " + length, "Connection: close", length=False)
+
+
+MANY, LINES = "URL response byte limit exceeded: 1000", {  # name: (raw answer, result), where 1,000 bytes may be no body
+    "interim answers": (b"HTTP/1.1 100 Continue\r\n\r\n" * 30 + answer(), "ok"),
+    "too many interim answers": (b"HTTP/1.1 100 Continue\r\n\r\n" * 40 + answer(), None),
+    "headers of an interim answer": (b"HTTP/1.1 100 Continue\r\nX-Pad: %s\r\n\r\n" % (b"x" * 1000) + answer(), None),
+    "headers": (answer(b"ok", "X-Pad: " + "x" * 1000), None),
+    "chunk extensions": (CHUNKED + b"1;%s\r\no\r\n1;%s\r\nk\r\n0\r\n\r\n" % ((b"x" * 500,) * 2), None),
+    "trailers": (CHUNKED + b"2\r\nok\r\n0\r\nX-Pad: %s\r\n\r\n" % (b"x" * 1000), None),
+}
+
+
+def test_bytes_that_are_no_body_have_a_limit_of_their_own(monkeypatch):
+    # GIVEN answers that send much besides their body
+    monkeypatch.setattr(htmlurl, "_LINE_LIMIT", 1000)
+    found = {}
+    # WHEN each is read
+    for name, (raw, _result) in LINES.items():
+        server = Server(monkeypatch, {A + "/1": raw.replace(b"Content-Type", b"Connection: close\r\nContent-Type")})
+        found[name] = (asked(server, [A + "/1"]), server.finished())
+    # THEN one answer cannot deliver more of it than the limit
+    assert found == {name: ([result or MANY], True) for name, (_raw, result) in LINES.items()}, "no byte may come for free"
 
 
 FRAMING, LENGTH = "URL response framing refused", "URL response length invalid"
@@ -382,7 +411,7 @@ NEVER = ["Cookie", "Cookie2", "Authorization", "Host", "Origin", "Referer", "Use
          "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Allow-Origin", "Forwarded", "X-Forwarded-For",
          "X-Forwarded-Host", "X-Real-IP", "Connection", "Keep-Alive", "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer",
          "Via", "Expect", "Date", "DNT", "Accept-Charset", "Accept-Encoding", "X-HTTP-Method", "X-HTTP-Method-Override", "X-Method-Override",
-         "Set-Cookie", "X_Forwarded_For", "Proxy_Authorization"]
+         "Set-Cookie", "X_Forwarded_For", "Proxy_Authorization", "X.HTTP.Method.Override", "X~Forwarded~For"]
 MALFORMED = {"X-" + "a" * 63: "forged", "X Client": "forged", "X-Client:": "forged", "X-Cli\u00ebnt": "forged", "": "forged",
              "X-Long": "forged" * 171, "X-Line": "a\r\nCookie: forged", "X-Zero": "forged\0", "X-Accent": "forged\u00eb"}
 
@@ -452,6 +481,50 @@ def test_bytes_of_an_oversized_data_answer_count_against_the_total(monkeypatch, 
             found.append(str(exc))
     # THEN each fails alone, but the bytes that came count as those of any answer
     assert (found, budget["accepted_requests"], budget["decoded_bytes"]) == expected, "failed answers must not be free of charge"
+
+
+EMPTY_BLOCKS = gzip.compress(b"")[:10] + b"\0\0\0\xff\xff" * 100 + b"\3\0" + bytes(8)
+COUNTED = {  # name: (raw answer, result, bytes that count)
+    "bad-last-chunk": (CHUNKED + b"384\r\n%s\r\nzz\r\n" % (b"x" * 900), FAILED, 900),
+    "cut-inside-a-chunk": (CHUNKED + b"384\r\n" + b"x" * 700, FAILED, 700),
+    "cut-inside-a-body": (answer(b"x" * 700, "Content-Length: 900", "Connection: close", length=False), "URL response length mismatch", 700),
+    "damaged-packing": (answer(b"x" * 700, "Content-Encoding: gzip"), "URL content encoding damaged", 700),
+    "packed-nothing": (answer(EMPTY_BLOCKS, "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
+}
+
+
+@pytest.mark.parametrize("raw,result,size", [pytest.param(*row, id=name) for name, row in COUNTED.items()])
+def test_every_received_byte_counts_whatever_ends_the_answer(monkeypatch, raw, result, size):
+    # GIVEN an answer that breaks off or unpacks to nothing, and room for one of its kind
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 2 * size - 1)
+    Server(monkeypatch, {"%s/%d" % (A, index): raw for index in range(2)})
+    budget, found = {"accepted_requests": 0, "decoded_bytes": 0, "connections": htmlurl._Connections()}, []
+    # WHEN it is requested twice
+    for index in range(2):
+        try:
+            found.append(htmlurl._fetch("%s/%d" % (A, index), kind="api", budget=budget)["body"].decode())
+        except BrewdocError as exc:
+            found.append(str(exc))
+    # THEN the second one exceeds the total
+    assert (found, budget["decoded_bytes"]) == ([result, "URL aggregate byte limit exceeded: %d" % (2 * size - 1)], 2 * size), \
+        "a server must not get around the total by breaking its answers"
+
+
+@pytest.mark.parametrize("sent,received,expected", [
+    (150, 0, ("URL request count limit exceeded: 150", [], 150, 0)),
+    (0, 999, ("URL aggregate byte limit exceeded: 1000", ["OPTIONS"], 1, 1001))], ids=["requests", "bytes"])
+def test_permission_question_obeys_the_limits_of_all_requests(monkeypatch, sent, received, expected):
+    # GIVEN a page that has almost used up one limit, and another site that must be asked for permission
+    monkeypatch.setattr(htmlurl, "_AGGREGATE_LIMIT", 1000)
+    server = Server(monkeypatch, {("OPTIONS", B + "/d"): PERMIT.replace(b"204 No Content", b"200 OK").replace(b"Content-Length: 0", b"Content-Length: 2") + b"no",
+                                  B + "/d": OPEN})
+    budget = {"accepted_requests": sent, "decoded_bytes": received}
+    # WHEN the page sends its own header there
+    with pytest.raises(BrewdocError) as refused:
+        htmlurl._fetch(B + "/d", kind="api", budget=budget, origin=A, page_headers={"x-client": "web"})
+    # THEN the question itself counts, and nothing leaves above a limit
+    assert (str(refused.value), [method for _, method, *_ in server.seen], *budget.values()) == expected, \
+        "a permission question is a request like any other"
 
 
 @pytest.mark.parametrize("target", [

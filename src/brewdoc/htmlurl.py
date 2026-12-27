@@ -5,6 +5,7 @@ from __future__ import annotations
 import codecs
 import hashlib
 import http.client
+import io
 import ipaddress
 import itertools
 import json
@@ -49,6 +50,7 @@ from brewdoc.service import (EXIT_FAIL, HTML_ONLY, LINKS_HTML_ONLY, LOCAL_ONLY, 
 
 _AGGREGATE_LIMIT = 32 * 1048576
 _REQUEST_LIMIT = 150
+_LINE_LIMIT = 256 * 1024  # Bytes of one answer that are not its body
 _DEFAULT_TIMEOUT = 30.0
 _MAX_TIMEOUT = min(threading.TIMEOUT_MAX, (2**31 - 1) / 1000)
 _SOFT_WINDOW = 12.0
@@ -220,11 +222,30 @@ def _interrupt_socket(stream: socket.socket) -> None:
         pass
 
 
+class _Lines(io.BufferedReader):
+    """Bound all that http.client reads line by line: interim answers, headers, chunk sizes and trailers."""
+
+    size = 0
+
+    def readline(self, size: int = -1) -> bytes:
+        """Read one line and count it."""
+        line = super().readline(size)
+        self.size += len(line)
+        if self.size > _LINE_LIMIT:
+            raise _too_large(_LINE_LIMIT)
+        return line
+
+
 class _Response(http.client.HTTPResponse):
-    """Accept only hexadecimal digits as a chunk size; http.client also takes signs and underscores."""
+    """Bound the bytes outside the body, and accept only hexadecimal digits as a chunk size."""
+
+    def __init__(self, *args, **options):
+        """Read the socket through the counter."""
+        super().__init__(*args, **options)
+        self.fp = _Lines(self.fp.detach(), io.DEFAULT_BUFFER_SIZE)
 
     def _read_next_chunk_size(self) -> int:
-        """Read one size line. `_read_response` bounds memory even if Python stops calling this."""
+        """Refuse signs and underscores. `_read_response` bounds memory even if Python stops calling this."""
         size = re.fullmatch(rb"([0-9A-Fa-f]+)[ \t]*(?:;.*)?\r?\n", self.fp.readline(65537), re.S)
         if size is None:
             raise ValueError("chunk size")
@@ -360,16 +381,17 @@ def _read_response(response, deadline: float, limit: int | None = None) -> tuple
         raise _error("URL content encoding refused", "encoding")
     if length is not None and not re.fullmatch(r"[0-9]{1,18}", length):
         raise _error("URL response length invalid", "bytes", URLPolicyError)
-    if response.length == 0:
-        length = None  # An answer to HEAD, and 204 or 304, may state a length but has no body.
+    if response.length == 0:  # An answer to HEAD, and 204 or 304, may state a length or chunks but has no body.
+        response.close()
+        return b"", b""
     if length is not None and int(length) > limit:
         raise _too_large(limit)
     entity = bytearray()
-    read = response.read1 if transfer else response.read  # `read` takes a negative chunk size as "all there is".
     try:
         while True:
             _remaining(deadline)
-            chunk = read(min(65536, limit + 1 - len(entity)))
+            # `read` takes a negative chunk size as "all there is" and loses what came before a break.
+            chunk = response.read1(min(65536, limit + 1 - len(entity)))
             if not chunk:
                 break
             entity.extend(chunk)
@@ -380,7 +402,7 @@ def _read_response(response, deadline: float, limit: int | None = None) -> tuple
         entity = bytes(entity)
         coding = _CODINGS[encoding]
         return entity, _decoded(entity, coding, deadline, limit) if coding and entity else entity
-    except BrewdocError as exc:
+    except (BrewdocError, OSError, http.client.HTTPException) as exc:
         exc.received_bytes = len(entity)  # A page goes on after a failed request, but these bytes still count.
         raise
 
@@ -455,10 +477,14 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         return {"status": response.status, "headers": headers, "entity": entity, "body": body}
     except (OSError, http.client.HTTPException, zlib.error) as exc:
         if isinstance(exc, ssl.SSLError):
-            raise _error("URL TLS certificate refused" if isinstance(exc, ssl.SSLCertVerificationError)
-                         else "URL TLS failed", "tls") from exc
-        _remaining(deadline)
-        raise _error("URL transport failed", stage) from exc
+            error = _error("URL TLS certificate refused" if isinstance(exc, ssl.SSLCertVerificationError)
+                           else "URL TLS failed", "tls")
+        elif time.monotonic() >= deadline:
+            error = _error("URL deadline exceeded", "timeout", URLTimeoutError)
+        else:
+            error = _error("URL transport failed", stage)
+        error.received_bytes = getattr(exc, "received_bytes", 0)
+        raise error from exc
     finally:
         if watchdog is not None:
             watchdog.cancel()
@@ -673,6 +699,11 @@ def _check_request_count(budget: dict) -> None:
         raise _error("URL request count limit exceeded: %d", "resource", URLResourceError, _REQUEST_LIMIT)
 
 
+def _answer_size(answer: dict) -> int:
+    """Return the larger of the received and the unpacked size, because a body can also unpack to less."""
+    return max(len(answer["entity"]), len(answer["body"]))
+
+
 def _charge(budget: dict, size: int) -> None:
     """Count received bytes against the limit of all answers together."""
     budget["decoded_bytes"] += size
@@ -688,7 +719,7 @@ def _ask_permission(url: str, deadline: float, origin: str, method: str, names: 
     answer = _request(url, deadline, _ACCEPT["api"], origin, False, budget.get("connections"), method="OPTIONS",
                       page_headers={"Access-Control-Request-Method": method,
                                     "Access-Control-Request-Headers": ",".join(names)})
-    _charge(budget, len(answer["body"]))
+    _charge(budget, _answer_size(answer))
     if not _permits(answer["status"], answer["headers"], origin, names):
         raise _error("URL page request not permitted by its server", "javascript", URLPermissionError)
 
@@ -766,7 +797,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                                     requested_with and origin == site, connections, **own)
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
-            _charge(budget, len(response["body"]))
+            _charge(budget, _answer_size(response))
             if outgoing is not None and 300 <= response["status"] < 400:
                 raise _error("URL search redirect refused", "redirect", URLPolicyError)
             if response["status"] in _REDIRECTS:
