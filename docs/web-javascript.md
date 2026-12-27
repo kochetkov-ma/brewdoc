@@ -4,7 +4,7 @@ When BrewDoc runs the scripts of a web page, what its engine supports, and why a
 
 ## The engine
 
-BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both are installed with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Most pages that build their whole content with scripts need more than this engine:** BrewDoc found 4 of 112 facts on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
+BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both come with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Many pages that build their content with scripts need more than this engine:** on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages), recorded on 26 December 2026, BrewDoc finds 64 of 112 facts (0.12.1: 4). We developed with these pages, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
@@ -119,7 +119,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` for English and UTC, with short numbers such as `1.2K`, money, percent, plurals, lists, `2 days ago` and common names of countries and languages. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` prints another language without its format, and dates in the time zone of your computer |
+| Language | `Intl` for English and UTC, with short numbers such as `1.2K`, money, percent, plurals, lists, `2 days ago` and common names of countries and languages. Another language or time zone is an error that `first_cause` names. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. `toLocaleString` prints another language without its format, and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
