@@ -42,7 +42,7 @@ from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
 
-# The one table of native targets; archive_limit is the measured archive plus 5 percent only for targets measured per RELEASING.md.
+# The one table of native targets; archive_limit is the measured archive plus 5 percent, see RELEASING.md.
 TARGETS = json.loads((Path(__file__).parents[1] / 'distribution.json').read_text(encoding='utf-8'))['targets']
 # BrewDoc uses only the connections of multiprocessing and starts no process with it.
 UNUSED_PROCESS_MODULES = tuple(f'multiprocessing.{name}' for name in (

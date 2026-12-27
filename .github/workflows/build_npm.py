@@ -40,8 +40,8 @@ PACKAGE_LIST_LIMIT = 5_000_000
 POLICY = json.loads((ROOT / ".github/distribution.json").read_text(encoding="utf-8"))
 NATIVE, TOOLS = POLICY["targets"], POLICY["npm"]
 NODE_VERSION, NPM_VERSION = TOOLS["node"], TOOLS["npm"]
-# Reviewed growth over the native archive: manifests add 0.23 MB and npm's own compression about 0.5 MB.
-PACKAGE_OVERHEAD = 900_000
+# Most growth measured over the native archive, 987,586 bytes for Alpine ARM64: npm packs less tightly and adds manifests.
+PACKAGE_OVERHEAD = 1_100_000
 PACKAGES = TOOLS["packages"]
 CPUS = {"x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}
 TARGETS = {key: {"os": NATIVE[key]["system"].lower(), "cpu": CPUS[NATIVE[key]["machine"]],
