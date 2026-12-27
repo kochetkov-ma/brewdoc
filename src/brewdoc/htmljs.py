@@ -729,7 +729,7 @@ def _validate_page(page, document_url):
     # A final mutation may have no following request. Check serialized HTML without invoking page code.
     if re.search(r'<base\b', page['html'], re.I):
         node = LexborHTMLParser(page['html']).css_first('base[href]')
-        href = node.attributes['href'] if node is not None else ''
+        href = node.attributes.get('href') if node is not None else ''
         if href and href != bound and not re.match(r'/|https?://', href, re.I):
             raise BrewdocError('JS resource ambiguous relative document base')
 

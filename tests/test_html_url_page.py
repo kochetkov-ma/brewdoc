@@ -507,6 +507,9 @@ def test_snapshot_freezes_targets_charset_and_base():
         "frames with an ad marker": ('<frameset itemscope itemtype="https://schema.org/WPAdBlock"></frameset>',
                                      b'<html><head></head><frameset itemscope="" itemtype="https://schema.org/WPAdBlock">'
                                      b"</frameset></html>", PAGE),
+        "SVG links": ('<svg><base xlink:href="/b"></base><a xlink:href="/x"><text>a</text></a></svg><base href="c/"><a href="d">b</a>',
+                      b'<html><head></head><body><svg><base xlink:href="/b"></base><a xlink:href="/x"><text>a</text></a></svg>'
+                      b'<base href="https://example.com/c/"><a href="https://example.com/c/d">b</a></body></html>', "https://example.com/c/"),
         "embedded style": ("<style>.old{display:none}</style><p class=old>5</p>", b"<html><head><style>.old{display:none}</style>"
                            b'</head><body><p class="old" hidden="">5</p></body></html>', PAGE)}
     # WHEN each is frozen

@@ -1066,7 +1066,7 @@ def _repeated(size: int, text: str) -> int:
 def _prepare_destinations(parser, links: bool) -> None:
     """Trim link and image addresses, resolve them against `<base href>`, use the first `srcset` URL, name icon links
     by `aria-labelledby` and hide permalinks of a sign or an icon. Without `links`, every href goes."""
-    base = next((href for node in parser.css("base[href]") if (href := (node.attributes["href"] or "").strip())), "")
+    base = next((href for node in parser.css("base[href]") if (href := (node.attributes.get("href") or "").strip())), "")
     base = base if len(base) <= 2048 and _target(base)[0] in ("relative", "external") else ""
     spoken, silent, named, size = set(), [], [], 0
     for node in parser.css("a[href], img"):
@@ -1082,7 +1082,8 @@ def _prepare_destinations(parser, links: bool) -> None:
                         part.decompose()               # a heading that names another link leaves its sign out
                 continue
             if not links:
-                del node.attrs["href"]
+                if "href" in attributes:               # `[href]` also finds the `xlink:href` of an SVG link
+                    del node.attrs["href"]
                 continue
             if labels := _labels(node):
                 named.append((node, labels))

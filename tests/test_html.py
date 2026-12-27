@@ -522,6 +522,7 @@ NO_LINKS = {
              '| cell `x` |\n| --- |', 0, 1),
     "button beside its card": ('<main><h2><a href="/porto">Porto</a></h2><button>Reserve</button></main>',
                                '#### Porto\n\nReserve', 2, 0),
+    "SVG link": ('<p>Map</p><svg><base xlink:href="/b"></base><a xlink:href="/x"><text>Porto</text></a></svg>', 'Map\n\nPorto', 2, 0),
 }
 
 

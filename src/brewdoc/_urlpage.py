@@ -154,9 +154,14 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
     return all(part in rest for part in parts(static, before_styles, False)[0]), loading
 
 
+def _base_node(parser):
+    """Return the first `<base href>`; the selector also finds an SVG element with `xlink:href`."""
+    return next((node for node in parser.css("base[href]") if "href" in node.attributes), None)
+
+
 def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: str | None = None) -> str:
     """Resolve the same first base for stylesheet lookup and snapshot links."""
-    base = parser.css_first("base[href]")
+    base = _base_node(parser)
     if base is not None:
         try:
             href = base.attributes["href"]
@@ -281,8 +286,8 @@ def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_
             node.attrs["content"] = "text/html; charset=utf-8"
     for selector, attribute in (("a[href]", "href"), ("img[src]", "src")):
         for node in parser.css(selector):
-            value = node.attributes[attribute]
-            if htmltext._target(value)[0] == "relative":
+            value = node.attributes.get(attribute)  # `[href]` also finds the `xlink:href` of an SVG link.
+            if value is not None and htmltext._target(value)[0] == "relative":
                 node.attrs[attribute] = urljoin(base, value)
     snapshot = parser.html.encode("utf-8")
     if not snapshot or len(snapshot) > _BODY_LIMIT:
@@ -614,10 +619,10 @@ def _linked_alternative(parser) -> tuple | None:
         mount = node.is_element_node and "-" in node.tag and node.parent.tag == "body"
         if not mount and node.tag not in ("body", "div", "p", "span", "br", "img", "a", "noscript", "-comment"):
             return None
-    if not any(node.text(strip=True) and htmltext._target(node.attributes["href"])[1]
+    if not any(node.text(strip=True) and htmltext._target(node.attributes.get("href"))[1]
                for node in body.css("noscript a[href]")):
         return None
-    base = parser.css_first("base[href]")
+    base = _base_node(parser)
     href = base.attributes["href"] if base is not None else None
     head = parser.head.text() if parser.head is not None else ""
     return href, head, hashlib.sha256(body.html.encode("utf-8")).digest()
