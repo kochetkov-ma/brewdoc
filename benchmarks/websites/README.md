@@ -80,6 +80,25 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
   a request with a body, another method, or a failed connection.
 - A failed request is not sent again. `--retry` sends it again.
 
+## How the sealed pages were chosen
+
+[select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) drew the 40
+[sealed script pages](sealed-script-pages.md) and picked their facts. The [result](../results/0.13.0/sealed-script-pages/README.md)
+of 0.13.0 is public. Both files are byte for byte those of the sealed archive, like `round.json`, the
+drand round, and `STRIKES.tsv`, the six facts that the reviewer struck, as place in the draw and number of the fact.
+Only the license in `package.json` and `package-lock.json` was changed, from the default of npm to that of BrewDoc.
+
+The program expects three more files in its folder:
+
+- `rules.json`: a copy of [sealed-script-pages.json](sealed-script-pages.json).
+- `tranco/49PKX.zip`: the Tranco list named in the rules.
+- `known-hosts.txt`: the 6,452 hosts that we knew. We do not publish this list. It is checked against its SHA-256, so
+  the program stops without it. [left-out.json](../results/0.13.0/sealed-script-pages/left-out.json) names the
+  190 of them that the draw reached.
+
+`node select.mjs` makes the first load, `--second-pass` the second one and `--pack FOLDER STRIKES.tsv` writes the set.
+It loads thousands of sites, and they have changed since: a new run gives other pages.
+
 ## Score with independent references
 
 [score.py](score.py) requires a separately prepared reference directory.

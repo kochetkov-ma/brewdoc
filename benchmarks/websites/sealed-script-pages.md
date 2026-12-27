@@ -5,6 +5,15 @@ pages than 0.12.1. We tuned BrewDoc on the [60 known live pages](../competitors/
 little. The rules on this page were committed before the draw and before any candidate was opened.
 [sealed-script-pages.json](sealed-script-pages.json) holds every number and pattern that they use.
 
+## Result
+
+**Opened on 2026-12-27 for 0.13.0: a gain is not proved.** 9 pages are better than with 0.12.1 and 2 are worse, but with 2
+worse pages the rules ask for 10 better ones. 0.13.0 finds 68 of 150 facts, 0.12.1 finds 32.
+[Every page, the hosts left out and what we found about the two worse pages](../results/0.13.0/sealed-script-pages/README.md)
+
+The [selection program](README.md#how-the-sealed-pages-were-chosen) is public too. This set is used up. The rules below are
+unchanged.
+
 ## The draw
 
 1. **List:** Tranco list [49PKX](https://tranco-list.eu/list/49PKX/1000000) of 2026-12-26, ranks 1 to 100,000. The JSON
