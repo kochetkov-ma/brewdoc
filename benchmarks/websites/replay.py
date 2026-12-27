@@ -310,7 +310,8 @@ def replay(options) -> int:
     spec = importlib.util.spec_from_file_location("facts", COMPETITORS / "facts.py")
     facts = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(facts)
-    listed = {page["id"]: page for page in json.loads((COMPETITORS / "live-pages.json").read_text(encoding="utf-8"))["pages"]}
+    known = json.loads((COMPETITORS / "live-pages.json").read_text(encoding="utf-8"))
+    listed = {page["id"]: page for page in known["pages"]}
     chosen = [name for name in manifest["pages"] if not options.page or any(part in name for part in options.page)]
     environment = {name: value for name, value in os.environ.items() if not name.startswith(("PYTHON", "BREWDOC"))}
 

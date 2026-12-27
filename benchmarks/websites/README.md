@@ -29,8 +29,9 @@ can still omit facts.
 [replay.py](replay.py) runs one BrewDoc version on recorded pages without
 network. It shows which facts of [live-pages.json](../competitors/live-pages.json)
 the Markdown contains. Use it before and after every change of the script engine.
-It needs `uv` and macOS or Linux. The recordings hold third-party pages, so they
-stay outside this repository.
+It needs `uv` and was tested on macOS. On Linux it blocks the network with
+`unshare`, which is not tested yet. The recordings hold third-party pages, so
+they stay outside this repository.
 
 ```sh
 python3 benchmarks/websites/replay.py run --store "$store" --source . --json after.json --work "$work" --jobs 4
