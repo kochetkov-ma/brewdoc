@@ -359,6 +359,22 @@ def test_changed_hook_evidence_writes_no_notice(tmp_path, monkeypatch):
     assert (actual, (tmp_path / "brewdoc").exists()) == ({name: row[-1] for name, row in rows.items()}, False), "a notice must match its hook"
 
 
+def test_all_notices_share_one_file_with_every_text_complete(tmp_path):
+    # GIVEN two packages with the same license, one own text without a final line break, and the source record
+    texts = {"installed/a/LICENSE": b"MIT\r\n", "installed/b/LICENSE": b"MIT\r\n", "supplemental/c/NOTICE": "© C".encode(),
+             "supplemental/provenance.json": b"{}\n"}
+    for name, payload in texts.items():
+        (tmp_path / "licenses" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "licenses" / name).write_bytes(payload)
+    # WHEN the build merges them
+    BUILDER.merge_notices(tmp_path / "licenses")
+    # THEN each different text stands once and unchanged below the names of all its files
+    actual = {path.relative_to(tmp_path).as_posix(): path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    assert actual == {"licenses/provenance.json": b"{}\n", "licenses/LICENSES.txt": BUILDER.NOTICES_HEADER.encode() + (
+        "\n===== licenses/installed/a/LICENSE\n===== licenses/installed/b/LICENSE\n\nMIT\r\n\n"
+        "\n===== licenses/supplemental/c/NOTICE\n\n© C\n").encode()}, "the licenses ask for their complete text"
+
+
 # Archives
 
 

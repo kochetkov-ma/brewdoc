@@ -690,6 +690,24 @@ def collect_runtime_hook_notices(root: Path, records: list) -> tuple[list, list]
     return retained, hooks
 
 
+NOTICES_HEADER = 'Licenses and notices of everything in this folder. Each text follows the names of the files that contain it.\n'
+
+
+def merge_notices(folder: Path) -> None:
+    """Merge all notices into LICENSES.txt, with equal texts once, and keep only the record of their sources beside it."""
+    provenance = (folder / 'supplemental/provenance.json').read_bytes()
+    (folder / 'supplemental/provenance.json').unlink()
+    names = {}
+    for path in sorted(folder.rglob('*')):
+        if path.is_file():
+            names.setdefault(path.read_bytes(), []).append(path.relative_to(folder.parent).as_posix())
+    shutil.rmtree(folder)
+    folder.mkdir()
+    (folder / 'provenance.json').write_bytes(provenance)
+    (folder / 'LICENSES.txt').write_bytes(NOTICES_HEADER.encode() + b''.join(
+        b'\n' + ''.join(f'===== {name}\n' for name in group).encode() + b'\n' + text + b'\n' for text, group in names.items()))
+
+
 ORACLE_CODE = '''import hashlib, importlib.util, json, sys
 import tempfile,zipfile,xml.etree.ElementTree as ET
 from pathlib import Path
@@ -1063,7 +1081,6 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
             if digest(shipped) != digest(checkout / 'src' / name):
                 raise ValueError('Frozen Windows engine or notice differs from source')
     copy_notices(checkout, root / 'licenses/supplemental')
-    installed_licenses = []
     for record in runtime_info.pop('licenses'):
         source = Path(record['path'])
         name = PurePosixPath(record['name'])
@@ -1072,17 +1089,12 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
         destination = root / 'licenses/installed' / record['component'] / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
-        installed_licenses.append({'path': destination.relative_to(root).as_posix(),
-                                  'bytes': destination.stat().st_size, 'sha256': digest(destination)})
-    if not installed_licenses:
-        raise ValueError('Standalone runtime notices were not retained')
     sources = json.loads(native_sources.read_text(encoding='utf-8'))
-    retained, runtime_info['native_hooks'] = collect_runtime_hook_notices(root, sources['hooks'])
-    installed_licenses.extend(retained)
+    _retained, runtime_info['native_hooks'] = collect_runtime_hook_notices(root, sources['hooks'])
+    merge_notices(root / 'licenses')
     # Good ARM64 files for musl name GLIBC_2.0, so this check is for glibc archives only.
     if selected.get('libc') == 'glibc':
         check_glibc(root, selected['minimum_libc'])
-    write_json(root / 'licenses/installed-manifest.json', sorted(installed_licenses, key=lambda row: row['path']))
     version = producer['version']
     write_json(root / 'version.json', {'version': version, 'source_sha': producer['checkout_sha'],
                                       'python': data['python'], 'target': target})
