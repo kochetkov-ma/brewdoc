@@ -10,7 +10,7 @@
   };
   // Pages make thousands of equal formats. Functions of their own, which refer to each other, would pile up as garbage
   // until the heap is full, so they are made once for each set of options.
-  const formatKind = (name, choices, build) => {
+  const formatKind = (name, choices, usual, build) => {
     const built = create(null);
     const kind = function (locales, options) {
       if (!new.target) return new kind(locales, options);
@@ -31,7 +31,7 @@
       }
       const same = [locale, limited, ...entries(given).flat()].join('|');
       if (!built[same]) {
-        const own = { resolvedOptions: () => ({ locale, numberingSystem: 'latn', calendar: 'gregory', timeZone: 'UTC', ...given }) };
+        const own = { resolvedOptions: () => ({ locale, ...usual, ...given }) };
         build(own, given, { language, foreign, mark: () => {
           if (foreign) markFormat('language', name);
           if (limited) markFormat('option', name);
@@ -120,7 +120,9 @@
     numberingSystem: ['latn'], minimumIntegerDigits: positive, minimumFractionDigits: digitCounts, maximumFractionDigits: digitCounts,
     maximumSignificantDigits: positive, minimumSignificantDigits: [], roundingIncrement: ['', 1], roundingMode: ['halfExpand'],
     roundingPriority: ['auto'], trailingZeroDisplay: ['auto'],
-    unit: name => matches(/^[a-z]+(?:-[a-z]+)*$/, asString(name)), unitDisplay: ['short', 'narrow', 'long'] }, (own, given, { language, foreign, mark }) => {
+    unit: name => matches(/^[a-z]+(?:-[a-z]+)*$/, asString(name)), unitDisplay: ['short', 'narrow', 'long'] }, { numberingSystem: 'latn', style: 'decimal', minimumIntegerDigits: 1, notation: 'standard', signDisplay: 'auto',
+    roundingIncrement: 1, roundingMode: 'halfExpand', roundingPriority: 'auto', trailingZeroDisplay: 'auto' }, (own, given, { language, foreign, mark }) => {
+    const asked = own.resolvedOptions;
     // Separators, short words and signs of money differ by language. Plain digits and the code of a currency do not.
     if (foreign) given = { ...given, notation: undefined, useGrouping: false, currencyDisplay: 'code' };
     const compact = given.notation === 'compact', chosen = given.minimumFractionDigits ?? given.maximumFractionDigits;
@@ -132,6 +134,16 @@
     const most = given.maximumFractionDigits ?? Math.max(least, code ? usual : percent ? 0 : 3);
     const precise = given.maximumSignificantDigits;
     if (least > most) throw new RangeError('fraction digits contradict each other');
+    // Pages divide by these digits, so the answer names them as a browser does.
+    own.resolvedOptions = () => {
+      const all = asked(), short = all.notation === 'compact', free = short && chosen === undefined && precise === undefined;
+      return { ...all, ...code && { currency: code, currencyDisplay: all.currencyDisplay ?? 'symbol', currencySign: 'standard' },
+        ...unit && { unitDisplay: all.unitDisplay ?? 'short' }, ...short && { compactDisplay: all.compactDisplay ?? 'short' },
+        ...precise === undefined && { minimumFractionDigits: least, maximumFractionDigits: free ? 0 : most },
+        ...(free || precise !== undefined) && { minimumSignificantDigits: 1, maximumSignificantDigits: precise ?? 2 },
+        ...free && { roundingPriority: 'morePrecision' },
+        useGrouping: all.useGrouping === true ? 'always' : all.useGrouping === false || all.useGrouping === 'always' ? all.useGrouping : short ? 'min2' : 'auto' };
+    };
     const unitParts = one => {
       const text = unitText(unit, given.unitDisplay, one);
       return [...text[0] === ' ' ? [['literal', ' ']] : [], ['unit', text.trim()]];
@@ -208,7 +220,7 @@
     month: [...width, 'narrow', 'short', 'long'], minute: width, second: width, hour12: [true, false], hourCycle: ['h12', 'h23'], calendar: ['gregory'], numberingSystem: ['latn'],
     timeZone: name => matches(/^(?:[a-z][\w+-]*(?:\/[\w+-]+)*|[+-]\d{2}(?::?\d{2})?)$/i, asString(name)), timeZoneName: ownNamesOf(zoneNames),
     dateStyle: ['short', 'medium', 'long', 'full'], timeStyle: ['short', 'medium', 'long', 'full'],
-    dayPeriod: [], era: [], fractionalSecondDigits: [] }, (own, given, { foreign, mark: markOptions }) => {
+    dayPeriod: [], era: [], fractionalSecondDigits: [] }, { calendar: 'gregory', numberingSystem: 'latn', timeZone: 'UTC' }, (own, given, { foreign, mark: markOptions }) => {
     const { dateStyle, timeStyle } = given;
     const parts = ['weekday', 'year', 'month', 'day', 'hour', 'minute', 'second'];
     if ((dateStyle || timeStyle) && parts.some(name => given[name])) throw new NativeTypeError('date style and fields contradict each other');
@@ -219,6 +231,9 @@
       timeZoneName: { long: 'short', full: 'long' }[timeStyle] });
     if (!parts.some(name => fields[name])) fields = { ...fields, year: 'numeric', month: 'numeric', day: 'numeric' };
     const dated = fields.year || fields.month || fields.day;
+    const half = fields.hour && !(fields.hour12 === false || fields.hour12 === undefined && fields.hourCycle === 'h23');
+    const asked = own.resolvedOptions;
+    own.resolvedOptions = () => ({ ...asked(), ...!dateStyle && !timeStyle && fields, ...fields.hour && { hourCycle: half ? 'h12' : 'h23', hour12: half } });
     // Nobody writes these fields together, so their English order is not known here.
     const odd = (fields.weekday || fields.year) && fields.day && !fields.month || fields.weekday && dated && !fields.day ||
       fields.hour && fields.second && !fields.minute;
@@ -254,7 +269,6 @@
       if (foreign || odd) return isoTexts(date, weekday, month);
       const calendar = wordy ? [[month, day].filter(Boolean).join(' '), year].filter(Boolean).join(day ? ', ' : ' ')
         : [month, day, year].filter(Boolean).join('/');
-      const half = fields.hour && !(fields.hour12 === false || fields.hour12 === undefined && fields.hourCycle === 'h23');
       const shown = half ? hour % 12 || 12 : hour;
       const last = (name, value, follows) => fields[name] && mark(name, follows ? two(value) : asString(value));
       const clockTime = [fields.hour && mark('hour', fields.hour === '2-digit' || !half ? two(shown) : asString(shown)),
@@ -287,7 +301,8 @@
     own.formatRange = (start, end) => textOfListed(own.formatRangeToParts(start, end));
   });
   const Collator = formatKind('Collator', { numeric: [true, false], sensitivity: ['base', 'variant'], usage: ['sort', 'search'],
-    caseFirst: ['false'], collation: ['default'], ignorePunctuation: [false] }, (own, given, { language, foreign, mark }) => {
+    caseFirst: ['false'], collation: ['default'], ignorePunctuation: [false] },
+    { usage: 'sort', sensitivity: 'variant', ignorePunctuation: false, collation: 'default', numeric: false, caseFirst: 'false' }, (own, given, { language, foreign, mark }) => {
       const usualOrder = foreign && /^(?:de|en|fr(?!-CA)|it|nl|pt)(?:-|$)/.test(language);
       const plain = text => (/[^\0-\x7f]/.test(text) ? text.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : text).toLowerCase();
       const order = (one, two) => one < two ? -1 : +(one > two);
@@ -319,7 +334,7 @@
   const pluralNone = inWords('id ja ko ms th vi zh'), pluralMillions = inWords('es fr it pt');
   const ordinalNone = inWords('bg de el es et fi id ja ko nb nl nn no pt th tr zh');
   const PluralRules = formatKind('PluralRules', { type: ['cardinal', 'ordinal'], minimumFractionDigits: digitCounts, maximumFractionDigits: digitCounts,
-    minimumIntegerDigits: positive, maximumSignificantDigits: positive, minimumSignificantDigits: [] }, (own, given, { language, foreign, mark }) => {
+    minimumIntegerDigits: positive, maximumSignificantDigits: positive, minimumSignificantDigits: [] }, { type: 'cardinal' }, (own, given, { language, foreign, mark }) => {
     const shown = new NumberFormat('en', { ...given, useGrouping: false }), ordinal = given.type === 'ordinal', english = inWords('en').test(language);
     const known = english || (ordinal ? ordinalNone : [pluralWhole, pluralOne, pluralBelowTwo, pluralNone].find(rule => rule.test(language)));
     const choose = value => {
@@ -334,14 +349,16 @@
         ? 'one' : 'other';
     };
     const usual = own.resolvedOptions, kinds = ['one', 'two', 'few', 'many', 'other'];
-    own.resolvedOptions = () => ({ ...usual(), pluralCategories: kinds.filter(kind => [1, 2, 3, 4, 1000000].some(value => choose(value) === kind)) });
+    const digits = entries(shown.resolvedOptions()).filter(([key]) => /Digits$/.test(key));
+    own.resolvedOptions = () => ({ ...usual(), ...Object.fromEntries(digits), pluralCategories: kinds.filter(kind => [1, 2, 3, 4, 1000000].some(value => choose(value) === kind)) });
     own.select = value => {
       if (!foreign || !known) mark();
       return choose(value);
     };
   });
   const shortUnits = { year: 'yr.', quarter: 'qtr.', month: 'mo.', week: 'wk.', day: 'day', hour: 'hr.', minute: 'min.', second: 'sec.' };
-  const RelativeTimeFormat = formatKind('RelativeTimeFormat', { numeric: ['always', 'auto'], style: ['long', 'short'], numberingSystem: ['latn'] }, (own, given, { foreign, mark }) => {
+  const RelativeTimeFormat = formatKind('RelativeTimeFormat', { numeric: ['always', 'auto'], style: ['long', 'short'], numberingSystem: ['latn'] },
+    { style: 'long', numeric: 'always', numberingSystem: 'latn' }, (own, given, { foreign, mark }) => {
     const number = new NumberFormat('en', { useGrouping: !foreign });
     const wordsOf = (value, name) => {
       const unit = asString(name).replace(/s$/, ''), amount = asNumber(value), short = given.style === 'short';
@@ -367,7 +384,8 @@
         ...after ? [...number.formatToParts(size).map(part => ({ ...part, unit })), { type: 'literal', value: after }] : []];
     };
   });
-  const ListFormat = formatKind('ListFormat', { type: ['conjunction', 'disjunction', 'unit'], style: ['long', 'short', 'narrow'] }, (own, given, { foreign, mark }) => {
+  const ListFormat = formatKind('ListFormat', { type: ['conjunction', 'disjunction', 'unit'], style: ['long', 'short', 'narrow'] },
+    { type: 'conjunction', style: 'long' }, (own, given, { foreign, mark }) => {
     const { type = 'conjunction', style = 'long' } = given;
     const word = type === 'disjunction' ? 'or' : type === 'unit' || style === 'narrow' ? '' : style === 'long' ? 'and' : '&';
     const comma = type === 'unit' && style === 'narrow' ? ' ' : ', ';
@@ -446,7 +464,7 @@
       'Jpan:Japanese|Kore:Korean|Thai:Thai')
   };
   const DisplayNames = formatKind('DisplayNames', { type: ['language', 'region', 'currency', 'script', 'calendar', 'dateTimeField'], style: ['long', 'short', 'narrow'],
-    fallback: ['code', 'none'], languageDisplay: ['dialect', 'standard'] }, (own, given, { mark }) => {
+    fallback: ['code', 'none'], languageDisplay: ['dialect', 'standard'] }, { style: 'long', fallback: 'code' }, (own, given, { mark }) => {
     if (!given.type) throw new NativeTypeError('kind of name is required');
     const names = englishNames[given.type] ?? new Map();
     own.of = function of(code) {

@@ -1,5 +1,6 @@
 """One row per browser name that stopped a sampled page, with the smallest behavior that lets the page go on."""
 
+import hashlib
 import json
 import re
 import time
@@ -15,6 +16,7 @@ from test_html_js_content import IDLE, native_supported
 pytestmark = native_supported
 LAYOUT = ("offsetWidth offsetHeight offsetTop offsetLeft clientWidth clientHeight clientTop clientLeft scrollWidth "
           "scrollHeight scrollTop scrollLeft")
+LENGTHS = (0, 55, 56, 63, 64, 111, 112, 127, 128, 1000)
 NAMES = {
     "listeners-of-the-window": ("const stale=()=>out('stale'),ready=[];addEventListener('DOMContentLoaded',stale);window.removeEventListener('DOMContentLoaded',stale);"
         "window.addEventListener('load',stale);removeEventListener('load',stale);let count=0;addEventListener('stock',()=>count++,{once:true});"
@@ -166,6 +168,12 @@ NAMES = {
     "digest": ("const hex=b=>[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('');"
         "crypto.subtle.digest('SHA-256',new TextEncoder().encode('abc')).then(b=>out([b instanceof ArrayBuffer,hex(b)]))",
         [True, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"]),
+    # Lengths on both sides of the end of a block, compared with hashlib.
+    "digests": ("(async()=>{const seen={};for(const kind of ['SHA-1','SHA-256','SHA-384','SHA-512']){let all='';for(const length of [%s]){"
+        "const b=await crypto.subtle.digest({name:kind},Uint8Array.from({length},(_,n)=>n*7%%256));"
+        "all+=[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('')}seen[kind]=all}out(seen)})()" % ",".join(map(str, LENGTHS)),
+        {kind: "".join(hashlib.new(kind.replace("-", ""), bytes(n * 7 % 256 for n in range(length))).hexdigest() for length in LENGTHS)
+         for kind in ("SHA-1", "SHA-256", "SHA-384", "SHA-512")}),
     "stream": ("const s=new ReadableStream({start(c){c.enqueue('a');c.enqueue('b');c.close()}}),r=s.getReader(),seen=[s.locked];"
         "(async()=>{for(let i=0;i<3;i++){const {done,value}=await r.read();seen.push([done,value??null])}out(seen)})()",
         [True, [False, "a"], [False, "b"], [True, None]]),
@@ -198,6 +206,24 @@ NAMES = {
         "out([get.call(p)===document.body,get.call(document),get.call(document.createElement('i'))])", [True, None, None]),
     "marks": ("performance.mark('a',{startTime:2});performance.mark('b',{startTime:5});const m=performance.measure('m','a','b');performance.clearMarks('a');"
         "out([m.startTime,m.duration,performance.getEntriesByName('m').length,performance.getEntriesByType('mark').map(e=>e.name)])", [2, 3, 1, ["b"]]),
+    # Next.js measures from "navigationStart" while it starts, and React removes the page if that throws.
+    "steps-of-loading": ("performance.mark('b',{startTime:5});const m=performance.measure('m','navigationStart','b'),"
+        "fails=name=>{try{performance.measure('f',name)}catch(e){return e.name}};out([m.startTime,m.duration,fails('unloadEventEnd'),fails('unknown')])",
+        [0, 5, "InvalidAccessError", "SyntaxError"]),
+    # A page may wait in steps of 100 ms until the end of the loading has a time.
+    "end-of-loading": ("const e=performance.getEntriesByType('navigation')[0],t=performance.timing,wait=()=>e.loadEventEnd>0?out([e.duration===e.loadEventEnd,"
+        "e.responseEnd>0,e.domInteractive>=e.responseEnd,e.loadEventEnd>=e.domInteractive,e.redirectEnd,t.redirectEnd,"
+        "Math.abs(t.loadEventEnd-t.navigationStart-e.loadEventEnd)<=2,JSON.parse(JSON.stringify(e)).loadEventEnd>0,e instanceof PerformanceNavigationTiming,e instanceof PerformanceResourceTiming,"
+        "performance.mark('n') instanceof PerformanceMark,performance.measure('n') instanceof PerformanceMeasure]):setTimeout(wait,100);wait()",
+        [True, True, True, True, 0, 0, *[True] * 6]),
+    "marks-without-options": ("performance.mark('b',{startTime:5});out([performance.measure('m',{},'b').duration,performance.measure('m',null,'b').duration,"
+        "performance.mark('x',null).detail])", [5, 5, None]),
+    # zone.js copies only the fields that a new reader has.
+    "file-reader": ("const r=new FileReader(),seen=['onload','onerror','onloadend','onprogress'].map(name=>name in r);"
+        "for(const type of ['loadstart','progress','load','loadend'])r['on'+type]=e=>{seen.push(e.type,e.loaded);if(type==='loadend')out([...seen,r.result])};"
+        "r.readAsText(new Blob(['hi']))", [True, True, True, True, "loadstart", 0, "progress", 2, "load", 2, "loadend", 2, "hi"]),
+    "transform-without-style": ("const p=document.createElement('p'),s=getComputedStyle(p),seen=['transform' in p.style,p.style.transform,s.transform,s.getPropertyValue('transform')];"
+        "p.style.transform='scale(2)';out([...seen,s.transform])", [True, "", "none", "none", "scale(2)"]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
@@ -206,6 +232,9 @@ COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extend
 ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
          "seen=[],see=()=>seen.push(d.textContent);")
 DOM_REPAIRS = {
+    "added-texts-are-observed": (ITEMS + "new MutationObserver(l=>out(l.map(r=>[r.type,r.target===d,r.addedNodes.length,r.removedNodes.length])))"
+        ".observe(d,{childList:true});d.append('q');d.prepend(document.createTextNode('z'));d.append(document.createElement('b'));a.append('deep');a.remove()",
+        [["childList", True, 1, 0]] * 3 + [["childList", True, 0, 1]]),
     "endless-animation": ("const a=document.body.animate([],{duration:10,iterations:Infinity});a.onfinish=()=>out('finished');"
         "setTimeout(()=>out([a.playState,a.currentTime>=100]),100)", ["running", True]),
     "stream-ends": ("(async()=>{const seen=[],of=(...parts)=>new ReadableStream({start(c){parts.forEach(part=>c.enqueue(part));c.close();"

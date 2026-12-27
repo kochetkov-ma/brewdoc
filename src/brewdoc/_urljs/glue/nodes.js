@@ -418,6 +418,8 @@
   watchAttribute(DOMTokenList.prototype, ['add', 'remove', 'toggle', 'replace'], () => 'class', list => list[OWNER_ELEMENT]);
   watchAttribute(Attr$1.prototype, ['value'], attribute => attribute.name, attribute => attribute.ownerElement);
   // A member of `style` writes the attribute itself, with the text from here.
+  // GSAP asks whether a style knows this name. `transition` stays unknown, because no page gets its end event.
+  handler$1.has = (style, name) => name === 'transform' || name in style;
   const styleText = CSSStyleDeclaration$1.prototype.toString;
   setMethod(CSSStyleDeclaration$1.prototype, 'toString', function () { valueChanges++; return applyFunction(styleText, this, []); });
   const findBelow = (parent, name, fits, byName = false, attribute = '') => {
@@ -506,6 +508,20 @@
     node[PREV] = last[NEXT] = node.parentNode = null;
     moCallback(node, parent);
   };
+  // LinkeDOM looks for a new node only among the elements of its parent, and it searches all of them.
+  const tellJoined = (parent, node) => {
+    const document = node.ownerDocument, { active, observers } = document[MUTATION_OBSERVER];
+    if (!active) return;
+    for (const observer of observers) for (const [target, { subtree, childList }] of observer.nodes) {
+      if (!childList || target !== parent && !(subtree && (target === document || target.contains(node)))) continue;
+      observer.records.push(createRecord('childList', target, node, [node], []));
+      if (!observer.scheduled) {
+        observer.scheduled = true;
+        promiseThen(promiseResolve(), () => { observer.scheduled = false; observer.callback(observer.records.splice(0), observer); });
+      }
+      break;
+    }
+  };
   const link = (parent, node, before) => {
     unlink(node);
     if (parent[LIVE]) eachList(parent, list => { if (!list.elements || node.nodeType === 1) list.added(1, before); });
@@ -513,7 +529,7 @@
     node.parentNode = parent;
     knownBoundaries(next[PREV], node, next);
     noteChange(node, 1);
-    moCallback(node, null);
+    tellJoined(parent, node);
   };
   const detach = node => {
     unlink(node);

@@ -109,6 +109,21 @@ FORMATS = {
          "Jan 1, 1970 \u2013 Feb 5, 1971", "Thursday, January 1 \u2013 Sunday, January 4, 1970"]),
     "parts-of-words": ("[new Intl.ListFormat('en').formatToParts(['a','b','c']),new Intl.RelativeTimeFormat('en').formatToParts(-3,'day')]"
         ".map(x=>x.map(p=>p.type+p.value).join('|'))", ["elementa|literal, |elementb|literal, and |elementc", "integer3|literal days ago"]),
+    # Pages divide an amount in cents by these digits. Chromium 158 gives the same values.
+    "resolved-digits": ("[{style:'currency',currency:'usd'},{style:'currency',currency:'JPY'},{style:'currency',currency:'KWD'},{},{style:'percent'},"
+        "{minimumFractionDigits:5},{style:'currency',currency:'USD',maximumFractionDigits:0},{style:'currency',currency:'USD',minimumFractionDigits:0},"
+        "{notation:'compact'}].map(given=>new Intl.NumberFormat('en-US',given).resolvedOptions())"
+        ".map(o=>[o.style,o.currency??null,o.minimumFractionDigits,o.maximumFractionDigits,o.minimumIntegerDigits,o.notation,o.useGrouping])",
+        [["currency", "USD", 2, 2, 1, "standard", "auto"], ["currency", "JPY", 0, 0, 1, "standard", "auto"],
+         ["currency", "KWD", 3, 3, 1, "standard", "auto"], ["decimal", None, 0, 3, 1, "standard", "auto"],
+         ["percent", None, 0, 0, 1, "standard", "auto"], ["decimal", None, 5, 5, 1, "standard", "auto"],
+         ["currency", "USD", 0, 0, 1, "standard", "auto"], ["currency", "USD", 0, 2, 1, "standard", "auto"],
+         ["decimal", None, 0, 0, 1, "compact", "min2"]]),
+    "resolved-dates-and-words": ("[new Intl.DateTimeFormat('en-US',{timeZone:'UTC'}),new Intl.DateTimeFormat('en-US',{timeZone:'UTC',timeStyle:'short'}),"
+        "new Intl.PluralRules('en-US'),new Intl.Collator('en-US')].map(f=>f.resolvedOptions()).map(o=>[o.locale,o.calendar??null,o.timeZone??null,"
+        "o.day??null,o.hourCycle??null,o.type??null,o.maximumFractionDigits??null,o.usage??null])",
+        [["en-US", "gregory", "UTC", "numeric", None, None, None, None], ["en-US", "gregory", "UTC", None, "h12", None, None, None],
+         ["en-US", None, None, None, None, "cardinal", 3, None], ["en-US", None, None, None, None, None, None, "sort"]]),
     "supported-languages": ("[Intl.NumberFormat.supportedLocalesOf(['en-US']),Intl.NumberFormat.supportedLocalesOf('en')]", [["en-US"], ["en"]]),
 }
 

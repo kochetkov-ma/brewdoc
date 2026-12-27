@@ -203,12 +203,13 @@
     globalThis.getComputedStyle = element => {
       if (!element || element.nodeType !== 1) throw new TypeError('inline style requires an element');
       if (!inlineStyleUsed) { inlineStyleUsed = true; errors.push({ category: 'inline_style_only' }); }
-      const read = element.style.getPropertyValue.bind(element.style);
-      return new Proxy(Object.freeze({ getPropertyValue: name => read(String(name)) || '' }), {
+      const own = element.style.getPropertyValue.bind(element.style);
+      const read = name => own(name) || (name === 'transform' ? 'none' : '');  // GSAP reads this initial value.
+      return new Proxy(Object.freeze({ getPropertyValue: name => read(String(name)) }), {
         get(target, name) {
           if (name === 'getPropertyValue') return target.getPropertyValue;
           if (typeof name !== 'string') return undefined;
-          return read(name === 'cssFloat' ? 'float' : name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())) || '';
+          return read(name === 'cssFloat' ? 'float' : name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()));
         }, set() { return false; }
       });
     };
