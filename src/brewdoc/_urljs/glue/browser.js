@@ -166,6 +166,11 @@
     }
     toJSON() { return { ...this }; }
   }
+  // Measuring scripts ask for the class of an entry.
+  class PerformanceResourceTiming extends PerformanceEntry {}
+  class PerformanceNavigationTiming extends PerformanceResourceTiming {}
+  class PerformanceMark extends PerformanceEntry {}
+  class PerformanceMeasure extends PerformanceEntry {}
   const timingNames = { navigationStart: '', fetchStart: '', domainLookupStart: '', domainLookupEnd: '', connectStart: '',
     connectEnd: '', secureConnectionStart: '', requestStart: '', responseStart: '', responseEnd: '', domLoading: '',
     domInteractive: 'interactive', domContentLoadedEventStart: 'interactive', domContentLoadedEventEnd: 'interactive',
@@ -181,7 +186,7 @@
     for (const name of ownNamesOf(timingNames))
       defineProperty(timing, name, { enumerable: true, get: () => name === 'navigationStart' || timeOfStep(name) ? born + timeOfStep(name) : 0 });
     defineProperty(timing, 'toJSON', { value: () => ({ ...timing }) });
-    const loading = new PerformanceEntry(route.href, 'navigation', 0, 0, { initiatorType: 'navigation', type: 'navigate',
+    const loading = new PerformanceNavigationTiming(route.href, 'navigation', 0, 0, { initiatorType: 'navigation', type: 'navigate',
       redirectCount: 0, nextHopProtocol: '', transferSize: 0, encodedBodySize: 0, decodedBodySize: 0 });
     for (const name of ownNamesOf(timingNames)) if (name !== 'navigationStart' && name !== 'domLoading') defineProperty(loading, name, spent(name));
     defineProperty(loading, 'duration', spent('loadEventEnd'));
@@ -192,7 +197,7 @@
         if (timeline[index].entryType === type && (name === undefined || timeline[index].name === asString(name))) timeline.splice(index, 1);
     };
     const note = (name, type, start, end, detail) => {
-      const entry = new PerformanceEntry(asString(name), type, start, end - start, { detail: detail ?? null });
+      const entry = new (type === 'mark' ? PerformanceMark : PerformanceMeasure)(asString(name), type, start, end - start, { detail: detail ?? null });
       timeline.push(entry);
       return entry;
     };
@@ -399,7 +404,8 @@
       SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_PROCESSING_INSTRUCTION: 64,
       SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048 };
     for (const [name, value] of entries({ HTMLDocument: pageKind, NodeFilter: filter, Blob, FontFace, FontFaceSet, Worker, postMessage, onmessage: null,
-      IDBFactory, IDBRequest, IDBOpenDBRequest, indexedDB: new IDBFactory(), PerformanceEntry, PerformanceObserver, ReadableStream, WritableStream, TransformStream, TextDecoderStream, TextEncoderStream,
+      IDBFactory, IDBRequest, IDBOpenDBRequest, indexedDB: new IDBFactory(), PerformanceEntry, PerformanceMark, PerformanceMeasure,
+      PerformanceNavigationTiming, PerformanceObserver, PerformanceResourceTiming, ReadableStream, WritableStream, TransformStream, TextDecoderStream, TextEncoderStream,
       screen: { width: 1024, height: 768, availWidth: 1024, availHeight: 768, availLeft: 0, availTop: 0, colorDepth: 24,
         pixelDepth: 24 } })) expose(name, value);
     // An unknown system, which the standard writes as an empty text.

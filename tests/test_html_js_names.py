@@ -213,8 +213,9 @@ NAMES = {
     # A page may wait in steps of 100 ms until the end of the loading has a time.
     "end-of-loading": ("const e=performance.getEntriesByType('navigation')[0],t=performance.timing,wait=()=>e.loadEventEnd>0?out([e.duration===e.loadEventEnd,"
         "e.responseEnd>0,e.domInteractive>=e.responseEnd,e.loadEventEnd>=e.domInteractive,e.redirectEnd,t.redirectEnd,"
-        "Math.abs(t.loadEventEnd-t.navigationStart-e.loadEventEnd)<=2,JSON.parse(JSON.stringify(e)).loadEventEnd>0]):setTimeout(wait,100);wait()",
-        [True, True, True, True, 0, 0, True, True]),
+        "Math.abs(t.loadEventEnd-t.navigationStart-e.loadEventEnd)<=2,JSON.parse(JSON.stringify(e)).loadEventEnd>0,e instanceof PerformanceNavigationTiming,e instanceof PerformanceResourceTiming,"
+        "performance.mark('n') instanceof PerformanceMark,performance.measure('n') instanceof PerformanceMeasure]):setTimeout(wait,100);wait()",
+        [True, True, True, True, 0, 0, *[True] * 6]),
     "marks-without-options": ("performance.mark('b',{startTime:5});out([performance.measure('m',{},'b').duration,performance.measure('m',null,'b').duration,"
         "performance.mark('x',null).detail])", [5, 5, None]),
     # zone.js copies only the fields that a new reader has.
