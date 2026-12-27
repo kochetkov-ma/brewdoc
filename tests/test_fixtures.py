@@ -139,7 +139,8 @@ def test_original_html_without_article_or_main_falls_back_to_the_default_documen
     result = rendering_result(service.run(path, out, article=True), out)
     # THEN the default document is published and the receipt adds only out and the fallback signal
     assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, {**default_receipt, "out": str(out), "article_fallback": True}, default_markdown),
+        (0, {**default_receipt, "out": str(out), "article_fallback": True, "article_share": 1.0},
+         default_markdown),
         default_markdown.encode("utf-8"),
     ), "an original form page must fall back to the whole clean page"
 
@@ -176,7 +177,7 @@ def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(
     result = rendering_result(service.run(path, out, article=True), out)
     # THEN article and in-main aside keep source order below the page title, with no navigation, search or footer
     assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, article_receipt(path, out, 15), expected), expected.encode("utf-8")
+        (0, article_receipt(path, out, 15, 1.0), expected), expected.encode("utf-8")
     ), "licensed article evidence must render the whole main in source order and drop only page chrome"
 
 

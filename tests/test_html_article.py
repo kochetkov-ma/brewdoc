@@ -3,6 +3,7 @@
 import hashlib
 import inspect
 import json
+from functools import partial
 
 import pytest
 
@@ -28,19 +29,19 @@ def article_document(path, content, regions, *, title="Untitled", tables=0):
     )
 
 
-def article_receipt(path, out, regions, *, tables=0):
-    """Extend the existing independent receipt expectation with article disclosure."""
+def article_receipt(path, out, regions, share, *, tables=0):
+    """Extend the existing independent receipt expectation with article disclosure and the kept share."""
     return dict(expected_receipt(path, out, regions, tables=tables), out=out and str(out),
-                not_carried=[*HTML_OMISSIONS, ARTICLE_OMISSION])
+                not_carried=[*HTML_OMISSIONS, ARTICLE_OMISSION], article_share=share)
 
 
 def fallback_receipt(path, out, regions, *, tables=0):
     """Add the single whole-page fallback signal to the default receipt."""
     return dict(expected_receipt(path, out, regions, tables=tables), out=out and str(out),
-                article_fallback=True)
+                article_fallback=True, article_share=1.0)
 
 
-# name: (source, body, text regions, tables, whether the whole page stands in for a missing article).
+# name: (source, body, text regions, tables, whether the whole page stands in for a missing or small article).
 PAGES = {
     "main beats an article outside it": ('<article><p>Out</p></article><main><h1>Title</h1><p>Prose</p></main><p>Out</p>',
                                          "### Title\n\nProse", 2, 0, False),
@@ -62,17 +63,17 @@ PAGES = {
         '<nav><article><p>Nav</p></article></nav><aside><main><p>Side</p></main></aside><header><article><p>Head</p>'
         '</article></header><footer><article><p>Foot</p></article></footer><form><article><p>Form</p></article></form>',
         "Side", 1, 0, False),
-    "main role wins over a nav tag": ('<nav role="main"><p>N</p></nav><p>Out</p>', "N", 1, 0, False),
-    "main role on an article": ('<article><p>Out</p></article><article role="main"><p>In</p></article>', "In", 1, 0, False),
-    "main role by its first known word": ('<div role="xyz MAIN landmark"><p>M</p></div><p>Out</p>', "M", 1, 0, False),
+    "main role wins over a nav tag": ('<nav role="main"><p>Nav</p></nav><p>Out</p>', "Nav", 1, 0, False),
+    "main role on an article": ('<article><p>Out</p></article><article role="main"><p>Inside</p></article>', "Inside", 1, 0, False),
+    "main role by its first known word": ('<div role="xyz MAIN landmark"><p>Main</p></div><p>Out</p>', "Main", 1, 0, False),
     "controls around articles do not matter": (
         '<div role="button"><article><p>One</p></article></div><form><article><p>Two</p></article></form><p>Out</p>',
         "One\n\nTwo", 2, 0, False),
     "all mains in order": ('<main></main><main><article><p>One</p></article></main><p>Out</p>'
                            '<div role="main"><p>Two</p></div>', "One\n\nTwo", 2, 0, False),
-    "empty articles add nothing": ('<article><p>A</p></article><article><p hidden>H</p><p>&nbsp;</p><table></table>'
-                                   '</article><article><p>B</p></article><p>Out</p>', "A\n\nB", 2, 0, False),
-    "image alone": ('<article><img alt="café 東京" src="pic.png"></article><p>Out</p>', "![café 東京](pic.png)", 1, 0, False),
+    "empty articles add nothing": ('<article><p>One</p></article><article><p hidden>H</p><p>&nbsp;</p><table></table>'
+                                   '</article><article><p>Two</p></article><p>Out</p>', "One\n\nTwo", 2, 0, False),
+    "image alone": ('<article><img alt="café 東京" src="pic.png"></article>', "![café 東京](pic.png)", 1, 0, False),
     "heading alone": ('<main><h1>Title</h1><input value="Only control"></main><p>Out</p>', "### Title", 1, 0, False),
     "tables of the selection only": (
         '<article><table><caption>Values</caption><tr><td>A</td></tr></table></article><table><tr><td>Out</td></tr></table>'
@@ -85,6 +86,10 @@ PAGES = {
                                   '</article></div><p>Body</p>', "Body", 1, 0, True),
     "article without visible text": ('<article><p hidden>H</p><blockquote><p hidden>x</p></blockquote></article><p>Out</p>',
                                      "Out", 1, 0, True),
+    "article below half of the page": ('<article><p>Card</p></article><p>Story</p>', "Card\n\nStory", 2, 0, True),
+    "mains below half of the page": ('<h1>Top</h1><main><p>One</p></main><main><p>Two</p></main><p>Long story</p>',
+                                     "### Top\n\nOne\n\nTwo\n\nLong story", 4, 0, True),
+    "article with half of the page": ('<article><p>Story</p></article><p>Aside</p>', "Story", 1, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 
@@ -157,18 +162,18 @@ def test_limits_cover_the_whole_page_before_article_selection(tmp_path, monkeypa
 def test_article_mode_is_opt_in_and_equal_in_both_public_functions(tmp_path):
     # GIVEN a titled page with one article between other paragraphs
     path = tmp_path / "sample.html"
-    path.write_text('<title>Page title</title><p>Before</p><article><p>Kept</p></article><p>After</p>', encoding="utf-8")
+    path.write_text('<title>Page title</title><p>A</p><article><p>Kept</p></article><p>End</p>', encoding="utf-8")
     # WHEN both functions render it with and without the keyword
     rendered = brewdoc.render_html(path, article=True)
     results = [rendering_result(brewdoc.run(path, **options)) for options in ({"article": True}, {"article": False}, {})]
     parameters = [inspect.signature(function).parameters["article"] for function in (brewdoc.run, brewdoc.render_html)]
     # THEN only the keyword selects the article, and it cannot be given by position
-    selected = article_document(path, "Kept\n", 1, title="Page title")
+    selected, share = article_document(path, "Kept\n", 1, title="Page title"), 0.5
     whole = (0, dict(expected_receipt(path, None, 3), out=None),
-             expected_document(path, "Before\n\nKept\n\nAfter\n", 3, title="Page title"))
+             expected_document(path, "A\n\nKept\n\nEnd\n", 3, title="Page title"))
     assert (rendered, results, [(item.kind, item.default) for item in parameters]) == (
-        (selected, dict(zero_tally(), chapters=1, text_regions=1)),
-        [(0, article_receipt(path, None, 1), selected), whole, whole],
+        (selected, dict(zero_tally(), chapters=1, text_regions=1, article_share=share)),
+        [(0, article_receipt(path, None, 1, share), selected), whole, whole],
         [(inspect.Parameter.KEYWORD_ONLY, False)] * 2), "article mode must remain a choice of the caller"
 
 
@@ -182,9 +187,10 @@ def without_links(document, receipt):
 @supported_html
 @pytest.mark.parametrize("source,flags,expected", [
     pytest.param('<article><p>café <a href="/k">東京</a></p></article><p>Out</p>', [], lambda path, out: (
-        article_document(path, "café [東京](/k)\n", 1), article_receipt(path, out, 1)), id="selected"),
+        article_document(path, "café [東京](/k)\n", 1), article_receipt(path, out, 1, 0.67)), id="selected"),
     pytest.param('<article><p>café <a href="/k">東京</a></p></article><p>Out</p>', ["--no-links"],
-                 lambda path, out: without_links(article_document(path, "café 東京\n", 1), article_receipt(path, out, 1)),
+                 lambda path, out: without_links(article_document(path, "café 東京\n", 1),
+                                                        article_receipt(path, out, 1, 0.67)),
                  id="selected-without-links"),
     pytest.param('<p>Unmarked prose</p>', [], lambda path, out: (
         expected_document(path, "Unmarked prose\n", 1), fallback_receipt(path, out, 1)), id="whole-page"),
@@ -280,10 +286,10 @@ def url_acquisition(body, snapshot, render_js):
 
 @supported_html
 @pytest.mark.parametrize("source,render_js,flags,mode,content,builders", [
-    pytest.param('<article><p>Kept</p></article><p>Outside</p>', False, ["--no-render-js"], None, "Kept\n",
-                 (article_document, article_receipt), id="static-selected"),
-    pytest.param('<article><p>Kept</p></article><p>Outside</p>', True, ["--render-js"], "always", "Kept\n",
-                 (article_document, article_receipt), id="javascript-selected"),
+    pytest.param('<article><p>Kept</p></article><p>Out</p>', False, ["--no-render-js"], None, "Kept\n",
+                 (article_document, partial(article_receipt, share=0.57)), id="static-selected"),
+    pytest.param('<article><p>Kept</p></article><p>Out</p>', True, ["--render-js"], "always", "Kept\n",
+                 (article_document, partial(article_receipt, share=0.57)), id="javascript-selected"),
     pytest.param('<p>Unmarked prose</p>', False, [], "auto", "Unmarked prose\n",
                  (expected_document, fallback_receipt), id="auto-whole-page"),
 ])

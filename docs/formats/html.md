@@ -42,7 +42,9 @@ Caption: Florence's weekly lesson timetable
 1. It takes every visible `<main>`. If there is none, it takes the outer `<article>` elements.
 2. A single `<h1>` before the content stays as the title. Menus with links inside the content are left out.
 3. When the articles are only small cards of a larger page, the part of the page around them is kept.
-4. When nothing fits, the whole page is printed and the receipt says `"article_fallback": true`.
+4. When nothing fits, or the content found holds less than half of the page text, the whole page is printed and the receipt says `"article_fallback": true`.
+
+`article_share` in the receipt is the share of the page text that was kept, for example `0.62`. Page menus, headers and footers do not count as page text.
 
 There is no scoring of text. The receipt adds this line to `not_carried`:
 
@@ -74,7 +76,7 @@ body content outside the selected article or main subtree and navigation inside 
 - A table used for page layout prints as normal text, and the choice between data and layout can be wrong.
 - Repeated buttons and "read more" links can remain.
 - Pages without `<main>` and `<article>` gain nothing from `--article`.
-- On a page of many small `<article>` cards, such as a shop page, `--article` can drop the introduction, lists and guides around them. Convert the page without it when text is missing.
+- `--article` can still drop text that stands outside a large `<main>` or `<article>`. Look at `article_share` and convert the page without `--article` when text is missing.
 
 ## Exact rules
 

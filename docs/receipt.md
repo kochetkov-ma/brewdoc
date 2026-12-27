@@ -1,6 +1,6 @@
 # Receipt
 
-For every document BrewDoc prints one line of JSON that says whether the conversion worked, what was found and what is missing.
+For every document BrewDoc prints one line of JSON: whether the conversion worked, what was found and what is missing.
 
 It is always line 1 of the output, also with `--out`. Only a wrong command (exit code 2) prints no receipt.
 
@@ -20,19 +20,20 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | Field | Meaning |
 |---|---|
 | `file_ok` | Converted or refused |
-| `reason` | One sentence about the result, or the cause of the refusal |
-| `hint` | The next step. Only after a refusal |
+| `reason` | The result in one sentence, or the cause of the refusal |
+| `hint` | The next step after a refusal |
 | `source`, `out` | Name of the document, path of the Markdown file or `null` |
 | `route` | The reader: `pdf`, `doc`, `presentation`, `sheet`, `html`, `epub`, `text`, `eml`, `odt`, `odp` or `none` |
 | `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and their keys such as `page/000001`. No keys after a refusal |
 | `tables`, `text_regions`, `columns_split` | Counters of the content |
 | `not_carried` | What the Markdown leaves out |
-| `dropped`, `broken_ligature_words` | Counters of removed or repaired characters |
-| `artifacts`, `artifacts_total` | Files you can save with `--artifact`, and the number of all of them. Missing when nothing could be opened or loaded |
+| `dropped`, `broken_ligature_words` | Removed or repaired characters |
+| `artifacts`, `artifacts_total` | Files for `--artifact`, and the number of all. Missing when nothing could be opened or loaded |
 | `inspection` | Summary of the [inspection report](#inspection-report). Missing in the same cases |
 | `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout. The second only after a conversion |
-| `selected_sheets` | The chosen sheets. Only with `--sheet` |
-| `article_fallback` | `true` when `--article` found no article and the whole page was kept |
+| `selected_sheets` | The sheets chosen with `--sheet` |
+| `article_fallback` | `true` when `--article` found less than half of the text and kept the whole page |
+| `article_share` | Share of the page text kept by `--article`, 0 to 1 |
 | `charset_fallback` | The guessed character set of an HTML file or a message |
 | `acquisition` | How a web page was loaded |
 
@@ -91,11 +92,11 @@ With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added:
 | `capture_status` | `static`, `settled`, `partial`, `refused`, or `not_applied` for a document loaded with `--render-js always` |
 | `snapshot.kind` | [What was converted](web-javascript.md#what-happens-when-something-fails) |
 | `errors`, `error_count` | Up to 16 problems, each with its [kind](web-javascript.md#why-a-capture-is-partial) and address |
-| `pending` | Requests, timers and promises that were still open |
+| `pending` | Requests, timers and promises still open |
 | `final_url`, `redirect_count`, `http_status` | Where the address led |
 | `render_js`, `mode` | The chosen script mode, and what really ran |
 | `charset`, `charset_source` | The character set of the page and where it was named |
-| `refusal_stage`, `challenge` | The step that refused, and a captcha or login that was found |
+| `refusal_stage`, `challenge` | The step that refused, and a captcha or login found |
 
 Query values in addresses are removed from the receipt.
 

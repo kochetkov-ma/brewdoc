@@ -971,12 +971,16 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     landmarks = {}
     visible = not any(_hidden(parent) for parent in _ancestors(body))
     heading, roots = _article_roots(body, landmarks) if article and visible else ([], [])
+    page_text = _text_size(body, landmarks) if article and visible else 0
+    if 2 * sum(_text_size(root, landmarks) for root in heading + roots) < page_text:
+        heading, roots = [], []                        # a selection this small is no main text
     for root in roots:
         _skip_navigation(root, landmarks)
     tables = _prepare_tables(_table_layouts(body, {root.mem_id for root in roots}), landmarks)
     aside_article = _aside_table_article(body, tables) if visible and tables and not roots else None
     if article and aside_article is not None:
-        roots = [aside_article]
+        page_text += (aside_text := _text_size(aside_article, landmarks))
+        roots = [aside_article] if 2 * aside_text >= page_text else []
     title = next((label for node in parser.head.css("title")
                   if (label := _SPACE.sub(" ", node.text()).strip())), "Untitled")
     counts = tally["text_regions"], tally["tables"]
@@ -986,7 +990,10 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     elif article:
         tally["article_fallback"] = True
         landmarks.pop("skipped", None)
-        blocks = []
+        blocks, heading, roots = [], [], [body, *filter(None, [aside_article])]
+    if article:
+        kept = sum(_text_size(root, landmarks) for root in heading + roots)
+        tally["article_share"] = round(kept / page_text, 2) if page_text else 1.0
     if visible and not blocks:
         blocks = _html_blocks(body, tally, tables, landmarks, aside_article=aside_article)
     return title, blocks

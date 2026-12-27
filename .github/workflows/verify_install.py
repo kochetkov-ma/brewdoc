@@ -1261,7 +1261,7 @@ def probe_article(console: str) -> dict:
     source.write_text('<html><body><p>Unmarked page</p></body></html>', encoding="utf-8")
     plain = brewdoc.run(source)
     fallback = brewdoc.run(source, article=True)
-    if fallback != (0, {**plain[1], "article_fallback": True}, plain[2]):
+    if fallback != (0, {**plain[1], "article_fallback": True, "article_share": 1.0}, plain[2]):
         raise ValueError("Installed article fallback differs from the default page")
     cli.append(check_cli(subprocess.run([console, str(source), "--article"], capture_output=True, timeout=120),
                          fallback))

@@ -26,13 +26,13 @@ _RELEASES = ('<aside>Related<article><table><tr><th>Version</th></tr><tr><td>12<
 _VERSIONS = '| Version |\n| --- |\n| 12 |\n'
 
 
-@pytest.mark.parametrize("source,article,omissions,content,regions,tables", [
-    pytest.param(_RELEASES, False, (), _VERSIONS, 0, 1, id="only-data-article"),
-    pytest.param(_RELEASES, True, (ARTICLE_OMISSION,), _VERSIONS, 0, 1, id="selected-article"),
-    pytest.param('<main>News</main>' + _RELEASES, False, (), "News\n", 1, 0, id="secondary-article"),
+@pytest.mark.parametrize("source,article,omissions,content,regions,tables,share", [
+    pytest.param(_RELEASES, False, (), _VERSIONS, 0, 1, {}, id="only-data-article"),
+    pytest.param(_RELEASES, True, (ARTICLE_OMISSION,), _VERSIONS, 0, 1, {"article_share": 1.0}, id="selected-article"),
+    pytest.param('<main>News</main>' + _RELEASES, False, (), "News\n", 1, 0, {}, id="secondary-article"),
 ])
 def test_primary_article_keeps_tables_without_peripheral_links(tmp_path, source, article, omissions,
-                                                              content, regions, tables):
+                                                              content, regions, tables, share):
     # GIVEN an article table between unrelated sidebar contents
     path = tmp_path / "sample.html"
     path.write_bytes(source.encode())
@@ -41,7 +41,7 @@ def test_primary_article_keeps_tables_without_peripheral_links(tmp_path, source,
     result = render_html(path, article=article)
     # THEN a competing main keeps the aside secondary
     assert result == (disclosed_document(path, content, regions, omissions, tables=tables),
-                      dict(zero_tally(), chapters=1, text_regions=regions, tables=tables)), (
+                      dict(zero_tally(), chapters=1, text_regions=regions, tables=tables, **share)), (
         "only a primary article may contribute its table")
 
 
