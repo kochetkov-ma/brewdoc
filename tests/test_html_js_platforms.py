@@ -25,6 +25,13 @@ PRICE = "https://fixture.test/items/price"
 STOPPED = (0, 0x42524443 if sys.platform == "win32" else -signal.SIGKILL)
 # Freed at once: only the peak of the process that runs it stays above the worker limit.
 PEAK = 'b"x" * htmljs.PROCESS_LIMIT'
+# glibc gives this larger stack to the next thread, as on a host with `ulimit -s 16384`.
+LARGE_STACK = """import threading
+threading.stack_size(16 * 1048576)
+finished = threading.Thread(target=int)
+finished.start()
+finished.join()
+threading.stack_size(0)"""
 # The worker lowers its limit below any running interpreter: macOS may compress a large block before its peak counts.
 HEAVY_WORKER = """command = htmljs.child_command
 source = '\\n'.join((
@@ -115,16 +122,17 @@ def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, 
         "The parent must reap its only worker without a crash and never publish an interrupted result."
 
 
-@pytest.mark.parametrize("peak,expected", [
+@pytest.mark.parametrize("before,expected", [
     (PEAK, [0, "settled", "30 EUR\n"]),
+    (LARGE_STACK, [0, "settled", "30 EUR\n"]),
     (HEAVY_WORKER, [1, "refused", ""]),
-], ids=["caller", "worker"])
-def test_memory_limit_counts_the_worker_and_not_its_caller(peak, expected):
-    # GIVEN a separate process where the caller once held more than the worker limit, or the worker holds more than its own
-    script = "import json, sys\nfrom brewdoc import htmljs, htmlurl\n" + peak + CAPTURE
+], ids=["caller-memory", "caller-stack", "worker-memory"])
+def test_limits_count_the_worker_and_not_what_its_caller_did(before, expected):
+    # GIVEN a separate process where the caller held much memory or ended a thread with a larger stack, or a heavy worker
+    script = "import json, sys\nfrom brewdoc import htmljs, htmlurl\n" + before + CAPTURE
     # WHEN that process renders a small page
     child = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)
     code, status, markdown = json.loads(child.stdout)
-    # THEN the caller's own memory never refuses the page, while the worker's always does
+    # THEN the caller's own memory and stacks never refuse the page, while the worker's memory always does
     assert ([code, status, readable_projection(markdown)], child.stderr) == (expected, ""), (
-        "Only memory used by the worker itself may count against its limit.")
+        "Only the worker itself may count against its limits.")

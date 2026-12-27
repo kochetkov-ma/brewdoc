@@ -1297,9 +1297,10 @@ def _worker_reply(binary: Path, work: Path, environment: dict, record: dict) -> 
     job = None
     if sys.platform == 'win32':
         import _winapi
-        worker = Path(__file__).resolve().parents[2] / 'src/brewdoc/_urljs/windows.py'
-        start = runpy.run_path(str(worker))['start_worker']
-        process, parent, job = start(arguments, 256 * 1048576, cwd=work, env=environment)
+        source = Path(__file__).resolve().parents[2] / 'src/brewdoc/_urljs'
+        start = runpy.run_path(str(source / 'windows.py'))['start_worker']
+        limit = runpy.run_path(str(source / '__init__.py'))['PROCESS_LIMIT']  # The worker refuses any other limit.
+        process, parent, job = start(arguments, limit, cwd=work, env=environment)
     else:
         parent_socket, child_socket = socket.socketpair()
         parent = Connection(parent_socket.detach())

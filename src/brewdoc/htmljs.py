@@ -232,7 +232,8 @@ def _verify_stack():
         size, guard = stack_size.value, status == 0 and guard_size.value > 0
     else:
         raise BrewdocError('JS guarded thread platform unsupported')
-    if not THREAD_STACK - 16384 <= size <= THREAD_STACK or not guard:
+    # glibc hands a new thread the larger stack of a finished one, so only a lower bound holds everywhere.
+    if size < THREAD_STACK - 16384 or not guard:
         raise BrewdocError('JS effective guarded stack prerequisite unavailable')
 
 
