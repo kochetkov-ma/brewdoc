@@ -8,7 +8,10 @@
     errors.push({ category: 'format_' + kind + '_unsupported' });
     unformatted ??= earlier(null, 'browser_function', 'Intl.' + name, here());
   };
+  // Pages make thousands of equal formats. Functions of their own, which refer to each other, would pile up as garbage
+  // until the heap is full, so they are made once for each set of options.
   const formatKind = (name, choices, build) => {
+    const built = create(null);
     const kind = function (locales, options) {
       if (!new.target) return new kind(locales, options);
       if (locales === null) throw new NativeTypeError('language name required');
@@ -19,17 +22,23 @@
       for (const [key, allowed] of entries(choices)) {
         let value = options?.[key];
         if (value === undefined) continue;
-        const counted = typeof allowed[0] === 'number';
+        const counted = typeof allowed[0] === 'number', free = typeof allowed === 'function';
         if (counted) value = truncate(asNumber(value));
-        if (typeof allowed === 'function' ? allowed(value) : allowed.includes(value)) given[key] = value;
-        else if (counted || typeof allowed === 'function') throw new RangeError('format option invalid');
+        else if (free) value = asString(value);
+        if (free ? allowed(value) : allowed.includes(value)) given[key] = value;
+        else if (counted || free) throw new RangeError('format option invalid');
         else limited = true;
       }
-      this.resolvedOptions = () => ({ locale, numberingSystem: 'latn', calendar: 'gregory', timeZone: 'UTC', ...given });
-      build(this, given, { language, foreign, mark: () => {
-        if (foreign) markFormat('language', name);
-        if (limited) markFormat('option', name);
-      } });
+      const same = [locale, limited, ...entries(given).flat()].join('|');
+      if (!built[same]) {
+        const own = { resolvedOptions: () => ({ locale, numberingSystem: 'latn', calendar: 'gregory', timeZone: 'UTC', ...given }) };
+        build(own, given, { language, foreign, mark: () => {
+          if (foreign) markFormat('language', name);
+          if (limited) markFormat('option', name);
+        } });
+        built[same] = own;
+      }
+      Object.assign(this, built[same]);
     };
     defineProperty(kind, 'name', { value: name });
     kind.supportedLocalesOf = locales => localeList(locales).filter(locale => /^en(?:-US)?$/i.test(locale));
@@ -80,24 +89,53 @@
   // The parts of a number: `[type, text]`. Other formats join or list them.
   const textOfParts = parts => parts.map(([, text]) => text).join('');
   const listed = parts => parts.map(([type, value]) => ({ type, value }));
+  // The parts of a range. A page asks for the side of each part as `source`.
+  const rangeParts = (from, dash, to) => [...listed(from).map(part => ({ ...part, source: 'startRange' })), { type: 'literal', value: dash, source: 'shared' },
+    ...listed(to).map(part => ({ ...part, source: 'endRange' }))];
+  const textOfListed = parts => parts.map(part => part.value).join('');
+  // Units as `[short, narrow]`. The long form is the name itself with an `s`, or stands third.
+  const units = create(null);
+  for (const [name, short, narrow = short, long] of [['acre', 'ac'], ['bit', 'bit'], ['byte', 'byte', 'B'], ['celsius', '\u00b0C', '\u00b0C', 'degree| Celsius'],
+    ['centimeter', 'cm'], ['day', 'day', 'd'], ['degree', 'deg', '\u00b0'], ['fahrenheit', '\u00b0F', '\u00b0', 'degree| Fahrenheit'], ['foot', 'ft', '\u2032', 'foot'],
+    ['gallon', 'gal'], ['gigabit', 'Gb'], ['gigabyte', 'GB'], ['gram', 'g'], ['hectare', 'ha'], ['hour', 'hr', 'h'], ['inch', 'in', '\u2033', 'inch'], ['kilobit', 'kb'],
+    ['kilobyte', 'kB'], ['kilogram', 'kg'], ['kilometer', 'km'], ['liter', 'L'], ['megabit', 'Mb'], ['megabyte', 'MB'], ['meter', 'm'], ['mile', 'mi'],
+    ['milliliter', 'mL'], ['millimeter', 'mm'], ['millisecond', 'ms'], ['minute', 'min', 'm'], ['month', 'mth', 'm'], ['ounce', 'oz'], ['percent', '%', '%', 'percent'],
+    ['petabyte', 'PB'], ['pound', 'lb', '#'], ['second', 'sec', 's'], ['terabit', 'Tb'], ['terabyte', 'TB'], ['week', 'wk', 'w'], ['yard', 'yd'], ['year', 'yr', 'y'],
+    ['kilometer-per-hour', 'km/h', 'km/h', 'kilometer| per hour'], ['meter-per-second', 'm/s', 'm/s', 'meter| per second'], ['mile-per-gallon', 'mpg', 'mpg', 'mile| per gallon'],
+    ['mile-per-hour', 'mph', 'mph', 'mile| per hour'], ['megabyte-per-second', 'MB/s', 'MB/s', 'megabyte| per second']]) units[name] = { short, narrow, long: long ?? name };
+  const unitText = (name, display, one) => {
+    if (!units[name]) return ' ' + name;
+    if (display === 'long') {
+      const [word, rest = ''] = units[name].long.split('|');
+      return ' ' + (one || name === 'percent' ? word : { foot: 'feet', inch: 'inches' }[word] ?? word + 's') + rest;
+    }
+    if (display === 'narrow') return units[name].narrow;
+    return (/^[%\u00b0]/.test(units[name].short) ? '' : ' ') + units[name].short + (one || !/^(?:day|month|week|year)$/.test(name) ? '' : 's');
+  };
   // Languages that write a whole number below 1,000 as English does.
   const sameDigits = /^(?:bg|ca|cs|da|de|el|en|es|et|fi|fr|hr|hu|id|it|ja|ko|lt|lv|nb|nl|nn|no|pl|pt|ro|ru|sk|sl|sr|sv|th|tr|uk|vi|zh)(?:-|$)/;
-  const NumberFormat = formatKind('NumberFormat', { style: ['decimal', 'percent', 'currency'], notation: ['standard', 'compact'],
+  const NumberFormat = formatKind('NumberFormat', { style: ['decimal', 'percent', 'currency', 'unit'], notation: ['standard', 'compact'],
     compactDisplay: ['short', 'long'], currency: code => /^[a-z]{3}$/i.test(code), currencyDisplay: ['symbol', 'narrowSymbol', 'code'],
     currencySign: ['standard'], signDisplay: ['auto', 'always', 'never', 'exceptZero'], useGrouping: [true, false, 'auto', 'always'],
     numberingSystem: ['latn'], minimumIntegerDigits: positive, minimumFractionDigits: digitCounts, maximumFractionDigits: digitCounts,
     maximumSignificantDigits: positive, minimumSignificantDigits: [], roundingIncrement: ['', 1], roundingMode: ['halfExpand'],
-    roundingPriority: ['auto'], trailingZeroDisplay: ['auto'], unit: [], unitDisplay: [] }, (own, given, { language, foreign, mark }) => {
+    roundingPriority: ['auto'], trailingZeroDisplay: ['auto'],
+    unit: name => matches(/^[a-z]+(?:-[a-z]+)*$/, asString(name)), unitDisplay: ['short', 'narrow', 'long'] }, (own, given, { language, foreign, mark }) => {
     // Separators, short words and signs of money differ by language. Plain digits and the code of a currency do not.
     if (foreign) given = { ...given, notation: undefined, useGrouping: false, currencyDisplay: 'code' };
     const compact = given.notation === 'compact', chosen = given.minimumFractionDigits ?? given.maximumFractionDigits;
     const code = given.style === 'currency' && given.currency?.toUpperCase(), percent = given.style === 'percent';
-    if (given.style === 'currency' && !code) throw new NativeTypeError('currency code is required');
+    if (given.style === 'currency' && !code || given.style === 'unit' && !given.unit) throw new NativeTypeError('currency code or unit is required');
+    const unit = given.style === 'unit' && given.unit;
     const usual = !code || compact ? 0 : wholeCurrencies.includes(code) ? 0 : /^(?:BHD|JOD|KWD|LYD|OMR|TND)$/.test(code) ? 3 : 2;
     const least = given.minimumFractionDigits ?? Math.min(usual, given.maximumFractionDigits ?? usual);
     const most = given.maximumFractionDigits ?? Math.max(least, code ? usual : percent ? 0 : 3);
     const precise = given.maximumSignificantDigits;
     if (least > most) throw new RangeError('fraction digits contradict each other');
+    const unitParts = one => {
+      const text = unitText(unit, given.unitDisplay, one);
+      return [...text[0] === ' ' ? [['literal', ' ']] : [], ['unit', text.trim()]];
+    };
     const partsOf = value => {
       const number = typeof value === 'bigint' ? value : asNumber(value);
       const below = number < 0 || Object.is(number, -0), shownSign = given.signDisplay ?? 'auto';
@@ -107,7 +145,7 @@
         const money = code ? /^(.*?)(\u00a0?)$/.exec(currencySign(code, given.currencyDisplay)) : null;
         if (foreign && money) return [...sign ? [sign] : [], ...parts, ['literal', '\u00a0'], ['currency', code]];
         return [...sign ? [sign] : [], ...money ? [['currency', money[1]], ...money[2] ? [['literal', money[2]]] : []] : [], ...parts,
-          ...percent ? [['percentSign', '%']] : []];
+          ...percent ? [['percentSign', '%']] : [], ...unit ? unitParts(textOfParts(parts) === '1') : []];
       };
       // Round the shortest decimal text half up, as ICU does; toFixed rounds the binary value.
       const text = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(asString(number).replace(/^-/, ''));
@@ -145,11 +183,21 @@
     };
     const shownParts = value => {
       const parts = partsOf(value);
+      if (unit && !units[unit]) markFormat('option', 'NumberFormat');
       if (!foreign || !sameDigits.test(language) || !/^\d{1,3}$/.test(textOfParts(parts))) mark();
       return parts;
     };
     own.format = value => textOfParts(shownParts(value));
     own.formatToParts = value => listed(shownParts(value));
+    own.formatRangeToParts = (start, end) => {
+      let from = shownParts(start);
+      const to = shownParts(end), [first, last] = [textOfParts(from), textOfParts(to)];
+      if (first === 'NaN' || last === 'NaN') throw new RangeError('range needs numbers');
+      if (first === last) return listed([['approximatelySign', '~'], ...to]).map(part => ({ ...part, source: 'shared' }));
+      if (unit) from = from.filter(([type, text]) => type !== 'unit' && text !== ' ');
+      return rangeParts(from, matches(/^[\d.,]+$/, textOfParts(from)) && (unit || matches(/^[\d.,]+$/, last)) ? '\u2013' : ' \u2013 ', to);
+    };
+    own.formatRange = (start, end) => textOfListed(own.formatRangeToParts(start, end));
   });
   const monthNames = 'January February March April May June July August September October November December'.split(' ');
   const dayNames = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
@@ -217,9 +265,19 @@
       return [[weekday, calendar].filter(Boolean).join(', '), time].filter(Boolean)
         .join(fields.month === 'long' ? ' at ' : close ? ' ' : ', ');
     };
-    own.format = value => compose(value).replace(/[\ue000-\ue0ff]/g, '');
-    own.formatToParts = value => listed([...compose(value).matchAll(/([\ue000-\ue0fe])([^\ue0ff]*)\ue0ff|([^\ue000-\ue0ff]+)/g)]
-      .map(([, kind, field, literal]) => kind ? [kinds[charCodeAt(kind, 0) - 0xe000], field] : ['literal', literal]));
+    const partsOf = value => [...compose(value).matchAll(/([\ue000-\ue0fe])([^\ue0ff]*)\ue0ff|([^\ue000-\ue0ff]+)/g)]
+      .map(([, kind, field, literal]) => kind ? [kinds[charCodeAt(kind, 0) - 0xe000], field] : ['literal', literal]);
+    own.format = value => textOfParts(partsOf(value));
+    own.formatToParts = value => listed(partsOf(value));
+    // Both ends in full. Browsers leave out what they share.
+    own.formatRangeToParts = (start, end) => {
+      if (start === undefined || end === undefined) throw new NativeTypeError('range needs two dates');
+      const from = partsOf(start), to = partsOf(end);
+      // Two times without their days say nothing about how far they are apart.
+      if (!dated && Math.abs(end - start) >= 86400000) markFormat('option', 'DateTimeFormat');
+      return textOfParts(from) === textOfParts(to) ? listed(to).map(part => ({ ...part, source: 'shared' })) : rangeParts(from, '\u2009\u2013\u2009', to);
+    };
+    own.formatRange = (start, end) => textOfListed(own.formatRangeToParts(start, end));
   });
   const Collator = formatKind('Collator', { numeric: [true, false], sensitivity: ['base', 'variant'], usage: ['sort', 'search'],
     caseFirst: ['false'], collation: ['default'], ignorePunctuation: [false] }, (own, given, { language, foreign, mark }) => {
@@ -272,7 +330,7 @@
   const shortUnits = { year: 'yr.', quarter: 'qtr.', month: 'mo.', week: 'wk.', day: 'day', hour: 'hr.', minute: 'min.', second: 'sec.' };
   const RelativeTimeFormat = formatKind('RelativeTimeFormat', { numeric: ['always', 'auto'], style: ['long', 'short'], numberingSystem: ['latn'] }, (own, given, { foreign, mark }) => {
     const number = new NumberFormat('en', { useGrouping: !foreign });
-    own.format = (value, name) => {
+    const wordsOf = (value, name) => {
       const unit = asString(name).replace(/s$/, ''), amount = asNumber(value), short = given.style === 'short';
       if (!hasOwn(shortUnits, unit)) throw new RangeError('time unit unknown');
       if (!finiteNumber(amount)) throw new RangeError('time amount must be finite');
@@ -281,25 +339,34 @@
       if (given.numeric === 'auto') {
         const found = unit === 'day' ? { '-1': 'yesterday', 0: 'today', 1: 'tomorrow' }[amount] : unit === 'second' ? !amount && 'now'
           : /^(?:hour|minute)$/.test(unit) ? !amount && 'this ' + unit : { '-1': 'last ', 0: 'this ', 1: 'next ' }[amount];
-        if (found) return /^(?:last|this|next) $/.test(found) ? found + word : found;
+        if (found) return [/^(?:last|this|next) $/.test(found) ? found + word : found];
       }
       const size = Math.abs(amount), many = size === 1 ? word : unit === 'day' || !short ? word + 's' : unit === 'quarter' ? 'qtrs.' : word;
-      return amount < 0 || Object.is(amount, -0) ? number.format(size) + ' ' + many + ' ago' : 'in ' + number.format(size) + ' ' + many;
+      return amount < 0 || Object.is(amount, -0) ? ['', size, ' ' + many + ' ago', unit] : ['in ', size, ' ' + many, unit];
+    };
+    own.format = (value, name) => {
+      const [before, size, after] = wordsOf(value, name);
+      return after ? before + number.format(size) + after : before;
+    };
+    own.formatToParts = (value, name) => {
+      const [before, size, after, unit] = wordsOf(value, name);
+      return [...before ? [{ type: 'literal', value: before }] : [],
+        ...after ? [...number.formatToParts(size).map(part => ({ ...part, unit })), { type: 'literal', value: after }] : []];
     };
   });
   const ListFormat = formatKind('ListFormat', { type: ['conjunction', 'disjunction', 'unit'], style: ['long', 'short', 'narrow'] }, (own, given, { foreign, mark }) => {
     const { type = 'conjunction', style = 'long' } = given;
     const word = type === 'disjunction' ? 'or' : type === 'unit' || style === 'narrow' ? '' : style === 'long' ? 'and' : '&';
     const comma = type === 'unit' && style === 'narrow' ? ' ' : ', ';
-    own.format = list => {
+    own.formatToParts = list => {
       const items = [...list];
       if (items.some(item => typeof item !== 'string')) throw new NativeTypeError('list needs texts');
-      if (items.length < 2) return items.join('');
-      mark();
-      if (foreign) return items.join(type === 'disjunction' ? ' / ' : ', ');
-      if (items.length === 2) return items.join(word ? ' ' + word + ' ' : comma);
-      return items.slice(0, -1).join(comma) + comma + (word && word + ' ') + items.at(-1);
+      if (items.length > 1) mark();
+      const between = foreign ? type === 'disjunction' ? ' / ' : ', ' : comma;
+      const last = foreign || !word ? between : items.length === 2 ? ' ' + word + ' ' : comma + word + ' ';
+      return listed(items.flatMap((item, index) => [...index ? [['literal', index === items.length - 1 ? last : between]] : [], ['element', item]]));
     };
+    own.format = list => textOfListed(own.formatToParts(list));
   });
   // English names of languages, regions and currencies. For any other name its code stands.
   const readNames = text => {

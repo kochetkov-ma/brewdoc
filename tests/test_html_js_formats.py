@@ -96,6 +96,17 @@ FORMATS = {
          "1 mo. ago", "in 0 hours", "this hour", "in 0 hr.", "3 quarters ago", "3 quarters ago", "3 qtrs. ago", "a", "a", "a",
          "a and b", "a or b", "a & b", "a, b, and c", "a, b, or c", "a, b, & c", "Germany", "Brazilian Portuguese", "French",
          "French (Belgium)", "Euro", "en-US", "Arab"]),
+    "units": ("[['kilometer',1234.5],['day',1],['day',-2],['celsius',21],['foot',6],['mile-per-hour',55]].map(([unit,n])=>['short','narrow','long']"
+        ".map(unitDisplay=>new Intl.NumberFormat('en',{style:'unit',unit,unitDisplay}).format(n)).join('|'))",
+        ["1,234.5 km|1,234.5km|1,234.5 kilometers", "1 day|1d|1 day", "-2 days|-2d|-2 days", "21\u00b0C|21\u00b0C|21 degrees Celsius",
+         "6 ft|6\u2032|6 feet", "55 mph|55mph|55 miles per hour"]),
+    "ranges": ("[[3,5],[3,3],[-3,5]].flatMap(x=>[{},{style:'currency',currency:'USD'},{style:'unit',unit:'kilometer'}]"
+        ".map(o=>new Intl.NumberFormat('en',o).formatRange(...x))).concat(new Intl.DateTimeFormat('en',{timeZone:'UTC'}).formatRange(0,1e10),"
+        "new Intl.DateTimeFormat('en',{dateStyle:'medium',timeZone:'UTC'}).formatRange(0,1))",
+        ["3\u20135", "$3.00 \u2013 $5.00", "3\u20135 km", "~3", "~$3.00", "~3 km", "-3 \u2013 5", "-$3.00 \u2013 $5.00", "-3 \u2013 5 km",
+         "1/1/1970\u2009\u2013\u20094/26/1970", "Jan 1, 1970"]),
+    "parts-of-words": ("[new Intl.ListFormat('en').formatToParts(['a','b','c']),new Intl.RelativeTimeFormat('en').formatToParts(-3,'day')]"
+        ".map(x=>x.map(p=>p.type+p.value).join('|'))", ["elementa|literal, |elementb|literal, and |elementc", "integer3|literal days ago"]),
     "supported-languages": ("[Intl.NumberFormat.supportedLocalesOf(['en-US']),Intl.NumberFormat.supportedLocalesOf('en')]", [["en-US"], ["en"]]),
 }
 
@@ -107,6 +118,18 @@ def test_english_formats_equal_a_full_implementation():
     # THEN each text is the one a browser shows, or the script stops
     assert (found, captured["capture_status"], captured["pending"]) == (expected, "settled", IDLE), \
         "a format must never change what a number or a date says"
+
+
+def test_formats_take_no_memory_of_their_own():
+    # GIVEN a page that drops one format of each kind and keeps 40,000 formats of two kinds, as a long list of dates does
+    # WHEN the capture runs it
+    captured, text = capture("const left=['NumberFormat','DateTimeFormat','Collator','PluralRules','RelativeTimeFormat','ListFormat','DisplayNames']"
+        ".map(kind=>[kind,new WeakRef(new Intl[kind]('en',{type:kind==='DisplayNames'?'region':undefined}))]).filter(([,made])=>made.deref()).map(([kind])=>kind);"
+        "const kept=Array.from({length:20000},()=>['short','long'].map(month=>new Intl.DateTimeFormat('en',{month,day:'numeric',"
+        "year:'numeric',timeZone:'UTC'})));out([left,kept.length,...kept.at(-1).map(format=>format.format(0))])")
+    # THEN a dropped format is gone at once without the garbage collector, and the kept ones fit and keep their own options
+    assert (json.loads(html.unescape(text)), captured["capture_status"], captured["first_cause"]) == (
+        [[], 20000, "Jan 1, 1970", "January 1, 1970"], "settled", None), "formats must not use up the memory of the page"
 
 
 ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new Intl.DateTimeFormat(l,{timeZone:'UTC',...o}).format(t);"
