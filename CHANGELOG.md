@@ -10,9 +10,9 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - A web page may need 150 requests instead of 100. An oversized data answer no longer costs the whole page.
 - With `--url`, broken answers also count against the limit of 32 MiB, and headers have [limits of their own](docs/limits.md#web-addresses).
 - Addresses whose path starts with `//` are requested as written.
-- `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`, also a short one whose scripts did not start.
-- Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state. [Which page wins](docs/web-javascript.md#which-page-wins) is documented.
-- An empty page whose scripts show only an error message, a cookie notice, share links or navigation is [refused by that name](docs/web.md#when-a-page-is-refused).
+- `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading`, also in German, French, Spanish, Portuguese or Russian, is `partial`, also a short one whose scripts did not start.
+- Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state. Content beside an error message stays. [Which page wins](docs/web-javascript.md#which-page-wins) is documented.
+- An empty page whose scripts show only an error message, a cookie notice, share links or navigation gives its summary for search engines, or is [refused by that name](docs/web.md#when-a-page-is-refused).
 - The text of closed `<details>` is printed also after scripts ran.
 - A web page without readable text, or with only `Loading...` beside its menu, starts its scripts. A captcha address in the settings of a page no longer refuses it, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#what-happens-when-something-fails).
