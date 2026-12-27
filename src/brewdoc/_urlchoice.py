@@ -7,7 +7,9 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator
 
-from brewdoc._urlpage import _SPARSE_TEXT_LIMIT, _main_area, _page_body, _page_units, _snapshot
+from brewdoc import htmltext
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area, _page_body,
+                              _page_units, _snapshot)
 from brewdoc.common import BrewdocError
 
 _MARK = re.compile(r"<\w+>")
@@ -102,8 +104,21 @@ def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: st
     return _lost(before, _page_units(area and shown and _main_area(shown) or shown)[0])
 
 
-def _replaces_summary(summary: str, scripted: bytes) -> bool:
-    """Tell whether a page after scripts holds half of its embedded data, or twice as much text as that."""
+def _shell_content(static: str) -> tuple[str, str] | None:
+    """Return what a shell offers without its scripts, and the snapshot kind of that.
+    React may send the content hidden, for a script that only shows it. Else this is the embedded data."""
+    parser = htmltext.LexborHTMLParser(static)
+    if parser.body is not None and "<template" in static:
+        htmltext._show_streamed(parser.body)
+        page = parser.html
+        if sum(len(word) for unit in _page_units(_page_body(page))[0] for word in unit) >= _EMBEDDED_TEXT_LIMIT:
+            return page, "initial_html_content_fallback"
+    summary = _embedded_snapshot(static)
+    return (summary, "embedded_data") if summary else None
+
+
+def _stands_for(scripted: bytes, content: str) -> bool:
+    """Tell whether a page after its scripts holds half of what the shell offered, or twice as much text as that."""
     held, shown = (Counter(word.lower() for word in _words(_page_units(_page_body(page))[0]))
-                   for page in (summary, scripted))
+                   for page in (content, scripted))
     return 2 * (held & shown).total() >= held.total() or shown.total() >= 2 * held.total()

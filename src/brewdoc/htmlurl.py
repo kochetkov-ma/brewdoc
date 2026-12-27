@@ -33,11 +33,11 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
-                              _embedded_snapshot, _failed_startup, _html_syntax, _lacks_text,
+                              _failed_startup, _html_syntax, _lacks_text,
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
                               _sheet_url, _shows_loading, _snapshot)
-from brewdoc._urlchoice import _replaces_summary, _scripts_lost_text
+from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
                                 URLQuotaError, URLResourceError, URLTimeoutError, _browser_target, _error, _header,
@@ -1071,20 +1071,23 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, check, snapshot_kind = static, PageCheck(), "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
                 elif snapshot_kind != "static_html":
-                    if before.kind == "shell" and check.kind is None and (summary := _embedded_snapshot(static)) and (
-                            not _replaces_summary(summary, _snapshot(
+                    if before.kind == "shell" and check.kind is None and (content := _shell_content(static)) and (
+                            not _stands_for(_snapshot(
                                 source, final_url, sheets=rendered_styles and rendered_styles.copy(), scripting=True,
-                                route_url=route_url)[0])):
+                                route_url=route_url)[0], content[0])):
                         check = before
                     styles = rendered_styles
-            if check.kind:  # The last capture is still a shell: convert static embedded data or refuse.
-                if not (source := _embedded_snapshot(static)):
+            if check.kind:  # The last capture is still a shell: convert what the page holds without scripts or refuse.
+                if not (content := _shell_content(static)):
                     if implicit and acquisition["engine"] is None:
                         raise _error("URL page needs JavaScript and the engine is unavailable", "prerequisites")
                     raise _page_refusal(check.kind, acquisition["http_status"],
                                         rendered=acquisition["engine"] is not None)
-                _record_partial(acquisition, "javascript_required", acquisition["final_url"])
-                snapshot_kind = "embedded_data"
+                source, snapshot_kind = content
+                if snapshot_kind == "embedded_data":
+                    _record_partial(acquisition, "javascript_required", acquisition["final_url"])
+                else:
+                    _record_partial(acquisition, snapshot_kind)
             del static
             stage = "snapshot"
             scripted = snapshot_kind == "javascript_dom"
