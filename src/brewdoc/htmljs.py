@@ -1001,6 +1001,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         call('ParseEnd')
         call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern)
         booted = True
+        native.steps = 0  # Our own start costs the page START_MS, however much work it is.
         if int(call('Policy')):
             errors.append({'category': 'csp_policy_unsupported', 'resource_url': None})
         original_base = call('Base')

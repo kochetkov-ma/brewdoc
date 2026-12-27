@@ -160,6 +160,13 @@ NAMES = {
         "seen.push(n);out([seen,source.locked])})()", [[2, 4, "end"], False]),
     "write-of-the-document": ("const {configurable,enumerable,writable,value}=Object.getOwnPropertyDescriptor(Document.prototype,'write');"
         "out([configurable,enumerable,writable,value===document.write])", [True, True, True, True]),
+    # Consent scripts replace both ways to set an address, and each of them uses the other one.
+    "reflected-attribute": ("const own=Element.prototype.setAttribute,src=Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype,'src');let n=0;"
+        "Element.prototype.setAttribute=function(name,value){if(name==='src'){if(++n>9)throw Error('again');this.src=value}else own.call(this,name,value)};"
+        "const s=document.createElement('script');s.setAttribute('src','/a.js');Element.prototype.setAttribute=own;out([n,s.getAttribute('src')])",
+        [1, "/a.js"]),
+    "parent-getter": ("const {get}=Object.getOwnPropertyDescriptor(Node.prototype,'parentNode');const p=document.querySelector('p');"
+        "out([get.call(p)===document.body,get.call(document),get.call(document.createElement('i'))])", [True, None, None]),
     "marks": ("performance.mark('a',{startTime:2});performance.mark('b',{startTime:5});const m=performance.measure('m','a','b');performance.clearMarks('a');"
         "out([m.startTime,m.duration,performance.getEntriesByName('m').length,performance.getEntriesByType('mark').map(e=>e.name)])", [2, 3, 1, ["b"]]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),

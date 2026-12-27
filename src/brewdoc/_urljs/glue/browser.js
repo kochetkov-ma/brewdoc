@@ -252,6 +252,17 @@
     own(Document$1, 'getElementsByTagName', { writable: true, value: ParentNode.prototype.getElementsByTagName });
     own(Document$1, 'cookie', { get: () => '', set() {} });
     own(Document$1, 'referrer', { get: () => '' });
+    // A property such as `src` sets its attribute itself. It never calls a method that the page has replaced.
+    const read = saved(Element$1.prototype.getAttribute), has = saved(Element$1.prototype.hasAttribute);
+    const write = saved(Element$1.prototype.setAttribute), drop = saved(Element$1.prototype.removeAttribute);
+    booleanAttribute.get = has;
+    booleanAttribute.set = (element, name, value) => { if (value) write(element, name, ''); else drop(element, name); };
+    numericAttribute.get = (element, name) => parseFloat(read(element, name) || 0);
+    stringAttribute.get = (element, name) => read(element, name) || '';
+    numericAttribute.set = stringAttribute.set = write;
+    // Each node keeps its parent as its own data. Consent and error scripts take the getter from here and call it.
+    defineProperty(Node$1.prototype, 'parentNode', { configurable: true, enumerable: true,
+      get() { return ownValue(this, 'parentNode') ?? null; }, set(value) { setOwn(this, 'parentNode', value); } });
     for (const name of ['write', 'writeln']) {
       own(Document$1, name, { writable: true, value: pageDocument[name] });
       delete pageDocument[name];
