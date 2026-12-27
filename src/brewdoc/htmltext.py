@@ -39,11 +39,17 @@ _NOT_DATA = _HEADINGS | _PREFORMATTED | {"table", "blockquote"}
 _SECTIONS = _BLOCKS | {"ul", "ol", "li", "blockquote", "table"}
 # A link that fills one of these is still a part of the text around it.
 _TEXT_PARTS = frozenset({"p", "li", "dt", "dd", "td", "th"})
-# Words in the `id` or `class` of blocks that sites put around their text.
+# Names in the `id` or `class` of blocks that sites put around their text.
 _FURNITURE_NAMES = frozenset("""
     addtoany breadcrumb breadcrumbs byline consent cookie cookiebot cookies copyright footer gdpr lightbox modal
-    newsletter onetrust pagination popup recommendations recommended related share sharedaddy sharing sidebar similar
+    newsletter onetrust pagination popup recommendations related share sharedaddy sharing sidebar similar
     social tags toc upsell upsells""".split())
+# Words that may stand before and after such a name. With any other word it names a topic: `share-price`, `tag-cookies`.
+_NAME_STARTS = frozenset("article blog comment entry global news page post single site story widget".split())
+_NAME_ENDS = frozenset("""
+    area articles banner bar block box button buttons container dialog form heading icons inner items links list notice
+    outer pages panel posts products section signup stories title widget widgets wrap wrapper""".split())
+_CONTENT_TAGS = frozenset({"article", "dt", "dd", "li", "table", "td", "th"})  # a name on these tells the topic
 _COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpdcom", "wpdiscuz"})
 # On a forum the comments are the text. Its frame says so by a name or by a schema.org type.
 _FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
@@ -905,12 +911,33 @@ def _skip_navigation(root, landmarks: dict) -> None:
 
 
 def _names(node) -> set:
-    """Return the lower-case words of `class` and `id`; a capital letter inside a name starts a word.
-    Document tools make the `id` of a section from its heading, so it tells nothing about the block."""
-    names = (node.attributes.get("class") or "")[:1000]
-    if node.tag != "section" and "section" not in names.split():
-        names += " " + (node.attributes.get("id") or "")[:1000]
-    return set(re.findall("[a-z0-9]+", re.sub("([a-z])([A-Z])", r"\1 \2", names).lower()))
+    """Return the lower-case words of `class` and `id`."""
+    return {word for name in ("class", "id") for word in _words((node.attributes.get(name) or "")[:1000])}
+
+
+def _words(name: str) -> list[str]:
+    """Split a name into lower-case words; a capital letter inside it starts a word."""
+    return re.findall("[a-z0-9]+", re.sub("([a-z])([A-Z])", r"\1 \2", name).lower())
+
+
+def _is_named(node, names: frozenset) -> bool:
+    """Tell a block with a whole class or `id` that is one of `names`, alone or with words for its place or shape.
+    The `id` of a paragraph, a section or a block with a heading is a link target made from the text."""
+    def matches(name: str) -> bool:
+        """Compare what is left of a name without its first and last general words."""
+        words = _words(name) if re.fullmatch("[A-Za-z0-9_-]+", name) else []
+        while words and words[0] in _NAME_STARTS:
+            del words[0]
+        while words and (words[-1] in _NAME_ENDS or words[-1].isdigit()):
+            del words[-1]
+        return bool(words) and names.issuperset(words)
+
+    classes = (node.attributes.get("class") or "")[:1000].split()
+    return node.tag not in _CONTENT_TAGS and (
+        any(map(matches, classes))
+        or node.tag not in ("p", "section") and "section" not in classes
+        and matches((node.attributes.get("id") or "")[:1000].strip())
+        and not _holds(node, lambda child: child.tag in _HEADINGS))
 
 
 def _is_forum(roots: list) -> bool:
@@ -1003,7 +1030,7 @@ def _furniture(roots: list, landmarks: dict, data: set) -> set:
             if not size:
                 continue
             if 2 * size <= text and (node.mem_id in early or node.tag in _SECTIONS and (
-                    node.tag == "footer" or not marks & _TITLE and _names(node) & names
+                    node.tag == "footer" or not marks & _TITLE and _is_named(node, names)
                     or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
                         and node.tag not in ("table", "td", "th"))
                     or not is_list and (node.tag not in _TEXT_PARTS and not marks & _DATA and 5 * linked >= 4 * size
@@ -1024,7 +1051,7 @@ def _misses_prose(body, roots: list, landmarks: dict, page_text: int) -> bool:
         node, inside = pending.pop()
         inside = inside or node.mem_id in chosen
         if (node.tag in ("-text", "-comment", "a", "aside", "footer") or _dropped(node) or _page_landmark(node, landmarks)
-                or not inside and node.mem_id not in around and _names(node) & names):
+                or not inside and node.mem_id not in around and _is_named(node, names)):
             continue
         if node.tag == "p":
             size = _text_size(node, landmarks)

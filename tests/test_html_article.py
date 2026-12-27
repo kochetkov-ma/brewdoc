@@ -43,6 +43,17 @@ def fallback_receipt(path, out, regions, *, tables=0):
                 article_fallback=True, article_share=1.0)
 
 
+STORY = " ".join(["The long story of the day."] * 30)
+
+
+def named_blocks(kept, *names):
+    """Build a row whose main holds one numbered block per `class` or `id`, which all stay or are all left out."""
+    facts = ["Fact %d" % number for number in range(len(names))]
+    blocks = "".join("<div %s><p>%s</p></div>" % pair for pair in zip(names, facts))
+    shown = [STORY, *facts] if kept else [STORY]
+    return "<main><p>%s</p>%s</main>" % (STORY, blocks), "\n\n".join(shown), len(shown), 0, False
+
+
 # name: (source, body, text regions, tables, whether the whole page stands in for a missing or small article).
 PAGES = {
     "main beats an article outside it": ('<article><p>Out</p></article><main><h1>Title</h1><p>Prose</p></main><p>Out</p>',
@@ -121,6 +132,32 @@ PAGES = {
         '<section id="related-work" class="level2"><h2>Works</h2></section>'
         '<div id="footer" class="section"><h2>Footer</h2></div><section class="related"><p>Next</p></section></main>',
         "The long story of cookies and other works\n\n#### Cookies\n\n#### Works\n\n#### Footer", 4, 0, False),
+    "posts and products of WordPress with a tag or a category named like furniture": named_blocks(
+        True, 'class="post-1 post type-post hentry category-social tag-cookies"', 'class="product product_cat-cookies"',
+        'class="post comments-open"', 'class="content-sidebar-wrap"', 'class="hentry has-sidebar"', 'class="tax-tags"'),
+    "content of Drupal, MediaWiki, Sphinx, MkDocs and Docusaurus named with a furniture word": named_blocks(
+        True, 'class="node node--type-share"', 'class="layout-two-sidebars"', 'class="mw-content vector-toc-available"',
+        'class="admonition-share admonition"', 'id="http.cookies.Morsel"', 'class="md-content md-content--no-footer"',
+        'class="docItemCol with-toc"'),
+    "content with Bootstrap, Tailwind or own names that hold a furniture word": named_blocks(
+        True, 'class="card-footer"', 'class="modal-example"', 'class="lg:pr-[var(--sidebar)] group/sidebar"',
+        'class="bg-footer"', 'class="content with-sidebar"', 'class="share-price"', 'class="plan recommended"',
+        'class="cookie-recipe"', 'id="social-security" class="chapter"', 'id="related-work"', 'class="informed-consent"'),
+    "furniture with a compound name": named_blocks(
+        False, 'class="share-buttons"', 'class="block post__related-posts"', 'class="sharedaddy sd-sharing-enabled"',
+        'class="cookie-banner"', 'id="footerWidgets"', 'id="sidebar-1"', 'class="social_links"', 'class="entry-footer"',
+        'class="comments-area"', 'class="gdpr-cookie-consent"', 'class="newsletter-signup"'),
+    "parts of text, tables and headings with a furniture name": (
+        '<main><p>' + STORY + '</p><article class="tags"><p>Post</p></article><dl><dt id="http.cookies">Class</dt>'
+        '<dd class="share">Meaning</dd></dl><ul><li id="tags">Entry</li></ul><h2 id="cookies">Cookies</h2>'
+        '<p id="footer">Clause</p><div id="social"><h3>Social</h3><p>Chapter</p></div>'
+        '<table class="tags"><tr><th>Tag</th></tr><tr><td class="share">b</td></tr></table></main>',
+        STORY + "\n\nPost\n\nClass\n\nMeaning\n\n- Entry\n\n#### Cookies\n\nClause\n\n##### Social\n\nChapter\n\n"
+        "| Tag |\n| --- |\n| b |", 9, 1, False),
+    "main beside a chapter with a furniture word in its name": (
+        '<main><h1>Goods</h1>' + '<div>Lens for 100</div>' * 9 + '</main><div class="share-price"><p>'
+        + 'How to choose. ' * 6 + '</p></div>',
+        "\n\n".join(["### Goods", *["Lens for 100"] * 9, " ".join(["How to choose."] * 6)]), 11, 0, True),
     "named blocks with most of the text": (
         '<main><p>Story</p><div class="sidebar"><p>First</p></div><div class="related"><p>Other</p></div></main>',
         "Story\n\nFirst\n\nOther", 3, 0, False),
