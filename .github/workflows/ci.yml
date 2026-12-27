@@ -271,6 +271,9 @@ jobs:
           digest-mismatch: error
       - name: Verify the same archive on RHEL, Amazon Linux, Debian and Ubuntu, or on the oldest and newest Alpine
         run: bash .github/workflows/test_linux_systems.sh "$RUNNER_TEMP/ci-dist" "$RUNNER_TEMP/ci-native-${{ matrix.target }}" --smoke
+      - name: Install the same archive with the documented line of INSTALL.md in plain images
+        if: "!cancelled()"
+        run: bash .github/workflows/test_install_script.sh "$RUNNER_TEMP/ci-native-${{ matrix.target }}"
 
   assemble:
     name: assemble release assets
