@@ -47,18 +47,18 @@ Caption: Florence's weekly lesson timetable
    - the content found holds less than half of the page text, or
    - more text stands in long paragraphs outside it than inside, at least a fifth of the page text.
 5. These blocks in the content are left out, also when the whole page is printed:
-   - Blocks that are at least 80% links, except on a page that is a list of links itself.
+   - Blocks that are at least 80% links, except on a page that is a list of links itself. Blocks with code or a data table stay.
    - Rows of three or more short cards, each with a link and a picture or heading, with the same exception.
-   - `<footer>` and `<aside>`, and blocks whose `id` or `class` names them as such: footer, sidebar, related, share, newsletter, cookie and similar words. A named block with an `<h1>` stays.
+   - `<footer>`, and blocks whose `id` or `class` names them as page furniture: footer, sidebar, related, share, newsletter, cookie and similar words. A named block with an `<h1>` stays. The `id` of a section does not count, because it often comes from the heading. Quotes stay whole.
    - Reader comments, except on a forum or a page of questions and answers.
-   - Blocks with two or more form fields and at most 80 characters of text per field. Tick boxes in a list or a table do not count as fields.
+   - Blocks with two or more form fields and at most 80 characters of text per field. Tick boxes and radio buttons do not count as fields.
    - Text before the only `<h1>`, such as a date or a category, when it is at most a fifth of the content.
 
    They all stay when they hold more than half of the content. Otherwise the receipt adds `link lists and page furniture left out by --article: 3` to `not_carried`.
 
 Some sites built with React send their text hidden and let a script show it. `--article` shows this text without the script. Without `--article` it stays hidden.
 
-`article_share` in the receipt is the share of the page text that was kept, for example `0.62`. Page menus, headers and footers do not count as page text.
+`article_share` in the receipt is the share of the page text that was kept, for example `0.62`. Page menus, menus inside the content, page headers and page footers do not count as page text.
 
 There is no scoring of text. The receipt adds this line to `not_carried`:
 
@@ -89,7 +89,7 @@ body content outside the selected article or main subtree and navigation inside 
 - A page that builds its content with scripts is almost empty when it was downloaded without a browser. Open it in your browser, wait until it has loaded and save it there. `--url` rarely helps with [such pages](../web.md#pages-that-need-scripts).
 - A table used for page layout prints as normal text, and the choice between data and layout can be wrong.
 - Repeated buttons and "read more" links can remain.
-- Pages without `<main>` and `<article>` gain nothing from `--article`.
+- On pages without `<main>` and `<article>`, `--article` only leaves out the blocks of rule 5. Other text around the content stays.
 - `--article` can still drop text that stands outside a large `<main>` or `<article>`. Look at `article_share` and convert the page without `--article` when text is missing.
 
 ## Exact rules
