@@ -138,6 +138,10 @@ PAGES = {
     "questions with a link in the answer inside the article": (
         '<article><p>The story of the day is long</p><div>' + '<div><h3>Why?</h3><p>See <a href="/n">it</a></p></div>' * 3
         + '</div></article>', "The story of the day is long" + "\n\n##### Why?\n\nSee [it](/n)" * 3, 7, 0, False),
+    "list of tools with a sentence each inside the article": (
+        '<article><p>The best tools of the year in one long list</p><div>'
+        + '<div><h2><a href="/t">Tool</a></h2><p>It works.</p></div>' * 3 + '</div></article>',
+        "The best tools of the year in one long list" + "\n\n#### [Tool](/t)\n\nIt works." * 3, 7, 0, False),
     "short text before the only title": (
         '<main><p>News</p><div><p>1 May</p><h1>Rain in the north</h1></div><p>It rained all day in the north</p></main>',
         "### Rain in the north\n\nIt rained all day in the north", 2, 0, False),

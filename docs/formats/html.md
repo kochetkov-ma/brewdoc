@@ -48,7 +48,7 @@ Caption: Florence's weekly lesson timetable
    - more text stands in long paragraphs outside it than inside, at least a fifth of the page text.
 5. These blocks in the content are left out, also when the whole page is printed:
    - Blocks that are at least 80% links, except on a page that is a list of links itself. Blocks with code or a data table stay.
-   - Rows of three or more short cards, each with a link and a picture or heading, with the same exception.
+   - Rows of three or more short cards, each with a linked picture or heading, with the same exception. Entries without a picture that all end in a full sentence stay.
    - `<footer>`, and blocks whose `id` or `class` names them as page furniture: footer, sidebar, related, share, newsletter, cookie and similar words. A named block with an `<h1>` stays. The `id` of a section does not count, because it often comes from the heading. Quotes stay whole.
    - Reader comments, except on a forum or a page of questions and answers.
    - Blocks with two or more form fields and at most 80 characters of text per field. Tick boxes and radio buttons do not count as fields.

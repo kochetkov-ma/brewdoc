@@ -934,13 +934,21 @@ def _measure(root, landmarks: dict, data: set) -> dict:
     return measures
 
 
+def _describes(card) -> bool:
+    """Tell an entry that an author wrote, without a picture and with a full sentence outside links, from a teaser."""
+    texts = [text for part in card.css("p") if part.css_first("a") is None and (text := part.text().strip())]
+    return bool(texts) and texts[-1][-1] in ".!?:)\u3002" and not texts[-1].endswith("...") and not _holds(
+        card, lambda child: child.tag == "img")
+
+
 def _is_card_row(node, measures: dict) -> bool:
     """Tell three or more short parts of one kind, each with a linked picture or heading."""
     cards = [(child.tag, *measures[child.mem_id]) for child in _children(node)
              if measures.get(child.mem_id, _NOTHING)[0]]
     return (len(cards) >= 3 and len({tag for tag, *_ in cards}) == 1
             and cards[0][0] in ("a", "article", "div", "li", "section")
-            and all(size <= 600 and marks & _CARD for _tag, size, _links, marks, _fields in cards))
+            and all(size <= 600 and marks & _CARD for _tag, size, _links, marks, _fields in cards)
+            and not all(_describes(child) for child in _children(node) if measures.get(child.mem_id, _NOTHING)[0]))
 
 
 def _before_title(root, measures: dict, text: int) -> set:
