@@ -2,11 +2,13 @@
 
 What changed for users in each version, newest first.
 
-Each version number from 0.5.0 on links to its full release notes and downloads. Older versions share one link.
+Every version number from 0.9.1 on links to its full release notes and downloads. Older versions share one link.
 
-## Next
+## 0.13.0 (draft, not released)
 
 - `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
+- `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.
+- `--article` uses the whole page when it finds less than half of the text. Receipt: `article_share`, the share kept.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
 
@@ -99,40 +101,14 @@ Each version number from 0.5.0 on links to its full release notes and downloads.
 - Word and PowerPoint keep all characters, such as Japanese or Arabic text.
 - HTML keeps powers such as `10²⁴`. In PDF tables a raised note number is no longer read as a negative value.
 
-## [0.9.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.0) (2026-12-15)
+## [0.9.0 and earlier](https://github.com/kochetkov-ma/brewdoc/releases)
 
-- `--fetch-css` leaves out text that a page's style sheets hide.
-- PDF: all characters are kept, and tables keep empty fields, merged labels and header rows.
-- More single-page web apps convert.
-
-## [0.8.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.8.0) (2026-10-27)
-
-- A source report for all 15 formats lists links, scripts, macros and attachments, and lets you save each part.
-- Workbook cells keep their real position.
-
-## [0.7.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.1) (2026-10-19)
-
-- Pages that need a browser convert at least their built-in summary.
-- `--url` uses the certificates of the operating system.
-
-## [0.7.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.0) (2026-10-19)
-
-- `--render-js auto` runs scripts only where they are needed.
-- Captcha, login and empty script pages are refused by name.
-- `--no-links` drops link addresses. Mislabelled character sets are repaired.
-
-## [0.6.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.6.0) (2026-10-18)
-
-- Cleaner Markdown with few escapes, and `--body-only`.
-- `--url` also reads PDF, Office and other documents.
-- `--article` keeps the whole page when it finds no article.
-
-## [0.5.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.5.0) (2026-10-14)
-
-- New formats: ODT, ODP, EML, Markdown and text.
-
-## [0.4.1 and earlier](https://github.com/kochetkov-ma/brewdoc/releases)
-
+- 0.9.0 (2026-12-15): `--fetch-css` leaves out text that a page's style sheets hide. PDF: all characters are kept, and tables keep empty fields, merged labels and header rows. More single-page web apps convert.
+- 0.8.0 (2026-10-27): A source report for all 15 formats lists links, scripts, macros and attachments, and lets you save each part. Workbook cells keep their real position.
+- 0.7.1 (2026-10-19): Pages that need a browser convert at least their built-in summary. `--url` uses the certificates of the operating system.
+- 0.7.0 (2026-10-19): `--render-js auto` runs scripts only where they are needed. Captcha, login and empty script pages are refused by name. `--no-links` drops link addresses. Mislabelled character sets are repaired.
+- 0.6.0 (2026-10-18): Cleaner Markdown with few escapes, and `--body-only`. `--url` also reads PDF, Office and other documents. `--article` keeps the whole page when it finds no article.
+- 0.5.0 (2026-10-14): New formats: ODT, ODP, EML, Markdown and text.
 - 0.4.1 (2026-10-13): limits for Office packages.
 - 0.4.0 (2026-10-13): `--article`.
 - 0.3.3 (2026-10-13): package description only.
