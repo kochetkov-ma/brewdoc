@@ -92,6 +92,13 @@ PAGES = {
         "The story\n\nSee [here](/b)", 2, 0, False),
     "page that is a list of links": ('<main><p>All</p><ul><li><a href="/a">First</a></li><li><a href="/b">Second</a></li>'
                                      '</ul></main>', "All\n\n- [First](/a)\n- [Second](/b)", 3, 0, False),
+    "named blocks inside the article": (
+        '<article><p>The long story</p><div class="postRelated"><p>Next</p></div><div class="unrelated"><p>Fact</p></div>'
+        '<div id="share-box"><h1>Kept</h1></div><footer>Foot</footer></article>',
+        "The long story\n\nFact\n\n### Kept", 3, 0, False),
+    "named blocks with most of the text": (
+        '<main><p>Story</p><div class="sidebar"><p>First</p></div><div class="related"><p>Other</p></div></main>',
+        "Story\n\nFirst\n\nOther", 3, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 

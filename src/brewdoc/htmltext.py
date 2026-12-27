@@ -23,6 +23,7 @@ ARTICLE_OMISSION = (
     "complete page coverage is not claimed"
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
+_NOTHING = (0, 0, False)
 _CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
 _SCRIPTS = {"sup": "super", "sub": "sub"}
@@ -36,6 +37,11 @@ _NOT_DATA = _HEADINGS | _PREFORMATTED | {"table", "blockquote"}
 _SECTIONS = _BLOCKS | {"ul", "ol", "li", "blockquote", "table"}
 # A link that fills one of these is still a part of the text around it.
 _TEXT_PARTS = frozenset({"p", "li", "dt", "dd", "td", "th"})
+# Words in the `id` or `class` of blocks that sites put around their text.
+_FURNITURE_NAMES = frozenset("""
+    addtoany breadcrumb breadcrumbs byline consent cookie cookiebot cookies copyright footer gdpr lightbox modal
+    newsletter onetrust pagination popup recommendations recommended related share sharedaddy sharing sidebar similar
+    social tags toc upsell upsells""".split())
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
 _ELEMENT_LIMIT = 200_000
@@ -861,8 +867,15 @@ def _skip_navigation(root, landmarks: dict) -> None:
         landmarks.setdefault("skipped", set()).update(skipped)
 
 
+def _names(node) -> set:
+    """Return the lower-case words of `id` and `class`; a capital letter inside a name starts a word."""
+    names = " ".join((node.attributes.get("id") or "", node.attributes.get("class") or ""))[:1000]
+    return set(re.findall("[a-z0-9]+", re.sub("([a-z])([A-Z])", r"\1 \2", names).lower()))
+
+
 def _measure(root, landmarks: dict) -> dict:
-    """Give each shown element of a subtree, by `mem_id`, its characters of text and those inside links."""
+    """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links and
+    whether it is or holds an `h1`."""
     measures, pending = {}, [(root, False, None)]
     while pending:
         node, linked, children = pending.pop()
@@ -874,8 +887,9 @@ def _measure(root, landmarks: dict) -> dict:
             continue
         text = sum(len(_SPACE.sub(" ", child.text()).strip()) for child in children if child.tag == "-text")
         inner = [measures[child.mem_id] for child in children if child.mem_id in measures]
-        measures[node.mem_id] = (text + sum(size for size, _links in inner),
-                                 text * linked + sum(links for _size, links in inner))
+        measures[node.mem_id] = (text + sum(size for size, _links, _title in inner),
+                                 text * linked + sum(links for _size, links, _title in inner),
+                                 node.tag == "h1" or any(title for _size, _links, title in inner))
     return measures
 
 
@@ -883,17 +897,18 @@ def _furniture(roots: list, landmarks: dict) -> set:
     """Find the outermost blocks of `roots` that are no main text, by `mem_id`.
     A block with over half of the text is searched inside; blocks that together hold as much all stay."""
     measured = [(root, _measure(root, landmarks)) for root in roots]
-    text, links = (sum(measures.get(root.mem_id, (0, 0))[index] for root, measures in measured) for index in (0, 1))
+    text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
     found, cut, is_list = set(), 0, 2 * links >= text
     for root, measures in measured:
         pending = _children(root)
         while pending:
             node = pending.pop()
-            size, linked = measures.get(node.mem_id, (0, 0))
+            size, linked, title = measures.get(node.mem_id, _NOTHING)
             if not size:
                 continue
             if 2 * size <= text and node.tag in _SECTIONS and (
-                    not is_list and node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size):
+                    node.tag in ("aside", "footer") or not title and _names(node) & _FURNITURE_NAMES
+                    or not is_list and node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size):
                 found.add(node.mem_id)
                 cut += size
             else:
