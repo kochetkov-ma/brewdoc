@@ -247,6 +247,7 @@ SUMMARY_SHELL = ('<html><head><title>Ferry trips</title><script type="applicatio
     pytest.param("<h1>Ferry trips</h1><p>%s</p><p>42 files</p>" % SUMMARY, (
         0, "settled", "javascript_dom", [], "# Ferry trips\n\n%s\n\n42 files\n" % SUMMARY.strip()), id="summary-and-more"),
     pytest.param("<h1>Ferry 5</h1><p>Leaves at 9:15.</p>", (0, "settled", "javascript_dom", [], "# Ferry 5\n\nLeaves at 9:15.\n"), id="short-page"),
+    pytest.param("<h1>Ferry</h1><p>Closed today.</p>", (0, "settled", "javascript_dom", [], "# Ferry\n\nClosed today.\n"), id="short-page-without-numbers"),
     pytest.param("<h1>Something went wrong and this page crashed!</h1><pre>Error 7 at line 31</pre>", (
         0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="crash-with-numbers"),
     pytest.param("<h1>Something went wrong</h1><p>Error 7</p>", (

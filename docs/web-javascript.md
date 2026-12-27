@@ -180,7 +180,7 @@ These headers stop a request:
 | A script clears the content it should fill | The original page. `partial` |
 | With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
 | Scripts fill an empty page, but its last state is empty, a loading label or a notice, or they stop at a limit | The earlier state that showed the most text, if it is no notice. `partial` with `content_not_confirmed` |
-| Scripts of an empty page show less than half of its summary for search engines, not twice as much text and no new number, or an error message | The summary, or the hidden text that React sent with the page. `partial` |
+| Scripts of an empty page show an error or ask to sign in, or fail without a new number, and show less than half of its summary for search engines | The summary, or the hidden text that React sent with the page. `partial` |
 | Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary for search engines, else refused by that name |
 | The page needs more than 150 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, or breaks a safety rule | Refused |

@@ -40,6 +40,8 @@ NOTICES = {
     "cookie notice of several parts": ('<div class="cookie-bar"><h2 class="cookie-bar__title">Your privacy</h2><p class="cookie-bar__text">'
                                        'We use cookies for 13 months.</p><button>Accept all cookies</button></div>', "a cookie notice"),
     "share links": (SHARE, "share links"),
+    "page numbers alone": ('<ul class="pagination"><li><a href="/1">First</a></li><li>1</li><li><a href="/2">2</a></li>'
+                           '<li><a href="/2">Next</a></li><li><a href="/9">Last</a></li></ul>', "navigation"),
     "path and download picture": (CRUMBS + '<a href="/file"><img src="/pdf.svg?1" alt="Download PDF"></a>', "navigation")}
 CONTENT = {
     "one price": "<p>12 EUR</p>", "one sentence": "<p>The museum is closed today.</p>",
@@ -69,6 +71,8 @@ CONTENT = {
                               for name in ("Porto", "Braga", "Faro", "Evora")) + BANNER,
     "list named after its page numbers": '<div class="pagination-list"><p>Pear 12 EUR</p><p>Plum 14 EUR</p></div>',
     "linked list named after its page numbers": '<div class="pagination"><p><a href="/1">Pear 1 costs 4 EUR</a></p></div>',
+    "names in a wrapper of page numbers": '<div class="pagination-wrapper">%s</div>' % "".join(
+        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")),
     "index in a menu": "<main><nav>%s</nav></main>" % "".join(
         '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Install", "Usage", "Files", "Options", "Limits", "Errors", "Changes")) + BANNER,
     "shop for cookies": '<div class="cookie-list"><p>Oat cookies cost 4 EUR. We accept cards.</p></div>',

@@ -14,7 +14,7 @@ _OBJECT = r"(?: (?:the|this|your|our|any|some))?(?: [^\W\d]+){0,3}"
 # One whole sentence each. A sentence that says more, such as what went wrong in a reactor, is content.
 _FAILURE = re.compile(r"""(?:
     (?:oops|ooops|whoops|uh[ -]?oh|sorry|error)
-    |(?:(?:oops|sorry|error),?\ )?(?:something(?:\ has|'s)?\ (?:went|gone)\ wrong|something\ is\ broken
+    |(?:(?:oops|sorry|error),?\ )?(?:something(?:\ has|'s)?\ (?:went|gone)\ wrong(?:\ and\ this\ page\ crashed)?|something\ is\ broken
         |an?\ (?:(?:unexpected|unknown|internal|application|client-side|server)\ )*(?:error|exception)\ (?:has\ )?occurred
         |application\ error|unexpected\ (?:application\ )?error)
         (?:\ (?:on\ our\ (?:end|side)|here|(?:while|when)\ (?:loading|fetching|rendering|showing)OBJECT))?
@@ -75,6 +75,10 @@ def _is_path(node) -> bool:
     """Tell a path or a row of page numbers from a list of entries: few short names, at most one without a link."""
     named = [part for part in _page_nodes(node) if part.tag == "-text" and re.search(r"[^\W\d_]{2}", part.text())]
     links = [any(parent.tag == "a" for parent in htmltext._ancestors(part)) for part in named]
+    if len(node.css("img[alt]")) > _LABELS:
+        return False
+    if "pagination" in htmltext._names(node) and len(named) > 2 and not re.search(r"(?:^|\n)\s*\d+\s*(?:\n|$)", node.text(separator="\n")):
+        return False  # Page numbers are missing, so this wraps a list.
     return len(named) <= _LABEL_WORDS and links.count(False) <= 1 and all(_is_label(part.text()) for part in named)
 
 
