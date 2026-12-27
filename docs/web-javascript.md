@@ -182,11 +182,11 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 - `initial_html_storage_fallback`: The original page, because scripts stored too much
 - `initial_html_script_size_fallback`: The original page, because its scripts are too large
 - `initial_html_dom_fallback`: The original page, because scripts changed the page in a way that cannot be read safely
-- `initial_html_content_fallback`: The original page, because the scripted one lacked a part
+- `initial_html_content_fallback`: The original page, because the scripted one lacks a part
 
 ### Which page wins
 
-The scripted page wins if its main section keeps every text, link, table cell and number of the loaded one, at any place. No loss are new numbers, a new value for up to 8 words, a translation with the same numbers, or 8 words without number or cell if the page grew ten times as much. Otherwise the loaded page wins, also when a tab, filter or page number brought other text.
+The scripted page wins if its main section keeps every text, link, table cell and number of the loaded one, at any place. No loss: new numbers, a new value for up to 8 words, a translation with the same numbers, or 8 words without number or cell if the page grew ten times as much. Otherwise the loaded page wins, also if a tab, filter or page number brought new text.
 
 ## Hidden text and style sheets
 
@@ -207,6 +207,6 @@ The numbers for requests, sizes, timers, memory and time are on the [limits page
 - A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
 - On a very busy or slow computer a large page may hit the time limit and come out `partial`.
-- A script that waits for a long time in a loop instead of using a timer is stopped after 2 seconds of work. The result is `partial`.
+- A script that waits in a loop instead of using a timer is stopped after 2 seconds of work. The result is `partial`.
 
 Up: [Websites](web.md) · Next: [Limits](limits.md) · [Receipt](receipt.md)
