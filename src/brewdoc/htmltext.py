@@ -24,7 +24,7 @@ ARTICLE_OMISSION = (
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
 _TITLE, _LINK, _LABEL = 1, 2, 4                        # an `h1`; an `a`; a picture or any heading
-_NOTHING = (0, 0, 0)
+_NOTHING = (0, 0, 0, 0)
 _CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
 _SCRIPTS = {"sup": "super", "sub": "sub"}
@@ -48,6 +48,7 @@ _COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpd
 _FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
                           "topic"})
 _FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
+_NO_FIELDS = frozenset({"button", "hidden", "image", "reset", "submit"})
 _PARAGRAPH = 80                                        # fewer characters are a label or a note
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
@@ -896,9 +897,16 @@ def _is_forum(root) -> bool:
         around[-1], lambda child: _FORUM_TYPE.search(child.attributes.get("itemtype") or ""))
 
 
+def _is_field(node) -> bool:
+    """Tell a control that a reader fills in or ticks from a button and from a box in a list or a table."""
+    kind = (node.attributes.get("type") or "").lower()
+    return (node.tag in ("select", "textarea") or node.tag == "input" and kind not in _NO_FIELDS
+            and not (kind in ("checkbox", "radio") and any(parent.tag in ("li", "tr") for parent in _ancestors(node))))
+
+
 def _measure(root, landmarks: dict) -> dict:
-    """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links and
-    flags of what it is or holds: `_TITLE`, `_LINK`, `_LABEL`."""
+    """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links,
+    flags of what it is or holds (`_TITLE`, `_LINK`, `_LABEL`) and its number of form fields."""
     measures, pending = {}, [(root, False, None)]
     while pending:
         node, linked, children = pending.pop()
@@ -910,12 +918,12 @@ def _measure(root, landmarks: dict) -> dict:
             continue
         text = sum(len(_SPACE.sub(" ", child.text()).strip()) for child in children if child.tag == "-text")
         inner = [measures[child.mem_id] for child in children if child.mem_id in measures]
-        links = text * linked
+        links, fields = text * linked, sum(map(_is_field, children))
         marks = (_TITLE * (node.tag == "h1") | _LINK * (node.tag == "a")
                  | _LABEL * (node.tag == "img" or node.tag in _HEADINGS))
-        for size, inner_links, inner_marks in inner:
-            text, links, marks = text + size, links + inner_links, marks | inner_marks
-        measures[node.mem_id] = text, links, marks
+        for size, inner_links, inner_marks, inner_fields in inner:
+            text, links, marks, fields = text + size, links + inner_links, marks | inner_marks, fields + inner_fields
+        measures[node.mem_id] = text, links, marks, fields
     return measures
 
 
@@ -925,7 +933,7 @@ def _is_card_row(node, measures: dict) -> bool:
              if measures.get(child.mem_id, _NOTHING)[0]]
     return (len(cards) >= 3 and len({tag for tag, *_ in cards}) == 1
             and cards[0][0] in ("a", "article", "div", "li", "section")
-            and all(size <= 600 and marks & _LINK and marks & _LABEL for _tag, size, _links, marks in cards))
+            and all(size <= 600 and marks & _LINK and marks & _LABEL for _tag, size, _links, marks, _fields in cards))
 
 
 def _before_title(root, measures: dict, text: int) -> set:
@@ -957,11 +965,13 @@ def _furniture(roots: list, landmarks: dict) -> set:
         early, pending = _before_title(root, measures, text), _children(root)
         while pending:
             node = pending.pop()
-            size, linked, marks = measures.get(node.mem_id, _NOTHING)
+            size, linked, marks, fields = measures.get(node.mem_id, _NOTHING)
             if not size:
                 continue
             if 2 * size <= text and (node.mem_id in early or node.tag in _SECTIONS and (
                     node.tag in ("aside", "footer") or not marks & _TITLE and _names(node) & names
+                    or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
+                        and node.tag not in ("table", "td", "th"))
                     or not is_list and (node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size
                                         or _is_card_row(node, measures)))):
                 found.add(node.mem_id)
