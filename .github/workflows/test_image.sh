@@ -48,7 +48,7 @@ for user in 0:0 1234:1234; do
   docker run --rm --init --user "$user" "$name" sh -euc '
     [ "$(uname -m)" = "$1" ] && [ "$(brewdoc --version)" = "brewdoc $2" ]
     brewdoc --self-check
-    [ -s /usr/local/lib/brewdoc/licenses/installed-manifest.json ]
+    [ -s /usr/local/lib/brewdoc/licenses/LICENSES.txt ]
     cd /tmp && brewdoc /probe/*.docx --out result.md >/dev/null
     cmp result.md /probe/expected.md' sh "$machine" "$version"
   echo "PASS $user on $machine: version $version, self-check and one DOCX byte for byte"
