@@ -769,15 +769,16 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
             notice = None
     if empty_root or notice:
         return decided("shell")
-    if not auto or not shown:
+    if render_js is None or not shown:
         return decided(None)
-    if targets or deferred and not primary_text or mount and not visible:
+    if auto and (targets or deferred and not primary_text or mount and not visible):
         return decided("shell")
-    if visible < _SHELL_TEXT_LIMIT and (writes or external and "javascript must be enabled" in fallback.lower()):
+    if auto and visible < _SHELL_TEXT_LIMIT and (
+            writes or external and "javascript must be enabled" in fallback.lower()):
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
-    bare = filler and not _has_page_text(body)
+    bare = (filler or not auto) and not _has_page_text(body)
     empty = bare and _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0])
     if empty:
         return decided("shell")
