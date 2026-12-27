@@ -87,6 +87,11 @@ PAGES = {
     "article without visible text": ('<article><p hidden>H</p><blockquote><p hidden>x</p></blockquote></article><p>Out</p>',
                                      "Out", 1, 0, True),
     "article below half of the page": ('<article><p>Card</p></article><p>Story</p>', "Card\n\nStory", 2, 0, True),
+    "blocks of links inside the article": (
+        '<article><p>The story</p><div><p><a href="/a">More</a></p></div><p>See <a href="/b">here</a></p></article>',
+        "The story\n\nSee [here](/b)", 2, 0, False),
+    "page that is a list of links": ('<main><p>All</p><ul><li><a href="/a">First</a></li><li><a href="/b">Second</a></li>'
+                                     '</ul></main>', "All\n\n- [First](/a)\n- [Second](/b)", 3, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 

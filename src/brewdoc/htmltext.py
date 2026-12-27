@@ -23,6 +23,7 @@ ARTICLE_OMISSION = (
     "complete page coverage is not claimed"
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
+_CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
 _SCRIPTS = {"sup": "super", "sub": "sub"}
 # A script holding one of these is not one power, unit or index.
@@ -32,6 +33,9 @@ _BUTTON_SCOPES = _HEADINGS | {"article", "main", "section", "li", "p", "figure",
 # A header-less, caption-less table with one of these in a cell is page layout, not data.
 _LAYOUT_BLOCKS = _HEADINGS | {"p", "div", "ul", "ol", "table", "blockquote", "pre"}
 _NOT_DATA = _HEADINGS | _PREFORMATTED | {"table", "blockquote"}
+_SECTIONS = _BLOCKS | {"ul", "ol", "li", "blockquote", "table"}
+# A link that fills one of these is still a part of the text around it.
+_TEXT_PARTS = frozenset({"p", "li", "dt", "dd", "td", "th"})
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
 _ELEMENT_LIMIT = 200_000
@@ -857,6 +861,46 @@ def _skip_navigation(root, landmarks: dict) -> None:
         landmarks.setdefault("skipped", set()).update(skipped)
 
 
+def _measure(root, landmarks: dict) -> dict:
+    """Give each shown element of a subtree, by `mem_id`, its characters of text and those inside links."""
+    measures, pending = {}, [(root, False, None)]
+    while pending:
+        node, linked, children = pending.pop()
+        if children is None:
+            if node.tag not in ("-text", "-comment") and not _dropped(node) and not _page_landmark(node, landmarks):
+                linked, children = linked or node.tag == "a", _children(node)
+                pending.append((node, linked, children))
+                pending.extend((child, linked, None) for child in children)
+            continue
+        text = sum(len(_SPACE.sub(" ", child.text()).strip()) for child in children if child.tag == "-text")
+        inner = [measures[child.mem_id] for child in children if child.mem_id in measures]
+        measures[node.mem_id] = (text + sum(size for size, _links in inner),
+                                 text * linked + sum(links for _size, links in inner))
+    return measures
+
+
+def _furniture(roots: list, landmarks: dict) -> set:
+    """Find the outermost blocks of `roots` that are no main text, by `mem_id`.
+    A block with over half of the text is searched inside; blocks that together hold as much all stay."""
+    measured = [(root, _measure(root, landmarks)) for root in roots]
+    text, links = (sum(measures.get(root.mem_id, (0, 0))[index] for root, measures in measured) for index in (0, 1))
+    found, cut, is_list = set(), 0, 2 * links >= text
+    for root, measures in measured:
+        pending = _children(root)
+        while pending:
+            node = pending.pop()
+            size, linked = measures.get(node.mem_id, (0, 0))
+            if not size:
+                continue
+            if 2 * size <= text and node.tag in _SECTIONS and (
+                    not is_list and node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size):
+                found.add(node.mem_id)
+                cut += size
+            else:
+                pending.extend(_children(node))
+    return found if 2 * cut <= text else set()
+
+
 def _aside_table_article(body, tables: dict):
     """Keep a sole article with a multirow data table, excluding its surrounding sidebar."""
     for table in body.css("body > aside > article > table"):
@@ -976,6 +1020,9 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         heading, roots = [], []                        # a selection this small is no main text
     for root in roots:
         _skip_navigation(root, landmarks)
+    if article and visible and (cuts := _furniture(roots or [body], landmarks)):
+        landmarks.setdefault("skipped", set()).update(cuts)
+        tally["article_cuts"] = len(cuts)
     tables = _prepare_tables(_table_layouts(body, {root.mem_id for root in roots}), landmarks)
     aside_article = _aside_table_article(body, tables) if visible and tables and not roots else None
     if article and aside_article is not None:
@@ -989,7 +1036,9 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         blocks = [block for root in heading for block in _html_blocks(root, tally, tables, landmarks)] + blocks
     elif article:
         tally["article_fallback"] = True
-        landmarks.pop("skipped", None)
+        if roots:                                      # the selection shows nothing, so its cuts mean nothing
+            landmarks.pop("skipped", None)
+            tally.pop("article_cuts", None)
         blocks, heading, roots = [], [], [body, *filter(None, [aside_article])]
     if article:
         kept = sum(_text_size(root, landmarks) for root in heading + roots)
@@ -1014,7 +1063,8 @@ def _render_html(path: Path, _sheets=None, *, article: bool = False, links: bool
     selected = article and "article_fallback" not in tally
     omissions = ((ARTICLE_OMISSION,) if selected else ()) + (() if links else (LINKS_OMISSION,))
     rendered = _assemble(path, ROUTE.name, ROUTE.unit_kind, 1, [(1, title, blocks)], tally,
-                         not_carried=ROUTE.not_carried + omissions, preserve_unicode=True, escaped=True)
+                         not_carried=ROUTE.not_carried + omissions, preserve_unicode=True, escaped=True,
+                         found=(_CUTS % tally["article_cuts"],) if "article_cuts" in tally else ())
     if len(rendered[0].encode("utf-8")) > _MARKDOWN_BYTE_LIMIT:
         raise BrewdocError("HTML Markdown byte limit exceeded: %d" % _MARKDOWN_BYTE_LIMIT)
     return rendered

@@ -44,6 +44,8 @@ Caption: Florence's weekly lesson timetable
 3. When the articles are only small cards of a larger page, the part of the page around them is kept.
 4. When nothing fits, or the content found holds less than half of the page text, the whole page is printed and the receipt says `"article_fallback": true`.
 
+5. Blocks in the content that are at least 80% links are left out, also when the whole page is printed. This does not happen on a page that is a list of links itself, or when more than half of the content would go. The receipt then adds `link lists and page furniture left out by --article: 3` to `not_carried`.
+
 `article_share` in the receipt is the share of the page text that was kept, for example `0.62`. Page menus, headers and footers do not count as page text.
 
 There is no scoring of text. The receipt adds this line to `not_carried`:
