@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -747,8 +748,9 @@ def test_vendored_libraries_are_the_files_that_their_recipes_and_notices_name():
     # THEN recipe and notice name exactly these files and their upstream archives
     assert (library, f"Included worker SHA256: {library}\n" in notices[0], f"Archive SHA256: {worker.LINKEDOM[1]}\n" in notices[0],
             reader.identity(files), "LICENSE.txt" in files,
-            f"Source: {reader.SOURCE}\nArchive SHA256: {reader.SOURCE_SHA256}\n" in notices[1]) == (
-        worker.WORKER_SHA256, True, True, reader.COPY_SHA256, True, True), "no unreviewed or edited copy may ship under the old notice"
+            f"Source: {reader.SOURCE}\nArchive SHA256: {reader.SOURCE_SHA256}\n" in notices[1],
+            re.findall(r"^The tables in brewdoc/(\S+) are a selection from this data\.\n\nUNICODE LICENSE V3$", notices[0], re.M)) == (
+        worker.WORKER_SHA256, True, True, reader.COPY_SHA256, True, True, ["_urljs/glue/formats.js"]), "no unreviewed or edited copy may ship under the old notice"
 
 
 def test_whole_installation_has_a_limit_on_macos_arm64_only(monkeypatch):
