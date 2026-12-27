@@ -1167,9 +1167,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 if idle + step > (IDLE_MS if near else WAITING_MS) or not near and counts['timer_callbacks'] >= 100:
                     return finish(pending)
                 if not near and call('Waiting') != '1':
-                    # A transition shows its last text only after many frames. They go on until a later timer would run.
-                    late.update(t['id'] for t in timers if not t['frame'])
-                    if all(not t['frame'] for t in timers) or any(t['id'] in late and t['due'] <= now + FRAME_MS for t in timers):
+                    # A transition or a counter shows its last text only after many frames or quick ticks of an interval.
+                    # They go on until a later timer would run.
+                    late.update(t['id'] for t in timers if not t['moving'])
+                    if all(not t['moving'] for t in timers) or any(t['id'] in late and t['due'] <= now + FRAME_MS for t in timers):
                         return finish(pending)
                 jump = max(PASS_MS if near else FRAME_MS, math.ceil(step))
                 idle += jump

@@ -123,18 +123,19 @@
   };
   globalThis.__smallTimers = checkContent => {
     const waiting = create(null), found = hostList();
-    timers.each(({ due, repeat, frame, targets }, id) => {
+    timers.each(({ due, delay, ticked, frame, targets }, id) => {
       let content = false;
       for (let index = 0; checkContent && index < targets.length; index++)
         content ||= waiting[targets[index]] ??= needsContent(targets[index]);
-      found.push({ id, due, repeat, frame, content });
+      found.push({ id, due, repeat: !!ticked, frame, moving: frame || !!ticked && delay <= 100, content });
     });
     return controlJSON(found);
   };
   globalThis.__smallRunTimer = id => {
     const timer = timers.get(id);
     if (!timer) return;
-    if (timer.repeat) timer.due = clock + greatest(1, timer.delay);
+    // RxJS makes a delay with an interval that it clears after one tick, so only later ticks count as repeated.
+    if (timer.repeat) { timer.due = clock + greatest(1, timer.delay); timer.ticked = true; }
     else timers.delete(id);
     // One pump pass is one frame: its frames share the earliest request time, keeping output deterministic.
     const args = timer.frame ? [frameTime ??= timer.args[0]] : timer.args;

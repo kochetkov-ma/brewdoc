@@ -38,7 +38,7 @@ Scripts are done when no request is open, no script is waiting and no timer is d
 - It can see that the timer fills an empty or `Loading…` container. The limit is 12 seconds of page time.
 - The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`. The limit is 3 seconds of page time, or 100 timers.
 
-Animation frames run on for up to 3 seconds of page time, but not into a timer that is due in more than 500 ms.
+Animation frames and intervals of up to 100 ms run on for up to 3 seconds of page time or 100 timers, but not into a timer that is due in more than 500 ms.
 
 When nothing is left over and nothing failed, the capture is `settled`, otherwise `partial`.
 
@@ -55,7 +55,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`.
-- Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
+- Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
 
