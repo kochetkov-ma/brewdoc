@@ -114,8 +114,8 @@ web pages, only with --url:
   --render-js [{auto,always,never}]
                         page scripts: auto runs them when content looks
                         missing, always forces them, never turns them off; the
-                        flag alone means always; without it, auto with GET
-                        requests only
+                        flag alone means always; without it, auto without POST
+                        requests
   --no-render-js        same as --render-js never
   --fetch-css           load the page's own stylesheets to leave out text they
                         hide

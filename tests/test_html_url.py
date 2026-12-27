@@ -44,7 +44,7 @@ class Response:
     def getheaders(self):
         return self.headers
 
-    def read(self, size):
+    def read1(self, size):
         self.read_sizes.append(size)
         return self.stream.read(size)
 
@@ -721,7 +721,7 @@ class Reset(Response):
 
     status = 200
 
-    def read(self, size):
+    def read1(self, size):
         raise ConnectionResetError("synthetic reset")
 
 

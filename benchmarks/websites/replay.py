@@ -111,7 +111,7 @@ class RecordedSocket:
         """Collect the request."""
         self.sent += data
 
-    def makefile(self, *_args, **_options) -> io.BytesIO:
+    def makefile(self, *_args, **_options) -> io.BufferedReader:
         """Parse the collected request and return its recorded answer."""
         head, _, body = bytes(self.sent).partition(b"\r\n\r\n")
         self.sent.clear()
@@ -124,7 +124,7 @@ class RecordedSocket:
             raise self.refuse("URL transport failed", "connect")
         if "failed" in answer:
             raise self.refuse(answer["failed"], answer["stage"], *answer["values"])
-        return io.BytesIO(wire(answer, method, self.recording.bodies))
+        return io.BufferedReader(io.BytesIO(wire(answer, method, self.recording.bodies)))  # Like a real socket.
 
     def settimeout(self, _seconds) -> None:
         """Ignore time limits of a real connection."""

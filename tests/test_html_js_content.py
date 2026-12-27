@@ -27,6 +27,7 @@ UNSUPPORTED = {'error': 'request_headers_unsupported'}
 def test_only_fixed_request_headers_reach_the_host():
     # GIVEN requests with permitted, forged, doubled and misplaced headers
     marker = {'X-Requested-With': 'XMLHttpRequest'}
+    full = {'x-%02d' % number: 'a' * 1020 for number in range(16)}  # 16 KiB of names and values
     data, other = 'https://fixture.test/data', 'https://elsewhere.test/data'
 
     def sent(marked, url=data, **own):
@@ -44,6 +45,8 @@ def test_only_fixed_request_headers_reach_the_host():
         'own-name': ({'X-Client': 'web'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers={'x-client': 'web'}))),
         'own-name-with-a-number': ({'X-Client': 1}, 'api', data, (UNSUPPORTED, [])),
         'forged-marker': ({'X-Requested-With': 'forged'}, 'api', data, (UNSUPPORTED, [])),
+        'most-headers': (full, 'api', data, ({**ANSWERED, 'url': data}, sent(False, headers=full))),
+        'too-many-headers': ({**full, 'y': ''}, 'api', data, (UNSUPPORTED, [])),
         'doubled': ({'Accept': '*/*', 'accept': '*/*'}, 'api', data, (UNSUPPORTED, [])),
         'marker-to-another-site': (marker, 'api', other, (
             {'error': 'cors_denied'}, sent(False, other, headers={'x-requested-with': 'XMLHttpRequest'}))),

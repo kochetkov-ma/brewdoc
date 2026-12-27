@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 from brewdoc.common import BrewdocError
 
 _BODY_LIMIT = 8 * 1048576
+_HEADER_LIMIT = 16 * 1024
 _SEARCH_KEY_SHA256 = "3f95312b20bf7c1216841a364f20f791c979bf845e00ccb7ba516d45d616ad47"
 _SEARCH_CONTENT_TYPE = "application/x-www-form-urlencoded"
 # The only script stops that keep the acquired HTML, with the snapshot kind and error category of each.
@@ -159,14 +160,15 @@ def _header(headers: tuple[tuple[str, str], ...], name: str) -> str | None:
 
 
 def _refused_header(headers: dict[str, object]) -> str | None:
-    """Return the first header that a page may not set, by its lower-case name or by the form of its value."""
+    """Return the first header that a page may not set, by its lower-case name or by the form of its value.
+    Too many headers together give an empty name."""
     for name, value in headers.items():
-        # Many servers read `_` in a name as `-`.
-        if (not re.fullmatch(r"[!#$%&'*+.^_`|~0-9a-z-]{1,64}", name) or _NEVER.fullmatch(name.replace("_", "-"))
+        # Many servers read `_`, and some read any other sign in a name, as `-`.
+        if (not re.fullmatch(r"[!#$%&'*+.^_`|~0-9a-z-]{1,64}", name) or _NEVER.fullmatch(re.sub("[^0-9a-z]", "-", name))
                 or type(value) is not str or not re.fullmatch(r"[\t\x20-\x7e]{0,1024}", value)
                 or name == "x-requested-with" and value != "XMLHttpRequest"):
             return name
-    return None
+    return "" if sum(len(name) + len(value) for name, value in headers.items()) > _HEADER_LIMIT else None
 
 
 def _needs_permission(headers: dict[str, str]) -> list[str]:

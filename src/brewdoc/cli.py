@@ -138,7 +138,7 @@ def build_parser() -> _Parser:
     scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
                          help="page scripts: auto runs them when content looks missing, always forces them, "
                               "never turns them off; the flag alone means always; without it, auto "
-                              "with GET requests only")
+                              "without POST requests")
     scripts.add_argument("--no-render-js", action="store_true", help="same as --render-js never")
     web.add_argument("--fetch-css", action="store_true",
                      help="load the page's own stylesheets to leave out text they hide")

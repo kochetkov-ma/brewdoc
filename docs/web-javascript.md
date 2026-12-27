@@ -125,11 +125,11 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 
 **Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
 
-A page opened by `https` gets no scripts and no data from `http` addresses, as in a browser, and the capture is then `partial`. A redirect from `https` to `http` refuses the page.
+A page opened by `https` gets no scripts or data from `http` addresses, as in a browser, and the capture is then `partial`. A redirect from `https` to `http` refuses the page.
 
 **Not supported:** clicks of a user, frames, workers, WebSockets, closed shadow roots, import maps, audio and video, logins, POST requests.
 
-There is one exception for POST. On `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search request without any user data.
+One exception for POST: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search request without any user data.
 
 ## Requests of scripts
 
@@ -146,7 +146,7 @@ These headers stop a request:
 
 - `Cookie`, `Authorization`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
 - Headers for the connection, length, encoding or date, or for another method, such as `X-HTTP-Method-Override`
-- `X-Requested-With` other than `XMLHttpRequest`, a name over 64 or a value over 1,024 characters, or characters outside ASCII
+- `X-Requested-With` other than `XMLHttpRequest`, a name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
 
 ## What happens when something fails
 

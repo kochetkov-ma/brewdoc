@@ -89,7 +89,7 @@ def test_post_redirect_is_hard_before_reading_a_truncated_entity(monkeypatch):
     response = http.client.HTTPResponse(socket_stub)
     response.begin()
     requests, reads, timers = [], [], []
-    original_read, original_timer = response.read, threading.Timer
+    original_read, original_timer = response.read1, threading.Timer
     assert (response.status, response.length, stream.read()) == (303, 1, b""), "the real parser must know the redirect before encountering EOF"
 
     class RedirectConnection:
@@ -118,7 +118,7 @@ def test_post_redirect_is_hard_before_reading_a_truncated_entity(monkeypatch):
         timers.append(owned)
         return owned
 
-    monkeypatch.setattr(response, "read", read)
+    monkeypatch.setattr(response, "read1", read)
     monkeypatch.setattr(htmlurl, "_resolve", lambda *arguments: ["93.184.216.34"])
     monkeypatch.setattr(htmlurl, "_connect", lambda *arguments: RedirectConnection())
     monkeypatch.setattr(htmlurl.threading, "Timer", timer)
@@ -266,8 +266,9 @@ def test_no_redirect_of_a_search_is_followed(trusted_search_key, monkeypatch):
     assert (calls, found) == ([SEARCH] * 4, [htmlurl.URLPolicyError] * 4), "a redirect must not repeat or move a search"
 
 
-KIND, ORIGIN, MARKER, POLICY = ("URL request kind refused", "URL request Origin refused",
-                                "URL controlled XHR marker refused", "URL search request policy refused")
+KIND, ORIGIN, MARKER, POLICY, OWN = (
+    "URL request kind refused", "URL request Origin refused", "URL controlled XHR marker refused",
+    "URL search request policy refused", "URL child request policy refused")
 REFUSED_OPTIONS = {
     "unknown-kind": ({"kind": "image"}, KIND),
     "origin-with-path": ({"origin": "https://hn.algolia.com/a"}, ORIGIN),
@@ -277,6 +278,9 @@ REFUSED_OPTIONS = {
     "marker-without-origin": ({"origin": None, "requested_with": True}, MARKER),
     "search-with-marker": ({"requested_with": True}, POLICY), "search-of-a-script": ({"kind": "script"}, POLICY),
     "search-in-bytes": ({"search_body": BODY.encode()}, POLICY), "other-search": ({"search_body": "{}"}, POLICY),
+    "own-header-that-names-a-user": ({"search_body": None, "page_headers": {"cookie": "a=1"}}, OWN),
+    "own-header-with-a-search": ({"page_headers": {"x-client": "web"}}, OWN),
+    "own-method": ({"search_body": None, "method": "DELETE"}, OWN),
 }
 
 
@@ -358,7 +362,7 @@ def test_search_post_requires_explicit_javascript(flags, expected, trusted_searc
     code = cli.main(["--url", DOCUMENT, *flags])
     receipt = json.loads(capsys.readouterr().out.partition("\n")[0])
     # THEN only explicit modes can submit the original search body
-    assert (code, receipt["acquisition"]["capture_status"], calls) == expected, "implicit capture must stay GET-only"
+    assert (code, receipt["acquisition"]["capture_status"], calls) == expected, "implicit capture must never send a POST"
 
 
 def test_admitted_search_reaches_real_http_with_original_utf8_bytes_and_form_header(trusted_search_key, monkeypatch):
