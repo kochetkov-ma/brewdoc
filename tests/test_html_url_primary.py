@@ -262,13 +262,13 @@ def linked(names) -> str:
     pytest.param("<h1>Something went wrong</h1><p>Error 7</p>", (
         0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-number"),
     pytest.param(FAILED_PART + "<h2>Timetable</h2><p>If the issue persists, it's likely a problem on our side.</p>"
-                 "<div><div>We use cookies to analyze traffic.</div><div>OK, got it.</div></div>" + linked(PORTS[:3]), (
-        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-title-and-a-menu"),
+                 "<div><div>We use cookies to analyze traffic.</div><div>OK, got it.</div></div>", (
+        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-title-and-a-cookie-line"),
     pytest.param(FAILED_PART + "<ul><li>Adult 8 EUR</li><li>Child 4 EUR</li></ul>", (
         0, "settled", "javascript_dom", [], "Something went wrong\n\n- Adult 8 EUR\n- Child 4 EUR\n"), id="prices-beside-an-error"),
-    pytest.param(FAILED_PART + "<main><nav>%s</nav></main>" % linked(PORTS), (
+    pytest.param(FAILED_PART + linked(PORTS[:3]), (
         0, "settled", "javascript_dom", [], "Something went wrong\n\n%s\n" % "\n\n".join(
-            "[%s](https://fixture.test/%s)" % (name, name) for name in PORTS)), id="list-of-links-beside-an-error"),
+            "[%s](https://fixture.test/%s)" % (name, name) for name in PORTS[:3])), id="list-of-links-beside-an-error"),
     pytest.param("".join("<button>%s</button>" % name for name in PORTS[:4]).join(("<main>", "</main>")), (
         0, "settled", "javascript_dom", [], " ".join(PORTS[:4]) + "\n"), id="answers-as-buttons"),
 ])
@@ -278,6 +278,27 @@ def test_scripts_never_cost_a_shell_its_embedded_data(monkeypatch, rendered, exp
     found = shown(monkeypatch, SUMMARY_SHELL, SUMMARY_SHELL.replace('<div id="root">', '<div id="root">' + rendered), "auto")
     # THEN a mere frame does not replace the summary, and a page that repeats it does
     assert found == expected, "embedded data may only give way to a page that holds it"
+
+
+ARTICLE = "The council of the harbour town voted for the new pier. " * 40
+HELD = (0, "partial", "embedded_data", ["javascript_required"])
+
+
+@pytest.mark.parametrize("beside", ["", FAILED_PART], ids=["alone", "beside-an-error"])
+def test_remains_of_an_article_never_replace_its_whole_text(monkeypatch, beside):
+    # GIVEN a shell with a whole article in its data, and one with a short summary
+    whole, short = (SUMMARY_SHELL.replace(SUMMARY, text) for text in (ARTICLE, SUMMARY))
+    article = (*HELD, "# Ferry trips\n\n%s\n" % ARTICLE.strip())
+    table = {name: (whole, "<h1>Pier</h1>" + rest, article) for name, rest in {
+        "author": "<p>By Anna Berg</p>", "date": "<time>12 March 2026, 9:15</time>", "time to read": "<span>5 min read</span>",
+        "missing page": "<p>Page not found</p>", "label": "<p>Loading article</p>", "menu": linked(PORTS)}.items()}
+    table |= {"mere label": (short, "<p>Loading...</p>", (*HELD, "# Ferry trips\n\n%s\n" % SUMMARY.strip())),
+              "label in parts": (short, "<p>Loading<span>...</span></p><a href='/'>Ferries</a>", (*HELD, "# Ferry trips\n\n%s\n" % SUMMARY.strip()))}
+    # WHEN the scripts show only its author, a date, a label or a menu
+    found, expected = outcomes(table, lambda shell, rest: shown(
+        monkeypatch, shell, shell.replace('<div id="root">', '<div id="root">' + rest + beside), "auto"))
+    # THEN the text of the data stands
+    assert found == expected, "a few words after the scripts may not cost the article"
 
 
 TRIPS = "<h1>Trips</h1><p>Port 7</p><p>Port 9</p>"

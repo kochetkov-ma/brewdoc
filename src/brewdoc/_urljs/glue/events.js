@@ -42,18 +42,26 @@
   };
   const heldHandler = (target, name) => {
     if (!weakGet(handlers, target)) weakSet(handlers, target, { __proto__: null });
-    return weakGet(handlers, target)[name] ??= { __proto__: null, text: null, call: null, listener: null };
+    return weakGet(handlers, target)[name] ??= { __proto__: null, written: null, call: null, listener: null };
+  };
+  const attributeOf = (element, name) => {
+    let node = element?.[NEXT];
+    while (node && node.nodeType === 2 && node.name !== name) node = node[NEXT];
+    return node?.nodeType === 2 ? node : null;
   };
   function handlerOf(target, name) {
-    const element = writtenHandler(target, name), text = element && rawAttribute(element, name);
-    if (text === null && !weakGet(handlers, target)?.[name]) return null;
+    const element = writtenHandler(target, name), written = attributeOf(element, name);
+    if (!written && !weakGet(handlers, target)?.[name]) return null;
     const known = heldHandler(target, name);
-    if (known.text === text) return known.call;
-    known.text = text;
+    // Setting an attribute makes a new node or marks the old one, also with the same text. That revives a removed handler.
+    if (known.written === written && !written?.[CHANGED]) return known.call;
+    known.written = written;
     known.call = null;
+    if (!written) return null;
+    written[CHANGED] = false;
     // Its names are looked up in the element, then in its form, then in the document.
-    if (text !== null) try {
-      known.call = applyFunction(new Function(`with(this.page)with(this.form)with(this.own)return function ${name}(event){\n${text}\n}`),
+    try {
+      known.call = applyFunction(new Function(`with(this.page)with(this.form)with(this.own)return function ${name}(event){\n${written[VALUE]}\n}`),
         { __proto__: null, page: pageDocument, form: element.form ?? {}, own: element }, []);
     } catch (reason) { fail(reason); }
     return known.call;
@@ -67,7 +75,7 @@
     handlerOf(target, name);
     const known = heldHandler(target, name);
     known.call = call;
-    if (call && !known.listener && known.text === null) applyFunction(addListener, target, [type, known.listener = answer(target, name)]);
+    if (call && !known.listener && !known.written) applyFunction(addListener, target, [type, known.listener = answer(target, name)]);
     if (call || !known.listener) return;
     applyFunction(removeListener, target, [type, known.listener]);
     known.listener = null;

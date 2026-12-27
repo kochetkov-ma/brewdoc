@@ -123,15 +123,15 @@ def test_english_formats_equal_a_full_implementation():
 
 
 def test_formats_take_no_memory_of_their_own():
-    # GIVEN a page that drops one format of each kind and keeps 40,000 formats of two kinds, as a long list of dates does
+    # GIVEN a page with 28 MiB of memory left that drops one format of each kind and keeps 8,000 dates of two kinds
     # WHEN the capture runs it
     captured, text = capture("const left=['NumberFormat','DateTimeFormat','Collator','PluralRules','RelativeTimeFormat','ListFormat','DisplayNames']"
         ".map(kind=>[kind,new WeakRef(new Intl[kind]('en',{type:kind==='DisplayNames'?'region':undefined}))]).filter(([,made])=>made.deref()).map(([kind])=>kind);"
-        "const kept=Array.from({length:20000},()=>['short','long'].map(month=>new Intl.DateTimeFormat('en',{month,day:'numeric',"
+        "const held=new Uint8Array(100*1048576),kept=Array.from({length:4000},()=>['short','long'].map(month=>new Intl.DateTimeFormat('en',{month,day:'numeric',"
         "year:'numeric',timeZone:'UTC'})));out([left,kept.length,...kept.at(-1).map(format=>format.format(0))])")
     # THEN a dropped format is gone at once without the garbage collector, and the kept ones fit and keep their own options
-    assert (json.loads(html.unescape(text)), captured["capture_status"], captured["first_cause"]) == (
-        [[], 20000, "Jan 1, 1970", "January 1, 1970"], "settled", None), "formats must not use up the memory of the page"
+    assert (captured["capture_status"], captured["first_cause"], html.unescape(text)) == (
+        "settled", None, '[[],4000,"Jan 1, 1970","January 1, 1970"]'), "formats must not use up the memory of the page"
 
 
 ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new Intl.DateTimeFormat(l,{timeZone:'UTC',...o}).format(t);"
@@ -158,6 +158,8 @@ ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new In
         "date('en',{hour:'numeric',second:'numeric'}),new Intl.NumberFormat('en',{style:'currency',currency:'USD',currencySign:'accounting'}).format(-5),"
         "new Intl.NumberFormat('en-u-nu-arab').format(1234),new Intl.DisplayNames('en',{type:'region'}).of('QQ'),(1234).toLocaleString('de_DE')])",
         ["2026-12", "14:05:09", "-$5.00", "1,234", "QQ", "1234"], id="option"),
+    pytest.param("option", "Intl.NumberFormat", "out([{},{currencySign:'accounting'}]"
+        ".map(o=>new Intl.NumberFormat('en',{style:'currency',currency:'USD',...o}).format(-5)))", ["-$5.00", "-$5.00"], id="option-after-a-plain-format"),
 ])
 def test_formats_without_data_show_neutral_values_and_name_the_gap(kind, name, code, expected):
     # GIVEN a script that asks for a language, a time zone or an option that BrewDoc has no data for

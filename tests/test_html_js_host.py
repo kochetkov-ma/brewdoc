@@ -158,8 +158,7 @@ SENT = "fetch('/data',%s).then(answer=>answer.text()).then(show,error=>show(Stri
 ])
 def test_odd_values_of_a_page_reach_the_host_as_plain_text(code, expected):
     # GIVEN a page whose changed built-ins, options or cut texts give the host other values than text
-    # WHEN it is captured
-    # THEN each value becomes the text that a browser would use, and the page is kept
+    # WHEN it is captured, THEN each value becomes the text that a browser would use, and the page is kept
     assert read_page(ASKED % code) == expected, "one odd value must not cost the page"
 
 

@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from brewdoc import htmltext
-from brewdoc._urlnotice import _AMOUNT, _LABEL_WORDS, _is_label, _near_cookies, _read_notice, _text_of
+from brewdoc._urlnotice import _AMOUNT, _near_cookies, _read_notice, _text_of
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area, _page_body,
                               _page_nodes, _page_units, _snapshot)
 from brewdoc.common import BrewdocError
@@ -27,7 +27,9 @@ _TROUBLE = re.compile(r"\b(?:errors?|issues?|probl[eè]m\w*|support|connection|r
 # So many words may change in place. As many may go without a trace on a page that grows by ten times as much.
 _SHORT = 8
 _GROWTH = 10
-_CODE, _LINK = frozenset({"code", "pre"}), frozenset({"a"})
+# A summary with more words than this can be a whole article, which a tenth of its words cannot replace.
+_WHOLE = 100
+_CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
 # Runs without a common anchor are split again only so often, which keeps the work in proportion to the page.
@@ -178,8 +180,9 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     held, shown = (Counter(word.lower() for word in _words(_page_units(body)[0])) for body in (_page_body(content), after))
     if 2 * (held & shown).total() >= held.total() or shown.total() >= 2 * held.total():
         return True
-    texts = [node for node in _page_nodes(after) if node.tag == "-text" and node.text().strip()]
-    if any(_SIGN_IN.match(node.text()) for node in texts):
+    if held.total() > _WHOLE and _GROWTH * shown.total() < held.total():
+        return False
+    if any(node.tag == "-text" and _SIGN_IN.match(node.text()) for node in _page_nodes(after)):
         return False
     _notice, rest, errors = _read_notice(scripted, url)
     if rest is None:
@@ -187,12 +190,10 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     if errors:
         shown = [node for node in rest if not _inside(node, _ASIDE) and not _near_cookies(node, errors) and (
             _AMOUNT.search(_text_of(node)) or not _TROUBLE.search(_text_of(node)))]
-        if len(shown) <= _LABEL_WORDS:  # So few short names with links are a menu.
-            shown = [node for node in shown if not (_inside(node, _LINK) and _is_label(_text_of(node)))]
         return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))
-    return bool(texts or rest) and (settled or any(
-        word.isdecimal() and word not in held for node in texts if not _inside(node, _CODE)
-        for word in _PARTS.findall(node.text())))
+    return bool(rest) and (settled or any(
+        word.isdecimal() and word not in held for node in rest if not _inside(node, _CODE)
+        for word in _PARTS.findall(_text_of(node))))
 
 
 def _inside(node, tags: frozenset) -> bool:

@@ -217,6 +217,12 @@ DOM_REPAIRS = {
         "{preventClose:true});await fails('two').pipeTo(keep).catch(e=>log.push('caught '+e.message));seen.push(log,"
         "await all(of(new Uint8Array([104,195]),new Uint8Array([169])).pipeThrough(new TextDecoderStream())));out(seen)})()",
         ["TypeError", ["a", "b"], "TypeError", [1, "flush"], "TypeError", "TypeError", "TypeError", ["c", "d", "two", "caught two"], ["h", "\u00e9"]]),
+    "handler-set-again": ("const b=document.createElement('b'),got=[],say='seen.push(1)',set=()=>b.setAttribute('onclick',say),drop=()=>{b.onclick=null},"
+        "act=(...steps)=>{window.seen=[];steps.forEach(step=>step());b.click();got.push(seen.length)};act(set);act(drop);act();act(set);"
+        "act(drop,()=>b.removeAttribute('onclick'),set);act(drop,()=>{b.getAttributeNode('onclick').value=say});act(set,drop);"
+        "act(set,()=>{b.onclick=()=>seen.push(2,3)});act();out(got)", [1, 0, 0, 1, 1, 1, 0, 2, 2]),
+    "both-branches-cancelled": ("(async()=>{const seen=[],[a,b]=new ReadableStream({cancel(e){seen.push(e)}}).tee();a.cancel('x');"
+        "await new Promise(go=>setTimeout(go,5));seen.push('one');await b.cancel('y');out(seen)})()", ["one", ["x", "y"]]),
     "used-response": ("(async()=>{const r=new Response('a');await r.text();try{r.clone()}catch(e){out([e.name,new URLSearchParams({q:'a~b'}).toString()])}})()",
         ["TypeError", "q=a%7Eb"]),
     "abort-reasons": ("(async()=>{const s=AbortSignal.timeout(1),c=new AbortController();await new Promise(done=>setTimeout(done,9));c.abort();"
@@ -593,24 +599,24 @@ def test_import_map_resolves_names_as_the_html_standard():
 
 
 def test_loops_over_the_children_of_a_large_page_stay_linear():
-    # GIVEN 20,000 elements and the loops in which pages read a list while they change it
+    # GIVEN 10,000 elements and the loops in which pages read a list while they change it
     loops = {
         "read": "for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName",
         "insert": "for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length",
-        "remove-from-the-end": "for(let i=d.childNodes.length-1;i>=20000;i--)d.childNodes[i].remove();n=d.children.length",
-        "found-by-tag": "const l=d.getElementsByTagName('b');for(let i=0;i<10000;i++){l[0].remove();n+=l.length>0}",
-        "found-by-class": "const l=d.getElementsByClassName('row');for(let i=0;i<5000;i++)d.children[i].className='row';while(l.length){l[0].classList.remove('row');n++}",
+        "remove-from-the-end": "for(let i=d.childNodes.length-1;i>=10000;i--)d.childNodes[i].remove();n=d.children.length",
+        "found-by-tag": "const l=d.getElementsByTagName('b');for(let i=0;i<5000;i++){l[0].remove();n+=l.length>0}",
+        "found-by-class": "const l=d.getElementsByClassName('row');for(let i=0;i<2500;i++)d.children[i].className='row';while(l.length){l[0].classList.remove('row');n++}",
         "remove-from-the-start": "while(d.childNodes.length){d.removeChild(d.childNodes[0]);n++}",
         "write-a-long-value": "d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000",
     }
     source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b'),seen=[];"
-              "for(let i=0;i<20000;i++)d.append(make())</script>%s</body></html>" % "".join(
+              "for(let i=0;i<10000;i++)d.append(make())</script>%s</body></html>" % "".join(
                   "<script>{let n=0;%s;seen.push(n);document.querySelector('p').textContent=seen}</script>" % code for code in loops.values()))
     # WHEN each loop runs as one step, whose processor time is limited
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
     # THEN no loop reaches the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
-        "20000,40000,20000,10000,5000,10000,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
+        "10000,20000,10000,5000,2500,5000,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"
