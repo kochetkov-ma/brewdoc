@@ -1,8 +1,8 @@
 # Changes
 
-What changed for users in each version of BrewDoc, newest first.
+What changed for users in each version, newest first.
 
-Every version number from 0.5.0 on links to its full release notes and downloads. Older versions share one link.
+Each version number from 0.5.0 on links to its full release notes and downloads. Older versions share one link.
 
 ## Next
 
@@ -60,7 +60,7 @@ Every version number from 0.5.0 on links to its full release notes and downloads
 - A saved web page takes about 30% less processor work than in 0.11.1. Each of 50 real pages needs at least 23% less. Longer scripts can take more.
 - Small files need less work, because only the reader of their format is loaded.
 - An `.xlsb` with 2 million cells needs about 580 instead of 1,950 MiB of memory.
-- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses, so the package grew from 0.87 to 1.05 MB.
+- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. With them and larger readers the package grew from 0.87 to 1.05 MB.
 - Standalone downloads are about half as large. On Linux they need glibc 2.28 or newer, as in RHEL 8.
 - Command line: `--version`, `-o`, `--output`, `python -m brewdoc`, help with examples and hints.
 - npm works with Node.js 24.21 to 26, HTML and web pages with Python 3.15.
@@ -107,7 +107,7 @@ Every version number from 0.5.0 on links to its full release notes and downloads
 
 ## [0.8.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.8.0) (2026-10-27)
 
-- A source report for all formats lists links, scripts, macros and attachments, and lets you save each part.
+- A source report for all 15 formats lists links, scripts, macros and attachments, and lets you save each part.
 - Workbook cells keep their real position.
 
 ## [0.7.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.1) (2026-10-19)

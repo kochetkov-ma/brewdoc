@@ -82,12 +82,12 @@
   }
   function blame(reason) {
     const held = reason !== null && (typeof reason === 'object' || typeof reason === 'function');
-    const found = held ? placeOf(places, reason) : lastThrown?.reason === reason ? lastThrown.found : undefined;
+    const found = held ? placeOf(places, reason) : lastThrown?.reason === reason ? lastThrown?.found : undefined;
     note(found?.missing ? 'browser_function' : 'script_error', found?.missing ?? '', found ?? { moment: ++moment, file: '', line: 0 });
   }
   function fail(reason) {
     blame(reason);
-    errors.push(String(reason));
+    errors.push('');  // No conversion: `toString` of a thrown object is page code and can throw again.
   }
   globalThis.__smallBlame = blame;
   globalThis.__smallNote = (kind, name, file) => note(kind, name, { moment: ++moment, file, line: 0 });

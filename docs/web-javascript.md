@@ -97,7 +97,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | `request_header` | A request with a header that BrewDoc does not send | The header |
 | `request_method` | A request with a method or an option that BrewDoc does not send | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes` or `dom` |
-| `scripts_not_started` | The page has scripts, but BrewDoc did not run them | `other` |
+| `scripts_not_started` | The page has scripts, but looked complete without them. `null` if you switched scripts off | `other` |
 | `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
 
 - Names come only from lists in BrewDoc. Any other name is `other`, so no text of the page gets into this field.

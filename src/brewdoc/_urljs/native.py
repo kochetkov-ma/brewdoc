@@ -302,7 +302,8 @@ class Context:
             retained = self.promises.pop(identity, None)
             if identity not in self.unhandled:
                 self.unhandled[identity] = retained if retained is not None else self.lib.JS_DupValue(context, promise)
-                self.reasons[identity] = self.lib.JS_DupValue(context, reason)
+                if not self.interrupted:  # The engine rejects a module that a limit stopped. That is no error of the page.
+                    self.reasons[identity] = self.lib.JS_DupValue(context, reason)
 
     def _promise(self, context, event, promise, parent, opaque):
         identity = promise.u.pointer
@@ -444,8 +445,8 @@ class Context:
                     self.lib.JS_FreeValue(self.context, prototype)
                 if internal:
                     raise NativeError('native InternalError refused', resource=True)
-            message = self._text(exception)
-            self.failure, exception = exception, self.failure
+            self.failure, exception = exception, self.failure  # First, because a thrown value can refuse to become text.
+            message = self._text(self.failure)
         finally:
             if exception is not None:
                 self.lib.JS_FreeValue(self.context, exception)

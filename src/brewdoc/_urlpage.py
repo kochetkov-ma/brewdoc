@@ -37,10 +37,10 @@ _APP_ROOTS = "#root, #app, #__next, #__nuxt"
 _NOTICE_TEXT_LIMIT = 300
 # Below this many characters, a main area with an empty named container may wait for an outside script.
 _SPARSE_TEXT_LIMIT = 300
-# So many headings or application roots are read, because nested ones hold the same text again and again.
-# The same words as `__smallWaiting` of the page runtime.
+# The same words and skipped elements as in `__smallWaiting` of the page runtime. A button or heading may be named so.
 _WAITING = re.compile(r"(?:loading|please wait)(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?", re.I)
-_UNSEEN = frozenset(("noscript", "script", "style", "template", "textarea"))
+_NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript", "script", "style", "template", "textarea"))
+# So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
@@ -342,7 +342,7 @@ def _shows_loading(snapshot: bytes) -> bool:
     for node in body.traverse(include_text=True) if body is not None else ():
         if node.tag != "-text" or not _WAITING.fullmatch(node.text().strip()):
             continue
-        while (node := node.parent) is not None and node.tag not in _UNSEEN and not htmltext._hidden(node):
+        while (node := node.parent) is not None and node.tag not in _NO_WAITING and not htmltext._hidden(node):
             pass
         if node is None:
             return True
