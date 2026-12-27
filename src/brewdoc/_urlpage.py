@@ -777,12 +777,11 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
-    sparse = filler and (not _has_page_text(body) or _sparse_area(_main_area(body) or body))
-    empty = sparse and not _has_page_text(body) and _lacks_text(
-        _snapshot(html, url, sheets=sheets and sheets.copy())[0])
+    bare = filler and not _has_page_text(body)
+    empty = bare and _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0])
     if empty:
-        sparse = False
         return decided("shell")
+    sparse = filler and (bare or _sparse_area(_main_area(body) or body))
     return decided(None)
 
 
