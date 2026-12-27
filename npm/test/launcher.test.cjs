@@ -59,6 +59,7 @@ function diagnosticInstallation(t) {
   mkdirSync(workflows, { recursive: true });
   const helper = join(workflows, 'npm_diagnostic.cjs');
   copyFileSync(resolve(__dirname, '../../.github/workflows/npm_diagnostic.cjs'), helper);
+  copyFileSync(resolve(__dirname, '../../.github/distribution.json'), join(directory, '.github', 'distribution.json'));
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 3072 });
   const pem = publicKey.export({ type: 'spki', format: 'pem' });
   writeFileSync(join(directory, '.github', 'npm-diagnostic-public.pem'), pem);

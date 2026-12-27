@@ -50,6 +50,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       smoke: ${{ steps.scope.outputs.smoke }}
+      npm_targets: ${{ steps.table.outputs.npm_targets }}
     steps:
       # The scope check of a pull request compares two commits.
       - uses: actions/checkout@v7.0.1
@@ -63,6 +64,9 @@ jobs:
           BREWDOC_BASE: ${{ github.event.pull_request.base.sha }}
           BREWDOC_HEAD: ${{ github.event.pull_request.head.sha }}
         run: uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py ci-scope --checkout "$GITHUB_WORKSPACE" --base "$BREWDOC_BASE" --head "$BREWDOC_HEAD" --github-output "$GITHUB_OUTPUT"
+      - name: Read the npm targets from the target table
+        id: table
+        run: echo "npm_targets=$(jq -c '.npm.packages | keys_unsorted' .github/distribution.json)" >> "$GITHUB_OUTPUT"
       - name: Install the locked development tools
         if: steps.scope.outputs.smoke == 'true'
         run: uv sync --locked
@@ -145,18 +149,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - uses: actions/setup-node@v7.2.0
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: contains(fromJSON(needs.package.outputs.npm_targets), matrix.target)
         with:
           node-version: "26.15.1"
           package-manager-cache: false
       - name: Install pinned npm beside the selected Node runtime
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: contains(fromJSON(needs.package.outputs.npm_targets), matrix.target)
         run: npm install --global --prefix "$(node -p 'path.resolve(path.dirname(process.execPath), "..")')" npm@12.2.3
       - name: Pack the verified platform before native file attributes leave this runner
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: contains(fromJSON(needs.package.outputs.npm_targets), matrix.target)
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py pack --native-dir "${{ runner.temp }}/ci-native-${{ matrix.target }}" --output "${{ runner.temp }}/ci-npm-${{ matrix.target }}"
       - name: Preserve sealed npm platform tarball and admission record
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: contains(fromJSON(needs.package.outputs.npm_targets), matrix.target)
         uses: actions/upload-artifact@v7.0.2
         with:
           overwrite: true
@@ -306,7 +310,7 @@ jobs:
         run: npm install --global --prefix "$(node -p 'path.resolve(path.dirname(process.execPath), "..")')" npm@12.2.3
       - name: Admit one verified manifest of every native target
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_standalone.py aggregate --input "${{ runner.temp }}/ci-native-targets" --output "${{ runner.temp }}/ci-native-assets"
-      - name: Assemble and admit the complete three-package npm set
+      - name: Assemble and admit the complete npm set
         run: |
           uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py aggregate --input "${{ runner.temp }}/ci-npm-targets" --output "${{ runner.temp }}/ci-npm-release"
           uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py verify --input "${{ runner.temp }}/ci-npm-release"
@@ -345,6 +349,15 @@ jobs:
           - target: macos-arm64
             os: macos-15
             node: "26.15.1"
+          - target: linux-arm64
+            os: ubuntu-26.04-arm
+            node: "26.15.1"
+          - target: alpine-x64
+            os: ubuntu-26.04
+            node: "26.15.1"
+          - target: alpine-arm64
+            os: ubuntu-26.04-arm
+            node: "26.15.1"
           # The oldest supported Node major.
           - target: linux-x64
             os: ubuntu-26.04
@@ -362,7 +375,13 @@ jobs:
           name: ci-npm-release
           path: ${{ runner.temp }}/ci-npm-release
           digest-mismatch: error
+      - name: Verify npm and npx consumers in the pinned Alpine image
+        if: startsWith(matrix.target, 'alpine-')
+        run: |
+          bash .github/workflows/test_npm_alpine.sh "${{ matrix.target }}" "$RUNNER_TEMP/ci-npm-release" "$RUNNER_TEMP/npm-alpine" local
+          cp "$RUNNER_TEMP/npm-alpine/npm-local.json" "$RUNNER_TEMP/ci-npm-probe-${{ matrix.target }}.json"
       - name: Verify normal npm and npx consumers from the sealed local package set
+        if: "!startsWith(matrix.target, 'alpine-')"
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py probe --input "${{ runner.temp }}/ci-npm-release" --target "${{ matrix.target }}" --mode local --smoke --node "${{ matrix.node }}" --output "${{ runner.temp }}/ci-npm-probe-${{ matrix.target }}.json"
       # The release admits only the reports of the main Node version, so the Node 24 row must not overwrite them.
       - name: Preserve npm consumer observations

@@ -18,6 +18,7 @@ jobs:
       version: ${{ steps.identity.outputs.version }}
       tag: ${{ steps.identity.outputs.tag }}
       source_sha: ${{ steps.identity.outputs.source_sha }}
+      npm_targets: ${{ steps.table.outputs.npm_targets }}
     env:
       GH_TOKEN: ${{ github.token }}
       BREWDOC_RELEASE_TAG: ${{ github.ref_name }}
@@ -31,6 +32,9 @@ jobs:
         with:
           version: "0.14.0"
           python-version: "3.12.16"
+      - name: Read the npm targets from the target table
+        id: table
+        run: echo "npm_targets=$(jq -c '.npm.packages | keys_unsorted' .github/distribution.json)" >> "$GITHUB_OUTPUT"
       - name: Admit and download one exact-source successful main CI producer
         run: uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py reuse-ci --checkout "$BREWDOC_PACKAGE_CHECKOUT" --tag "$BREWDOC_RELEASE_TAG" --source-sha "$BREWDOC_SOURCE_SHA" --output "${{ runner.temp }}/producer"
       - name: Generate staged instructions from unchanged admitted bytes
@@ -84,9 +88,9 @@ jobs:
     if: "!cancelled() && github.event_name == 'push' && github.ref_name != 'v0.10.1' && needs.distribution-admit.result == 'success' && needs.pypi-consumer.result == 'success'"
     needs: [distribution-admit, pypi-consumer]
     runs-on: ubuntu-26.04
-    # Limits reach 136.5min before setup: six 20min waits, three 3min uploads, 4.5min first reads, 3min npm check.
-    # The other 13.5min are for setup.
-    timeout-minutes: 150
+    # Limits reach 276min before setup: twelve 20min waits, six 3min uploads, 12min first reads, 3min name reads, 3min npm check.
+    # The other 14min are for setup.
+    timeout-minutes: 290
     permissions:
       contents: read
       id-token: write
@@ -113,23 +117,23 @@ jobs:
           name: release-npm
           path: ${{ runner.temp }}/release-npm
           digest-mismatch: error
-      - name: Publish matching platform packages before the main package
+      - name: Publish known platform packages, then new ones, then the main package
         id: npm_publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           BREWDOC_NPM_DIAGNOSTIC_DIR: ${{ runner.temp }}/npm-diagnostics
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py publish --input "${{ runner.temp }}/release-npm"
-      - name: Preserve encrypted publication diagnostics after a failed publish
-        if: failure() && steps.npm_publish.outcome == 'failure'
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py publish --input "${{ runner.temp }}/release-npm" --output "${{ runner.temp }}/npm-published.json"
+      - name: Preserve encrypted publication diagnostics of every refused package
+        if: "!cancelled() && steps.npm_publish.outcome != 'skipped'"
         uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-publish-diagnostic
           overwrite: true
           path: ${{ runner.temp }}/npm-diagnostics/*.json
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 1
-      - name: Verify all three public npm package bytes and integrity values
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py check-public --input "${{ runner.temp }}/release-npm" --output "${{ runner.temp }}/npm-public-registry.json"
+      - name: Verify the public bytes and integrity values of every published npm package
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py check-public --input "${{ runner.temp }}/release-npm" --published "${{ runner.temp }}/npm-published.json" --output "${{ runner.temp }}/npm-public-registry.json"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-public-registry
@@ -254,12 +258,12 @@ jobs:
           version: "0.14.0"
           python-version: "3.12.16"
       - uses: actions/setup-node@v7.2.0
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: contains(fromJSON(needs.distribution-admit.outputs.npm_targets), matrix.target)
         with:
           node-version: "26.15.1"
           package-manager-cache: false
       - name: Install pinned npm beside the selected Node runtime
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: contains(fromJSON(needs.distribution-admit.outputs.npm_targets), matrix.target)
         shell: bash
         run: |
           BREWDOC_NPM_PREFIX=$(node -p 'const path = require("node:path"); path.resolve(path.dirname(process.execPath), process.platform === "win32" ? "." : "..")')
@@ -275,7 +279,7 @@ jobs:
           path: ${{ runner.temp }}/release-assets
           digest-mismatch: error
       - uses: actions/download-artifact@v8.0.2
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: contains(fromJSON(needs.distribution-admit.outputs.npm_targets), matrix.target)
         with:
           name: release-npm
           path: ${{ runner.temp }}/release-npm
@@ -303,13 +307,17 @@ jobs:
           cp "$RUNNER_TEMP/public-downloads/${{ matrix.target }}/$BREWDOC_ARCHIVE" "$RUNNER_TEMP/public-evidence/${{ matrix.target }}/"
           bash .github/workflows/build_alpine.sh "${{ matrix.target }}" "$RUNNER_TEMP/release-package" "$RUNNER_TEMP/public-evidence/${{ matrix.target }}" --smoke
       - uses: actions/download-artifact@v8.0.2
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: contains(fromJSON(needs.distribution-admit.outputs.npm_targets), matrix.target)
         with:
           name: npm-public-registry
           path: ${{ runner.temp }}
           digest-mismatch: error
+      - name: Verify public npm installation and npx execution in the pinned Alpine image
+        if: startsWith(matrix.target, 'alpine-') && contains(fromJSON(needs.distribution-admit.outputs.npm_targets), matrix.target)
+        run: |
+          bash .github/workflows/test_npm_alpine.sh "${{ matrix.target }}" "$RUNNER_TEMP/release-npm" "$RUNNER_TEMP/public-evidence/${{ matrix.target }}" public "$RUNNER_TEMP/npm-public-registry.json"
       - name: Verify normal public npm installation and npx execution
-        if: contains(fromJSON('["linux-x64", "macos-arm64"]'), matrix.target)
+        if: "!startsWith(matrix.target, 'alpine-') && contains(fromJSON(needs.distribution-admit.outputs.npm_targets), matrix.target)"
         run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py probe --input "${{ runner.temp }}/release-npm" --target "${{ matrix.target }}" --mode public --smoke --public-evidence "${{ runner.temp }}/npm-public-registry.json" --output "${{ runner.temp }}/public-evidence/${{ matrix.target }}/npm-public.json"
       - name: Preserve public download and consumer evidence
         if: always()

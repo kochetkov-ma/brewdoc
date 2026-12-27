@@ -353,7 +353,7 @@ def public_evidence(folder, manifest, uploads, targets, npm, reports, result):
         RELEASE.write_json(folder / target / "npm-public.json", npm_consumer(target, npm, targets[target], result, "public"))
     passed = {**facts, "verdict": "PASS", "version": manifest["version"]}
     RELEASE.write_json(folder / "npm-public-registry.json", {
-        **passed, "verification_scope": "smoke", "packages": {row["metadata"]["name"]: row["integrity"] for row in npm["packages"]}})
+        **passed, "verification_scope": "smoke", "missing": [], "packages": {row["metadata"]["name"]: row["integrity"] for row in npm["packages"]}})
     for route in ("wheel", "sdist"):
         RELEASE.write_json(folder / f"pypi-{route}.json", {
             **passed, "route": route, "distribution": {"name": "brewdoc", "version": manifest["version"]}, "inspection": result})
@@ -709,7 +709,7 @@ def test_prepare_refuses_files_that_do_not_belong_to_the_package(tmp_path, githu
         "commit": (part("bundle", edited(inputs["bundle"], "ci-package/manifest.json", lambda value: value.update(checkout_sha="b" * 40))),
                    "Package source or version differs from checkout"),
         "empty body": (lambda work: {"body": write(work / "body.md", b"")}, "Missing, linked or oversized release asset"),
-        "no npm": (lambda _work: {"npm": None}, "The new release requires all three npm packages")}
+        "no npm": (lambda _work: {"npm": None}, "The new release requires every npm package")}
     actual = {}
     # WHEN each set is prepared
     for name, (change, _message) in rows.items():
@@ -740,7 +740,7 @@ def test_sealed_folder_is_checked_again_before_each_remote_step(tmp_path, github
         "no Windows": ({windows: None, **manifest(assets=kept), "SHA256SUMS": RELEASE.checksums(kept).encode()}, "Sealed native archive differs"),
         "extra asset": (manifest(assets=current.manifest["assets"] | {"extra.zip": {"bytes": 5, "sha256": "f" * 64}}),
                         "Sealed release asset set differs"),
-        "no npm": (manifest(npm=False), "The new release requires all three npm packages"), "repository": (manifest(repository="fork/brewdoc"), identity),
+        "no npm": (manifest(npm=False), "The new release requires every npm package"), "repository": (manifest(repository="fork/brewdoc"), identity),
         "no descriptor": (edited(folder, seal, lambda value: value.pop("inspection")),
                           "Required release inspection descriptor is missing or malformed"),
         "foreign native": (edited(folder, "binaries.json", lambda value: value["targets"]["linux-x64"].update(
@@ -901,7 +901,7 @@ def test_publication_needs_the_complete_draft_and_unchanged_local_files(tmp_path
     actual["changed"] = refusal(RELEASE.main, ["stage-publish", "--input", str(folder), "--tag", TAG, "--source-sha", current.source_sha])
     # THEN nothing becomes visible
     assert (actual, github.writes) == ({"part": "Release asset set is incomplete", "body": "Release body differs from admitted staged body",
-        "no npm": "The new release requires all three npm packages", "changed": "Release asset bytes changed"}, []), "a public release is final"
+        "no npm": "The new release requires every npm package", "changed": "Release asset bytes changed"}, []), "a public release is final"
 
 
 def test_public_download_stays_on_the_artifact_hosts_and_inside_its_size(tmp_path, github):
@@ -1155,7 +1155,8 @@ def test_public_admission_reads_every_channel_and_consumer(tmp_path, github, cur
     assert RELEASE.read_json(output) == {
         "schema": 1, "version": PROJECT_VERSION, "source_sha": current.source_sha, "pypi": {"published": True},
         "github": {"assets": {name: current.uploads[name] for name in (row["archive"]["filename"] for row in current.targets.values())}},
-        "npm": {"packages": {row["metadata"]["name"]: {"version": PROJECT_VERSION, "integrity": row["integrity"]} for row in current.npm["packages"]}},
+        "npm": {"packages": {row["metadata"]["name"]: {"version": PROJECT_VERSION, "integrity": row["integrity"]} for row in current.npm["packages"]},
+                "missing": []},
         "consumers": {target: unix if target in NPM.PACKAGES else {"native": "PASS"} for target in current.targets}, "inspection": current.descriptor,
         "pypi_consumers": {"wheel": "PASS", "sdist": "PASS"}}, "every channel needs its own proof"
     assert (actual, github.writes) == ({name: message for name, (_change, message) in rows.items()}, []), "one missing proof stops the release"
@@ -1167,6 +1168,16 @@ def test_final_notes_are_only_the_guide_of_the_admitted_release(tmp_path, github
     guide, availability = RELEASE.helper("release_guide"), tmp_path / "availability.json"
     RELEASE.write_json(availability, RELEASE.admit_public(current.folder, current.manifest, current.evidence, inspection=current.descriptor))
     text = guide.render(guide.admit(current.checkout, current.folder / "binaries.json", current.folder / "npm-manifest.json", "public", availability))
+    # npm refused to create one new package: its target has no npm report.
+    registry = RELEASE.read_json(current.evidence / "npm-public-registry.json")
+    registry["packages"].pop("brewdoc-linux-x64-musl")
+    lacking = variant(current.evidence, tmp_path / "lacking", {
+        "npm-public-registry.json": encoded(registry | {"missing": ["brewdoc-linux-x64-musl"]}), "alpine-x64/npm-public.json": None})
+    RELEASE.write_json(availability, RELEASE.admit_public(current.folder, current.manifest, lacking, inspection=current.descriptor))
+    shorter = guide.render(guide.admit(current.checkout, current.folder / "binaries.json", current.folder / "npm-manifest.json", "public", availability))
+    assert [line for notes in (text, shorter) for line in notes.splitlines() if line.startswith("npm/npx: ")] == [
+        "npm/npx: Linux x64/glibc, macOS ARM64, Linux ARM64/glibc, Alpine x64 and Alpine ARM64.",
+        "npm/npx: Linux x64/glibc, macOS ARM64, Linux ARM64/glibc and Alpine ARM64."], "notes name only systems with a public package"
     body, other = write(tmp_path / "public-body.md", text.encode()), write(tmp_path / "other.md", b"Unverified claims.\n")
     partial = variant(current.evidence, tmp_path / "partial", {"pypi-sdist.json": None})
 

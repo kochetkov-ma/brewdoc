@@ -68,8 +68,13 @@ def public_native(tag: str, output: Path) -> tuple[dict, dict]:
     # A published release keeps the targets that it had when it was built.
     if not {"linux-x64", "macos-arm64"} <= set(binaries["targets"]) <= set(assets.TARGETS):
         raise ValueError("Homebrew public native targets differ")
-    # Wheel, sdist, three npm packages and four control files stand beside the archives.
-    if len(rows) != 9 + len(binaries["targets"]):
+    # Every release has these files; install.sh and more npm packages came later.
+    version = seal["version"]
+    archives = {record["archive"]["filename"] for record in binaries["targets"].values()}
+    packages = {f"{name}-{version}.tgz" for name in (*assets.POLICY["npm"]["packages"].values(), "brewdoc")}
+    required = archives | {f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz", "binaries.json", "npm-manifest.json",
+                           *(f"{name}-{version}.tgz" for name in ("brewdoc-linux-x64-glibc", "brewdoc-darwin-arm64", "brewdoc"))}
+    if not required <= set(seal["assets"]) <= required | packages | {"install.sh"}:
         raise ValueError("Homebrew public release asset set differs")
     for target, record in binaries["targets"].items():
         native.validate_manifest(record)

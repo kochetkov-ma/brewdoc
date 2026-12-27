@@ -949,7 +949,7 @@ def pack_sized_npm(tmp_path, monkeypatch, size, name):
     builder = pack_script("build_npm")
     native = types.SimpleNamespace(verifier=lambda: verification, admit_manifest=lambda path: {
         "target": "macos-arm64", "version": PROJECT_VERSION, "schema": 1, "source_sha": "a" * 40,
-        "archive": {"bytes": 0}, "inventory": {}})
+        "archive": {"bytes": 0, "filename": "archive"}, "inventory": {}}, extract_archive=lambda *args: None)
     monkeypatch.setattr(builder, "native_builder", lambda: native)
     monkeypatch.setattr(builder, "stage_native", lambda *args, **options: {})
     monkeypatch.setattr(builder, "pack_directory", lambda *args: {"filename": name, "bytes": size})

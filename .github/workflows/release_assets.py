@@ -264,7 +264,7 @@ def prepare(checkout: Path, bundle: Path, native: Path, output: Path, body: Path
             npm: Path | None = None, producer_record: Path | None = None) -> dict:
     """Reuse artifact admission, then seal the exact upload set and draft body."""
     if npm is None:
-        raise ValueError("The new release requires all three npm packages")
+        raise ValueError("The new release requires every npm package")
     packages = helper("verify_install")
     producer = read_json(bundle / "ci-package/manifest.json")
     packages.verify_manifest(bundle, producer)
@@ -420,7 +420,7 @@ def admit(folder: Path, tag: str, source_sha: str, *, inspection: dict | None = 
     """Require the sealed complete set before every remote operation."""
     manifest = read_json(folder / "release-manifest.json")
     if manifest.get("npm") is not True:
-        raise ValueError("The new release requires all three npm packages")
+        raise ValueError("The new release requires every npm package")
     if (manifest["schema"], manifest["repository"], manifest["tag"], manifest["source_sha"]) != (
             1, REPOSITORY, tag, source_sha) or tag != "v" + manifest["version"]:
         raise ValueError("Release tag, repository or source differs")
@@ -486,7 +486,7 @@ def release_state(folder: Path, manifest: dict, *, missing: bool = False,
                   release_id: int | None = None) -> tuple[dict | None, dict]:
     """Reject foreign releases and unexpected, duplicate or differently sized assets."""
     if manifest.get("npm") is not True:
-        raise ValueError("The new release requires all three npm packages")
+        raise ValueError("The new release requires every npm package")
     tag_preflight(manifest)
     release = api(f"releases/tags/{manifest['tag']}", missing=True)
     if release is None:
@@ -850,28 +850,29 @@ def admit_public(folder: Path, manifest: dict, evidence: Path, *, inspection: di
     for target in TARGETS:
         native = binaries["targets"][target]
         native_evidence(evidence / target, target, manifest, native, release, assets, inspection=inspection)
-    for target in NPM_TARGETS:
-        native = binaries["targets"][target]
-        npm_evidence(evidence / target, target, manifest, native, npm, inspection=inspection)
     pypi_public(folder, manifest)
     if inspection is not None:
         pypi_inspection(evidence, manifest, inspection=inspection)
-    if helper("build_npm").verification_scope(npm) == "smoke":
-        expected_registry = {"schema": 1, "verdict": "PASS", "version": manifest["version"],
-                             "source_sha": manifest["source_sha"], "verification_scope": "smoke",
-                             "packages": {row["metadata"]["name"]: row["integrity"] for row in npm["packages"]}}
-        if read_json(evidence / "npm-public-registry.json") != expected_registry:
+    builder, missing = helper("build_npm"), []
+    if builder.verification_scope(npm) == "smoke":
+        registry = read_json(evidence / "npm-public-registry.json")
+        if registry != builder.registry_evidence(npm, registry.get("missing", [])):
             raise ValueError("Central public npm byte evidence differs")
+        missing = registry["missing"]
     else:
-        helper("build_npm").check_public(folder)
+        builder.check_public(folder)
+    # npm may refuse to create a new package. Then its systems have no npm report and the notes do not name them.
+    npm_targets = [target for target in NPM_TARGETS if POLICY["npm"]["packages"][target] not in missing]
+    for target in npm_targets:
+        npm_evidence(evidence / target, target, manifest, binaries["targets"][target], npm, inspection=inspection)
     consumers = {target: {"native": "PASS"} for target in TARGETS}
-    for target in NPM_TARGETS:
+    for target in npm_targets:
         consumers[target].update({"npm": "PASS", "npx": "PASS"})
     result = {"schema": 1, "version": manifest["version"], "source_sha": manifest["source_sha"],
             "pypi": {"published": True}, "github": {"assets": {record["archive"]["filename"]: {
                 key: record["archive"][key] for key in ("bytes", "sha256")} for record in binaries["targets"].values()}},
             "npm": {"packages": {row["metadata"]["name"]: {"version": manifest["version"], "integrity": row["integrity"]}
-                                  for row in npm["packages"]}},
+                                  for row in npm["packages"] if row["metadata"]["name"] not in missing}, "missing": missing},
             "consumers": consumers}
     if inspection is not None:
         result["inspection"] = inspection

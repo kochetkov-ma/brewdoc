@@ -72,7 +72,7 @@ def release(tmp_path):
                     "github": {"assets": {row["archive"]["filename"]: {
                         key: row["archive"][key] for key in ("bytes", "sha256")} for row in native["targets"].values()}},
                     "npm": {"packages": {row["metadata"]["name"]: {
-                        "version": "1.2.3", "integrity": row["integrity"]} for row in packages}},
+                        "version": "1.2.3", "integrity": row["integrity"]} for row in packages}, "missing": []},
                     "consumers": {"linux-x64": {"native": "PASS", "npm": "PASS", "npx": "PASS"},
                                   "windows-x64": {"native": "PASS"},
                                   "macos-arm64": {"native": "PASS", "npm": "PASS", "npx": "PASS"}}}
@@ -146,6 +146,8 @@ def test_admission_binds_every_file_package_and_public_consumer(release):
         "package integrity": (package(lambda row: row.update(integrity="sha512-other")), "Guide npm integrity identity differs"),
         "optional packages": (lambda native, npm, _p: npm["packages"][-1]["metadata"].update(optionalDependencies={}),
                               "Guide npm optional package identity differs"),
+        "main package missing": (lambda native, npm, record: record["npm"]["missing"].append("brewdoc"), public),
+        "missing package with a consumer": (lambda native, npm, record: record["npm"]["missing"].append("brewdoc-darwin-arm64"), public),
         **{f"no public {section}": (lambda native, npm, record, section=section: record.pop(section), public)
            for section in ("github", "npm", "consumers", "pypi")},
         **{f"no {channel} on {host}": (lambda native, npm, record, host=host, channel=channel: record["consumers"][host].pop(channel),
