@@ -123,12 +123,17 @@
       return new ReadableStreamDefaultReader(this);
     }
     tee() {
-      const reader = this.getReader(), outputs = [];
+      const reader = this.getReader(), outputs = [], reasons = [];
       const pull = async () => {
         const { value, done } = await reader.read();
-        for (const output of outputs) if (done) output.close(); else output.enqueue(value);
+        for (const output of outputs) if (output && done) output.close(); else output?.enqueue(value);
       };
-      return [0, 1].map(() => new ReadableStream({ start(output) { outputs.push(output); }, pull }));
+      // A branch that was given up leaves the other one alone. The source ends with the second.
+      return [0, 1].map(index => new ReadableStream({ start(output) { outputs.push(output); }, pull, cancel(reason) {
+        outputs[index] = null;
+        reasons[index] = reason;
+        if (!outputs[1 - index]) return reader.cancel(reasons);
+      } }));
     }
     async *[Symbol.asyncIterator]() {
       const reader = this.getReader();
@@ -141,26 +146,31 @@
       } finally { reader.releaseLock(); }
     }
     values() { return this[Symbol.asyncIterator](); }
-    async pipeTo(target) {
+    async pipeTo(target, { preventClose, preventAbort, preventCancel } = {}) {
       const reader = this.getReader(), writer = target.getWriter();
+      let writing = false;
       try {
         for (;;) {
+          writing = false;
           const { value, done } = await reader.read();
           if (done) break;
+          writing = true;
           await writer.write(value);
         }
-        await writer.close();
+        if (!preventClose) await writer.close();
       } catch (reason) {
-        await writer.abort(reason);
+        // Each side learns only of a failure of the other one.
+        if (writing) { if (!preventCancel) await reader.cancel(reason); } else if (!preventAbort) await writer.abort(reason);
         throw reason;
       } finally { reader.releaseLock(); writer.releaseLock(); }
     }
-    pipeThrough({ readable, writable }) {
-      promiseCatch(this.pipeTo(writable), () => {});
+    pipeThrough({ readable, writable }, options) {
+      promiseCatch(this.pipeTo(writable, options), () => {});
       return readable;
     }
   }
-  // Every write waits for the one before it.
+  // Every write waits for the one before it. An error on the way into a transform reaches whoever reads its other end.
+  const broken = Symbol('broken');
   class WritableStream {
     #sink; #last; #writer = null; #failed = null; #closed = false;
     #control = { error: reason => { this.#failed ??= { reason }; } };
@@ -174,7 +184,7 @@
         if (this.#failed) throw this.#failed.reason;
         return settled(work);
       });
-      this.#last = promiseCatch(done, reason => { this.#failed ??= { reason }; });
+      this.#last = promiseCatch(done, reason => { this.#failed ??= { reason }; this.#sink[broken]?.(reason); });
       return done;
     }
     getWriter() {
@@ -201,8 +211,20 @@
       const control = { get desiredSize() { return output.desiredSize; }, enqueue: chunk => output.enqueue(chunk),
         error: reason => output.error(reason), terminate: () => output.close() };
       const started = change.start?.(control);
-      this.writable = new WritableStream({ start: () => started, abort: reason => output.error(reason),
+      this.writable = new WritableStream({ start: () => started, abort: reason => output.error(reason), [broken]: reason => output.error(reason),
         write: chunk => change.transform ? change.transform(chunk, control) : control.enqueue(chunk),
         close: async () => { await change.flush?.(control); output.close(); } });
     }
+  }
+  class TextDecoderStream extends TransformStream {
+    constructor(label, options) {
+      const decoder = new TextDecoder(label, options);
+      const pass = (text, control) => { if (text) control.enqueue(text); };
+      super({ transform: (bytes, control) => pass(decoder.decode(bytes, { stream: true }), control), flush: control => pass(decoder.decode(), control) });
+      for (const name of ['encoding', 'fatal', 'ignoreBOM']) setOwn(this, name, decoder[name]);
+    }
+  }
+  class TextEncoderStream extends TransformStream {
+    encoding = 'utf-8';
+    constructor() { super({ transform(text, control) { if (text = asString(text)) control.enqueue(new TextEncoder().encode(text)); } }); }
   }

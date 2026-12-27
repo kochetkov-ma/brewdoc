@@ -33,6 +33,17 @@
     encode(text = '') {
       return Uint8Array.from(unescape(encodeURL(asString(text).toWellFormed())), letter => letter.charCodeAt(0));
     }
+    encodeInto(text, target) {
+      let read = 0, written = 0;
+      for (const letter of asString(text)) {
+        const bytes = this.encode(letter);
+        if (written + bytes.length > target.length) break;
+        target.set(bytes, written);
+        read += letter.length;
+        written += bytes.length;
+      }
+      return { read, written };
+    }
   }
   class TextDecoder {
     #left = 0; #code = 0; #low = 0x80; #high = 0xbf; #started = false;
@@ -114,20 +125,8 @@
     return copy(value);
   }
 
-  // As in browsers, a message comes after the promise callbacks that wait now. Later ones of a page that sends many come
-  // as jobs, because a page may run only 200 timers.
-  const mail = hostList();
-  let delivered = 0, mailTimers = 50;
-  const deliverNext = () => {
-    const send = mail[delivered];
-    mail[delivered++] = undefined;
-    try { send(); } catch (reason) { fail(reason); }
-  };
-  const deliver = send => {
-    mail.push(send);
-    if (mailTimers > 0 && timers.size < 100) { mailTimers--; setTimer(deliverNext); }
-    else promiseThen(promiseResolve(), deliverNext);
-  };
+  // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up the 200 of a page, and
+  // fakestoreapi.com then waits in an endless chain of promises and loses its text.
   class MessagePort extends DOMEventTarget {
     #peer = null; #waiting = []; #handler = null;
     static connect(one, two) { one.#peer = two; two.#peer = one; }
@@ -147,7 +146,9 @@
     }
     close() { if (this.#peer) this.#peer.#peer = null; this.#peer = null; }
     #deliver(event) {
-      deliver(() => { this.dispatchEvent(event); this.#handler?.(event); });
+      promiseThen(promiseResolve(), () => {
+        try { this.dispatchEvent(event); this.#handler?.(event); } catch (reason) { fail(reason); }
+      });
     }
   }
   class MessageChannel {

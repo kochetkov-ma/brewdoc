@@ -52,12 +52,21 @@
         return applyFunction(plainNumber, this, []);
       }
     };
+    // The engine compares by code numbers, which puts accents and small letters behind all others.
+    const plainCompare = String.prototype.localeCompare, usual = new Collator();
+    setMethod(String.prototype, 'localeCompare', function (other, locales, options) {
+      try { return (locales === undefined && options === undefined ? usual : new Collator(locales, options)).compare(this, other); } catch {
+        markFormat('option', 'Collator');
+        return applyFunction(plainCompare, this, [other]);
+      }
+    });
     // LinkeDOM gives every SVG element one class, so no element is an instance of this one.
     expose('SVGAElement', class SVGAElement {});
     for (const [name, value] of entries({ TextEncoder, TextDecoder, structuredClone, AbortSignal, AbortController, Request,
       MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, IntersectionObserverEntry, ResizeObserver,
       crypto })) expose(name, value);
-    pseudos['popover-open'] = () => false;  // The selector library throws on this name.
+    pseudos['popover-open'] = () => false;  // The selector library throws on this name and on the next.
+    pseudos.defined = node => !matches(/-/, rawAttribute(node, 'is') || node.localName) || !!weakGet(customElements, node);
     const implementation = {
       hasFeature: () => true,
       createHTMLDocument(title) {

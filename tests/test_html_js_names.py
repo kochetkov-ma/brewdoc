@@ -204,10 +204,30 @@ STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('s
 COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
              "disconnectedCallback(){seen.push('-'+this.id)}});")
 DOM_REPAIRS = {
-    "message-order": ("const seen=[],c=new MessageChannel(),add=name=>()=>seen.push(name);c.port1.onmessage=e=>{seen.push(e.data);"
-        "Promise.resolve().then(add('after '+e.data))};c.port2.postMessage(1);c.port2.postMessage(2);postMessage(1,'*');"
-        "addEventListener('message',()=>out(seen.concat('window')),{once:true});Promise.resolve().then(add('p')).then(add('q'))",
-        ["p", "q", 1, "after 1", 2, "after 2", "window"]),
+    "stream-ends": ("(async()=>{const seen=[],of=(...parts)=>new ReadableStream({start(c){parts.forEach(part=>c.enqueue(part));c.close();"
+        "try{c.enqueue(0)}catch(e){seen.push(e.name)}}}),all=async stream=>{const parts=[];try{for await(const part of stream)parts.push(part)}"
+        "catch(e){parts.push(e.message)}return parts};const [a,b]=of('a','b').tee();a.cancel();seen.push(await all(b));"
+        "seen.push(await all(of(1).pipeThrough(new TransformStream({flush(){throw new Error('flush')}}))));const log=[],fails=text=>new ReadableStream("
+        "{pull(c){c.error(new Error(text))}}),keep=new WritableStream({write(part){log.push(part)},abort(e){log.push(e.message)}});"
+        "await of('c').pipeTo(keep,{preventClose:true});await fails('one').pipeTo(keep,{preventAbort:true}).catch(()=>{});await of('d').pipeTo(keep,"
+        "{preventClose:true});await fails('two').pipeTo(keep).catch(e=>log.push('caught '+e.message));seen.push(log,"
+        "await all(of(new Uint8Array([104,195]),new Uint8Array([169])).pipeThrough(new TextDecoderStream())));out(seen)})()",
+        ["TypeError", ["a", "b"], "TypeError", [1, "flush"], "TypeError", "TypeError", "TypeError", ["c", "d", "two", "caught two"], ["h", "\u00e9"]]),
+    "used-response": ("(async()=>{const r=new Response('a');await r.text();try{r.clone()}catch(e){out([e.name,new URLSearchParams({q:'a~b'}).toString()])}})()",
+        ["TypeError", "q=a%7Eb"]),
+    "abort-reasons": ("(async()=>{const s=AbortSignal.timeout(1),c=new AbortController();await new Promise(done=>setTimeout(done,9));c.abort();"
+        "out([s.reason,c.signal.reason].map(e=>[e.name,e.code,e instanceof DOMException]).concat(new Request('/',null).method))})()",
+        [["TimeoutError", 23, True], ["AbortError", 20, True], "GET"]),
+    "encode-into": ("const to=new Uint8Array(4),e=new TextEncoder();out([e.encodeInto('a\u00e9\u20ac',to),[...to],e.encodeInto('a\\ud83d\\ude00',new Uint8Array(5))])",
+        [{"read": 2, "written": 3}, [97, 195, 169, 0], {"read": 3, "written": 5}]),
+    "defined": ("customElements.define('d-d',class extends HTMLElement{});const d=document.createElement('div');d.innerHTML='<d-d></d-d><e-e></e-e><p></p>';"
+        "document.body.append(d);out([...d.querySelectorAll(':defined')].map(e=>e.localName))", ["d-d", "p"]),
+    "closed-tree": ("const h=document.createElement('div'),seen=[];document.body.append(h);const s=h.attachShadow({mode:'closed'});s.innerHTML='<b></b>';"
+        "for(const node of [s.firstChild,h])node.addEventListener('q',e=>seen.push(e.composedPath().length));"
+        "s.firstChild.dispatchEvent(new Event('q',{bubbles:true,composed:true}));out(seen)", [7, 5]),
+    "compare-text": ("out([['z','\u00e9','e','f','E','\u00c9'].sort((a,b)=>a.localeCompare(b)).join(''),'a'.localeCompare('B'),"
+        "'a10'.localeCompare('a9',undefined,{numeric:true}),'a'.localeCompare('\u00e1','en',{sensitivity:'base'})])",
+        ["eE\u00e9\u00c9fz", -1, 1, 0]),
     "many-messages": ("const c=new MessageChannel();let next=0,sorted=true;c.port1.onmessage=e=>{sorted&&=e.data===next++;if(next===400)out(sorted)};"
         "for(let n=0;n<400;n++)c.port2.postMessage(n)", True),
     "history-steps": ("(async()=>{const seen=[],step=()=>new Promise(done=>setTimeout(done,20)),hash=url=>new URL(url).hash;onpopstate=e=>seen.push(['pop',e.state,"

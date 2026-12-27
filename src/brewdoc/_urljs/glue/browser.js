@@ -33,7 +33,7 @@
       try { target = new URL(wanted).origin; } catch { throw new PageException('invalid target origin', 'SyntaxError'); }
       if (target !== initialOrigin) return;
     }
-    deliver(() => tell(hostGlobal, 'message', { data, origin: initialOrigin, lastEventId: '', source: hostGlobal,
+    later(() => tell(hostGlobal, 'message', { data, origin: initialOrigin, lastEventId: '', source: hostGlobal,
       ports: [...given.transfer ?? []] }));
   }
 
@@ -314,7 +314,7 @@
       SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_PROCESSING_INSTRUCTION: 64,
       SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048 };
     for (const [name, value] of entries({ HTMLDocument: pageKind, NodeFilter: filter, Blob, FontFace, FontFaceSet, Worker, postMessage, onmessage: null,
-      IDBFactory, IDBRequest, IDBOpenDBRequest, indexedDB: new IDBFactory(), PerformanceEntry, PerformanceObserver, ReadableStream, WritableStream, TransformStream,
+      IDBFactory, IDBRequest, IDBOpenDBRequest, indexedDB: new IDBFactory(), PerformanceEntry, PerformanceObserver, ReadableStream, WritableStream, TransformStream, TextDecoderStream, TextEncoderStream,
       screen: { width: 1024, height: 768, availWidth: 1024, availHeight: 768, availLeft: 0, availTop: 0, colorDepth: 24,
         pixelDepth: 24 } })) expose(name, value);
     // An unknown system, which the standard writes as an empty text.

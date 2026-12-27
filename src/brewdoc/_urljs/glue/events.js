@@ -102,14 +102,11 @@
   }
   function sendEvent(event) {
     if (nesting >= NESTING_LIMIT) throw new RangeError('Maximum call stack size exceeded');
-    const path = hostList(), shown = [], type = asString(event.type);
-    let target = this ?? hostGlobal, home = rootOf(target), closed = null;
+    const path = hostList(), type = asString(event.type);
+    let target = this ?? hostGlobal, home = rootOf(target);
     for (let node = target; node;) {
       path.push({ __proto__: null, node, target });
       let next = parentOf(node, event);
-      if (!closed) setOwn(shown, shown.length, { currentTarget: node, target });
-      if (node === closed) closed = null;
-      else if (!closed && next && next !== node.parentNode && node.parentNode && !node.assignedSlot) closed = rootOf(next);
       if (node === home && node.nodeType === 11) {
         if (!event.composed) next = null;  // Out of its own shadow tree only a composed event goes on.
         else if (next) home = rootOf(target = next);  // Outside its tree the host stands for its content.
@@ -118,7 +115,7 @@
     }
     setOwn(event, 'target', path[0].target);
     setOwn(event, 'srcElement', path[0].target);
-    event._path = shown;  // `composedPath` reads this.
+    event._path = path;  // `composedPath` reads this.
     nesting++;
     try {
       for (let index = path.length - 1; index >= 0 && !event.cancelBubble; index--) callListeners(path[index], event, type, true);
@@ -131,6 +128,22 @@
     event.cancelBubble = event._stopImmediatePropagationFlag = false;
     return !event.defaultPrevented;
   }
+  // A closed shadow tree shows its nodes only to listeners inside it.
+  const isShown = (node, viewer) => {
+    for (let root = rootOf(node); root.nodeType === 11 && root.host; root = rootOf(root.host)) {
+      if (weakGet(shadowRoots, root.host)?.mode !== 'closed') continue;
+      let around = rootOf(viewer);
+      while (around !== root && around.nodeType === 11 && around.host) around = rootOf(around.host);
+      if (around !== root) return false;
+    }
+    return true;
+  };
+  setMethod(GlobalEvent.prototype, 'composedPath', function () {
+    const nodes = [], path = this._path;
+    for (let index = 0; index < path.length; index++)
+      if (isShown(path[index].node, this.currentTarget)) setOwn(nodes, nodes.length, path[index].node);
+    return nodes;
+  });
   for (const [name, value] of entries({ addEventListener: addListener, removeEventListener: removeListener, dispatchEvent: sendEvent }))
     setMethod(DOMEventTarget.prototype, name, value);
   // LinkeDOM drops `composed`, which components need to reach a parent outside their shadow tree.
