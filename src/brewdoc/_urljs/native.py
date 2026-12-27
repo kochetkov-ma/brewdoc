@@ -566,11 +566,6 @@ class Context:
         for reason in list(self.reasons.values()):
             self.call('__smallBlame', reason)
 
-    def is_proxy(self, value):
-        """Inspect the public native Proxy brand without invoking any trap."""
-        self._begin(recovery=self.recovery_deadline is not None)
-        return bool(self.lib.JS_IsProxy(value))
-
     def _refuse_snapshot(self):
         """Latch a source-guard refusal before a later timing stop can mask it."""
         self.snapshot_refused = True

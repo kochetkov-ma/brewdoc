@@ -264,7 +264,7 @@ globalThis.object=()=>object;globalThis.key=()=>key;globalThis.count=()=>String(
         context.save(["object", "transparent", "revoked", "key", "count"])
         values = {name: context.call_raw(name) for name in ("object", "transparent", "revoked", "key")}
         # WHEN the native API inspects them
-        brands = {name: context.is_proxy(values[name]) for name in ("object", "transparent", "revoked")}
+        brands = {name: context.lib.JS_IsProxy(values[name]) for name in ("object", "transparent", "revoked")}
         described = {}
         for name, key in (("absent", "absent"), ("data", "data"), ("accessor", "accessor"), ("symbol", values["key"])):
             owned = context.own_descriptor(values["object"], key)
