@@ -6,25 +6,31 @@ QUICKJS_PACKAGE = "0.18.0.2"
 QUICKJS_ENGINE = "0.18.0"
 WINDOWS_DLL_SHA256 = "43e6f8785be497add2a62f08d62d4ed86c2bcf39d540b3052f90f7c877d1262c"
 LINKEDOM_VERSION = "0.18.14"
+# Limits of the worker. On Linux the process limit covers all addresses, so it is far above the memory for scripts.
+HEAP_LIMIT = 128 * 1048576
+PROCESS_LIMIT = 448 * 1048576
+STEP_SECONDS = 2.0
+STORAGE_LIMIT = 1048576
 
 # The browser layer in load order. All files share one function scope, so this order is part of the behavior.
 GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
-    "core.js",     # saved built-ins, shared state, snapshot records, Promise guard, protection of built-ins
+    "core.js",     # saved built-ins, containers of the host, shared state, reading nodes
     "cause.js",    # first cause of an incomplete page, with positions from the engine
     "parser.js",   # first parse in steps, missing head and body
     "storage.js",  # UTF-8 size, localStorage and sessionStorage
     "address.js",  # strict HTTP address parser, copy of history state
-    "dom.js",      # repairs of LinkeDOM classes
+    "dom.js",      # repairs of LinkeDOM classes, events
     "history.js",  # document base, location, link clicks, refresh, history
     "url.js",      # URL and URLSearchParams
     "network.js",  # Headers, abort signals, Request, Response, fetch
     "names.js",    # timers, text encoding, cloning, messages, observers, crypto
     "formats.js",  # English number, date and sort formats of Intl
     "boot.js",     # canvas, installation of all names on the page, XMLHttpRequest
-    "host.js",     # calls of the worker: scripts, timers, requests, shadow trees, snapshot
+    "host.js",     # calls of the worker: scripts, timers, requests, shadow trees
 ))
 
 
 def glue_source() -> str:
     """Join the browser layer into the one function that its files share."""
-    return "(function () {\n" + "\n".join(path.read_text(encoding="utf-8") for path in GLUE_FILES) + "})();\n"
+    return "(function () {\n  const STORAGE_LIMIT = %d;\n" % STORAGE_LIMIT + "\n".join(
+        path.read_text(encoding="utf-8") for path in GLUE_FILES) + "})();\n"

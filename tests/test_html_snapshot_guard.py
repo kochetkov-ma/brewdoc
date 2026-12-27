@@ -1,6 +1,7 @@
 """Pinned serializer inputs cannot run page traps during trusted inspection."""
 
 import itertools
+import re
 import sys
 import time
 from types import SimpleNamespace
@@ -57,7 +58,7 @@ if(!Object.hasOwn(attribute,'name')||attribute.name!=='safe'||!Object.hasOwn(att
 """,
 }
 
-# Methods and values that the serializer of the DOM library uses.
+# Methods and values that the DOM library uses to write HTML.
 SERIALIZER = {
     'inherited-attribute-coercion-getter': """
 p.setAttribute('safe','yes');const attribute=p[key(p,'next')],parent=Object.create(Object.getPrototypeOf(attribute));
@@ -106,7 +107,7 @@ if(!Object.hasOwn(p,'nodeType')||!Object.hasOwn(p,'localName')||p.nodeType!==1||
 """,
 }
 
-# What the serializer uses to copy a style element.
+# What the DOM library uses to copy a style element.
 CLONE = {
     'inherited-style-clone': """
 const parent=Object.getPrototypeOf(style),original=style.cloneNode;
@@ -152,6 +153,15 @@ const script=body.querySelector('script');Object.defineProperty(document,'create
 if(document.createDocumentFragment!==replacement||script.localName!=='template')throw new Error('fixture clone target replacement absent');
 """,
 }
+
+# Changes that leave a field of the tree unreadable. The others touch only what the page itself uses.
+BROKEN = {"node-proxy", "own-next-accessor", "own-end-accessor", "own-start-accessor", "own-value-accessor", "own-node-type-accessor",
+          "second-document", "end-of-another-element", "inherited-local-name-getter"}
+PAGE = "<!DOCTYPE html><html><head></head><body>%s%s</body></html>"
+STYLED = '<style safe="yes">p{color:red}</style>'
+SAFE, STYLE_ONLY = PAGE % ('<p safe="yes">Initial article</p>', ""), PAGE % ("<p>Initial article</p>", "<style>p{color:red}</style>")
+WRITTEN = {"attribute-parent-serializer-end-getter": SAFE, "inherited-attribute-coercion-getter": SAFE,
+           "text-element-clone-shadow": STYLE_ONLY, "serializer-function-call-shadow": STYLE_ONLY}
 
 
 @pytest.fixture
@@ -200,12 +210,15 @@ def capture_page(monkeypatch):
 
 
 @pytest.mark.parametrize("prefix,changes", [("", GRAPH), ("", SERIALIZER), (STYLE, CLONE)], ids=["graph", "serializer", "clone"])
-def test_changed_snapshot_input_refuses_without_running_page_code(prefix, changes, capture_page):
-    # GIVEN pages that each change one input of the serializer to code that counts its calls, and then never end
-    # WHEN recovery inspects each document
+def test_changed_input_of_the_writer_never_runs_page_code(prefix, changes, capture_page):
+    # GIVEN pages that each change one input of the writer or of the DOM library to code that counts its calls, and then never end
+    # WHEN recovery writes each document
     found = {name: capture_page(SETUP + prefix + change + READY + "while(true){}") for name, change in changes.items()}
-    # THEN each is refused before any page code runs
-    assert found == dict.fromkeys(changes, (None, (0, 1), (0, 0))), "the inspection must refuse before it runs page code"
+    # THEN a broken tree is refused, every other page is written from its own data, and no page code runs
+    text = {name: (html if html is None else re.sub("<(script|template)>.*?</\\1>", "", html, flags=re.S), *counts)
+            for name, (html, *counts) in found.items()}
+    assert text == {name: (None if name in BROKEN else WRITTEN.get(name, PAGE % ("<p>Initial article</p>", STYLED if prefix else "")),
+                           (0, 1), (0, 0)) for name in changes}, "the writer must never run page code"
 
 
 def test_ordinary_document_keeps_the_exact_markup_of_the_dom_library(capture_page):

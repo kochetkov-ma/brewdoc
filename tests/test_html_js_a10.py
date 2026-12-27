@@ -92,8 +92,8 @@ return [typeof target,target.valueOf(),Object.entries(target)]""", ["object", 42
         "setter-that-fails": ("const target={first:0,set blocked(value){throw new Error('stop')}};let error=null;"
                               "try{Object.assign(target,{first:1,blocked:2,last:3})}catch(problem){error=problem.name}"
                               "return [error,target.first,'last' in target]", ["Error", 1, False]),
-        "function-stays": ("const original=Object.assign;Object.assign=()=>({forged:true});"
-                           "return [Object.isFrozen(Object),Object.assign===original]", [True, True]),
+        "function-replaced-by-the-page": ("const original=Object.assign;Object.assign=()=>({forged:true});const {forged}=Object.assign({});"
+                           "Object.assign=original;return [Object.isFrozen(Object),forged,Object.assign({},{a:1})]", [False, True, {"a": 1}]),
         "null-target": (forged % "const target=null", [True, 0, 0]),
         "undefined-target": (forged % "const target=undefined", [True, 0, 0]),
         "failed-write": (forged % ("const target={first:0};" + blocked), [True, 0, 2]),
@@ -146,33 +146,33 @@ Object.keys(storage),Object.getPrototypeOf(storage)===Storage.prototype,Object.i
 
 
 def test_storage_limits_are_exact_and_an_overflow_changes_nothing():
-    # GIVEN writes at and above 200 keys and 65,536 bytes of UTF-8, counted for both storages together
+    # GIVEN writes at and above 200 keys and 1,048,576 bytes of UTF-8, counted for both storages together
     emoji, broken = "\\uD83D\\uDE00", "\\uD800"
     keys = "for(let index=0;index<%d;index++)storage.setItem('k'+index,'');"
     many = [["k" + str(index), 0] for index in range(200)]
     accepted = {
         "keys": (keys % 200, many),
-        "ascii": ("storage.setItem('','x'.repeat(65536))", [["", 65536]]),
-        "key-and-value": ("storage.setItem('k','x'.repeat(65535))", [["k", 65535]]),
-        "two-bytes": ("storage.setItem('','é'.repeat(32768))", [["", 32768]]),
-        "four-bytes": (f"storage.setItem('','{emoji}'.repeat(16384))", [["", 32768]]),
-        "broken-pair": (f"storage.setItem('','{broken}'.repeat(21845)+'x')", [["", 21846]]),
-        "replaced-and-removed": ("""storage.setItem('a','x'.repeat(65535));storage.setItem('a','x');storage.setItem('b','y'.repeat(65533));
-storage.removeItem('a');storage.removeItem('b');storage.setItem('c','z'.repeat(65535))""", [["c", 65535]]),
+        "ascii": ("storage.setItem('','x'.repeat(1048576))", [["", 1048576]]),
+        "key-and-value": ("storage.setItem('k','x'.repeat(1048575))", [["k", 1048575]]),
+        "two-bytes": ("storage.setItem('','é'.repeat(524288))", [["", 524288]]),
+        "four-bytes": (f"storage.setItem('','{emoji}'.repeat(262144))", [["", 524288]]),
+        "broken-pair": (f"storage.setItem('','{broken}'.repeat(349525)+'x')", [["", 349526]]),
+        "replaced-and-removed": ("""storage.setItem('a','x'.repeat(1048575));storage.setItem('a','x');storage.setItem('b','y'.repeat(1048573));
+storage.removeItem('a');storage.removeItem('b');storage.setItem('c','z'.repeat(1048575))""", [["c", 1048575]]),
     }
-    full = "storage.setItem('','x'.repeat(65533));"
+    full = "storage.setItem('','x'.repeat(1048573));"
     refused = {
         "keys": (keys % 200 + "storage.extra='x'", many),
-        "ascii": ("storage.setItem('','x'.repeat(65537))", []),
-        "field": ("storage.large='x'.repeat(65537)", []),
-        "key-and-value": ("storage.setItem('k','x'.repeat(65536))", []),
-        "two-bytes": ("storage.setItem('','é'.repeat(32768)+'x')", []),
-        "four-bytes": (f"storage.setItem('','{emoji}'.repeat(16384)+'x')", []),
-        "broken-pair": (f"storage.setItem('','{broken}'.repeat(21845)+'xx')", []),
-        "replacement": ("storage.setItem('keep','old');storage.setItem('keep','x'.repeat(65533))", [["keep", 3]]),
-        "both-storages": ("storage.setItem('keep','old');sessionStorage.setItem('','x'.repeat(65530))", [["keep", 3]]),
-        "write-inside-a-value": (full + "storage.setItem('o',{toString(){storage.setItem('i','x');return 'y'}})", [["", 65533], ["i", 1]]),
-        "write-inside-a-key": (full + "storage.setItem({toString(){storage.setItem('i','x');return 'o'}},'y')", [["", 65533], ["i", 1]]),
+        "ascii": ("storage.setItem('','x'.repeat(1048577))", []),
+        "field": ("storage.large='x'.repeat(1048577)", []),
+        "key-and-value": ("storage.setItem('k','x'.repeat(1048576))", []),
+        "two-bytes": ("storage.setItem('','é'.repeat(524288)+'x')", []),
+        "four-bytes": (f"storage.setItem('','{emoji}'.repeat(262144)+'x')", []),
+        "broken-pair": (f"storage.setItem('','{broken}'.repeat(349525)+'xx')", []),
+        "replacement": ("storage.setItem('keep','old');storage.setItem('keep','x'.repeat(1048573))", [["keep", 3]]),
+        "both-storages": ("storage.setItem('keep','old');sessionStorage.setItem('','x'.repeat(1048570))", [["keep", 3]]),
+        "write-inside-a-value": (full + "storage.setItem('o',{toString(){storage.setItem('i','x');return 'y'}})", [["", 1048573], ["i", 1]]),
+        "write-inside-a-key": (full + "storage.setItem({toString(){storage.setItem('i','x');return 'o'}},'y')", [["", 1048573], ["i", 1]]),
     }
     with page_context() as native:
         def write(cases):

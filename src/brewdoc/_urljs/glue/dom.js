@@ -43,3 +43,49 @@
           set: base.set && function (value) { applyFunction(member(this).set, this, [value]); } }
       : { value(...args) { return applyFunction(member(this).value, this, args); } });
   }
+  // Events run on saved references, so a changed built-in cannot stop them or add errors to the record.
+  const listenersOf = target => {
+    let found = weakGet(wm, target);
+    if (!found) weakSet(wm, target, found = new Map());
+    return found;
+  };
+  function addListener(type, listener, options) {
+    const known = listenersOf(this ?? hostGlobal);
+    if (!mapHas(known, type)) mapSet(known, type, new Map());
+    mapSet(mapGet(known, type), listener, options);
+  }
+  function removeListener(type, listener) {
+    const known = listenersOf(this ?? hostGlobal), listeners = mapGet(known, type);
+    if (listeners && mapDelete(listeners, listener) && !mapSize(listeners)) mapDelete(known, type);
+  }
+  function sendEvent(event) {
+    const target = this ?? hostGlobal, path = hostList();
+    event.eventPhase = 1;
+    for (let node = target; node; node = event.bubbles && node !== hostGlobal && node._getParent?.()) path.push(node);
+    const shown = [];  // `composedPath` reads this.
+    for (let index = 0; index < path.length; index++) setOwn(shown, index, { currentTarget: path[index], target });
+    event._path = shown;
+    for (let index = 0, stopped = false; index < path.length && !stopped; index++) {
+      const node = path[index], listeners = mapGet(listenersOf(node), event.type);
+      if (!listeners) continue;
+      event.eventPhase = node === target ? 2 : 3;
+      event.currentTarget = node;
+      event.target = target;
+      let ended = false;
+      mapEach(listeners, (options, listener) => {
+        if (ended) return;
+        if (options?.once) mapDelete(listeners, listener);
+        if (typeof listener === 'function') applyFunction(listener, target, [event]);
+        else listener.handleEvent(event);
+        ended = event._stopImmediatePropagationFlag;
+      });
+      delete event.currentTarget;
+      delete event.target;
+      stopped = event.cancelBubble;
+    }
+    event._path = [];
+    event.eventPhase = 0;
+    return !event.defaultPrevented;
+  }
+  for (const [name, value] of entries({ addEventListener: addListener, removeEventListener: removeListener, dispatchEvent: sendEvent }))
+    defineProperty(DOMEventTarget.prototype, name, { value, configurable: true, writable: true });

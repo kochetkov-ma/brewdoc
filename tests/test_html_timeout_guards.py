@@ -199,7 +199,7 @@ def test_watchdog_and_main_loop_signal_the_worker_group_once(monkeypatch):
                          "no_cookies_or_credentials", "no_browser_csp_enforcement",
                          "no_closed_shadow_root_or_subframe_export", "no_canvas_media_or_service_workers",
                          "coarse_async_defer_and_module_event_order", "document_write_buffered",
-                         "protected_host_intrinsic_prototypes", "imported_module_completion_unobservable"]},
+                         "imported_module_completion_unobservable"]},
         -signal.SIGKILL, [KILL]), "a successful signal must not be repeated while the exit is not visible"
 
 
@@ -325,10 +325,10 @@ CHANGE = "document.querySelector('p').textContent="
     ("<script>globalThis=new Proxy(globalThis,{getOwnPropertyDescriptor(target,key){" + CHANGE + "'Proxy callback';"
      "return Reflect.getOwnPropertyDescriptor(target,key)}});" + CHANGE + "'Committed article';while(true){}</script>",
      (0, "Committed article\n", "partial", [TIMING], 1)),
-    ("<script>Object.defineProperty(document.body,'toString',{value:()=>'forged'});"
+    ("<script>Object.defineProperty(document.body,'toString',{value:()=>'forged'});" + CHANGE + "'Committed article';"
      "globalThis.Error=function(){while(true){}};while(true){}</script>",
-     (0, "Initial article\n", "partial", [{"category": "initial_html_dom_fallback", "resource_url": None}], 1)),
-    ("<script>try{new Uint8Array(80*1024*1024)}catch(error){}while(true){}</script>",
+     (0, "Committed article\n", "partial", [TIMING], 1)),
+    ("<script>try{new Uint8Array(160*1024*1024)}catch(error){}while(true){}</script>",
      (0, "Initial article\n", "partial", [{"category": "initial_html_heap_fallback", "resource_url": None}], 1)),
     ("<script>throw new Error('ordinary failure')</script>" * 21 + "<script>while(true){}</script>",
      (0, "Initial article\n", "partial",

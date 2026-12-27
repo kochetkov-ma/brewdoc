@@ -13,7 +13,7 @@ from test_html_js_content import IDLE, native_supported
 pytestmark = native_supported
 STRICT = pytest.mark.parametrize("mode", ["'use strict';", ""], ids=["strict", "sloppy"])
 OWNERS = """({Object:Object.prototype,Array:Array.prototype,Map:Map.prototype,Set:Set.prototype,
-  WeakSet:WeakSet.prototype,Function:Function.prototype,NativePromise:Object.getPrototypeOf(Promise.prototype),
+  WeakSet:WeakSet.prototype,Function:Function.prototype,NativePromise:Object.getPrototypeOf((async()=>{})()),
   arrayIterator:Object.getPrototypeOf([].values()),mapIterator:Object.getPrototypeOf(new Map().keys()),
   setIterator:Object.getPrototypeOf(new Set().keys()),stringIterator:Object.getPrototypeOf(''[Symbol.iterator]()),
   iterator:Object.getPrototypeOf(Object.getPrototypeOf([].values())),ObjectStatic:Object,ArrayStatic:Array,
@@ -56,10 +56,9 @@ REUSED = {
     "descriptor": ("const o={};o.push=1;o.map=2;o.map=3;out(Object.getOwnPropertyDescriptors(o))",
         {name: {"value": value, "writable": True, "enumerable": True, "configurable": True}
          for name, value in (("push", 1), ("map", 3))}),
-    # Libraries read an accessor of a built-in as plain data only if its getter carries this mark.
     "library-mark": ("const d=Object.getOwnPropertyDescriptor(Array.prototype,'push');"
-        "out(['originalValue' in d.get,d.get.originalValue===[].push,Object.isFrozen(d.get),Object.isFrozen(d.set)])",
-        [True, True, True, True]),
+        "out([d.value===[].push,d.writable,d.enumerable,d.configurable,'get' in d,Object.isFrozen(Array.prototype)])",
+        [True, True, False, True, False, False]),
 }
 
 
@@ -73,7 +72,6 @@ def test_page_code_can_reuse_a_built_in_name_on_its_own_object(mode):
         "an assignment must behave as in a browser and stay on the object that it names"
 
 
-step_5 = pytest.mark.xfail(strict=True, reason="step 5")
 WRITES = {
     "assign": "owner[key]=forged", "define": "Object.defineProperty(owner,key,{value:forged})",
     "reflect": "Reflect.set(owner,key,forged)", "getter": "owner.__defineGetter__(key,()=>forged)",
@@ -81,7 +79,7 @@ WRITES = {
 }
 
 
-@pytest.mark.parametrize("write", [pytest.param(code, id=name, marks=step_5) for name, code in WRITES.items()])
+@pytest.mark.parametrize("write", [pytest.param(code, id=name) for name, code in WRITES.items()])
 @STRICT
 def test_page_code_changes_a_built_in_for_itself_as_in_a_browser(mode, write):
     # GIVEN one method of every built-in that polyfills extend, and one way to write to it
@@ -182,7 +180,7 @@ def published(patch, probe):
         key: value for key, value in captured.items() if key != "counts"}, asked
 
 
-@pytest.mark.parametrize("patch,probe", [pytest.param(*row, id=name, marks=step_5) for name, row in PATCHES.items()])
+@pytest.mark.parametrize("patch,probe", [pytest.param(*row, id=name) for name, row in PATCHES.items()])
 def test_host_result_stays_the_same_when_page_code_changes_a_built_in(patch, probe):
     # GIVEN a page with text, a failing and a waiting timer, two requests and a new address
     control = published("", "true")
@@ -193,10 +191,10 @@ def test_host_result_stays_the_same_when_page_code_changes_a_built_in(patch, pro
 
 
 @pytest.mark.parametrize("code,expected", [
-    pytest.param("out([window===globalThis,self===window,top===window,document.defaultView===window])", [True] * 4, id="one-object", marks=step_5),
+    pytest.param("out([window===globalThis,self===window,top===window,document.defaultView===window])", [True] * 4, id="one-object"),
     pytest.param("window.fromWindow=7;globalThis.fromGlobal=8;out([typeof fromWindow,window.fromGlobal])", ["number", 8], id="shared-names"),
-    pytest.param("out([(function(){return this})()===window,(0,eval)('this')===window])", [True, True], id="this-of-sloppy-code", marks=step_5),
-    pytest.param("out([typeof window.navigator.onLine,window.navigator===navigator,window.Array===Array])", ["boolean", True, True], id="navigator", marks=step_5),
+    pytest.param("out([(function(){return this})()===window,(0,eval)('this')===window])", [True, True], id="this-of-sloppy-code"),
+    pytest.param("out([typeof window.navigator.onLine,window.navigator===navigator,window.Array===Array])", ["boolean", True, True], id="navigator"),
 ])
 def test_window_is_the_global_object(code, expected):
     # GIVEN page code that reaches the global object by several names
@@ -206,7 +204,6 @@ def test_window_is_the_global_object(code, expected):
     assert (found, captured["capture_status"]) == ({"window": expected}, "settled"), "window must be the global object"
 
 
-@step_5
 def test_random_numbers_are_the_same_in_every_run():
     # GIVEN a page that prints random numbers
     code = "const n=Array.from({length:4},()=>Math.random());out([n,new Set(n).size,n.every(x=>x>=0&&x<1)])"

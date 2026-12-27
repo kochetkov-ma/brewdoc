@@ -1,10 +1,11 @@
+  const least = Math.min.bind(Math), greatest = Math.max.bind(Math);
   function setTimer(callback, delay = 0, repeat = false, args = [], frame = false) {
     if (typeof callback !== 'function') throw new TypeError('string timers unsupported');
     if (timers.size >= 200) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
     const id = nextId++;
-    const milliseconds = Math.max(0, Math.min(2147483647, Number(delay) || 0));
-    const targets = [];
-    if (writePattern && !repeat && !frame && !currentScript?.hasAttribute('src')) {
+    const milliseconds = least(greatest(asNumber(delay) || 0, 0), 2147483647);
+    const targets = hostList();
+    if (writePattern && !repeat && !frame && !(currentScript && rawAttribute(currentScript, 'src') !== null)) {
       const source = functionSource(callback);
       if (currentScript && scriptTargets && hasOwn(scriptTargets, source))
         targets.push(scriptTargets[source]);
@@ -13,7 +14,9 @@
       while (targets.length < contentTargets.size && (match = executePattern(writePattern, source))) {
         if (!match[1] || (match[4] === 'innerHTML' && !match[5])) continue;
         const selector = match[1] === 'getElementById' ? '#' + match[3] : match[3];
-        if (contentTargets.has(selector) && !targets.includes(selector)) targets.push(selector);
+        let known = !contentTargets.has(selector);
+        for (let index = 0; index < targets.length; index++) known ||= targets[index] === selector;
+        if (!known) targets.push(selector);
       }
     }
     timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame, targets });
@@ -154,28 +157,42 @@
     disconnect() {}
   }
 
+  const boxOf = saved(Element$1.prototype.getBoundingClientRect);
   // Without a layout every connected, visible target counts as in view, once per element. A feed that watches each new
   // last row would still load up to the request limit and lose the page, so later rounds stop and the receipt says so.
   const reported = new WeakSet();
-  let watched = [], viewRounds = 0;
+  let watched = hostList(), viewRounds = 0;
+  const unwatch = dropped => {
+    const kept = hostList();
+    for (let index = 0; index < watched.length; index++) if (!dropped(watched[index])) kept.push(watched[index]);
+    watched = kept;
+  };
+  const attached = node => {
+    while (node.parentNode || node.host) node = node.parentNode || node.host;
+    return node === pageDocument;
+  };
   function reportViews() {
-    const batch = watched.filter(([, target]) => target.isConnected && !concealed(target));
-    watched = [];
+    unwatch(({ target }) => !attached(target) || concealed(target));
+    const batch = watched;
+    watched = hostList();
     if (batch.length && ++viewRounds > 5) {
       if (viewRounds === 6) errors.push({ category: 'scroll_loading_limited' });
       return;
     }
-    const lists = new Map();
-    for (const [observer, target] of batch) {
-      reported.add(target);
-      const area = target.getBoundingClientRect();
+    // The list goes to the page, so it is an ordinary array.
+    const lists = hostMap();
+    for (let index = 0; index < batch.length; index++) {
+      const { observer, target } = batch[index];
+      markSeen(reported, target);
+      const area = boxOf(target);
       if (!lists.has(observer)) lists.set(observer, []);
-      lists.get(observer).push({ target, isIntersecting: true, intersectionRatio: 1, time: clock, rootBounds: null,
+      const list = lists.get(observer);
+      setOwn(list, list.length, { target, isIntersecting: true, intersectionRatio: 1, time: clock, rootBounds: null,
         boundingClientRect: area, intersectionRect: area });
     }
-    for (const [observer, list] of lists) {
+    lists.each((list, observer) => {
       try { observer.callback(list, observer); } catch (reason) { fail(reason); }
-    }
+    });
   }
   class IntersectionObserver {
     constructor(callback, { root = null, rootMargin = '0px', threshold = 0 } = {}) {
@@ -186,23 +203,25 @@
       this.thresholds = [threshold].flat();
     }
     observe(target) {
-      if (reported.has(target)) return;
+      if (wasSeen(reported, target)) return;
       if (!watched.length) setTimer(reportViews);
-      watched.push([this, target]);
+      watched.push({ observer: this, target });
     }
-    unobserve(target) { watched = watched.filter(([observer, node]) => observer !== this || node !== target); }
-    disconnect() { watched = watched.filter(([observer]) => observer !== this); }
+    unobserve(target) { unwatch(({ observer, target: node }) => observer === this && node === target); }
+    disconnect() { unwatch(({ observer }) => observer === this); }
     takeRecords() { return []; }
   }
 
   // A repeatable sequence, so that the same page gives the same output. Never use it for a secret.
   let randomState = 0x2545f491;
-  const randomByte = () => {
+  const nextRandom = () => {
     randomState ^= randomState << 13;
     randomState ^= randomState >>> 17;
     randomState ^= randomState << 5;
-    return randomState & 255;
+    return randomState >>> 0;
   };
+  const randomByte = () => nextRandom() & 255;
+  setOwn(Math, 'random', function random() { return nextRandom() / 4294967296; }, false);
   const crypto = {
     getRandomValues(target) {
       const bytes = new Uint8Array(target.buffer, target.byteOffset, target.byteLength);

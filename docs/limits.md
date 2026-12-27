@@ -117,16 +117,16 @@ Tables in `.odt` and `.odp`:
 | Limit | Value |
 |---|---:|
 | Time for scripts | 12 s, or half of `--timeout` |
-| Processor time of one step of page code, or of reading its result | 0.25 s |
+| Processor time of one step of page code, or of reading its result | 2 s |
 | Processor time of the engine process | 45 s |
 | Page after its scripts | 8 MiB |
-| Memory for scripts | 64 MiB |
-| Memory of the engine process | 256 MiB |
+| Memory for scripts | 128 MiB |
+| Memory of the engine process | 448 MiB |
 | Promise jobs | 2,000 |
 | Timers that ran | 200 |
 | Timers waiting at the same time | 200 |
 | Stored keys | 200 |
-| Stored text | 64 KiB |
+| Stored text | 1 MiB |
 
 ## Inspection report
 
