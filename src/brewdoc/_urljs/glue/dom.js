@@ -81,3 +81,36 @@
     while (next && next !== theirs[two]) next = childAfter(next);
     return next ? 4 : 2;
   });
+  // A form field is checked for `required` and for a message of the page. No user types here, so no other rule can fail.
+  const messages = new WeakMap();
+  const isMissing = field => field.hasAttribute('required') && !field.disabled && !(/^(?:checkbox|radio)$/i.test(field.type)
+    ? field.checked ?? field.hasAttribute('checked') : field.value);
+  class ValidityState {
+    #field;
+    constructor(field) { this.#field = field; }
+    get customError() { return !!weakGet(messages, this.#field); }
+    get valueMissing() { return isMissing(this.#field); }
+    get valid() { return !this.customError && !this.valueMissing; }
+    static { for (const name of ['badInput', 'patternMismatch', 'rangeOverflow', 'rangeUnderflow', 'stepMismatch', 'tooLong', 'tooShort',
+      'typeMismatch']) defineProperty(this.prototype, name, { configurable: true, enumerable: true, get: () => false }); }
+  }
+  globalExports.ValidityState = ValidityState;
+  function checkValidity() {
+    if (this.localName === 'form') {
+      let valid = true;
+      for (const field of this.querySelectorAll('input,select,textarea,button')) valid = applyFunction(checkValidity, field, []) && valid;
+      return valid;
+    }
+    const { valid } = this.validity;
+    if (!valid) this.dispatchEvent(new pageEvent('invalid', { cancelable: true }));
+    return valid;
+  }
+  for (const kind of [HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement, HTMLButtonElement]) {
+    defineProperty(kind.prototype, 'validity', { configurable: true, enumerable: true, get() { return new ValidityState(this); } });
+    defineProperty(kind.prototype, 'willValidate', { configurable: true, enumerable: true, get() { return !this.disabled; } });
+    defineProperty(kind.prototype, 'validationMessage', { configurable: true, enumerable: true, get() {
+      return weakGet(messages, this) || (isMissing(this) ? 'Please fill out this field.' : ''); } });
+    setMethod(kind.prototype, 'setCustomValidity', function (message) { weakSet(messages, this, asString(message)); });
+  }
+  for (const kind of [HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement, HTMLButtonElement, HTMLClasses.HTMLFormElement])
+    for (const name of ['checkValidity', 'reportValidity']) setMethod(kind.prototype, name, checkValidity);

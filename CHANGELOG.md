@@ -18,7 +18,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Pages built with Lit show the data that they request. Custom elements start inside other components, and events go through slots. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, import maps work, and a listener that fails does not stop the others.
 - Pages with an old SVG link (`xlink:href`) and data that a server packs twice with gzip are read.
 - Pages with random numbers give the same Markdown each time.
-- More web pages start, because scripts find [the names they ask for](docs/web-javascript.md#what-scripts-can-use), such as `HTMLDocument`, `HTMLDivElement`, `screen`, `ReadableStream` and `Intl.Locale`, short English numbers such as `1.2K`, and answers as streams.
+- More web pages start, because scripts find [the names they ask for](docs/web-javascript.md#what-scripts-can-use), such as `HTMLDocument`, `HTMLDivElement`, `screen`, `ReadableStream` and `Intl.Locale`, short English numbers such as `1.2K`, checks of form fields, and answers as streams.
 - Scripts read web addresses as browsers do, also with spaces and letters such as `é`. The checks stay the same.
 - Scripts of a web page may use more: 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256).
 - A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.

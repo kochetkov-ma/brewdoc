@@ -297,6 +297,13 @@ DOM_REPAIRS = {
     "language-names": ("const l=new Intl.Locale('EN-latn-us-u-ca-buddhist'),bad=[];for(const t of ['','e','en_US',7])try{new Intl.Locale(t)}catch(e){bad.push(e.name)}"
         "out([l.language,l.script,l.region,l.baseName,String(l),String(new Intl.Locale('pt',{region:'br'})),bad])",
         ["en", "Latn", "US", "en-Latn-US", "en-Latn-US-u-ca-buddhist", "pt-BR", ["RangeError"] * 3 + ["TypeError"]]),
+    "form-validity": ("const d=document.createElement('div');d.innerHTML='<form><input required><select></select></form>';const [f]=d.children,[i,s]=f.children,seen=[];"
+        "i.addEventListener('invalid',e=>seen.push(e.type));seen.push(f.checkValidity(),i.validity.valueMissing,i.validity.valid);i.value='x';seen.push(f.reportValidity());"
+        "s.setCustomValidity('Sold out');out([...seen,s.checkValidity(),s.validity.customError,s.validationMessage,s.validity instanceof ValidityState])",
+        ["invalid", False, True, False, True, False, True, "Sold out", True]),
+    "feature-checks": ("out([navigator.javaEnabled(),...['isIntersecting','intersectionRatio'].map(name=>name in IntersectionObserverEntry.prototype),"
+        "'signal' in Request.prototype,new Request('/').signal.aborted,new Request('/',{signal:AbortSignal.abort()}).signal.aborted])",
+        [False, True, True, True, False, True]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 

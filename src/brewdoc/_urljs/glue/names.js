@@ -191,12 +191,19 @@
       const area = boxOf(target);
       if (!lists.has(observer)) lists.set(observer, []);
       const list = lists.get(observer);
-      setOwn(list, list.length, { target, isIntersecting: true, intersectionRatio: 1, time: clock, rootBounds: null,
-        boundingClientRect: area, intersectionRect: area });
+      setOwn(list, list.length, new IntersectionObserverEntry({ target, isIntersecting: true, intersectionRatio: 1,
+        time: clock, rootBounds: null, boundingClientRect: area, intersectionRect: area }));
     }
     lists.each((list, observer) => {
       try { observer.callback(list, observer); } catch (reason) { fail(reason); }
     });
+  }
+  // Libraries look for these getters before they use the observer.
+  class IntersectionObserverEntry {
+    #seen;
+    constructor(seen) { this.#seen = seen; }
+    static { for (const name of ['target', 'isIntersecting', 'intersectionRatio', 'time', 'rootBounds', 'boundingClientRect', 'intersectionRect'])
+      defineProperty(this.prototype, name, { configurable: true, enumerable: true, get() { return this.#seen[name]; } }); }
   }
   class IntersectionObserver {
     constructor(callback, { root = null, rootMargin = '0px', threshold = 0 } = {}) {

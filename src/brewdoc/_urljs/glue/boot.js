@@ -32,7 +32,7 @@
     // LinkeDOM gives every SVG element one class, so no element is an instance of this one.
     expose('SVGAElement', class SVGAElement {});
     for (const [name, value] of entries({ TextEncoder, TextDecoder, structuredClone, AbortSignal, AbortController, Request,
-      MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, ResizeObserver,
+      MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, IntersectionObserverEntry, ResizeObserver,
       crypto })) expose(name, value);
     pageDocument.adoptedStyleSheets = [];
     pseudos['popover-open'] = () => false;  // The selector library throws on this name.
@@ -191,7 +191,7 @@
       });
     };
     // A beacon has no answer, so none is sent and the page goes on.
-    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true };
+    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
     globalThis.innerWidth = 1024;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });
