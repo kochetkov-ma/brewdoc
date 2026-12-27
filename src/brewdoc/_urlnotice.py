@@ -6,7 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlpage import _APP_ROOTS, _WAITING, _page_nodes
+from brewdoc._urlpage import _APP_ROOTS, _WAITING, _lacks_text, _page_body, _page_nodes
 
 _ERROR, _CONSENT, _SHARE, _NAVIGATION = "an error message", "a cookie notice", "share links", "navigation"
 _KINDS = (_ERROR, _CONSENT, _SHARE, _NAVIGATION)
@@ -145,3 +145,11 @@ def only_notice(snapshot: bytes, url: str) -> str | None:
     if not found or (forms or rest) and not (errors and _only_footers(rest, errors, address)):
         return None
     return next(kind for kind in _KINDS if kind in found)
+
+
+def holds_content(snapshot: bytes, url: str) -> bool:
+    """Tell whether a page shows something to read that is neither a loading label nor a notice."""
+    if _lacks_text(snapshot) or only_notice(snapshot, url):
+        return False
+    texts = [text for node in _page_nodes(_page_body(snapshot)) if node.tag == "-text" and (text := node.text().strip())]
+    return not texts or not all(map(_WAITING.fullmatch, texts))
