@@ -8,7 +8,7 @@ BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both com
 
 **Many pages that build their content with scripts need more than this engine.** We recorded 60 live pages on 26 December 2026 and replayed them without a network, with more time for the scripts than a normal run has:
 
-| 20 pages each | 0.12.1 | This version |
+| 20 pages each | 0.12.1 | 0.13.0 |
 |---|---:|---:|
 | Pages that need scripts | 4 of 112 facts | 64 of 112 |
 | Mixed pages | 102 of 112 | 102 of 112 |

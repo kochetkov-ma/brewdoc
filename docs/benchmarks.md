@@ -73,7 +73,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 366 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. 139 are also in its development part, and 6 have no reference text. The author also wrote rs-trafilatura.
 
-**0.13.0, not released yet:** F1 0.849 → 0.887 against 0.12.1, precision 0.787 → 0.838, recall 0.980 → 0.984. 0.12.1 silently lost more than half of the text of 4 pages, now none. We measured these pages four times during development: expect less on others.
+**0.13.0:** F1 0.849 → 0.887 against 0.12.1, precision 0.787 → 0.838, recall 0.980 → 0.984. 0.12.1 silently lost more than half of the text of 4 pages, now none. We measured these pages four times during development: expect less on others.
 
 ## Which tool finds the facts on live web pages?
 

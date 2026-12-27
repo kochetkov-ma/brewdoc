@@ -4,7 +4,7 @@ What changed for users in each version, newest first.
 
 Every version number from 0.9.1 on links to its full release notes and downloads. Older versions share one link.
 
-## 0.13.0 (draft, not released)
+## [0.13.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.13.0) (2026-12-27)
 
 Many more web pages that need scripts show their content, others still fail. [How many](docs/web-javascript.md#the-engine)
 
