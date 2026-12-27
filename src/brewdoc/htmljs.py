@@ -872,7 +872,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
-    asked_at, unanswered = None, False  # The text size before the first request of the page; one had no good answer.
+    measured, asked_at, unanswered = 0, None, False  # Text size now and before the first request; one had no good answer.
     fullest, most = None, 0  # The state of the page that showed the most text so far, and its size.
     try:
         worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
@@ -954,9 +954,9 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 native.steps = steps
         def keep():
             """Save the page whenever it shows more text than before, because later scripts may empty it."""
-            nonlocal fullest, most
+            nonlocal fullest, most, measured
             try:
-                size = shown()
+                size = measured = shown()
             except NativeError as exc:
                 if exc.fallback != 'dom':
                     raise  # A getter of the page can run here, and a limit that it hits ends the page as in any task.
@@ -976,7 +976,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def hides_work():
             """Tell whether a `Promise` class of the page, whose state the engine cannot see, may hold failed or open work."""
             return call('OwnPromise') == '1' and (
-                unanswered or asked_at is not None and shown() <= asked_at or call('Waiting') == '1')
+                unanswered or asked_at is not None and measured <= asked_at or call('Waiting') == '1')
         def finish(pending, *, timed=False, stop=None):
             """Serialize once through protected controls and retain sanitized observations."""
             if native.recovery_deadline is None:
@@ -1123,7 +1123,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 # Unserved requests and their promises stay pending in the receipt.
                 if time.monotonic() >= soft_end:
                     return finish(inspect_pending(), stop='time')
-                asked_at = shown() if asked_at is None else asked_at
+                asked_at = measured if asked_at is None else asked_at
                 response = request({**queued, 'kind': 'api'})
                 unanswered = unanswered or bool(response.get('error')) or not 200 <= response['status'] < 300
                 if response.get('error') == 'request_headers_unsupported':

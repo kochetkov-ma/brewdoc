@@ -230,7 +230,7 @@ class Context:
         if not self.runtime:
             raise NativeError('native runtime allocation failed', resource=True)
         self.lib.JS_SetMemoryLimit(self.runtime, ctypes.c_size_t(-1).value)
-        self.lib.JS_SetMaxStackSize(self.runtime, SCRIPT_STACK)
+        self.lib.JS_SetMaxStackSize(self.runtime, SCRIPT_STACK if guarded_stack else 1048576)
         self.lib.JS_SetCanBlock(self.runtime, False)
         self.context = self.lib.JS_NewContext(self.runtime)
         if not self.context:
