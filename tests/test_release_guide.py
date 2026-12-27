@@ -308,7 +308,7 @@ def test_notes_link_every_section_and_offer_only_admitted_channels(release, caps
         0, "", " | ".join(f"[{title}](#user-content-{name})" for name, title in names), names,
         ['python -m pip install "brewdoc==1.2.3"', 'uv tool install --python 3.12 "brewdoc==1.2.3"',
          'pipx install --python 3.12 "brewdoc==1.2.3"', *npm, "brewdoc --self-check", "brewdoc file.pdf --out file.md"],
-        [*archives, "SHA256SUMS"], ["README.md", "INSTALL.md", "FORMATS.md"], condition, 1), "users must find commands that work"
+        [*archives, "SHA256SUMS", "install.sh"], ["README.md", "INSTALL.md", "FORMATS.md"], condition, 1), "users must find commands that work"
 
 
 def test_notes_refuse_a_navigation_link_that_would_not_scroll(release):

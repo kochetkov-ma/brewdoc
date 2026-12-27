@@ -317,8 +317,10 @@ def prepare(checkout: Path, bundle: Path, native: Path, output: Path, body: Path
     if {path.name for path in npm.iterdir()} != {path.name for path in npm_paths}:
         raise ValueError("npm aggregate has unexpected files")
     paths.extend(npm_paths)
+    script = installer(version, binaries["targets"])
     assets = {path.name: identity(path) for path in paths}
-    if len(assets) != len(paths) or set(assets).intersection(CONTROLS):
+    assets["install.sh"] = {"bytes": len(script), "sha256": hashlib.sha256(script).hexdigest()}
+    if len(assets) != len(paths) + 1 or set(assets).intersection(CONTROLS):
         raise ValueError("Release asset names collide")
     staged_body = identity(body)
     body.read_text(encoding="utf-8")
@@ -333,11 +335,21 @@ def prepare(checkout: Path, bundle: Path, native: Path, output: Path, body: Path
     output.mkdir(parents=True, exist_ok=False)
     for path in paths:
         shutil.copyfile(path, output / path.name)
+    (output / "install.sh").write_bytes(script)
     shutil.copyfile(body, output / "staged-body.md")
     write_json(output / "release-manifest.json", manifest)
     (output / "SHA256SUMS").write_text(checksums(assets), encoding="ascii")
     admit(output, manifest["tag"], source_sha, inspection=inspection)
     return manifest
+
+
+def installer(version: str, records: dict) -> bytes:
+    """Build the version, the targets of the one table and the archive hashes into the install script."""
+    rows = [" ".join((name, row["system"], row["machine"], row.get("libc", "-"), row.get("minimum_libc", "-"),
+                      records[name]["archive"]["sha256"]))
+            for name, row in POLICY["targets"].items() if name in records and row["archive"] == "tar.gz"]
+    script = Path(__file__).with_name("install.sh").read_text(encoding="utf-8")
+    return script.replace("@VERSION@", version).replace("@TARGETS@", "\n".join(rows)).encode("utf-8")
 
 
 def checksums(assets: dict) -> str:
@@ -419,7 +431,7 @@ def admit(folder: Path, tag: str, source_sha: str, *, inspection: dict | None = 
         raise ValueError("Sealed native aggregate identity differs")
     version = manifest["version"]
     inspection = release_inspection(manifest, inspection=inspection)
-    names = {f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz", "binaries.json"}
+    names = {f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz", "binaries.json", "install.sh"}
     builder = helper("build_standalone")
     for target in TARGETS:
         record = binaries["targets"][target]
@@ -448,6 +460,8 @@ def admit(folder: Path, tag: str, source_sha: str, *, inspection: dict | None = 
         raise ValueError("Release directory has missing or unexpected files")
     if {name: identity(folder / name) for name in assets} != assets:
         raise ValueError("Release asset bytes changed")
+    if (folder / "install.sh").read_bytes() != installer(version, binaries["targets"]):
+        raise ValueError("Sealed install script differs from its archives")
     if identity(folder / "staged-body.md") != manifest["body"]:
         raise ValueError("Staged release body changed")
     if (folder / "SHA256SUMS").read_text(encoding="ascii") != checksums(assets):
@@ -922,6 +936,9 @@ def main(argv: list[str] | None = None) -> int:
     reuse.add_argument("--output", type=Path, required=True)
     reuse.add_argument("--tag", required=True)
     reuse.add_argument("--source-sha", required=True)
+    script = commands.add_parser("installer", allow_abbrev=False)
+    script.add_argument("--native", type=Path, required=True, help="folder with the manifest.json of one target")
+    script.add_argument("--output", type=Path, required=True)
     scope = commands.add_parser("ci-scope", allow_abbrev=False)
     scope.add_argument("--checkout", type=Path, required=True)
     scope.add_argument("--base", required=True)
@@ -948,6 +965,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if arguments.operation == "reuse-ci":
         reuse_ci(arguments.checkout, arguments.output, arguments.tag, arguments.source_sha)
+        return 0
+    if arguments.operation == "installer":
+        record = read_json(arguments.native / "manifest.json")
+        arguments.output.write_bytes(installer(record["version"], {record["target"]: record}))
         return 0
     if arguments.operation == "ci-scope":
         selected = ci_scope(arguments.checkout, arguments.base, arguments.head)

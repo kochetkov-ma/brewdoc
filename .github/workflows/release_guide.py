@@ -208,7 +208,7 @@ Standalone bundles include Python. Extract the archive and keep the complete dir
 
 {downloads}
 
-Verify [SHA256SUMS]({base}/SHA256SUMS).
+Verify [SHA256SUMS]({base}/SHA256SUMS). On Linux and macOS [install.sh]({base}/install.sh) downloads, checks and installs the right one.
 
 <a name="documentation"></a>
 ## Documentation
@@ -302,7 +302,7 @@ def check_document(name: str, text: str, version: str, policy: dict, *, maintain
     """Refuse a page with versions, addresses or files of another release and name each of them."""
     assets = {f"brewdoc-{version}-{target}.{facts['archive']}" for target, facts in policy["targets"].items()}
     assets.update({f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz",
-                   "SHA256SUMS", "binaries.json", "npm-manifest.json", "release-manifest.json"})
+                   "SHA256SUMS", "binaries.json", "npm-manifest.json", "release-manifest.json", "install.sh"})
     assets.update(f"{name}-{version}.tgz" for name in (*policy["npm"]["packages"].values(), policy["npm"]["name"]))
     number = r"(\d+\.\d+\.\d+)"
     # Saved benchmark results stay at the version that they measured.

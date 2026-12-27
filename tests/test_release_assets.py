@@ -598,11 +598,11 @@ def test_release_reuses_the_unchanged_files_of_the_producer(current):
         {name: (number, "sha256:" + hashlib.sha256(payload).hexdigest()) for number, (name, payload) in enumerate(current.transports.items(), 1)}), \
         "the receipt must name the real producer"
     names = [WHEEL, SDIST, "binaries.json", *(row["archive"]["filename"] for row in current.targets.values()), "npm-manifest.json",
-             *(row["filename"] for row in current.npm["packages"])]
+             *(row["filename"] for row in current.npm["packages"]), "install.sh"]
     assert current.manifest == {
         "schema": 1, "repository": "kochetkov-ma/brewdoc", "version": PROJECT_VERSION, "tag": TAG, "source_sha": current.source_sha,
         "assets": {name: RELEASE.identity(current.folder / name) for name in names}, "npm": True, "inspection": current.descriptor,
-        "producer": producer, "body": {"bytes": len(BODY), "sha256": hashlib.sha256(BODY).hexdigest()}}, "the manifest must list ten files"
+        "producer": producer, "body": {"bytes": len(BODY), "sha256": hashlib.sha256(BODY).hexdigest()}}, "the manifest must list every file"
     assert (sorted(path.name for path in current.folder.iterdir()), current.outputs.read_text(encoding="utf-8")) == (
         sorted([*names, "SHA256SUMS", "release-manifest.json", "staged-body.md"]),
         f"version={PROJECT_VERSION}\ntag={TAG}\nsource_sha={current.source_sha}\n"), "nothing else may be uploaded"
@@ -732,6 +732,9 @@ def test_sealed_folder_is_checked_again_before_each_remote_step(tmp_path, github
     identity, package = "Release tag, repository or source differs", "Inspection packet differs from the independent package descriptor"
     rows = {
         "unchanged": ({}, "accepted"), "wheel": ({WHEEL: b"x" * current.uploads[WHEEL]["bytes"]}, "Release asset bytes changed"),
+        "installer": ({"install.sh": b"x" * current.uploads["install.sh"]["bytes"], **manifest(assets=current.manifest["assets"] | {
+            "install.sh": {"bytes": current.uploads["install.sh"]["bytes"], "sha256": hashlib.sha256(
+                b"x" * current.uploads["install.sh"]["bytes"]).hexdigest()}})}, "Sealed install script differs from its archives"),
         "extra file": ({"extra.zip": b"other"}, "Release directory has missing or unexpected files"),
         "body": ({"staged-body.md": b"other"}, "Staged release body changed"), "sums": ({"SHA256SUMS": b"other"}, "Release checksums changed"),
         "no Windows": ({windows: None, **manifest(assets=kept), "SHA256SUMS": RELEASE.checksums(kept).encode()}, "Sealed native archive differs"),
