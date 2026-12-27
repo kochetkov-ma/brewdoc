@@ -63,14 +63,14 @@ concise, complete installation, downloads and documentation sections:
   `pipx install --python 3.12 "brewdoc==0.12.1"`. Replace 0.12.1 with the release
   version and state its declared Python compatibility. Include
   `brewdoc --self-check` and `brewdoc file.pdf --out file.md`.
-- Public npm/npx commands require admission and consumer acceptance on Linux
-  x64/glibc and macOS ARM64. Use `npm install --global brewdoc@0.12.1` and
+- Public npm/npx commands require admission and consumer acceptance on every target of
+  `npm.packages` in `distribution.json`. Use `npm install --global brewdoc@0.12.1` and
   `npx --yes --package brewdoc@0.12.1 brewdoc --self-check` with the release version.
   Staged notes keep their conditional-publication statement and omit npm commands.
   Homebrew stays pending until public formula readback and both-host acceptance;
   support metadata alone does not establish availability.
 - Downloads link every admitted native archive and SHA256SUMS for that exact
-  release. Include Linux x64/glibc, Windows x64 and macOS ARM64 when admitted.
+  release: one for each target of `distribution.json`, beside `install.sh`.
   State that bundles include Python: extract and keep the complete directory,
   then run its `brewdoc` executable (`brewdoc.exe` on Windows). Add no unbound links.
 - Documentation links the same immutable tag's README.md, INSTALL.md and
@@ -89,7 +89,8 @@ rendered anchor behavior or consumer availability.
 |---|---|---|
 | PyPI | Declared Python compatibility | Wheel/sdist bytes, fresh registry installs, API/CLI/self-check |
 | GitHub native | Targets of `distribution.json`: Linux x64 and ARM64/glibc, Alpine x64 and ARM64, Windows x64, macOS ARM64 | Every exact public archive/checksum and native consumer |
-| npm | Linux x64/glibc, macOS ARM64 | Platform packages before main, exact bytes/integrity and npm/npx consumers on both hosts |
+| npm | Every target except Windows x64 | Platform packages before main, exact bytes/integrity and npm/npx consumers on every target |
+| Image on GHCR | `ghcr.io/kochetkov-ma/brewdoc:X.Y.Z` for glibc and `X.Y.Z-alpine` for musl, both for x64 and ARM64 | Read without a login, then the `COPY` line of `INSTALL.md` on all four Linux targets |
 | Homebrew | Linux x64/system glibc 2.28+, macOS 15+ ARM64 | Public formula commits and installed lifecycle/bundle parity on both hosts |
 
 Do not publish Windows npm. Windows uses GitHub native or Python. Homebrew is
@@ -100,7 +101,7 @@ copies no library of the build machine and refuses a file that needs a newer gli
 builds the Alpine archives inside a container, because Actions do not run in Alpine on ARM64. CI verifies each
 Linux archive on more systems with `test_linux_systems.sh` (five for glibc, Alpine 3.22 and 3.25 for musl), including a page that writes its text
 after a timer and needs no website. `test_install_script.sh` then installs the archive with the Dockerfile
-line of `INSTALL.md` in eight plain images. `release_assets.py` fills `install.sh` with the version and the
+line of `INSTALL.md` in eight plain images. The release repeats this with the public `install.sh`. `release_assets.py` fills `install.sh` with the version and the
 archive hashes, so its public address is the pin. If `example.org` is down, the step only warns that HTTPS is not
 verified there. If an image cannot be downloaded, its registry is down: rerun the failed job later, since
 `ci.yml` publishes nothing. If that takes too long, change the address in the script. AlmaLinux, Debian and
@@ -109,11 +110,34 @@ Docker Hub. Amazon Linux in `public.ecr.aws/amazonlinux/amazonlinux` needs a new
 
 PyPI uses OIDC with trusted publisher owner kochetkov-ma, repository brewdoc,
 workflow release.yml and environment pypi. npm requires authorized creation/write
-rights for brewdoc, brewdoc-linux-x64-glibc and brewdoc-darwin-arm64. Retain existing
+rights for brewdoc and every package in `npm.packages` of `distribution.json`. Retain existing
 owner-authorized bootstrap access or separately configured per-package trusted
 publishers; configuration alone does not prove publication. Recheck
 [npm token policy](https://docs.npmjs.com/about-access-tokens/) before using that route.
 Keep credential values out of source, packages, logs and evidence.
+
+### New npm names
+
+`brewdoc-linux-arm64-glibc`, `brewdoc-linux-x64-musl` and `brewdoc-linux-arm64-musl` are new after 0.12.1.
+The main package names every platform package, and anyone can take a name that npm does not have yet.
+So the release sends the main package only after npm shows all the others.
+
+- **Before the tag:** the npm token must be allowed to create packages, not only to write to existing ones. If you
+  are not sure, publish an empty version 0.0.0 of each new name by hand as the owner of `brewdoc`.
+- **If you cannot get a name:** before the tag, remove its row from `npm.packages` in `distribution.json` and from
+  `npm-consumer` in `ci.yml`, and adapt the tests that list the packages. The main package then does not name it.
+  The archive, `install.sh` and the image for that system stay.
+- **If npm refuses a name after the tag:** the job `npm-publish` fails and names it. PyPI is already public, the
+  GitHub release is not. Correct the token or create the name by hand as above, then rerun the failed jobs. They send
+  only what is missing. Do not publish the release files by hand, because the check needs their provenance. If somebody
+  else has the name, release a new version without its row.
+
+### Program image
+
+`image-publish` runs after the GitHub release and never replaces a tag. No other channel waits for the image.
+GitHub makes the new package private, so `image-consumer` fails in the first release. The owner then opens the
+[package settings](https://github.com/users/kochetkov-ma/packages/container/brewdoc/settings), selects Change visibility and
+Public, and reruns the failed job. This works only on the website, and a public package can never become private again.
 
 ## Delivery
 
@@ -159,8 +183,8 @@ bash .github/workflows/test_heavy.sh
 
 Slow, load, fuzz, full-matrix and long end-to-end tests are marked `heavy`. Plain `pytest` and CI skip
 them, `pytest -m heavy` runs only them and `pytest -m ""` runs every test. `test_heavy.sh` needs Docker and
-tests the committed state: the installed wheel here and on Alpine and Debian, the heavy tests here, then the
-whole suite on Debian with four workers. Debian finds defects that macOS hides, for example in the memory
+tests the committed state: the installed wheel here and on Alpine and Debian, on Apple Silicon also `install.sh`
+with new ARM64 archives in the eight plain images, the heavy tests here, then the whole suite on Debian with four workers. Debian finds defects that macOS hides, for example in the memory
 limits of the JavaScript worker. On Apple Silicon the containers run ARM64 Linux, where CI tests only the archives.
 The Debian suite stops after 15 minutes. CI does not check that this script ran, so run it before every tag.
 
@@ -168,7 +192,7 @@ Use Python 3.12.16 (`.python-version`) and Node 26.15.1 ([tool pins](.github/dis
 sdist installations outside the source checkout; source tests do not prove installability.
 CI runs the default tests and the Node launcher suite on Linux, small install, native, npm and JavaScript
 smoke checks, and four actual Windows source DNS lifecycle cases. Native proof covers every target,
-npm proof covers Linux/macOS and JavaScript proof covers Windows, Alpine and Debian on x64.
+npm proof covers every target except Windows and JavaScript proof covers Windows, Alpine and Debian on x64.
 A pull request limited to `docs/` and the [listed files](.github/workflows/release_assets.py) runs only the
 `unit tests` job. Every push to main runs all checks. Tag a fully verified producer commit.
 

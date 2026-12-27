@@ -5,7 +5,7 @@ BrewDoc can be installed as a Python package, with npm or Homebrew, or as a down
 | You have | Use | Works on |
 |---|---|---|
 | Python 3.12 or newer | [pip](#pip), [uv](#uv) or [pipx](#pipx) | Windows, macOS, Linux |
-| Node.js 24.21 to 26 | [npm](#npm-and-npx) | macOS with Apple Silicon, Linux x64 |
+| Node.js 24.21 to 26 | [npm](#npm-and-npx) | macOS with Apple Silicon, Linux x64. After 0.12.1 also Linux ARM64 and Alpine |
 | Homebrew | [Homebrew](#homebrew) | macOS 15 or newer with Apple Silicon, Linux x64 |
 | None of these | [Standalone download](#standalone) or [one line in a Dockerfile](#containers) | Windows x64, macOS with Apple Silicon, Linux x64. After 0.12.1 also Linux ARM64 and Alpine |
 
@@ -192,8 +192,8 @@ It adds `/usr/local/lib/brewdoc` and `/usr/local/bin/brewdoc`. Check it with `RU
 | Windows x64 | Yes | Standalone, for Windows 10 or later, tested on Windows Server 2025 |
 | macOS, Apple Silicon | Yes | Yes, tested on macOS 15 |
 | Linux x64 with glibc (Debian, Ubuntu) | Yes | Yes, with glibc 2.28 or newer: RHEL 8 and 9, Amazon Linux 2023, Debian 12, Ubuntu 22.04 and later |
-| Linux ARM64 with glibc | Yes | Standalone after 0.12.1, with glibc 2.28 or newer |
-| Alpine Linux, x64 and ARM64 | Yes | Standalone after 0.12.1, for Alpine 3.22 or newer |
+| Linux ARM64 with glibc | Yes | Standalone and npm after 0.12.1, with glibc 2.28 or newer |
+| Alpine Linux, x64 and ARM64 | Yes | Standalone and npm after 0.12.1, for Alpine 3.22 or newer |
 | Intel Mac | Not tested and not supported. Web pages convert without scripts | No |
 | Windows ARM64, 32-bit systems | Not supported | No |
 
