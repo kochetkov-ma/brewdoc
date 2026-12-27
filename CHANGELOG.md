@@ -6,7 +6,7 @@ Version numbers from 0.9.1 on link to full release notes and downloads.
 
 ## [0.13.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.13.0) (2026-12-27)
 
-Many more web pages that need scripts show their content, others still fail. [How many](docs/web-javascript.md#the-engine)
+Many more web pages that need scripts show their content: on 20 pages that we know 67 of 112 facts, before 4. Others still fail. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
 **Cost:** 20 recorded pages that need scripts take 4.6 times the processor work of 0.12.1 in total, and 91 instead of 53 MiB of memory (median). Pages that run no scripts take about 5% more, local files about the same. [Measured](docs/speed.md)
 
