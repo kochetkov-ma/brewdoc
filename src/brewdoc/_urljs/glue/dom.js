@@ -114,3 +114,25 @@
   }
   for (const kind of [HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement, HTMLButtonElement, HTMLClasses.HTMLFormElement])
     for (const name of ['checkValidity', 'reportValidity']) setMethod(kind.prototype, name, checkValidity);
+  // core-js gives class lists the iterator of arrays. So they answer by index too, and markup never asks an iterator.
+  const eachToken = saved(Set.prototype.forEach);
+  const tokenText = list => {
+    let text = '';
+    eachToken(list, token => { text += (text && ' ') + token; });
+    return text;
+  };
+  const tokenAt = (list, wanted) => {
+    let index = 0, found = null;
+    eachToken(list, token => { if (index++ === wanted) found = token; });
+    return found;
+  };
+  defineProperty(DOMTokenList.prototype, 'value', { configurable: true, enumerable: true, get() { return tokenText(this); },
+    set(value) { this[OWNER_ELEMENT].className = value; } });
+  setMethod(DOMTokenList.prototype, 'toString', function () { return tokenText(this); });
+  setMethod(DOMTokenList.prototype, 'item', function (index) { return tokenAt(this, asNumber(index)); });
+  for (let index = 0; index < 64; index++)
+    defineProperty(DOMTokenList.prototype, index, { configurable: true, get() { return tokenAt(this, index) ?? undefined; } });
+  const plainAttribute = saved(Element$1.prototype.getAttribute);
+  setMethod(SVGElement$1.prototype, 'getAttribute', function (name) {
+    return name === 'class' ? tokenText(this.classList) : plainAttribute(this, name);
+  });

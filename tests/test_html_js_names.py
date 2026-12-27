@@ -297,6 +297,10 @@ DOM_REPAIRS = {
     "language-names": ("const l=new Intl.Locale('EN-latn-us-u-ca-buddhist'),bad=[];for(const t of ['','e','en_US',7])try{new Intl.Locale(t)}catch(e){bad.push(e.name)}"
         "out([l.language,l.script,l.region,l.baseName,String(l),String(new Intl.Locale('pt',{region:'br'})),bad])",
         ["en", "Latn", "US", "en-Latn-US", "en-Latn-US-u-ca-buddhist", "pt-BR", ["RangeError"] * 3 + ["TypeError"]]),
+    "class-list-of-core-js": ("const d=document.createElement('div'),proto=d.classList.constructor.prototype;Object.defineProperty(proto,Symbol.iterator,"
+        "{configurable:true,value:Array.prototype.values});d.innerHTML='<b class=\"x y\"></b><svg class=\"z\"></svg>';const [b,s]=d.children;b.classList.add('w');"
+        "out([d.innerHTML,!!d.querySelector('.y'),b.className,String(b.classList),[...b.classList],b.classList.item(1),b.classList.item(3),s.getAttribute('class')])",
+        ['<b class="x y w"></b><svg class="z"></svg>', True, "x y w", "x y w", ["x", "y", "w"], "y", None, "z"]),
     "form-validity": ("const d=document.createElement('div');d.innerHTML='<form><input required><select></select></form>';const [f]=d.children,[i,s]=f.children,seen=[];"
         "i.addEventListener('invalid',e=>seen.push(e.type));seen.push(f.checkValidity(),i.validity.valueMissing,i.validity.valid);i.value='x';seen.push(f.reportValidity());"
         "s.setCustomValidity('Sold out');out([...seen,s.checkValidity(),s.validity.customError,s.validationMessage,s.validity instanceof ValidityState])",
