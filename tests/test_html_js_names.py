@@ -203,6 +203,8 @@ NAMES = {
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
 COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
              "disconnectedCallback(){seen.push('-'+this.id)}});")
+ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
+         "seen=[],see=()=>seen.push(d.textContent);")
 DOM_REPAIRS = {
     "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
         "e=>seen.push(name+' '+e.eventPhase),capture);on('body',document.body);on('body-capture',document.body,true);on('p',p);"
@@ -359,6 +361,28 @@ DOM_REPAIRS = {
     # zone.js wraps an observer by the members that `for in` finds on it.
     "members-of-classes-are-listed": ("const o=new IntersectionObserver(()=>{}),seen=[];for(const name in o)if(/^(observe|disconnect|constructor)$/.test(name))seen.push(name);"
         "out(seen.sort())", ["disconnect", "observe"]),
+    # An old snippet for browsers without `remove`, and a component with its own `remove`.
+    "page-replaces-remove": (ITEMS + "customElements.define('x-row',class extends HTMLElement{remove(){this.gone=1}});Element.prototype.remove=function(){this.parentNode"
+        ".removeChild(this)};d.append(a);d.insertBefore(c,b);d.removeChild(b);see();d.innerHTML='<x-row>4</x-row>';d.textContent='new';see();out(seen)",
+        ["31", "new"]),
+    "nodes-beside-themselves": (ITEMS + "b.before(b);b.after(b);b.replaceWith(b);see();c.before(...[...d.children].reverse());see();"
+        "c.after(a,c,'x');see();b.before(a,'y',b);see();a.replaceWith(c,a);see();d.append(b,a);see();d.prepend(b,'z');see();d.replaceChildren(b,a);see();"
+        "a.insertAdjacentElement('afterend',a);a.insertAdjacentHTML('beforeBegin','<i>4</i>');see();const f=document.createDocumentFragment();f.append(b,a);"
+        "a.after(b);d.append(f);see();d.replaceChild(b,b);d.replaceChild(a,b);see();out(seen)",
+        ["123", "321", "13x2", "3x1y2", "x31y2", "x3y21", "2zx3y1", "21", "241", "412", "41"]),
+    "nodes-out-of-a-template": ("const t=document.createElement('template'),d=document.createElement('div');t.innerHTML='<b>1</b><i>2</i>';"
+        "while(t.content.firstChild)d.append(t.content.firstChild);const seen=[d.innerHTML,t.innerHTML];t.innerHTML='<u>3</u>';d.append(t.content);out([...seen,d.textContent])",
+        ["<b>1</b><i>2</i>", "", "123"]),
+    "place-that-no-node-can-take": (ITEMS + "const p=document.createElement('p'),t=document.createElement('template');for(const work of [()=>a.append(d),()=>a.insertBefore(a,null),"
+        "()=>d.replaceChild(d,a),()=>t.content.append(t),()=>d.insertBefore(a,p),()=>d.removeChild(p),()=>d.replaceChild(a,p),()=>d.appendChild('x'),"
+        "()=>a.insertAdjacentHTML('middle','x')])try{work();seen.push('done')}catch(e){seen.push(e.name)}see();out(seen)",
+        ["HierarchyRequestError"] * 4 + ["NotFoundError"] * 3 + ["TypeError", "SyntaxError", "123"]),
+    "component-that-moves": (ITEMS + "customElements.define('x-row',class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}disconnectedCallback(){seen.push('-'+this.id);"
+        "document.getElementById('gone')?.remove()}});d.innerHTML='<x-row id=x><x-row id=y></x-row></x-row><b id=gone></b>3';d.insertBefore(d.firstChild,d.children[1]);"
+        "see();d.append(d.firstChild);see();out([...seen,d.innerHTML])",
+        ["+x", "+y", *["-x", "+x", "-y", "+y", "3"] * 2, '3<x-row id="x"><x-row id="y"></x-row></x-row>']),
+    "list-with-a-new-node-before-its-last-place": (ITEMS + "const l=d.childNodes,p=document.createElement('p');see(l[1]);d.insertBefore(p,l[1]);out([l[1]===p,l[2]===b,l[3]===c,l[0]===a])",
+        [True, True, True, True]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
