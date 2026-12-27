@@ -158,7 +158,7 @@
   };
   URL.revokeObjectURL = () => {};
 
-  // Times of the page. Every step of the loading that is over took no time.
+  // Times of the page. Steps of the loading take fixed times, because pages wait until a step has a time above 0.
   const timeline = [];
   class PerformanceEntry {
     constructor(name, entryType, startTime, duration, more) {
@@ -171,15 +171,20 @@
     domInteractive: 'interactive', domContentLoadedEventStart: 'interactive', domContentLoadedEventEnd: 'interactive',
     domComplete: 'complete', loadEventStart: 'complete', loadEventEnd: 'complete', unloadEventStart: 'never',
     unloadEventEnd: 'never', redirectStart: 'never', redirectEnd: 'never' };
-  const isOver = step => !step || pageDocument.readyState === 'complete' && step !== 'never' ||
-    pageDocument.readyState === 'interactive' && step === 'interactive';
+  const timeOfStep = name => {
+    const step = timingNames[name], state = pageDocument.readyState;
+    if (!step) return name === 'navigationStart' ? 0 : 1;
+    return step === 'interactive' && state !== 'loading' ? 2 : step === 'complete' && state === 'complete' ? 3 : 0;
+  };
   function installTimes(performance) {
-    const timing = {};
-    for (const [name, step] of entries(timingNames))
-      defineProperty(timing, name, { enumerable: true, get: () => isOver(step) ? born : 0 });
+    const timing = {}, spent = name => ({ enumerable: true, configurable: true, get: () => timeOfStep(name) });
+    for (const name of ownNamesOf(timingNames))
+      defineProperty(timing, name, { enumerable: true, get: () => name === 'navigationStart' || timeOfStep(name) ? born + timeOfStep(name) : 0 });
+    defineProperty(timing, 'toJSON', { value: () => ({ ...timing }) });
     const loading = new PerformanceEntry(route.href, 'navigation', 0, 0, { initiatorType: 'navigation', type: 'navigate',
       redirectCount: 0, nextHopProtocol: '', transferSize: 0, encodedBodySize: 0, decodedBodySize: 0 });
-    for (const name of ownNamesOf(timingNames)) if (name !== 'navigationStart' && name !== 'domLoading') loading[name] = 0;
+    for (const name of ownNamesOf(timingNames)) if (name !== 'navigationStart' && name !== 'domLoading') defineProperty(loading, name, spent(name));
+    defineProperty(loading, 'duration', spent('loadEventEnd'));
     timeline.push(loading);
     const named = (name, type) => timeline.filter(entry => entry.name === name && (type === undefined || entry.entryType === type));
     const forget = type => name => {
@@ -194,11 +199,11 @@
     const moment = (mark, usual) => {
       if (mark === undefined || mark === null) return usual;
       if (typeof mark === 'number') return mark;
-      const name = asString(mark), step = ownDescriptor(timingNames, name)?.value;
+      const name = asString(mark);
       // The name of a loading step stands for its time. Next.js measures from `navigationStart`.
-      if (step !== undefined) {
-        if (!isOver(step)) throw new PageException('step is not over', 'InvalidAccessError');
-        return 0;
+      if (hasOwn(timingNames, name)) {
+        if (!timing[name]) throw new PageException('step is not over', 'InvalidAccessError');
+        return timeOfStep(name);
       }
       const found = named(name, 'mark').at(-1);
       if (!found) throw new PageException('mark is unknown', 'SyntaxError');
@@ -208,12 +213,12 @@
       timing, navigation: { type: 0, redirectCount: 0 },
       getEntries: () => [...timeline], getEntriesByName: (name, type) => named(asString(name), type),
       getEntriesByType: type => timeline.filter(entry => entry.entryType === asString(type)),
-      mark(name, given = {}) {
-        const start = given.startTime ?? readClock();
-        return note(name, 'mark', start, start, given.detail);
+      mark(name, given) {
+        const start = given?.startTime ?? readClock();
+        return note(name, 'mark', start, start, given?.detail);
       },
       measure(name, from, to) {
-        const given = from !== null && typeof from === 'object' ? from : { start: from, end: to };
+        const given = from !== null && typeof from === 'object' ? { end: to, ...from } : { start: from, end: to };
         const end = given.end === undefined && given.duration !== undefined ? moment(given.start, 0) + given.duration
           : moment(given.end, readClock());
         const start = given.start === undefined && given.duration !== undefined ? end - given.duration : moment(given.start, 0);
@@ -231,23 +236,50 @@
     takeRecords() { return []; }
   }
 
-  // SHA-256 as in FIPS 180-4. Its constants are the first bits of square and cube roots of primes.
-  const shaRoots = [], shaStart = [];
-  for (let number = 2; shaRoots.length < 64; number++) {
+  // SHA as in FIPS 180-4. Its constants are the first bits of square and cube roots of primes.
+  const shaRoots = [], shaStart = [], primes = [];
+  for (let number = 2; primes.length < 80; number++) {
     let prime = true;
     for (let part = 2; part * part <= number; part++) prime &&= number % part !== 0;
     if (!prime) continue;
+    primes.push(number);
+    if (shaRoots.length === 64) continue;
     if (shaStart.length < 8) shaStart.push(number ** 0.5 * 4294967296 | 0);
     shaRoots.push(number ** (1 / 3) * 4294967296 | 0);
   }
-  function sha256(bytes) {
-    const filled = new Uint8Array((bytes.length + 72 >> 6) * 64), view = new DataView(filled.buffer), hash = [...shaStart], w = [];
-    const turn = (word, by) => word >>> by | word << 32 - by;
+  const turn = (word, by) => word >>> by | word << 32 - by;
+  // Fill up the last block of 64 or 128 bytes with a mark and the length in bits.
+  const padded = (bytes, size) => {
+    const filled = new Uint8Array(Math.ceil((bytes.length + 1 + size / 8) / size) * size), view = new DataView(filled.buffer);
     filled.set(bytes);
     filled[bytes.length] = 128;
     view.setUint32(filled.length - 8, Math.floor(bytes.length / 536870912));
     view.setUint32(filled.length - 4, bytes.length << 3 >>> 0);
-    for (let block = 0; block < filled.length; block += 64) {
+    return view;
+  };
+  const digestOf = words => {
+    const result = new DataView(new ArrayBuffer(4 * words.length));
+    for (let index = 0; index < words.length; index++) result.setInt32(4 * index, words[index]);
+    return result.buffer;
+  };
+  function sha1(bytes) {
+    const view = padded(bytes, 64), hash = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0], w = [];
+    for (let block = 0; block < view.byteLength; block += 64) {
+      let [a, b, c, d, e] = hash;
+      for (let index = 0; index < 80; index++) {
+        w[index] = index < 16 ? view.getInt32(block + 4 * index) : turn(w[index - 3] ^ w[index - 8] ^ w[index - 14] ^ w[index - 16], 31);
+        const mixed = index < 20 ? (b & c | ~b & d) + 0x5a827999 : index < 40 ? (b ^ c ^ d) + 0x6ed9eba1
+          : index < 60 ? (b & c | b & d | c & d) + 0x8f1bbcdc : (b ^ c ^ d) + 0xca62c1d6;
+        const first = turn(a, 27) + mixed + e + w[index] | 0;
+        e = d; d = c; c = turn(b, 2); b = a; a = first;
+      }
+      hash[0] = hash[0] + a | 0; hash[1] = hash[1] + b | 0; hash[2] = hash[2] + c | 0; hash[3] = hash[3] + d | 0; hash[4] = hash[4] + e | 0;
+    }
+    return digestOf(hash);
+  }
+  function sha256(bytes) {
+    const view = padded(bytes, 64), hash = [...shaStart], w = [];
+    for (let block = 0; block < view.byteLength; block += 64) {
       let [a, b, c, d, e, f, g, h] = hash;
       for (let index = 0; index < 64; index++) {
         const one = w[index - 15], two = w[index - 2];
@@ -259,14 +291,61 @@
       }
       [a, b, c, d, e, f, g, h].forEach((word, index) => { hash[index] = hash[index] + word | 0; });
     }
-    const result = new DataView(new ArrayBuffer(32));
-    hash.forEach((word, index) => result.setInt32(4 * index, word));
-    return result.buffer;
+    return digestOf(hash);
   }
+  // The first 64 bits behind the point of a square or cube root, as two halves. The number alone is not exact enough.
+  const longRoot = (prime, power) => {
+    const whole = BigInt(prime) << 64n * power;
+    let root = BigInt(Math.floor(prime ** (1 / asNumber(power)) * 1125899906842624)) << 14n;
+    for (let round = 0; round < 3; round++) root -= (root ** power - whole) / (power * root ** (power - 1n));
+    while (root ** power > whole) root--;
+    while ((root + 1n) ** power <= whole) root++;
+    return [asNumber(root >> 32n & 0xffffffffn) | 0, asNumber(root & 0xffffffffn) | 0];
+  };
+  let longRoots;
+  // A word of 64 bits is a high and a low half, because big integers take five times as long.
+  function sha512(bytes, skipped, size) {
+    longRoots ??= primes.flatMap(prime => longRoot(prime, 3n));
+    const view = padded(bytes, 128), hash = primes.slice(skipped, skipped + 8).flatMap(prime => longRoot(prime, 2n)), w = [];
+    const carry = low => low / 4294967296 | 0;
+    for (let block = 0; block < view.byteLength; block += 128) {
+      for (let index = 0; index < 32; index++) w[index] = view.getInt32(block + 4 * index);
+      for (let index = 32; index < 160; index += 2) {
+        const oneHigh = w[index - 30], one = w[index - 29], twoHigh = w[index - 4], two = w[index - 3];
+        const low = (((one >>> 1 | oneHigh << 31) ^ (one >>> 8 | oneHigh << 24) ^ (one >>> 7 | oneHigh << 25)) >>> 0) + (w[index - 13] >>> 0) +
+          (((two >>> 19 | twoHigh << 13) ^ (twoHigh >>> 29 | two << 3) ^ (two >>> 6 | twoHigh << 26)) >>> 0) + (w[index - 31] >>> 0);
+        w[index] = ((oneHigh >>> 1 | one << 31) ^ (oneHigh >>> 8 | one << 24) ^ oneHigh >>> 7) + w[index - 14] +
+          ((twoHigh >>> 19 | two << 13) ^ (two >>> 29 | twoHigh << 3) ^ twoHigh >>> 6) + w[index - 32] + carry(low) | 0;
+        w[index + 1] = low | 0;
+      }
+      let [aHigh, a, bHigh, b, cHigh, c, dHigh, d, eHigh, e, fHigh, f, gHigh, g, hHigh, h] = hash;
+      for (let index = 0; index < 160; index += 2) {
+        const low = (h >>> 0) + (((e >>> 14 | eHigh << 18) ^ (e >>> 18 | eHigh << 14) ^ (eHigh >>> 9 | e << 23)) >>> 0) +
+          ((e & f ^ ~e & g) >>> 0) + (longRoots[index + 1] >>> 0) + (w[index + 1] >>> 0);
+        const high = hHigh + ((eHigh >>> 14 | e << 18) ^ (eHigh >>> 18 | e << 14) ^ (e >>> 9 | eHigh << 23)) +
+          (eHigh & fHigh ^ ~eHigh & gHigh) + longRoots[index] + w[index] + carry(low) | 0;
+        const sum = (((a >>> 28 | aHigh << 4) ^ (aHigh >>> 2 | a << 30) ^ (aHigh >>> 7 | a << 25)) >>> 0) + ((a & b ^ a & c ^ b & c) >>> 0) + (low >>> 0);
+        const sumHigh = ((aHigh >>> 28 | a << 4) ^ (a >>> 2 | aHigh << 30) ^ (a >>> 7 | aHigh << 25)) +
+          (aHigh & bHigh ^ aHigh & cHigh ^ bHigh & cHigh) + high + carry(sum) | 0;
+        const next = (d >>> 0) + (low >>> 0);
+        hHigh = gHigh; h = g; gHigh = fHigh; g = f; fHigh = eHigh; f = e; eHigh = dHigh + high + carry(next) | 0; e = next | 0;
+        dHigh = cHigh; d = c; cHigh = bHigh; c = b; bHigh = aHigh; b = a; aHigh = sumHigh; a = sum | 0;
+      }
+      const now = [aHigh, a, bHigh, b, cHigh, c, dHigh, d, eHigh, e, fHigh, f, gHigh, g, hHigh, h];
+      for (let index = 0; index < 16; index += 2) {
+        const low = (hash[index + 1] >>> 0) + (now[index + 1] >>> 0);
+        hash[index] = hash[index] + now[index] + carry(low) | 0;
+        hash[index + 1] = low | 0;
+      }
+    }
+    return digestOf(hash.slice(0, size));
+  }
+  const digests = { __proto__: null, 'SHA-1': sha1, 'SHA-256': sha256, 'SHA-384': bytes => sha512(bytes, 8, 12), 'SHA-512': bytes => sha512(bytes, 0, 16) };
   const subtle = {
     digest: (kind, data) => settled(() => {
-      if (asString(kind?.name ?? kind).toUpperCase() !== 'SHA-256') throw new PageException('only SHA-256 supported', 'NotSupportedError');
-      return sha256(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data));
+      const work = digests[asString(kind?.name ?? kind).toUpperCase()];
+      if (!work) throw new PageException('digest not supported', 'NotSupportedError');
+      return work(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data));
     })
   };
 

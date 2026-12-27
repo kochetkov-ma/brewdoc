@@ -46,13 +46,20 @@
   const toBase64 = btoa;
   class FileReader extends DOMEventTarget {
     readyState = 0; result = null; error = null;
+    onloadstart = null; onprogress = null; onload = null; onabort = null; onerror = null; onloadend = null;  // zone.js looks for them.
     #read(blob, change) {
       if (!(blob instanceof Blob)) throw new NativeTypeError('blob required');
       this.readyState = 1;
       promiseThen(blob.arrayBuffer(), buffer => {
+        const total = buffer.byteLength, say = (type, loaded) => {
+          try { tell(this, type, { lengthComputable: true, loaded, total }); } catch (reason) { fail(reason); }
+        };
+        say('loadstart', 0);
+        if (total) say('progress', total);
         this.result = change(buffer);
         this.readyState = 2;
-        try { for (const type of ['load', 'loadend']) tell(this, type); } catch (reason) { fail(reason); }
+        say('load', total);
+        say('loadend', total);
       });
     }
     readAsText(blob) { this.#read(blob, buffer => new TextDecoder().decode(buffer)); }
