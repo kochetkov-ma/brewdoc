@@ -184,6 +184,9 @@ DOM_REPAIRS = {
     "live-children": ("const d=document.createElement('div'),c=d.children,n=d.childNodes;d.append('a',document.createElement('i'));"
         "const grown=[c.length,n.length,c[0]===d.lastChild];d.textContent='';out([grown,c.length,n.length,c===d.children,n===d.childNodes])",
         [[1, 2, True], 0, 0, True, True]),
+    "attributes-of-a-custom-element": ("const seen=[];customElements.define('x-seen',class extends HTMLElement{static get observedAttributes(){"
+        "seen.push('asked');return ['n']}attributeChangedCallback(...change){seen.push(change.slice(0,3))}});seen.push('defined');"
+        "document.createElement('x-seen').setAttribute('n','1');out(seen)", ["asked", "defined", ["n", None, "1"]]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
