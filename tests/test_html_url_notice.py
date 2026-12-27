@@ -24,6 +24,9 @@ SHARE = '<div class="share-buttons"><span>Share on</span><a href="https://social
 
 POLICY = "".join("<h3>%s</h3><p>We use cookies to remember your choice. You can reject them at any time.</p>" % title
                  for title in ("What cookies are", "Which cookies we use", "Third parties", "Contact") * 4)
+CHOICES = "".join("<h3>%s cookies</h3><p>These cookies are set by our site and by partners. They remember what you chose and expire after a number "
+                  "of days. Without them parts of the site do not work.</p><label><input type=checkbox> On</label>" % name
+                  for name in ("Necessary", "Statistics", "Marketing", "Preference", "Media", "Chat"))
 LINKS = "".join('<p><a href="/%s">%s</a></p>' % (name, name)
                 for name in ("Install", "Usage", "Files", "Options", "Limits", "Errors", "Changes"))
 
@@ -90,6 +93,8 @@ CONTENT = {
     "news in a social block": '<div class="social"><a href="https://a.example.org/1">Festival opens on Friday</a></div>',
     "own posts in a social block": '<div class="social"><a href="/post">Festival</a></div>',
     "long cookie policy": '<div class="cookie-policy"><h2>Cookie policy</h2>%s<button>Cookie settings</button></div>' % POLICY,
+    "cookie policy with a field for each title": '<main><div class="cookie-policy"><h2>Cookie policy</h2><p>We use cookies on this site. You can '
+                                                 'accept or decline each kind.</p>%s<button>Save</button></div></main>' % CHOICES,
     "cookie policy without a title": '<div class="cookies-page">%s</div>' % POLICY,
     "guide to a law": '<div class="gdpr"><h2>GDPR for shops</h2><p>Shops ask for consent before they use cookies. Fines are high.</p></div>',
     "consent to a study": '<div class="consent-form"><h2>Study</h2><p>I agree to eat cookies for four weeks.</p><button>Agree</button></div>',

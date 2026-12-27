@@ -205,9 +205,9 @@
     break;
   }
   // Lists of all matching elements below a node stay current too. Each keeps its size and one place in the links with the
-  // number of hits up to it. A change tells the eight lists read last how many hits it moves, so loops over them stay linear.
-  const found = hostList(), LISTS = 8, STEPS = 256, UNREAD = 16;
-  let unread = 0, treeChanges = 0;
+  // number of hits up to it. A change tells the lists read last how many hits it moves, so loops over them stay linear.
+  const found = hostList(), LISTS = 32, STEPS = 256, UNREAD = 256;
+  let unread = 0, treeChanges = 0, classChanges = 0, reads = 0;
   const inside = (root, node, limit) => {
     for (node = node.parentNode; node && limit-- > 0; node = node.parentNode) {
       if (node === root) return true;
@@ -222,22 +222,26 @@
     return node;
   };
   class FoundList extends ChildList {
-    constructor(parent, name, fits) { super(parent, true); this.name = name; this.fits = fits; this.known = false; }
+    constructor(parent, name, fits) { super(parent, true); this.name = name; this.fits = fits; this.known = false; this.used = 0; this.seen = -1; }
     forget() { this.size = -1; this.at = 0; this.node = this.parent; }
     fresh() {
       unread = 0;
+      this.used = ++reads;
       if (this.known) return this;
-      this.forget();
+      if (this.seen !== treeChanges + classChanges) this.forget();
       if (building) return this;
-      if (found.length === LISTS) {
-        found[0].known = false;
-        for (let index = 1; index < LISTS; index++) found[index - 1] = found[index];
-        found.length--;
+      if (found.length < LISTS) found.push(this);
+      else {
+        let place = 0;
+        for (let index = 1; index < LISTS; index++) if (found[index].used < found[place].used) place = index;
+        found[place].leave();
+        found[place] = this;
       }
-      found.push(this);
       this.known = true;
       return this;
     }
+    // A list that makes room for another stays right until the next change.
+    leave() { this.known = false; this.seen = treeChanges + classChanges; }
     isHit(node) { return node.nodeType === 1 && node !== this.parent && this.fits(node); }
     after(node) {
       if (isTemplate(this.parent)) return null;
@@ -345,8 +349,9 @@
   // A new class moves an element in or out of the lists that ask for classes.
   let changing = null, mixed = false;
   const classChange = (element, work) => {
+    classChanges++;
     if (changing) { if (changing !== element) mixed = true; return work(); }
-    if (++unread > UNREAD) { forgetFound(); return work(); }
+    if (++unread > UNREAD) forgetFound();
     changing = element;
     mixed = false;
     const lists = hostList();
@@ -354,6 +359,7 @@
       if (startsWith(found[index].name, 'class ')) lists.push({ __proto__: null, list: found[index], was: found[index].isHit(element) });
     try { return work(); } finally {
       changing = null;
+      classChanges++;
       for (let index = 0; index < lists.length; index++) {
         const { list, was } = lists[index], hits = list.isHit(element) - was;
         if (!hits || !list.known) continue;
@@ -368,7 +374,7 @@
     for (const name of names) {
       const field = ownDescriptor(owner, name), key = field?.set ? 'set' : 'value', act = field?.[key];
       if (act) defineProperty(owner, name, { ...field, [key](...given) {
-        const element = found.length ? elementOf(this, given[0]) : null;
+        const element = reads ? elementOf(this, given[0]) : null;
         return element ? classChange(element, () => applyFunction(act, this, given)) : applyFunction(act, this, given);
       } });
     }

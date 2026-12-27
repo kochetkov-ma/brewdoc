@@ -260,11 +260,12 @@
     this.parentNode?.insertBefore(rest, this.nextSibling);
     return rest;
   });
-  for (const [name, { prototype }, make] of [['Text', Text$1, 'createTextNode'], ['Comment', Comment$2, 'createComment'],
-    ['DocumentFragment', DocumentFragment$1, 'createDocumentFragment']]) {
+  for (const [name, { prototype }, make] of [['Text', Text$1, text => pageDocument.createTextNode(asString(text))],
+    ['Comment', Comment$2, text => pageDocument.createComment(asString(text))],
+    ['DocumentFragment', DocumentFragment$1, () => pageDocument.createDocumentFragment()]]) {  // LinkeDOM gives this one the document.
     const kind = { [name]: function (data = '') {
       if (!new.target) throw new NativeTypeError('constructor requires new');
-      const made = pageDocument[make](asString(data));
+      const made = make(data);
       return new.target === kind ? made : setPrototype(made, new.target.prototype);
     } }[name];
     kind.prototype = prototype;

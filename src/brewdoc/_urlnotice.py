@@ -48,6 +48,8 @@ _WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9
 # A button or a link home says this much at most, and so many of them may stand beside a notice.
 _LABEL_WORDS, _LABELS = 6, 3
 _CONSENT_WORDS = 60
+# A longer text about cookies is a policy, which is content.
+_NOTICE_WORDS = 200
 _CONSENT_NAMES = ("cookie", "consent", "gdpr", "onetrust")
 _SHARE_NAMES = frozenset({"addtoany", "share", "sharedaddy", "sharing", "social"})
 _PATH_NAMES = frozenset({"breadcrumb", "breadcrumbs", "pagination"})
@@ -97,6 +99,8 @@ def _asks_consent(node) -> bool:
     if not (any(name.startswith(_CONSENT_NAMES) for name in htmltext._names(node)) or htmltext._role(node) in _DIALOGS):
         return False
     text = node.text(separator=" ")
+    if len(_WORD.findall(text)) > _NOTICE_WORDS:
+        return False
     sentences = [part for part in _SENTENCE_END.split(text) if part.strip()]
     controls = len(node.css("button, [role=button], input"))
     return (any(_COOKIES.search(part) and _USES.search(part) for part in sentences) and bool(_AGREE.search(text))

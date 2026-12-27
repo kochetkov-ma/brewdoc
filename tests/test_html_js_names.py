@@ -607,16 +607,22 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
         "found-by-tag": "const l=d.getElementsByTagName('b');for(let i=0;i<5000;i++){l[0].remove();n+=l.length>0}",
         "found-by-class": "const l=d.getElementsByClassName('row');for(let i=0;i<2500;i++)d.children[i].className='row';while(l.length){l[0].classList.remove('row');n++}",
         "remove-from-the-start": "while(d.childNodes.length){d.removeChild(d.childNodes[0]);n++}",
-        "write-a-long-value": "d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000",
+        "found-in-each-card": "for(let i=8000;i<10000;i++)d.children[i].innerHTML='<p class=a></p><p class=z></p>';const l=d.getElementsByTagName('b');"
+                              "for(let i=8000;i<10000;i++){l[i].getElementsByClassName('a')[0].textContent='1';l[i].getElementsByClassName('z')[0].textContent='2'}n=d.textContent.length",
+        "ten-lists-in-turn": "const all=[...'bpiuaqstem'].map(name=>d.getElementsByTagName(name));for(let i=0;i<1200;i++){for(const l of all)n+=!!l[i];d.append('')}",
+        "forty-lists-in-turn": "const all=[...Array(40).keys()].map(k=>d.getElementsByTagName(k?'x'+k:'b'));for(let i=0;i<1200;i++)for(const l of all)n+=!!l[i]",
+        "changes-between-reads": "const l=d.getElementsByTagName('b');for(let i=8000;i<10000;i++){const c=l[i];for(let k=0;k<20;k++)c.append('')}n=l.length",
+        "copy-a-fragment": "const t=document.createElement('template');t.innerHTML='<i></i>';document.body.append(d);for(let i=0;i<1200;i++)n+=t.content.cloneNode(true).childNodes.length;d.remove()",
+        "write-a-long-value": "d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000",
     }
     source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b'),seen=[];"
               "for(let i=0;i<10000;i++)d.append(make())</script>%s</body></html>" % "".join(
-                  "<script>{let n=0;%s;seen.push(n);document.querySelector('p').textContent=seen}</script>" % code for code in loops.values()))
+                  "<script>{let n=0;while(d.childNodes.length<10000)d.append(make());%s;seen.push(n);document.querySelector('p').textContent=seen}</script>" % code for code in loops.values()))
     # WHEN each loop runs as one step, whose processor time is limited
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
     # THEN no loop reaches the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
-        "10000,20000,10000,5000,2500,5000,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
+        "10000,20000,10000,5000,2500,10000,4000,2400,1200,10000,1200,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"
