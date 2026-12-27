@@ -972,14 +972,14 @@ def _furniture(roots: list, landmarks: dict) -> set:
             if not size:
                 continue
             if 2 * size <= text and (node.mem_id in early or node.tag in _SECTIONS and (
-                    node.tag in ("aside", "footer") or not marks & _TITLE and _names(node) & names
+                    node.tag == "footer" or not marks & _TITLE and _names(node) & names
                     or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
                         and node.tag not in ("table", "td", "th"))
                     or not is_list and (node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size
                                         or _is_card_row(node, measures)))):
                 found.add(node.mem_id)
                 cut += size
-            else:
+            elif node.tag != "blockquote":             # a quote and the line that names its source stay whole
                 pending.extend(_children(node))
     return found if 2 * cut <= text else set()
 

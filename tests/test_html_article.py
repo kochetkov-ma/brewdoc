@@ -104,6 +104,11 @@ PAGES = {
         '<div id="share-box"><h1>Kept</h1></div><footer>Foot</footer>'
         '<div id="comments"><p>Nice</p></div></article>',
         "The long story\n\nFact\n\n### Kept", 3, 0, False),
+    "source of a quote and notes at the side inside the article": (
+        '<article><p>The long story of the day</p><blockquote><p>Rain!</p><footer class="blockquote-footer"><a href="/a">Ann'
+        '</a></footer></blockquote><aside><p>Take care</p></aside><aside class="related"><p>Next</p></aside>'
+        '<aside><p><a href="/n">More</a></p></aside></article>',
+        "The long story of the day\n\n> Rain!\n>\n> [Ann](/a)\n\nTake care", 4, 0, False),
     "sections with an id made from their heading": (
         '<main><p>The long story of cookies and other works</p><section id="cookies"><h2>Cookies</h2></section>'
         '<section id="related-work" class="level2"><h2>Works</h2></section>'
