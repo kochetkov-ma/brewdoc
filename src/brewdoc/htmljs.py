@@ -949,11 +949,18 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def keep():
             """Save the page whenever it shows more text than before, because later scripts may empty it."""
             nonlocal fullest, most
-            steps, overrun = native.steps, native.overrun
             try:
                 size = shown()
+            except NativeError as exc:
+                if exc.fallback != 'dom':
+                    raise  # A getter of the page can run here, and a limit that it hits ends the page as in any task.
+                return
+            if 4 * size <= 5 * most:
+                return  # A copy for every small addition would use up the time of the page.
+            steps, overrun = native.steps, native.overrun
+            try:
                 # The copy exists twice for a moment, and it must never use up the memory of the page.
-                if size > most and native.allocated_bytes + 4 * len(fullest['html'] if fullest else source) < _KEEP_BELOW:
+                if native.allocated_bytes + 4 * len(fullest['html'] if fullest else source) < _KEEP_BELOW:
                     fullest, most = page(), size
             except NativeError:
                 # Page code cannot run here, so only this copy failed. Limits that the page hit stop its next task.
