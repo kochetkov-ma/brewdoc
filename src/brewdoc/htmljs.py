@@ -903,7 +903,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Untrace')
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def reached_limit():

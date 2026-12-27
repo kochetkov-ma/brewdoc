@@ -52,12 +52,28 @@
         return applyFunction(plainNumber, this, []);
       }
     };
+    // The engine compares by code numbers, which puts accents and small letters behind all others.
+    // A sort asks thousands of times for the same order, so the last one is kept.
+    const plainCompare = String.prototype.localeCompare;
+    let order = new Collator(), asked = '';
+    setMethod(String.prototype, 'localeCompare', function (other, locales, options) {
+      try {
+        const wanted = locales === undefined && options === undefined ? ''
+          : `${locales}|${options?.numeric}|${options?.sensitivity}|${options?.usage}|${options?.caseFirst}|${options?.ignorePunctuation}`;
+        if (wanted !== asked) { order = new Collator(locales, options); asked = wanted; }
+        return order.compare(this, other);
+      } catch {
+        markFormat('option', 'Collator');
+        return applyFunction(plainCompare, this, [other]);
+      }
+    });
     // LinkeDOM gives every SVG element one class, so no element is an instance of this one.
     expose('SVGAElement', class SVGAElement {});
     for (const [name, value] of entries({ TextEncoder, TextDecoder, structuredClone, AbortSignal, AbortController, Request,
       MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, IntersectionObserverEntry, ResizeObserver,
       crypto })) expose(name, value);
-    pseudos['popover-open'] = () => false;  // The selector library throws on this name.
+    pseudos['popover-open'] = () => false;  // The selector library throws on this name and on the next.
+    pseudos.defined = node => !matches(/-/, rawAttribute(node, 'is') || node.localName) || !!weakGet(customElements, node);
     const implementation = {
       hasFeature: () => true,
       createHTMLDocument(title) {
@@ -115,7 +131,6 @@
     const createElement = Function.call.bind(pageDocument.createElement);
     const appendChild = Function.call.bind(ParentNode.prototype.appendChild);
     const replaceChildren = Function.call.bind(ParentNode.prototype.replaceChildren);
-    const sliceText = Function.call.bind(String.prototype.slice);
     defineProperty(htmlConstructor.prototype, 'innerText', {
       configurable: true, enumerable: innerText.enumerable, get: innerText.get,
       set(value) {
@@ -162,20 +177,9 @@
     Object.defineProperty(document, 'readyState', { value: 'loading', writable: true });
     defineProperty(pageDocument, 'hidden', { value: false });
     defineProperty(pageDocument, 'visibilityState', { value: 'visible' });
-    // Keep handler assignments in listener order even when a page replaces the callback.
-    for (const [target, type] of [[pageDocument, 'readystatechange'], [hostGlobal, 'load'], [hostGlobal, 'hashchange']]) {
-      let handler = null;
-      const invoke = event => applyFunction(handler, target, [event]);
-      defineProperty(target, 'on' + type, {
-        configurable: true, enumerable: true, get: () => handler,
-        set(value) {
-          const next = typeof value === 'function' ? value : null;
-          if (!handler && next) applyFunction(addListener, target, [type, invoke]);
-          if (handler && !next) applyFunction(removeListener, target, [type, invoke]);
-          handler = next;
-        }
-      });
-    }
+    for (const [target, names] of [[pageDocument, ['onreadystatechange', 'onclick']], [hostGlobal, ownNamesOf(windowHandlers)]])
+      for (const name of names) defineProperty(target, name, { configurable: true, enumerable: true,
+        get: () => handlerOf(target, name), set(value) { setHandler(target, name, value); } });
     installHistory(parse(locationJSON));
     const anchorPrototype = view.HTMLAnchorElement.prototype;
     const href = Object.getOwnPropertyDescriptor(anchorPrototype, 'href');

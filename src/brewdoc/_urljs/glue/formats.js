@@ -269,32 +269,45 @@
       .map(([, kind, field, literal]) => kind ? [kinds[charCodeAt(kind, 0) - 0xe000], field] : ['literal', literal]);
     own.format = value => textOfParts(partsOf(value));
     own.formatToParts = value => listed(partsOf(value));
-    // Both ends in full. Browsers leave out what they share.
+    // A month in words stands once if both ends share it, and so does the year. Other ranges show both ends in full.
     own.formatRangeToParts = (start, end) => {
       if (start === undefined || end === undefined) throw new NativeTypeError('range needs two dates');
-      const from = partsOf(start), to = partsOf(end);
+      let from = partsOf(start), to = partsOf(end);
+      const [first, last] = [start, end].map(time => new asDate(time)), oneYear = first.getUTCFullYear() === last.getUTCFullYear();
+      if (!foreign && !odd && fields.day && fields.month && !fields.year && !oneYear)
+        return new DateTimeFormat('en', { ...given, year: 'numeric' }).formatRangeToParts(start, end);
+      if (!foreign && !odd && wordy && oneYear && !fields.hour && !zoneName && textOfParts(from) !== textOfParts(to)) {
+        if (fields.year) from = from.slice(0, -2);
+        if (fields.day && !fields.weekday && first.getUTCMonth() === last.getUTCMonth()) to = to.slice(2);
+      }
       // Two times without their days say nothing about how far they are apart.
       if (!dated && Math.abs(end - start) >= 86400000) markFormat('option', 'DateTimeFormat');
-      return textOfParts(from) === textOfParts(to) ? listed(to).map(part => ({ ...part, source: 'shared' })) : rangeParts(from, '\u2009\u2013\u2009', to);
+      return textOfParts(from) === textOfParts(to) ? listed(to).map(part => ({ ...part, source: 'shared' })) : rangeParts(from, ' \u2013 ', to);
     };
     own.formatRange = (start, end) => textOfListed(own.formatRangeToParts(start, end));
   });
   const Collator = formatKind('Collator', { numeric: [true, false], sensitivity: ['base', 'variant'], usage: ['sort', 'search'],
     caseFirst: ['false'], collation: ['default'], ignorePunctuation: [false] }, (own, given, { language, foreign, mark }) => {
       const usualOrder = foreign && /^(?:de|en|fr(?!-CA)|it|nl|pt)(?:-|$)/.test(language);
-      const plain = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const plain = text => (/[^\0-\x7f]/.test(text) ? text.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : text).toLowerCase();
       const order = (one, two) => one < two ? -1 : +(one > two);
-      const runs = text => given.numeric ? text.match(/\d+|\D+/g) ?? [] : [text];
+      const isDigit = (text, at) => { const code = charCodeAt(text, at); return code > 47 && code < 58; };
+      // From the first difference on, because a sort of a long list compares texts a hundred thousand times.
+      const byNumber = (left, right) => {
+        let at = 0;
+        while (at < left.length && charCodeAt(left, at) === charCodeAt(right, at)) at++;
+        while (at && isDigit(left, at - 1)) at--;
+        let one = at, two = at;
+        while (isDigit(left, one)) one++;
+        while (isDigit(right, two)) two++;
+        if (one === at || two === at) return order(left, right);
+        const [small, large] = [left.slice(at, one), right.slice(at, two)].map(digits => digits.replace(/^0+/, ''));
+        return order(small.length, large.length) || order(small, large) || byNumber(left.slice(one), right.slice(two));
+      };
       own.compare = (one, two) => {
         [one, two] = [asString(one), asString(two)];
         if (!usualOrder) mark();
-        const [left, right] = [runs(plain(one)), runs(plain(two))];
-        for (let index = 0; index < left.length && index < right.length; index++) {
-          const numbers = given.numeric && /^\d/.test(left[index]) && /^\d/.test(right[index]);
-          const found = numbers ? order(BigInt(left[index]), BigInt(right[index])) : order(left[index], right[index]);
-          if (found) return found;
-        }
-        const rest = order(left.length, right.length);
+        const rest = (given.numeric ? byNumber : order)(plain(one), plain(two));
         if (rest || given.sensitivity === 'base') return rest;
         // Accents count before case, and small letters come first.
         return order(one.normalize('NFD').toLowerCase(), two.normalize('NFD').toLowerCase()) || order(two, one);

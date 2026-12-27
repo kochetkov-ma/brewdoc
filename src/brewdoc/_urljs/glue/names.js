@@ -33,6 +33,17 @@
     encode(text = '') {
       return Uint8Array.from(unescape(encodeURL(asString(text).toWellFormed())), letter => letter.charCodeAt(0));
     }
+    encodeInto(text, target) {
+      let read = 0, written = 0;
+      for (const letter of asString(text)) {
+        const bytes = this.encode(letter);
+        if (written + bytes.length > target.length) break;
+        target.set(bytes, written);
+        read += letter.length;
+        written += bytes.length;
+      }
+      return { read, written };
+    }
   }
   class TextDecoder {
     #left = 0; #code = 0; #low = 0x80; #high = 0xbf; #started = false;
@@ -114,7 +125,8 @@
     return copy(value);
   }
 
-  // Deliver messages as jobs, so that a framework working in many small steps does not use up its 200 timers.
+  // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up the 200 of a page, and
+  // fakestoreapi.com then waits in an endless chain of promises and loses its text.
   class MessagePort extends DOMEventTarget {
     #peer = null; #waiting = []; #handler = null;
     static connect(one, two) { one.#peer = two; two.#peer = one; }
