@@ -312,5 +312,6 @@
       protectChain(view[name]?.prototype);
     }
     captureSnapshotDependencies();
+    nameFunctions();
     parseState = 'bound';
   };

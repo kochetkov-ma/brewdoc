@@ -92,7 +92,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 
 | `kind` | Meaning | `name` |
 |---|---|---|
-| `browser_function` | A script used a browser function that BrewDoc does not have | The function |
+| `browser_function` | A script used a browser function that BrewDoc lacks or limits | The function |
 | `script_error` | A script failed for another reason, or its file did not load | `other` |
 | `request_header` | A request with a header that BrewDoc does not send | The header |
 | `request_method` | A request with a method or an option that BrewDoc does not send | The method |
@@ -100,11 +100,12 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` if you switched scripts off | `other` |
 | `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
 
-- Names come only from lists in BrewDoc. Any other name is `other`, so no text of the page gets into this field.
-- `script_line` counts from the start of the script. Host and line are `null` when not known. An error made in one function and thrown in another counts from where it was made.
+- Names come only from lists in BrewDoc, never from the page. Any other name is `other`.
+- `Object.freeze`: a script extended a built-in that BrewDoc froze.
+- `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown in another function counts from where it was made.
 - When a limit brings back the original page, that limit is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete and nothing else is known.
-- `null` means that nothing of this kind was seen. The page can still be `partial`, for example because of its security policy. Then `errors` and `pending` tell more.
+- `null` means that nothing of this kind was seen. The page can still be `partial`, for example because of its security policy: see `errors` and `pending`.
 
 ## What scripts can use
 

@@ -1,6 +1,7 @@
 """Closed lists for the first cause of an incomplete page. Everything else that a page names becomes `other`."""
 
 import re
+from collections.abc import Collection
 from urllib.parse import urlsplit
 
 KINDS = ("browser_function", "script_error", "request_header", "request_method", "limit", "scripts_not_started",
@@ -64,6 +65,35 @@ FUNCTIONS = frozenset("""
     unescape visualViewport webkitAudioContext webkitRequestAnimationFrame webkitSpeechRecognition webkitURL
     window
 """.split())
+# Members of browser objects, and functions that BrewDoc offers only in part.
+MEMBERS = frozenset("""
+    Intl.Collator Intl.DateTimeFormat Intl.DisplayNames Intl.DurationFormat Intl.ListFormat Intl.Locale
+    Intl.NumberFormat Intl.PluralRules Intl.RelativeTimeFormat Intl.Segmenter Intl.getCanonicalLocales
+    Intl.supportedValuesOf Object.defineProperty Object.freeze crypto.getRandomValues crypto.randomUUID crypto.subtle
+    document.activeElement document.adoptNode document.caretRangeFromPoint document.characterSet document.close
+    document.compatMode document.contentType document.createNodeIterator document.createRange
+    document.createTreeWalker document.designMode document.domain document.elementFromPoint
+    document.elementsFromPoint document.embeds document.evaluate document.execCommand document.exitFullscreen
+    document.exitPictureInPicture document.exitPointerLock document.featurePolicy document.fonts document.forms
+    document.fragmentDirective document.fullscreenElement document.fullscreenEnabled document.getAnimations
+    document.getElementsByName document.getSelection document.hasFocus document.hasStorageAccess document.images
+    document.importNode document.lastModified document.links document.open document.pictureInPictureElement
+    document.plugins document.pointerLockElement document.prerendering document.queryCommandSupported
+    document.referrer document.requestStorageAccess document.scripts document.scrollingElement
+    document.startViewTransition document.styleSheets document.timeline document.wasDiscarded document.write
+    document.writeln navigator.appCodeName navigator.appName navigator.appVersion navigator.bluetooth
+    navigator.canShare navigator.clipboard navigator.connection navigator.credentials navigator.deviceMemory
+    navigator.doNotTrack navigator.geolocation navigator.getBattery navigator.getGamepads navigator.gpu
+    navigator.hardwareConcurrency navigator.javaEnabled navigator.keyboard navigator.languages navigator.locks
+    navigator.maxTouchPoints navigator.mediaCapabilities navigator.mediaDevices navigator.mediaSession
+    navigator.mimeTypes navigator.onLine navigator.permissions navigator.platform navigator.plugins navigator.product
+    navigator.productSub navigator.requestMediaKeySystemAccess navigator.scheduling navigator.serviceWorker
+    navigator.share navigator.storage navigator.usb navigator.userActivation navigator.userAgentData navigator.vendor
+    navigator.vendorSub navigator.vibrate navigator.wakeLock navigator.webdriver navigator.xr performance.clearMarks
+    performance.clearMeasures performance.eventCounts performance.getEntries performance.getEntriesByName
+    performance.getEntriesByType performance.mark performance.measure performance.memory performance.navigation
+    performance.setResourceTimingBufferSize performance.timing performance.toJSON
+""".split())
 HEADERS = frozenset("""
     accept accept-charset accept-encoding accept-language authorization cache-control content-encoding content-language
     content-length content-type cookie cookie2 connection date dnt etag expect forwarded from host if-match
@@ -75,7 +105,7 @@ HEADERS = frozenset("""
 """.split())
 METHODS = frozenset(("CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"))
 LIMITS = frozenset(("bytes", "cpu_step", "dom", "heap", "jobs", "requests", "script_size", "storage", "time", "timers"))
-NAMES = {"browser_function": FUNCTIONS, "request_header": HEADERS, "request_method": METHODS, "limit": LIMITS}
+NAMES = {"browser_function": FUNCTIONS | MEMBERS, "request_header": HEADERS, "request_method": METHODS, "limit": LIMITS}
 _BUDGETS = {"URL request count limit exceeded: %d": "requests", "URL aggregate byte limit exceeded: %d": "bytes",
             "URL response byte limit exceeded: %d": "bytes"}
 _LINES = 100_000_000
@@ -87,12 +117,24 @@ def cause(kind: str, name: str = "", host: str | None = None, line: int | None =
             "script_host": host, "script_line": line}
 
 
-def script_cause(kind: str, name: str, address: str, line: int, known: set[str]) -> dict:
+def script_cause(kind: str, name: str, address: str, line: int, known: Collection[str]) -> dict:
     """Place a cause in a script, but only at an address that the worker itself has run."""
-    if kind == "browser_function" and name not in FUNCTIONS:
+    if kind == "browser_function" and name not in NAMES[kind]:
         kind = "script_error"  # The page misses a name of its own.
     host = urlsplit(address).hostname if address in known else None
     return cause(kind, name, host, line if host and 0 < line <= _LINES else None)
+
+
+def member_at(source: bytes, line: int, column: int) -> str:
+    """Return the listed browser name in the dotted chain at an engine position, whose column counts bytes, or ""."""
+    text, at = b"".join(source.split(b"\n", line)[line - 1:line]), column - 1
+    chain = re.search(rb"[\w$.]*$", text[max(0, at - 80):at]).group() + re.match(rb"[\w$.]*", text[at:at + 80]).group()
+    parts = chain.decode("ascii").split(".")
+    windowed = parts[0] in ("window", "self", "globalThis")
+    parts = parts[1:] if windowed else parts
+    # A bare name can be a variable of the page, so it counts only behind `window`.
+    names = (".".join(parts[:2]) if len(parts) > 1 else "", parts[0] if windowed and parts else "")
+    return next((name for name in names if name in NAMES["browser_function"]), "")
 
 
 def valid_cause(value: object) -> bool:
