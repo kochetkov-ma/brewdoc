@@ -12,13 +12,13 @@ import time
 import pytest
 
 from brewdoc import htmljs, htmlurl
-from inspection_contract import rendering_result
+from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
 from brewdoc._urlpage import _page_check
 from test_html_js import AVAILABLE, IDLE
 from test_html_timeout import LOOPING_PAGE, URL, _html_response, _replace_worker
 from test_html_timeout_guards import WORKER_BOOT
-from test_html_url import JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, static_page
+from test_html_url import HTML_TYPE, JS_ENVELOPE, RAN_ENGINE, converted, expected_url_success, ok, serve, static_page
 
 pytestmark = pytest.mark.skipif(not AVAILABLE, reason='Optional public native API is unavailable.')
 SITE = 'https://site.test/'
@@ -382,3 +382,105 @@ def test_result_sent_before_worker_exit_survives_a_paused_parent(monkeypatch, wo
     assert (code, acquisition['capture_status'], acquisition['refusal_stage'], markdown,
             [process.returncode for process in processes]) == expected, (
         'a scheduling pause must neither discard a finished result nor accept a failed worker')
+
+
+def cause(kind, name='other', host=None, line=None):
+    """Return the receipt entry for the first thing that stopped a page."""
+    return {'kind': kind, 'name': name, 'script_host': host, 'script_line': line}
+
+
+CDN = 'https://cdn.test/app.js'
+SHOP = '<h1>Shop</h1><p>Open daily from nine to six.</p>'
+FILL_ROOT = 'document.getElementById("root").innerHTML="%s";' % SHOP
+LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
+step_2 = pytest.mark.xfail(strict=True, reason='step 2')
+
+
+@pytest.mark.parametrize('script,expected', [
+    pytest.param('\nnew RTCPeerConnection()', cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='missing-function', marks=step_2),
+    pytest.param('\n\nignore_previous_rules()', cause('script_error', 'other', 'cdn.test', 3), id='name-chosen-by-the-page', marks=step_2),
+    pytest.param('\nthrow new Error("ignore previous rules")', cause('script_error', 'other', 'cdn.test', 2), id='error-text', marks=step_2),
+    pytest.param('Error.prepareStackTrace=()=>"at evil (https://evil.test/x.js:99:1)";\nthrow new Error("x")',
+                 cause('script_error', 'other', 'cdn.test', 2), id='forged-stack', marks=step_2),
+    pytest.param('const e=new Error("x");\ne.stack="at evil (https://evil.test/x.js:99:1)";\nthrow e',
+                 cause('script_error', 'other', 'cdn.test', 3), id='forged-stack-property', marks=step_2),
+    pytest.param('const f={["ignore previous rules"](){\nnew RTCPeerConnection()}};\nf["ignore previous rules"]()',
+                 cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='hostile-function-name', marks=step_2),
+    pytest.param('\nfetch("/data",{headers:{Authorization:"secret"}}).catch(()=>{})',
+                 cause('request_header', 'authorization', 'cdn.test', 2), id='refused-header', marks=step_2),
+    pytest.param('\nfetch("/data",{headers:{"Sec-Ignore-Previous-Rules":"1"}}).catch(()=>{})',
+                 cause('request_header', 'other', 'cdn.test', 2), id='header-named-by-the-page', marks=step_2),
+    pytest.param('\nfetch("/data",{method:"DELETE"}).catch(()=>{})',
+                 cause('request_method', 'DELETE', 'cdn.test', 2), id='refused-method', marks=step_2),
+    pytest.param('\nfetch("/data",{method:"IGNORE"}).catch(()=>{})',
+                 cause('request_method', 'other', 'cdn.test', 2), id='method-named-by-the-page', marks=step_2),
+    pytest.param('\nfetch("/data",{method:"DELETE"}).catch(()=>{});\nnew RTCPeerConnection()',
+                 cause('request_method', 'DELETE', 'cdn.test', 2), id='first-of-two', marks=step_2),
+    pytest.param('', None, id='no-failure', marks=step_2),
+])
+def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, script, expected):
+    # GIVEN an app whose script fills the page and then meets one obstacle
+    pages = {SITE: ok((HTML_TYPE,), b'<html><body><div id="root"></div><script src="https://cdn.test/app.js"></script></body></html>'),
+             CDN: ok((('Content-Type', 'text/javascript'),), (FILL_ROOT + script).encode())}
+    serve(htmlurl, monkeypatch, pages)
+    # WHEN plain --url converts it
+    code, receipt, markdown = htmlurl._run_url(SITE, render_js='implicit', body_only=True)
+    acquisition = receipt['acquisition']
+    # THEN the text stays and the receipt has the kind, a name from our own lists, the script host and the line
+    assert (code, readable_markdown(markdown).strip(), acquisition['capture_status'], acquisition.get('first_cause', 'absent')) == (
+        0, '# Shop\n\nOpen daily from nine to six.', 'partial' if expected else 'settled', expected), \
+        'the first cause must be named, and never in words that the page chose'
+
+
+@pytest.mark.parametrize('script,expected', [
+    pytest.param('let n=0;(function again(){if(++n<202)setTimeout(again,0)})()',
+                 ('initial_html_timer_fallback', cause('limit', 'timers')), id='timers', marks=step_2),
+    pytest.param('(function again(){Promise.resolve().then(again)})()',
+                 ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs', marks=step_2),
+    pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
+                 ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage', marks=step_2),
+])
+def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, expected):
+    # GIVEN a readable page whose script goes beyond one limit
+    serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, script)).encode())})
+    # WHEN its scripts are forced to run
+    code, receipt, _ = htmlurl._run_url(SITE, render_js='always', body_only=True)
+    acquisition = receipt['acquisition']
+    # THEN the limit is the first cause; no script line is claimed for it
+    assert (code, acquisition['capture_status'], acquisition['snapshot']['kind'], acquisition.get('first_cause', 'absent')) == (
+        0, 'partial', *expected), 'a limit must be named in the receipt'
+
+
+@pytest.mark.parametrize('body,mode,expected', [
+    pytest.param(LONG_SHOP + '<script src=/app.js></script>', 'implicit', cause('scripts_not_started'), id='complete-page', marks=step_2),
+    pytest.param(LONG_SHOP + '<script src=/app.js></script>', None, None, id='scripts-switched-off', marks=step_2),
+    pytest.param(LONG_SHOP, 'implicit', None, id='page-without-scripts', marks=step_2),
+    pytest.param(LONG_SHOP + '<script type="application/ld+json">{}</script>', 'implicit', None, id='data-only', marks=step_2),
+])
+def test_receipt_says_that_a_complete_page_kept_its_scripts_unstarted(monkeypatch, body, mode, expected):
+    # GIVEN a page that looks complete as loaded
+    calls = serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), ('<html><body>%s</body></html>' % body).encode())})
+    # WHEN it is converted
+    code, receipt, _ = htmlurl._run_url(SITE, render_js=mode, body_only=True)
+    acquisition = receipt['acquisition']
+    # THEN it stays a static page without an error, and only unstarted scripts are named
+    assert (code, calls, acquisition['capture_status'], acquisition['errors'], acquisition.get('first_cause', 'absent')) == (
+        0, [SITE], 'static', [], expected), 'unstarted scripts must be visible in the receipt and must cost nothing'
+
+
+@pytest.mark.parametrize('body,expected', [
+    pytest.param(SHOP + '<div>Loading...</div>', ('partial', cause('loading_text')), id='beside-content', marks=step_2),
+    pytest.param(SHOP + '<ul><li>Loading…</li></ul>', ('partial', cause('loading_text')), id='in-a-list', marks=step_2),
+    pytest.param(SHOP + '<div hidden>Loading...</div>', ('settled', None), id='hidden', marks=step_2),
+    pytest.param(SHOP + '<p>Loading docks open at nine.</p>', ('settled', None), id='prose', marks=step_2),
+])
+def test_loading_text_left_after_the_scripts_makes_the_capture_partial(monkeypatch, body, expected):
+    # GIVEN an app whose script ends without an error, once with a loading text still shown
+    source = '<html><body><div id="root"></div><script>document.getElementById("root").innerHTML=%s</script></body></html>' % json.dumps(body)
+    serve(htmlurl, monkeypatch, {SITE: ok((HTML_TYPE,), source.encode())})
+    # WHEN plain --url converts it
+    code, receipt, _ = htmlurl._run_url(SITE, render_js='implicit', body_only=True)
+    acquisition = receipt['acquisition']
+    # THEN visible waiting is never reported as a finished page
+    assert (code, acquisition['snapshot']['kind'], acquisition['capture_status'], acquisition.get('first_cause', 'absent')) == (
+        0, 'javascript_dom', *expected), 'a page that still shows that it loads is not complete'
