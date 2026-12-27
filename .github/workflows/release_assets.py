@@ -23,8 +23,8 @@ import stat
 
 REPOSITORY = "kochetkov-ma/brewdoc"
 CHECKOUT = Path(__file__).resolve().parents[2]
-TARGETS = ("linux-x64", "windows-x64", "macos-arm64")
-NPM_TARGETS = ("linux-x64", "macos-arm64")
+POLICY = json.loads((CHECKOUT / ".github/distribution.json").read_text(encoding="utf-8"))
+TARGETS, NPM_TARGETS = tuple(POLICY["targets"]), tuple(POLICY["npm"]["packages"])
 MAX_ASSET = 512 * 1024 * 1024
 CONTROLS = {"release-manifest.json", "SHA256SUMS", "staged-body.md"}
 CI_ARTIFACTS = ("ci-dist", "ci-native-assets", "ci-npm-release",
@@ -830,7 +830,7 @@ def admit_public(folder: Path, manifest: dict, evidence: Path, *, inspection: di
     release, assets = verify_public(folder, manifest)
     inspection = release_inspection(manifest, inspection=inspection)
     if {path.name for path in evidence.iterdir() if path.is_dir()} != set(TARGETS):
-        raise ValueError("Public acceptance requires exactly three native report directories")
+        raise ValueError("Public acceptance requires exactly one native report directory per target")
     binaries = read_json(folder / "binaries.json")
     npm = read_json(folder / "npm-manifest.json")
     for target in TARGETS:

@@ -90,7 +90,7 @@ def admit(checkout: Path, native_path: Path, npm_path: Path, phase: str,
     if (native_path.parent / "SHA256SUMS").read_text(encoding="ascii") != "\n".join(checksums) + "\n":
         raise ValueError("Guide native checksum inventory differs")
     npm_policy = policy["npm"]
-    if set(npm_policy["packages"]) != {"linux-x64", "macos-arm64"}:
+    if not set(npm_policy["packages"]) <= {name for name, row in policy["targets"].items() if row["archive"] == "tar.gz"}:
         raise ValueError("Guide npm target set differs")
     if (npm.get("schema"), npm.get("version"), npm.get("source_sha"), npm.get("node"), npm.get("npm")) != (
             1, version, source, npm_policy["node"], npm_policy["npm"]):
@@ -172,9 +172,8 @@ def render(facts: dict) -> str:
            f"```sh\nnpm install --global brewdoc@{version}\n"
            f"npx --yes --package brewdoc@{version} brewdoc --self-check\n```\n\n"
            if facts["phase"] == "public" else "npm/npx availability awaits public verification.\n\n")
-    labels = {"linux-x64": "Linux x64/glibc", "windows-x64": "Windows x64", "macos-arm64": "macOS ARM64"}
     downloads = " | ".join(
-        f"[{labels[target]}]({base}/{record['archive']['filename']})" for target, record in facts["targets"].items())
+        f"[{policy['targets'][target]['label']}]({base}/{record['archive']['filename']})" for target, record in facts["targets"].items())
     return f'''[Release notes](#user-content-release-notes) | [Installation](#user-content-installation) | [Downloads](#user-content-downloads) | [Documentation](#user-content-documentation)
 
 <a name="release-notes"></a>
@@ -220,7 +219,8 @@ Verify [SHA256SUMS]({base}/SHA256SUMS).
 
 def render_homebrew(facts: dict) -> str:
     """Render only public Unix bundle identities, without a second dependency graph."""
-    if facts["phase"] != "public" or set(facts["targets"]) != {"linux-x64", "windows-x64", "macos-arm64"}:
+    # Published releases keep the targets that they had, so only the two of the formula are required.
+    if facts["phase"] != "public" or not {"linux-x64", "macos-arm64"} <= set(facts["targets"]):
         raise ValueError("Homebrew requires admitted public native targets")
     version, source = facts["version"], facts["source_sha"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[0-9a-f]{40}", source):

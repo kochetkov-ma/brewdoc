@@ -37,13 +37,16 @@ REGISTRY_POLL_INTERVAL = 15
 PACKAGE_LISTS = ("application/json", "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*")
 # The full list grows by about 3 KB per version.
 PACKAGE_LIST_LIMIT = 5_000_000
-TOOLS = json.loads((ROOT / ".github/distribution.json").read_text(encoding="utf-8"))["npm"]
+POLICY = json.loads((ROOT / ".github/distribution.json").read_text(encoding="utf-8"))
+NATIVE, TOOLS = POLICY["targets"], POLICY["npm"]
 NODE_VERSION, NPM_VERSION = TOOLS["node"], TOOLS["npm"]
 # Reviewed growth over the native archive: manifests add 0.23 MB and npm's own compression about 0.5 MB.
 PACKAGE_OVERHEAD = 900_000
-PACKAGES = {"linux-x64": "brewdoc-linux-x64-glibc", "macos-arm64": "brewdoc-darwin-arm64"}
-TARGETS = {"linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc", "executable": "binary/brewdoc"},
-           "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc"}}
+PACKAGES = TOOLS["packages"]
+CPUS = {"x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}
+TARGETS = {key: {"os": NATIVE[key]["system"].lower(), "cpu": CPUS[NATIVE[key]["machine"]],
+                 **({"libc": NATIVE[key]["libc"]} if "libc" in NATIVE[key] else {}), "executable": "binary/brewdoc"}
+           for key in PACKAGES}
 PUBLISH_CAUSES = {"E400": "bad-request", "E401": "authentication-rejected", "E403": "registry-forbidden",
                   "E404": "registry-not-found", "E409": "version-conflict", "E429": "rate-limit",
                   "E413": "payload-too-large", "E422": "registry-unprocessable",
@@ -126,12 +129,11 @@ def package_metadata(version: str, target: str | None = None) -> dict:
         metadata.update({key: [value] for key, value in TARGETS[target].items() if key != "executable"})
         metadata["files"] = ["binary/", "native-manifest.json", "native-verification.json"]
     else:
-        minimum = read_json(ROOT / ".github/distribution.json")["targets"]["linux-x64"]["minimum_glibc"]
         metadata.update({"bin": {"brewdoc": "bin/brewdoc.cjs"}, "files": ["bin/"],
                          "engines": {"node": ">=24.21.0 <27"},
                          "optionalDependencies": {name: version for name in PACKAGES.values()},
                          "brewdocTargets": {key: {**value, "package": PACKAGES[key],
-                             **({"minimumLibc": minimum} if key == "linux-x64" else {})} for key, value in TARGETS.items()}})
+                             **({"minimumLibc": NATIVE[key]["minimum_libc"]} if "libc" in value else {})} for key, value in TARGETS.items()}})
     return metadata
 
 
@@ -836,8 +838,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
         raise ValueError("npm consumer verification scope differs")
     selected = next(record for record in manifest["packages"] if record.get("target") == target)
     system, machine = platform.system(), platform.machine().lower()
-    expected = {"linux-x64": ("Linux", "x86_64"), "macos-arm64": ("Darwin", "arm64")}
-    if (system, machine) != expected[target]:
+    if (system, machine) != (NATIVE[target]["system"], NATIVE[target]["machine"]):
         raise ValueError("npm consumer must run on its matching native target")
     if mode == "public":
         if smoke:

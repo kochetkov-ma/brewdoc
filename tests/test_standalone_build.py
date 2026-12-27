@@ -202,7 +202,7 @@ excluded module named unittest - imported by pdfminer.ccitt (delayed, conditiona
     assert actual == {**{name: row[-1] for name, row in rows.items()}, "new exclusion": review + "msvcrt"}, "exclusions must stay harmless"
 
 
-def test_linux_bundle_keeps_its_promised_glibc(tmp_path, monkeypatch):
+def test_linux_bundle_keeps_its_promised_c_library(tmp_path, monkeypatch):
     # GIVEN native files with different needs, and hosts with different C libraries
     path = tmp_path / "_internal/package/engine.so"
     path.parent.mkdir(parents=True)
@@ -210,19 +210,29 @@ def test_linux_bundle_keeps_its_promised_glibc(tmp_path, monkeypatch):
     files = {b"\x7fELF\0GLIBC_2.2.5\0GLIBC_2.28\0": "accepted", b"text that names GLIBC_2.99\0": "accepted",
              b"\x7fELF\0GLIBC_2.4\0GLIBC_2.34\0": "engine.so needs GLIBC_2.34, " + promise,
              b"\x7fELF\0GLIBC_ABI_DT_RELR\0": "engine.so needs GLIBC_ABI_DT_RELR, " + promise}
-    refused = "Linux standalone requires glibc 2.28"
-    hosts = {("glibc", "2.28"): "accepted", ("glibc", "2.5"): refused, ("", ""): refused}
+    refused, alpine = "Linux standalone requires glibc 2.28", "Linux standalone requires musl 1.2.5"
+    foreign = "Standalone builds require the matching native operating system and architecture"
+    hosts = {("linux-x64", "x86_64", "glibc", "2.28"): "accepted", ("linux-x64", "x86_64", "glibc", "2.5"): refused,
+             ("linux-x64", "x86_64", "", ""): refused, ("linux-x64", "x86_64", "musl", "2.30"): refused,
+             ("linux-arm64", "aarch64", "glibc", "2.43"): "accepted", ("linux-arm64", "x86_64", "glibc", "2.43"): foreign,
+             ("alpine-x64", "x86_64", "musl", "1.2.5"): "accepted", ("alpine-x64", "x86_64", "glibc", "2.43"): alpine,
+             ("alpine-arm64", "aarch64", "musl", "1.2.10"): "accepted", ("alpine-arm64", "aarch64", "musl", "1.2.4"): alpine}
+    # musl wheels name no minimum, and macOS and Windows need no choice
+    wheels = {"linux-x64": ["--python-platform", "x86_64-manylinux_2_28"], "linux-arm64": ["--python-platform", "aarch64-manylinux_2_28"],
+              "alpine-x64": ["--python-platform", "x86_64-unknown-linux-musl"],
+              "alpine-arm64": ["--python-platform", "aarch64-unknown-linux-musl"], "macos-arm64": [], "windows-x64": []}
     # WHEN the build checks each file and each host
     needs, admitted = {}, {}
     for payload in files:
         path.write_bytes(payload)
         needs[payload] = refusal(BUILDER.check_glibc, tmp_path, "2.28")
-    for library in hosts:
-        monkeypatch.setattr(BUILDER, "platform", SimpleNamespace(
-            system=lambda: "Linux", machine=lambda: "x86_64", libc_ver=lambda library=library: library))
-        admitted[library] = refusal(BUILDER.facts, CHECKOUT, "linux-x64")
+    for target, machine, *library in hosts:
+        monkeypatch.setattr(BUILDER, "platform", SimpleNamespace(system=lambda: "Linux", machine=lambda machine=machine: machine))
+        monkeypatch.setattr(BUILDER, "host_libc", lambda _machine, library=library: library)
+        admitted[target, machine, *library] = refusal(BUILDER.facts, CHECKOUT, target)
+    chosen = {target: BUILDER.wheel_platform(row) for target, row in BUILDER.TARGETS.items()}
     # THEN nothing newer than the promise enters, and versions compare as numbers
-    assert (needs, admitted) == (files, hosts), "the archive must start on every system that it names"
+    assert (needs, admitted, chosen) == (files, hosts, wheels), "the archive must start on every system that it names"
 
 
 # Notices of the build tools
@@ -501,7 +511,8 @@ def test_manifest_accepts_only_complete_seals_of_reviewed_targets():
     rows = {
         "smoke": (("0.7.1", {}), "accepted"), "old smoke": (("0.3.1", {}), "accepted"), "full": (("0.7.1", full), "accepted"),
         "old full": (("0.3.1", {**full_fields(OLD_SUFFIXES, False), "python": "3.12.14"}), "accepted"),
-        "target": (("0.7.1", {"target": "linux-arm64"}), identity), "python": (("0.7.1", {"python": "3.12.3"}), identity),
+        **{target: (("0.7.1", {"target": target}), "accepted") for target in BUILDER.TARGETS},
+        "target": (("0.7.1", {"target": "linux-riscv64"}), identity), "python": (("0.7.1", {"python": "3.12.3"}), identity),
         "old python": (("0.12.0", {"python": "3.12.14"}), identity), "version": (("0.07.1", {}), identity),
         "source": (("0.7.1", {"source_sha": "f" * 39}), "Invalid standalone source or artifact hash"),
         "archive": (("0.7.1", {"archive": {"filename": "../external", "bytes": 1, "sha256": SHA["a"]}}), "Invalid standalone archive identity"),
@@ -582,9 +593,9 @@ def test_archive_is_accepted_only_with_the_complete_report_of_its_native_check(t
     assert actual == {**{name: row[-1] for name, row in rows.items()}, "bytes": "Standalone accepted archive changed"}, "a PASS alone proves nothing"
 
 
-def test_release_needs_all_three_targets_of_one_source(tmp_path, monkeypatch):
-    # GIVEN three accepted archives, written on a host with Windows line ends
-    records = {target: native_record(tmp_path / "complete", target) for target in ("linux-x64", "macos-arm64", "windows-x64")}
+def test_release_needs_every_target_of_one_source(tmp_path, monkeypatch):
+    # GIVEN one accepted archive per target, written on a host with Windows line ends
+    records = {target: native_record(tmp_path / "complete", target) for target in BUILDER.TARGETS}
     write = Path.write_text
     monkeypatch.setattr(Path, "write_text", lambda path, text, encoding=None, errors=None, newline=None: write(
         path, text, encoding=encoding, errors=errors, newline=newline or "\r\n"))
@@ -605,16 +616,17 @@ def test_release_needs_all_three_targets_of_one_source(tmp_path, monkeypatch):
 def test_release_refuses_a_missing_repeated_or_foreign_target(tmp_path):
     # GIVEN folders in which one target is missing, repeated or of another source
     full = full_fields(OLD_SUFFIXES + (".odt", ".odp", ".eml", ".md", ".txt"))
-    folders = {"missing": [{}, {}], "source": [{}, {}, {"source_sha": "b" * 40}], "scope": [{}, {}, full], "wheel": [{}, {}, {"wheel_sha256": SHA["a"]}]}
+    others = [{}] * (len(BUILDER.TARGETS) - 1)
+    folders = {"missing": others, "source": [*others, {"source_sha": "b" * 40}], "scope": [*others, full], "wheel": [*others, {"wheel_sha256": SHA["a"]}]}
     for name, changes in folders.items():
-        for target, change in zip(("linux-x64", "macos-arm64", "windows-x64"), changes, strict=False):
+        for target, change in zip(BUILDER.TARGETS, changes, strict=False):
             native_record(tmp_path / name, target, **change)
     native_record(tmp_path / "repeated/first")
     native_record(tmp_path / "repeated/second")
     # WHEN each folder becomes a release
     actual = {name: refusal(BUILDER.aggregate, tmp_path / name, tmp_path / "release") for name in (*folders, "repeated")}
     # THEN nothing is prepared for publication
-    one = "Standalone release requires three native targets with one source identity"
+    one = "Standalone release requires every native target with one source identity"
     assert (actual, (tmp_path / "release").exists()) == (
         {**dict.fromkeys(folders, one), "repeated": "Unknown or duplicated standalone target"}, False), "a release is complete or absent"
 

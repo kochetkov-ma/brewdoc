@@ -39,7 +39,7 @@ def public_native(tag: str, output: Path) -> tuple[dict, dict]:
         raise ValueError("Homebrew input release is not public and stable")
     rows = release["assets"]
     by_name = {row["name"]: row for row in rows}
-    if len(rows) != len(by_name) or len(rows) != 12:
+    if len(rows) != len(by_name):
         raise ValueError("Homebrew public release asset set differs")
     output.mkdir()
     for name in ("release-manifest.json", "binaries.json", "SHA256SUMS"):
@@ -65,8 +65,12 @@ def public_native(tag: str, output: Path) -> tuple[dict, dict]:
         raise ValueError("Homebrew native control bytes differ")
     if (output / "SHA256SUMS").read_text(encoding="ascii") != assets.checksums(seal["assets"]):
         raise ValueError("Homebrew public checksums differ")
-    if set(binaries["targets"]) != set(assets.TARGETS):
+    # A published release keeps the targets that it had when it was built.
+    if not {"linux-x64", "macos-arm64"} <= set(binaries["targets"]) <= set(assets.TARGETS):
         raise ValueError("Homebrew public native targets differ")
+    # Wheel, sdist, three npm packages and four control files stand beside the archives.
+    if len(rows) != 9 + len(binaries["targets"]):
+        raise ValueError("Homebrew public release asset set differs")
     for target, record in binaries["targets"].items():
         native.validate_manifest(record)
         if (record["version"], record["source_sha"], record["target"]) != (

@@ -856,11 +856,12 @@ def test_staging_resumes_only_an_identical_release(github, current):
     removed = [github.assets.pop()["name"] for _count in range(2)]
     resumed = (RELEASE.stage(current.folder, current.manifest), github.writes)
     other = {WHEEL: b"x" * current.uploads[WHEEL]["bytes"]}
+    files = len(current.uploads)
     body, bytes_differ = "Existing release staged body differs", "Existing release asset bytes differ"
-    rows = {"draft body": (True, {"body": "other"}, {}, 12, body), "draft bytes": (True, {}, other, 12, bytes_differ),
-            "public body": (False, {"body": "other"}, {}, 12, body), "public bytes": (False, {}, other, 12, "Public asset bytes differ"),
-            "public part": (False, {}, {}, 11, "Release asset set is incomplete"), "complete draft": (True, {}, {}, 12, "accepted"),
-            "complete public": (False, {}, {}, 12, "accepted")}
+    rows = {"draft body": (True, {"body": "other"}, {}, files, body), "draft bytes": (True, {}, other, files, bytes_differ),
+            "public body": (False, {"body": "other"}, {}, files, body), "public bytes": (False, {}, other, files, "Public asset bytes differ"),
+            "public part": (False, {}, {}, files - 1, "Release asset set is incomplete"), "complete draft": (True, {}, {}, files, "accepted"),
+            "complete public": (False, {}, {}, files, "accepted")}
     actual = {}
     # WHEN staging runs again
     for name, (draft, change, remote, count, _message) in rows.items():
@@ -878,8 +879,8 @@ def test_publication_needs_the_complete_draft_and_unchanged_local_files(tmp_path
     # GIVEN drafts with a missing file or another text, a manifest without npm, and local files that change after staging
     manifest, folder = current.manifest, variant(current.folder, tmp_path / "folder", {})
     actual = {}
-    for name, (change, count, sealed) in {"part": ({}, 11, manifest), "body": ({"body": "other"}, 12, manifest),
-                                          "no npm": ({}, 12, manifest | {"npm": False})}.items():
+    for name, (change, count, sealed) in {"part": ({}, -1, manifest), "body": ({"body": "other"}, None, manifest),
+                                          "no npm": ({}, None, manifest | {"npm": False})}.items():
         github.publish(current, draft=True)
         github.release |= change
         github.assets = github.assets[:count]
@@ -1126,7 +1127,7 @@ def test_public_admission_reads_every_channel_and_consumer(tmp_path, github, cur
         **{f"no {name}": ({"files": {name: None}}, missing) for name in (
             "linux-x64/npm-public.json", "macos-arm64/npm-public.json", "windows-x64/verification.json", "npm-public-registry.json")},
         "no Windows": ({"files": {f"windows-x64/{name}.json": None for name in ("archive.download", "verification")}},
-                       "Public acceptance requires exactly three native report directories"),
+                       "Public acceptance requires exactly one native report directory per target"),
         "npm bytes": (report("npm-public-registry.json", packages={}), "Central public npm byte evidence differs"),
         "no wheel": ({"files": {"pypi-wheel.json": None}}, routes), "no sdist": ({"files": {"pypi-sdist.json": None}}, routes),
         "same route": (report("pypi-sdist.json", route="wheel"), python), "Python commit": (report("pypi-sdist.json", source_sha="e" * 40), python),
@@ -1152,7 +1153,7 @@ def test_public_admission_reads_every_channel_and_consumer(tmp_path, github, cur
         "schema": 1, "version": PROJECT_VERSION, "source_sha": current.source_sha, "pypi": {"published": True},
         "github": {"assets": {name: current.uploads[name] for name in (row["archive"]["filename"] for row in current.targets.values())}},
         "npm": {"packages": {row["metadata"]["name"]: {"version": PROJECT_VERSION, "integrity": row["integrity"]} for row in current.npm["packages"]}},
-        "consumers": {"linux-x64": unix, "windows-x64": {"native": "PASS"}, "macos-arm64": unix}, "inspection": current.descriptor,
+        "consumers": {target: unix if target in NPM.PACKAGES else {"native": "PASS"} for target in current.targets}, "inspection": current.descriptor,
         "pypi_consumers": {"wheel": "PASS", "sdist": "PASS"}}, "every channel needs its own proof"
     assert (actual, github.writes) == ({name: message for name, (_change, message) in rows.items()}, []), "one missing proof stops the release"
 

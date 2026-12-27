@@ -93,7 +93,7 @@ rendered anchor behavior or consumer availability.
 Do not publish Windows npm. Windows uses GitHub native or Python. Homebrew is
 unavailable until its public formula and consumer acceptance pass.
 
-The Linux archive promises `minimum_glibc` in `distribution.json`. The build takes wheels for that glibc,
+The Linux archive promises `minimum_libc` in `distribution.json`. The build takes wheels for that glibc,
 copies no library of the build machine and refuses a file that needs a newer glibc. CI verifies the same
 archive on five more Linux systems with `test_linux_systems.sh`, including a page that writes its text
 after a timer and needs no website. If `example.org` is down, the step only warns that HTTPS is not

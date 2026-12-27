@@ -39,8 +39,8 @@ from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
 
-# Compressed archive limits, licenses included: measured files plus 5 percent.
-SIZE_BUDGET = {'linux-x64': 19_700_000, 'macos-arm64': 18_900_000, 'windows-x64': 18_700_000}
+# The one table of native targets; archive_limit is the measured archive, licenses included, plus 5 percent.
+TARGETS = json.loads((Path(__file__).parents[1] / 'distribution.json').read_text(encoding='utf-8'))['targets']
 # Third-party modules, then standard modules reached only by servers, tests, archives or missing C code.
 UNUSED_MODULES = ('selectolax.parser', 'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', '_pydatetime', '_pydecimal')
 # Reviewed imports of those modules, all on paths that no conversion takes; PyInstaller reports any other.
@@ -262,9 +262,18 @@ def verifier():
     return module
 
 
-def glibc_number(version: str) -> tuple[int, ...]:
-    """Compare glibc versions by number, not by text."""
+def libc_number(version: str) -> tuple[int, ...]:
+    """Compare C library versions by number, not by text."""
     return tuple(map(int, version.split('.')))
+
+
+def host_libc(machine: str) -> tuple[str, str]:
+    """Name the C library of this Linux system; Python itself does not recognize musl."""
+    loader = Path(f'/lib/ld-musl-{machine}.so.1')
+    if not loader.exists():
+        return platform.libc_ver()
+    banner = subprocess.run([str(loader)], capture_output=True, timeout=10).stderr.decode('utf-8', 'replace')
+    return 'musl', re.search(r'^Version (\d+(?:\.\d+)+)', banner, re.MULTILINE)[1]
 
 
 def check_glibc(root: Path, minimum: str) -> None:
@@ -273,8 +282,16 @@ def check_glibc(root: Path, minimum: str) -> None:
         data = path.read_bytes() if path.is_file() and not path.is_symlink() else b''
         for name in set(re.findall(rb'GLIBC_(\w+(?:\.\w+)*)\0', data)) if data.startswith(b'\x7fELF') else ():
             version = name.decode()
-            if not re.fullmatch(r'\d+(\.\d+)+', version) or glibc_number(version) > glibc_number(minimum):
+            if not re.fullmatch(r'\d+(\.\d+)+', version) or libc_number(version) > libc_number(minimum):
                 raise ValueError(f'{path.name} needs GLIBC_{version}, but the archive promises glibc {minimum}')
+
+
+def wheel_platform(selected: dict) -> list[str]:
+    """Name the promised system to uv, which else takes wheels for the newer C library of the build machine."""
+    if 'libc' not in selected:
+        return []
+    suffix = 'unknown-linux-musl' if selected['libc'] == 'musl' else 'manylinux_' + selected['minimum_libc'].replace('.', '_')
+    return ['--python-platform', f"{selected['machine']}-{suffix}"]
 
 
 def facts(checkout: Path, target: str) -> dict:
@@ -285,10 +302,10 @@ def facts(checkout: Path, target: str) -> dict:
     selected = data['targets'][target]
     if (platform.system(), platform.machine().lower()) != (selected['system'], selected['machine'].lower()):
         raise ValueError('Standalone builds require the matching native operating system and architecture')
-    if target == 'linux-x64':
-        library, version = platform.libc_ver()
-        if library != 'glibc' or glibc_number(version) < glibc_number(selected['minimum_glibc']):
-            raise ValueError('Linux standalone requires glibc ' + selected['minimum_glibc'])
+    if 'libc' in selected:
+        library, version = host_libc(selected['machine'])
+        if library != selected['libc'] or libc_number(version) < libc_number(selected['minimum_libc']):
+            raise ValueError(f"Linux standalone requires {selected['libc']} {selected['minimum_libc']}")
     if target == 'macos-arm64' and int(platform.mac_ver()[0].split('.')[0]) < 15:
         raise ValueError('macOS standalone requires the tested macOS 15 floor')
     return data
@@ -314,9 +331,8 @@ def verification_scope(record: dict) -> str:
 
 def validate_manifest(manifest: dict) -> None:
     """Reject mutable identities and untrusted filenames before any artifact access."""
-    formats = {'linux-x64': 'tar.gz', 'windows-x64': 'zip', 'macos-arm64': 'tar.gz'}
     target, version = manifest.get('target'), manifest.get('version', '')
-    if (manifest.get('schema') != 1 or target not in formats
+    if (manifest.get('schema') != 1 or target not in TARGETS
             or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)
             # Releases below 0.12.0 embed 3.12.14, and Homebrew verification reads the published 0.4.1.
             or manifest.get('python') != '3.12.16' and (
@@ -327,7 +343,7 @@ def validate_manifest(manifest: dict) -> None:
         if not re.fullmatch('[0-9a-f]{%d}' % length, manifest.get(key, '')):
             raise ValueError('Invalid standalone source or artifact hash')
     asset = manifest['archive']
-    if (asset['filename'] != f'brewdoc-{version}-{target}.{formats[target]}'
+    if (asset['filename'] != f'brewdoc-{version}-{target}.{TARGETS[target]["archive"]}'
             or not isinstance(asset['bytes'], int) or asset['bytes'] <= 0
             or not re.fullmatch('[0-9a-f]{64}', asset['sha256'])):
         raise ValueError('Invalid standalone archive identity')
@@ -492,7 +508,7 @@ def pack_bundle(root: Path, asset: Path, target: str, archive_format: str) -> di
     unused = [name for name in records if UNUSED_FILES.match(name.removeprefix('brewdoc/_internal/'))]
     if unused:
         raise ValueError('Unused files entered the standalone bundle: ' + ', '.join(unused[:5]))
-    verifier().check_size(asset.name, asset.stat().st_size, SIZE_BUDGET[target])
+    verifier().check_size(asset.name, asset.stat().st_size, TARGETS[target]['archive_limit'])
     return records
 
 
@@ -945,10 +961,7 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     python = environment / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
     runtime = bundle / 'ci-package/render-js-requirements.txt'
     selected = data['targets'][target]
-    minimum = selected.get('minimum_glibc')
-    # Without this uv takes wheels for the newer glibc of the build machine.
-    wheels = ['--python-platform', f"{selected['machine']}-manylinux_{minimum.replace('.', '_')}"] if minimum else []
-    command(['uv', 'pip', 'install', '--python', str(python), *wheels, '--no-build', '--require-hashes', '-r', str(runtime)])
+    command(['uv', 'pip', 'install', '--python', str(python), *wheel_platform(selected), '--no-build', '--require-hashes', '-r', str(runtime)])
     command(['uv', 'pip', 'install', '--python', str(python), '--no-deps', str(wheel)])
     names = json.loads(command([str(python), '-I', '-c',
         'import importlib.metadata,json;print(json.dumps([d.metadata["Name"] for d in importlib.metadata.distributions()]))']).stdout)
@@ -1028,8 +1041,9 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
     sources = json.loads(native_sources.read_text(encoding='utf-8'))
     retained, runtime_info['native_hooks'] = collect_runtime_hook_notices(root, sources['hooks'])
     installed_licenses.extend(retained)
-    if minimum:
-        check_glibc(root, minimum)
+    # Good ARM64 files for musl name GLIBC_2.0, so this check is for glibc archives only.
+    if selected.get('libc') == 'glibc':
+        check_glibc(root, selected['minimum_libc'])
     write_json(root / 'licenses/installed-manifest.json', sorted(installed_licenses, key=lambda row: row['path']))
     version = producer['version']
     write_json(root / 'version.json', {'version': version, 'source_sha': producer['checkout_sha'],
@@ -1350,7 +1364,6 @@ def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Pat
 
 def aggregate(source: Path, output: Path) -> None:
     """Require one verified artifact per exact target before preparing release assets."""
-    expected_targets = {'linux-x64', 'windows-x64', 'macos-arm64'}
     records, identities = {}, set()
     for path in sorted(source.rglob('manifest.json')):
         manifest = json.loads(path.read_text(encoding='utf-8'))
@@ -1358,15 +1371,15 @@ def aggregate(source: Path, output: Path) -> None:
             continue
         manifest = admit_manifest(path)
         target = manifest['target']
-        if target not in expected_targets or target in records:
+        if target not in TARGETS or target in records:
             raise ValueError('Unknown or duplicated standalone target')
         identities.add((manifest['source_sha'], manifest['version'], manifest['python'], manifest['wheel_sha256'],
                         manifest['lock_sha256'], verification_scope(manifest),
                         hashlib.sha256(verifier().canonical_json(manifest['inspection'])).hexdigest()
                         if 'inspection' in manifest else None))
         records[target] = manifest
-    if set(records) != expected_targets or len(identities) != 1:
-        raise ValueError('Standalone release requires three native targets with one source identity')
+    if set(records) != set(TARGETS) or len(identities) != 1:
+        raise ValueError('Standalone release requires every native target with one source identity')
     output.mkdir(parents=True, exist_ok=False)
     (output / 'verification').mkdir()
     checksums = []
@@ -1393,7 +1406,7 @@ def main(argv: list[str] | None = None) -> int:
         subparser.add_argument('--checkout', type=Path, required=True)
         subparser.add_argument('--bundle', type=Path, required=True)
         subparser.add_argument('--output', type=Path, required=True)
-        subparser.add_argument('--target', choices=('linux-x64', 'windows-x64', 'macos-arm64'), required=True)
+        subparser.add_argument('--target', choices=tuple(TARGETS), required=True)
         subparser.add_argument('--smoke', action='store_true', help='Use only the two synthetic CI probes')
         if operation == 'verify':
             subparser.add_argument('--archive', type=Path)
