@@ -157,7 +157,7 @@ Slow, load, fuzz, full-matrix and long end-to-end tests are marked `heavy`. Plai
 them, `pytest -m heavy` runs only them and `pytest -m ""` runs every test. `test_heavy.sh` needs Docker and
 tests the committed state: the installed wheel here and on Alpine and Debian, the heavy tests here, then the
 whole suite on Debian with four workers. Debian finds defects that macOS hides, for example in the memory
-limits of the JavaScript worker. On Apple Silicon the containers run ARM64 Linux, which CI does not test.
+limits of the JavaScript worker. On Apple Silicon the containers run ARM64 Linux, where CI tests only the archives.
 The Debian suite stops after 15 minutes. CI does not check that this script ran, so run it before every tag.
 
 Use Python 3.12.16 (`.python-version`) and Node 26.15.1 ([tool pins](.github/distribution.json)). Verify final wheel and

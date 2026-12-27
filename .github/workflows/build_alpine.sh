@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and verify one Alpine archive in its pinned image: TARGET BUNDLE OUTPUT [--smoke]. Actions do not run there on ARM64.
+# Build and verify one Alpine archive in its pinned image, where Actions do not run on ARM64: TARGET BUNDLE OUTPUT [--smoke].
 # If OUTPUT already holds manifest.json and its archive, only verify them.
 set -euo pipefail
 checkout=$(cd "$(dirname "$0")/../.." && pwd)
