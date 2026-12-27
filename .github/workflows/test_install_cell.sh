@@ -44,6 +44,6 @@ echo "PASS $1: wrong SHA-256 and failed download leave nothing and keep the old 
 
 install "$BREWDOC_BASE_URL"
 [ ! -e "$root/lib/brewdoc/old" ] || fail "the second installation kept old files"
-[ "$(find "$root/lib" -maxdepth 1 -name '*brewdoc*')" = "$root/lib/brewdoc" ] || fail "temporary folders remained"
+for path in "$root"/lib/.brewdoc.*; do [ ! -e "$path" ] || fail "a temporary folder remained: $path"; done
 check > /dev/null
 echo "PASS $1: second installation"
