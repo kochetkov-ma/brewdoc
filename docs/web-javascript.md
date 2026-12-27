@@ -115,7 +115,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Area | Supported |
 |---|---|
 | Scripts | Classic scripts, modules, static and dynamic imports, import maps |
-| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those that the server sends (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`. Forms, tables, events of every kind. Form checks know `required` and messages of the page |
+| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those that the server sends (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`. Forms, tables, events of every kind. Form checks know `required` and messages of the page. `XPathEvaluator` knows only the question of htmx |
 | Built-ins | Scripts may change built-in functions, as polyfills do. That changes only what they see themselves, not what BrewDoc reads, reports or requests. `window` is the global object |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
