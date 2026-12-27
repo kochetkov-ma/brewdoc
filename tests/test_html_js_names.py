@@ -272,6 +272,11 @@ DOM_REPAIRS = {
         "seen.push(slot.name,slot.assignedElements()[0]===b,r.firstChild.firstChild.assignedNodes().length,b.getRootNode()===document,"
         "slot.getRootNode()===r,slot.getRootNode({composed:true})===document);h.remove();out(seen)",
         ["i", ["i", "slot", "p", "root", "div"], "foot", True, 1, True, True, True]),
+    # Angular reads each answer from its stream.
+    "answer-as-a-stream": ("(async()=>{const r=new Response('a\u00e9'),c=r.clone(),seen=[r.bodyUsed];for await(const part of r.body)seen.push([...part]);"
+        "seen.push(r.bodyUsed,await c.text(),await r.text().catch(e=>e.name));const made=Response.json({n:1},{status:201}),part=new Response(new Uint8Array([65,66]));"
+        "out([...seen,made.ok,made.status,made.headers.get('content-type'),(await made.json()).n,(await part.arrayBuffer()).byteLength,new Response(null).body])})()",
+        [False, [97, 195, 169], True, "a\u00e9", "TypeError", True, 201, "application/json", 1, 2, None]),
     # Vue 2 watches every object of the kind `Object`. With the document among them it never ends.
     "kinds": ("const p=document.querySelector('p');out([document,p.firstChild,document.createDocumentFragment(),window,new Event('x'),p.childNodes,"
         "new URL('a:b'),history,Object.create({}),[],new Date].map(x=>Object.prototype.toString.call(x).slice(8,-1)))",

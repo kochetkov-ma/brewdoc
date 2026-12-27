@@ -69,7 +69,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
-- `page_redirect_not_followed`: A script opened another address. The page before it was converted
+- `page_redirect_not_followed`: A script opened another address (`location.href = …`). The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page an earlier state with more text was converted
 - `capture_timeout`: The time for scripts was over
@@ -115,7 +115,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
-| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, streams, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
+| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
@@ -191,7 +191,7 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 - Text hidden by an element's own style, by `hidden` or by `aria-hidden` is left out.
 - Rules for `display` in the page's own `<style>` blocks count at a width of 1,024 pixels.
 - `--fetch-css` also loads up to four linked style sheets from the same site, 64 KiB together. If they cannot be used as a whole, the capture is `partial`.
-- Closed `<details>` and `<noscript>` are left out after scripts ran, because a browser does not show them.
+- Closed `<details>` and `<noscript>` are left out after scripts ran, also on a readable page, because a browser does not show them.
 
 ## Limits
 
@@ -199,10 +199,8 @@ See the [limits page](limits.md#scripts).
 
 ## Known problems
 
-- A redirect made by a script (`location.href = …`) is not followed.
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
 - A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
-- Closed `<details>` are left out after scripts ran, also when `--render-js always` runs them on a readable page.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
 - A script that waits for a long time in a loop instead of using a timer is stopped after 2 seconds of work. The result is `partial`.
 
