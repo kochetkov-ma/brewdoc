@@ -8,8 +8,9 @@ from collections import Counter
 from collections.abc import Iterator
 
 from brewdoc import htmltext
+from brewdoc._urlnotice import _says_failure
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area, _page_body,
-                              _page_units, _snapshot)
+                              _page_nodes, _page_units, _snapshot)
 from brewdoc.common import BrewdocError
 
 _MARK = re.compile(r"<\w+>")
@@ -163,7 +164,13 @@ def _shell_content(static: str) -> tuple[str, str] | None:
 
 
 def _stands_for(scripted: bytes, content: str) -> bool:
-    """Tell whether a page after its scripts holds half of what the shell offered, or twice as much text as that."""
-    held, shown = (Counter(word.lower() for word in _words(_page_units(_page_body(page))[0]))
-                   for page in (content, scripted))
-    return 2 * (held & shown).total() >= held.total() or shown.total() >= 2 * held.total()
+    """Tell whether a page after its scripts holds half of what the shell offered, twice as much text, or a new
+    number outside of code. An error message, often with a code, holds nothing new."""
+    after = _page_body(scripted)
+    held, shown = (Counter(word.lower() for word in _words(_page_units(body)[0])) for body in (_page_body(content), after))
+    if 2 * (held & shown).total() >= held.total() or shown.total() >= 2 * held.total():
+        return True
+    texts = [node for node in _page_nodes(after) if node.tag == "-text"]
+    return not any(_says_failure(node.text()) for node in texts) and any(
+        word.isdecimal() and word not in held for node in texts for word in _PARTS.findall(node.text())
+        if not any(parent.tag in ("code", "pre") for parent in htmltext._ancestors(node)))
