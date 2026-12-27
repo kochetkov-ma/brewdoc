@@ -42,7 +42,7 @@ from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
 
-# The one table of native targets; archive_limit is the measured archive, licenses included, plus 5 percent.
+# The one table of native targets; archive_limit is the measured archive plus 5 percent only for targets measured per RELEASING.md.
 TARGETS = json.loads((Path(__file__).parents[1] / 'distribution.json').read_text(encoding='utf-8'))['targets']
 # BrewDoc uses only the connections of multiprocessing and starts no process with it.
 UNUSED_PROCESS_MODULES = tuple(f'multiprocessing.{name}' for name in (
@@ -395,6 +395,9 @@ def validate_manifest(manifest: dict) -> None:
             raise ValueError('Unsupported standalone inventory kind')
     if records.get(manifest['executable'], {}).get('kind') != 'file':
         raise ValueError('Standalone inventory has no executable')
+    for hook in manifest.get('runtime', {}).get('native_hooks', []):
+        if records.get('brewdoc/' + hook['notice']['path'], {}).get('kind') != 'file':
+            raise ValueError('Standalone archive lacks the notice of ' + hook['name'])
     scope = verification_scope(manifest)
     rows = manifest['oracle']
     current_formats = tuple(map(int, version.split('.'))) >= (0, 5, 0)
@@ -688,8 +691,8 @@ def capture_native_sources(binaries: list, scripts: list, environment: Path, too
     return {'hooks': sorted(hooks, key=lambda row: row['name'])}
 
 
-def collect_runtime_hook_notices(root: Path, records: list) -> tuple[list, list]:
-    """Retain complete original included hook sources only after their captured bytes agree."""
+def collect_runtime_hook_notices(root: Path, records: list) -> list:
+    """Copy the included hook sources after a check of their bytes, and name their later place in LICENSES.txt."""
     records = sorted(records, key=lambda row: row['name'])
     seen = set()
     for record in records:
@@ -702,23 +705,20 @@ def collect_runtime_hook_notices(root: Path, records: list) -> tuple[list, list]
         seen.add(name)
     if not seen:
         raise ValueError('Runtime hook source evidence is empty')
-    retained, hooks = [], []
+    hooks = []
     for record in records:
         source = Path(record['source'])
         destination = root / 'licenses/installed/runtime-hooks' / record['name']
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
-        notice = {'path': destination.relative_to(root).as_posix(), 'bytes': destination.stat().st_size,
-                  'sha256': digest(destination)}
-        if (notice['bytes'], notice['sha256']) != (record['bytes'], record['sha256']):
+        if (destination.stat().st_size, digest(destination)) != (record['bytes'], record['sha256']):
             raise ValueError('Runtime hook retained notice bytes changed')
-        retained.append(notice)
         hooks.append({**{key: record[key] for key in ('name', 'component', 'version', 'bytes', 'sha256')},
-                      'notice': notice})
-    return retained, hooks
+                      'notice': {'path': 'licenses/LICENSES.txt', 'heading': destination.relative_to(root).as_posix()}})
+    return hooks
 
 
-NOTICES_HEADER = 'Licenses and notices of everything in this folder. Each text follows the names of the files that contain it.\n'
+NOTICES_HEADER = 'Licenses and notices of everything in this folder. Each text follows its original file names.\n'
 
 
 def merge_notices(folder: Path) -> None:
@@ -1118,7 +1118,7 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
     sources = json.loads(native_sources.read_text(encoding='utf-8'))
-    _retained, runtime_info['native_hooks'] = collect_runtime_hook_notices(root, sources['hooks'])
+    runtime_info['native_hooks'] = collect_runtime_hook_notices(root, sources['hooks'])
     merge_notices(root / 'licenses')
     # Good ARM64 files for musl name GLIBC_2.0, so this check is for glibc archives only.
     if selected.get('libc') == 'glibc':

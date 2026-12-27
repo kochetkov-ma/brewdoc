@@ -184,7 +184,7 @@ def test_bundle_drops_unused_files_and_keeps_engines_metadata_and_licenses():
 
 
 def test_bundled_code_loses_only_its_docstrings():
-    # GIVEN docstrings of every kind, one text that the code also uses, an assert and a dataclass
+    # GIVEN docstrings of every kind, also texts that the code uses, an assert and a dataclass
     source = '''"""Module text."""
 from dataclasses import dataclass
 @dataclass
@@ -198,11 +198,15 @@ def check(size):
     """Function text."""
     assert size == 1, "size"
     return (lambda: "lambda")(), [name for name in ("a", "b") if name != "a"]
+class Used:
+    """Used class text."""
+    text = "Used class text."
 '''
-    # WHEN the build prepares the code of that module
-    namespace, lines = {"__name__": "bundled"}, []
+    # WHEN the build prepares the code of that module, also when the module uses its own text
+    namespace, reader, lines = {"__name__": "bundled"}, {"__name__": "reader"}, []
     exec(BUILDER.without_docstrings(compile(source, "bundled.py", "exec")), namespace)  # noqa: S102
-    row, check = namespace["Row"], namespace["check"]
+    exec(BUILDER.without_docstrings(compile(source + 'text = "Module text."\n', "reader.py", "exec")), reader)  # noqa: S102
+    row, check, used = namespace["Row"], namespace["check"], namespace["Used"]
     try:
         check(2)
     except AssertionError as failure:
@@ -210,6 +214,8 @@ def check(size):
     # THEN results, asserts and line numbers of errors stay the same
     assert (namespace["__doc__"], row.__doc__, row.used.__doc__, check.__doc__, row(1), row(1).used(), check(1), lines) == (
         None, "Row(size: int)", "Used text.", None, row(1), "Used text.", ("lambda", ["b"]), ["size", 12]), "only unread text may go"
+    assert (used.__doc__, used.text, reader["__doc__"], reader["text"]) == (*["Used class text."] * 2, *["Module text."] * 2), (
+        "a text that the code reads must stay")
 
 
 def test_freeze_report_admits_only_reviewed_importers_of_excluded_modules(monkeypatch):
@@ -319,17 +325,17 @@ def test_bundle_keeps_the_complete_source_of_every_included_hook(tmp_path, monke
     environment, scripts, versions, _packages = hook_sources(tmp_path, monkeypatch)
     # WHEN the build captures them before the freeze and keeps them afterwards
     captured = BUILDER.capture_native_sources([], scripts, environment, versions)
-    retained, hooks = BUILDER.collect_runtime_hook_notices(tmp_path / "brewdoc", captured["hooks"])
-    # THEN each notice holds the whole file and names its tool, without a path of the build machine
+    hooks = BUILDER.collect_runtime_hook_notices(tmp_path / "brewdoc", captured["hooks"])
+    # THEN each hook names its tool and its heading in LICENSES.txt, without a path of the build machine
     expected = []
     for name, component, version in [("pyi_rth_cryptography_openssl.py", "pyinstaller-hooks-contrib", "2026.11"),
                                      ("pyi_rth_inspect.py", "pyinstaller", "6.22.3")]:
         payload = b"hook, copyright 2024: " + component.encode()
         identity = {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
-        notice = {"path": "licenses/installed/runtime-hooks/" + name, **identity}
-        assert (tmp_path / "brewdoc" / notice["path"]).read_bytes() == payload, "the license asks for the original text"
+        notice = {"path": "licenses/LICENSES.txt", "heading": "licenses/installed/runtime-hooks/" + name}
+        assert (tmp_path / "brewdoc" / notice["heading"]).read_bytes() == payload, "the license asks for the original text"
         expected.append({"name": name, "component": component, "version": version, **identity, "notice": notice})
-    assert (hooks, retained) == (expected, [row["notice"] for row in expected]), "each notice is bound to its tool"
+    assert hooks == expected, "each notice is bound to its tool"
 
 
 def test_foreign_libraries_and_unknown_hooks_never_enter_the_bundle(tmp_path, monkeypatch):
@@ -595,6 +601,11 @@ def test_manifest_accepts_only_complete_seals_of_reviewed_targets():
         """Add records to the inventory."""
         return "0.7.1", {"inventory": {**native_manifest("0.7.1")["inventory"], **records}}
 
+    def notice(path):
+        """Name the notice of one hook in an archive that holds only LICENSES.txt."""
+        hook = {"name": "pyi_rth_inspect.py", "notice": {"path": path}}
+        return "0.7.1", {**inventory(**{"brewdoc/licenses/LICENSES.txt": file})[1], "runtime": {"native_hooks": [hook]}}
+
     rows = {
         "smoke": (("0.7.1", {}), "accepted"), "old smoke": (("0.3.1", {}), "accepted"), "full": (("0.7.1", full), "accepted"),
         "old full": (("0.3.1", {**full_fields(OLD_SUFFIXES, False), "python": "3.12.14"}), "accepted"),
@@ -606,6 +617,8 @@ def test_manifest_accepts_only_complete_seals_of_reviewed_targets():
         "executable": (("0.7.1", {"executable": "brewdoc/other"}), "Invalid standalone executable path"),
         "no root": (("0.7.1", {"inventory": {"brewdoc/brewdoc": file}}), "Standalone inventory has no root directory"),
         "no executable": (("0.7.1", {"inventory": {"brewdoc": {"kind": "directory", "mode": 0o755}}}), "Standalone inventory has no executable"),
+        "notice": (notice("licenses/LICENSES.txt"), "accepted"),
+        "no notice": (notice("licenses/installed/runtime-hooks/pyi_rth_inspect.py"), "Standalone archive lacks the notice of pyi_rth_inspect.py"),
         "alias": (inventory(**{"brewdoc/a": file, "brewdoc/A": file}), "Ambiguous standalone inventory or invalid mode"),
         "mode": (inventory(**{"brewdoc/a": {**file, "mode": 0o4755}}), "Ambiguous standalone inventory or invalid mode"),
         "file": (inventory(**{"brewdoc/a": {**file, "sha256": "x"}}), "Invalid standalone file identity"),
