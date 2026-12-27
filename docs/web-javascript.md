@@ -14,7 +14,7 @@ BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both com
 | Mixed pages | 102 of 112 | 102 of 112 |
 | Static pages | 101 of 109 | 101 of 109 |
 
-We developed with these pages, so expect less on others. The pages and facts are those of our [live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages), which ran 0.12.0.
+We developed with these pages, so expect less on others. The pages that need scripts [cost 4.6 times the processor work](speed.md#web-pages). The pages and facts are those of our [live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages), which ran 0.12.0.
 
 | Installation | Scripts |
 |---|---|

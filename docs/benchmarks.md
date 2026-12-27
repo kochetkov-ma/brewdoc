@@ -24,7 +24,7 @@ BrewDoc 0.12.0 against twelve other local tools, also where BrewDoc loses.
 
 **We studied these pages while writing BrewDoc's PDF rules, so expect lower scores on new files.** Without the 51 pages we studied most BrewDoc has 0.925, 0.749 and 0.853, but the other pages are easier for it. anydoc and LiteParse are still ahead in tables with 0.824 and 0.817.
 
-BrewDoc 0.11.0 had 0.904 and 0.470, and found no headings. Our goal for tables was 0.60. **The 170 pages outside our first test miss it** with 0.589.
+Our goal for tables was 0.60. **The 170 pages outside our first test miss it** with 0.589.
 
 ## How close is the text of unknown PDF files to Poppler's?
 
@@ -73,18 +73,22 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 366 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. 139 are also in its development part, and 6 have no reference text. The author also wrote rs-trafilatura.
 
-**0.13.0:** F1 0.849 → 0.887 against 0.12.1, precision 0.787 → 0.838, recall 0.980 → 0.984. 0.12.1 silently lost more than half of the text of 4 pages, now none. We measured these pages four times during development: expect less on others.
+| 0.12.1 → 0.13.0 | F1 | Precision | Recall | Silently lost over half of the text |
+|---|---:|---:|---:|---:|
+| The 366 pages | 0.849 → 0.887 | 0.787 → 0.838 | 0.980 → 0.984 | 4 → 0 pages |
+| 414 other pages of WCXB | 0.805 → 0.840 | 0.744 → 0.793 | 0.944 → 0.946 | 6 → **2 pages** |
+
+Our goal for precision was 0.87. **Both sets miss it.** 2 more of the 414 pages lose as much, marked with `article_fallback`. We measured both sets several times during development: expect less on others.
 
 ## Which tool finds the facts on live web pages?
 
 **On pages that need scripts BrewDoc 0.12.0 finds almost nothing.** 0.13.0 was [tested offline](web-javascript.md#the-engine) so far.
 
-BrewDoc refused 29 of its 40 loads of script pages, marked 9 as partial and passed 2 as complete with 1 of 6 facts. In 120 loads 0.11.0 called an empty file a success 14 times, 0.12.0 never.
+BrewDoc refused 29 of its 40 loads of script pages, marked 9 as partial and passed 2 as complete with 1 of 6 facts.
 
 | Tool | Static pages | Mixed pages | Script pages |
 |---|---:|---:|---:|
 | BrewDoc 0.12.0 | **109 of 109** | 103 of 112 | 4 of 112 |
-| BrewDoc 0.11.0 | **109 of 109** | 98 of 112 | 4 of 112 |
 | Lightpanda 1.0.10 | **109 of 109** | 102 of 112 | 17 of 112 |
 | Lightpanda, `--wait-until networkidle` | **109 of 109** | **108 of 112** | **112 of 112** |
 | Crawl4AI 0.9.6 | 103 of 109 | 105 of 112 | 18 of 112 |
@@ -112,29 +116,15 @@ Without the 17 questions that the model can answer without a document, BrewDoc i
 
 ## Speed and memory
 
-48 of 68 PDF files need 3 to 60% less processor work than in 0.11.1. **But 16 need 7 to 68% more**, mostly because their inspection report now reads further. Five need up to 91% more memory. [All 68 files](../benchmarks/results/0.12.0/pdf-work.json), public releases, Mac with M4 Max.
-
-An earlier test from source code, without a refused scan (+5% here, -9% above):
-
-| 0.11.1 → 0.12.0 | Processor instructions | Peak memory |
-|---|---:|---:|
-| Seven PDF files | -20 to -58% | -13 to -58% |
-| `sp800-88.pdf` | +22% | -44% |
-| `steo.pdf` | +22% | +22% |
-| One ODS, one EPUB, one PPTX | -22 to -30% | -33 to -72% |
-| HTML table, 90,000 cells | -14% | -60% |
-| XLSB, 2 million cells | -15% | -70% |
-| XLSX, 2 million cells | -26% | -11% |
-
-The last three are generated. LiteParse and anydoc are compiled and much faster on PDF files: 0.04 and 0.07 processor seconds for a page, BrewDoc 0.26.
+**Pages that need scripts take 4.6 times the processor work of 0.12.1 in 0.13.0**, and 91 instead of 53 MiB of memory (median). In 0.12.0, 16 of 68 PDF files need 7 to 68% more work than in 0.11.1. LiteParse and anydoc need 0.04 and 0.07 processor seconds for a PDF page, BrewDoc 0.26. [All numbers](speed.md)
 
 ## How we measure
 
 - All tools of a table get the same files, kind of computer and limits: 60 seconds and 2,000 MB. Docling with models and Crawl4AI with its browser get 4,000 MB.
 - The tables use equal settings, live pages each tool's default. A file that a tool does not convert gets the worst score.
 - The scorers of the test sets are unmodified. No number comes from a tool's own maker.
-- [Which computer ran which table](../benchmarks/competitors/METHODOLOGY.md#two-computers). [Raw results](../benchmarks/results/0.12.0/competitors/README.md)
+- [Method, and which computer ran which table](../benchmarks/competitors/METHODOLOGY.md#two-computers). [Raw results](../benchmarks/results/0.12.0/competitors/README.md)
 
-Methods: [other tools](../benchmarks/competitors/METHODOLOGY.md), [BrewDoc's speed](../benchmarks/METHODOLOGY.md). [Earlier results](../benchmarks/results/README.md)
+[Earlier results](../benchmarks/results/README.md)
 
-Up: [BrewDoc](../README.md) · Next: [Comparison](comparison.md)
+Up: [BrewDoc](../README.md) · Next: [Speed and memory](speed.md) · [Comparison](comparison.md)

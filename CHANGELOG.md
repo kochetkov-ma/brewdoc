@@ -2,11 +2,13 @@
 
 What changed for users in each version, newest first.
 
-Every version number from 0.9.1 on links to its full release notes and downloads. Older versions share one link.
+Version numbers from 0.9.1 on link to full release notes and downloads.
 
 ## [0.13.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.13.0) (2026-12-27)
 
 Many more web pages that need scripts show their content, others still fail. [How many](docs/web-javascript.md#the-engine)
+
+**Cost:** 20 recorded pages that need scripts take 4.6 times the processor work of 0.12.1 in total, and 91 instead of 53 MiB of memory (median). Pages that run no scripts take about 5% more, local files about the same. [Measured](docs/speed.md)
 
 **Look at these first, they can change your results**
 
@@ -24,7 +26,7 @@ Many more web pages that need scripts show their content, others still fail. [Ho
 **Web pages with scripts**
 
 - `first_cause` in the receipt names [what stopped a page first](docs/web-javascript.md#the-first-cause).
-- Many pages built with Angular, Alpine, Lit, Stencil, SvelteKit or htmx now show the data that they request. Components work inside each other, and content that a server puts into them is shown.
+- Small test pages built with Angular, Alpine, Lit, Stencil, SvelteKit and htmx now show the data that they request if they are empty at first. Beside other text the data can stay missing: try `--render-js always`. Components work inside each other, and content that a server puts into them is shown.
 - Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests. They may change built-in functions and read web addresses as browsers do.
 - Scripts may send [their own headers](docs/web-script-reference.md#requests-of-scripts), to other sites only with permission. Cookies and logins are never sent: a request that asks for cookies goes out without them.
 - Scripts format numbers, money, dates and plurals in English, such as `$1,234.50`. [Other languages and time zones](docs/web-script-reference.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
@@ -69,7 +71,7 @@ Many more web pages that need scripts show their content, others still fail. [Ho
 - PDF text looks different: headings and lists are Markdown, lines of a paragraph are joined, tables have other rows and headers, and form values are part of the text.
 - `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code imports one of them, install it yourself.
 - A PDF with a page that unpacks to more than 64 MiB is refused.
-- Some PDF files need up to 68% more work, mostly because their inspection report used to stop early and now reads further.
+- 16 of 68 PDF files need 7 to 68% more processor work than in 0.11.1, mostly because their inspection report used to stop early. 48 need 3 to 60% less. [Measured](docs/speed.md#pdf-files)
 - When a web page reaches a limit for scripts, you get its original content as a partial result instead of a refusal.
 - A web page opened by `https` no longer loads scripts and data from `http` addresses, as in a browser.
 
@@ -80,7 +82,6 @@ Many more web pages that need scripts show their content, others still fail. [Ho
 - HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
 - HTML files may have up to 32 MiB, before 8. They may end in `.htm`.
 - EPUB: larger books, and books with a fixed page layout.
-- PDF: headings, nested lists and whole paragraphs. A heading comes from the bookmarks or from the print.
 - PDF: columns, side boxes and pages set sideways print in reading order. A header or footer that repeats on three or more pages prints once. Page numbers are left out when BrewDoc recognizes them, Roman ones stay.
 - PDF: the values of filled form fields print beside their labels, ticked boxes as `☒` and empty ones as `☐`.
 - PDF: more tables come out complete. Missing edges are completed, and labels of several lines stay with their row. [Known problems](docs/formats/pdf.md#known-problems)
@@ -93,15 +94,12 @@ Many more web pages that need scripts show their content, others still fail. [Ho
 
 **Faster, smaller and easier to use**
 
-- 48 of 68 PDF files need 3 to 60% less processor work than in 0.11.1, but 16 need 7 to 68% more. [Measured](docs/benchmarks.md#speed-and-memory)
-- A saved web page takes about 30% less processor work than in 0.11.1. Each of 50 real pages needs at least 23% less. Longer scripts can take more.
-- Small files need less work, because only the reader of their format is loaded.
-- An `.xlsb` with 2 million cells needs about 580 instead of 1,950 MiB of memory.
+- A saved web page takes about 30% less processor work than in 0.11.1, each of 50 real pages at least 23%. Longer scripts can take more.
+- Small files need less work.
 - A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. With them and larger readers the package grew from 0.87 to 1.05 MB.
-- Standalone downloads are about half as large. On Linux they need glibc 2.28 or newer, as in RHEL 8.
+- Standalone downloads are about half as large. On Linux they need glibc 2.28 or newer.
 - Command line: `--version`, `-o`, `--output`, `python -m brewdoc`, help with examples and hints.
 - npm works with Node.js 24.21 to 26, HTML and web pages with Python 3.15.
-- New documentation, one page per topic.
 
 ## [0.11.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1) (2026-12-22)
 
@@ -138,7 +136,7 @@ Many more web pages that need scripts show their content, others still fail. [Ho
 
 ## [0.9.0 and earlier](https://github.com/kochetkov-ma/brewdoc/releases)
 
-- 0.9.0 (2026-12-15): `--fetch-css` leaves out text that a page's style sheets hide. PDF: all characters are kept, and tables keep empty fields, merged labels and header rows. More single-page web apps convert.
+- 0.9.0 (2026-12-15): `--fetch-css` leaves out text that a page's style sheets hide. PDF: all characters are kept, and tables keep empty fields, merged labels and header rows.
 - 0.8.0 (2026-10-27): A source report for all 15 formats lists links, scripts, macros and attachments, and lets you save each part. Workbook cells keep their real position.
 - 0.7.1 (2026-10-19): Pages that need a browser convert at least their built-in summary. `--url` uses the certificates of the operating system.
 - 0.7.0 (2026-10-19): `--render-js auto` runs scripts only where they are needed. Captcha, login and empty script pages are refused by name. `--no-links` drops link addresses. Mislabelled character sets are repaired.

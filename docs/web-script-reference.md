@@ -20,6 +20,8 @@ The functions, requests and languages that the scripts of a web page find in Bre
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
 
+Of 60 test files that we chose from [web-platform-tests](https://github.com/web-platform-tests/wpt), 50 report a result (43 in 0.12.1), and 295 of their 575 checks pass (195 of 474). That is a small selection, no score for how well BrewDoc follows the standards.
+
 `XPathEvaluator` answers only the one question that htmx asks.
 
 ## Functions without effect
