@@ -93,3 +93,12 @@
     while (options?.composed && root.host) root = rootOf(root.host);
     return root;
   });
+
+  // As in browsers, `HTMLElement` takes no arguments. LinkeDOM reads the document and the name of the element from them.
+  const PageElement = function () {
+    if (!new.target) throw new NativeTypeError('HTMLElement requires new');
+    return construct(HTMLElement, [], new.target);
+  };
+  setPrototype(PageElement, HTMLElement);
+  defineProperty(PageElement, 'name', { value: 'HTMLElement' });
+  defineProperty(PageElement, 'prototype', { value: HTMLElement.prototype });

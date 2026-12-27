@@ -331,6 +331,10 @@ DOM_REPAIRS = {
     "animation-of-an-element": ("const a=document.querySelector('p').animate([],100);a.onfinish=()=>a.finished.then(x=>out([x===a,a.playState,a instanceof Animation]))",
         [True, "finished", True]),
     "player": ("const v=document.createElement('video');v.pause();v.play().catch(e=>out([e.name,v.paused,v.canPlayType('video/mp4')]))", ["NotAllowedError", True, ""]),
+    # Stencil hands the first argument of its constructor on, which browsers leave empty.
+    "arguments-of-a-component": ("customElements.define('x-row',class extends HTMLElement{constructor(self){super(self);self=this;self.kind=typeof arguments[0]}});"
+        "const d=document.createElement('div');d.append(document.createElement('x-row'));d.innerHTML+='<x-row></x-row>';document.body.append(d);"
+        "out([d.innerHTML,d.lastChild instanceof HTMLElement])", ["<x-row></x-row><x-row></x-row>", True]),
     # Alpine and jQuery templates: what stands inside a template is no part of the page.
     "inside-of-a-template": ("const d=document.createElement('div');d.innerHTML='<template><i class=x id=i>a</i></template><i class=\"y x\">b</i>';document.body.append(d);"
         "const t=d.firstChild;t.content.append('z');out([t.childNodes.length,t.firstElementChild,t.innerHTML,document.getElementsByClassName('x y').length,"

@@ -143,6 +143,8 @@
     for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver',
                        'Document', 'Element'])
       globalThis[key] = view[key];
+    globalThis.HTMLElement = PageElement;
+    setMethod(HTMLElement.prototype, 'constructor', PageElement);
     for (const key of ['addEventListener', 'removeEventListener', 'dispatchEvent'])
       globalThis[key] = DOMEventTarget.prototype[key];
     let windowName = '';
