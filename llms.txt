@@ -4,7 +4,7 @@
 
 Install: `python -m pip install "brewdoc==0.12.1"`
 
-In containers, also Alpine, after 0.12.1: one line with `install.sh`, see Installation
+In containers: pip or `uvx`. After 0.12.1 also `install.sh`, without Python
 
 Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .htm .epub .eml .md .txt
 
