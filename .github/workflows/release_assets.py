@@ -762,7 +762,7 @@ def native_report(report: dict, native: dict, source_sha: str, version: str, tar
     if builder.verification_scope(report) != scope:
         raise ValueError("Native consumer verification scope differs")
     wanted = {"schema": 1, "verdict": "PASS", "source_sha": source_sha, "version": version,
-              "target": target, "archive_sha256": native["archive"]["sha256"], "self_check": 39,
+              "target": target, "archive_sha256": native["archive"]["sha256"], "self_check": helper("verify_install").SELF_CHECKS,
               "probes": [row["probe"] for row in native["probes"]],
               "fixtures": [{"path": row["path"], "markdown_sha256": row["markdown_sha256"]} for row in native["oracle"]]}
     if {key: report.get(key) for key in wanted} != wanted:
@@ -812,13 +812,13 @@ def npm_report(report: dict, target: str, manifest: dict, native: dict, npm: dic
     if {key: report.get(key) for key in expected} != expected or set(report["consumers"]) != consumers:
         raise ValueError("npm public consumer identity differs")
     package = next(row["metadata"]["name"] for row in npm["packages"] if row.get("target") == target)
-    wanted = {"self_check": 39, "selected_package": package, "atomic_refusal": True,
+    wanted = {"self_check": helper("verify_install").SELF_CHECKS, "selected_package": package, "atomic_refusal": True,
               "fixtures": [{"path": row["path"], "markdown_sha256": row["markdown_sha256"]} for row in native["oracle"]]}
     for name, consumer in report["consumers"].items():
         check_report_inspection(consumer, packet)
         if scope == "smoke":
             epub = next(row for row in native["probes"] if row["probe"] == "epub2")
-            smoke = {"self_check": 39, "selected_package": package, "fixtures": [],
+            smoke = {"self_check": helper("verify_install").SELF_CHECKS, "selected_package": package, "fixtures": [],
                      "probes": [{"probe": "epub2", "path": epub["path"], "markdown_sha256": epub["markdown_sha256"]}]
                          if name == "global" else []}
             if {key: consumer.get(key) for key in smoke} != smoke:

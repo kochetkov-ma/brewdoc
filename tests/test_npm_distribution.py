@@ -987,7 +987,7 @@ def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_prof
         NPM.write_json(folder / "native-manifest.json", native)
         return subprocess.CompletedProcess([], 0, str(folder / "package.json").encode(), b"")
 
-    helper = SimpleNamespace(verifier=lambda: SimpleNamespace(admit_inspection=lambda *unused, **options: "packet"),
+    helper = SimpleNamespace(verifier=lambda: SimpleNamespace(SELF_CHECKS=39, admit_inspection=lambda *unused, **options: "packet"),
                              probe_inspection_cli=lambda arguments, work, environment, packet: [arguments[0], work.name, packet])
     doubles = {"native_builder": lambda: helper, "run_npm": npm, "check_tools": lambda *unused: None,
                "public_record": lambda record, *, deadline=None: calls.append((record["metadata"]["name"], deadline)) or deadline is not None,

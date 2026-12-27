@@ -117,7 +117,7 @@ def refusal_form(version: str) -> dict:
 
 def self_check_count(version: str) -> int:
     """The self-check gained the page with a delayed script after 0.12.1."""
-    return 39 if tuple(int(part) for part in version.split(".")) > (0, 12, 1) else 38
+    return native.verifier().SELF_CHECKS if tuple(int(part) for part in version.split(".")) > (0, 12, 1) else 38
 
 
 def installed_probe(binary: Path, manifest: dict, work: Path, *, checks: int, refusal: dict) -> dict:

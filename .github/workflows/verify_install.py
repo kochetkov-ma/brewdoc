@@ -39,6 +39,8 @@ WINDOWS_ENGINE = {
 SDIST_MARKDOWN = {"FORMATS.md", "INSTALL.md", "README.md"}
 # Reviewed byte limits: downloads by suffix, what --url adds to an installation, and a whole macOS ARM64 installation.
 PACKAGE_LIMITS = {".whl": 1_110_000, ".gz": 1_100_000}
+# Checks of `brewdoc --self-check`: every installer compares this exact count.
+SELF_CHECKS = 39
 URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 40_000_000
 UNICODE_ROUTES = {"html", "epub", "sheet", "text", "odt", "odp", "eml"}
 EPUB_INPUTS = {"tests/fixtures/epub/epubcheck-minimal.epub",
@@ -1319,7 +1321,7 @@ def probe(checkout: Path, bundle: Path, render_js: bool = False, *, smoke: bool 
     scripts = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
     console = str(scripts / ("brewdoc.exe" if os.name == "nt" else "brewdoc"))
     checked = command([console, "--self-check"], Path.cwd())
-    if (checked.stdout, checked.stderr) != (("self-check: ok (39 checks)" + os.linesep).encode(), b""):
+    if (checked.stdout, checked.stderr) != ((f"self-check: ok ({SELF_CHECKS} checks)" + os.linesep).encode(), b""):
         raise ValueError("Installed console self-check verdict changed")
     if smoke:
         return {"verification_scope": "smoke", "python": sys.version, "runtime": identity,
