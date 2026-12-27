@@ -49,7 +49,6 @@
     for (const [name, value] of entries({ TextEncoder, TextDecoder, structuredClone, AbortSignal, AbortController, Request,
       MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, IntersectionObserverEntry, ResizeObserver,
       crypto })) expose(name, value);
-    pageDocument.adoptedStyleSheets = [];
     pseudos['popover-open'] = () => false;  // The selector library throws on this name.
     const implementation = {
       hasFeature: () => true,
@@ -130,13 +129,6 @@
         replaceChildren(this, fragment);
       }
     });
-    const descendants = Function.call.bind(ParentNode.prototype.querySelectorAll);
-    const documentDescendants = Function.call.bind(view.Document.prototype.querySelectorAll);
-    const namedElements = Function.call.bind(ParentNode.prototype.getElementsByTagName);
-    ParentNode.prototype.getElementsByTagName = function (name) {
-      if (name !== '*') return namedElements(this, name);
-      return this.nodeType === 9 ? documentDescendants(this, '*') : descendants(this, '*');
-    };
     queryOne = pageDocument.querySelector.bind(pageDocument);
     // The parent already corroborated each initial loading label against its section.
     contentTargets = hostMap();
@@ -146,10 +138,13 @@
     }
     if (contentTargets.size) writePattern = new RegExp(pattern, 'g');
     pageEvent = view.Event;
+    openSentRoots(pageDocument);
     dispatchWindow = event => applyFunction(sendEvent, hostGlobal, [event]);
     for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver',
                        'Document', 'Element'])
       globalThis[key] = view[key];
+    globalThis.HTMLElement = PageElement;
+    setMethod(HTMLElement.prototype, 'constructor', PageElement);
     for (const key of ['addEventListener', 'removeEventListener', 'dispatchEvent'])
       globalThis[key] = DOMEventTarget.prototype[key];
     let windowName = '';
@@ -263,10 +258,11 @@
       #url;
       #base;
       constructor() {
-        super(); this.readyState = 0; this.status = 0; this.responseType = ''; this.headers = {};
+        super(); this.readyState = 0; this.status = 0; this.statusText = ''; this.responseType = ''; this.headers = {};
         this.responseText = ''; this.response = ''; this.responseURL = ''; this.timeout = 0;
-        this.withCredentials = false;
+        this.responseXML = null; this.upload = new DOMEventTarget(); this.withCredentials = false;
       }
+      overrideMimeType() {}
       emit(type) {
         const event = new pageEvent(type);
         try {
@@ -310,7 +306,6 @@
           errors.push({ category: 'request_headers_unsupported' });
           throw new TypeError('request_headers_unsupported');
         }
-        if (!['', 'text', 'json'].includes(this.responseType)) throw new TypeError('XHR responseType unsupported');
         this.controller = new AbortController();
         const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
@@ -320,11 +315,21 @@
               headers_conflict: this.#headersConflict } : null, this.#base), response => {
             this.status = response.status; this.responseURL = response.url;
             this.responseHeaders = response.headers; this.change(2);
-            return response.text();
+            return /^(?:arraybuffer|blob)$/.test(this.responseType) ? response[this.responseType === 'blob' ? 'blob' : 'arrayBuffer']()
+              : response.text();
           });
-        const loaded = promiseThen(responseText, text => {
-            this.change(3); this.responseText = text;
-            this.response = this.responseType === 'json' ? parse(text) : text;
+        const loaded = promiseThen(responseText, body => {
+            const kind = this.responseType, media = lowerCase(this.getResponseHeader('content-type') ?? '');
+            this.change(3);
+            this.response = body;
+            if (kind === '' || kind === 'text') this.responseText = body;
+            // As in browsers, an answer that cannot be read as the wanted type is empty, and the request still succeeded.
+            if (kind === 'json') try { this.response = parse(body); } catch { this.response = null; }
+            if (kind === 'document' || kind === '' && matches(/[/+]xml\b/, media)) {
+              const type = matches(/[/+]xml\b/, media) ? 'text/xml' : 'text/html';
+              this.responseXML = body && new DOMParser().parseFromString(body, type) || null;
+              if (kind) this.response = this.responseXML;
+            }
             this.change(4); this.emit('load'); this.emit('loadend');
           });
         promiseFinally(promiseCatch(loaded, reason => {
@@ -335,6 +340,8 @@
       }
       abort() { this.controller?.abort(); }
     };
+    for (const [name, value] of entries({ UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 }))
+      for (const owner of [XMLHttpRequest, XMLHttpRequest.prototype]) defineProperty(owner, name, { value, enumerable: true });
     installNames(view);
     tagKinds();
     nameFunctions();

@@ -162,15 +162,40 @@
   }
 
   const boxOf = saved(Element$1.prototype.getBoundingClientRect);
-  // Without a layout every connected, visible target counts as in view, once per element. A feed that watches each new
-  // last row would still load up to the request limit and lose the page, so later rounds stop and the receipt says so.
-  const reported = new WeakSet();
-  let watched = hostList(), viewRounds = 0;
-  const unwatch = dropped => {
+  // Without a layout every connected, visible target counts as in view, and again when its list grew above it. An endless
+  // feed would load up to the request limit and lose the page, so later rounds stop and the receipt says so.
+  const reported = new WeakMap();  // Target -> elements above it in its parent when it was reported.
+  let watched = hostList(), inView = hostList(), viewRounds = 0, lookingAgain = false;
+  const without = (list, dropped) => {
     const kept = hostList();
-    for (let index = 0; index < watched.length; index++) if (!dropped(watched[index])) kept.push(watched[index]);
-    watched = kept;
+    for (let index = 0; index < list.length; index++) if (!dropped(list[index])) kept.push(list[index]);
+    return kept;
   };
+  const unwatch = dropped => { watched = without(watched, dropped); };
+  const rowsAbove = target => {
+    let rows = 0;
+    for (let node = target.parentNode?.[NEXT]; node && node !== target; node = node[NEXT]) rows += +(node.nodeType === 1);
+    return rows;
+  };
+  const cameBack = ({ target }) => attached(target) && rowsAbove(target) > weakGet(reported, target);
+  // New rows push a marker out of view, and a reader who scrolls on brings it back.
+  function lookAgain() {
+    if (lookingAgain) return;
+    lookingAgain = true;
+    promiseThen(promiseResolve(), () => {
+      let back = false;
+      for (let index = 0; index < inView.length; index++) back ||= cameBack(inView[index]);
+      if (!back || viewRounds > 5) { lookingAgain = false; return; }
+      setTimer(() => {
+        lookingAgain = false;
+        const items = without(inView, item => !cameBack(item));
+        tellViews(items, false);
+        if (!watched.length) setTimer(reportViews);
+        for (let index = 0; index < items.length; index++) if (!items[index].gone) watched.push(items[index]);
+        inView = without(inView, cameBack);
+      });
+    });
+  }
   const attached = node => {
     while (node.parentNode || node.host) node = node.parentNode || node.host;
     return node === pageDocument;
@@ -183,15 +208,21 @@
       if (viewRounds === 6) errors.push({ category: 'scroll_loading_limited' });
       return;
     }
+    for (let index = 0; index < batch.length; index++) {
+      weakSet(reported, batch[index].target, rowsAbove(batch[index].target));
+      if (inView.length < 20) inView.push(batch[index]);
+    }
+    tellViews(batch, true);
+  }
+  function tellViews(batch, isIntersecting) {
     // The list goes to the page, so it is an ordinary array.
     const lists = hostMap();
     for (let index = 0; index < batch.length; index++) {
       const { observer, target } = batch[index];
-      markSeen(reported, target);
       const area = boxOf(target);
       if (!lists.has(observer)) lists.set(observer, []);
       const list = lists.get(observer);
-      setOwn(list, list.length, new IntersectionObserverEntry({ target, isIntersecting: true, intersectionRatio: 1,
+      setOwn(list, list.length, new IntersectionObserverEntry({ target, isIntersecting, intersectionRatio: +isIntersecting,
         time: clock, rootBounds: null, boundingClientRect: area, intersectionRect: area }));
     }
     lists.each((list, observer) => {
@@ -214,12 +245,21 @@
       this.thresholds = [threshold].flat();
     }
     observe(target) {
-      if (wasSeen(reported, target)) return;
+      const item = { __proto__: null, observer: this, target, gone: false };
+      if (weakGet(reported, target) !== undefined && !cameBack(item)) {
+        if (inView.length < 20) inView.push(item);
+        return;
+      }
       if (!watched.length) setTimer(reportViews);
-      watched.push({ observer: this, target });
+      watched.push(item);
     }
-    unobserve(target) { unwatch(({ observer, target: node }) => observer === this && node === target); }
-    disconnect() { unwatch(({ observer }) => observer === this); }
+    #drop(target) {
+      const dropped = item => item.observer === this && (!target || item.target === target) && (item.gone = true);
+      unwatch(dropped);
+      inView = without(inView, dropped);
+    }
+    unobserve(target) { this.#drop(target); }
+    disconnect() { this.#drop(null); }
     takeRecords() { return []; }
   }
 

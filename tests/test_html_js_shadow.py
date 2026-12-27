@@ -26,6 +26,11 @@ COMPONENTS = {
                         "def('x-app','<x-list></x-list>')", "Porto 25"),
     "only-image-text": ("<x-mark>old</x-mark>", "open('x-mark','<img src=/a.png alt=\"Sold out\">')",
                         "![Sold out](https://site.test/a.png)"),
+    "sent-by-the-server": ('<x-sent><template shadowrootmode="open"><p>Porto 25</p><x-part><template shadowrootmode="open"><p>from</p><slot></slot></template>'
+                           '<p>May</p></x-part><slot name="note"></slot></template><p slot="note">EUR</p></x-sent>', "", "Porto 25\n\nfrom\n\nMay\n\nEUR"),
+    "taken-over": ('<x-own><template shadowrootmode="open"><p>sent</p></template></x-own>',
+                   "customElements.define('x-own',class extends HTMLElement{connectedCallback(){const had=!!this.shadowRoot;"
+                   "this.attachShadow({mode:'open'}).innerHTML='<p>own '+had+'</p>'}})", "own true"),
     "closed": ("<x-closed><p>Porto 25</p></x-closed>", "open('x-closed','<p>private</p>','closed')", "Porto 25"),
     "without-text": ("<x-tip><p>Porto 25</p></x-tip>", "open('x-tip','<style>p{color:red}</style><div> </div>')", "Porto 25"),
     "no-callbacks": ("<x-live></x-live>",
