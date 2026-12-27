@@ -103,6 +103,9 @@ PAGES = {
     "comments of a forum": (
         '<div class="page-topic"><main><p>Question</p><div class="comments"><p>Answer</p></div></main></div>',
         "Question\n\nAnswer", 2, 0, False),
+    "content that React streams in later": (
+        '<main><p>Load</p><template id="B:0"></template></main><div hidden id="S:0"><p>The story</p></div>'
+        '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, True),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 
@@ -173,17 +176,18 @@ def test_limits_cover_the_whole_page_before_article_selection(tmp_path, monkeypa
 
 @supported_html
 def test_article_mode_is_opt_in_and_equal_in_both_public_functions(tmp_path):
-    # GIVEN a titled page with one article between other paragraphs
+    # GIVEN a titled page with one article between other paragraphs and a part that a script would show
     path = tmp_path / "sample.html"
-    path.write_text('<title>Page title</title><p>A</p><article><p>Kept</p></article><p>End</p>', encoding="utf-8")
+    path.write_text('<title>Page title</title><p>A</p><article><p>Kept text</p></article><p>End</p>'
+                    '<template id="B:0"></template><div hidden id="S:0"><p>Late</p></div>', encoding="utf-8")
     # WHEN both functions render it with and without the keyword
     rendered = brewdoc.render_html(path, article=True)
     results = [rendering_result(brewdoc.run(path, **options)) for options in ({"article": True}, {"article": False}, {})]
     parameters = [inspect.signature(function).parameters["article"] for function in (brewdoc.run, brewdoc.render_html)]
     # THEN only the keyword selects the article, and it cannot be given by position
-    selected, share = article_document(path, "Kept\n", 1, title="Page title"), 0.5
+    selected, share = article_document(path, "Kept text\n", 1, title="Page title"), 0.53
     whole = (0, dict(expected_receipt(path, None, 3), out=None),
-             expected_document(path, "A\n\nKept\n\nEnd\n", 3, title="Page title"))
+             expected_document(path, "A\n\nKept text\n\nEnd\n", 3, title="Page title"))
     assert (rendered, results, [(item.kind, item.default) for item in parameters]) == (
         (selected, dict(zero_tally(), chapters=1, text_regions=1, article_share=share)),
         [(0, article_receipt(path, None, 1, share), selected), whole, whole],

@@ -794,6 +794,15 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
     return blocks
 
 
+def _show_streamed(body) -> None:
+    """Show each hidden `S:n` part that React sent for its placeholder `B:n` and that a script would put there."""
+    awaited = {"S:" + name[2:] for node in body.css("template[id]")
+               if (name := node.attributes["id"] or "").startswith("B:")}
+    for node in body.css("div[hidden][id]") if awaited else ():
+        if node.attributes["id"] in awaited:
+            del node.attrs["hidden"]
+
+
 def _article_roots(body, landmarks: dict) -> tuple[list, list]:
     """Select visible top-level mains outside articles, else visible top-level articles.
     Return a page heading that stands alone before them, if any, and the selection."""
@@ -1042,6 +1051,8 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     body = parser.body
     landmarks = {}
     visible = not any(_hidden(parent) for parent in _ancestors(body))
+    if article:
+        _show_streamed(body)
     heading, roots = _article_roots(body, landmarks) if article and visible else ([], [])
     page_text = _text_size(body, landmarks) if article and visible else 0
     if 2 * sum(_text_size(root, landmarks) for root in heading + roots) < page_text:
