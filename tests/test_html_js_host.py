@@ -10,6 +10,7 @@ from brewdoc import htmljs
 from brewdoc._urljs import native
 from brewdoc.htmljs import render
 from test_html_js import CLOCKED_WORKER
+from test_html_js_bootstrap import page_context
 from test_html_js_content import native_supported
 from test_html_timeout import _replace_worker
 
@@ -34,6 +35,24 @@ def test_limit_that_a_getter_hits_while_the_page_is_measured_stays_in_the_receip
     # THEN the receipt names the limit, while an exception costs nothing but one saved copy
     assert (captured["capture_status"], (captured["first_cause"] or {}).get("name"), [error["category"] for error in captured["errors"]]) == \
         expected, "a page must not hide the limit that it hit"
+
+
+def test_loop_that_makes_errors_ends_at_the_time_limit():
+    # GIVEN loops that spend nearly all their time in our hook for new errors, where the engine drops a stop
+    loops = {"made": "new Error('x')", "thrown": "try{throw new Error('x')}catch(e){}", "number": "try{throw 1}catch(e){}",
+             "engine": "try{null.x}catch(e){}", "rejected": "Promise.reject(new Error('x'))",
+             "own-hook": "Error.prepareStackTrace=(e,sites)=>sites.map(String).join();new Error('x').stack"}
+    stops = {}
+    for name, body in loops.items():
+        with page_context() as page:
+            page.save(["__smallUntrace"])
+            before = page.steps
+            # WHEN the time is already over at the first look of the engine
+            with pytest.raises(native.NativeError) as stopped:
+                page.eval("for(let i=0;i<1e5;i++){%s}" % body, "page", budget=0)
+            stops[name] = stopped.value.timing, page.steps - before <= 2
+    # THEN the engine looks at most once more before it ends the loop
+    assert stops == dict.fromkeys(loops, (True, True)), "an error hook must not keep a script alive after its limit"
 
 
 def capture_here(monkeypatch, body):

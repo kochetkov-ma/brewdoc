@@ -311,6 +311,12 @@ class Context:
         if self.interrupted and self.overrun is None:
             late = self._active_deadline is not None and time.monotonic() >= self._active_deadline
             self.overrun = 'time' if late else 'cpu_step'
+        if self.interrupted and '__smallUntrace' in self.handles:
+            # The engine drops an exception of its error hook, also this stop. Without the hook the next one works.
+            value = self.lib.JS_Call(self.context, self.handles['__smallUntrace'], _UNDEFINED, 0, None)
+            if value.tag == 6:
+                value = self.lib.JS_GetException(self.context)
+            self.lib.JS_FreeValue(self.context, value)
         return int(self.interrupted)
 
     def _release(self, identity):
