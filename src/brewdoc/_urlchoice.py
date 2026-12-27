@@ -13,21 +13,28 @@ from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedde
 from brewdoc.common import BrewdocError
 
 _MARK = re.compile(r"<\w+>")
-_NUMBERS = re.compile(r"<\w+>|\d+|\D+")
-# A new text of any length may stand for so many words; a longer passage needs one of at least half its length.
-_SHORT_CHANGE = 12
+_LETTER = re.compile(r"[^\W\d_]")
+# Chinese and Japanese write without spaces, so each of their signs counts as a word.
+_PARTS = re.compile(r"<\w+>|\d+|[\u3040-\u30ff\u3400-\u9fff]|[^\W\d\u3040-\u30ff\u3400-\u9fff]+|.")
+# What JavaScript writes when a value is missing.
+_FAILED = re.compile(r"\b(?:NaN|undefined|null|Invalid Date|object Object)\b")
+# So many words may change in place. As many may go without a trace on a page that grows by ten times as much.
+_SHORT = 8
+_GROWTH = 10
 # Runs without a common anchor are split again only so often, which keeps the work in proportion to the page.
 _SPLITS = 4
 
 
 def _anchors(old: list, new: list) -> list[tuple[int, int]]:
-    """Pair items that stand exactly once on both sides, as many as keep their order."""
+    """Pair items that stand exactly once on both sides, as many as keep their order. A mere number pairs nothing:
+    in a table of new values it may turn up at another place."""
     counts = Counter(new)
     places = {item: index for index, item in enumerate(new) if counts[item] == 1}
     counts = Counter(old)
     ends, tails, links = [], [], {}
     for index, item in enumerate(old):
-        if counts[item] == 1 and (place := places.get(item)) is not None:
+        if (counts[item] == 1 and (place := places.get(item)) is not None
+                and _LETTER.search(_MARK.sub("", "".join(item)))):
             rank = bisect_left(ends, place)
             links[index, place] = tails[rank - 1] if rank else None
             ends[rank:rank + 1], tails[rank:rank + 1] = [place], [(index, place)]
@@ -59,49 +66,87 @@ def _changes(old: list, new: list, splits: int = _SPLITS) -> Iterator[tuple[list
 
 def _words(units: list[tuple[str, ...]]) -> list[str]:
     """Return the words and marks of text units, with digits apart from the letters around them."""
-    return [part for unit in units for word in unit for part in _NUMBERS.findall(word)]
+    return [part for unit in units for word in unit for part in _PARTS.findall(word)]
+
+
+def _marks(words: list[str]) -> Counter:
+    """Count the marks of links, pictures, rows and cells."""
+    return Counter(filter(_MARK.fullmatch, words))
+
+
+def _numbers(words: list[str]) -> list[str]:
+    """Return the numbers in sorted order."""
+    return sorted(filter(str.isdecimal, words))
+
+
+def _without_numbers(words: list[str]) -> str:
+    """Return the text with one sign for every row of numbers, so that new values make no difference."""
+    return re.sub(r"\b\d+(?: \d+)*\b", "0", " ".join(words))
+
+
+def _failures(words: list[str]) -> int:
+    """Count the values that a script failed to fill in."""
+    return len(_FAILED.findall(" ".join(words)))
 
 
 def _changed_in_place(old: list[str], new: list[str]) -> bool:
-    """Tell whether a new text stands for the old one, with every link, picture, row and cell of it."""
-    return (bool(new) and Counter(filter(_MARK.fullmatch, old)) <= Counter(filter(_MARK.fullmatch, new))
-            and (len(old) <= _SHORT_CHANGE or 2 * len(new) >= len(old)))
+    """Tell whether a new text stands for a short old one: with its links, pictures, rows and cells, and a value.
+    A number may give way to a word, but not to a long text."""
+    return (bool(new) and len(old) <= _SHORT and _marks(old) <= _marks(new) and _failures(new) <= _failures(old)
+            and (len(new) <= _SHORT or not _numbers(old)))
+
+
+def _translated(old: list[list[str]], new: list[list[str]]) -> bool:
+    """Tell whether most texts have other words, but all their numbers, links, pictures and cells."""
+    if len(old) != len(new) or not any(map(_numbers, old)):
+        return False
+    same = sum(before == after for before, after in zip(old, new))
+    return 2 * same < len(old) and all(_numbers(before) == _numbers(after) and _marks(before) <= _marks(after)
+                                       for before, after in zip(old, new))
 
 
 def _lost(old: list[tuple[str, ...]], new: list[tuple[str, ...]]) -> bool:
     """Tell whether a part of the old text is gone. A changed value and a part at another place are not lost."""
+    texts, shown = ([_words([unit]) for unit in units] for units in (old, new))
+    if _translated(texts, shown):
+        return False
     gone, added = [], Counter()
     for before, after in _changes(old, new):
         before, after = _words(before), _words(after)
+        if _without_numbers(before) == _without_numbers(after):
+            continue
         edited = 2 * (Counter(before) & Counter(after)).total() >= len(before)
         for left, right in _changes(before, after) if edited else [(before, after)]:
             if not left or not _changed_in_place(left, right):
                 gone.append(Counter(left))
                 added.update(right)
+    missing = Counter()
     for part in gone:
-        if not part <= added:
-            return True
-        added -= part
-    return False
+        if part <= added:
+            added -= part
+        else:
+            missing += part
+    grown = sum(map(len, shown)) - sum(map(len, texts))
+    return bool(missing) and (missing.total() > _SHORT or grown < _GROWTH * missing.total()
+                              or any(word.isdecimal() or word in ("<tr>", "<cell>") for word in missing))
 
 
 def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
-    """Tell whether scripts took words, links, table cells or numbers from a main section with substantial text.
-    Both pages are read as after scripts, so closed details do not count."""
-    def body(html: str, sheets, route: str | None):
-        """Return the body that conversion would read."""
-        return _page_body(_snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True,
-                                    route_url=route)[0])
-    loaded = body(static, before_styles, None)
-    area = loaded and _main_area(loaded)
-    before = _page_units(area or loaded)[0]
+    """Tell whether scripts took words, links, table cells or numbers from a main section with substantial text."""
+    def read(html: str, sheets, route: str | None):
+        """Return the body that conversion would read, its main section and the address of links to nowhere."""
+        page, base = _snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route)
+        body = _page_body(page)
+        return body, body and _main_area(body), base.partition("#")[0]
+    body, area, base = read(static, before_styles, None)
+    before = _page_units(area or body, base)[0]
     if sum(len(word) + 1 for unit in before for word in unit) < _SPARSE_TEXT_LIMIT:
         return False
     try:
-        shown = body(scripted, styles, route_url)
+        body, section, base = read(scripted, styles, route_url)
     except BrewdocError:
         return True
-    return _lost(before, _page_units(area and shown and _main_area(shown) or shown)[0])
+    return _lost(before, _page_units(area and section or body, base)[0])
 
 
 def _shell_content(static: str) -> tuple[str, str] | None:

@@ -157,7 +157,7 @@ These headers stop a request:
 | A page limit is reached: script size, timers, promise jobs, storage, memory | Scripts stop and the original page is converted. `partial`, see the kinds below |
 | The time is over | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
-| With `--render-js always`, scripts remove words, links, table cells or numbers from a main section of 300 characters or more | The original page. `partial`. A changed value, such as a new price, keeps the page after scripts |
+| With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
 | Scripts fill an empty page and later nearly empty it, or stop at a limit | The state that showed the most text. `partial` with `content_not_confirmed` |
 | Scripts of an empty page show less than half of its summary for search engines, and not twice as much text | The summary, or the hidden text that React sent with the page. `partial` |
 | The page needs more than 150 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
@@ -182,14 +182,18 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 - `initial_html_storage_fallback`: The original page, because scripts stored too much
 - `initial_html_script_size_fallback`: The original page, because its scripts are too large
 - `initial_html_dom_fallback`: The original page, because scripts changed the page in a way that cannot be read safely
-- `initial_html_content_fallback`: The original page, because its scripts lost the content
+- `initial_html_content_fallback`: The original page, because the scripted one lacked a part
+
+### Which page wins
+
+The scripted page wins if its main section keeps every text, link, table cell and number of the loaded one, at any place. No loss are new numbers, a new value for up to 8 words, a translation with the same numbers, or 8 words without number or cell if the page grew ten times as much. Otherwise the loaded page wins, also when a tab, filter or page number brought other text.
 
 ## Hidden text and style sheets
 
 - Text hidden by an element's own style, by `hidden` or by `aria-hidden` is left out.
 - Rules for `display` in the page's own `<style>` blocks count at a width of 1,024 pixels.
 - `--fetch-css` also loads up to four linked style sheets from the same site, 64 KiB together. If they cannot be used as a whole, the capture is `partial`.
-- `<noscript>` is left out after scripts ran. The text of closed `<details>` is always printed.
+- `<noscript>` is left out after scripts ran. Closed `<details>` are printed.
 
 ## Limits
 
