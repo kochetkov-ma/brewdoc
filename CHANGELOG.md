@@ -8,6 +8,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 
 - Scripts of a web page may send [their own headers and `HEAD`](docs/web-javascript.md#requests-of-scripts), to other sites only with permission. Never cookies, logins or changes.
 - A web page may need 150 requests instead of 100. A data answer above 8 MiB no longer costs the whole page.
+- With `--url`, broken answers also count against the limit of 32 MiB, and headers have [limits of their own](docs/limits.md#web-addresses).
 - Addresses whose path starts with `//` are requested as written.
 - `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
 - `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.

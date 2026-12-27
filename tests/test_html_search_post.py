@@ -362,7 +362,7 @@ def test_search_post_requires_explicit_javascript(flags, expected, trusted_searc
     code = cli.main(["--url", DOCUMENT, *flags])
     receipt = json.loads(capsys.readouterr().out.partition("\n")[0])
     # THEN only explicit modes can submit the original search body
-    assert (code, receipt["acquisition"]["capture_status"], calls) == expected, "implicit capture must stay GET-only"
+    assert (code, receipt["acquisition"]["capture_status"], calls) == expected, "implicit capture must never send a POST"
 
 
 def test_admitted_search_reaches_real_http_with_original_utf8_bytes_and_form_header(trusted_search_key, monkeypatch):
