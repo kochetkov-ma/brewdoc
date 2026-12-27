@@ -27,16 +27,35 @@
     return found;
   }
   const registered = (registry, node) => mapHas(registry.registry, rawAttribute(node, 'is') || node.localName);
-  function react(nodes, work) {
-    const found = elementsBelow(nodes, node => weakGet(customElements, node) || node.ownerDocument === pageDocument &&
-      registered(pageDocument[CUSTOM_ELEMENTS], node));
-    // As in browsers, a callback that fails stops neither the others nor the code that moved the nodes.
-    for (let index = 0; index < found.length; index++) try { work(found[index]); } catch (reason) { fail(reason); }
+  // As in browsers, each element keeps its own line of callbacks, and a change inside a callback finishes that line first.
+  const callbacks = new WeakMap();
+  function react(nodes, defined = false) {
+    const found = elementsBelow(nodes, node => !defined && weakGet(customElements, node) || !weakGet(customElements, node) &&
+      node.ownerDocument === pageDocument && registered(pageDocument[CUSTOM_ELEMENTS], node));
+    const due = hostList();
+    const add = (node, name) => {
+      if (name && !(name in node)) return;
+      if (!weakGet(callbacks, node)) weakSet(callbacks, node, hostList());
+      weakGet(callbacks, node).push(name);
+      due.push(node);
+    };
+    for (let index = 0; index < found.length; index++) if (weakGet(customElements, found[index])?.connected) add(found[index], 'disconnectedCallback');
+    for (let index = 0; index < found.length; index++) {
+      const held = weakGet(customElements, found[index]), { isConnected } = found[index];
+      if (isConnected) add(found[index], held ? 'connectedCallback' : '');
+      if (held) held.connected = isConnected;
+    }
+    for (let index = 0; index < due.length; index++) {
+      const node = due[index], line = weakGet(callbacks, node);
+      while (line.length) {
+        const name = line[0];
+        for (let at = 1; at < line.length; at++) line[at - 1] = line[at];
+        line.length--;
+        // A callback that fails stops neither the others nor the code that moved the nodes.
+        try { if (!name) pageDocument[CUSTOM_ELEMENTS].upgrade(node); else node[name](); } catch (reason) { fail(reason); }
+      }
+    }
   }
-  const joined = node => {
-    if (weakGet(customElements, node)) triggerConnected(node);
-    else if (node.isConnected) pageDocument[CUSTOM_ELEMENTS].upgrade(node);
-  };
   const childNodesOf = node => {
     const nodes = hostList();
     for (let child = firstOf(node); child; child = childAfter(child)) nodes.push(child);
@@ -58,7 +77,7 @@
       }, set(value) { setOwn(this, 'observedAttributes', value); } });
     }
     applyFunction(define, this, [name, kind, options ?? {}]);
-    if (this.ownerDocument === pageDocument) react([pageDocument], joined);  // LinkeDOM looks only outside shadow trees.
+    if (this.ownerDocument === pageDocument) react([pageDocument], true);  // LinkeDOM looks only outside shadow trees.
   });
 
   // The slot of a shadow tree that shows this child of the host.

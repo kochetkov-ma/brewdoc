@@ -437,25 +437,13 @@
   };
   const detach = node => {
     unlink(node);
-    if (reactive && node.nodeType === 1) react([node], triggerDisconnected);
+    if (reactive && node.nodeType === 1) react([node]);
   };
-  // As in browsers, callbacks run after all nodes have left and joined.
   const refill = (parent, nodes) => {
     const gone = reactive && childNodesOf(parent);
     for (let node = firstOf(parent); node; node = firstOf(parent)) unlink(node);
     for (let index = 0; index < nodes.length; index++) link(parent, nodes[index]);
-    if (gone) react(gone, triggerDisconnected);
-    settle(parent, nodes);
-  };
-  // As in browsers, a component that moves leaves and joins the page after the whole move.
-  const moved = node => {
-    const held = weakGet(customElements, node);
-    try {
-      if (held?.connected) {
-        held.connected = false;
-        if ('disconnectedCallback' in node) node.disconnectedCallback();
-      }
-    } finally { joined(node); }
+    settle(parent, nodes, gone);
   };
   const forbid = (name, message) => { throw new DOMException(message, name); };
   const checkPlace = (parent, node, before) => {
@@ -466,19 +454,25 @@
     if (node.nodeType === 2 || node.nodeType === 9) forbid('HierarchyRequestError', 'this kind of node has no parent');
     if (before && before.parentNode !== parent) forbid('NotFoundError', 'the place is not a child of this node');
   };
-  const settle = (parent, nodes) => {
-    if (reactive) react(nodes, moved);
+  // As in browsers, callbacks run after the whole change. The given nodes leave their places before the old ones.
+  const settle = (parent, nodes, gone) => {
+    if (reactive) {
+      const all = hostList();
+      for (let index = 0; index < nodes.length; index++) all.push(nodes[index]);
+      for (let index = 0; gone && index < gone.length; index++) if (!gone[index].parentNode) all.push(gone[index]);
+      react(all);
+    }
     if (inView.length) lookAgain();
     if (slotsWatched && weakGet(shadowRoots, parent)) slotsChanged(parent);
   };
   const partsOf = node => node.nodeType === 11 ? childNodesOf(node) : [node];
-  const insertNode = (parent, node, before = null) => {
+  const insertNode = (parent, node, before = null, gone) => {
     if (before?.nodeType === -1) before = null;  // LinkeDOM names the end of a parent as the place.
     checkPlace(parent, node, before);
     if (node === before) before = childAfter(node);
     const nodes = partsOf(node);
     for (let index = 0; index < nodes.length; index++) link(parent, nodes[index], before);
-    settle(parent, nodes);
+    settle(parent, nodes, gone);
     return node;
   };
   const replaceNode = (parent, node, old) => {
@@ -486,8 +480,7 @@
     if (node === old) return insertNode(parent, node, old);
     const after = childAfter(old), next = after === node ? childAfter(node) : after;
     unlink(old);
-    insertNode(parent, node, next);
-    if (reactive && old.nodeType === 1) react([old], triggerDisconnected);
+    insertNode(parent, node, next, [old]);
   };
   // Several nodes and texts go through a fragment, which takes them out of their old places first.
   const oneNode = (owner, nodes) => {
@@ -529,11 +522,11 @@
       for (let node = this[NEXT], next; node !== this[END]; node = next) {
         next = node[NEXT];
         if (node.nodeType !== 3) continue;
+        if (!node[VALUE]) { unlink(node); continue; }
         for (; next.nodeType === 3; next = node[NEXT]) {
           if (next[VALUE]) node.data += next[VALUE];
           unlink(next);
         }
-        if (!node[VALUE]) unlink(node);
       }
     }
   });
@@ -634,10 +627,13 @@
       return sliceText(shell, 0, end) + escaped(textOf(this)) + sliceText(shell, end);
     });
   }
+  const { data } = Object.getOwnPropertyDescriptors(CharacterData$1.prototype);
+  for (const name of ['data', 'nodeValue', 'textContent'])
+    defineProperty(CharacterData$1.prototype, name, { ...data, set(value) { applyFunction(data.set, this, [value === null ? '' : value]); } });
   const attributeText = Attr$1.prototype.toString;
   setMethod(Attr$1.prototype, 'toString', function () {
     if (!this[VALUE] || !ignoreCase(this)) return applyFunction(attributeText, this, []);
-    return this.name + '="' + this[VALUE].replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/\xa0/g, '&nbsp;') + '"';
+    return this.name + '="' + this[VALUE].replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/\xa0/g, '&nbsp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"';
   });
   const parseText = DOMParser.prototype.parseFromString;
   setMethod(DOMParser.prototype, 'parseFromString', function (source, type, ...globals) {
