@@ -7,6 +7,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 ## 0.13.0 (draft, not released)
 
 - `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
+- Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. The receipt no longer has `promise_completion_unobservable`.
 - `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.
 - `--article` uses the whole page when it finds less than half of the text. Receipt: `article_share`, the share kept.
 

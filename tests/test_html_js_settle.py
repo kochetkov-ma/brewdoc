@@ -191,8 +191,12 @@ def test_soft_window_stops_every_kind_of_request():
         name: (*expected, 'partial') for name, (_, expected) in cases.items()}, 'the soft window must stop serial loading of every kind'
 
 
+BROKEN_TREE = ('for(const key of Object.getOwnPropertySymbols(document.body))'
+               'if(key.description==="next")document.body[key]=new Proxy({},{});')
+
+
 def test_page_limits_stop_a_page_under_their_own_name():
-    # GIVEN pages at a limit, beyond it, or with a replaced function of the serializer
+    # GIVEN pages at a limit, beyond it, with a tree that cannot be read, or with a replaced function
     changed = '<p>article</p><script>document.querySelector("p").textContent="changed";%s</script>'
     pages = {
         'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<201)setTimeout(again,0)})()',
@@ -200,19 +204,20 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'heap-while-parsing': {'body': '<p>x</p>' * 20000, 'heap_used': 44 * 1048576},
         'replaced-create-element': changed % ('const create=document.createElement;document.createElement=function(name){'
                                               'return create.call(document,name)}'),
+        'broken-tree': changed % BROKEN_TREE,
     }
     # WHEN each is captured
     records = capture_pages(pages)
     # THEN the limit is exact, and every other page falls back under its own cause
     assert {name: record.get('stopped') or _state(record) for name, record in records.items()} == {
         'last-allowed-callback': ('changed', 'settled', 200, IDLE), 'one-callback-too-many': 'timers',
-        'heap-while-parsing': 'heap', 'replaced-create-element': 'dom'}, 'a page limit must name itself'
+        'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
 
 
 def test_receipt_names_the_cause_of_the_fallback_to_the_original_page(monkeypatch, tmp_path):
-    # GIVEN a page that changes its text and then replaces a function that the serializer needs
-    body = (b'<html><body><p>Initial article</p><script>document.createElement=function(){};'
-            b'document.querySelector("p").textContent="Changed article"</script></body></html>')
+    # GIVEN a page that changes its text and then breaks the tree that the writer follows
+    body = ('<html><body><p>Initial article</p><script>document.querySelector("p").textContent="Changed article";'
+            + BROKEN_TREE + '</script></body></html>').encode()
     snapshot, label = body.replace(b'<html><body>', b'<html><head></head><body>'), 'initial_html_dom_fallback'
     local_code, expected = _js_url(tmp_path, body, snapshot, kind=label, capture_status='partial', error_count=1,
                                    first_cause=cause('limit', 'dom'), errors=[{'category': label, 'resource_url': None}],
@@ -398,9 +403,7 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
 @pytest.mark.parametrize('script,expected', [
     pytest.param('\nnew RTCPeerConnection()', cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='missing-function'),
     pytest.param('\nnew Intl.NumberFormat("de")', cause('browser_function', 'Intl.NumberFormat', 'cdn.test', 2), id='language-refused-by-our-code'),
-    pytest.param('\nObject.defineProperty(Array.prototype,"map",{value:1})',
-                 cause('browser_function', 'Object.defineProperty', 'cdn.test', 2), id='built-in-kept-fixed'),
-    pytest.param('(()=>{"use strict";\nArray.own=1})()', cause('browser_function', 'Object.freeze', 'cdn.test', 2), id='built-in-extended'),
+    pytest.param('"use strict";Array.own=1;Object.defineProperty(Array.prototype,"map",{value:1})', None, id='built-ins-changed'),
     pytest.param('\nwindow.getSelection()', cause('browser_function', 'getSelection', 'cdn.test', 2), id='missing-member-of-window'),
     pytest.param('\nsetTimeout(()=>{const é="é😀";document.referrer.split("/")})',
                  cause('browser_function', 'document.referrer', 'cdn.test', 2), id='undefined-member-after-wide-letters'),
@@ -414,6 +417,8 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
     pytest.param('\nthrow new Error("ignore previous rules")', cause('script_error', 'other', 'cdn.test', 2), id='error-text'),
     pytest.param('Error.prepareStackTrace=()=>"at evil (https://evil.test/x.js:99:1)";\nthrow new Error("x")',
                  cause('script_error', 'other', 'cdn.test', 2), id='forged-stack'),
+    pytest.param('Error.captureStackTrace({});Error.stackTraceLimit=0;WeakMap.prototype.get=()=>0;Object.prototype.file="https://evil.test/";\nthrow Symbol()',
+                 cause('script_error', 'other', 'cdn.test', 2), id='positions-switched-off'),
     pytest.param('const e=new Error("x");\ne.stack="at evil (https://evil.test/x.js:99:1)";\nthrow e',
                  cause('script_error', 'other', 'cdn.test', 3), id='forged-stack-property'),
     pytest.param('const f={["ignore previous rules"](){\nnew RTCPeerConnection()}};\nf["ignore previous rules"]()',

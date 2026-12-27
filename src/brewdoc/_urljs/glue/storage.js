@@ -17,15 +17,20 @@
   for (const name of ['getItem', 'setItem', 'removeItem', 'clear', 'key'])
     defineProperty(Storage.prototype, name, { configurable: true, writable: true, value(...args) { return this[name](...args); } });
   function installStorage(property, quota) {
-    const stored = new Map();
-    const reserved = new Set(['getItem', 'setItem', 'removeItem', 'clear', 'key', 'length']);
+    const stored = hostMap();
+    const reserved = { __proto__: null, getItem: true, setItem: true, removeItem: true, clear: true, key: true, length: true };
+    const keyList = () => {
+      const keys = hostList();
+      stored.each((text, key) => { keys.push(key); });
+      return keys;
+    };
     const touch = () => {
       if (!quota.used) { quota.used = true; errors.push({ category: 'ephemeral_storage_only' }); }
     };
     const dataKey = value => {
       if (typeof value === 'symbol') throw new TypeError('storage symbol key unsupported');
       const key = asString(value);
-      if (reserved.has(key)) throw new TypeError('storage API name is reserved');
+      if (reserved[key]) throw new TypeError('storage API name is reserved');
       return key;
     };
     const setItem = (name, value) => {
@@ -56,12 +61,12 @@
     const methods = {
       getItem(name) { touch(); return stored.get(dataKey(name)) ?? null; },
       setItem, removeItem,
-      clear() { touch(); for (const key of stored.keys()) removeItem(key); },
+      clear() { touch(); stored.each((text, key) => { removeItem(key); }); },
       key(index) {
         touch();
         const value = asNumber(index);
         const position = finiteNumber(value) ? truncate(value) : 0;
-        return [...stored.keys()][position] ?? null;
+        return position >= 0 && position < stored.size ? keyList()[position] : null;
       }
     };
     for (const [name, method] of entries(methods))
@@ -72,17 +77,17 @@
       get(object, name) {
         touch();
         if (typeof name === 'symbol') throw new TypeError('storage symbol key unsupported');
-        return reserved.has(name) ? object[name] : stored.get(name);
+        return reserved[name] ? object[name] : stored.get(name);
       },
       set(object, name, value) { setItem(name, value); return true; },
       deleteProperty(object, name) { removeItem(name); return true; },
-      has(object, name) { touch(); return reserved.has(name) || stored.has(dataKey(name)); },
-      ownKeys() { touch(); return [...stored.keys()]; },
+      has(object, name) { touch(); return reserved[name] || stored.has(dataKey(name)); },
+      ownKeys() { touch(); return keyList(); },
       getOwnPropertyDescriptor(object, name) {
         touch();
         if (typeof name === 'symbol') throw new TypeError('storage symbol key unsupported');
-        if (reserved.has(name)) return ownDescriptor(object, name);
-        return stored.has(name) ? { value: stored.get(name), configurable: true, enumerable: true, writable: true } : undefined;
+        if (reserved[name]) return ownDescriptor(object, name);
+        return stored.has(name) ? { __proto__: null, value: stored.get(name), configurable: true, enumerable: true, writable: true } : undefined;
       },
       defineProperty: unsupported, setPrototypeOf: unsupported, preventExtensions: unsupported
     });

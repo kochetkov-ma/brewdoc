@@ -65,7 +65,6 @@ OMISSIONS = (
     'no_cookies_or_credentials', 'no_browser_csp_enforcement',
     'no_closed_shadow_root_or_subframe_export', 'no_canvas_media_or_service_workers',
     'coarse_async_defer_and_module_event_order', 'document_write_buffered',
-    'protected_host_intrinsic_prototypes',
     'imported_module_completion_unobservable',
 )
 
@@ -731,8 +730,7 @@ def _validate_capture(result, soft_window, document_url=None):
                   'resource_encoding_unsupported', 'ancillary_transport_failed', 'script_resource_failed',
                   'script_execution_failed', 'javascript_callback_failed', 'unhandled_promise_rejection',
                   'csp_policy_unsupported', 'inline_style_only', 'ephemeral_storage_only',
-                  'promise_completion_unobservable', 'page_redirect_not_followed',
-                  'scroll_loading_limited', 'capture_timeout'}
+                  'page_redirect_not_followed', 'scroll_loading_limited', 'capture_timeout'}
     errors = result['errors']
     valid = valid and isinstance(errors, list) and len(errors) <= 20
     valid = valid and all(isinstance(error, dict) and set(error) == {'category', 'resource_url'}
@@ -863,10 +861,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         native.eval('(()=>{' + bundle + '\n' + glue_source() + '\n})();', 'installed-bootstrap', budget=math.inf)
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Errors', 'Ready', 'Shadow',
-                 'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript',
+                 'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
                  'Blame', 'Note', 'Refused', 'Cause', 'Lacks')
-        names += ('RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')
+        names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def reached_limit():
             """Refuse a hard violation, otherwise name the page limit that was hit, if any."""
@@ -877,12 +875,17 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def call(name, *args):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
-                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause', 'Lacks',
-                     'RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')):
+                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause', 'Lacks')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
                 native.call('__smallTask')
-            value = native.snapshot() if name == 'Snapshot' else native.call('__small' + name, *args)
+            try:
+                value = native.snapshot() if name == 'Snapshot' else native.call('__small' + name, *args)
+            except NativeError as exc:
+                if not booted or exc.resource or exc.timing:
+                    raise
+                # Our own code fails only on a tree that the page broke. A hard violation is still found first.
+                raise NativeError('page tree unreadable', resource=True, fallback='dom') from exc
             reached = reached_limit()
             if process_memory() > PROCESS_LIMIT:
                 raise BrewdocError('JS resource process memory limit exceeded')
@@ -920,8 +923,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                                                         {'category': 'request_options_unsupported'},
                                                         {'category': 'request_headers_unsupported'},
                                                         {'category': 'page_redirect_not_followed'},
-                                                        {'category': 'scroll_loading_limited'},
-                                                        {'category': 'promise_completion_unobservable'})
+                                                        {'category': 'scroll_loading_limited'})
                  else 'javascript_callback_failed', 'resource_url': None} for item in observed]
             recorded.extend({'category': 'unhandled_promise_rejection', 'resource_url': None} for _ in range(native.rejections))
             if timed:

@@ -38,11 +38,12 @@
   }
   // Frameworks mark their own addresses with other schemes. These are plain data; the host refuses to request them.
   const foreignURL = text => {
-    const [, scheme, authority = '', pathname, search = '', hash = ''] =
-      /^([a-z][a-z0-9+.-]*:)(\/\/[^/?#]*)?([^?#]*)(\?[^#]*)?(#.*)?$/is.exec(trimText(text)) ?? [];
-    if (!scheme || /^https?:$/i.test(scheme)) return null;
-    const protocol = scheme.toLowerCase(), host = authority.slice(2);
-    return { protocol, authority, host, hostname: host.replace(/:\d*$/, ''), port: /:(\d+)$/.exec(host)?.[1] ?? '',
+    const found = executePattern(/^([a-z][a-z0-9+.-]*:)(\/\/[^/?#]*)?([^?#]*)(\?[^#]*)?(#.*)?$/is, trimText(text));
+    if (!found || matches(/^https?:$/i, found[1])) return null;
+    const protocol = lowerCase(found[1]), authority = found[2] ?? '', host = sliceText(authority, 2);
+    const pathname = found[3], search = found[4] ?? '', hash = found[5] ?? '';
+    const named = executePattern(/^(.*?)(?::(\d*))?$/s, host);
+    return { __proto__: null, protocol, authority, host, hostname: named[1], port: named[2] ?? '',
       pathname, search, hash, href: protocol + authority + pathname + search + hash };
   };
   class URL {

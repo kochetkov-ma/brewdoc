@@ -70,7 +70,6 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
-- `promise_completion_unobservable`: A script changed how promises work, so their end is not visible
 - `page_redirect_not_followed`: A script opened another address. The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted
@@ -101,7 +100,6 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
 
 - Names come only from lists in BrewDoc, never from the page. Any other name is `other`.
-- `Object.freeze`: a script extended a built-in that BrewDoc froze.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown in another function counts from where it was made.
 - When a limit brings back the original page, that limit is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete and nothing else is known.
@@ -113,6 +111,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 |---|---|
 | Scripts | Classic scripts, modules, static and dynamic imports, inline modules |
 | Page | Reading and changing elements, events, open shadow roots, `MutationObserver`, `DOMContentLoaded`, `load` |
+| Built-ins | Scripts may change built-in functions, as polyfills do. That changes only what they see themselves, not what BrewDoc reads, reports or requests. `window` is the global object |
 | Visibility | `IntersectionObserver` reports every shown element as visible, once |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET. Other sites must allow it by CORS |

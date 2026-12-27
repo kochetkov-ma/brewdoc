@@ -131,7 +131,7 @@
       if (hidden && foreignOrigin(input)) {
         resolve(new Response({ status: 0, url: '', headers: {}, body: '', redirected: false })); return;
       }
-      const request = { id, ...base, url: asString(input), method: String(options.method || 'GET').toUpperCase(),
+      const request = { __proto__: null, id, ...base, url: asString(input), method: String(options.method || 'GET').toUpperCase(),
         headers: Object.fromEntries(new Headers(options.headers)), mode: hidden ? 'same-origin' : options.mode || 'cors',
         credentials: options.credentials || 'same-origin', redirect: options.redirect || 'follow' };
       request.body_present = options.body !== undefined && options.body !== null;

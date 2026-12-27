@@ -135,7 +135,7 @@ globalThis.__testObserve=()=>{
     with Context({}.__getitem__) as native:
         native.eval("(()=>{" + _installed_bundle() + "\n" + instrumentation + "\n" + glue_source() + "})();",
                     "observed-parser-bootstrap", budget=float("inf"))
-        native.save([*_INITIALIZATION_HANDLES, "__smallBoot", "__smallSnapshot", "__testFail",
+        native.save([*_INITIALIZATION_HANDLES, "__smallBoot", "__smallRawRoot", "__testFail",
                      "__testReset", "__testState", "__testOriginal", "__testObserve", "__testLockEnd",
                      "__testCursor"])
         yield native
@@ -214,8 +214,8 @@ _BOOT = ("Boot", "https://fixture.test/", _LOCATION)
 def test_wrong_order_of_the_first_steps_never_publishes_a_page():
     # GIVEN each step of the start in a state that does not allow it
     cases = {
-        "boot-before-start": [_BOOT], "snapshot-before-start": [("Snapshot",)],
-        "boot-while-paused": [_PAUSED, _BOOT], "snapshot-while-paused": [_PAUSED, ("Snapshot",)],
+        "boot-before-start": [_BOOT], "snapshot-before-start": [("RawRoot",)],
+        "boot-while-paused": [_PAUSED, _BOOT], "snapshot-while-paused": [_PAUSED, ("RawRoot",)],
         "end-while-paused": [_PAUSED, ("ParseEnd",)], "second-start": [_PAUSED, _PAUSED],
         "resume-after-the-end-of-the-text": [_DRAINED, ("ParseResume",)],
         "second-end": [_DRAINED, ("ParseEnd",), ("ParseEnd",)],
@@ -252,12 +252,12 @@ def test_failed_start_restores_the_library_and_cannot_be_retried(phase, setup, s
         native.call("__testFail", "")
         # WHEN every later step is tried
         refused = []
-        for name, *values in [_DRAINED, ("ParseResume",), ("ParseEnd",), _BOOT, ("Snapshot",)]:
+        for name, *values in [_DRAINED, ("ParseResume",), ("ParseEnd",), _BOOT, ("RawRoot",)]:
             with pytest.raises(NativeError):
                 native.call("__small" + name, *values)
             refused.append(name)
         state = json.loads(native.call("__testState"))
     # THEN the library is as before and no page exists
     assert (refused, state["ends"], state["restored"], state["globals"], state["handles"]) == (
-        ["ParseStart", "ParseResume", "ParseEnd", "Boot", "Snapshot"], ends, [True] * 3, ["undefined"] * 2, ["undefined"] * 3,
+        ["ParseStart", "ParseResume", "ParseEnd", "Boot", "RawRoot"], ends, [True] * 3, ["undefined"] * 2, ["undefined"] * 3,
     ), "a failed start must stay unusable after every method is restored"

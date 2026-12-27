@@ -70,7 +70,10 @@
     const storageQuota = { bytes: 0, keys: 0, used: false };
     installStorage('localStorage', storageQuota);
     installStorage('sessionStorage', storageQuota);
-    globalThis.window = globalThis.self = view;
+    globalThis.window = globalThis.self = globalThis.top = globalThis;
+    // Events of the document go on to the global object, which is the window.
+    view.document[EVENT_TARGET] = hostGlobal;
+    defineProperty(view.document, 'defaultView', { configurable: true, enumerable: true, get: () => hostGlobal });
     globalThis.document = view.document;
     Object.defineProperty(view.document, 'currentScript', { get: () => currentScript ?? null });
     Object.defineProperty(view.document, 'cookie', { get: () => '', set() {} });
@@ -79,7 +82,6 @@
     globalThis.URL = URL;
     globalThis.URLSearchParams = URLSearchParams;
     pageDocument = view.document;
-    pageWindow = view;
     const htmlConstructor = view.HTMLElement;
     const htmlInstance = Function.call.bind(Function.prototype[Symbol.hasInstance]);
     const innerText = ownDescriptor(Element$1.prototype, 'innerText');
@@ -117,21 +119,21 @@
       if (name !== '*') return namedElements(this, name);
       return this.nodeType === 9 ? documentDescendants(this, '*') : descendants(this, '*');
     };
-    snapshot = pageDocument.toString.bind(pageDocument);
-    queryAll = pageDocument.querySelectorAll.bind(pageDocument);
     queryOne = pageDocument.querySelector.bind(pageDocument);
     // The parent already corroborated each initial loading label against its section.
-    contentTargets = new Map();
+    contentTargets = hostMap();
     for (const selector of targetsJSON ? parse(targetsJSON) : []) {
       const node = queryOne(selector);
       if (node) contentTargets.set(selector, { node, label: node.textContent.trim() });
     }
     if (contentTargets.size) writePattern = new RegExp(pattern, 'g');
     pageEvent = view.Event;
-    dispatchWindow = view.dispatchEvent.bind(view);
+    dispatchWindow = event => applyFunction(sendEvent, hostGlobal, [event]);
     for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver',
-                       'Document', 'Element', 'addEventListener', 'removeEventListener', 'dispatchEvent'])
+                       'Document', 'Element'])
       globalThis[key] = view[key];
+    for (const key of ['addEventListener', 'removeEventListener', 'dispatchEvent'])
+      globalThis[key] = DOMEventTarget.prototype[key];
     let windowName = '';
     defineProperty(hostGlobal, 'name', {
       configurable: true, enumerable: true, get() { return windowName; }, set(value) { windowName = `${value}`; }
@@ -140,15 +142,15 @@
     defineProperty(pageDocument, 'hidden', { value: false });
     defineProperty(pageDocument, 'visibilityState', { value: 'visible' });
     // Keep handler assignments in listener order even when a page replaces the callback.
-    for (const [target, type] of [[pageDocument, 'readystatechange'], [pageWindow, 'load'], [pageWindow, 'hashchange']]) {
+    for (const [target, type] of [[pageDocument, 'readystatechange'], [hostGlobal, 'load'], [hostGlobal, 'hashchange']]) {
       let handler = null;
-      const invoke = event => handler.call(target, event);
+      const invoke = event => applyFunction(handler, target, [event]);
       defineProperty(target, 'on' + type, {
         configurable: true, enumerable: true, get: () => handler,
         set(value) {
           const next = typeof value === 'function' ? value : null;
-          if (!handler && next) target.addEventListener(type, invoke);
-          if (handler && !next) target.removeEventListener(type, invoke);
+          if (!handler && next) applyFunction(addListener, target, [type, invoke]);
+          if (handler && !next) applyFunction(removeListener, target, [type, invoke]);
           handler = next;
         }
       });
@@ -175,7 +177,7 @@
       });
     };
     // A beacon has no answer, so none is sent and the page goes on.
-    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, sendBeacon: () => true };
+    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true };
     globalThis.innerWidth = 1024;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });
@@ -194,7 +196,7 @@
     };
     pageDocument.write = (...parts) => {
       if (!currentScript) throw new Error('document.write outside initial classic script unsupported');
-      writeBuffer += parts.join('');
+      for (let index = 0; index < parts.length; index++) writeBuffer += asString(parts[index] ?? '');
       if (writeBuffer.length > 8 * 1048576) { violation = true; throw new RangeError('document.write byte bound'); }
     };
     pageDocument.writeln = (...parts) => pageDocument.write(...parts, '\n');
@@ -301,17 +303,6 @@
       abort() { this.controller?.abort(); }
     };
     installNames(view);
-    installPromises();
-    const kinds = [Object, Array, Map, Set, WeakSet, NativePromise, Function];
-    for (const owner of [...kinds.map(kind => kind.prototype), ...kinds, Promise, JSON, DocumentBase.prototype])
-      protect(owner);
-    for (const iterable of [[], new Map(), new Set(), ''])
-      protectChain(prototypeOf(iterable[Symbol.iterator]()));
-    for (const name of ['Node', 'Element', 'Document', 'HTMLElement', 'HTMLScriptElement', 'HTMLAnchorElement',
-      'Text', 'Comment', 'DocumentType']) {
-      protectChain(view[name]?.prototype);
-    }
-    captureSnapshotDependencies();
     nameFunctions();
     parseState = 'bound';
   };

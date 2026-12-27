@@ -92,8 +92,8 @@ return [typeof target,target.valueOf(),Object.entries(target)]""", ["object", 42
         "setter-that-fails": ("const target={first:0,set blocked(value){throw new Error('stop')}};let error=null;"
                               "try{Object.assign(target,{first:1,blocked:2,last:3})}catch(problem){error=problem.name}"
                               "return [error,target.first,'last' in target]", ["Error", 1, False]),
-        "function-stays": ("const original=Object.assign;Object.assign=()=>({forged:true});"
-                           "return [Object.isFrozen(Object),Object.assign===original]", [True, True]),
+        "function-replaced-by-the-page": ("const original=Object.assign;Object.assign=()=>({forged:true});const {forged}=Object.assign({});"
+                           "Object.assign=original;return [Object.isFrozen(Object),forged,Object.assign({},{a:1})]", [False, True, {"a": 1}]),
         "null-target": (forged % "const target=null", [True, 0, 0]),
         "undefined-target": (forged % "const target=undefined", [True, 0, 0]),
         "failed-write": (forged % ("const target={first:0};" + blocked), [True, 0, 2]),

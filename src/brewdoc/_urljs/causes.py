@@ -69,7 +69,7 @@ FUNCTIONS = frozenset("""
 MEMBERS = frozenset("""
     Intl.Collator Intl.DateTimeFormat Intl.DisplayNames Intl.DurationFormat Intl.ListFormat Intl.Locale
     Intl.NumberFormat Intl.PluralRules Intl.RelativeTimeFormat Intl.Segmenter Intl.getCanonicalLocales
-    Intl.supportedValuesOf Object.defineProperty Object.freeze crypto.getRandomValues crypto.randomUUID crypto.subtle
+    Intl.supportedValuesOf crypto.getRandomValues crypto.randomUUID crypto.subtle
     document.activeElement document.adoptNode document.caretRangeFromPoint document.characterSet document.close
     document.compatMode document.contentType document.createNodeIterator document.createRange
     document.createTreeWalker document.designMode document.domain document.elementFromPoint

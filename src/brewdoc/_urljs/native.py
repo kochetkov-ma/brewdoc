@@ -65,6 +65,13 @@ class _Allocators(ctypes.Structure):
 
 
 _LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800
+# How LinkeDOM writes HTML: elements without an end, attributes without a value, elements with plain text.
+_VOID = frozenset('area base br col embed hr img input keygen link menuitem meta param source track wbr'.split())
+_EMPTY_ATTRIBUTES = frozenset('''allowfullscreen allowpaymentrequest async autofocus autoplay checked class contenteditable
+    controls default defer disabled draggable formnovalidate hidden id ismap itemscope loop multiple muted nomodule novalidate
+    open playsinline readonly required reversed selected style truespeed'''.split())
+_PLAIN_TEXT = frozenset(('script', 'style', 'title', 'textarea'))
+_ESCAPES = str.maketrans({'<': '&lt;', '>': '&gt;', '&': '&amp;', '\xa0': '&#160;'})
 
 
 def _library() -> ctypes.CDLL:
@@ -590,357 +597,128 @@ class Context:
             self.lib.JS_FreeValue(self.context, getattr(descriptor, name))
             setattr(descriptor, name, _UNDEFINED)
 
-    def _retain_descriptor(self, descriptor, records):
-        """Transfer owned fields to a compact record or release them on failure."""
-        try:
-            records.append(bytes(descriptor))
-        except Exception:
-            self.free_descriptor(descriptor)
-            raise
-
     def snapshot(self):
-        """Validate the source-used flat graph without traps, then serialize once."""
-        values, descriptors = [], []
-        cleanup = _PropertyDescriptor(0, _UNDEFINED, _UNDEFINED, _UNDEFINED)
-        cleanup_address = ctypes.addressof(cleanup)
-        cache, prototypes, cells, methods = {}, {}, {}, {}
-        keys = ('NEXT', 'END', 'START', 'VALUE', 'MIME', 'primitive', 'PREV', 'PRIVATE',
-                'CLASS_LIST', 'DATASET', 'STYLE', 'SHEET', 'CHANGED', 'UPGRADE', 'replaceSymbol',
-                'nodeType', 'ownerDocument', 'localName', 'name', 'publicId', 'systemId',
-                'toString', 'valueOf', 'childNodes', 'firstChild', 'nextSibling', 'cloneNode',
-                'textContent', 'data', 'attributes', 'ownerSVGElement', 'createElement',
-                'createElementNS', 'ignoreCase', 'voidElements', 'ownerElement', 'length',
-                'push', 'join', 'test', 'exec', 'flags', 'source', 'lastIndex', 'call',
-                'prototype', 'set', 'Map', 'global', 'multiline', 'dotAll', 'unicode',
-                'unicodeSets', 'sticky', 'hasIndices')
+        """Write the page as HTML from own data of its nodes, so that no getter, method or trap of the page runs."""
+        root = self.call_raw('__smallRawRoot')
+        links = [self.call_raw('__smallRawKey', index) for index in range(4)]
+        following, closing, opening, content = links
+        out, written, seen, stack = [], 0, set(), []
+        opened, raw = False, 0  # An open tag still takes attributes; `raw` counts open elements with plain text.
 
-        def raw(name, *arguments):
-            """Retain the owned return until serialization and guard cleanup finish."""
-            value = self.call_raw('__small' + name, *arguments)
-            values.append(value)
-            return value
-
-        def identity(value):
-            """Key a retained value by tag and native identity."""
-            return value.tag, value.u.pointer
-
-        def safe(value):
-            """Require a non-Proxy object before native reflection."""
-            if value.tag != -1 or self.is_proxy(value):
+        def data(node, key):
+            """Return the value and, for text, its content; an accessor or a missing field refuses the page."""
+            descriptor = self.own_descriptor(node, key)
+            if descriptor is None:
                 self._refuse_snapshot()
-
-        def own(value, key):
-            """Retain owned fields while temporary descriptor wrappers may expire."""
-            descriptor = self.own_descriptor(value, key)
-            if descriptor is not None:
-                self._retain_descriptor(descriptor, descriptors)
-            return descriptor
-
-        def prototype(value):
-            """Cache a Proxy-checked owned prototype reference."""
-            safe(value)
-            token = identity(value)
-            if token not in prototypes:
-                result = self.lib.JS_GetPrototype(self.context, value)
-                try:
-                    self._check(result, raw=True)
-                except Exception:
-                    self.lib.JS_FreeValue(self.context, result)
-                    raise
-                values.append(result)
-                prototypes[token] = result
-            return prototypes[token]
-
-        def resolve(value, key):
-            """Resolve descriptors through checked prototype hops without getters."""
-            path = []
-            first = True
-            while value.tag == -1:
-                safe(value)
-                token = identity(value), key if isinstance(key, str) else identity(key)
-                if token in cache:
-                    descriptor = cache[token]
-                    break
-                if not first:
-                    path.append(token)
-                descriptor = own(value, key)
-                if descriptor is not None:
-                    break
-                value = prototype(value)
-                first = False
-            else:
-                if value.tag != 2:
-                    self._refuse_snapshot()
-                descriptor = None
-            for token in path:
-                cache[token] = descriptor
-            return descriptor
-
-        def data(value, key, *, inherited=False, optional=False):
-            """Read a data field without invoking its accessor."""
-            if inherited:
-                descriptor = resolve(value, key)
-            elif isinstance(key, str) and (key == 'length' or key.isdecimal()):
-                # These keys address only the immutable private capture tables.
-                token = identity(value), key
-                if token not in cells:
-                    cells[token] = own(value, key)
-                descriptor = cells[token]
-            else:
-                descriptor = own(value, key)
-            if descriptor is None and optional:
-                return None
-            if descriptor is None or descriptor.flags & 16:
-                self._refuse_snapshot()
-            return descriptor.value
-
-        def number(value):
-            """Read primitive numeric tags without coercion."""
-            if value.tag == 0:
-                return value.u.integer
-            if value.tag == 8:
-                return value.u.number
-            self._refuse_snapshot()
-
-        def same(left, right):
-            """Compare native values without conversion."""
-            return bool(self.lib.JS_IsStrictEqual(self.context, left, right))
-
-        def array(value):
-            """Read captured private table rows through data descriptors."""
-            length = data(value, 'length')
-            if length.tag != 0 or length.u.integer < 0:
-                self._refuse_snapshot()
-            return [data(value, str(index)) for index in range(length.u.integer)]
-
-        def match(descriptor, record):
-            """Compare captured flags and native handles without coercion."""
-            flags = number(data(record, '2'))
-            if flags == -1:
-                return descriptor is None
-            return (descriptor is not None and descriptor.flags & 23 == flags
-                    and all(same(getattr(descriptor, field), data(record, str(index)))
-                            for index, field in ((3, 'value'), (4, 'getter'), (5, 'setter'))))
-
-        def verify(record, target=None):
-            """Refuse a changed source dependency before executing it."""
-            owner, key = data(record, '0'), data(record, '1')
-            descriptor = resolve(owner if target is None else target, key)
-            if not match(descriptor, record):
-                self._refuse_snapshot()
-            return descriptor
-
-        def assignable(target, names):
-            """Reject inherited setters or readonly destinations on fresh instances."""
-            for name in names:
-                descriptor = resolve(target, key_map.get(name, name))
-                if descriptor is not None and (descriptor.flags & 16 or not descriptor.flags & 2):
-                    self._refuse_snapshot()
-
-        def selected(name):
-            """Select a captured native constructor without consulting page registries."""
-            owned = isinstance(name, str)
-            candidate = self._string(name) if owned else name
             try:
-                self._check(candidate, raw=True)
-                for row in constructor_rows:
-                    if same(data(row, '0'), candidate):
-                        return row
-                self._refuse_snapshot()
+                if descriptor.flags & 16:
+                    self._refuse_snapshot()
+                # The tree itself holds every linked node, and nothing changes it before the walk ends.
+                value = descriptor.value
+                text = self._text(value) if value.tag in (-7, -6) else None
+                return _Value(_Union(pointer=value.u.pointer), value.tag), text
             finally:
-                if owned:
-                    self.lib.JS_FreeValue(self.context, candidate)
+                self.free_descriptor(descriptor)
 
-        def constructor(row, fields):
-            """Validate constructor edges and source-used fresh assignments."""
-            token = identity(row)
-            if token not in checked_constructors:
-                for entry in array(data(row, '2')):
-                    owner = data(entry, '0')
-                    if not same(prototype(owner), data(entry, '1')):
-                        self._refuse_snapshot()
-                    descriptor = verify(data(entry, '2'))
-                    if descriptor is not None and descriptor.value.tag == -1:
-                        if not same(prototype(descriptor.value), data(entry, '3')):
-                            self._refuse_snapshot()
-                checked_constructors.add(token)
-            assignable(data(row, '1'), fields)
-
-        written = 0
-
-        def string(value):
-            """Require a native string tag and count its bytes, all of which the serializer writes.
-            Writing takes longest, so counting first keeps a time limit from hiding the size limit."""
-            nonlocal written
-            if value.tag not in (-7, -6):
+        def text(node, key):
+            """Return one text field."""
+            found = data(node, key)[1]
+            if found is None:
                 self._refuse_snapshot()
-            written += self._text(value, read=False)
+            return found
+
+        def number(node, key):
+            """Return one whole number."""
+            found = data(node, key)[0]
+            if found.tag != 0:
+                self._refuse_snapshot()
+            return found.u.integer
+
+        def put(piece):
+            """Keep one piece and refuse a page above its size limit at once."""
+            nonlocal written
+            written += len(piece.encode('utf-8'))
             if written > 8 * 1024 * 1024:
                 raise NativeError('native string bytes exceeded', resource=True)
+            out.append(piece)
 
         try:
-            key_map = {name: raw('RawKey', index) for index, name in enumerate(keys)}
-            groups = [raw('RawDependency', index) for index in range(14)]
-            serializer_records, dom_records = array(groups[0]), array(groups[1])
-            stable_records, regexp_records = array(groups[2]), array(groups[3])
-            clone_records, constructor_rows = array(groups[4]), array(groups[5])
-            mime, node_list, regexps = groups[6], groups[7], groups[8:11]
-            checked_constructors = set()
-            for record in stable_records:
-                verify(record)
-            for record in regexp_records:
-                for regexp in regexps:
-                    verify(record, regexp)
-            for regexp in regexps:
-                number(data(regexp, key_map['lastIndex']))
-            for record in array(groups[13]):
-                verify(record)
-            function_call = stable_records[1]
-            verify(function_call, data(stable_records[0], '3'))
-            verify(function_call, data(serializer_records[8], '3'))
-            constructor(selected('@nodelist'), ())
-            root = raw('RawRoot')
-            safe(root)
-            if number(data(root, key_map['nodeType'])) != 9:
-                self._refuse_snapshot()
-            stack, seen, children = [], set(), {}
-            current = raw('RawCurrent')
-            clone_fields = ('ownerDocument', 'localName', 'nodeType', 'parentNode',
-                            'NEXT', 'PREV', 'PRIVATE', 'END', 'CLASS_LIST', 'DATASET', 'STYLE')
-            attr_fields = ('ownerDocument', 'localName', 'nodeType', 'parentNode',
-                           'NEXT', 'PREV', 'ownerElement', 'name', 'VALUE', 'CHANGED')
-            cloning = False
-            while current.tag == -1:
-                safe(current)
-                token = identity(current)
-                if token in seen:
+            node = root
+            while True:
+                identity = node.u.pointer
+                if node.tag != -1 or identity in seen:
                     self._refuse_snapshot()
-                seen.add(token)
+                seen.add(identity)
                 if len(seen) % 128 == 0 and process_memory() > 256 * 1048576:
                     self._refuse_snapshot()
-                kind = number(data(current, key_map['nodeType']))
-                next_value = data(current, key_map['NEXT'])
-                if next_value.tag not in (-1, 2):
+                kind = number(node, 'nodeType')
+                if (kind == 9) != (len(seen) == 1):
                     self._refuse_snapshot()
                 if kind == -1:
-                    start = data(current, key_map['START'])
-                    if not stack or not same(start, stack[-1][0]) or not same(current, stack[-1][1]):
+                    start, end, name, plain = stack.pop()
+                    if data(node, opening)[0].u.pointer != start or identity != end:
                         self._refuse_snapshot()
-                    stack.pop()
+                    raw -= plain
                     if not stack:
-                        if next_value.tag != 2:
-                            self._refuse_snapshot()
-                        break
+                        return ''.join(out)
+                    if name and not raw:
+                        put('>' if opened and name.lower() in _VOID else ('></' if opened else '</') + name + '>')
+                        opened = False
+                elif kind == 2:
+                    if opened and not raw or opened and stack[-1][3]:
+                        name, value = text(node, 'name'), text(node, content)
+                        if value or name not in _EMPTY_ATTRIBUTES:
+                            put(' ' + name + '="' + value.replace('"', '&quot;') + '"')
+                        elif name not in ('id', 'class', 'style'):
+                            put(' ' + name)
+                elif kind in (1, 9, 11):
+                    name, plain = '', False
+                    if kind == 1:
+                        name = text(node, 'localName')
+                        # An SVG element carries its owner as own data, and there `style` and `title` are ordinary.
+                        plain = name.lower() in _PLAIN_TEXT and self._lacks(node, 'ownerSVGElement')
+                        if not raw:
+                            put(('>' if opened else '') + '<' + name)
+                            opened = True
+                    end = data(node, closing)[0]
+                    if end.tag != -1:
+                        self._refuse_snapshot()
+                    stack.append((identity, end.u.pointer, name, plain))
+                    raw += plain
+                elif kind in (3, 4, 8, 10):
+                    if not raw:
+                        put(('>' if opened else '') + self._markup(kind, node, content, text, data))
+                        opened = False
+                    elif kind in (3, 4):
+                        put(('>' if opened else '') + text(node, content))
+                        opened = False
                 else:
-                    if kind not in (1, 2, 3, 4, 8, 9, 10, 11) or kind == 9 and not same(current, root):
-                        self._refuse_snapshot()
-                    if stack and kind != 2:
-                        children[identity(stack[-1][0])] = children.get(identity(stack[-1][0]), 0) + 1
-                    if kind in (1, 9, 11):
-                        end = data(current, key_map['END'])
-                        safe(end)
-                        stack.append((current, end))
-                    for name in ('childNodes', 'firstChild', 'nextSibling', 'cloneNode',
-                                 'textContent', 'attributes', 'valueOf', 'primitive'):
-                        if own(current, key_map[name]) is not None:
-                            self._refuse_snapshot()
-                    if not same(current, root) and own(current, key_map['toString']) is not None:
-                        self._refuse_snapshot()
-                    conversion = resolve(current, key_map['valueOf'])
-                    if not match(conversion, groups[12]) or resolve(current, key_map['primitive']) is not None:
-                        self._refuse_snapshot()
-                    method = 11
-                    if not same(current, root):
-                        serializer = resolve(current, key_map['toString'])
-                        token = id(serializer)
-                        if token not in methods:
-                            # Retain the descriptor so its Python identity cannot be reused.
-                            methods[token] = (serializer, next((index for index, record in
-                                              enumerate(serializer_records) if match(serializer, record)), None))
-                        method = methods[token][1]
-                        if method is None:
-                            self._refuse_snapshot()
-                    if kind == 1 or method in (6, 8, 9, 10):
-                        string(data(current, key_map['localName']))
-                    if kind in (2, 3, 4, 8) or method in (1, 2, 3, 4):
-                        string(data(current, key_map['VALUE']))
-                    if kind == 2 or method == 1:
-                        string(data(current, key_map['name']))
-                    if kind == 10 or method == 7:
-                        name = data(current, key_map['name'])
-                        if name.tag not in (2, 3):
-                            string(name)
-                        for name in ('publicId', 'systemId'):
-                            string(data(current, key_map[name]))
-                    if method in (1, 8, 9, 10):
-                        document = data(current, key_map['ownerDocument'])
-                        safe(document)
-                        if not same(data(document, key_map['MIME']), mime):
-                            self._refuse_snapshot()
-                        resolve(current, key_map['ownerSVGElement'])
-                    if method in (6, 11):
-                        if method == 6:
-                            end = data(current, key_map['END'])
-                            safe(end)
-                            if (not stack or not same(current, stack[-1][0])
-                                    or not same(end, stack[-1][1])):
-                                self._refuse_snapshot()
-                        verify(dom_records[0], current)
-                        verify(dom_records[1], current)
-                    if method == 10:
-                        cloning = True
-                        verify(dom_records[2], current)
-                        content = resolve(current, key_map['textContent'])
-                        if not match(content, dom_records[3]) and not match(content, dom_records[9]):
-                            self._refuse_snapshot()
-                        if match(content, dom_records[9]):
-                            constructor(selected('style'), clone_fields + ('SHEET',))
-                        verify(dom_records[7], document)
-                        verify(dom_records[8], document)
-                        upgrade = data(document, key_map['UPGRADE'])
-                        if upgrade.tag != 2:
-                            self._refuse_snapshot()
-                        svg = data(current, key_map['ownerSVGElement'], inherited=True, optional=True)
-                        if svg is not None:
-                            if svg.tag not in (-1, 2):
-                                self._refuse_snapshot()
-                            if svg.tag == -1:
-                                safe(svg)
-                            constructor(selected('@svg'), clone_fields + ('ownerSVGElement',))
-                        else:
-                            name = data(current, key_map['localName'])
-                            # LinkeDOM keeps createElement case; its class registry holds both cases.
-                            if not any(same(name, data(selected(tag), '0')) for tag in
-                                       ('script', 'style', 'title', 'textarea', 'SCRIPT', 'STYLE', 'TITLE', 'TEXTAREA')):
-                                self._refuse_snapshot()
-                            row = selected(name)
-                            constructor(row, clone_fields + ('SHEET',))
-                    if kind in (3, 4):
-                        verify(dom_records[4], current)
-                        verify(dom_records[5], current)
-                    if cloning and kind == 2:
-                        verify(dom_records[6], current)
-                raw('RawAdvance', next_value)
-                current = raw('RawCurrent')
-            else:
-                self._refuse_snapshot()
-            if stack or not seen:
-                self._refuse_snapshot()
-            if cloning:
-                verify(clone_records[0], groups[11])
-                verify(clone_records[1])
-                constructor(selected('@attr'), attr_fields)
-            for count in children.values():
-                assignable(node_list, tuple(str(index) for index in range(count)))
-            return self.call('__smallSnapshot')
+                    self._refuse_snapshot()
+                node = data(node, following)[0]
         finally:
-            methods.clear()
-            while descriptors:
-                record = descriptors.pop()
-                ctypes.memmove(cleanup_address, record, 56)
-                self.free_descriptor(cleanup)
-            for value in reversed(values):
+            for value in (root, *links):
                 self.lib.JS_FreeValue(self.context, value)
+
+    def _lacks(self, node, key):
+        """Tell whether a node has no own field of this name."""
+        descriptor = self.own_descriptor(node, key)
+        if descriptor is not None:
+            self.free_descriptor(descriptor)
+        return descriptor is None
+
+    def _markup(self, kind, node, content, text, data):
+        """Write a text, a marked section, a comment or a document type as the DOM library does."""
+        if kind == 3:
+            return text(node, content).translate(_ESCAPES)
+        if kind != 10:
+            return ('<!--%s-->' if kind == 8 else '<![CDATA[%s]]>') % text(node, content)
+        public, system = text(node, 'publicId'), text(node, 'systemId')
+        parts = [data(node, 'name')[1] or '']
+        if public:
+            parts += ['PUBLIC', '"%s"' % public]
+        if system:
+            parts += ['"%s"' % system] if public else ['SYSTEM', '"%s"' % system]
+        return '<!DOCTYPE %s>' % ' '.join(parts)
 
     def jobs(self):
         """Drain jobs within a cumulative 2,000-job lifetime allowance."""

@@ -44,10 +44,17 @@ from types import SimpleNamespace
 from brewdoc import htmljs
 from brewdoc._urljs import native
 slow_step,wall=%r,%r
-spent,slow,invoke,evaluate=[0],[False],native.Context._invoke,native.Context.eval
+spent,slow,writing=[0],[False],[False]
+invoke,evaluate,snapshot=native.Context._invoke,native.Context.eval,native.Context.snapshot
 def step(self,name,arguments,**options):
-    slow[0]=name==slow_step
+    slow[0]=name==slow_step or writing[0]
     return invoke(self,name,arguments,**options)
+def write(self):
+    slow[0]=writing[0]=slow_step=='snapshot'
+    try:
+        return snapshot(self)
+    finally:
+        slow[0]=writing[0]=False
 def load(self,source,name,*arguments,**options):
     slow[0]=name==slow_step
     try:
@@ -57,11 +64,11 @@ def load(self,source,name,*arguments,**options):
 def used():
     spent[0]+=slow[0]
     return spent[0]
-native.Context._invoke,native.Context.eval=step,load
+native.Context._invoke,native.Context.eval,native.Context.snapshot=step,load,write
 native.time=SimpleNamespace(monotonic=lambda:time.monotonic()+wall*slow[0],thread_time=used)
 htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 """
-SLOW_WRITER = CLOCKED_WORKER % ('__smallSnapshot', 0)
+SLOW_WRITER = CLOCKED_WORKER % ('snapshot', 0)
 
 
 def test_runaway_script_keeps_what_it_wrote_before_the_stop(monkeypatch):
@@ -122,7 +129,7 @@ def test_only_the_total_time_limits_the_load_of_the_dom_library(monkeypatch, wal
 def test_page_that_a_slow_computer_cannot_write_keeps_its_original_text_as_partial(monkeypatch):
     # GIVEN a page below the limit and a computer that cannot write it in time
     source = '<html><body><p>article</p><script>document.body.append("x".repeat(4*1024*1024))</script></body></html>'
-    _replace_worker(monkeypatch, SLOW_WRITER)
+    _replace_worker(monkeypatch, CLOCKED_WORKER % ('snapshot', 3600))
     # WHEN the page is captured
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 40, soft_window=12)
     # THEN the text is whole and nothing claims that the scripts ran to the end
@@ -147,7 +154,7 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 
 
 @pytest.mark.parametrize('script,cause', [
-    ('globalThis.Promise=function(){};Object.defineProperty(document.body,"toString",{value:()=>"forged"})', 'dom'),
+    ('for(const key of Object.getOwnPropertySymbols(document.body))if(key.description==="next")document.body[key]=new Proxy({},{})', 'dom'),
     ('try{new Uint8Array(80*1024*1024)}catch(e){}', 'heap'),
     ('try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
     ('for(let i=0;i<2001;i++)Promise.resolve().then(()=>{})', 'job'),
@@ -156,7 +163,7 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
 ], ids=['dom', 'heap', 'timer', 'job', 'storage', None])
 def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_after_it(monkeypatch, script, cause):
-    # GIVEN a page that forges its serializer or passes one page limit, and a computer that stalls right after it
+    # GIVEN a page that breaks its own tree or passes one page limit, and a computer that stalls right after it
     source = '<html><body><p>article</p><script>document.querySelector("p").textContent="changed";' + script + '</script></body></html>'
     _replace_worker(monkeypatch, STALLED_WORKER)
     # WHEN the page is captured
@@ -229,7 +236,7 @@ def test_module_that_waits_forever_is_reported_as_pending():
                       time.monotonic() + 10, soft_window=10)
     # THEN its promises prevent a settled claim
     assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending']) == (
-        source, 'partial', [], {'requests': 0, 'timers': 0, 'modules': None, 'promises': 8, 'jobs': False},
+        source, 'partial', [], {'requests': 0, 'timers': 0, 'modules': None, 'promises': 6, 'jobs': False},
     ), 'an unfinished import must stay partial with its promises counted'
 
 
@@ -251,9 +258,9 @@ def test_foreign_answer_without_clear_permission_never_reaches_the_page():
 
 
 def test_page_can_use_the_host_functions_and_settles():
-    # GIVEN a page that calls each host function, also after it tried to replace two built-ins
+    # GIVEN a page that calls each host function
     source = """<!doctype html><html><body><p id="result">pending</p><script>
-JSON.stringify=()=>"[]";Map.prototype.get=()=>null;self.value="self alias";document.cookie="a=b";
+self.value="self alias";document.cookie="a=b";
 for(const c of [console,window.console])c.log(1),c.info(1),c.warn(1),c.error(1),c.debug(1);
 const u=new window.URL("../b/c?x=1&y=a+b#h","https://fixture.test/a/d/e");u.searchParams.set("x","2 3");
 u.searchParams.append("z","!");u.hash="";let bare;try{new URL("/x")}catch(e){bare=e instanceof TypeError}
@@ -567,7 +574,7 @@ def test_parent_accepts_only_exact_capture_metadata():
     refused = 'JS resource capture metadata invalid'
     expected = {
         'storage-category': ({'errors': [{'category': 'ephemeral_storage_only', 'resource_url': None}], 'error_count': 1}, None),
-        'promise-category': ({'errors': [{'category': 'promise_completion_unobservable', 'resource_url': None}], 'error_count': 1}, None),
+        'scroll-category': ({'errors': [{'category': 'scroll_loading_limited', 'resource_url': None}], 'error_count': 1}, None),
         'unknown-category': ({'errors': [{'category': 'ephemeral_storage_only_forged', 'resource_url': None}], 'error_count': 1}, refused),
         'category-is-a-list': ({'errors': [{'category': [], 'resource_url': None}], 'error_count': 1}, refused),
         'pending-is-a-list': ({'pending': []}, refused),

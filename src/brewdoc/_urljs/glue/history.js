@@ -1,14 +1,11 @@
-  const rawAttribute = Function.call.bind(Element$1.prototype.getAttribute);
-  const shadowRootOf = Function.call.bind(WeakMap.prototype.get);
-  const trimText = Function.call.bind(String.prototype.trim);
-  const lowerCase = Function.call.bind(String.prototype.toLowerCase);
+  const baseWithAddress = () => elementsNamed(/^base$/i, node => rawAttribute(node, 'href') !== null)[0];
   function readBase() {
     if (!hasBase) return '';
-    const node = queryOne('base[href]');
+    const node = baseWithAddress();
     const raw = node && rawAttribute(node, 'href') || '';
     if (node !== baseElement || raw !== baseValue) {
       // The snapshot resolves a nonempty href against the HTTP URL. Never guess a later relative base.
-      if (raw && route.href !== originalURL && !/^(?:\/|https?:\/\/)/i.test(raw)) {
+      if (raw && route.href !== originalURL && !matches(/^(?:\/|https?:\/\/)/i, raw)) {
         violation = true;
         throw new NativeTypeError('ambiguous relative document base');
       }
@@ -32,17 +29,22 @@
     route = initial;
     originalURL = initial.href;
     initialOrigin = initial.origin;
-    baseElement = queryOne('base[href]');
+    baseElement = baseWithAddress();
     baseValue = baseElement && rawAttribute(baseElement, 'href') || '';
     let length = 1, state = null;
     // A page that leaves for another document keeps running here, because redirects by script are not followed.
     let left = false;
+    const withoutHash = address => {
+      const at = indexOfText(address, '#');
+      return at < 0 ? address : sliceText(address, 0, at);
+    };
     const leave = target => {
       const text = asString(target);
       if (foreignURL(text)) return;
       let next;
       try { next = anchorURL(text, pageDocument.baseURI); } catch { /* A damaged address leaves the page too. */ }
-      if (next?.hash && ['protocol', 'host', 'pathname', 'search'].every(part => next[part] === route[part]))
+      if (next?.hash && next.protocol === route.protocol && next.host === route.host &&
+          next.pathname === route.pathname && next.search === route.search)
         location.hash = next.hash;
       else if (!left) {
         left = true;
@@ -52,23 +54,28 @@
     const location = {
       assign: leave,
       replace: leave,
-      reload() { leave(route.href.split('#', 1)[0]); },
+      reload() { leave(withoutHash(route.href)); },
       origin: initial.origin,
       toString() { return route.href; },
       get hash() { return route.hash === '#' ? '' : route.hash; },
       set hash(value) {
-        const raw = asString(value).replace(/[^\x21-\x7e]|["<>`]/gu, encodeURL);
-        const next = raw && !raw.startsWith('#') ? '#' + raw : raw;
+        const given = asString(value);
+        let raw = '';
+        for (let index = 0, letter; index < given.length; index += letter.length) {
+          letter = executePattern(/^[^]/u, sliceText(given, index, index + 2))[0];
+          raw += matches(/[^\x21-\x7e]|["<>`]/u, letter) ? encodeURL(letter) : letter;
+        }
+        const next = raw && !startsWith(raw, '#') ? '#' + raw : raw;
         if (next === route.hash) return;
-        const oldURL = route.href, newURL = oldURL.split('#', 1)[0] + next;
-        if (utf8Bytes(newURL) > 8192 || /%(?![0-9a-f]{2})/i.test(next)) throw new NativeTypeError('invalid hash');
+        const oldURL = route.href, newURL = withoutHash(oldURL) + next;
+        if (utf8Bytes(newURL) > 8192 || matches(/%(?![0-9a-f]{2})/i, next)) throw new NativeTypeError('invalid hash');
         setTimer(() => {
           const event = new pageEvent('hashchange');
           event.oldURL = oldURL;
           event.newURL = newURL;
           dispatchWindow(event);
         });
-        route = { ...route, href: newURL, hash: next };
+        route = { __proto__: null, ...route, href: newURL, hash: next };
       }
     };
     defineProperty(location, 'href', { enumerable: true, get: () => route.href, set: leave });
@@ -82,13 +89,15 @@
       event.button = 0;
       const link = this.closest('a[href]');
       if (this.dispatchEvent(event) && link && rawAttribute(link, 'download') === null &&
-          /^(?:_self|_parent|_top)?$/i.test(rawAttribute(link, 'target') ?? '')) leave(rawAttribute(link, 'href'));
+          matches(/^(?:_self|_parent|_top)?$/i, rawAttribute(link, 'target') ?? '')) leave(rawAttribute(link, 'href'));
     };
-    const knownRefresh = new Set(queryAll('meta[http-equiv]').map(meta => rawAttribute(meta, 'content')));
+    const knownRefresh = hostMap();
+    const refreshes = elementsNamed(/^meta$/i, meta => rawAttribute(meta, 'http-equiv') !== null);
+    for (let index = 0; index < refreshes.length; index++) knownRefresh.set(rawAttribute(refreshes[index], 'content'), true);
     followRefresh = meta => {
       const content = rawAttribute(meta, 'content');
       if (lowerCase(rawAttribute(meta, 'http-equiv') ?? '') !== 'refresh' || knownRefresh.has(content)) return;
-      const target = /^\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?["']?([^"']+)/i.exec(content ?? '')?.[1];
+      const target = executePattern(/^\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?["']?([^"']+)/i, content ?? '')?.[1];
       if (target) leave(target);
     };
     defineProperty(pageDocument, 'URL', { get: () => route.href });
@@ -96,7 +105,7 @@
     function change(data, url, push) {
       const saved = copyState(data);
       const next = url == null || url === '' ? route : anchorURL(url, pageDocument.baseURI);
-      if (next.protocol + '//' + next.host !== initial.origin || utf8Bytes(next.href) > 8192 || /\s/.test(next.href))
+      if (next.protocol + '//' + next.host !== initial.origin || utf8Bytes(next.href) > 8192 || matches(/\s/, next.href))
         throw error('SecurityError', 'invalid history URL');
       route = next;
       state = saved;
