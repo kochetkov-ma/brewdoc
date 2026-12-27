@@ -625,81 +625,56 @@ def wait_public_record(record: dict) -> str | None:
     return missing
 
 
-def unclaimed(name: str) -> bool:
-    """Tell whether npm knows no package of this name; the own query keeps the 404 out of the CDN."""
-    return registry_read(f"{REGISTRY}/{name}?check={uuid.uuid4().hex}", 30, PACKAGE_LIST_LIMIT) is None
-
-
-def send(input_dir: Path, record: dict) -> Exception | None:
-    """Upload one package; return the error if npm may hold it anyway."""
-    try:
-        run_npm(["publish", str((input_dir / record["filename"]).resolve()), "--ignore-scripts", "--access", "public", "--provenance", "--json"],
-                input_dir, os.environ.copy(), publication=record)
-    except (UploadUncertain, subprocess.TimeoutExpired) as error:
-        return error
-    return None
-
-
-def publish(input_dir: Path, output: Path | None = None) -> dict:
-    """Publish known platform packages, then new names, then the main package; return the names that npm refused to create."""
+def publish(input_dir: Path) -> None:
+    """Publish every missing platform, wait until npm shows them all, then do the same for the main package."""
     manifest = verify_release(input_dir)
     with tempfile.TemporaryDirectory(prefix="brewdoc-npm-version-") as temporary:
         check_tools(isolated_environment(Path(temporary)), input_dir)
     # Every existing version is compared first, so a conflict stops the release before any upload.
     missing = [record for record in manifest["packages"] if not public_record(record)]
     *platforms, main = manifest["packages"]
-    new = [record for record in platforms if record in missing and unclaimed(record["metadata"]["name"])]
-    refused = {}
-    for group in ([record for record in platforms if record not in new], new, [main]):
-        sent, doubt, seen = [], None, {}
+    for group in (platforms, [main]):
+        sent, refused, doubt = [], [], None
         try:
             for record in group:
                 if record in missing:
                     try:
-                        doubt = send(input_dir, record) or doubt
+                        run_npm(["publish", str((input_dir / record["filename"]).resolve()), "--ignore-scripts", "--access", "public", "--provenance", "--json"],
+                                input_dir, os.environ.copy(), publication=record)
+                    except (UploadUncertain, subprocess.TimeoutExpired) as error:
+                        doubt = error
                     except RuntimeError as error:
-                        if record not in new:
+                        if record is main:
                             raise
-                        refused[record["metadata"]["name"]] = str(error)
+                        refused.append(f"{record['metadata']['name']} ({error})")
                         continue
                     sent.append(record)
         finally:
             # Also after a refused upload: a rerun must not publish over a version that npm still processes.
             # Packages that were public before count too: npm users may still get a cached 404 for them.
-            seen = {record["metadata"]["name"]: wait_public_record(record) for record in group if record in sent or record not in missing}
-        absent = {name: unseen for name, unseen in seen.items() if unseen}
-        if absent and group is not new:
-            raise ValueError("Published npm version is absent from the registry: " + ", ".join(absent.values())) from doubt
-        refused.update({name: f"npm does not show {unseen}" for name, unseen in absent.items()})
-        # A name that exists after a refusal belongs to somebody: the main package must not lead users to it.
-        if taken := [name for name in refused if group is new and not unclaimed(name)]:
-            raise ValueError("npm refused these packages although their names exist: " + ", ".join(
-                f"{name} ({refused[name]})" for name in taken)) from doubt
-    if output is not None:
-        write_json(output, {"schema": 1, "version": manifest["version"], "missing": refused})
-    return refused
+            absent = [unseen for record in group if (record in sent or record not in missing) and (unseen := wait_public_record(record))]
+        if refused:
+            raise RuntimeError(f"npm refused {', '.join(refused)}. The main package was not published: its users would "
+                               "get nothing or a foreign program under these names. RELEASING.md says what to do under New npm names") from doubt
+        if absent:
+            raise ValueError("Published npm version is absent from the registry: " + ", ".join(absent)) from doubt
 
 
-def registry_evidence(manifest: dict, missing: list[str]) -> dict:
-    """Bind the public packages of one release and name those that npm does not have."""
-    platforms = {record["metadata"]["name"] for record in manifest["packages"][:-1]}
-    if not isinstance(missing, list) or missing != sorted(set(missing)) or not set(missing) < platforms:
-        raise ValueError("npm evidence names wrong missing packages")
-    return {"schema": 1, "verdict": "PASS", "version": manifest["version"], "source_sha": manifest["source_sha"],
-            "verification_scope": verification_scope(manifest), "missing": missing,
-            "packages": {record["metadata"]["name"]: record["integrity"] for record in manifest["packages"]
-                         if record["metadata"]["name"] not in missing}}
-
-
-def check_public(input_dir: Path, output: Path | None = None, published: Path | None = None) -> None:
-    """Require the public version and tarball of every package that npm did not refuse to create."""
+def check_public(input_dir: Path, output: Path | None = None) -> None:
+    """Require every public version and tarball to match the admitted release."""
     manifest = verify_release(input_dir)
-    evidence = registry_evidence(manifest, sorted(read_json(published)["missing"]) if published else [])
     for record in manifest["packages"]:
-        if record["metadata"]["name"] in evidence["packages"] and (unseen := wait_public_record(record)):
+        if unseen := wait_public_record(record):
             raise ValueError(f"Public npm version is missing: {unseen}")
     if output is not None:
-        write_json(output, evidence)
+        write_json(output, registry_evidence(manifest))
+
+
+def registry_evidence(manifest: dict) -> dict:
+    """Bind the public packages of one release."""
+    return {"schema": 1, "verdict": "PASS", "version": manifest["version"], "source_sha": manifest["source_sha"],
+            "verification_scope": verification_scope(manifest),
+            "packages": {record["metadata"]["name"]: record["integrity"] for record in manifest["packages"]}}
 
 
 def local_registry(input_dir: Path, manifest: dict) -> ThreadingHTTPServer:
@@ -882,12 +857,8 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
         raise ValueError("npm consumer must run on its matching native target")
     if mode == "public":
         if smoke:
-            evidence = {} if public_evidence is None else read_json(public_evidence)
-            if evidence != registry_evidence(manifest, evidence.get("missing", [])):
+            if public_evidence is None or read_json(public_evidence) != registry_evidence(manifest):
                 raise ValueError("npm smoke lacks matching central public byte evidence")
-            if selected["metadata"]["name"] in evidence["missing"]:
-                warn(f"npm has no {selected['metadata']['name']} {manifest['version']}, so there is nothing to check on {target}")
-                return
             for record in (selected, manifest["packages"][-1]):
                 # npm skips a platform package without an error while the CDN near this host still answers 404.
                 if unseen := wait_public_record(record):
@@ -978,11 +949,6 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
             thread.join(timeout=5)
 
 
-def warn(message: str) -> None:
-    """Show one line on the page of the workflow run."""
-    print(f"::warning title=npm::{' '.join(message.split())}")
-
-
 def main() -> None:
     """Dispatch only bounded npm distribution operations."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -994,7 +960,6 @@ def main() -> None:
     parser.add_argument("--mode", choices=["local", "public"], default="local")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--public-evidence", type=Path)
-    parser.add_argument("--published", type=Path, help="Report of publish with the packages that npm refused to create")
     parser.add_argument("--node", default=NODE_VERSION, help="Require this exact Node version for a consumer probe")
     args = parser.parse_args()
     required = {"pack": ("native_dir", "output"), "aggregate": ("input", "output"),
@@ -1009,10 +974,9 @@ def main() -> None:
     elif args.operation == "verify":
         verify_release(args.input.resolve())
     elif args.operation == "publish":
-        for name, reason in publish(args.input.resolve(), args.output.resolve() if args.output else None).items():
-            warn(f"{name} is missing on npm. All other systems are not affected. RELEASING.md says how to add it. {reason}")
+        publish(args.input.resolve())
     elif args.operation == "check-public":
-        check_public(args.input.resolve(), args.output.resolve() if args.output else None, args.published)
+        check_public(args.input.resolve(), args.output.resolve() if args.output else None)
     else:
         probe(args.input.resolve(), args.target, args.mode, args.output.resolve(), args.smoke,
               args.public_evidence.resolve() if args.public_evidence else None, args.node)

@@ -88,8 +88,8 @@ jobs:
     if: "!cancelled() && github.event_name == 'push' && github.ref_name != 'v0.10.1' && needs.distribution-admit.result == 'success' && needs.pypi-consumer.result == 'success'"
     needs: [distribution-admit, pypi-consumer]
     runs-on: ubuntu-26.04
-    # Limits reach 276min before setup: twelve 20min waits, six 3min uploads, 12min first reads, 3min name reads, 3min npm check.
-    # The other 14min are for setup.
+    # Limits reach 270min before setup: twelve 20min waits, six 3min uploads, 9min first reads, 3min npm check.
+    # The other 20min are for setup.
     timeout-minutes: 290
     permissions:
       contents: read
@@ -117,23 +117,23 @@ jobs:
           name: release-npm
           path: ${{ runner.temp }}/release-npm
           digest-mismatch: error
-      - name: Publish known platform packages, then new ones, then the main package
+      - name: Publish every platform package before the main package
         id: npm_publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           BREWDOC_NPM_DIAGNOSTIC_DIR: ${{ runner.temp }}/npm-diagnostics
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py publish --input "${{ runner.temp }}/release-npm" --output "${{ runner.temp }}/npm-published.json"
-      - name: Preserve encrypted publication diagnostics of every refused package
-        if: "!cancelled() && steps.npm_publish.outcome != 'skipped'"
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py publish --input "${{ runner.temp }}/release-npm"
+      - name: Preserve encrypted publication diagnostics after a failed publish
+        if: failure() && steps.npm_publish.outcome == 'failure'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-publish-diagnostic
           overwrite: true
           path: ${{ runner.temp }}/npm-diagnostics/*.json
-          if-no-files-found: ignore
+          if-no-files-found: warn
           retention-days: 1
-      - name: Verify the public bytes and integrity values of every published npm package
-        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py check-public --input "${{ runner.temp }}/release-npm" --published "${{ runner.temp }}/npm-published.json" --output "${{ runner.temp }}/npm-public-registry.json"
+      - name: Verify the public bytes and integrity values of every npm package
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py check-public --input "${{ runner.temp }}/release-npm" --output "${{ runner.temp }}/npm-public-registry.json"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-public-registry

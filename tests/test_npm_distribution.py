@@ -72,18 +72,14 @@ def registry(monkeypatch, clock):
     """Model a registry that shows an accepted package only after its processing time."""
     records = {name: package_record(name) for name in (LINUX, MACOS, MAIN)}
     state = SimpleNamespace(clock=clock, records=records, uploads=[], commands=[], diagnostics=[], tarball_urls=[], public_at={}, failures={}, missing={},
-                            cached_404_until={}, cached_tarballs={}, stale_list_until={}, list_reads=[], claimed=set(records),
+                            cached_404_until={}, cached_tarballs={}, stale_list_until={}, list_reads=[],
                             delays={LINUX: 240, MACOS: 260, MAIN: 80}, tarballs={name: b"tarball of " + name.encode() for name in records})
 
     def request(url, timeout):
         """Answer metadata, list and tarball reads of visible packages, 404 for the others."""
         accept = url.get_header("Accept") if isinstance(url, Request) else None
         url = url if accept is None else url.full_url
-        name = url.split("/")[3].partition("?")[0]
-        if "?check=" in url and "/-/" not in url:
-            if name not in state.claimed:
-                raise HTTPError(url, 404, "Not Found", None, None)
-            return http_response(b"{}")
+        name = url.split("/")[3]
         if accept is not None:
             state.list_reads.append((name, accept))
         if "/-/" in url:
@@ -110,7 +106,6 @@ def registry(monkeypatch, clock):
             return npm_failure("E403", "You cannot publish over the previously published versions")()
         accepted, answer = state.failures.pop(name, (True, lambda: subprocess.CompletedProcess(arguments, 0, b"{}", b"")))
         state.public_at.update({name: clock.now + state.delays[name]} if accepted else {})
-        state.claimed.update({name} if accepted else ())
         return answer()
 
     monkeypatch.setattr(NPM.urllib.request, "urlopen", request)
@@ -218,7 +213,9 @@ def test_package_that_npm_already_holds_never_fails_the_release(tmp_path, regist
 
 @pytest.mark.parametrize("answer,error,message,cause,ended", [
     (npm_failure("E401"), RuntimeError,
-     "npm publish failed (1); code=E401; cause=authentication-rejected; authenticated output was suppressed", "None", 240),
+     "npm refused " + MACOS + " (npm publish failed (1); code=E401; cause=authentication-rejected; authenticated output was suppressed). "
+     "The main package was not published: its users would get nothing or a foreign program under these names. "
+     "RELEASING.md says what to do under New npm names", "None", 240),
     (npm_failure("E503"), ValueError, "Published npm version is absent from the registry: " + MACOS,
      "npm publish failed (1); code=E503; cause=registry-unavailable; authenticated output was suppressed", 1440),
 ], ids=["refused", "unavailable"])
@@ -292,35 +289,31 @@ def test_main_package_stays_unpublished_while_a_platform_is_not_public(tmp_path,
         "Published npm version is absent from the registry: " + LINUX, [LINUX, MACOS], 1200), "main must never precede a platform"
 
 
-@pytest.mark.parametrize("failure,taken,reason,after", [
-    (None, False, None, [MAIN]), (npm_failure("E403"), False, "npm publish failed (1); code=E403; cause=registry-forbidden; "
-                                  "authenticated output was suppressed", [MAIN]),
-    (npm_failure("E503"), False, "npm does not show " + ARM, [MAIN]), (npm_failure("E503"), True, None, []),
-], ids=["created", "refused", "never-shown", "name-of-somebody"])
-def test_new_package_that_npm_does_not_create_is_named_and_stops_nothing_else(tmp_path, registry, failure, taken, reason, after):
-    # GIVEN two packages that npm does not know; it refuses one of them, and its name may get an owner meanwhile
+def test_main_package_never_names_a_package_that_npm_refused(tmp_path, registry):
+    # GIVEN two new packages: npm refuses both in the first run, and one again because its name has another owner meanwhile
     registry.records.update({name: package_record(name) for name in (ARM, ALPINE)} | {MAIN: registry.records.pop(MAIN)})
     registry.delays.update({ARM: 30, ALPINE: 30})
     registry.tarballs.update({name: b"tarball of " + name.encode() for name in (ARM, ALPINE)})
-    answer = lambda: (registry.claimed.update({ARM} if taken else ()), failure())[1]  # noqa: E731
-    registry.failures.update({ARM: (False, answer)} if failure else {})
-    missing, public, published = {ARM: reason} if reason else {}, tmp_path / "public.json", tmp_path / "published.json"
-    actual = []
-
-    def release():
-        """Run both npm steps of the release."""
-        actual.append(NPM.publish(tmp_path, published))
-        NPM.check_public(tmp_path, public, published)
-        evidence = NPM.read_json(public)
-        actual.append((evidence["missing"], set(registry.records) - set(evidence["packages"])))
-
-    # WHEN the release runs
-    refused = refusals({"run": None}, lambda _case: release()) if taken else release()
-    # THEN known names come first and the main package last, and a name of somebody else stops the main package
-    assert ([name for name, _public in registry.uploads], refused) == ([LINUX, MACOS, ARM, ALPINE, *after], {
-        "run": f"npm refused these packages although their names exist: {ARM} (npm does not show {ARM})"} if taken else None), (
-        "npm would install a foreign program for users of the main package")
-    assert actual == ([] if taken else [missing, (list(missing), set(missing))]), "consumers and notes skip only the refused package"
+    runs = {"refused": {ARM: "E404", ALPINE: "E403"}, "name of somebody else": {ARM: "E403"}, "allowed": {}}
+    actual = {}
+    # WHEN the publish job runs and is repeated
+    for name, codes in runs.items():
+        registry.failures.update({package: (False, npm_failure(code)) for package, code in codes.items()})
+        first, answer = len(registry.uploads), "published"
+        try:
+            NPM.publish(tmp_path)
+        except RuntimeError as error:
+            answer = str(error)
+        actual[name] = (answer, [package for package, _public in registry.uploads[first:]])
+    # THEN no main package leads npm users to a name that anyone can take, and one run names every refused package
+    refused = ("npm refused {}. The main package was not published: its users would get nothing or a foreign program under these names. "
+               "RELEASING.md says what to do under New npm names").format
+    reason = "{} (npm publish failed (1); code={}; cause={}; authenticated output was suppressed)".format
+    arm, alpine = (reason(package, "E403", "registry-forbidden") for package in (ARM, ALPINE))
+    assert actual == {
+        "refused": (refused(reason(ARM, "E404", "registry-not-found") + ", " + alpine), [LINUX, MACOS, ARM, ALPINE]),
+        "name of somebody else": (refused(arm), [ARM, ALPINE]), "allowed": ("published", [ARM, MAIN])}, (
+        "only a run in which npm has every platform sends the main package")
 
 
 def public_answers():
@@ -427,7 +420,7 @@ def test_public_check_writes_evidence_only_when_all_three_packages_match(tmp_pat
     NPM.check_public(tmp_path, output)
     # THEN the evidence binds version, source, scope and all three integrity values
     assert NPM.read_json(output) == {
-        "schema": 1, "verdict": "PASS", "version": "0.3.3", "source_sha": "b" * 40, "verification_scope": "full", "missing": [],
+        "schema": 1, "verdict": "PASS", "version": "0.3.3", "source_sha": "b" * 40, "verification_scope": "full",
         "packages": {name: record["integrity"] for name, record in registry.records.items()}}, "consumers rely on this binding"
 
 
@@ -912,16 +905,15 @@ def macos_consumer(tmp_path, monkeypatch):
     monkeypatch.setattr(NPM, "verify_release", lambda unused: {**identity, "packages": records})
     monkeypatch.setattr(NPM.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(NPM.platform, "machine", lambda: "arm64")
-    evidence = {"schema": 1, "verdict": "PASS", **identity, "missing": [], "packages": {row["metadata"]["name"]: row["integrity"] for row in records}}
+    evidence = {"schema": 1, "verdict": "PASS", **identity, "packages": {row["metadata"]["name"]: row["integrity"] for row in records}}
     return SimpleNamespace(identity=identity, evidence=evidence, path=tmp_path / "public.json", output=tmp_path / "report.json")
 
 
-def test_consumer_probe_refuses_foreign_evidence_before_registry_or_installation(tmp_path, monkeypatch, macos_consumer, capsys):
+def test_consumer_probe_refuses_foreign_evidence_before_registry_or_installation(tmp_path, monkeypatch, macos_consumer):
     # GIVEN a request that differs from the release in one value
     for name in ("public_record", "run_npm", "check_tools"):
         monkeypatch.setattr(NPM, name, lambda *unused, name=name: pytest.fail(name + " ran before admission"))
     cases = {"full-run": (MACOS, False, {}), "source": (MACOS, True, {"source_sha": "b" * 40}), "packages": (MACOS, True, {"packages": {}}),
-             "main missing": (MACOS, True, {"missing": [MAIN]}),
              "host": (LINUX, True, {}), "target": (MAIN, True, {})}
     targets = {MACOS: "macos-arm64", LINUX: "linux-x64", MAIN: "windows-x64"}
 
@@ -935,13 +927,8 @@ def test_consumer_probe_refuses_foreign_evidence_before_registry_or_installation
     public = "npm smoke lacks matching central public byte evidence"
     assert refusals(cases, probe) == {
         "full-run": "npm consumer verification scope differs", "source": public, "packages": public,
-        "main missing": "npm evidence names wrong missing packages",
         "host": "npm consumer must run on its matching native target", "target": "Unsupported npm target: windows-x64"}, "each request is refused by name"
-    without = {name: value for name, value in macos_consumer.evidence["packages"].items() if name != MACOS}
-    NPM.write_json(macos_consumer.path, {**macos_consumer.evidence, "missing": [MACOS], "packages": without})
-    NPM.probe(tmp_path, "macos-arm64", "public", macos_consumer.output, True, macos_consumer.path)
-    assert (macos_consumer.output.exists(), capsys.readouterr().out) == (
-        False, f"::warning title=npm::npm has no {MACOS} 0.3.1, so there is nothing to check on macos-arm64\n"), "a missing package leaves no report"
+    assert macos_consumer.output.exists() is False, "a refused probe leaves no report"
 
 
 def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_profile(tmp_path, monkeypatch, macos_consumer, clock):
@@ -981,7 +968,7 @@ def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_prof
     assert calls == [(MACOS, 1200), (MAIN, 1200), "install", "--yes", "audit"], (
         "smoke waits for the URL of npm users of its own two packages first and repeats no other platform or local installation")
     assert NPM.read_json(macos_consumer.output) == {
-        **{key: value for key, value in macos_consumer.evidence.items() if key != "missing"}, "mode": "public", "target": "macos-arm64", "node": NPM.NODE_VERSION, "npm": NPM.NPM_VERSION,
+        **macos_consumer.evidence, "mode": "public", "target": "macos-arm64", "node": NPM.NODE_VERSION, "npm": NPM.NPM_VERSION,
         "consumers": {"global": "brewdoc", "npx": {"self_check": 39, "selected_package": MACOS, "fixtures": [], "probes": [],
                                                    "inspection": ["/node", "consumer-npx", "packet"]}},
         "signatures": {"verified_packages": 2, "verified_attestations": 2, "stdout_sha256": NPM.digest(outputs["audit"])},

@@ -853,26 +853,22 @@ def admit_public(folder: Path, manifest: dict, evidence: Path, *, inspection: di
     pypi_public(folder, manifest)
     if inspection is not None:
         pypi_inspection(evidence, manifest, inspection=inspection)
-    builder, missing = helper("build_npm"), []
+    builder = helper("build_npm")
     if builder.verification_scope(npm) == "smoke":
-        registry = read_json(evidence / "npm-public-registry.json")
-        if registry != builder.registry_evidence(npm, registry.get("missing", [])):
+        if read_json(evidence / "npm-public-registry.json") != builder.registry_evidence(npm):
             raise ValueError("Central public npm byte evidence differs")
-        missing = registry["missing"]
     else:
         builder.check_public(folder)
-    # npm may refuse to create a new package. Then its systems have no npm report and the notes do not name them.
-    npm_targets = [target for target in NPM_TARGETS if POLICY["npm"]["packages"][target] not in missing]
-    for target in npm_targets:
+    for target in NPM_TARGETS:
         npm_evidence(evidence / target, target, manifest, binaries["targets"][target], npm, inspection=inspection)
     consumers = {target: {"native": "PASS"} for target in TARGETS}
-    for target in npm_targets:
+    for target in NPM_TARGETS:
         consumers[target].update({"npm": "PASS", "npx": "PASS"})
     result = {"schema": 1, "version": manifest["version"], "source_sha": manifest["source_sha"],
             "pypi": {"published": True}, "github": {"assets": {record["archive"]["filename"]: {
                 key: record["archive"][key] for key in ("bytes", "sha256")} for record in binaries["targets"].values()}},
             "npm": {"packages": {row["metadata"]["name"]: {"version": manifest["version"], "integrity": row["integrity"]}
-                                  for row in npm["packages"] if row["metadata"]["name"] not in missing}, "missing": missing},
+                                  for row in npm["packages"]}},
             "consumers": consumers}
     if inspection is not None:
         result["inspection"] = inspection

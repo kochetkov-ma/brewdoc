@@ -118,7 +118,6 @@ def admit(checkout: Path, native_path: Path, npm_path: Path, phase: str,
     if (main["optionalDependencies"] != {name: version for name in npm_policy["packages"].values()}
             or {target: facts["package"] for target, facts in main["brewdocTargets"].items()} != npm_policy["packages"]):
         raise ValueError("Guide npm optional package identity differs")
-    npm_targets = list(npm_policy["packages"])
     if phase not in {"staged", "public"}:
         raise ValueError("Guide publication phase refused")
     if phase == "public":
@@ -127,22 +126,18 @@ def admit(checkout: Path, native_path: Path, npm_path: Path, phase: str,
         availability = read_json(availability_path)
         expected_assets = {record["archive"]["filename"]: {
             key: record["archive"][key] for key in ("bytes", "sha256")} for record in native["targets"].values()}
-        missing = availability.get("npm", {}).get("missing")
-        if not isinstance(missing, list) or not set(missing) < set(npm_policy["packages"].values()):
-            raise ValueError("Guide public bytes or consumer acceptance differs")
-        npm_targets = [target for target, name in npm_policy["packages"].items() if name not in missing]
         expected_packages = {record["metadata"]["name"]: {
-            "version": version, "integrity": record["integrity"]} for record in packages if record["metadata"]["name"] not in missing}
+            "version": version, "integrity": record["integrity"]} for record in packages}
         expected_consumers = {target: {"native": "PASS"} for target in policy["targets"]}
-        for target in npm_targets:
+        for target in npm_policy["packages"]:
             expected_consumers[target].update(npm="PASS", npx="PASS")
         if (availability.get("schema"), availability.get("version"), availability.get("source_sha"),
                 availability.get("pypi"), availability.get("github"), availability.get("npm"), availability.get("consumers")) != (
                 1, version, source, {"published": True}, {"assets": expected_assets},
-                {"packages": expected_packages, "missing": missing}, expected_consumers):
+                {"packages": expected_packages}, expected_consumers):
             raise ValueError("Guide public bytes or consumer acceptance differs")
     return {"version": version, "source_sha": source, "phase": phase, "policy": policy,
-            "targets": {target: native["targets"][target] for target in policy["targets"]}, "npm": npm, "npm_targets": npm_targets}
+            "targets": {target: native["targets"][target] for target in policy["targets"]}, "npm": npm}
 
 
 def render(facts: dict) -> str:
@@ -173,7 +168,7 @@ def render(facts: dict) -> str:
     base = f"{REPOSITORY}/releases/download/v{version}"
     condition = ("Staged release. Install commands and downloads apply after publication and verification.\n\n"
                  if facts["phase"] == "staged" else "")
-    *names, last = [policy["targets"][target]["label"] for target in facts["npm_targets"]]
+    *names, last = [policy["targets"][target]["label"] for target in policy["npm"]["packages"]]
     names = ", ".join(names) + (" and " if names else "") + last
     npm = (f"npm/npx: {names}.\n\n"
            f"```sh\nnpm install --global brewdoc@{version}\n"
