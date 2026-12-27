@@ -77,12 +77,12 @@
       return parseState === 'paused' ? 1 : 0;
     } catch (reason) { failParsing(reason); }
   };
-  function completeDocument(document) {
+  function completeDocument(document, always = false) {
     // LinkeDOM otherwise creates head and body inside the first element of a fragment.
     const root = document.documentElement;
-    if (!root) return;
-    const explicit = root.localName === 'html';
-    const first = root.firstElementChild;
+    if (!root && !always) return;
+    const explicit = root?.localName === 'html';
+    const first = root?.firstElementChild;
     if (explicit && (first?.localName === 'body' ||
         (first?.localName === 'head' && first.nextElementSibling?.localName === 'body'))) return;
     const nodes = [...(explicit ? root : document).childNodes];

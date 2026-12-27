@@ -11,10 +11,9 @@ from test_html_url import ok, page_hop, serve
 pytestmark = native_supported
 SITE = "https://site.test/"
 PAGE = '<html><head><title>Stock</title></head><body><div id="root"></div><script src="/app.js" defer></script></body></html>'
-step_7 = pytest.mark.xfail(strict=True, reason="step 7")
 
 
-@pytest.mark.parametrize("name", ["react", "preact", "vue", pytest.param("lit", marks=step_7), "solid", "svelte"])
+@pytest.mark.parametrize("name", ["react", "preact", "vue", "lit", "solid", "svelte"])
 def test_framework_shows_the_list_that_it_requests(monkeypatch, name):
     # GIVEN a page with an empty root, the built app and the data behind it
     calls = serve(htmlurl, monkeypatch, {

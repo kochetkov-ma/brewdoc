@@ -19,7 +19,9 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
     "parser.js",   # first parse in steps, missing head and body
     "storage.js",  # UTF-8 size, localStorage and sessionStorage
     "address.js",  # strict HTTP address parser, copy of history state
-    "dom.js",      # repairs of LinkeDOM classes, events
+    "nodes.js",    # live child lists, markup, walkers, custom elements, choice of a select
+    "dom.js",      # missing classes and members of LinkeDOM
+    "events.js",   # listeners and the way of an event through the page
     "history.js",  # document base, location, link clicks, refresh, history
     "url.js",      # URL and URLSearchParams
     "network.js",  # Headers, abort signals, Request, Response, fetch

@@ -8,10 +8,11 @@ import platform
 import sys
 import threading
 import time
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from .._urlpolicy import URLPolicyError, URLResourceError, URLTimeoutError
 from . import HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, STEP_SECONDS, WINDOWS_DLL_SHA256
+from .importmap import resolve
 
 
 class NativeError(RuntimeError):
@@ -217,6 +218,7 @@ class Context:
         self.host_error = None
         self.snapshot_refused = False
         self.module_bases = {}
+        self.import_map = {}
         if not self.runtime:
             raise NativeError('native runtime allocation failed', resource=True)
         self.lib.JS_SetMemoryLimit(self.runtime, ctypes.c_size_t(-1).value)
@@ -329,10 +331,8 @@ class Context:
         """Resolve requested URL identities against final resource bases."""
         try:
             specifier = name.decode('utf-8')
-            if not specifier.startswith(('./', '../', '/', 'http://', 'https://')):
-                raise ValueError('bare module specifiers are unsupported')
             root = base.decode('utf-8')
-            url = urljoin(self.module_bases.get(root, root), specifier)
+            url = resolve(self.import_map, specifier, self.module_bases.get(root, root))
             if urlsplit(url).scheme not in ('http', 'https'):
                 raise ValueError('module URL requires HTTP(S)')
             encoded = url.encode('utf-8')

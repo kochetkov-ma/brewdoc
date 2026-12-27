@@ -20,7 +20,8 @@ from urllib.parse import urljoin, urlsplit
 
 from .common import BrewdocError
 from ._standalone import child_command
-from ._urljs import GLUE_FILES, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
+from ._urljs import GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
+from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _header, _refused_header, _remaining, _script_kind,
@@ -42,7 +43,7 @@ _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Com
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
 STACK_LIMIT = 1048576
-_KEEP_BELOW = 56 * 1048576  # Above this engine memory no copy of the page is saved.
+_KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
 # Typed child stop causes -> parent-labelled original HTML; any other error refuses.
@@ -1033,6 +1034,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             script_base = _request_base(binding, url)
             for script in found:
                 script['kind'] = _script_kind(script['type'], script['nomodule'])
+                if script['type'].strip().lower() == 'importmap' and script['src'] is None:
+                    native.import_map = importmap.merge(native.import_map, importmap.read(script['text'], script_base))
             accepted = sorted((script for script in found if script['kind']),
                               key=lambda item: item['defer'] or item['kind'] == 'module')
             for position, script in enumerate(accepted):

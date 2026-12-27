@@ -36,7 +36,9 @@
     return controlJSON(found);
   };
   globalThis.__smallScriptDone = (index, success) => {
-    if (scriptNodes[index]) report(scriptNodes[index], success ? 'load' : 'error');
+    const node = scriptNodes[index];
+    if (!node || success && rawAttribute(node, 'src') === null) return;  // Only a script from an address is loaded.
+    report(node, success ? 'load' : 'error');
   };
   globalThis.__smallRequests = () => {
     const active = hostList();
