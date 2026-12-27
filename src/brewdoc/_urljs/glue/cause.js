@@ -8,6 +8,7 @@
   let siteFile, siteLine, siteColumn, siteName, siteFunction, siteNative;
   let pageHook;
   let ownTrace = false;
+  let capturing = false;
   let moment = 0;
   let lastThrown;
   let firstCause = null;
@@ -32,13 +33,13 @@
     }
     return found;
   }
-  // The engine calls this for each new error, and again for the first throw while no trace is stored for it.
+  // The engine calls this for each new error, for each `captureStackTrace`, and for the first throw of an error.
   function trace(reason, sites) {
     const held = reason !== null && (typeof reason === 'object' || typeof reason === 'function');
     const known = held ? placeOf(places, reason) : undefined;
     const found = locate(sites);
     // A later throw counts only in the function that made the error. An outer frame on the way out is no new cause.
-    if (!known || known.owner && known.depth === found.depth && known.owner === found.owner) {
+    if (!known || !capturing && known.owner && known.depth === found.depth && known.owner === found.owner) {
       if (known) known.owner = found.owner = null;
       const message = isError(reason) ? ownDescriptor(reason, 'message')?.value : undefined;
       const name = typeof message === 'string' && executePattern(/^([\w$]+) is not defined$/, message)?.[1];
@@ -46,7 +47,9 @@
       if (held) setPlace(places, reason, found);
       else lastThrown = { reason, found };
     }
-    if (ownTrace) return '';
+    // Any other result would keep the engine from reporting the next throw.
+    if (ownTrace) return undefined;
+    if (known && !capturing) return '';  // The page has its text since the error was made.
     let text;
     if (typeof pageHook === 'function') {
       try { text = applyFunction(pageHook, NativeError, [reason, sites]); } catch { text = null; }
@@ -65,6 +68,12 @@
   applyFunction(engineHook, Error, [trace]);
   defineProperty(Error, 'prepareStackTrace', { configurable: true, enumerable: false,
     get() { return pageHook; }, set(value) { pageHook = value; } });
+
+  const captureTrace = Error.captureStackTrace;
+  Error.captureStackTrace = function captureStackTrace(target, above = captureStackTrace) {
+    capturing = true;
+    try { applyFunction(captureTrace, Error, [target, above]); } finally { capturing = false; }
+  };
 
   function here() {
     ownTrace = true;

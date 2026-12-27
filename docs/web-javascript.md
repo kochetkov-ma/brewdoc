@@ -101,7 +101,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
 
 - Names come only from lists in BrewDoc. Any other name is `other`, so no text of the page gets into this field.
-- `script_line` counts from the start of the script. Host and line are `null` when they are not known.
+- `script_line` counts from the start of the script. Host and line are `null` when not known. An error made in one function and thrown in another counts from where it was made.
 - When a limit brings back the original page, that limit is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete and nothing else is known.
 - `null` means that nothing of this kind was seen. The page can still be `partial`, for example because of its security policy. Then `errors` and `pending` tell more.
