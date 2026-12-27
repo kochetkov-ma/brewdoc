@@ -261,7 +261,8 @@ def linked(names) -> str:
         0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="crash-with-numbers"),
     pytest.param("<h1>Something went wrong</h1><p>Error 7</p>", (
         0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-number"),
-    pytest.param(FAILED_PART + "<h2>Timetable</h2><p>If the problem persists, contact support.</p>" + linked(PORTS[:3]), (
+    pytest.param(FAILED_PART + "<h2>Timetable</h2><p>If the issue persists, it's likely a problem on our side.</p>"
+                 "<div><div>We use cookies to analyze traffic.</div><div>OK, got it.</div></div>" + linked(PORTS[:3]), (
         0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-title-and-a-menu"),
     pytest.param(FAILED_PART + "<ul><li>Adult 8 EUR</li><li>Child 4 EUR</li></ul>", (
         0, "settled", "javascript_dom", [], "Something went wrong\n\n- Adult 8 EUR\n- Child 4 EUR\n"), id="prices-beside-an-error"),

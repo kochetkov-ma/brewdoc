@@ -77,7 +77,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `page_redirect_not_followed`: A script opened another address (`location.href = …`). The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](#other-languages) that a script used
-- `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page an earlier state was converted, because the last one had no content
+- `content_not_confirmed`: Scripts of a short page failed or removed text: converted as loaded. Or an empty page ended without content: an earlier state was converted
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
@@ -178,14 +178,14 @@ These headers stop a request:
 | A page limit is reached: script size, timers, promise jobs, storage, memory | Scripts stop and the original page is converted. `partial`, see the kinds below |
 | The time is over | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
-| With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
+| With `--render-js always`, scripts take text from a main section of 300 characters or more | The original page. `partial` |
 | Scripts fill an empty page, but its last state is empty, a loading label or a notice, or they stop at a limit | The earlier state that showed the most text, if it is no notice. `partial` with `content_not_confirmed` |
-| Scripts of an empty page show an error or ask to sign in, or fail without a new number, and show less than half of its summary for search engines | The summary, or the hidden text that React sent with the page. `partial` |
-| Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary for search engines, else refused by that name |
+| Scripts of an empty page show less than half of its summary for search engines and ask to sign in, fail without a new number or show [only an error](#which-page-wins) | The summary, or hidden text that React sent. `partial` |
+| They show [only an error, a cookie notice, share links or navigation](#which-page-wins) | The summary, else refused by that name |
 | The page needs more than 150 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, or breaks a safety rule | Refused |
-| The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
-| The engine crashes or cannot be stopped | Refused |
+| The page grows above 8 MiB | Refused. On a slow computer the original page as `partial` |
+| The engine crashes or hangs | Refused |
 
 A short page that was readable before its scripts ran is not refused for these reasons. It stays as loaded, as `partial`.
 
@@ -210,6 +210,11 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 
 The scripted page wins if its main section keeps every text, link, table cell and number of the loaded one, at any place. No loss: new numbers, a new value for up to 8 words, a translation with the same numbers, or 8 words without number or cell if the page grew ten times as much. Otherwise the loaded page wins, also if a tab, filter or page number brought new text.
 
+On an empty page this is no content:
+
+- An error, menus, footers. Other text beside it is content, and wins over the summary with new words outside titles, code, lines about the problem or cookies and up to six short links.
+- [Share links](web.md#when-a-page-is-refused), and up to six short names in a `<nav>` or an element named `breadcrumb` or `pagination`. In `pagination` three names without page numbers count.
+
 ## Hidden text and style sheets
 
 - Text hidden by an element's own style, by `hidden` or by `aria-hidden` is left out.
@@ -224,9 +229,9 @@ See the [limits page](limits.md#scripts).
 ## Known problems
 
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
-- A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
-- The order of `async` and `defer` scripts is close to a browser's, not equal.
-- On a very busy or slow computer a large page may hit the time limit and come out `partial`.
-- A script that waits in a loop instead of using a timer is stopped after 2 seconds of work. The result is `partial`.
+- A short page that asks to enable cookies or loads a captcha service can be refused as a bot check. Open it in your browser.
+- The order of `async` and `defer` scripts can differ from a browser's.
+- A large page may hit the time limit on a slow computer.
+- A script that waits in a loop is stopped after 2 seconds.
 
 Up: [Websites](web.md) · Next: [Limits](limits.md) · [Receipt](receipt.md)

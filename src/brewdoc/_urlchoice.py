@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from brewdoc import htmltext
-from brewdoc._urlnotice import _LABEL_WORDS, _is_label, _read_notice, _says_failure, _text_of
+from brewdoc._urlnotice import _AMOUNT, _LABEL_WORDS, _is_label, _near_cookies, _read_notice, _text_of
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area, _page_body,
                               _page_nodes, _page_units, _snapshot)
 from brewdoc.common import BrewdocError
@@ -21,6 +21,9 @@ _PARTS = re.compile(r"<\w+>|\d+|[\u3040-\u30ff\u3400-\u9fff]|[^\W\d\u3040-\u30ff
 _FAILED = re.compile(r"\b(?:NaN|undefined|null|Invalid Date|object Object)\b")
 _SIGN_IN = re.compile(r"\s*(?:please )?(?:(?:sign|log) ?in to |melden sie sich an, um |connectez-vous pour |inicia(?:r)? sesión para |"
                       r"(?:entre|inicie sessão) para |войдите, чтобы )", re.I)
+# A line that names one of these beside an error message speaks about the error.
+_TROUBLE = re.compile(r"\b(?:errors?|issues?|probl[eè]m\w*|support|connection|refresh|reload|try(?:ing)? again|fehler|erreurs?"
+                      r"|errores|erros?|ошибк\w*|проблем\w*)\b", re.I)
 # So many words may change in place. As many may go without a trace on a page that grows by ten times as much.
 _SHORT = 8
 _GROWTH = 10
@@ -178,11 +181,12 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     texts = [node for node in _page_nodes(after) if node.tag == "-text" and node.text().strip()]
     if any(_SIGN_IN.match(node.text()) for node in texts):
         return False
-    rest = _read_notice(scripted, url)[1]
+    _notice, rest, errors = _read_notice(scripted, url)
     if rest is None:
         return True
-    if any(_says_failure(node.text()) for node in texts):
-        shown = [node for node in rest if not _inside(node, _ASIDE)]
+    if errors:
+        shown = [node for node in rest if not _inside(node, _ASIDE) and not _near_cookies(node, errors) and (
+            _AMOUNT.search(_text_of(node)) or not _TROUBLE.search(_text_of(node)))]
         if len(shown) <= _LABEL_WORDS:  # So few short names with links are a menu.
             shown = [node for node in shown if not (_inside(node, _LINK) and _is_label(_text_of(node)))]
         return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))

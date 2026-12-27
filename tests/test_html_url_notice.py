@@ -31,9 +31,8 @@ NOTICES = {
     "error, path, survey and cookies": ("<main><nav><ol><li>docker/alpine</li></ol></nav><p>Couldn\u2019t load this repository"
                                         "</p><p>Something went wrong. Please refresh and try again.</p></main>" + SURVEY + BANNER,
                                         "an error message"),
-    "error with its number, a menu and a footer": (
-        "<main><header><nav>%s</nav></header>%s<p>Error 500</p><p>If the problem persists, contact support.</p></main>" % (
-            LINKS, ALERT) + FOOTER, "an error message"),
+    "error with a menu and a footer": (
+        "<main><header><nav>%s</nav></header>%s</main>" % (LINKS, ALERT) + FOOTER, "an error message"),
     "error below a short path": ('<div class="breadcrumb"><a href="/pears">Pears</a></div>' + ALERT, "an error message"),
     "error of a framework": ("<h2>Application error: a client-side exception has occurred</h2>", "an error message"),
     "German error": ("<h1>Etwas ist schiefgelaufen.</h1><p>Bitte versuchen Sie es sp\u00e4ter erneut.</p>", "an error message"),

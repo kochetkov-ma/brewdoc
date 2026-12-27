@@ -31,10 +31,6 @@ _FAILURE = re.compile(r"""(?:
     |что-то\ пошло\ не\ так|произошла\ (?:непредвиденная\ )?ошибка
     |(?:пожалуйста,?\ )?(?:попробуйте|повторите)\ (?:ещ[её]\ раз|снова|попытку|позже)(?:\ позже)?
     )""".replace("OBJECT", _OBJECT.replace(" ", r"\ ")), re.I | re.X)
-# What often stands under an error message and says nothing about the page.
-_DETAIL = re.compile(r"(?:(?:error|status|request|reference)(?: (?:code|id))?[ :#]*(?=[\w-]*\d)[\w-]+"
-                     r"|(?:if (?:the|this) (?:problem|error|issue) (?:persists|continues),? )?(?:please )?contact (?:us|(?:our )?support)"
-                     r"|(?:please )?check your (?:internet |network )?connection(?: and (?:try again|reload(?: the page)?))?)[.!]?", re.I)
 _COOKIES = re.compile(r"\bcookies?\b|\bкуки\b|\bgdpr\b", re.I)
 _AGREE = re.compile(r"\b(?:accept|agree|consent|declin|reject|akzept|zustimm|einwillig|ablehn|refus|acept|rechaz|aceit"
                     r"|rejeit|соглас|прин[яи])", re.I)
@@ -49,6 +45,7 @@ _AMOUNT = re.compile(r"[$\xa3-\xa5\u20a0-\u20cf]|\d\s*(?:eur|usd|gbp|chf|brl|rub
 _WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\d_\u3040-\u30ff\u3400-\u9fff]+")
 # A button or a link home says this much at most, and so many of them may stand beside a notice.
 _LABEL_WORDS, _LABELS = 6, 3
+_CONSENT_WORDS = 60
 _CONSENT_NAMES = ("cookie", "consent", "gdpr", "onetrust")
 _SHARE_NAMES = frozenset({"addtoany", "share", "sharedaddy", "sharing", "social"})
 _PATH_NAMES = frozenset({"breadcrumb", "breadcrumbs", "pagination"})
@@ -152,7 +149,7 @@ def _is_footer(branch, url) -> bool:
 
 
 def _beside_error(nodes: list, errors: set, url) -> list:
-    """Return the texts beside an error that are no detail of it and stand in no menu of a header and in no footer.
+    """Return the texts beside an error that stand in no menu of a header and in no footer.
     A footer is the largest part without the error."""
     footers, kept = {}, []
     for node in nodes:
@@ -163,8 +160,7 @@ def _beside_error(nodes: list, errors: set, url) -> list:
                 branch = parent
         if branch is not None and branch.mem_id not in footers:
             footers[branch.mem_id] = _is_footer(branch, url)
-        if not (branch is not None and footers[branch.mem_id] or "nav" in tags and tags & {"header", "footer", "aside"}
-                or _DETAIL.fullmatch(_text_of(node))):
+        if not (branch is not None and footers[branch.mem_id] or "nav" in tags and tags & {"header", "footer", "aside"}):
             kept.append(node)
     return kept
 
@@ -175,13 +171,24 @@ def _text_of(node) -> str:
             node.text(separator=" ") if node.tag in ("-text", "button") else "").strip()
 
 
-def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None]:
-    """Name what stands in place of the content of a page, and return the texts that may be content.
-    These are None on a page too long or too deep for a mere notice."""
+def _near_cookies(node, errors: set) -> bool:
+    """Tell whether a text stands in a short part about cookies, whatever its names. That part holds no error."""
+    for parent in htmltext._ancestors(node):
+        text = parent.text(separator=" ")
+        if parent.mem_id in errors or len(_WORD.findall(text)) > _CONSENT_WORDS:
+            break
+        if _COOKIES.search(text):
+            return _AMOUNT.search(text) is None
+    return False
+
+
+def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, set]:
+    """Name what stands in place of the content of a page. Return also the texts that may be content, None on a page
+    too long or too deep for a mere notice, and the `mem_id` of each element around an error message."""
     parser = htmltext.LexborHTMLParser(snapshot)
     parser.strip_tags(["script", "style", "template", "noscript"])
     if parser.body is None or len(parser.body.text()) > _TEXT_LIMIT:
-        return None, None
+        return None, None, set()
     contexts = {}
     buttons = [node for node in parser.body.css("button") if htmltext._contextual_button(node, contexts)
                and not any(map(htmltext._hidden, htmltext._ancestors(node)))]
@@ -193,7 +200,7 @@ def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None]:
             continue
         around = list(htmltext._ancestors(node))
         if len(around) > htmltext._DEPTH_LIMIT:
-            return None, None
+            return None, None, errors
         for parent in around:
             if parent.mem_id not in kinds:
                 kinds[parent.mem_id] = _named_kind(parent), htmltext._role(parent) in _DIALOGS and any(
@@ -224,8 +231,8 @@ def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None]:
     if errors:
         rest = _beside_error(rest, errors, address)
     if not found or rest or forms and not errors:
-        return None, rest
-    return next(kind for kind in _KINDS if kind in found), rest
+        return None, rest, errors
+    return next(kind for kind in _KINDS if kind in found), rest, errors
 
 
 def only_notice(snapshot: bytes, url: str) -> str | None:
@@ -237,7 +244,7 @@ def holds_content(snapshot: bytes, url: str) -> bool:
     """Tell whether a page shows something to read that is neither a loading label nor a notice."""
     if _lacks_text(snapshot):
         return False
-    notice, rest = _read_notice(snapshot, url)
+    notice, rest, _errors = _read_notice(snapshot, url)
     if notice or rest or rest is None:
         return not notice
     texts = [text for node in _page_nodes(_page_body(snapshot)) if node.tag == "-text" and (text := node.text().strip())]
