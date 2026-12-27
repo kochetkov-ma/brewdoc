@@ -152,11 +152,14 @@ PAGES = {
     "content with Bootstrap, Tailwind or own names that hold a furniture word": named_blocks(
         True, 'class="card-footer"', 'class="modal-example"', 'class="lg:pr-[var(--sidebar)] group/sidebar"',
         'class="bg-footer"', 'class="content with-sidebar"', 'class="share-price"', 'class="plan recommended"',
-        'class="cookie-recipe"', 'id="social-security" class="chapter"', 'id="related-work"', 'class="informed-consent"'),
+        'class="cookie-recipe"', 'id="social-security" class="chapter"', 'id="related-work"', 'class="informed-consent"', 'id="consent-sdk"',
+        'id="sidebar" class="admonition"', 'class="content right-sidebar"', 'class="service social-media"'),
     "furniture with a compound name": named_blocks(
         False, 'class="share-buttons"', 'class="block post__related-posts"', 'class="sharedaddy sd-sharing-enabled"',
         'class="cookie-banner"', 'id="footerWidgets"', 'id="sidebar-1"', 'class="social_links"', 'class="entry-footer"',
-        'class="comments-area"', 'class="gdpr-cookie-consent"', 'class="newsletter-signup"'),
+        'class="comments-area"', 'class="gdpr-cookie-consent"', 'class="newsletter-signup"', 'class="newsletter-subscribe"',
+        'class="author-byline"', 'id="onetrust-consent-sdk"', 'id="onetrust-banner-sdk" class="otFlat bottom"',
+        'id="CybotCookiebotDialog"', 'id="sidebar" class="col-3"', 'id="right-sidebar"', 'class="col-md-4 right-sidebar"'),
     "parts of text, tables and headings with a furniture name": (
         '<main><p>' + STORY + '</p><article class="tags"><p>Post</p></article><dl><dt id="http.cookies">Class</dt>'
         '<dd class="share">Meaning</dd></dl><ul><li id="tags">Entry</li></ul><h2 id="cookies">Cookies</h2>'
@@ -186,11 +189,25 @@ PAGES = {
         '<div hidden id="S:1"><p>Odd</p><template id="B:0"></template></div>', "Story\n\nEven\n\nOdd", 3, 0, True),
     "cards inside the article": (
         '<article><p>' + STORY + '</p><div>'
-        + '<div><h3><a href="/n">Next</a></h3><p>Go on</p></div>' * 3 + '</div><ul>'
+        + '<div><h3><a href="/n">More rain in the north</a></h3><p>Go on</p></div>' * 3 + '</div><ul>'
         + '<li><h3>Step</h3><p>Do</p></li>' * 3 + '</ul></article>',
         STORY + "\n\n" + "\n\n".join(["- ##### Step\n\n  Do"] * 3), 7, 0, False),
     "related articles below an article": cards(
-        False, STORY, '<div><h3><a href="/n">Next</a></h3><p>Go on</p></div>', ""),
+        False, STORY, '<div><h3><a href="/n">More rain in the north</a></h3><p>Go on</p></div>', ""),
+    "teasers cut short below an article": cards(
+        False, STORY, '<div><a href="/n"><img src="n.png"></a><h3><a href="/n">More rain in the north</a></h3><p>'
+        + "It rained " * 6 + '...</p></div>', ""),
+    **{name + " below a longer text": cards(True, STORY, card, shown) for name, card, shown in (
+        ("releases with a list", '<div><h2><a href="/v2">Version 2.0 of the great tool</a></h2><ul><li>Fast</li></ul></div>',
+         "#### [Version 2.0 of the great tool](/v2)\n\n- Fast"),
+        ("questions with a link to themselves", '<div><h2><a href="#c1">How long does it rain here?</a></h2>'
+         '<p>All day, but not in May</p></div>', "#### [How long does it rain here?](#c1)\n\nAll day, but not in May"),
+        ("people", '<div><h3><a href="/a">Ann Lee</a></h3><p>CEO</p></div>', "##### [Ann Lee](/a)\n\nCEO"),
+        ("people inside a link", '<a href="/a"><h3>Ann Lee</h3></a>', "##### [Ann Lee](/a)"),
+        ("products", '<div><h3><a href="/p">Bright lens with a long name</a></h3><p>100 EUR</p></div>',
+         "##### [Bright lens with a long name](/p)\n\n100 EUR"),
+        ("photos", '<div><a href="/b.jpg"><img alt="Rain" src="s.jpg"></a><p>Rain over the north and ...</p></div>',
+         "[![Rain](s.jpg)](/b.jpg)\n\nRain over the north and ..."))},
     "products above a long text about them": cards(
         True, "", '<div><h3><a href="/p">Lens</a></h3><p>100 EUR, ships today</p></div>',
         "##### [Lens](/p)\n\n100 EUR, ships today", "<p>%s</p>" % STORY),

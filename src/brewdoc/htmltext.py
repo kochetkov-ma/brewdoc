@@ -24,7 +24,7 @@ ARTICLE_OMISSION = (
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
 _TITLE, _LINK, _LABEL, _DATA = 1, 2, 4, 8              # an `h1`; an `a`; a picture or any heading; code or a data table
-_CARD = 16                                             # a link that holds a picture or a heading, or is held by one
+_CARD, _LIST = 16, 32                                  # a picture or a heading that links to another page; a list
 _NOTHING = (0, 0, 0, 0)
 _CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
@@ -50,12 +50,21 @@ _NAME_ENDS = frozenset("""
     area articles banner bar block box button buttons container dialog form heading icons inner items links list notice
     outer pages panel posts products section signup stories title widget widgets wrap wrapper""".split())
 _CONTENT_TAGS = frozenset({"article", "dt", "dd", "li", "table", "td", "th"})  # a name on these tells the topic
+_WHOLE_NAMES = frozenset({"author-byline", "newsletter-subscribe"})  # the words alone may name a topic
+_CONSENT_IDS = frozenset({"CybotCookiebotDialog", "onetrust-banner-sdk", "onetrust-consent-sdk", "onetrust-pc-sdk"})
+_SIDEBARS = frozenset({"left-sidebar", "right-sidebar", "sidebar", "sidebar-left", "sidebar-right"})
+_COLUMN = re.compile(r"(?:col|columns?)(?:-|$)|span\d")
 _COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpdcom", "wpdiscuz"})
 # On a forum the comments are the text. Its frame says so by a name or by a schema.org type.
 _FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
                           "topic"})
 _FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
 _NO_FIELDS = frozenset({"button", "checkbox", "hidden", "image", "radio", "reset", "submit"})
+# A bare anchor, a place in a page, a picture or an address of another kind is no page to go on to.
+_NO_PAGE = re.compile(r"$|(?!https?:)[a-z][a-z0-9+.-]*:|[^#]*#|[^?#]*\.(?:avif|gif|jpe?g|png|svg|webp)(?:\?|$)", re.I)
+_PRICE = re.compile("[$\xa2-\xa5\u20a0-\u20cf]|\\b(?:CHF|CZK|DKK|EUR|GBP|NOK|PLN|SEK|USD)\\b")
+_CUT_SHORT = re.compile(r"(?:\.\.\.|\u2026)\]?[ \t]*$", re.M)
+_HEADLINE = 20                                         # fewer characters name a person or a product
 _PARAGRAPH = 80                                        # fewer characters are a label or a note
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
@@ -928,6 +937,8 @@ def _is_named(node, names: frozenset) -> bool:
     An `id` on a paragraph, a section or a block with a class or a heading is a link target of a document tool."""
     def matches(name: str) -> bool:
         """Compare what is left of a name without its first and last general words."""
+        if name in _WHOLE_NAMES:
+            return True
         words = _words(name) if re.fullmatch("[A-Za-z0-9_-]{1,100}", name) and "--" not in name else []
         while words and words[0] in _NAME_STARTS:
             del words[0]
@@ -935,11 +946,11 @@ def _is_named(node, names: frozenset) -> bool:
             del words[-1]
         return bool(words) and names.issuperset(words)
 
-    classes = (node.attributes.get("class") or "").split()
+    classes, label = (node.attributes.get("class") or "").split(), (node.attributes.get("id") or "").strip()
     return node.tag not in _CONTENT_TAGS and (
-        any(map(matches, classes))
-        or not classes and node.tag not in ("p", "section")
-        and matches((node.attributes.get("id") or "").strip())
+        label in _CONSENT_IDS or any(map(matches, classes))
+        or not _SIDEBARS.isdisjoint((label, *classes)) and any(map(_COLUMN.match, classes))
+        or not classes and node.tag not in ("p", "section") and (matches(label) or label in _SIDEBARS)
         and not _holds(node, lambda child: child.tag in _HEADINGS))
 
 
@@ -957,9 +968,14 @@ def _is_field(node) -> bool:
         node.tag == "input" and (node.attributes.get("type") or "").lower() not in _NO_FIELDS)
 
 
+def _leads_on(link) -> bool:
+    """Tell a link to another page; `--no-links` keeps the address in `data-href`."""
+    return _NO_PAGE.match(link.attributes.get("href") or link.attributes.get("data-href") or "") is None
+
+
 def _measure(root, landmarks: dict, data: set) -> dict:
     """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links,
-    flags of what it is or holds (`_TITLE` to `_CARD`) and its number of form fields."""
+    flags of what it is or holds (`_TITLE` to `_LIST`) and its number of form fields."""
     measures, pending = {}, [(root, False, None)]
     while pending:
         node, linked, children = pending.pop()
@@ -972,12 +988,12 @@ def _measure(root, landmarks: dict, data: set) -> dict:
         text = sum(len(_SPACE.sub(" ", child.text()).strip()) for child in children if child.tag == "-text")
         inner = [measures[child.mem_id] for child in children if child.mem_id in measures]
         links, fields = text * linked, sum(map(_is_field, children))
-        marks = (_TITLE * (node.tag == "h1") | _LINK * (node.tag == "a")
+        marks = (_TITLE * (node.tag == "h1") | _LINK * (node.tag == "a" and _leads_on(node))
                  | _LABEL * (node.tag == "img" or node.tag in _HEADINGS)
-                 | _DATA * (node.tag == "pre" or node.mem_id in data))
+                 | _DATA * (node.tag == "pre" or node.mem_id in data) | _LIST * (node.tag in ("ul", "ol")))
         for size, inner_links, inner_marks, inner_fields in inner:
             text, links, marks, fields = text + size, links + inner_links, marks | inner_marks, fields + inner_fields
-        if node.tag == "a" and marks & _LABEL or node.tag in _HEADINGS and marks & _LINK:
+        if node.tag == "a" and marks & _LABEL and marks & _LINK or node.tag in _HEADINGS and marks & _LINK:
             marks |= _CARD
         measures[node.mem_id] = text, links, marks, fields
     return measures
@@ -998,6 +1014,16 @@ def _is_card_row(node, measures: dict) -> bool:
             and cards[0][0] in ("a", "article", "div", "li", "section")
             and all(size <= 600 and marks & _CARD for _tag, size, _links, marks, _fields in cards)
             and not all(_describes(child) for child in _children(node) if measures.get(child.mem_id, _NOTHING)[0]))
+
+
+def _is_teaser_row(node, measures: dict) -> bool:
+    """Tell cards that announce other pages: linked headlines, most with little beside them or a text cut short.
+    A price, a list or code belongs to an entry of the page itself."""
+    cards = [(child, *measures[child.mem_id]) for child in _children(node) if measures.get(child.mem_id, _NOTHING)[0]]
+    return (sum(linked for _card, _size, linked, *_ in cards) >= _HEADLINE * len(cards)
+            and not any(marks & (_LIST | _DATA) or _PRICE.search(card.text()) for card, *_, marks, _fields in cards)
+            and 2 * sum(2 * linked >= size or _CUT_SHORT.search(card.text(separator="\n")) is not None
+                        for card, size, linked, *_ in cards) > len(cards))
 
 
 def _before_title(root, measures: dict, text: int) -> set:
@@ -1039,8 +1065,9 @@ def _furniture(roots: list, landmarks: dict, data: set) -> set:
                     and node.tag not in ("table", "td", "th"))))
             if not cuts and is_block and not is_list:
                 if _is_card_row(node, measures):
-                    cards += size
-                    if cards > prose:                  # teasers follow a longer text; other cards are the content
+                    teasers = _is_teaser_row(node, measures)
+                    cards += size * teasers
+                    if not teasers or cards > prose:   # teasers follow a longer text; other cards are the content
                         continue
                     cuts = True
                 else:
@@ -1140,6 +1167,7 @@ def _prepare_destinations(parser, links: bool) -> None:
                         part.decompose()               # a heading that names another link leaves its sign out
                 continue
             if not links:
+                node.attrs["data-href"] = source
                 if "href" in attributes:               # `[href]` also finds the `xlink:href` of an SVG link
                     del node.attrs["href"]
                 continue
