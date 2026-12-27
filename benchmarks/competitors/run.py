@@ -117,6 +117,14 @@ def live_inputs(_work: Path, args: argparse.Namespace) -> list[dict]:
 INPUTS = {"documents": document_inputs, "saved": saved_inputs, "live": live_inputs}
 
 
+def load_marks(part: str, limit: str | None, before: float, after: float, cores: int) -> dict[str, bool]:
+    """Mark a time limit hit on a busy machine, and a live page measured while the load was above the cores."""
+    return {
+        "busy_limit": limit == "time" and min(before, after) > cores,
+        "repeat": part == "live" and max(before, after) > cores,
+    }
+
+
 class Runner:
     """Capture every setting on every input, one process tree at a time."""
 
@@ -265,12 +273,8 @@ class Runner:
         after = os.getloadavg()[0]
         load_file.write_text(
             json.dumps(
-                {
-                    "utc": now(),
-                    "before": before,
-                    "after": after,
-                    "busy_limit": limit == "time" and min(before, after) > os.cpu_count(),
-                }
+                {"utc": now(), "before": before, "after": after}
+                | load_marks(self.part, limit, before, after, os.cpu_count())
             )
         )
 

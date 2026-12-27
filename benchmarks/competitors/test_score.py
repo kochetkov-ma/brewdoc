@@ -174,6 +174,12 @@ def visit_order(_folder: Path) -> list[str]:
     return ["".join(name for _attempt, name, _row in jobs) for _block, jobs in run.Runner.jobs(runner)]
 
 
+def loaded(part: str, limit: str | None, after: int):
+    """Return a case that rates a capture that ended at this load on 8 cores; before a time limit the load was 8.5."""
+    before = 8.5 if limit else 1.0
+    return lambda _folder: run.load_marks(part, limit, before, after, cores=8)
+
+
 def finished(part: str, busy: bool | None):
     """Return a case that asks whether a capture is done; None means that the runner was stopped during it."""
 
@@ -310,6 +316,9 @@ CASES = {
     "capture after a stop of the runner": (finished("documents", None), False),
     "time limit on a busy machine": (finished("documents", True), False),
     "time limit on a live page": (finished("live", True), True),
+    "load of a live page on a busy machine": (loaded("live", None, 9), {"busy_limit": False, "repeat": True}),
+    "load of a live page on a free machine": (loaded("live", None, 8), {"busy_limit": False, "repeat": False}),
+    "load of a file on a busy machine": (loaded("documents", "time", 9), {"busy_limit": True, "repeat": False}),
     "lead on 20 pages": (gap(20), {"t": {"m": [0.1, 0.1, 0.1]}}),
     "lead on 19 pages": (gap(19), {}),
     "plain Markdown": (

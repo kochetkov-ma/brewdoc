@@ -84,6 +84,10 @@ runner marks it, and the same command repeats it. A live page is never visited a
 run stops before a page while the load is above the number of cores. Start it again later. Only a capture
 that was cut off because the runner was stopped is repeated in every part.
 
+A live run of chosen `--settings` or `--inputs` does not stop. It counts facts, not time. `load.json` holds the
+load before and after every capture and marks with `repeat` the ones measured above the number of cores. Load
+those pages again with `--inputs` into a new result folder.
+
 ## Two computers
 
 | Part | Computer |
