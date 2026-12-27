@@ -37,8 +37,8 @@ SNAPSHOT_KEYS = {
 }
 SCAN = "pdf/us-patent-223898-scan.pdf"
 EMPTY = "odp/tika-testMasterFooter.odp"   # no text on any slide
-CORPUS_FILES = 69
-CORPUS_BYTES = 6_013_287
+CORPUS_FILES = 75
+CORPUS_BYTES = 6_430_543
 PROVENANCE = ("SOURCES.md", "receipts.json")
 ROW = re.compile(r"^\| `(?P<path>[^`]+)` \| (?P<url>\S+) \| \[(?P<license>[^\]]+)\]\((?P<link>[^)]+)\)"
                  r" \| `(?P<sha256>[0-9a-f]{64})` \| (?P<size>\d+) \| (?P<shape>.+) \|$")
