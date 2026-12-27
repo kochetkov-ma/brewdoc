@@ -26,7 +26,7 @@ Of 60 test files that we chose from [web-platform-tests](https://github.com/web-
 
 ## Functions without effect
 
-- Layout sizes are 0, scrolling does nothing, a canvas stays empty and `ResizeObserver` never reports.
+- Layout sizes are 0, scrolling does nothing, a canvas stays empty. `ResizeObserver` and `PerformanceObserver` never report.
 - An added style sheet counts as loaded, but is not requested. `CSS.supports` always says yes.
 - An animation of an element only takes its time.
 - `navigator.sendBeacon` and `no-cors` requests to other sites send nothing.
