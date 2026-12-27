@@ -3,6 +3,7 @@
 import pytest
 
 from brewdoc import htmlurl
+from brewdoc._urljs.causes import cause
 from table_contract import outcomes
 from test_html import supported_html
 from test_html_url import because, page_hop, serve
@@ -84,3 +85,31 @@ def test_notice_never_replaces_what_the_page_held(monkeypatch, before, after, re
     found = shown(monkeypatch, body, after, mode="auto")[:3]
     # THEN the text that the page held is the result
     assert found == result, "a notice after scripts may not cost the text from before"
+
+
+def test_loading_text_makes_a_page_partial_if_its_scripts_never_started(monkeypatch):
+    # GIVEN pages that look complete, so that their scripts do not start
+    text, script = "<p>%s</p>" % ("Runner sends the results of your jobs back. " * 9), '<script src="/app.js"></script>'
+    spinner = '<div role="status"><span>Loading</span></div>'
+    started = (0, "static", cause("scripts_not_started"))
+    rows = {
+        "label in a short main section": ("<main>%s%s</main>%s" % (text, spinner, script), None, (0, "partial", started[2])),
+        "label on a short page": (text + "<p>Please wait\u2026</p>" + script, None, (0, "partial", started[2])),
+        "no label": ("<main>%s</main>%s" % (text, script), None, started),
+        "widget beside a long recipe": ("<main>%s%s</main>%s" % (text * 3, spinner, script), None, started),
+        "widget outside the main section": ("<main>%s</main>%s%s" % (text, spinner, script), None, started),
+        "name of a picture": ("<main>%s<svg><title>Loading...</title></svg></main>%s" % (text, script), None, started),
+        "button and heading": ("<main>%s<h2>Loading</h2><button>Loading</button></main>%s" % (text, script), None, started),
+        "no scripts on the page": ("<main>%s%s</main>" % (text, spinner), None, (0, "static", None)),
+        "scripts switched off": ("<main>%s%s</main>%s" % (text, spinner, script), "never", (0, "static", None))}
+
+    def state(html, mode):
+        """Return the exit code, the state and the first cause of one page, without errors."""
+        serve(htmlurl, monkeypatch, {URL: page_hop(html)})
+        code, receipt, _ = htmlurl._run_url(URL, render_js=None if mode else "implicit")
+        assert receipt["acquisition"]["errors"] == [], "a page whose scripts did not start has no errors"
+        return code, receipt["acquisition"]["capture_status"], receipt["acquisition"]["first_cause"]
+    # WHEN each is converted in the default mode, or with scripts switched off
+    found, expected = outcomes(rows, state)
+    # THEN only a label that stands for missing content makes the capture partial
+    assert found == expected, "a loading text in a short main section stands for content that never came"

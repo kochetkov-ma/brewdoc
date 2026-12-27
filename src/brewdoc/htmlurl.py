@@ -1188,6 +1188,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if scripted and _shows_loading(snapshot):
                 acquisition["capture_status"] = "partial"
                 acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")
+            elif acquisition["first_cause"] == cause("scripts_not_started") and _shows_loading(snapshot, short=True):
+                acquisition["capture_status"] = "partial"
             del source
             if styles:
                 acquisition["unsupported_resources"].remove("stylesheets")

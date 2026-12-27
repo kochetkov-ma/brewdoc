@@ -342,19 +342,24 @@ def _runnable_scripts(html: str) -> bool:
                for node in htmltext.LexborHTMLParser(html).css("script"))
 
 
-def _shows_loading(snapshot: bytes) -> bool:
-    """Tell whether a visible text of the final page says only that it still loads."""
+def _is_waiting(node) -> bool:
+    """Tell whether a node is a visible text that says only that something still loads."""
+    if node.tag != "-text" or not _WAITING.fullmatch(node.text().strip()):
+        return False
+    return not any(parent.tag in _NO_WAITING or parent.tag == "svg" or htmltext._hidden(parent) for parent in htmltext._ancestors(node))
+
+
+def _shows_loading(snapshot: bytes, *, short: bool = False) -> bool:
+    """Tell whether the final page still shows a loading text.
+    With `short` it counts only in a main section with little text, not as a widget beside the content."""
     if not re.search(rb"loading|please wait", snapshot, re.I):
         return False
     body = htmltext.LexborHTMLParser(snapshot).body
-    for node in body.traverse(include_text=True) if body is not None else ():
-        if node.tag != "-text" or not _WAITING.fullmatch(node.text().strip()):
-            continue
-        while (node := node.parent) is not None and node.tag not in _NO_WAITING and not htmltext._hidden(node):
-            pass
-        if node is None:
-            return True
-    return False
+    area = body and short and _main_area(body) or body
+    if area is None or not any(map(_is_waiting, area.traverse(include_text=True))):
+        return False
+    return not short or sum(len(" ".join(node.text().split())) for node in _page_nodes(area)
+                            if node.tag == "-text") < _PAGE_TEXT_LIMIT
 
 
 def _quiet(acquisition: dict) -> bool:
