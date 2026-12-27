@@ -94,7 +94,7 @@ def host_refusal(name):
 # name: (loader, source, options of eval, (message, resource, timing, heap exhausted)).
 FAILURES = {
     'endless script': ({}.__getitem__, 'while(true){}', {'budget': 0.02}, ('execution limit exceeded', False, True, False)),
-    'caught heap denial': ({}.__getitem__, 'try {new Uint8Array(80*1024*1024)} catch(error) {}', {},
+    'caught heap denial': ({}.__getitem__, 'try {new Uint8Array(160*1024*1024)} catch(error) {}', {},
                            ('resource: native heap limit exceeded', True, False, True)),
     'text that looks like a heap denial': ({}.__getitem__, 'throw new Error("out of memory; stack overflow")', {},
                                            ('Error: out of memory; stack overflow', False, False, False)),

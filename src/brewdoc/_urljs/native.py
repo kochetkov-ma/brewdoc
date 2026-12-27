@@ -11,7 +11,7 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 from .._urlpolicy import URLPolicyError, URLResourceError, URLTimeoutError
-from . import QUICKJS_ENGINE, QUICKJS_PACKAGE, WINDOWS_DLL_SHA256
+from . import HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, STEP_SECONDS, WINDOWS_DLL_SHA256
 
 
 class NativeError(RuntimeError):
@@ -231,14 +231,14 @@ class Context:
         self.lib.JS_SetHostPromiseRejectionTracker(self.runtime, self.callbacks[1], None)
         self.lib.JS_SetPromiseHook(self.runtime, self.callbacks[5], None)
         self.lib.JS_SetModuleLoaderFunc2(self.runtime, self.callbacks[2], self.callbacks[3], self.callbacks[4], None)
-        self.deadline = time.thread_time() + 0.250
+        self.deadline = time.thread_time() + STEP_SECONDS
         prototype = b'InternalError.prototype'
         self.handles['_nativeInternalError'] = self.lib.JS_Eval(self.context, prototype, len(prototype), b'bootstrap', 0)
 
     def _allocate(self, size, pointer=None, clear=False):
         """Enforce requested native bytes and remember every allocation denial."""
         previous = self.allocations.get(pointer, 0)
-        if self.allocated_bytes - previous + size > 64 * 1024 * 1024:
+        if self.allocated_bytes - previous + size > HEAP_LIMIT:
             self.heap_exhausted = True
             return None
         if pointer:
@@ -399,7 +399,7 @@ class Context:
         if self.snapshot_refused:
             raise NativeError('native snapshot inspection refused', resource=True, fallback='dom')
 
-    def _begin(self, *, recovery=False, budget=0.250):
+    def _begin(self, *, recovery=False, budget=STEP_SECONDS):
         """Enforce trusted cutoffs before any page effect and retain hard precedence."""
         if not self.context:
             raise NativeError('native context is closed')
@@ -459,7 +459,7 @@ class Context:
                 self.lib.JS_FreeValue(self.context, exception)
         raise NativeError(message[:512])
 
-    def eval(self, source, name, module=False, *, meta_url=None, budget=0.250):
+    def eval(self, source, name, module=False, *, meta_url=None, budget=STEP_SECONDS):
         """Evaluate unchanged source; retain module promises for pending status."""
         self._begin(budget=budget)
         encoded = source.encode('utf-8')
@@ -649,7 +649,7 @@ class Context:
                 if node.tag != -1 or identity in seen:
                     self._refuse_snapshot()
                 seen.add(identity)
-                if len(seen) % 128 == 0 and process_memory() > 256 * 1048576:
+                if len(seen) % 128 == 0 and process_memory() > PROCESS_LIMIT:
                     self._refuse_snapshot()
                 kind = number(node, 'nodeType')
                 if (kind == 9) != (len(seen) == 1):

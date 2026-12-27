@@ -20,7 +20,7 @@ from urllib.parse import urljoin, urlsplit
 
 from .common import BrewdocError
 from ._standalone import child_command
-from ._urljs import GLUE_FILES, LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
+from ._urljs import GLUE_FILES, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLSyntaxError,
                          URLTimeoutError, _header, _remaining, _script_kind, _search_body, _stored_writes, _validate_url)
@@ -31,7 +31,6 @@ _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
 _SHORT_END = re.compile(r"""if\s*\(["']ownerSVGElement["']\s*in start\)\s*out\.push\(["'] />["']\);\s*else if""")
 BYTE_LIMIT = 8 * 1048576
 IPC_LIMIT = 18 * 1048576
-PROCESS_LIMIT = 256 * 1048576
 SETTLE_MS = 500
 # Page time in milliseconds: a start-up and a request take a fixed time, and a jump is at least one pass or frame.
 START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16

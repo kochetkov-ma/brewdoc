@@ -40,7 +40,7 @@
       const existing = stored.has(key);
       const proposed = quota.bytes + utf8Bytes(text) - (existing ? utf8Bytes(stored.get(key)) : 0) +
         (existing ? 0 : utf8Bytes(key));
-      if ((!existing && quota.keys >= 200) || proposed > 65536) {
+      if ((!existing && quota.keys >= 200) || proposed > STORAGE_LIMIT) {
         pageLimit ||= 'storage';
         throw new RangeError('storage quota exceeded');
       }

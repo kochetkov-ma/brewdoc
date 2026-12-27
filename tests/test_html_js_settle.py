@@ -201,7 +201,7 @@ def test_page_limits_stop_a_page_under_their_own_name():
     pages = {
         'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<201)setTimeout(again,0)})()',
         'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<202)setTimeout(again,0)})()',
-        'heap-while-parsing': {'body': '<p>x</p>' * 20000, 'heap_used': 44 * 1048576},
+        'heap-while-parsing': {'body': '<p>x</p>' * 20000, 'heap_used': 108 * 1048576},
         'replaced-create-element': changed % ('const create=document.createElement;document.createElement=function(name){'
                                               'return create.call(document,name)}'),
         'broken-tree': changed % BROKEN_TREE,
@@ -466,7 +466,7 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
                  ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs'),
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
                  ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage'),
-    pytest.param('try{new Uint8Array(80*1048576)}catch(e){}', ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),
+    pytest.param('try{new Uint8Array(160*1048576)}catch(e){}', ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),
     pytest.param('while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor'),
     pytest.param('</script><script type=module>while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor-in-a-module'),
     pytest.param('fetch("/x",{method:"PUT"}).catch(()=>{});while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='nothing-sent-before-the-stop'),

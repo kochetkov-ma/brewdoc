@@ -19,7 +19,7 @@ from brewdoc._urljs.windows import check_job
 with PipeConnection(int(sys.argv[1])) as pipe:
     pipe.poll(15) or sys.exit(2)
     token = pipe.recv_bytes(16)
-    check_job(256 * 1048576)
+    check_job(448 * 1048576)
     pipe.send_bytes(token)
     pipe.poll(30)
     sys.exit(3)
@@ -37,7 +37,7 @@ def test_job_stops_a_blocked_worker_before_pipe_cleanup(operation, expected):
         return [sys.executable, "-I", "-c", _CHILD, str(handle)]
 
     with ExitStack() as cleanup, ExitStack() as owner:
-        child, pipe, job = windows.start_worker(command, 256 * 1048576)
+        child, pipe, job = windows.start_worker(command, 448 * 1048576)
         cleanup.callback(child.wait, timeout=5)
         cleanup.callback(child.kill)
         cleanup.callback(pipe.close)

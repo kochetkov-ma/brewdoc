@@ -155,10 +155,10 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 
 @pytest.mark.parametrize('script,cause', [
     ('for(const key of Object.getOwnPropertySymbols(document.body))if(key.description==="next")document.body[key]=new Proxy({},{})', 'dom'),
-    ('try{new Uint8Array(80*1024*1024)}catch(e){}', 'heap'),
+    ('try{new Uint8Array(160*1024*1024)}catch(e){}', 'heap'),
     ('try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
     ('for(let i=0;i<2001;i++)Promise.resolve().then(()=>{})', 'job'),
-    ('try{localStorage.setItem("","x".repeat(65537))}catch(e){}localStorage.clear()', 'storage'),
+    ('try{localStorage.setItem("","x".repeat(1048577))}catch(e){}localStorage.clear()', 'storage'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'heap', id='arguments-heap',
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
 ], ids=['dom', 'heap', 'timer', 'job', 'storage', None])
@@ -183,7 +183,7 @@ def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_
 def test_page_limit_and_stall_never_hide_an_earlier_hard_violation(monkeypatch):
     # GIVEN a page that catches a hard violation and then its own heap limit, on a computer that stalls
     source = ('<html><body><p>article</p><script>try{document.write("x".repeat(8*1024*1024+1))}catch(e){}'
-              'try{new Uint8Array(80*1024*1024)}catch(e){}</script></body></html>')
+              'try{new Uint8Array(160*1024*1024)}catch(e){}</script></body></html>')
     _replace_worker(monkeypatch, STALLED_WORKER)
     # WHEN the page is captured
     # THEN it is refused instead of falling back to the acquired page

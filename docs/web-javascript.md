@@ -183,6 +183,6 @@ The numbers for requests, sizes, timers, memory and time are on the [limits page
 - On some empty pages the scripts are never started, and the page is refused as one without readable text.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
 - On a very busy or slow computer a large page may hit the time limit and come out `partial`.
-- A script that waits for a long time in a loop instead of using a timer is stopped after 0.25 seconds of work. The result is `partial`.
+- A script that waits for a long time in a loop instead of using a timer is stopped after 2 seconds of work. The result is `partial`.
 
 Up: [Websites](web.md) · Next: [Limits](limits.md) · [Receipt](receipt.md)

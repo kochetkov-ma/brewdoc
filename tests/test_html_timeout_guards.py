@@ -328,7 +328,7 @@ CHANGE = "document.querySelector('p').textContent="
     ("<script>Object.defineProperty(document.body,'toString',{value:()=>'forged'});" + CHANGE + "'Committed article';"
      "globalThis.Error=function(){while(true){}};while(true){}</script>",
      (0, "Committed article\n", "partial", [TIMING], 1)),
-    ("<script>try{new Uint8Array(80*1024*1024)}catch(error){}while(true){}</script>",
+    ("<script>try{new Uint8Array(160*1024*1024)}catch(error){}while(true){}</script>",
      (0, "Initial article\n", "partial", [{"category": "initial_html_heap_fallback", "resource_url": None}], 1)),
     ("<script>throw new Error('ordinary failure')</script>" * 21 + "<script>while(true){}</script>",
      (0, "Initial article\n", "partial",
