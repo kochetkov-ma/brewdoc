@@ -1168,7 +1168,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         page = _snapshot(source, final_url, sheets=rendered_styles and rendered_styles.copy(),
                                          scripting=True, route_url=route_url)[0]
                         notice, content = only_notice(page, route_url), _shell_content(static)
-                        if content and (notice or not _stands_for(page, content[0], acquisition["capture_status"] == "settled")):
+                        if content and (notice or not _stands_for(page, route_url, content[0], acquisition["capture_status"] == "settled")):
                             check = before
                         elif notice:
                             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
