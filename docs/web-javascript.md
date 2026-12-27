@@ -114,7 +114,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Scripts | Classic scripts, modules, static and dynamic imports, import maps |
 | Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those that the server sends (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`. Forms, tables, events of every kind. Form checks know `required` and messages of the page |
 | Built-ins | Scripts may change built-in functions, as polyfills do. That changes only what they see themselves, not what BrewDoc reads, reports or requests. `window` is the global object |
-| Visibility | `IntersectionObserver` reports every shown element as visible, once |
+| Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |

@@ -199,6 +199,7 @@
     }
     linking(() => applyFunction(linkBefore, this, [node, before]));
     if (nodes) react(nodes, joined);
+    if (inView.length) lookAgain();
     if (slotsWatched && weakGet(shadowRoots, this)) slotsChanged(this);
     return node;
   });
