@@ -1,0 +1,93 @@
+  // Custom elements and slots. LinkeDOM calls the callbacks of a class for only a part of what joins or leaves the page,
+  // so it does the linking alone, and the callbacks run here in the order of the page.
+  const linking = work => {
+    const before = reactive;
+    reactive = false;
+    try { return work(); } finally { reactive = before; }
+  };
+  // All elements at or below the nodes, each shadow tree before the children of its host. Templates stay inert.
+  function elementsBelow(nodes, wanted) {
+    const found = hostList(), left = hostList();
+    for (let index = 0; index < nodes.length; index++) {
+      for (let node = nodes[index], last = node[END] ?? node; ; node = node[NEXT]) {
+        while (node === last && left.length) {
+          const held = left[left.length - 1];
+          left.length--;
+          node = held.node[NEXT];
+          last = held.last;
+        }
+        if (node === last || !node) break;
+        if (node.nodeType !== 1) continue;
+        if (wanted(node)) found.push(node);
+        if (node.localName === 'template') { if (node[END] === last) break; node = node[END]; continue; }
+        const tree = weakGet(shadowRoots, node)?.shadowRoot;
+        if (tree) { left.push({ node, last }); node = tree; last = tree[END]; }
+      }
+    }
+    return found;
+  }
+  const registered = (registry, node) => mapHas(registry.registry, rawAttribute(node, 'is') || node.localName);
+  function react(nodes, work) {
+    const found = elementsBelow(nodes, node => weakGet(customElements, node) || node.ownerDocument === pageDocument &&
+      registered(pageDocument[CUSTOM_ELEMENTS], node));
+    // As in browsers, a callback that fails stops neither the others nor the code that moved the nodes.
+    for (let index = 0; index < found.length; index++) try { work(found[index]); } catch (reason) { fail(reason); }
+  }
+  const joined = node => {
+    if (weakGet(customElements, node)) triggerConnected(node);
+    else if (node.isConnected) pageDocument[CUSTOM_ELEMENTS].upgrade(node);
+  };
+  const childNodesOf = node => {
+    const nodes = hostList();
+    for (let child = firstOf(node); child; child = childAfter(child)) nodes.push(child);
+    return nodes;
+  };
+  // Browsers read `observedAttributes` once, when a class is defined. Lit prepares its class in that getter.
+  const { define } = CustomElementRegistry.prototype;
+  setMethod(CustomElementRegistry.prototype, 'define', function (name, kind, options) {
+    if (typeof kind === 'function' && !this.get(name) && kind.prototype?.attributeChangedCallback) {
+      const names = [...kind.observedAttributes ?? []].map(asString), own = ownDescriptor(kind, 'observedAttributes');
+      const above = prototypeOf(kind);
+      // A class derived from this one still gets its own answer.
+      defineValue(kind, 'observedAttributes', { configurable: true, get() {
+        if (this === kind) return names;
+        if (!own) return Reflect.get(above, 'observedAttributes', this);
+        return own.get ? applyFunction(own.get, this, []) : own.value;
+      } });
+    }
+    applyFunction(define, this, [name, kind, options ?? {}]);
+    if (this.ownerDocument === pageDocument) react([pageDocument], joined);  // LinkeDOM looks only outside shadow trees.
+  });
+
+  // The slot of a shadow tree that shows this child of the host.
+  function slotOf(node) {
+    const tree = node.parentNode && weakGet(shadowRoots, node.parentNode)?.shadowRoot;
+    if (!tree || node.nodeType !== 1 && node.nodeType !== 3) return null;
+    const name = node.nodeType === 1 && rawAttribute(node, 'slot') || '';
+    for (let next = tree[NEXT]; next && next !== tree[END]; next = next[NEXT])
+      if (next.nodeType === 1 && next.localName === 'slot' && (rawAttribute(next, 'name') || '') === name) return next;
+    return null;
+  }
+  const rootOf = node => {
+    while (node.parentNode) node = node.parentNode;
+    return node;
+  };
+  for (const kind of [Element$1, Text$1]) defineProperty(kind.prototype, 'assignedSlot', { configurable: true, enumerable: true, get() {
+    const slot = slotOf(this);
+    return slot && weakGet(shadowRoots, this.parentNode).mode === 'open' ? slot : null;
+  } });
+  setMethod(HTMLSlotElement.prototype, 'assignedNodes', function (options) {
+    const { host } = rootOf(this), nodes = [];
+    if (host) for (let child = firstOf(host); child; child = childAfter(child)) if (slotOf(child) === this) nodes.push(child);
+    if (!options?.flatten) return nodes;
+    return (nodes.length ? nodes : [...this.childNodes]).flatMap(node =>
+      node.localName === 'slot' && rootOf(node).host ? node.assignedNodes(options) : [node]);
+  });
+  setMethod(HTMLSlotElement.prototype, 'assignedElements', function (options) {
+    return this.assignedNodes(options).filter(node => node.nodeType === 1);
+  });
+  setMethod(Node$1.prototype, 'getRootNode', function (options) {
+    let root = rootOf(this);
+    while (options?.composed && root.host) root = rootOf(root.host);
+    return root;
+  });

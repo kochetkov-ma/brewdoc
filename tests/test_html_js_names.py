@@ -201,6 +201,8 @@ NAMES = {
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
+COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
+             "disconnectedCallback(){seen.push('-'+this.id)}});")
 DOM_REPAIRS = {
     "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
         "e=>seen.push(name+' '+e.eventPhase),capture);on('body',document.body);on('body-capture',document.body,true);on('p',p);"
@@ -258,6 +260,18 @@ DOM_REPAIRS = {
     "options-of-a-select": ("const s=document.createElement('select');s.innerHTML='<option disabled>Pick<option> Red  pear <optgroup><option value=p>Plum</optgroup>';"
         "const seen=[s.selectedIndex,s.value,s.options[1].selected];s.options[2].selected=true;seen.push(s.value,s.selectedIndex);s.selectedIndex=-1;"
         "seen.push(s.value);s.append(document.createElement('option'));out([...seen,s.selectedIndex])", [1, "Red pear", True, "p", 2, "", 1]),
+    "custom-elements-around-a-host": (COMPONENT + "define('x-row');const o=document.createElement('p'),h=document.createElement('div');o.append(h);"
+        "h.attachShadow({mode:'open'}).innerHTML='<x-row id=shadow></x-row>';h.innerHTML='<x-row id=light></x-row>';document.body.append(o);o.remove();out(seen)",
+        ["+shadow", "+light", "-shadow", "-light"]),
+    "custom-elements-defined-late": (COMPONENT + "const h=document.createElement('div'),e=document.createElement('x-late');document.body.append(h);e.id='made';"
+        "h.attachShadow({mode:'open'}).innerHTML='<template><x-late id=inert></x-late></template><x-late id=shadow></x-late>';define('x-late');"
+        "h.append(e);h.remove();out(seen)", ["+shadow", "+made", "-shadow", "-made"]),
+    "event-through-a-slot": (STOCK + "const h=document.createElement('div'),r=h.attachShadow({mode:'open'});r.innerHTML='<p><slot></slot></p><u><slot name=foot></slot></u>';"
+        "h.innerHTML='<i></i><b slot=foot></b>';document.body.append(h);r.querySelector('p').addEventListener('stock',e=>seen.push(e.target.localName,e.composedPath()"
+        ".slice(0,5).map(n=>n===r?'root':n.localName)));for(const child of h.children)stock(child,{bubbles:true});const [i,b]=h.children,slot=b.assignedSlot;"
+        "seen.push(slot.name,slot.assignedElements()[0]===b,r.firstChild.firstChild.assignedNodes().length,b.getRootNode()===document,"
+        "slot.getRootNode()===r,slot.getRootNode({composed:true})===document);h.remove();out(seen)",
+        ["i", ["i", "slot", "p", "root", "div"], "foot", True, 1, True, True, True]),
     # Vue 2 watches every object of the kind `Object`. With the document among them it never ends.
     "kinds": ("const p=document.querySelector('p');out([document,p.firstChild,document.createDocumentFragment(),window,new Event('x'),p.childNodes,"
         "new URL('a:b'),history,Object.create({}),[],new Date].map(x=>Object.prototype.toString.call(x).slice(8,-1)))",
@@ -317,16 +331,20 @@ def test_name_or_dom_behavior_follows_the_web_standard(row):
     assert (found, captured["errors"], captured["pending"]) == (expected, [], IDLE), "the page must go on as in a browser"
 
 
-def test_listener_that_dispatches_its_own_event_without_end_keeps_the_page():
-    # GIVEN a listener that sends its own event again each time
-    script = ("const t=new EventTarget();let n=0;t.addEventListener('stock',()=>{n++;t.dispatchEvent(new Event('stock'))});"
-              "t.dispatchEvent(new Event('stock'));out(n>1)")
+@pytest.mark.parametrize("script", [
+    pytest.param("const t=new EventTarget();let n=0;t.addEventListener('stock',()=>{n++;t.dispatchEvent(new Event('stock'))});"
+                 "t.dispatchEvent(new Event('stock'));out(n>1)", id="listener-without-end"),
+    pytest.param("customElements.define('x-row',class extends HTMLElement{connectedCallback(){throw new Error('no stock')}});"
+                 "const row=document.createElement('x-row');document.body.append(row);out(row.isConnected);row.remove()", id="custom-element"),
+])
+def test_callback_that_fails_does_not_stop_the_code_that_caused_it(script):
+    # GIVEN a listener that sends its own event again each time, or an element that fails when it joins the page
     # WHEN the capture runs it
     captured, text = capture(script)
-    # THEN the script goes on after the full stack, as in a browser, and the receipt names one failed callback
+    # THEN the script goes on, as in a browser, and the receipt names one failed callback
     assert (text, captured["capture_status"], captured["errors"], captured["pending"]) == (
         "true", "partial", [{"category": "javascript_callback_failed", "resource_url": None}], IDLE), \
-        "endless nesting may fail a listener but must not end the engine"
+        "a failed callback must neither stop its caller nor end the engine"
 
 
 def test_import_map_gives_modules_their_addresses():

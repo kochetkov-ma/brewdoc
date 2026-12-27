@@ -14,7 +14,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state.
 - A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. The receipt no longer has `promise_completion_unobservable`.
-- Pages built with Lit show the data that they request. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, and import maps work.
+- Pages built with Lit show the data that they request. Custom elements hear when they join the page inside another component, and events go through slots. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, and import maps work.
 - A page with an old SVG link (`xlink:href`) is no longer refused with `'href'`.
 - When one listener of a web page fails, the others still run.
 - Web pages that use random numbers give the same Markdown each time.
