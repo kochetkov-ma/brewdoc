@@ -1,10 +1,13 @@
-"""Replay recorded live pages through one installed BrewDoc candidate without network, and compare two results."""
+"""Replay recorded live pages through one installed BrewDoc candidate without network, compare results, record gaps."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 import hashlib
+import http.client
 import importlib.util
 import io
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -12,11 +15,15 @@ import re
 import runpy
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+import time
+from urllib.parse import urlsplit
+import zlib
 
 SCRIPT = Path(__file__).resolve()
 COMPETITORS = SCRIPT.parents[1] / "competitors"
@@ -26,6 +33,10 @@ CANARY = ("import socket\ntry: socket.create_connection(('1.1.1.1', 443), 3)\n"
           "except PermissionError: print('blocked')\nexcept OSError as exc: print('not blocked', exc)")
 TRANSPORT = {"connection", "content-encoding", "content-length", "keep-alive", "transfer-encoding"}
 FIXED = {"host", "user-agent", "accept-encoding", "connection", "content-length"}  # The same for every request.
+CLIENT = "Mozilla/5.0 (compatible; page-recorder/1)"
+SAFE = ("GET", "HEAD", "OPTIONS")
+PAUSE = 1.0  # Seconds between two requests to one host.
+LIMIT = 64 * 1048576
 
 
 def digest(data: bytes) -> str:
@@ -63,7 +74,7 @@ class Recording:
         with self.lock:
             known = self.answers.get(name)
             if known is None:
-                self.missing.append(f"{method} {url}")
+                self.missing.append({"method": method, "url": url, "sent": sent, "request_body_sha256": name[2]})
                 return None
             same = [item for item in known if item["sent"] == sent] or known
             slot = (name, json.dumps(same[0]["sent"], sort_keys=True))
@@ -129,8 +140,6 @@ class RecordedSocket:
 
 def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: float) -> None:
     """Convert one recorded page inside the candidate's interpreter and save Markdown, receipt and requests."""
-    import http.client
-
     import brewdoc
     from brewdoc import _urlpolicy, htmljs, htmlurl
 
@@ -165,7 +174,7 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
     htmlurl._SOFT_WINDOW, htmljs.child_command = soft, child
     code, receipt, _ = htmlurl._run_url(page["url"], str(out / "page.md"), render_js="implicit", timeout=timeout)
     ran = {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": code,
-           "missing": sorted(recording.missing), "headers_unknown": recording.unknown,
+           "missing": sorted(recording.missing, key=lambda item: json.dumps(item, sort_keys=True)), "headers_unknown": recording.unknown,
            "header_differences": sorted(recording.differences, key=lambda item: json.dumps(item, sort_keys=True))}
     (out / "receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
     (out / "ran.json").write_text(json.dumps(ran), encoding="utf-8")
@@ -239,6 +248,121 @@ def verify_store(store: Path) -> dict:
     if damaged:
         raise SystemExit(f"store files differ from the manifest: {damaged[:5]}")
     return manifest
+
+
+def is_public(address: str) -> bool:
+    """Tell whether an address belongs to the public internet."""
+    parsed = ipaddress.ip_address(address)
+    return parsed.is_global and not parsed.is_multicast
+
+
+def now() -> str:
+    """Return the current time in UTC."""
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def unpacked(entity: bytes, coding: str) -> bytes:
+    """Decode one answer body, or refuse a coding that was not asked for."""
+    if not entity or coding in ("", "identity"):
+        return entity
+    if coding not in ("gzip", "x-gzip"):
+        raise ValueError(f"content encoding {coding}")
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    body = inflater.decompress(entity, LIMIT)
+    if not inflater.eof:
+        raise ValueError("damaged or oversized gzip body")
+    return body
+
+
+def fetch(method: str, url: str, sent: dict[str, str], timeout: float) -> tuple[int, list, bytes]:
+    """Send one request without a body to a public address and return status, headers and decoded body."""
+    parts = urlsplit(url)
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    addresses = [entry[4][0] for entry in socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)]
+    if not all(map(is_public, addresses)):
+        raise ValueError("not a public address")
+    connection = http.client.HTTPConnection(parts.hostname, port, timeout=timeout)
+    connection.auto_open = 0
+    connection.sock = socket.create_connection((addresses[0], port), timeout)
+    try:
+        if parts.scheme == "https":
+            context = ssl.create_default_context()
+            context.set_alpn_protocols(["http/1.1"])
+            connection.sock = context.wrap_socket(connection.sock, server_hostname=parts.hostname)
+        target = url.partition("://")[2].removeprefix(parts.netloc) or "/"
+        connection.request(method, target, headers={
+            **sent, "Host": parts.netloc, "User-Agent": CLIENT, "Accept-Encoding": "gzip", "Connection": "close"})
+        response = connection.getresponse()
+        entity = response.read(LIMIT + 1)
+        if len(entity) > LIMIT:
+            raise ValueError("body above the size limit")
+        coding = (response.getheader("Content-Encoding") or "").strip().lower()
+        return response.status, response.getheaders(), unpacked(entity, coding)
+    finally:
+        connection.close()
+
+
+class Recorder:
+    """Fetch each request at most once and wait between requests to one host."""
+
+    def __init__(self, timeout: float):
+        self.timeout, self.done, self.last = timeout, {}, {}
+
+    def get(self, gap: dict) -> tuple[dict, bytes | None]:
+        """Return the recorded answer and its body, or the reason why there is none."""
+        name = json.dumps([gap["method"], gap["url"], gap["sent"]], sort_keys=True)
+        if name not in self.done:
+            host = urlsplit(gap["url"]).netloc
+            time.sleep(max(0, self.last.get(host, -PAUSE) + PAUSE - time.monotonic()))
+            entry = {**gap, "recorded_at": now()}
+            try:
+                status, headers, body = fetch(gap["method"], gap["url"], gap["sent"], self.timeout)
+                self.done[name] = {**entry, "status": status, "headers": headers, "body_sha256": digest(body)}, body
+            except (OSError, ValueError, http.client.HTTPException, zlib.error) as exc:
+                self.done[name] = {**entry, "refused": f"{type(exc).__name__}: {exc}"}, None
+            self.last[host] = time.monotonic()
+        return self.done[name]
+
+
+def record(store: Path, result: dict, retry: bool, timeout: float) -> tuple[list[str], int]:
+    """Fetch the misses of one result into the store; return lines and 0 when a new replay can go further."""
+    manifest, recorder, lines, added = verify_store(store), Recorder(timeout), [], 0
+    for page_id, judged in result["pages"].items():
+        if not judged["missing"]:
+            continue
+        path = store / "pages" / f"{page_id}.json"
+        page = json.loads(path.read_text(encoding="utf-8"))
+        known = {key(item["method"], item["url"], b"")[:2] + (item["request_body_sha256"],) for item in page["answers"]}
+        refused = {} if retry else {(item["method"], item["url"]): item for item in page.get("refused", [])}
+        reasons, fresh = [], 0
+        for gap in judged["missing"]:
+            name = key(gap["method"], gap["url"], b"")[:2] + (gap["request_body_sha256"],)
+            label = f"{gap['method']} {gap['url']}"
+            if name in known:
+                continue
+            if gap["request_body_sha256"] or gap["method"] not in SAFE:
+                reasons.append(f"  {label} | not sent: it has a body or changes data")
+                continue
+            entry, body = (refused.get((gap["method"], gap["url"])), None)
+            if entry is None:
+                entry, body = recorder.get(gap)
+            if body is None:
+                refused[gap["method"], gap["url"]] = entry
+                reasons.append(f"  {label} | {entry['refused']}")
+                continue
+            known.add(name)
+            fresh += 1
+            page["answers"].append(entry)
+            (store / "bodies" / entry["body_sha256"]).write_bytes(body)
+            manifest["files"][f"bodies/{entry['body_sha256']}"] = entry["body_sha256"]
+        page["refused"] = list(refused.values())
+        path.write_text(json.dumps(page, indent=1), encoding="utf-8")
+        manifest["files"][f"pages/{page_id}.json"] = digest(path.read_bytes())
+        (store / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+        added += fresh
+        lines += [f"{'REPLAY AGAIN' if fresh else 'INCOMPLETE'} {page_id}: {fresh} recorded, {len(reasons)} impossible",
+                  *dict.fromkeys(reasons)]
+    return lines, int(not added)
 
 
 def first_cause(code: int, receipt: dict) -> str | None:
@@ -379,6 +503,11 @@ def main() -> int:
     run.add_argument("--repeat", type=int, default=1)
     run.add_argument("--soft-window", type=float, default=120)
     run.add_argument("--timeout", type=float, default=300)
+    gaps = commands.add_parser("record", help="fetch requests that a run missed, exit 1 when nothing was added")
+    gaps.add_argument("result", type=Path, help="JSON file of a run")
+    gaps.add_argument("--store", type=Path, required=True)
+    gaps.add_argument("--retry", action="store_true", help="send requests again that failed in an earlier recording")
+    gaps.add_argument("--timeout", type=float, default=60)
     difference = commands.add_parser("compare", help="list lost and won facts, exit 1 on a lost fact")
     difference.add_argument("before", type=Path)
     difference.add_argument("after", type=Path)
@@ -386,6 +515,11 @@ def main() -> int:
     if options.command == "compare":
         lines, code = compare(*(json.loads(path.read_text(encoding="utf-8")) for path in (options.before, options.after)))
         print("\n".join(lines) or "no difference")
+        return code
+    if options.command == "record":
+        lines, code = record(options.store.resolve(), json.loads(options.result.read_text(encoding="utf-8")),
+                             options.retry, options.timeout)
+        print("\n".join(lines) or "no request is missing")
         return code
     options.store, options.work = options.store.resolve(), options.work.resolve()
     return replay(options)

@@ -1,8 +1,12 @@
-"""Check how the website replay matches requests and compares two results, without a candidate or a network."""
+"""Check how the website replay matches requests, records gaps and compares results; only a local server answers."""
 
+import gzip
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
+import json
 from pathlib import Path
+import threading
 
 import pytest
 
@@ -20,6 +24,12 @@ def tool():
     return module
 
 
+def gap(method, url, body=b"", sent=PLAIN):
+    """Describe one request that a run could not answer."""
+    return {"method": method, "url": url, "sent": sent,
+            "request_body_sha256": hashlib.sha256(body).hexdigest() if body else ""}
+
+
 def recorded(name, method="GET", path="/api", body=b"", sent=PLAIN):
     """Describe one recorded answer that carries its own name."""
     return {"name": name, "method": method, "url": SITE + path, "sent": sent,
@@ -34,7 +44,7 @@ def recorded(name, method="GET", path="/api", body=b"", sent=PLAIN):
                  (["post", "head", "get"], [], 0, 0), id="method-and-body-choose-the-answer"),
     pytest.param([recorded("known", "POST", body=b"q=1")],
                  [("POST", "/api", PLAIN, b"q=2"), ("GET", "/other", PLAIN, b"")],
-                 ([None, None], [f"POST {SITE}/api", f"GET {SITE}/other"], 0, 0), id="unknown-requests-are-missing"),
+                 ([None, None], [gap("POST", SITE + "/api", b"q=2"), gap("GET", SITE + "/other")], 0, 0), id="unknown-requests-are-missing"),
     pytest.param([recorded("known", path="/api?t=1798320106755")], [("GET", "/api?t=1798320999999", PLAIN, b"")],
                  (["known"], [], 0, 0), id="a-clock-value-in-the-address-may-differ"),
     pytest.param([recorded("known"), recorded("json", sent={"accept": "application/json"})],
@@ -52,6 +62,93 @@ def test_recording_answers_only_known_requests(tool, tmp_path, answers, requests
     actual = ([answer and answer["name"] for answer in given], recording.missing,
               len(recording.differences), recording.unknown)
     assert actual == expected, "the answers, gaps or header differences are wrong"
+
+
+@pytest.fixture
+def site():
+    """Serve every path as compressed text on this computer and list what was asked."""
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        """Answer with the path, and note method, path and the headers that differ between requests."""
+
+        def answer(self):
+            """Send one compressed answer."""
+            asked.append((self.command, self.path, self.headers["Accept"], self.headers["X-Page"], self.headers["User-Agent"]))
+            body = gzip.compress(self.path.encode(), mtime=0)
+            self.send_response_only(404 if self.path == "/gone" else 200)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(b"" if self.command == "HEAD" else body)
+
+        do_GET = do_HEAD = do_OPTIONS = do_POST = do_DELETE = answer
+
+        def log_message(self, *_args):
+            """Keep the test output empty."""
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}", asked
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+def stored(method, path, text, status=200):
+    """Describe one answer of the local server as the store keeps it."""
+    length = str(len(gzip.compress(path.encode(), mtime=0)))
+    return {**gap(method, path, sent={"accept": "*/*", "x-page": "7"}), "recorded_at": "2026-12-27T08:00:00Z", "status": status,
+            "headers": [["Content-Encoding", "gzip"], ["Content-Length", length]], "body_sha256": hashlib.sha256(text).hexdigest()}
+
+
+@pytest.mark.parametrize("missing, public, answers, refused, lines, code", [
+    pytest.param([("GET", "/new", b""), ("HEAD", "/new", b""), ("OPTIONS", "/gone", b""), ("GET", "/new", b"")], True,
+                 [stored("GET", "/new", b"/new"), stored("HEAD", "/new", b""), stored("OPTIONS", "/gone", b"/gone", 404)], [],
+                 ["REPLAY AGAIN shop: 3 recorded, 0 impossible"], 0, id="each-gap-is-fetched-once"),
+    pytest.param([("GET", "/old?t=1798320999999", b"")], True, [], [], ["INCOMPLETE shop: 0 recorded, 0 impossible"], 1,
+                 id="a-recorded-answer-is-never-replaced"),
+    pytest.param([("POST", "/api", b"q=1"), ("DELETE", "/api", b"")], True, [], [],
+                 ["INCOMPLETE shop: 0 recorded, 2 impossible", "  POST {site}/api | not sent: it has a body or changes data",
+                  "  DELETE {site}/api | not sent: it has a body or changes data"], 1, id="requests-that-change-data-are-listed"),
+    pytest.param([("GET", "/new", b"")], False, [], [("GET", "/new", "ValueError: not a public address")],
+                 ["INCOMPLETE shop: 0 recorded, 1 impossible", "  GET {site}/new | ValueError: not a public address"], 1,
+                 id="private-addresses-get-no-request"),
+])
+def test_record_adds_only_the_missing_answers(tool, tmp_path, monkeypatch, site, missing, public, answers, refused, lines, code):
+    # GIVEN a store with one answer, and a run that missed some requests
+    address, asked = site
+    monkeypatch.setattr(tool, "is_public", {True: lambda _address: True, False: tool.is_public}[public])
+    monkeypatch.setattr(tool, "now", lambda: "2026-12-27T08:00:00Z")
+    monkeypatch.setattr(tool, "PAUSE", 0)
+    sent = {"accept": "*/*", "x-page": "7"}
+    old = {**gap("GET", f"{address}/old?t=1798320106755", sent=sent), "status": 200, "headers": [], "body_sha256": "0"}
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "bodies").mkdir()
+    (tmp_path / "pages/shop.json").write_text(json.dumps({"id": "shop", "answers": [old]}), encoding="utf-8")
+    (tmp_path / "manifest.json").write_text(json.dumps(
+        {"format": tool.FORMAT, "files": {"pages/shop.json": tool.digest((tmp_path / "pages/shop.json").read_bytes())}}), encoding="utf-8")
+    run = {"pages": {"shop": {"missing": [gap(method, address + path, body, sent) for method, path, body in missing]},
+                     "full": {"missing": []}}}
+    # WHEN the gaps are recorded, and once more from the same run
+    first = tool.record(tmp_path, run, False, 10)
+    requests = list(asked)
+    tool.record(tmp_path, run, False, 10)
+    # THEN the server saw each new request once with the headers of the page, and the store holds the old and the new answers
+    page = json.loads((tmp_path / "pages/shop.json").read_text(encoding="utf-8"))
+    bodies = {item["body_sha256"] for item in answers}
+    actual = {"summary": first, "requests": requests, "later": asked[len(requests):], "answers": page["answers"],
+              "refused": page["refused"], "files": tool.verify_store(tmp_path)["files"].keys(),
+              "bodies": {path.name for path in (tmp_path / "bodies").iterdir()}}
+    assert actual == {
+        "summary": ([line.format(site=address) for line in lines], code),
+        "requests": [(item["method"], item["url"], "*/*", "7", tool.CLIENT) for item in answers], "later": [],
+        "answers": [old, *({**item, "url": address + item["url"]} for item in answers)],
+        "refused": [{**gap(method, address + path, sent=sent), "recorded_at": "2026-12-27T08:00:00Z", "refused": reason}
+                    for method, path, reason in refused],
+        "files": {"pages/shop.json", *(f"bodies/{name}" for name in bodies)}, "bodies": bodies,
+    }, "the requests, the store or the summary is wrong"
 
 
 def result(*hits, cause=None, missing=()):

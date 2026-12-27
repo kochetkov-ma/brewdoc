@@ -60,6 +60,26 @@ computer changes less. The processor limits of BrewDoc stay as they are.
 The operating system blocks the network for BrewDoc and its child processes.
 The tool first tries to connect and stops if that is possible.
 
+A change of the script engine can send requests that nobody recorded. `record`
+fetches the requests that a run missed and adds the answers to the store. Repeat
+both steps until `record` exits with 1, which means that it added nothing:
+
+```sh
+while python3 benchmarks/websites/replay.py run --store "$store" --source . --json after.json --work "$work" --jobs 4 &&
+  python3 benchmarks/websites/replay.py record after.json --store "$store"; do :; done
+```
+
+- `record` is the only step that contacts the recorded sites. It sends GET, HEAD
+  and OPTIONS without a body, only to public addresses, with at least one second
+  between two requests to one host.
+- Each request carries the headers that BrewDoc wanted to send, except for a
+  neutral `User-Agent`. A site that answers by client name can answer differently.
+- It never replaces a recorded answer. New answers carry their time and headers.
+- The output lists each page with missing requests. `REPLAY AGAIN` means that new
+  answers were added. `INCOMPLETE` lists what cannot be recorded, with the reason:
+  a request with a body, another method, or a failed connection.
+- A failed request is not sent again. `--retry` sends it again.
+
 ## Score with independent references
 
 [score.py](score.py) requires a separately prepared reference directory.
