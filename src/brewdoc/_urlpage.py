@@ -441,17 +441,17 @@ def _empty_container(node) -> bool:
 
 
 def _sparse_area(area) -> bool:
-    """Report a main area with little text and an empty named container or a loading label, leaving out page chrome."""
-    size, empty = 0, False
+    """Report a main area with little text and an empty named container, or with a loading label beside a short text."""
+    size, empty, waiting = 0, False, False
     for node in _page_nodes(area):
         if node.tag == "-text":
             size += len(" ".join(node.text().split()))
-            if size >= _SPARSE_TEXT_LIMIT:
+            if size >= _PAGE_TEXT_LIMIT:
                 return False
-            empty = empty or _is_waiting(node)
+            waiting = waiting or _is_waiting(node)
         else:
             empty = empty or _empty_container(node)
-    return empty
+    return waiting or empty and size < _SPARSE_TEXT_LIMIT
 
 
 def _main_area(body):

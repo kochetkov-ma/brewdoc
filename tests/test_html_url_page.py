@@ -280,6 +280,8 @@ STARTUP = {
     "loading label without scripts": auto(None, "<main><p>Loading...</p></main>"),
     "loading label beside a tracker": auto(None, "<p>Loading...</p><script src=https://www.google-analytics.com/a.js></script>"),
     "loading label below a short text": auto("sparse", "<div>Shop</div><p>Loading\u2026</p>" + APP),
+    "loading label beside 400 characters": auto("sparse", "<main><p>%s</p><span>Loading</span></main>" % LONG + APP),
+    "loading label beside 1,000 characters": auto(None, "<main><p>%s</p><span>Loading</span></main>" % (LONG * 3) + APP),
     "heading and button about loading": auto(None, "<main><h1>Loading</h1><p>Lisbon.</p><button>Loading</button></main>" + APP),
     "place beside 300 characters": auto(None, "<main><p>%s</p><div class=list></div></main>" % LONG + APP),
     "only a tracker": auto(None, CONTACT + "<script src=https://www.google-analytics.com/a.js></script>"),
