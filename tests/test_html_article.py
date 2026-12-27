@@ -54,6 +54,16 @@ def named_blocks(kept, *names):
     return "<main><p>%s</p>%s</main>" % (STORY, blocks), "\n\n".join(shown), len(shown), 0, False
 
 
+LINES = " ".join(["Open daily."] * 30)
+
+
+def cards(kept, before, card, shown, after="<div>%s</div>" % LINES):
+    """Build a row whose main holds four equal linked cards before other text, which stay or are left out."""
+    texts = [text for text in (before, *[shown] * 4 * kept, after.split(">")[1].split("<")[0]) if text]
+    parts = ["<p>%s</p>" % before if before else "", "<div>%s</div>" % (card * 4), after]
+    return "<main>%s</main>" % "".join(parts), "\n\n".join(texts), "\n\n".join(texts).count("\n\n") + 1, 0, False
+
+
 # name: (source, body, text regions, tables, whether the whole page stands in for a missing or small article).
 PAGES = {
     "main beats an article outside it": ('<article><p>Out</p></article><main><h1>Title</h1><p>Prose</p></main><p>Out</p>',
@@ -175,17 +185,36 @@ PAGES = {
         '<main><p>Story</p></main><div hidden id="S:0"><p>Even</p><template id="B:1"></template></div>'
         '<div hidden id="S:1"><p>Odd</p><template id="B:0"></template></div>', "Story\n\nEven\n\nOdd", 3, 0, True),
     "cards inside the article": (
-        '<article><p>The story of the day is long</p><div>'
+        '<article><p>' + STORY + '</p><div>'
         + '<div><h3><a href="/n">Next</a></h3><p>Go on</p></div>' * 3 + '</div><ul>'
         + '<li><h3>Step</h3><p>Do</p></li>' * 3 + '</ul></article>',
-        "The story of the day is long\n\n" + "\n\n".join(["- ##### Step\n\n  Do"] * 3), 7, 0, False),
+        STORY + "\n\n" + "\n\n".join(["- ##### Step\n\n  Do"] * 3), 7, 0, False),
+    "related articles below an article": cards(
+        False, STORY, '<div><h3><a href="/n">Next</a></h3><p>Go on</p></div>', ""),
+    "products above a long text about them": cards(
+        True, "", '<div><h3><a href="/p">Lens</a></h3><p>100 EUR, ships today</p></div>',
+        "##### [Lens](/p)\n\n100 EUR, ships today", "<p>%s</p>" % STORY),
+    "category page with a short introduction": cards(
+        True, " ".join(["All lenses."] * 8), '<div><h3><a href="/p">Lens</a></h3><p>' + "Good in the dark " * 2 + '</p></div>',
+        "##### [Lens](/p)\n\nGood in the dark Good in the dark"),
+    "team page": cards(
+        True, "The people", '<div><img alt="Ann" src="a.png"><h3><a href="/a">Ann Lee</a></h3><p>Head of the lab</p></div>',
+        "![Ann](a.png)\n\n##### [Ann Lee](/a)\n\nHead of the lab"),
+    "search results": cards(
+        True, "4 results", '<div><h3><a href="/r">Rain</a></h3><p>It rained in the north and ...</p></div>',
+        "##### [Rain](/r)\n\nIt rained in the north and ..."),
+    "front page of news in two rows with a line between": (
+        '<main>' + '<p>%s</p>'.join(['<div>' + '<article><h2><a href="/n">News</a></h2><p>It rained and ...</p></article>' * 4
+                                     + '</div>'] * 2) % " ".join(["Read it here."] * 8) + '<div>' + LINES + '</div></main>',
+        ("\n\n" + " ".join(["Read it here."] * 8) + "\n\n").join(["\n\n".join(["#### [News](/n)\n\nIt rained and ..."] * 4)] * 2) + "\n\n" + LINES,
+        18, 0, False),
     "questions with a link in the answer inside the article": (
-        '<article><p>The story of the day is long</p><div>' + '<div><h3>Why?</h3><p>See <a href="/n">it</a></p></div>' * 3
-        + '</div></article>', "The story of the day is long" + "\n\n##### Why?\n\nSee [it](/n)" * 3, 7, 0, False),
+        '<article><p>' + STORY + '</p><div>' + '<div><h3>Why?</h3><p>See <a href="/n">it</a></p></div>' * 3
+        + '</div></article>', STORY + "\n\n##### Why?\n\nSee [it](/n)" * 3, 7, 0, False),
     "list of tools with a sentence each inside the article": (
-        '<article><p>The best tools of the year in one long list</p><div>'
+        '<article><p>' + STORY + '</p><div>'
         + '<div><h2><a href="/t">Tool</a></h2><p>It works.</p></div>' * 3 + '</div></article>',
-        "The best tools of the year in one long list" + "\n\n#### [Tool](/t)\n\nIt works." * 3, 7, 0, False),
+        STORY + "\n\n#### [Tool](/t)\n\nIt works." * 3, 7, 0, False),
     "short text before the only title": (
         '<main><p>News</p><div><p>1 May</p><h1>Rain in the north</h1></div><p>It rained all day in the north</p></main>',
         "### Rain in the north\n\nIt rained all day in the north", 2, 0, False),

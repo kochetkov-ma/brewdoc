@@ -1023,25 +1023,34 @@ def _furniture(roots: list, landmarks: dict, data: set) -> set:
     A block with over half of the text is searched inside; blocks that together hold as much all stay."""
     measured = [(root, _measure(root, landmarks, data)) for root in roots]
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
-    found, cut, is_list = set(), 0, 2 * links >= text
+    found, cut, is_list, prose, cards = set(), 0, 2 * links >= text, 0, 0
     names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
     for root, measures in measured:
-        early, pending = _before_title(root, measures, text), _children(root)
+        early, pending = _before_title(root, measures, text), _children(root)[::-1]
         while pending:
             node = pending.pop()
             size, linked, marks, fields = measures.get(node.mem_id, _NOTHING)
             if not size:
                 continue
-            if 2 * size <= text and (node.mem_id in early or node.tag in _SECTIONS and (
-                    node.tag == "footer" or not marks & _TITLE and _is_named(node, names)
-                    or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
-                        and node.tag not in ("table", "td", "th"))
-                    or not is_list and (node.tag not in _TEXT_PARTS and not marks & _DATA and 5 * linked >= 4 * size
-                                        or _is_card_row(node, measures)))):
+            small, is_block = 2 * size <= text, node.tag in _SECTIONS
+            cuts = small and (node.mem_id in early or is_block and (
+                node.tag == "footer" or not marks & _TITLE and _is_named(node, names)
+                or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
+                    and node.tag not in ("table", "td", "th"))))
+            if not cuts and is_block and not is_list:
+                if _is_card_row(node, measures):
+                    cards += size
+                    if cards > prose:                  # teasers follow a longer text; other cards are the content
+                        continue
+                    cuts = True
+                else:
+                    cuts = small and node.tag not in _TEXT_PARTS and not marks & _DATA and 5 * linked >= 4 * size
+            if cuts:
                 found.add(node.mem_id)
                 cut += size
             elif node.tag != "blockquote":             # a quote and the line that names its source stay whole
-                pending.extend(_children(node))
+                prose += size - linked if node.tag == "p" and size - linked >= _PARAGRAPH else 0
+                pending.extend(_children(node)[::-1])
     return found if 2 * cut <= text else set()
 
 
