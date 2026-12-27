@@ -61,6 +61,7 @@
       if (!drawings.has(this)) drawings.set(this, drawing(this));
       return drawings.get(this);
     };
+    installBrowser();
   }
 
   globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern) => {
@@ -76,7 +77,6 @@
     defineProperty(view.document, 'defaultView', { configurable: true, enumerable: true, get: () => hostGlobal });
     globalThis.document = view.document;
     Object.defineProperty(view.document, 'currentScript', { get: () => currentScript ?? null });
-    Object.defineProperty(view.document, 'cookie', { get: () => '', set() {} });
     const silent = () => {};
     globalThis.console = { log: silent, info: silent, warn: silent, error: logError, debug: silent };
     globalThis.URL = URL;

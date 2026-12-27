@@ -1,0 +1,209 @@
+  // Names that stopped pages and frameworks. None asks the host for anything, and what BrewDoc does not do, such as
+  // storing a database or loading a font, fails as in a browser that has it switched off.
+  const PageException = DOMException;
+  const later = work => { promiseThen(promiseResolve(), () => { try { work(); } catch (reason) { fail(reason); } }); };
+  const settled = work => { try { return promiseResolve(work()); } catch (reason) { return promiseReject(reason); } };
+  function tell(target, type, fields = {}) {
+    const event = new pageEvent(type), handler = target['on' + type];
+    for (const [name, value] of entries(fields)) setOwn(event, name, value);
+    setOwn(event, 'target', target);
+    if (typeof handler === 'function') applyFunction(handler, target, [event]);
+    applyFunction(sendEvent, target, [event]);
+  }
+
+  function postMessage(message, options, transfer) {
+    const given = options !== null && typeof options === 'object' ? options : { targetOrigin: options, transfer };
+    const wanted = given.targetOrigin === undefined ? '/' : asString(given.targetOrigin), data = structuredClone(message);
+    if (wanted !== '*' && wanted !== '/') {
+      let target;
+      try { target = new URL(wanted).origin; } catch { throw new PageException('invalid target origin', 'SyntaxError'); }
+      if (target !== initialOrigin) return;
+    }
+    later(() => tell(hostGlobal, 'message', { data, origin: initialOrigin, lastEventId: '', source: hostGlobal,
+      ports: [...given.transfer ?? []] }));
+  }
+
+  // Nothing is stored, so every request ends as in a browser that forbids databases.
+  class IDBRequest extends DOMEventTarget {
+    readyState = 'pending'; source = null; transaction = null; onsuccess = null; onerror = null; #error = null;
+    get error() { return this.#ended().#error; }
+    get result() { this.#ended(); return undefined; }
+    #ended() {
+      if (this.readyState === 'pending') throw new PageException('request has not finished', 'InvalidStateError');
+      return this;
+    }
+    static refuse(request) {
+      later(() => {
+        request.readyState = 'done';
+        request.#error = new PageException('no database available', 'InvalidStateError');
+        tell(request, 'error', { bubbles: true, cancelable: true });
+      });
+      return request;
+    }
+  }
+  const { refuse } = IDBRequest;
+  delete IDBRequest.refuse;
+  class IDBOpenDBRequest extends IDBRequest { onblocked = null; onupgradeneeded = null; }
+  class IDBFactory {
+    open() { return refuse(new IDBOpenDBRequest()); }
+    deleteDatabase() { return refuse(new IDBOpenDBRequest()); }
+  }
+
+  // No font is ever requested, so loading one fails as without a network.
+  class FontFace {
+    #loaded = null; #end;
+    constructor(family, source, given = {}) {
+      this.family = asString(family);
+      for (const [name, usual] of entries({ style: 'normal', weight: 'normal', stretch: 'normal', unicodeRange: 'U+0-10FFFF',
+        variant: 'normal', featureSettings: 'normal', variationSettings: 'normal', display: 'auto', ascentOverride: 'normal',
+        descentOverride: 'normal', lineGapOverride: 'normal' })) this[name] = asString(given[name] ?? usual);
+      this.status = 'unloaded';
+    }
+    get loaded() {
+      if (!this.#loaded) {
+        this.#loaded = new NativePromise((resolve, reject) => { this.#end = reject; });
+        promiseCatch(this.#loaded, () => {});
+      }
+      return this.#loaded;
+    }
+    load() {
+      const { loaded } = this;
+      if (this.status === 'unloaded') {
+        this.status = 'loading';
+        later(() => { this.status = 'error'; this.#end(new PageException('font not requested', 'NetworkError')); });
+      }
+      return loaded;
+    }
+  }
+
+  // Times of the page. Every step of the loading that is over took no time.
+  const timeline = [];
+  class PerformanceEntry {
+    constructor(name, entryType, startTime, duration, more) {
+      Object.assign(this, { name, entryType, startTime, duration, ...more });
+    }
+    toJSON() { return { ...this }; }
+  }
+  const timingNames = { navigationStart: '', fetchStart: '', domainLookupStart: '', domainLookupEnd: '', connectStart: '',
+    connectEnd: '', secureConnectionStart: '', requestStart: '', responseStart: '', responseEnd: '', domLoading: '',
+    domInteractive: 'interactive', domContentLoadedEventStart: 'interactive', domContentLoadedEventEnd: 'interactive',
+    domComplete: 'complete', loadEventStart: 'complete', loadEventEnd: 'complete', unloadEventStart: 'never',
+    unloadEventEnd: 'never', redirectStart: 'never', redirectEnd: 'never' };
+  const isOver = step => !step || pageDocument.readyState === 'complete' && step !== 'never' ||
+    pageDocument.readyState === 'interactive' && step === 'interactive';
+  function installTimes(performance) {
+    const timing = {};
+    for (const [name, step] of entries(timingNames))
+      defineProperty(timing, name, { enumerable: true, get: () => isOver(step) ? born : 0 });
+    const loading = new PerformanceEntry(route.href, 'navigation', 0, 0, { initiatorType: 'navigation', type: 'navigate',
+      redirectCount: 0, nextHopProtocol: '', transferSize: 0, encodedBodySize: 0, decodedBodySize: 0 });
+    for (const name of ownNamesOf(timingNames)) if (name !== 'navigationStart' && name !== 'domLoading') loading[name] = 0;
+    timeline.push(loading);
+    const named = (name, type) => timeline.filter(entry => entry.name === name && (type === undefined || entry.entryType === type));
+    const forget = type => name => {
+      for (let index = timeline.length - 1; index >= 0; index--)
+        if (timeline[index].entryType === type && (name === undefined || timeline[index].name === asString(name))) timeline.splice(index, 1);
+    };
+    const note = (name, type, start, end, detail) => {
+      const entry = new PerformanceEntry(asString(name), type, start, end - start, { detail: detail ?? null });
+      timeline.push(entry);
+      return entry;
+    };
+    const moment = (mark, usual) => {
+      if (mark === undefined || mark === null) return usual;
+      if (typeof mark === 'number') return mark;
+      const found = named(asString(mark), 'mark').at(-1);
+      if (!found) throw new PageException('mark is unknown', 'SyntaxError');
+      return found.startTime;
+    };
+    Object.assign(performance, {
+      timing, navigation: { type: 0, redirectCount: 0 },
+      getEntries: () => [...timeline], getEntriesByName: (name, type) => named(asString(name), type),
+      getEntriesByType: type => timeline.filter(entry => entry.entryType === asString(type)),
+      mark(name, given = {}) {
+        const start = given.startTime ?? readClock();
+        return note(name, 'mark', start, start, given.detail);
+      },
+      measure(name, from, to) {
+        const given = from !== null && typeof from === 'object' ? from : { start: from, end: to };
+        const end = given.end === undefined && given.duration !== undefined ? moment(given.start, 0) + given.duration
+          : moment(given.end, readClock());
+        const start = given.start === undefined && given.duration !== undefined ? end - given.duration : moment(given.start, 0);
+        return note(name, 'measure', start, end, given.detail);
+      },
+      clearMarks: forget('mark'), clearMeasures: forget('measure')
+    });
+  }
+  // The browser may leave out any kind of entry, and here nothing is measured.
+  class PerformanceObserver {
+    static supportedEntryTypes = Object.freeze([]);
+    constructor(callback) { if (typeof callback !== 'function') throw new NativeTypeError('observer callback required'); }
+    observe() {}
+    disconnect() {}
+    takeRecords() { return []; }
+  }
+
+  // SHA-256 as in FIPS 180-4. Its constants are the first bits of square and cube roots of primes.
+  const shaRoots = [], shaStart = [];
+  for (let number = 2; shaRoots.length < 64; number++) {
+    let prime = true;
+    for (let part = 2; part * part <= number; part++) prime &&= number % part !== 0;
+    if (!prime) continue;
+    if (shaStart.length < 8) shaStart.push(number ** 0.5 * 4294967296 | 0);
+    shaRoots.push(number ** (1 / 3) * 4294967296 | 0);
+  }
+  function sha256(bytes) {
+    const filled = new Uint8Array((bytes.length + 72 >> 6) * 64), view = new DataView(filled.buffer), hash = [...shaStart], w = [];
+    const turn = (word, by) => word >>> by | word << 32 - by;
+    filled.set(bytes);
+    filled[bytes.length] = 128;
+    view.setUint32(filled.length - 8, Math.floor(bytes.length / 536870912));
+    view.setUint32(filled.length - 4, bytes.length << 3 >>> 0);
+    for (let block = 0; block < filled.length; block += 64) {
+      let [a, b, c, d, e, f, g, h] = hash;
+      for (let index = 0; index < 64; index++) {
+        const one = w[index - 15], two = w[index - 2];
+        w[index] = index < 16 ? view.getInt32(block + 4 * index) : w[index - 16] + w[index - 7] +
+          (turn(one, 7) ^ turn(one, 18) ^ one >>> 3) + (turn(two, 17) ^ turn(two, 19) ^ two >>> 10) | 0;
+        const first = h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + (e & f ^ ~e & g) + shaRoots[index] + w[index] | 0;
+        const second = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
+        [a, b, c, d, e, f, g, h] = [first + second | 0, a, b, c, d + first | 0, e, f, g];
+      }
+      [a, b, c, d, e, f, g, h].forEach((word, index) => { hash[index] = hash[index] + word | 0; });
+    }
+    const result = new DataView(new ArrayBuffer(32));
+    hash.forEach((word, index) => result.setInt32(4 * index, word));
+    return result.buffer;
+  }
+  const subtle = {
+    digest: (kind, data) => settled(() => {
+      if (asString(kind?.name ?? kind).toUpperCase() !== 'SHA-256') throw new PageException('only SHA-256 supported', 'NotSupportedError');
+      return sha256(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data));
+    })
+  };
+
+  function installBrowser() {
+    const expose = (name, value) => defineProperty(hostGlobal, name, { value, configurable: true, writable: true });
+    const own = (owner, name, field) => defineProperty(owner.prototype, name, { configurable: true, enumerable: true, ...field });
+    // LinkeDOM keeps these members one class higher or lower than browsers do, where libraries look for them.
+    const pageKind = function HTMLDocument() { throw new NativeTypeError('Illegal constructor'); };
+    pageKind.prototype = HTMLDocument.prototype;
+    own(Document$1, 'getElementsByTagName', { writable: true, value: ParentNode.prototype.getElementsByTagName });
+    own(Document$1, 'cookie', { get: () => '', set() {} });
+    own(Document$1, 'referrer', { get: () => '' });
+    for (const kind of [Document$1, DocumentFragment$1, Element$1])
+      for (const name of ['append', 'prepend', 'replaceChildren', 'querySelector', 'querySelectorAll'])
+        if (!hasOwn(kind.prototype, name)) own(kind, name, { writable: true, value: kind.prototype[name] });
+    for (const name of ['focus', 'focus-visible', 'focus-within', 'hover', 'active', 'target']) pseudos[name] ??= () => false;
+    const filter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2,
+      SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_PROCESSING_INSTRUCTION: 64,
+      SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048 };
+    for (const [name, value] of entries({ HTMLDocument: pageKind, NodeFilter: filter, FontFace, postMessage, onmessage: null,
+      IDBFactory, IDBRequest, IDBOpenDBRequest, indexedDB: new IDBFactory(), PerformanceEntry, PerformanceObserver, ReadableStream,
+      screen: { width: 1024, height: 768, availWidth: 1024, availHeight: 768, availLeft: 0, availTop: 0, colorDepth: 24,
+        pixelDepth: 24 } })) expose(name, value);
+    // An unknown system, which the standard writes as an empty text.
+    hostGlobal.navigator.platform = '';
+    if (route.protocol === 'https:') crypto.subtle = subtle;
+    installTimes(hostGlobal.performance);
+  }

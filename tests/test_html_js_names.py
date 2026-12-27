@@ -144,8 +144,6 @@ NAMES = {
         "Promise.all([r.read(),r.read(),r.read()]).then(all=>out(all.map(x=>x.value)))", [1, 2, 3]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
-STEP_7 = ("html-document", "node-filter", "append-of-each-parent", "platform", "referrer", "screen", "font-face", "post-message", "indexed-db",
-          "timing", "digest", "stream", "stream-read-while-pulling", "focus-state")
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
 DOM_REPAIRS = {
     "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
@@ -202,7 +200,7 @@ def test_browser_names_answer_as_pages_expect():
                 "headers": (("Content-Type", "text/plain"), ("Set-Cookie", "secret=1"))} if record["url"].endswith("/data") else None
 
     # WHEN the capture runs
-    captured, found, expected = answers({name: row for name, row in NAMES.items() if name not in STEP_7}, fetch=fetch)
+    captured, found, expected = answers(NAMES, fetch=fetch)
     # THEN each name gives the expected values, nothing is left open, and each incomplete surface is named once
     assert (found, captured["capture_status"], captured["errors"], captured["pending"], requests) == (
         expected, "partial", [{"category": name, "resource_url": None} for name in ("inline_style_only", "ephemeral_storage_only")],
@@ -213,7 +211,6 @@ step_7 = pytest.mark.xfail(strict=True, reason="step 7")
 
 
 @pytest.mark.parametrize("row", [
-    *(pytest.param(NAMES[name], id=name, marks=step_7) for name in STEP_7),
     *(pytest.param(row, id=name, marks=step_7) for name, row in DOM_REPAIRS.items()),
 ])
 def test_name_or_dom_behavior_follows_the_web_standard(row):

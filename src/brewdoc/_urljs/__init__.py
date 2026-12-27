@@ -23,7 +23,9 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
     "history.js",  # document base, location, link clicks, refresh, history
     "url.js",      # URL and URLSearchParams
     "network.js",  # Headers, abort signals, Request, Response, fetch
-    "names.js",    # timers, text encoding, cloning, messages, observers, crypto
+    "names.js",    # timers, text encoding, cloning, messages, observers, random numbers
+    "streams.js",  # ReadableStream of the page's own data
+    "browser.js",  # databases, fonts, times, digest, members of document and navigator
     "formats.js",  # English number, date and sort formats of Intl
     "boot.js",     # canvas, installation of all names on the page, XMLHttpRequest
     "host.js",     # calls of the worker: scripts, timers, requests, shadow trees
