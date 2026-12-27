@@ -182,9 +182,10 @@ Such a page has no content of its own that scripts could remove. It may hold a *
 If there is neither, you get what the scripts show. Otherwise it depends on how much they show:
 
 - Half of the words of the summary, or twice as many words: the scripted page wins.
+- Less than a tenth of a summary with more than 100 words: the summary wins. It can be the whole article.
 - Less, and a text starts with a request to sign in: the summary wins.
 - Less, but new text beside an error message: the scripted page wins. Titles, code, lines about the problem or cookies and up to six short links are no new text.
-- Less, and no error message: the scripted page wins if it is `settled` or shows a new number.
+- Less, and no error message: the scripted page wins if it is `settled` or shows a new number. A mere `Loading…` or up to three buttons never win.
 
 If the scripts show nothing but the following, you get the summary. Without one the page is refused:
 
@@ -208,7 +209,6 @@ See the [limits page](limits.md#scripts).
 
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
 - A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
-- An empty page whose scripts end at `Loading…` can come out as that label alone, as `partial`, even when it holds a summary.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
 - On a very busy or slow computer a large page may hit the time limit and come out `partial`.
 - A script that waits in a loop instead of using a timer is stopped after 2 seconds of work. The result is `partial`.

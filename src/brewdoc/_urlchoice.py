@@ -27,6 +27,8 @@ _TROUBLE = re.compile(r"\b(?:errors?|issues?|probl[eè]m\w*|support|connection|r
 # So many words may change in place. As many may go without a trace on a page that grows by ten times as much.
 _SHORT = 8
 _GROWTH = 10
+# A summary with more words than this can be a whole article, which a tenth of its words cannot replace.
+_WHOLE = 100
 _CODE, _LINK = frozenset({"code", "pre"}), frozenset({"a"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -178,8 +180,9 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     held, shown = (Counter(word.lower() for word in _words(_page_units(body)[0])) for body in (_page_body(content), after))
     if 2 * (held & shown).total() >= held.total() or shown.total() >= 2 * held.total():
         return True
-    texts = [node for node in _page_nodes(after) if node.tag == "-text" and node.text().strip()]
-    if any(_SIGN_IN.match(node.text()) for node in texts):
+    if held.total() > _WHOLE and _GROWTH * shown.total() < held.total():
+        return False
+    if any(node.tag == "-text" and _SIGN_IN.match(node.text()) for node in _page_nodes(after)):
         return False
     _notice, rest, errors = _read_notice(scripted, url)
     if rest is None:
@@ -190,9 +193,9 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
         if len(shown) <= _LABEL_WORDS:  # So few short names with links are a menu.
             shown = [node for node in shown if not (_inside(node, _LINK) and _is_label(_text_of(node)))]
         return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))
-    return bool(texts or rest) and (settled or any(
-        word.isdecimal() and word not in held for node in texts if not _inside(node, _CODE)
-        for word in _PARTS.findall(node.text())))
+    return bool(rest) and (settled or any(
+        word.isdecimal() and word not in held for node in rest if not _inside(node, _CODE)
+        for word in _PARTS.findall(_text_of(node))))
 
 
 def _inside(node, tags: frozenset) -> bool:
