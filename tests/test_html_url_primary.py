@@ -3,7 +3,7 @@
 import pytest
 
 from brewdoc import htmljs, htmlurl, service
-from inspection_contract import rendering_result
+from inspection_contract import readable_markdown, rendering_result
 from table_contract import outcomes
 from test_html import supported_html
 from test_html_js_content import native_supported
@@ -202,3 +202,78 @@ def test_only_scripted_snapshots_collapse_closed_details(monkeypatch, mode, kind
     assert (code, receipt["acquisition"]["snapshot"]["kind"], markdown, evidence, calls) == (
         0, kind, expected, (2, 2, 2), [URL],
     ), "keep only the first closed summary in scripted output and preserve every inspected record"
+
+
+step_3 = pytest.mark.xfail(strict=True, reason="step 3")
+PROSE = "Tickets are sold at every station and on board. " * 25
+FARES = ('<nav><a href="/news">News</a></nav><main><h1>Fares</h1><p>%s</p><p>Zone 3 costs 27 EUR.</p><p>See <a href="/a.pdf">all fares</a>.</p>'
+         "<table><tr><th>Zone</th><th>EUR</th></tr><tr><td>1</td><td>12</td></tr><tr><td>2</td><td>19</td></tr></table>%s</main>")
+FARES_TEXT = ("# Fares\n\n%s\n\nZone 3 costs 27 EUR.\n\nSee [all fares](https://fixture.test/a.pdf).\n\n"
+              "| Zone | EUR |\n| --- | --- |\n| 1 | 12 |\n| 2 | 19 |%s\n")
+LOADED = FARES % (PROSE, "<p>Loading…</p>")
+RESTORED = (0, "partial", FALLBACK, [FALLBACK], FARES_TEXT % (PROSE.strip(), "\n\nLoading…"))
+
+
+@pytest.mark.parametrize("after,expected", [
+    pytest.param("<div id=app></div>", RESTORED, id="page-emptied", marks=step_3),
+    pytest.param("<main><h1>Fares</h1><p>Something went wrong.</p></main>", RESTORED, id="page-replaced-by-an-error", marks=step_3),
+    pytest.param(LOADED.replace("<p>%s</p>" % PROSE, ""), RESTORED, id="words-lost", marks=step_3),
+    pytest.param(LOADED.replace('<a href="/a.pdf">all fares</a>', "all fares"), RESTORED, id="link-lost", marks=step_3),
+    pytest.param(LOADED.replace("<tr><td>2</td><td>19</td></tr>", ""), RESTORED, id="table-row-lost", marks=step_3),
+    pytest.param(LOADED.replace("<td>19</td>", "<td></td>"), RESTORED, id="table-cell-lost", marks=step_3),
+    pytest.param(LOADED.replace("costs 27 EUR", "costs EUR"), RESTORED, id="number-lost", marks=step_3),
+    pytest.param(LOADED.replace("Loading…", "Zone 4 costs 31 EUR."), (
+        0, "settled", "javascript_dom", [], FARES_TEXT % (PROSE.strip(), "\n\nZone 4 costs 31 EUR.")), id="placeholder-replaced"),
+    pytest.param(FARES[FARES.index("<main>"):] % (PROSE, "<p>Zone 4 costs 31 EUR.</p>"), (
+        0, "settled", "javascript_dom", [], FARES_TEXT % (PROSE.strip(), "\n\nZone 4 costs 31 EUR.")),
+        id="only-the-menu-lost"),
+])
+def test_scripts_never_cost_a_long_page_a_part_of_its_main_section(monkeypatch, after, expected):
+    # GIVEN a long readable page with words, a link, a table, numbers and one placeholder
+    # WHEN its scripts leave `after`
+    found = shown(monkeypatch, LOADED, after)
+    # THEN the page as loaded stands if any part is gone, and an added part or a filled placeholder counts
+    assert found == expected, "scripts may add to the main section but never take from it"
+
+
+SUMMARY = "The dataset holds 4,120 ferry trips with date, port and price. " * 5
+SUMMARY_SHELL = ('<html><head><title>Ferry trips</title><script type="application/ld+json">{"@type":"Dataset","description":"%s"}</script></head>'
+                 '<body><div id="root"></div><script src="/boot.js"></script></body></html>' % SUMMARY)
+
+
+@pytest.mark.parametrize("rendered,expected", [
+    pytest.param("<header>Search</header><p>%s</p>" % ("Sign in to see more. " * 12), (
+        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="frame-only", marks=step_3),
+    pytest.param("<h1>Ferry trips</h1><p>%s</p><p>42 files</p>" % SUMMARY, (
+        0, "settled", "javascript_dom", [], "# Ferry trips\n\n%s\n\n42 files\n" % SUMMARY.strip()), id="summary-and-more"),
+])
+def test_scripts_never_cost_a_shell_its_embedded_data(monkeypatch, rendered, expected):
+    # GIVEN a shell whose summary for search engines has the only facts
+    # WHEN the scripts show `rendered`
+    found = shown(monkeypatch, SUMMARY_SHELL, SUMMARY_SHELL.replace('<div id="root">', '<div id="root">' + rendered), "auto")
+    # THEN a mere frame does not replace the summary, and a page that repeats it does
+    assert found == expected, "embedded data may only give way to a page that holds it"
+
+
+@native_supported
+@pytest.mark.parametrize("later,expected", [
+    pytest.param("root.innerHTML=''", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
+                 id="emptied-later", marks=step_3),
+    pytest.param("root.innerHTML='<p>Error</p>'", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
+                 id="error-later", marks=step_3),
+    pytest.param("root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
+                 id="more-later"),
+])
+def test_fullest_state_of_a_shell_wins_over_a_later_empty_one(monkeypatch, later, expected):
+    # GIVEN a shell that its script fills at once and changes again in a later timer
+    boot = ("const root=document.getElementById('root');root.innerHTML='<h1>Trips</h1><p>Port 7</p><p>Port 9</p>';"
+            "setTimeout(()=>{%s},20)" % later)
+    serve(htmlurl, monkeypatch, {URL: page_hop("<html><body><div id=root></div><script src=/boot.js></script></body></html>"),
+                                 BOOT: ok((("Content-Type", "text/javascript"),), boot.encode())})
+    # WHEN plain --url converts it in the real engine
+    code, receipt, markdown = htmlurl._run_url(URL, render_js="implicit", body_only=True)
+    acquisition = receipt["acquisition"]
+    # THEN the last state with the most text is the result
+    assert (code, acquisition["capture_status"], acquisition["snapshot"]["kind"],
+            [error["category"] for error in acquisition["errors"]], readable_markdown(markdown) or receipt["reason"]) == expected, \
+        "a page that showed its content once must not end empty"
