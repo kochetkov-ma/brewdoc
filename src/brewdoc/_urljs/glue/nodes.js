@@ -418,6 +418,8 @@
   watchAttribute(DOMTokenList.prototype, ['add', 'remove', 'toggle', 'replace'], () => 'class', list => list[OWNER_ELEMENT]);
   watchAttribute(Attr$1.prototype, ['value'], attribute => attribute.name, attribute => attribute.ownerElement);
   // A member of `style` writes the attribute itself, with the text from here.
+  // GSAP asks whether a style knows this name. `transition` stays unknown, because no page gets its end event.
+  handler$1.has = (style, name) => name === 'transform' || name in style;
   const styleText = CSSStyleDeclaration$1.prototype.toString;
   setMethod(CSSStyleDeclaration$1.prototype, 'toString', function () { valueChanges++; return applyFunction(styleText, this, []); });
   const findBelow = (parent, name, fits, byName = false, attribute = '') => {

@@ -221,8 +221,8 @@ NAMES = {
     "file-reader": ("const r=new FileReader(),seen=['onload','onerror','onloadend','onprogress'].map(name=>name in r);"
         "for(const type of ['loadstart','progress','load','loadend'])r['on'+type]=e=>{seen.push(e.type,e.loaded);if(type==='loadend')out([...seen,r.result])};"
         "r.readAsText(new Blob(['hi']))", [True, True, True, True, "loadstart", 0, "progress", 2, "load", 2, "loadend", 2, "hi"]),
-    "transform-without-style": ("const p=document.createElement('p'),s=getComputedStyle(p),seen=[s.transform,s.getPropertyValue('transform')];"
-        "p.style.transform='scale(2)';out([...seen,s.transform])", ["none", "none", "scale(2)"]),
+    "transform-without-style": ("const p=document.createElement('p'),s=getComputedStyle(p),seen=['transform' in p.style,p.style.transform,s.transform,s.getPropertyValue('transform')];"
+        "p.style.transform='scale(2)';out([...seen,s.transform])", [True, "", "none", "none", "scale(2)"]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
