@@ -136,7 +136,8 @@ NAMES = {
     "inline-style": ("const p=document.createElement('p');p.setAttribute('style','display:block;color:red');out([getComputedStyle(p).getPropertyValue('color'),"
         "getComputedStyle(p).display])", ["red", "block"]),
     "storage-class": ("localStorage.setItem('k','v');Storage.prototype.setItem.call(localStorage,'j','w');"
-        "out([localStorage instanceof Storage,Storage.prototype.getItem.call(localStorage,'k'),localStorage.j])", [True, "v", "w"]),
+        "out([localStorage instanceof Storage,Storage.prototype.getItem.call(localStorage,'k'),localStorage.j,String(localStorage),localStorage.none,'k' in localStorage])",
+        [True, "v", "w", "[object Storage]", None, True]),
     "html-document": ("const own=(kind,name)=>Object.getOwnPropertyDescriptor(kind.prototype,name);"
         "out([document instanceof HTMLDocument,typeof (own(Document,'getElementsByTagName')||own(HTMLDocument,'getElementsByTagName')).value,"
         "(own(Document,'cookie')||own(HTMLDocument,'cookie')).get.call(document)])", [True, "function", ""]),
@@ -257,6 +258,13 @@ DOM_REPAIRS = {
     "options-of-a-select": ("const s=document.createElement('select');s.innerHTML='<option disabled>Pick<option> Red  pear <optgroup><option value=p>Plum</optgroup>';"
         "const seen=[s.selectedIndex,s.value,s.options[1].selected];s.options[2].selected=true;seen.push(s.value,s.selectedIndex);s.selectedIndex=-1;"
         "seen.push(s.value);s.append(document.createElement('option'));out([...seen,s.selectedIndex])", [1, "Red pear", True, "p", 2, "", 1]),
+    # Vue 2 watches every object of the kind `Object`. With the document among them it never ends.
+    "kinds": ("const p=document.querySelector('p');out([document,p.firstChild,document.createDocumentFragment(),window,new Event('x'),p.childNodes,"
+        "new URL('a:b'),history,Object.create({}),[],new Date].map(x=>Object.prototype.toString.call(x).slice(8,-1)))",
+        ["HTMLDocument", "Text", "DocumentFragment", "Window", "Event", "NodeList", "URL", "History", "Object", "Array", "Date"]),
+    "language-names": ("const l=new Intl.Locale('EN-latn-us-u-ca-buddhist'),bad=[];for(const t of ['','e','en_US',7])try{new Intl.Locale(t)}catch(e){bad.push(e.name)}"
+        "out([l.language,l.script,l.region,l.baseName,String(l),String(new Intl.Locale('pt',{region:'br'})),bad])",
+        ["en", "Latn", "US", "en-Latn-US", "en-Latn-US-u-ca-buddhist", "pt-BR", ["RangeError"] * 3 + ["TypeError"]]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 

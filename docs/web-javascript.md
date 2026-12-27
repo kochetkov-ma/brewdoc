@@ -116,7 +116,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, streams, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
+| Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
@@ -199,7 +199,6 @@ See the [limits page](limits.md#scripts).
 
 - A redirect made by a script (`location.href = …`) is not followed.
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
-- Most pages that build their content only in the browser, often with a framework, give little or no text. They are refused or `partial`.
 - A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
 - Closed `<details>` are left out after scripts ran, also when `--render-js always` runs them on a readable page.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
