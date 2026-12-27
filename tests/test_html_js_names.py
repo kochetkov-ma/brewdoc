@@ -602,37 +602,79 @@ def test_import_map_resolves_names_as_the_html_standard():
     assert [importmap.read(text, base) for text in ("{", "[]", "[" * 100000)] == [{}] * 3, "a damaged map must not stop the page"
 
 
-def test_loops_over_the_children_of_a_large_page_stay_linear():
-    # GIVEN 10,000 elements and the loops in which pages read a list while they change it
-    loops = {
-        "read": "for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName",
-        "insert": "for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length",
-        "remove-from-the-end": "for(let i=d.childNodes.length-1;i>=10000;i--)d.childNodes[i].remove();n=d.children.length",
-        "found-by-tag": "const l=d.getElementsByTagName('b');for(let i=0;i<5000;i++){l[0].remove();n+=l.length>0}",
-        "found-by-class": "const l=d.getElementsByClassName('row');for(let i=0;i<2500;i++)d.children[i].className='row';while(l.length){l[0].classList.remove('row');n++}",
-        "remove-from-the-start": "while(d.childNodes.length){d.removeChild(d.childNodes[0]);n++}",
-        "found-in-each-card": "for(let i=8000;i<10000;i++)d.children[i].innerHTML='<p class=a></p><p class=z></p>';const l=d.getElementsByTagName('b');"
-                              "for(let i=8000;i<10000;i++){l[i].getElementsByClassName('a')[0].textContent='1';l[i].getElementsByClassName('z')[0].textContent='2'}n=d.textContent.length",
-        "ten-lists-in-turn": "const all=[...'bpiuaqstem'].map(name=>d.getElementsByTagName(name));for(let i=0;i<1200;i++){for(const l of all)n+=!!l[i];d.append('')}",
-        "forty-lists-in-turn": "const all=[...Array(40).keys()].map(k=>d.getElementsByTagName(k?'x'+k:'b'));for(let i=0;i<1200;i++)for(const l of all)n+=!!l[i]",
-        "changes-between-reads": "const l=d.getElementsByTagName('b');for(let i=8000;i<10000;i++){const c=l[i];for(let k=0;k<20;k++)c.append('')}n=l.length",
-        "copy-a-fragment": "const t=document.createElement('template');t.innerHTML='<i></i>';document.body.append(d);for(let i=0;i<1200;i++)n+=t.content.cloneNode(true).childNodes.length;d.remove()",
-        "kept-ranges": "const kept=[];for(let i=0;i<4000;i++){const r=document.createRange();r.selectNode(d.children[9999-i]);kept.push(r)}"
-                       "for(let i=0;i<4000;i++)d.lastChild.remove();n=kept.length",
-        "slotted-children": "const s=make(),t=s.attachShadow({mode:'open'});t.innerHTML='<slot></slot>';t.firstChild.addEventListener('slotchange',()=>{});"
-                            "for(let i=0;i<3000;i++)s.append(make());n=s.childNodes.length",
-        "links-and-places": "const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
-                            "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()",
-        "write-a-long-value": "d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000",
-    }
-    source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b'),seen=[];"
-              "for(let i=0;i<10000;i++)d.append(make())</script>%s</body></html>" % "".join(
-                  "<script>{let n=0;while(d.childNodes.length<10000)d.append(make());%s;seen.push(n);document.querySelector('p').textContent=seen}</script>" % code for code in loops.values()))
-    # WHEN each loop runs as one step, whose processor time is limited
+# Loops in which pages read a list of 10,000 elements while they change it, with the last number that each one shows.
+LOOPS = {
+    "read": ("for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName", 10000),
+    "insert": ("for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length", 20000),
+    "remove-from-the-end": ("d.append(...Array.from({length:10000},make));for(let i=d.childNodes.length-1;i>=10000;i--)d.childNodes[i].remove();n=d.children.length", 10000),
+    "found-by-tag": ("const l=d.getElementsByTagName('b');for(let i=0;i<5000;i++){l[0].remove();n+=l.length>0}", 5000),
+    "found-by-class": ("const l=d.getElementsByClassName('row');for(let i=0;i<2500;i++)d.children[i].className='row';while(l.length){l[0].classList.remove('row');n++}", 2500),
+    "remove-from-the-start": ("while(d.childNodes.length){d.removeChild(d.childNodes[0]);n++}", 10000),
+    "found-in-each-card": ("for(let i=8000;i<10000;i++)d.children[i].innerHTML='<p class=a></p><p class=z></p>';const l=d.getElementsByTagName('b');"
+        "for(let i=8000;i<10000;i++){l[i].getElementsByClassName('a')[0].textContent='1';l[i].getElementsByClassName('z')[0].textContent='2'}n=d.textContent.length", 4000),
+    "ten-lists-in-turn": ("d.append(...Array.from({length:1200},()=>document.createElement('p')));const all=[...'bpiuaqstem'].map(name=>d.getElementsByTagName(name));for(let i=0;i<1200;i++){for(const l of all)n+=!!l[i];d.append('')}", 2400),
+    "forty-lists-in-turn": ("const all=[...Array(40).keys()].map(k=>d.getElementsByTagName(k?'x'+k:'b'));for(let i=0;i<1200;i++)for(const l of all)n+=!!l[i]", 1200),
+    "changes-between-reads": ("const l=d.getElementsByTagName('b');for(let i=8000;i<10000;i++){const c=l[i];for(let k=0;k<20;k++)c.append('')}n=l.length", 10000),
+    "copy-a-fragment": ("const t=document.createElement('template');t.innerHTML='<i></i>';document.body.append(d);for(let i=0;i<1200;i++)n+=t.content.cloneNode(true).childNodes.length;d.remove()", 1200),
+    "kept-ranges": ("const kept=[];for(let i=0;i<4000;i++){const r=document.createRange();r.selectNode(d.children[9999-i]);kept.push(r)}"
+        "for(let i=0;i<4000;i++)d.lastChild.remove();n=kept.length", 4000),
+    "slotted-children": ("const s=make(),t=s.attachShadow({mode:'open'});t.innerHTML='<slot></slot>';t.firstChild.addEventListener('slotchange',()=>{});"
+        "for(let i=0;i<3000;i++)s.append(make());n=s.childNodes.length", 3000),
+    "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
+        "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
+    "write-a-long-value": ("d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000", 1500),
+    # Page time in tenths of a second: a walk over the unchanged page after each frame would make it 18.
+    "frames": ("document.body.append(d);let k=0;const t=performance.now(),go=()=>{if(++k<100)requestAnimationFrame(go);"
+        "else{n=Math.round((performance.now()-t)/100);show()}};go()", 17),
+    "observed-targets": ("document.body.append(d);const o=new IntersectionObserver(l=>{n+=l.length;show()});for(const c of d.children)o.observe(c)", 10000),
+}
+
+
+@pytest.mark.parametrize("name", LOOPS)
+def test_loops_over_the_children_of_a_large_page_stay_linear(name):
+    # GIVEN 10,000 elements and one loop
+    code, last = LOOPS[name]
+    source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b');let n=0;"
+              "const show=()=>{document.querySelector('p').textContent=n};for(let i=0;i<10000;i++)d.append(make())</script>"
+              "<script>{%s;show()}</script></body></html>" % code)
+    # WHEN the loop runs as one step, whose processor time is limited
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
-    # THEN no loop reaches the limit
+    # THEN it does not reach the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
-        "10000,20000,10000,5000,2500,10000,4000,2400,1200,10000,1200,4000,3000,4500,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
+        str(last), "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
+
+
+def test_every_kind_of_change_reaches_the_checks_that_skip_an_unchanged_page():
+    # GIVEN a page and each way to change what it shows or loads, in turn
+    steps = {
+        "start": ("document.body.innerHTML='<main><p id=p>abc</p><i id=i>de</i><link id=l href=/s.css><template id=t></template></main>'", [5, 0, 0, 0]),
+        "text": ("p.firstChild.data='abcd'", [6, 0, 0, 0]),
+        "text-by-value": ("p.firstChild.nodeValue='abc'", [5, 0, 0, 0]),
+        "attribute": ("p.setAttribute('hidden','')", [2, 0, 0, 0]),
+        "attribute-gone": ("p.removeAttribute('hidden')", [5, 0, 0, 0]),
+        "attribute-node": ("{const a=document.createAttribute('hidden');p.attributes.setNamedItem(a)}", [2, 0, 0, 0]),
+        "property": ("p.hidden=false", [5, 0, 0, 0]),
+        "style": ("p.style.display='none'", [2, 0, 0, 0]),
+        "style-again": ("p.style.setProperty('display','block')", [5, 0, 0, 0]),
+        "style-text": ("p.style.cssText='display:none'", [2, 0, 0, 0]),
+        "attribute-value": ("p.getAttributeNode('style').value='color:red'", [5, 0, 0, 0]),
+        "waiting": ("p.firstChild.data='Loading...';i.remove()", [10, 1, 0, 0]),
+        "waiting-hidden": ("document.querySelector('main').style.display='none'", [0, 0, 0, 0]),
+        "link-type": ("l.rel='stylesheet'", [0, 0, 0, 1]),
+        "script": ("document.head.append(document.createElement('script'))", [0, 0, 1, 0]),
+        "script-in-a-template": ("t.innerHTML='<script></script>';t.content.firstChild", [0, 0, 1, 0]),
+        "template-written-again": ("t.outerHTML", [0, 0, 1, 0]),
+    }
+    found = {}
+    with page_context() as native:
+        native.save(["__smallShown", "__smallWaiting", "__smallScripts", "__smallStyles"])
+        for name, (code, _expected) in steps.items():
+            # WHEN the host looks after each change, and again after none
+            native.eval("{const [p,i,l,t]=['p','i','l','t'].map(id=>document.getElementById(id));%s}" % code, name)
+            found[name] = [[int(native.call("__smallShown")), int(native.call("__smallWaiting")),
+                            len(json.loads(native.call("__smallScripts"))), int(native.call("__smallStyles"))] for _look in range(2)]
+    # THEN it sees every change once
+    assert found == {name: [seen, [*seen[:2], 0, 0]] for name, (_code, seen) in steps.items()}, "a skipped walk must not hide a change"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"

@@ -219,6 +219,9 @@
   // number of hits up to it. A change tells the lists read last how many hits it moves, so loops over them stay linear.
   const found = hostList(), LISTS = 32, STEPS = 256, UNREAD = 256;
   let unread = 0, treeChanges = 0, attributeChanges = 0, reads = 0;
+  // Counts attributes and texts too, so a walk over a page that did not change since the last one can be skipped.
+  let valueChanges = 0;
+  const pageVersion = () => treeChanges + valueChanges;
   const inside = (root, node, limit) => {
     for (node = node.parentNode; node && limit-- > 0; node = node.parentNode) {
       if (node === root) return true;
@@ -388,6 +391,7 @@
     for (const name of names) {
       const field = ownDescriptor(owner, name), key = field?.set ? 'set' : 'value', act = field?.[key];
       if (act) defineProperty(owner, name, { ...field, [key](...given) {
+        valueChanges++;
         const changed = nameOf(this, given[0]), element = typeof changed === 'string' && asked[changed] ? elementOf(this) : null;
         return element ? attributeChange(element, changed, () => applyFunction(act, this, given)) : applyFunction(act, this, given);
       } });
@@ -399,6 +403,9 @@
   }
   watchAttribute(DOMTokenList.prototype, ['add', 'remove', 'toggle', 'replace'], () => 'class', list => list[OWNER_ELEMENT]);
   watchAttribute(Attr$1.prototype, ['value'], attribute => attribute.name, attribute => attribute.ownerElement);
+  // A member of `style` writes the attribute itself, with the text from here.
+  const styleText = CSSStyleDeclaration$1.prototype.toString;
+  setMethod(CSSStyleDeclaration$1.prototype, 'toString', function () { valueChanges++; return applyFunction(styleText, this, []); });
   const findBelow = (parent, name, fits, byName = false, attribute = '') => {
     for (let index = 0; index < found.length; index++)
       if (found[index].parent === parent && found[index].name === name) return found[index].view;
@@ -636,6 +643,7 @@
       if (!isTemplate(node)) continue;
       const end = node[END];
       if (wasSeen(opened, node)) {
+        treeChanges++;
         let last = node;
         while (last[NEXT].nodeType === 2) last = last[NEXT];
         knownAdjacent(last, end);
@@ -688,7 +696,7 @@
   }
   const { data } = Object.getOwnPropertyDescriptors(CharacterData$1.prototype);
   for (const name of ['data', 'nodeValue', 'textContent'])
-    defineProperty(CharacterData$1.prototype, name, { ...data, set(value) { applyFunction(data.set, this, [value === null ? '' : value]); } });
+    defineProperty(CharacterData$1.prototype, name, { ...data, set(value) { valueChanges++; applyFunction(data.set, this, [value === null ? '' : value]); } });
   const attributeText = Attr$1.prototype.toString;
   setMethod(Attr$1.prototype, 'toString', function () {
     if (!this[VALUE] || !ignoreCase(this)) return applyFunction(attributeText, this, []);

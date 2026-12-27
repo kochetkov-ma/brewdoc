@@ -184,10 +184,18 @@
     return kept;
   };
   const unwatch = dropped => { watched = without(watched, dropped); };
+  const counted = new WeakMap();  // Parent -> how far its rows are counted, with the rows above each child passed.
   const rowsAbove = target => {
-    let rows = 0;
-    for (let node = target.parentNode?.[NEXT]; node && node !== target; node = node[NEXT]) rows += +(node.nodeType === 1);
-    return rows;
+    const parent = target.parentNode;
+    if (!parent) return 0;
+    let held = weakGet(counted, parent);
+    if (held?.changes !== treeChanges)
+      weakSet(counted, parent, held = { __proto__: null, changes: treeChanges, node: parent[NEXT], rows: 0, above: new WeakMap() });
+    for (; held.node && weakGet(held.above, target) === undefined; held.node = held.node[NEXT]) {
+      if (held.node.parentNode === parent) weakSet(held.above, held.node, held.rows);
+      held.rows += +(held.node.nodeType === 1);
+    }
+    return weakGet(held.above, target) ?? held.rows;
   };
   const cameBack = ({ target }) => attached(target) && rowsAbove(target) > weakGet(reported, target);
   // New rows push a marker out of view, and a reader who scrolls on brings it back.

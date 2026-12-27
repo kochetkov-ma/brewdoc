@@ -6,14 +6,26 @@
   globalThis.__smallRoute = () => route.href;
   globalThis.__smallPending = () => pending.size;
   globalThis.__smallViolation = () => violation ? 'hard' : pageLimit;
-  // This runs on every pump pass, and following the links costs a third of a selector search.
+  // These walks run after every task, so an unchanged page keeps the last answer.
+  const oncePerChange = walk => {
+    let version = -1, answer;
+    return () => {
+      const now = pageVersion();
+      if (version !== now) { answer = walk(); version = now; }
+      return answer;
+    };
+  };
+  const walked = create(null);
+  // Following the links costs a third of a selector search. On an unchanged page every element was seen.
   const newElements = (name, wanted) => {
-    const found = hostList();
+    const found = hostList(), now = pageVersion();
+    if (walked[name] === now) return found;
     for (let node = pageDocument[NEXT]; node; node = node[NEXT]) {
       if (node.nodeType !== 1 || lowerCase(node.localName) !== name || wasSeen(seenElements, node) || !wanted(node)) continue;
       markSeen(seenElements, node);
       found.push(node);
     }
+    walked[name] = now;
     return found;
   };
   const report = (node, type) => {
@@ -94,7 +106,7 @@
     return !concealed(node);
   }
   // The main area shows only headings, buttons and a loading label, or an empty block that waits to be filled.
-  globalThis.__smallWaiting = () => {
+  globalThis.__smallWaiting = oncePerChange(() => {
     const areas = elementsNamed(/^(?:main|article)$/i, () => true), body = elementsNamed(/^body$/i, () => true)[0];
     const area = areas.length === 1 ? areas[0] : body;
     const around = area === body ? /^(?:aside|footer|header|nav)$/ : /^nav$/;
@@ -112,9 +124,9 @@
       }
     }
     return +(waiting && !concealed(area));
-  };
+  });
   // Characters that the page shows now, without menus, footers and side notes. Reading `body` would add a missing head.
-  globalThis.__smallShown = () => {
+  globalThis.__smallShown = oncePerChange(() => {
     let size = 0;
     for (let node = pageDocument[NEXT]; node && node !== pageDocument[END]; node = node[NEXT]) {
       if (node.nodeType === 3) size += trimText(node[VALUE]).length;
@@ -122,7 +134,7 @@
         executePattern(/^(?:aside|footer|head|nav|noscript|script|style|template)$/, lowerCase(node.localName)))) node = node[END];
     }
     return size;
-  };
+  });
   globalThis.__smallTimers = checkContent => {
     const waiting = create(null), found = hostList();
     timers.each(({ due, delay, ticked, frame, targets }, id) => {
@@ -192,6 +204,7 @@
     }
   }
   globalThis.__smallShadow = () => {
+    treeChanges++;
     // Follow the links while they change, because a shadow tree can hold further hosts.
     for (let node = pageDocument[NEXT]; node !== pageDocument[END]; node = node[NEXT])
       if (node.nodeType === 1) {
