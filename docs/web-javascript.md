@@ -55,7 +55,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - A script waits for the answer of a worker or a database, or loads a font. A mere test for these functions does not count.
 - A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
-- A visible text still says only `Loading` or `Please wait`. If scripts never started, it counts in a main section under 1,000 characters.
+- A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started, it counts in a main section under 1,000 characters.
 - Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
