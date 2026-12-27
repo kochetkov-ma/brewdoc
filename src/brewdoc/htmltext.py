@@ -23,7 +23,7 @@ ARTICLE_OMISSION = (
     "complete page coverage is not claimed"
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
-_TITLE, _LINK, _LABEL = 1, 2, 4                        # an `h1`; an `a`; a picture or any heading
+_TITLE, _LINK, _LABEL, _DATA = 1, 2, 4, 8              # an `h1`; an `a`; a picture or any heading; code or a data table
 _NOTHING = (0, 0, 0, 0)
 _CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
@@ -907,9 +907,9 @@ def _is_field(node) -> bool:
         node.tag == "input" and (node.attributes.get("type") or "").lower() not in _NO_FIELDS)
 
 
-def _measure(root, landmarks: dict) -> dict:
+def _measure(root, landmarks: dict, data: set) -> dict:
     """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links,
-    flags of what it is or holds (`_TITLE`, `_LINK`, `_LABEL`) and its number of form fields."""
+    flags of what it is or holds (`_TITLE` to `_DATA`) and its number of form fields."""
     measures, pending = {}, [(root, False, None)]
     while pending:
         node, linked, children = pending.pop()
@@ -923,7 +923,8 @@ def _measure(root, landmarks: dict) -> dict:
         inner = [measures[child.mem_id] for child in children if child.mem_id in measures]
         links, fields = text * linked, sum(map(_is_field, children))
         marks = (_TITLE * (node.tag == "h1") | _LINK * (node.tag == "a")
-                 | _LABEL * (node.tag == "img" or node.tag in _HEADINGS))
+                 | _LABEL * (node.tag == "img" or node.tag in _HEADINGS)
+                 | _DATA * (node.tag == "pre" or node.mem_id in data))
         for size, inner_links, inner_marks, inner_fields in inner:
             text, links, marks, fields = text + size, links + inner_links, marks | inner_marks, fields + inner_fields
         measures[node.mem_id] = text, links, marks, fields
@@ -957,10 +958,10 @@ def _before_title(root, measures: dict, text: int) -> set:
     return found if 5 * size <= text else set()
 
 
-def _furniture(roots: list, landmarks: dict) -> set:
-    """Find the outermost blocks of `roots` that are no main text, by `mem_id`.
+def _furniture(roots: list, landmarks: dict, data: set) -> set:
+    """Find the outermost blocks of `roots` that are no main text, by `mem_id`; `data` names the data tables.
     A block with over half of the text is searched inside; blocks that together hold as much all stay."""
-    measured = [(root, _measure(root, landmarks)) for root in roots]
+    measured = [(root, _measure(root, landmarks, data)) for root in roots]
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
     found, cut, is_list = set(), 0, 2 * links >= text
     names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
@@ -975,7 +976,7 @@ def _furniture(roots: list, landmarks: dict) -> set:
                     node.tag == "footer" or not marks & _TITLE and _names(node) & names
                     or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
                         and node.tag not in ("table", "td", "th"))
-                    or not is_list and (node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size
+                    or not is_list and (node.tag not in _TEXT_PARTS and not marks & _DATA and 5 * linked >= 4 * size
                                         or _is_card_row(node, measures)))):
                 found.add(node.mem_id)
                 cut += size
@@ -1125,10 +1126,12 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     if (2 * sum(_text_size(root, landmarks) for root in heading + roots) < page_text
             or roots and _misses_prose(body, roots, landmarks, page_text)):
         heading, roots = [], []                        # the main text is not, or not only, in this selection
-    if article and visible and (cuts := _furniture(roots or [body], landmarks)):
+    layouts = _table_layouts(body, {root.mem_id for root in roots})
+    data = {table.mem_id for table, (*_, layout, _reached) in layouts.items() if not layout}
+    if article and visible and (cuts := _furniture(roots or [body], landmarks, data)):
         landmarks.setdefault("skipped", set()).update(cuts)
         tally["article_cuts"] = len(cuts)
-    tables = _prepare_tables(_table_layouts(body, {root.mem_id for root in roots}), landmarks)
+    tables = _prepare_tables(layouts, landmarks)
     aside_article = _aside_table_article(body, tables) if visible and tables and not roots else None
     if article and aside_article is not None:
         page_text += (aside_text := _text_size(aside_article, landmarks))

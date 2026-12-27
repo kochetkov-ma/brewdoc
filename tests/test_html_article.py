@@ -97,6 +97,11 @@ PAGES = {
     "blocks of links inside the article": (
         '<article><p>The story</p><div><p><a href="/a">More</a></p></div><p>See <a href="/b">here</a></p></article>',
         "The story\n\nSee [here](/b)", 2, 0, False),
+    "code and a data table full of links inside the article": (
+        '<article><p>The long story of the day and its files</p><div><pre><a href="/a">call()</a></pre></div>'
+        '<table><tr><th><a href="/b">File</a></th></tr><tr><td><a href="/c">One</a></td></tr></table></article>',
+        "The long story of the day and its files\n\n```\ncall()\n```\n\n[call()](/a)\n\n| [File](/b) |\n| --- |\n| [One](/c) |",
+        3, 1, False),
     "page that is a list of links": ('<main><p>All</p><ul><li><a href="/a">First</a></li><li><a href="/b">Second</a></li>'
                                      '</ul></main>', "All\n\n- [First](/a)\n- [Second](/b)", 3, 0, False),
     "named blocks and comments inside the article": (
