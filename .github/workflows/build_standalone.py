@@ -501,19 +501,37 @@ def inventory(root: Path, *, logical_root: str | None = None) -> dict:
     return records
 
 
+def compress_gzip(data: bytes) -> bytes:
+    """Compress to one ordinary gzip stream whose every 64 KiB part gets the zlib table size that packs it best."""
+    def pack(start: int) -> bytes:
+        """Return the smallest form of one part, which may refer to the 32 KiB before it."""
+        packed = []
+        for memory in range(5, 10):
+            encoder = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS, memory, zdict=data[max(0, start - 32768):start])
+            packed.append(encoder.compress(data[start:start + 65536]) + encoder.flush(zlib.Z_SYNC_FLUSH))
+        return min(packed, key=len)
+
+    with ThreadPoolExecutor() as pool:
+        parts = b''.join(pool.map(pack, range(0, len(data), 65536)))
+    # A header without name and time, an empty last block, then the check values.
+    return b'\x1f\x8b\x08\0\0\0\0\0\x02\xff' + parts + b'\x03\0' + struct.pack('<LL', zlib.crc32(data), len(data) % 2**32)
+
+
 def archive_bundle(root: Path, destination: Path, archive_format: str) -> dict:
     """Write one complete directory while preserving its admitted relative links."""
     records = inventory(root)
     if archive_format == 'zip':
         if any(value['kind'] == 'symlink' for value in records.values()):
             raise ValueError('Windows standalone ZIP cannot contain symbolic links')
-        with zipfile.ZipFile(destination, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(destination, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for name, record in records.items():
                 archive.write(root.parent / name, name + ('/' if record['kind'] == 'directory' else ''))
     elif archive_format == 'tar.gz':
-        with tarfile.open(destination, 'w:gz', dereference=False) as archive:
+        content = io.BytesIO()
+        with tarfile.open(fileobj=content, mode='w', dereference=False) as archive:
             for name in records:
                 archive.add(root.parent / name, arcname=name, recursive=False)
+        destination.write_bytes(compress_gzip(content.getvalue()))
     else:
         raise ValueError('Unsupported standalone archive format')
     return records
@@ -1066,7 +1084,7 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
 ''', encoding='utf-8')
     result = command([str(python), '-I', '-m', 'PyInstaller', '--noconfirm', '--clean',
                       '--distpath', str(output / 'bundle'), '--workpath', str(output / 'freeze-work'),
-                      str(specification)], cwd=output)
+                      str(specification)], cwd=output, env={**os.environ, 'PYINSTALLER_ZLIB_COMPRESSION_LEVEL': '9'})
     log = result.stdout + result.stderr
     (output / 'freeze.log').write_bytes(log)
     check_freeze(log.decode('utf-8', 'replace'),

@@ -8,7 +8,9 @@ import importlib.util
 import io
 import json
 import os
+import random
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -415,6 +417,18 @@ def test_archive_names_stay_inside_the_single_bundle_folder():
     actual = {name: refusal(BUILDER.relative_name, name) for name in [*unsafe, "brewdoc/file"]}
     # THEN only the ordinary one passes
     assert actual == {**{name: "Unsafe standalone path: " + name for name in unsafe}, "brewdoc/file": "accepted"}, "no name may escape"
+
+
+def test_archives_are_smaller_than_plain_gzip_and_open_everywhere():
+    # GIVEN tables, text and random bytes, which need different code tables, and the smallest inputs
+    table = b"".join(struct.pack("<HH", number % 700, number) for number in range(60000))
+    data = table + (CHECKOUT / "uv.lock").read_bytes() + random.Random(1).randbytes(100_000) + table[:99_999]
+    # WHEN the build compresses them twice
+    packed = [BUILDER.compress_gzip(data) for _again in range(2)]
+    # THEN the bytes repeat, an ordinary reader restores the data, and the file is smaller than from Python's own writer
+    assert (packed[0] == packed[1], gzip.decompress(packed[0]) == data, len(packed[0]) < len(gzip.compress(data, 9)) - 1000,
+            [gzip.decompress(BUILDER.compress_gzip(small)) for small in (b"", b"a")]) == (True, True, True, [b"", b"a"]), (
+        "every system unpacks gzip, so only the encoder may change")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="A Windows bundle has no symbolic links")
