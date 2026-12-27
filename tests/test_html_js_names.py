@@ -109,6 +109,80 @@ NAMES = {
         "getComputedStyle(p).display])", ["red", "block"]),
     "storage-class": ("localStorage.setItem('k','v');Storage.prototype.setItem.call(localStorage,'j','w');"
         "out([localStorage instanceof Storage,Storage.prototype.getItem.call(localStorage,'k'),localStorage.j])", [True, "v", "w"]),
+    "html-document": ("const own=(kind,name)=>Object.getOwnPropertyDescriptor(kind.prototype,name);"
+        "out([document instanceof HTMLDocument,typeof (own(Document,'getElementsByTagName')||own(HTMLDocument,'getElementsByTagName')).value,"
+        "(own(Document,'cookie')||own(HTMLDocument,'cookie')).get.call(document)])", [True, "function", ""]),
+    "once-while-running": ("let n=0;const t=new EventTarget(),stock=()=>t.dispatchEvent(new Event('stock'));"
+        "t.addEventListener('stock',()=>{if(++n<3)stock()},{once:true});stock();stock();out(n)", 1),
+    "node-filter": ("out(['ELEMENT','TEXT','CDATA_SECTION','PROCESSING_INSTRUCTION','COMMENT'].map(kind=>NodeFilter['SHOW_'+kind]))",
+        [1, 4, 8, 64, 128]),
+    "append-of-each-parent": ("out([Document,DocumentFragment,Element].map(kind=>{const {configurable,enumerable,writable,value}="
+        "Object.getOwnPropertyDescriptor(kind.prototype,'append');return [configurable,enumerable,writable,typeof value]}))",
+        [[True, True, True, "function"]] * 3),
+    "platform": ("out([typeof navigator.platform,navigator.platform.indexOf('Win')])", ["string", -1]),
+    "referrer": ("out([document.referrer,document.referrer.split('?')[0]])", ["", ""]),
+    "screen": ("out([window.screen===screen,...['width','height','availWidth','availHeight'].map(name=>Number.isInteger(screen[name])),"
+        "screen.colorDepth,screen.pixelDepth])", [True, True, True, True, True, 24, 24]),
+    "font-face": ("const f=new FontFace('Inter','url(/inter.woff2)',{weight:'700'});out([f.family,f.weight,f.status])",
+        ["Inter", "700", "unloaded"]),
+    "post-message": ("const seen=[];addEventListener('message',e=>{seen.push(e.data.n,e.origin===location.origin,e.source===window);out(seen)},"
+        "{once:true});postMessage({n:1},'*');seen.push('later')", ["later", 1, True, True]),
+    # Whether a database opens is the choice of the browser, but the request must answer later and never throw.
+    "indexed-db": ("const r=indexedDB.open('stock',1),seen=[r.readyState],end=()=>{seen.push(r.readyState);out(seen)};"
+        "r.addEventListener('success',end);r.addEventListener('error',end)", ["pending", "done"]),
+    # A browser rounds the start to whole milliseconds, so both clocks may differ by one.
+    "timing": ("out([Math.abs(performance.timing.navigationStart-performance.timeOrigin)<=1,"
+        "performance.getEntriesByType('navigation').map(e=>[e.entryType,e.type]),performance.getEntriesByType('unknown')])",
+        [True, [["navigation", "navigate"]], []]),
+    "digest": ("const hex=b=>[...new Uint8Array(b)].map(n=>n.toString(16).padStart(2,'0')).join('');"
+        "crypto.subtle.digest('SHA-256',new TextEncoder().encode('abc')).then(b=>out([b instanceof ArrayBuffer,hex(b)]))",
+        [True, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"]),
+    "stream": ("const s=new ReadableStream({start(c){c.enqueue('a');c.enqueue('b');c.close()}}),r=s.getReader(),seen=[s.locked];"
+        "(async()=>{for(let i=0;i<3;i++){const {done,value}=await r.read();seen.push([done,value??null])}out(seen)})()",
+        [True, [False, "a"], [False, "b"], [True, None]]),
+    "stream-read-while-pulling": ("let n=0;const r=new ReadableStream({async pull(c){await null;c.enqueue(++n)}},{highWaterMark:0}).getReader();"
+        "Promise.all([r.read(),r.read(),r.read()]).then(all=>out(all.map(x=>x.value)))", [1, 2, 3]),
+    "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
+}
+STEP_7 = ("html-document", "node-filter", "append-of-each-parent", "platform", "referrer", "screen", "font-face", "post-message", "indexed-db",
+          "timing", "digest", "stream", "stream-read-while-pulling", "focus-state")
+STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
+DOM_REPAIRS = {
+    "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
+        "e=>seen.push(name+' '+e.eventPhase),capture);on('body',document.body);on('body-capture',document.body,true);on('p',p);"
+        "on('p-capture',p,{capture:true});on('window-capture',window,true);stock(p,{bubbles:true});out(seen)",
+        ["window-capture 1", "body-capture 1", "p-capture 2", "p 2", "body 3"]),
+    "capture-without-bubbling": (STOCK + "const p=document.querySelector('p');document.addEventListener('stock',()=>seen.push('capture'),true);"
+        "document.addEventListener('stock',()=>seen.push('bubble'));p.addEventListener('stock',()=>seen.push('p'));stock(p);out(seen)",
+        ["capture", "p"]),
+    "capture-stops-the-event": (STOCK + "const p=document.querySelector('p');document.body.addEventListener('stock',e=>{seen.push('body');"
+        "e.stopPropagation()},true);p.addEventListener('stock',()=>seen.push('p'));stock(p,{bubbles:true});out(seen)", ["body"]),
+    "listener-of-both-phases": (STOCK + "const t=new EventTarget(),f=()=>seen.push(1);t.addEventListener('stock',f);t.addEventListener('stock',f,true);"
+        "stock(t);t.removeEventListener('stock',f);stock(t);out(seen.length)", 3),
+    "signal": (STOCK + "const c=new AbortController(),t=new EventTarget(),f=()=>seen.push('called');t.addEventListener('stock',f,{signal:c.signal});"
+        "stock(t);c.abort();stock(t);t.addEventListener('stock',()=>seen.push('too late'),{signal:c.signal});stock(t);out(seen)", ["called"]),
+    "load-of-an-element": ("const seen=[],l=document.createElement('link');l.rel='stylesheet';l.href='/a.css';"
+        "document.addEventListener('load',e=>seen.push('document '+e.target.rel),true);"
+        "l.addEventListener('load',e=>{seen.push('link '+e.eventPhase);out(seen)});document.head.append(l)", ["document stylesheet", "link 2"]),
+    "select-value": ("const s=document.createElement('select');s.innerHTML='<option value=a>Pear<option>Plum';const seen=[s.value];"
+        "for(const value of ['Plum','a','none']){s.value=value;seen.push(s.value)}out(seen)", ["a", "Plum", "a", ""]),
+    "parsed-fragment": ("const d=text=>new DOMParser().parseFromString(text,'text/html');"
+        "out([d('<b>x</b> y').documentElement.outerHTML,d('x').body.textContent,d('').body.textContent])",
+        ["<html><head></head><body><b>x</b> y</body></html>", "x", ""]),
+    "svg-names": ("const d=document.createElement('div');d.innerHTML='<svg><linearGradient></linearGradient></svg>';const s=d.firstChild;"
+        "out([document.createElementNS('http://www.w3.org/2000/svg','path').tagName,s.tagName,s.nodeName,s.firstChild.tagName,d.tagName])",
+        ["path", "svg", "svg", "linearGradient", "DIV"]),
+    "node-iterator": ("const d=document.createElement('div'),seen=[];d.innerHTML='<b>1</b><!--c--><u>x</u><i>2</i>';"
+        "const it=document.createNodeIterator(d,133,null);let n;"
+        "while(n=it.nextNode()){seen.push(n.nodeName);if(['U','#comment'].includes(n.nodeName))n.remove()}out([seen,d.innerHTML])",
+        [["DIV", "B", "#text", "#comment", "U", "I", "#text"], "<b>1</b><i>2</i>"]),
+    "tree-walker-moves": ("const d=document.createElement('div');d.innerHTML='<b>1</b><!--c--><i>2</i>';const w=document.createTreeWalker(document,129),"
+        "step=()=>w.nextNode()?.nodeName??null;w.currentNode=d;const kept=w.currentNode===d;"
+        "out([kept,step(),step(),step(),step(),w.currentNode.nodeName])", [True, "B", "#comment", "I", None, "I"]),
+    "live-children": ("const d=document.createElement('div'),c=d.children,n=d.childNodes;d.append('a',document.createElement('i'));"
+        "const grown=[c.length,n.length,c[0]===d.lastChild];d.textContent='';out([grown,c.length,n.length,c===d.children,n===d.childNodes])",
+        [[1, 2, True], 0, 0, True, True]),
+    "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
 
@@ -123,11 +197,56 @@ def test_browser_names_answer_as_pages_expect():
                 "headers": (("Content-Type", "text/plain"), ("Set-Cookie", "secret=1"))} if record["url"].endswith("/data") else None
 
     # WHEN the capture runs
-    captured, found, expected = answers(NAMES, fetch=fetch)
+    captured, found, expected = answers({name: row for name, row in NAMES.items() if name not in STEP_7}, fetch=fetch)
     # THEN each name gives the expected values, nothing is left open, and each incomplete surface is named once
     assert (found, captured["capture_status"], captured["errors"], captured["pending"], requests) == (
         expected, "partial", [{"category": name, "resource_url": None} for name in ("inline_style_only", "ephemeral_storage_only")],
         IDLE, ["https://site.test/data"]), "a missing or wrong name stops the whole page"
+
+
+step_7 = pytest.mark.xfail(strict=True, reason="step 7")
+
+
+@pytest.mark.parametrize("row", [
+    *(pytest.param(NAMES[name], id=name, marks=step_7) for name in STEP_7),
+    *(pytest.param(row, id=name, marks=step_7) for name, row in DOM_REPAIRS.items()),
+])
+def test_name_or_dom_behavior_follows_the_web_standard(row):
+    # GIVEN a page with the smallest use of one name or one behavior of the document
+    # WHEN the capture runs it alone
+    captured, found, expected = answers({"row": row})
+    # THEN the page gets the value that a browser gives, and nothing fails or stays open
+    assert (found, captured["errors"], captured["pending"]) == (expected, [], IDLE), "the page must go on as in a browser"
+
+
+@step_7
+def test_listener_that_dispatches_its_own_event_without_end_keeps_the_page():
+    # GIVEN a listener that sends its own event again each time
+    script = ("const t=new EventTarget();let n=0;t.addEventListener('stock',()=>{n++;t.dispatchEvent(new Event('stock'))});"
+              "t.dispatchEvent(new Event('stock'));out(n>1)")
+    # WHEN the capture runs it
+    captured, text = capture(script)
+    # THEN the script goes on after the full stack, as in a browser, and the receipt names one failed callback
+    assert (text, captured["capture_status"], captured["errors"], captured["pending"]) == (
+        "true", "partial", [{"category": "javascript_callback_failed", "resource_url": None}], IDLE), \
+        "endless nesting may fail a listener but must not end the engine"
+
+
+@step_7
+def test_import_map_gives_modules_their_addresses():
+    # GIVEN a page whose modules use names that only its import map explains, one of them by its beginning
+    source = ('<html><body><p>pending</p><script type="importmap">{"imports":{"stock":"/lib/stock.js","tools/":"/lib/"}}</script>'
+              '<script type="module">import {name} from "stock";const {unit}=await import("tools/unit.js");'
+              'document.querySelector("p").textContent=name+" "+unit</script></body></html>')
+    modules = {"https://site.test/lib/stock.js": b"export const name='Rope'", "https://site.test/lib/unit.js": b"export const unit='40 m'"}
+    asked = []
+    # WHEN the capture runs them
+    captured = render(source, "https://site.test/", lambda request: (asked.append(request["url"]), {
+        "status": 200, "final_url": request["url"], "headers": (("Content-Type", "text/javascript"),), "body": modules[request["url"]]})[1],
+        time.monotonic() + 10, soft_window=5)
+    # THEN each name is requested at its mapped address and the page shows both values
+    assert (captured["html"], captured["capture_status"], captured["errors"], asked) == (
+        source.replace(">pending<", ">Rope 40 m<"), "settled", [], list(modules)), "modules must load through the import map of the page"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"
