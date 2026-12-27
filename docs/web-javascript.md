@@ -4,7 +4,7 @@ When BrewDoc runs the scripts of a web page, what its engine supports, and why a
 
 ## The engine
 
-BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both come with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Many pages that build their content with scripts need more than this engine:** on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages), recorded on 26 December 2026, BrewDoc finds 64 of 112 facts (0.12.1: 4). We developed with these pages, so expect less on others.
+BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both come with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Many pages that build their content with scripts need more than this engine:** on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages), recorded on 26 December 2026 and replayed offline, BrewDoc finds 64 of 112 facts and 0.12.1 finds 4. The linked live test measured 0.12.0, also 4. We developed with these pages, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
@@ -55,7 +55,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - A script waits for the answer of a worker or a database, or loads a font. A mere test for these functions does not count.
 - A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
-- A visible text still says only `Loading` or `Please wait`. If scripts never started, it counts in a main section under 1,000 characters.
+- A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started, it counts in a main section under 1,000 characters.
 - Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
@@ -77,7 +77,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `page_redirect_not_followed`: A script opened another address (`location.href = …`). The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](#other-languages) that a script used
-- `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page an earlier state with more text was converted
+- `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page an earlier state was converted, because the last one had no content
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
@@ -115,13 +115,13 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Area | Supported |
 |---|---|
 | Scripts | Classic scripts, modules, static and dynamic imports, import maps |
-| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those that the server sends (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`. Forms, tables, events of every kind. Form checks know `required` and messages of the page. `XPathEvaluator` knows only the question of htmx |
+| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those that the server sends (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, handlers written as attributes, such as `onload`. Forms, tables, events of every kind. Form checks know `required` and messages of the page. `XPathEvaluator` knows only the question of htmx |
 | Built-ins | Scripts may change built-in functions, as polyfills do. That changes only what they see themselves, not what BrewDoc reads, reports or requests. `window` is the global object |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD, answers as text, JSON, bytes, `Blob` or document. See [Requests of scripts](#requests-of-scripts) |
-| Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
-| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
+| Address | `location.hash`, `history` with steps back and forward inside the page, `URL` as in browsers, `<base>` |
+| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel` and `postMessage` (messages arrive before promise callbacks that wait), `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages) get neutral forms. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
@@ -179,8 +179,8 @@ These headers stop a request:
 | The time is over | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
 | With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
-| Scripts fill an empty page and later nearly empty it, or stop at a limit | The state that showed the most text. `partial` with `content_not_confirmed` |
-| Scripts of an empty page show less than half of its summary for search engines, and not twice as much text | The summary, or the hidden text that React sent with the page. `partial` |
+| Scripts fill an empty page, but its last state is empty, a loading label or a notice, or they stop at a limit | The earlier state that showed the most text, if it is no notice. `partial` with `content_not_confirmed` |
+| Scripts of an empty page show an error or ask to sign in, or fail without a new number, and show less than half of its summary for search engines | The summary, or the hidden text that React sent with the page. `partial` |
 | Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary for search engines, else refused by that name |
 | The page needs more than 150 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, or breaks a safety rule | Refused |

@@ -239,6 +239,10 @@ WRITE = '<script>document.getElementById("rows").textContent="Station 9"</script
 RECORD = ('<article><p id="catalog">%s</p><header><h1>Salem</h1></header><section hidden><h2>About</h2></section></article>'
           "<footer>About</footer>")
 MODULE, DEFER, APP = ('<script %s src="/boot.js"></script>' % kind for kind in ("type=module", "defer", ""))
+OTHER_LABELS = ("Wird geladen", "Daten werden geladen\u2026", "Lade Daten...", "Laden\u2026", "Bitte warten", "Chargement en cours", "Chargement des prix\u2026",
+                "Veuillez patienter\u2026", "Cargando", "Cargando precios...", "Por favor, espere", "Carregando\u2026", "A carregar", "Aguarde\u2026",
+                "\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430\u2026", "\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u0442\u0441\u044f",
+                "\u041f\u043e\u0436\u0430\u043b\u0443\u0439\u0441\u0442\u0430, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435")
 PRELOAD = "<app-root></app-root>" + '<link rel="modulepreload" href="/chunk.js">' * 3
 CONTACT = '<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class="list"></div></main>'
 LONG = "Lisbon to Porto costs 25 EUR. " * 12
@@ -283,10 +287,16 @@ STARTUP = {
     "loading label without scripts": auto(None, "<main><p>Loading...</p></main>"),
     "loading label beside a tracker": auto(None, "<p>Loading...</p><script src=https://www.google-analytics.com/a.js></script>"),
     "loading label below a short text": auto("sparse", "<div>Shop</div><p>Loading\u2026</p>" + APP),
+    "loading labels in other languages": auto("shell", "".join("<p>%s</p>" % text for text in OTHER_LABELS) + APP),
+    "foreign label over a written place": auto("shell", "<main><p id=rows>Wird geladen\u2026</p></main>" + WRITE),
+    "foreign label below a heading": auto("shell", "<main><h1>Preise</h1><p>Lade Preise\u2026</p></main>" + APP),
     "loading label beside 400 characters": auto("sparse", "<main><p>%s</p><span>Loading</span></main>" % LONG + APP),
     "loading label beside 1,000 characters": auto(None, "<main><p>%s</p><span>Loading</span></main>" % (LONG * 3) + APP),
     "heading and button about loading": auto(None, "<main><h1>Loading</h1><p>Lisbon.</p><button>Loading</button></main>" + APP),
     "place beside 300 characters": auto(None, "<main><p>%s</p><div class=list></div></main>" % LONG + APP),
+    **{"ordinary text: " + text: auto(None, "<main><p>%s</p></main>" % text + APP) for text in (
+        "Laden", "Lade", "Chargement", "\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430", "Laden der Woche...", "Das Auto wird geladen",
+        "Cargando la mochila con agua", "Esperem.")},
     "only a tracker": auto(None, CONTACT + "<script src=https://www.google-analytics.com/a.js></script>"),
     "only an inline script": auto(None, CONTACT + "<script>1</script>"),
     "place outside main": auto(None, "<main><p>Lisbon.</p></main><footer><div class=list></div></footer>" + APP),
@@ -630,6 +640,10 @@ FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"><
     pytest.param("recaptcha", BOXED % ("g-recaptcha", "www.google.com/recaptcha/api.js"), id="recaptcha-box-with-a-late-script"),
     pytest.param("hcaptcha", BOXED % ("h-captcha", "js.hcaptcha.com/1/api.js"), id="hcaptcha-box-with-a-late-script"),
     pytest.param("cloudflare", BOXED % ("cf-turnstile", "challenges.cloudflare.com/turnstile/v0/api.js"), id="turnstile-box-with-a-late-script"),
+    pytest.param(None, "<h1>How checks work</h1><p>A check sets _cf_chl_opt or gokuProps, adds __cf_chl_f_tk or loads "
+                 "/.well-known/ddos-guard/check.js.</p>", id="article-about-checks"),
+    pytest.param("ddos-guard", '<p>One moment.</p><script src="/.well-known/ddos-guard/js-challenge/index.js"></script>', id="ddos-guard-script"),
+    pytest.param("aws-waf", '<p>One moment.</p><script>window.gokuProps={"key":"a"}</script>', id="aws-settings"),
     pytest.param("cloudflare", '<p>A verificar se é humano.</p><form action="/?__cf_chl_f_tk=a"></form>'
                  '<script>window._cf_chl_opt={cType:"managed"}</script>', id="cloudflare-form-in-another-language"),
     pytest.param(None, '<p>Fares.</p><script>window.__CF$cv$params={r:"a"};tag.src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"</script>',

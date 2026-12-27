@@ -21,7 +21,7 @@ NAMES = {
         "dispatchEvent(new Event('stock'));window.dispatchEvent(new Event('stock'));addEventListener('load',()=>out([count,"
         "...['addEventListener','removeEventListener','dispatchEvent'].map(name=>(0,eval)(name)===window[name])]))", [1, True, True, True]),
     "fresh-history": ("out([history.length,history.state,location.pathname,typeof history.go,typeof history.back,typeof history.forward])",
-        [1, None, "/", "undefined", "undefined", "undefined"]),
+        [1, None, "/", "function", "function", "function"]),
     "fresh-name": ("const initial=window.name;window.name=42;out([initial,typeof name,name,window.name])", ["", "string", "42", "42"]),
     "fresh-width": ("const seen=[typeof window.innerWidth,window.innerWidth,globalThis.innerWidth];window.innerWidth=320;seen.push(innerWidth);"
         "innerWidth=480;out([...seen,window.innerWidth])", ["number", 1024, 1024, 320, 480]),
@@ -206,6 +206,51 @@ COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extend
 ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
          "seen=[],see=()=>seen.push(d.textContent);")
 DOM_REPAIRS = {
+    "endless-animation": ("const a=document.body.animate([],{duration:10,iterations:Infinity});a.onfinish=()=>out('finished');"
+        "setTimeout(()=>out([a.playState,a.currentTime>=100]),100)", ["running", True]),
+    "stream-ends": ("(async()=>{const seen=[],of=(...parts)=>new ReadableStream({start(c){parts.forEach(part=>c.enqueue(part));c.close();"
+        "try{c.enqueue(0)}catch(e){seen.push(e.name)}}}),all=async stream=>{const parts=[];try{for await(const part of stream)parts.push(part)}"
+        "catch(e){parts.push(e.message)}return parts};const [a,b]=of('a','b').tee();a.cancel();seen.push(await all(b));"
+        "seen.push(await all(of(1).pipeThrough(new TransformStream({flush(){throw new Error('flush')}}))));const log=[],fails=text=>new ReadableStream("
+        "{pull(c){c.error(new Error(text))}}),keep=new WritableStream({write(part){log.push(part)},abort(e){log.push(e.message)}});"
+        "await of('c').pipeTo(keep,{preventClose:true});await fails('one').pipeTo(keep,{preventAbort:true}).catch(()=>{});await of('d').pipeTo(keep,"
+        "{preventClose:true});await fails('two').pipeTo(keep).catch(e=>log.push('caught '+e.message));seen.push(log,"
+        "await all(of(new Uint8Array([104,195]),new Uint8Array([169])).pipeThrough(new TextDecoderStream())));out(seen)})()",
+        ["TypeError", ["a", "b"], "TypeError", [1, "flush"], "TypeError", "TypeError", "TypeError", ["c", "d", "two", "caught two"], ["h", "\u00e9"]]),
+    "used-response": ("(async()=>{const r=new Response('a');await r.text();try{r.clone()}catch(e){out([e.name,new URLSearchParams({q:'a~b'}).toString()])}})()",
+        ["TypeError", "q=a%7Eb"]),
+    "abort-reasons": ("(async()=>{const s=AbortSignal.timeout(1),c=new AbortController();await new Promise(done=>setTimeout(done,9));c.abort();"
+        "out([s.reason,c.signal.reason].map(e=>[e.name,e.code,e instanceof DOMException]).concat(new Request('/',null).method))})()",
+        [["TimeoutError", 23, True], ["AbortError", 20, True], "GET"]),
+    "encode-into": ("const to=new Uint8Array(4),e=new TextEncoder();out([e.encodeInto('a\u00e9\u20ac',to),[...to],e.encodeInto('a\\ud83d\\ude00',new Uint8Array(5))])",
+        [{"read": 2, "written": 3}, [97, 195, 169, 0], {"read": 3, "written": 5}]),
+    "defined": ("customElements.define('d-d',class extends HTMLElement{});const d=document.createElement('div');d.innerHTML='<d-d></d-d><e-e></e-e><p></p>';"
+        "document.body.append(d);out([...d.querySelectorAll(':defined')].map(e=>e.localName))", ["d-d", "p"]),
+    "closed-tree": ("const h=document.createElement('div'),seen=[];document.body.append(h);const s=h.attachShadow({mode:'closed'});s.innerHTML='<b></b>';"
+        "for(const node of [s.firstChild,h])node.addEventListener('q',e=>seen.push(e.composedPath().length));"
+        "s.firstChild.dispatchEvent(new Event('q',{bubbles:true,composed:true}));out(seen)", [7, 5]),
+    "compare-text": ("out([['z','\u00e9','e','f','E','\u00c9'].sort((a,b)=>a.localeCompare(b)).join(''),'a'.localeCompare('B'),"
+        "'a10'.localeCompare('a9',undefined,{numeric:true}),'a'.localeCompare('\u00e1','en',{sensitivity:'base'})])",
+        ["eE\u00e9\u00c9fz", -1, 1, 0]),
+    "many-messages": ("const c=new MessageChannel();let next=0,sorted=true;c.port1.onmessage=e=>{sorted&&=e.data===next++;if(next===400)out(sorted)};"
+        "for(let n=0;n<400;n++)c.port2.postMessage(n)", True),
+    "history-steps": ("(async()=>{const seen=[],step=()=>new Promise(done=>setTimeout(done,20)),hash=url=>new URL(url).hash;onpopstate=e=>seen.push(['pop',e.state,"
+        "location.search+location.hash]);addEventListener('hashchange',e=>seen.push(['hash',hash(e.oldURL),hash(e.newURL)]));"
+        "history.pushState({n:1},'','?p=1');location.hash='x';seen.push(history.state,history.length);await step();history.back();seen.push('later');"
+        "await step();history.go(-1);await step();history.go(9);history.forward();await step();history.pushState(3,'','?p=3');"
+        "location.replace('#y');await step();seen.push(history.length);onpopstate=null;history.go(-2);await step();out([seen,location.href,history.state])})()",
+        [[["pop", None, "?p=1#x"], None, 3, ["hash", "", "#x"], "later", ["pop", {"n": 1}, "?p=1"], ["hash", "#x", ""], ["pop", None, ""],
+          ["pop", {"n": 1}, "?p=1"], ["pop", None, "?p=3#y"], ["hash", "", "#y"], 3], "https://site.test/", None]),
+    "handler-attributes": ("window.seen=[];const d=document.createElement('div');d.innerHTML='<a href=\"/x\" onclick=\"seen.push(event.type,this.tagName,"
+        "tagName,typeof getElementById);return false\">x</a><b onclick=\"seen.push(1)\"></b>';document.body.append(d);const [a,b]=d.children,"
+        "f=()=>seen.push('f');a.addEventListener('click',e=>seen.push(e.defaultPrevented));a.click();b.addEventListener('click',()=>seen.push('l'));"
+        "b.click();b.onclick=()=>seen.push(2);b.click();b.setAttribute('onclick','seen.push(3)');b.click();seen.push(b.onclick.name);"
+        "b.removeAttribute('onclick');b.click();b.onclick=f;b.addEventListener('click',f);b.click();b.onclick=null;b.click();out([...seen,b.onclick])",
+        ["click", "A", "A", "function", True, 1, "l", 2, "l", 3, "l", "onclick", "l", "l", "f", "f", "l", "f", None]),
+    "body-handlers": ("window.seen=[];window.done=out;const add=name=>()=>seen.push(name);document.addEventListener('DOMContentLoaded',add('ready'));document.body.onresize="
+        "add('size');dispatchEvent(new Event('resize'));seen.push(window.onresize===document.body.onresize);document.body.setAttribute('onload',"
+        "'seen.push(this===window,event.type);setTimeout(()=>done(seen))');addEventListener('load',add('listener'))",
+        ["size", True, "ready", True, "load", "listener"]),
     "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
         "e=>seen.push(name+' '+e.eventPhase),capture);on('body',document.body);on('body-capture',document.body,true);on('p',p);"
         "on('p-capture',p,{capture:true});on('window-capture',window,true);stock(p,{bubbles:true});out(seen)",
@@ -460,7 +505,7 @@ def test_name_or_dom_behavior_follows_the_web_standard(row):
 
 @pytest.mark.parametrize("script", [
     pytest.param("const t=new EventTarget();let n=0;t.addEventListener('stock',()=>{n++;t.dispatchEvent(new Event('stock'))});"
-                 "t.dispatchEvent(new Event('stock'));out(n>1)", id="listener-without-end"),
+                 "t.dispatchEvent(new Event('stock'));out(n===64)", id="listener-without-end"),
     pytest.param("customElements.define('x-row',class extends HTMLElement{connectedCallback(){throw new Error('no stock')}});"
                  "const row=document.createElement('x-row');document.body.append(row);out(row.isConnected);row.remove()", id="custom-element"),
 ])

@@ -43,6 +43,27 @@ def fallback_receipt(path, out, regions, *, tables=0):
                 article_fallback=True, article_share=1.0)
 
 
+STORY = " ".join(["The long story of the day."] * 30)
+
+
+def named_blocks(kept, *names):
+    """Build a row whose main holds one numbered block per `class` or `id`, which all stay or are all left out."""
+    facts = ["Fact %d" % number for number in range(len(names))]
+    blocks = "".join("<div %s><p>%s</p></div>" % pair for pair in zip(names, facts))
+    shown = [STORY, *facts] if kept else [STORY]
+    return "<main><p>%s</p>%s</main>" % (STORY, blocks), "\n\n".join(shown), len(shown), 0, False
+
+
+LINES = " ".join(["Open daily."] * 30)
+
+
+def cards(kept, before, card, shown, after="<div>%s</div>" % LINES):
+    """Build a row whose main holds four equal linked cards before other text, which stay or are left out."""
+    texts = [text for text in (before, *[shown] * 4 * kept, after.split(">")[1].split("<")[0]) if text]
+    parts = ["<p>%s</p>" % before if before else "", "<div>%s</div>" % (card * 4), after]
+    return "<main>%s</main>" % "".join(parts), "\n\n".join(texts), "\n\n".join(texts).count("\n\n") + 1, 0, False
+
+
 # name: (source, body, text regions, tables, whether the whole page stands in for a missing or small article).
 PAGES = {
     "main beats an article outside it": ('<article><p>Out</p></article><main><h1>Title</h1><p>Prose</p></main><p>Out</p>',
@@ -121,6 +142,32 @@ PAGES = {
         '<section id="related-work" class="level2"><h2>Works</h2></section>'
         '<div id="footer" class="section"><h2>Footer</h2></div><section class="related"><p>Next</p></section></main>',
         "The long story of cookies and other works\n\n#### Cookies\n\n#### Works\n\n#### Footer", 4, 0, False),
+    "posts and products of WordPress with a tag or a category named like furniture": named_blocks(
+        True, 'class="post-1 post type-post hentry category-social tag-cookies"', 'class="product product_cat-cookies"',
+        'class="post comments-open"', 'class="content-sidebar-wrap"', 'class="hentry has-sidebar"', 'class="tax-tags"'),
+    "content of Drupal, MediaWiki, Sphinx, MkDocs and Docusaurus named with a furniture word": named_blocks(
+        True, 'class="node node--type-share"', 'class="layout-two-sidebars"', 'class="mw-content vector-toc-available"',
+        'class="admonition-share admonition"', 'id="http.cookies.Morsel"', 'class="md-content md-content--no-footer"',
+        'class="docItemCol with-toc"', 'id="cookies" class="admonition note"', 'class="page page--sidebar"'),
+    "content with Bootstrap, Tailwind or own names that hold a furniture word": named_blocks(
+        True, 'class="card-footer"', 'class="modal-example"', 'class="lg:pr-[var(--sidebar)] group/sidebar"',
+        'class="bg-footer"', 'class="content with-sidebar"', 'class="share-price"', 'class="plan recommended"',
+        'class="cookie-recipe"', 'id="social-security" class="chapter"', 'id="related-work"', 'class="informed-consent"'),
+    "furniture with a compound name": named_blocks(
+        False, 'class="share-buttons"', 'class="block post__related-posts"', 'class="sharedaddy sd-sharing-enabled"',
+        'class="cookie-banner"', 'id="footerWidgets"', 'id="sidebar-1"', 'class="social_links"', 'class="entry-footer"',
+        'class="comments-area"', 'class="gdpr-cookie-consent"', 'class="newsletter-signup"'),
+    "parts of text, tables and headings with a furniture name": (
+        '<main><p>' + STORY + '</p><article class="tags"><p>Post</p></article><dl><dt id="http.cookies">Class</dt>'
+        '<dd class="share">Meaning</dd></dl><ul><li id="tags">Entry</li></ul><h2 id="cookies">Cookies</h2>'
+        '<p id="footer">Clause</p><div id="social"><h3>Social</h3><p>Chapter</p></div>'
+        '<table class="tags"><tr><th>Tag</th></tr><tr><td class="share">b</td></tr></table></main>',
+        STORY + "\n\nPost\n\nClass\n\nMeaning\n\n- Entry\n\n#### Cookies\n\nClause\n\n##### Social\n\nChapter\n\n"
+        "| Tag |\n| --- |\n| b |", 9, 1, False),
+    "main beside a chapter with a furniture word in its name": (
+        '<main><h1>Goods</h1>' + '<div>Lens for 100</div>' * 9 + '</main><div class="share-price"><p>'
+        + 'How to choose. ' * 6 + '</p></div>',
+        "\n\n".join(["### Goods", *["Lens for 100"] * 9, " ".join(["How to choose."] * 6)]), 11, 0, True),
     "named blocks with most of the text": (
         '<main><p>Story</p><div class="sidebar"><p>First</p></div><div class="related"><p>Other</p></div></main>',
         "Story\n\nFirst\n\nOther", 3, 0, False),
@@ -138,17 +185,36 @@ PAGES = {
         '<main><p>Story</p></main><div hidden id="S:0"><p>Even</p><template id="B:1"></template></div>'
         '<div hidden id="S:1"><p>Odd</p><template id="B:0"></template></div>', "Story\n\nEven\n\nOdd", 3, 0, True),
     "cards inside the article": (
-        '<article><p>The story of the day is long</p><div>'
+        '<article><p>' + STORY + '</p><div>'
         + '<div><h3><a href="/n">Next</a></h3><p>Go on</p></div>' * 3 + '</div><ul>'
         + '<li><h3>Step</h3><p>Do</p></li>' * 3 + '</ul></article>',
-        "The story of the day is long\n\n" + "\n\n".join(["- ##### Step\n\n  Do"] * 3), 7, 0, False),
+        STORY + "\n\n" + "\n\n".join(["- ##### Step\n\n  Do"] * 3), 7, 0, False),
+    "related articles below an article": cards(
+        False, STORY, '<div><h3><a href="/n">Next</a></h3><p>Go on</p></div>', ""),
+    "products above a long text about them": cards(
+        True, "", '<div><h3><a href="/p">Lens</a></h3><p>100 EUR, ships today</p></div>',
+        "##### [Lens](/p)\n\n100 EUR, ships today", "<p>%s</p>" % STORY),
+    "category page with a short introduction": cards(
+        True, " ".join(["All lenses."] * 8), '<div><h3><a href="/p">Lens</a></h3><p>' + "Good in the dark " * 2 + '</p></div>',
+        "##### [Lens](/p)\n\nGood in the dark Good in the dark"),
+    "team page": cards(
+        True, "The people", '<div><img alt="Ann" src="a.png"><h3><a href="/a">Ann Lee</a></h3><p>Head of the lab</p></div>',
+        "![Ann](a.png)\n\n##### [Ann Lee](/a)\n\nHead of the lab"),
+    "search results": cards(
+        True, "4 results", '<div><h3><a href="/r">Rain</a></h3><p>It rained in the north and ...</p></div>',
+        "##### [Rain](/r)\n\nIt rained in the north and ..."),
+    "front page of news in two rows with a line between": (
+        '<main>' + '<p>%s</p>'.join(['<div>' + '<article><h2><a href="/n">News</a></h2><p>It rained and ...</p></article>' * 4
+                                     + '</div>'] * 2) % " ".join(["Read it here."] * 8) + '<div>' + LINES + '</div></main>',
+        ("\n\n" + " ".join(["Read it here."] * 8) + "\n\n").join(["\n\n".join(["#### [News](/n)\n\nIt rained and ..."] * 4)] * 2) + "\n\n" + LINES,
+        18, 0, False),
     "questions with a link in the answer inside the article": (
-        '<article><p>The story of the day is long</p><div>' + '<div><h3>Why?</h3><p>See <a href="/n">it</a></p></div>' * 3
-        + '</div></article>', "The story of the day is long" + "\n\n##### Why?\n\nSee [it](/n)" * 3, 7, 0, False),
+        '<article><p>' + STORY + '</p><div>' + '<div><h3>Why?</h3><p>See <a href="/n">it</a></p></div>' * 3
+        + '</div></article>', STORY + "\n\n##### Why?\n\nSee [it](/n)" * 3, 7, 0, False),
     "list of tools with a sentence each inside the article": (
-        '<article><p>The best tools of the year in one long list</p><div>'
+        '<article><p>' + STORY + '</p><div>'
         + '<div><h2><a href="/t">Tool</a></h2><p>It works.</p></div>' * 3 + '</div></article>',
-        "The best tools of the year in one long list" + "\n\n#### [Tool](/t)\n\nIt works." * 3, 7, 0, False),
+        STORY + "\n\n#### [Tool](/t)\n\nIt works." * 3, 7, 0, False),
     "short text before the only title": (
         '<main><p>News</p><div><p>1 May</p><h1>Rain in the north</h1></div><p>It rained all day in the north</p></main>',
         "### Rain in the north\n\nIt rained all day in the north", 2, 0, False),

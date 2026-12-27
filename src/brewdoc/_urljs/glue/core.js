@@ -53,7 +53,6 @@
     promiseThen(promise, value => { last(); return value; }, reason => { last(); throw reason; });
   const encodeURL = encodeURIComponent;
   const hasOwn = Function.call.bind(Object.prototype.hasOwnProperty);
-  const primitive = Symbol.toPrimitive;
   const create = Object.create.bind(Object);
   const entries = Object.entries.bind(Object);
   const ownNamesOf = Object.keys.bind(Object);

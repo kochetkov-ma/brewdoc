@@ -38,7 +38,7 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acqui
                               _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
                               _sheet_url, _shows_loading, _snapshot)
 from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for
-from brewdoc._urlnotice import only_notice
+from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_target,
@@ -1118,17 +1118,25 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, final_url, (), before=check, sheets=rendered_styles, scripting=True, route_url=route_url,
                     require_content=implicit and snapshot_kind in ("initial_html_timeout_fallback",
                                                                    *QUOTA_LABELS.values()))
-                if fullest and before.kind == "shell" and check.kind in (None, "shell"):
-                    # A shell had nothing to lose, so the state that showed the most text stands for a later empty one.
-                    source, route_url = fullest["html"], fullest.get("route_url", final_url)
-                    rendered_styles = styles.copy() if styles else styles
-                    check = _page_check(source, final_url, (), before=before, sheets=rendered_styles, scripting=True,
-                                        route_url=route_url)
-                    if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
-                        acquisition["errors"] = [error for error in acquisition["errors"] if error["category"] != snapshot_kind]
-                        acquisition["error_count"] -= 1
-                        snapshot_kind = "javascript_dom"
-                    _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
+                def shows_content(html: str, route: str) -> bool:
+                    """Tell whether a state of the page after its scripts holds something to read."""
+                    return holds_content(_snapshot(html, final_url, sheets=styles and styles.copy(), scripting=True,
+                                                   route_url=route)[0], route)
+
+                if fullest and before.kind == "shell" and (
+                        check.kind == "shell" or check.kind is None and not shows_content(source, route_url)):
+                    # A shell had nothing to lose, so an earlier state with content stands for a last one without.
+                    earlier_route = fullest.get("route_url", final_url)
+                    earlier_styles = styles.copy() if styles else styles
+                    earlier = _page_check(fullest["html"], final_url, (), before=before, sheets=earlier_styles, scripting=True,
+                                          route_url=earlier_route)
+                    if earlier.kind is None and shows_content(fullest["html"], earlier_route):
+                        source, route_url, rendered_styles, check = fullest["html"], earlier_route, earlier_styles, earlier
+                        if snapshot_kind != "javascript_dom":  # The note that the original page is used is no longer true.
+                            acquisition["errors"] = [error for error in acquisition["errors"] if error["category"] != snapshot_kind]
+                            acquisition["error_count"] -= 1
+                            snapshot_kind = "javascript_dom"
+                        _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                 if before.sparse:
                     gain = loading = False
                     if check.kind is None:
@@ -1160,7 +1168,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         page = _snapshot(source, final_url, sheets=rendered_styles and rendered_styles.copy(),
                                          scripting=True, route_url=route_url)[0]
                         notice, content = only_notice(page, route_url), _shell_content(static)
-                        if content and (notice or not _stands_for(page, content[0])):
+                        if content and (notice or not _stands_for(page, content[0], acquisition["capture_status"] == "settled")):
                             check = before
                         elif notice:
                             raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,

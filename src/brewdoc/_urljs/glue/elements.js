@@ -185,10 +185,13 @@
     for (let index = 0; index < over.length; index++) try { over[index].animation.finish(); } catch (reason) { fail(reason); }
   };
   class Animation extends DOMEventTarget {
-    playState = 'idle'; startTime = null; playbackRate = 1; onfinish = null; oncancel = null; id = ''; #end;
-    finished = new NativePromise(resolve => { this.#end = resolve; });
+    playState = 'idle'; startTime = null; playbackRate = 1; onfinish = null; oncancel = null; id = ''; #end; #finished;
     ready = promiseResolve(this);
     constructor(effect = null) { super(); this.effect = effect; }
+    // Made only when asked for, because an open promise counts as unfinished work, and an endless animation never ends.
+    get finished() {
+      return this.#finished ??= this.playState === 'finished' ? promiseResolve(this) : new NativePromise(resolve => { this.#end = resolve; });
+    }
     get currentTime() { return this.playState === 'idle' ? null : clock - (this.startTime ?? clock); }
     set currentTime(value) { this.startTime = clock - asNumber(value); }
     play() {
@@ -204,7 +207,7 @@
     finish() {
       if (this.playState !== 'running') return;
       this.playState = 'finished';
-      this.#end(this);
+      this.#end?.(this);
       tell(this, 'finish', { currentTime: this.currentTime, timelineTime: clock });
     }
     cancel() { this.playState = 'idle'; }

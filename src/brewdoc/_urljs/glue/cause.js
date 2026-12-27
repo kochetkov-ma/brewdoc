@@ -76,7 +76,6 @@
   }]);
   new Error();
   applyFunction(engineHook, Error, [trace]);
-  globalThis.__smallUntrace = () => applyFunction(engineHook, Error, [undefined]);
   defineProperty(Error, 'prepareStackTrace', { configurable: true, enumerable: false,
     get() { return pageHook; }, set(value) { pageHook = value; } });
 

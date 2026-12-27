@@ -35,7 +35,7 @@
     static abort(reason) { const signal = new AbortSignal(); stop(signal, reason); return signal; }
     static timeout(delay) {
       const signal = new AbortSignal();
-      setTimer(() => stop(signal, error('TimeoutError', 'signal timed out')), delay);
+      setTimer(() => stop(signal, new DOMException('signal timed out', 'TimeoutError')), delay);
       return signal;
     }
     static any(signals) {
@@ -47,7 +47,7 @@
       return result;
     }
   }
-  function stop(signal, reason = error('AbortError', 'request aborted')) {
+  function stop(signal, reason = new DOMException('request aborted', 'AbortError')) {
     if (signal.aborted) return;
     signal.aborted = true;
     signal.reason = reason;
@@ -64,7 +64,8 @@
     #signal;
     // Libraries look for it on the prototype before they pass a signal on.
     get signal() { return this.#signal; }
-    constructor(input, options = {}) {
+    constructor(input, options) {
+      options ??= {};
       const from = input instanceof Request ? input : { url: new URL(input, pageDocument.baseURI).href };
       this.url = from.url;
       this.method = upperCase(asString(options.method ?? from.method ?? 'GET'));
@@ -114,7 +115,8 @@
     return true;
   }
 
-  function fetch(input, options = {}, xhr = null, base = requestBase()) {
+  function fetch(input, options, xhr = null, base = requestBase()) {
+    options ??= {};
     if (input instanceof Request) { options = new Request(input, options); input = options.url; }
     const written = asString(input);
     let address = written;
