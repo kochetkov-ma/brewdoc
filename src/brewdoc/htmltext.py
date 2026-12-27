@@ -48,6 +48,7 @@ _COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpd
 _FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
                           "topic"})
 _FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
+_PARAGRAPH = 80                                        # fewer characters are a label or a note
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
 _ELEMENT_LIMIT = 200_000
@@ -952,6 +953,25 @@ def _furniture(roots: list, landmarks: dict) -> set:
     return found if 2 * cut <= text else set()
 
 
+def _misses_prose(body, roots: list, landmarks: dict, page_text: int) -> bool:
+    """Tell a selection beside which more text stands in long paragraphs than in it, a fifth of the page or more."""
+    names, chosen = _FURNITURE_NAMES | _COMMENT_NAMES, {root.mem_id for root in roots}
+    around = {parent.mem_id for root in roots for parent in _ancestors(root)}
+    prose, pending = [0, 0], [(body, False)]
+    while pending:
+        node, inside = pending.pop()
+        inside = inside or node.mem_id in chosen
+        if (node.tag in ("-text", "-comment", "a", "aside", "footer") or _dropped(node) or _page_landmark(node, landmarks)
+                or not inside and node.mem_id not in around and _names(node) & names):
+            continue
+        if node.tag == "p":
+            size = _text_size(node, landmarks)
+            prose[inside] += size if size >= _PARAGRAPH else 0
+        else:
+            pending.extend((child, inside) for child in _children(node))
+    return prose[0] > prose[1] and 5 * prose[0] >= page_text
+
+
 def _aside_table_article(body, tables: dict):
     """Keep a sole article with a multirow data table, excluding its surrounding sidebar."""
     for table in body.css("body > aside > article > table"):
@@ -1069,8 +1089,9 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         _show_streamed(body)
     heading, roots = _article_roots(body, landmarks) if article and visible else ([], [])
     page_text = _text_size(body, landmarks) if article and visible else 0
-    if 2 * sum(_text_size(root, landmarks) for root in heading + roots) < page_text:
-        heading, roots = [], []                        # a selection this small is no main text
+    if (2 * sum(_text_size(root, landmarks) for root in heading + roots) < page_text
+            or roots and _misses_prose(body, roots, landmarks, page_text)):
+        heading, roots = [], []                        # the main text is not, or not only, in this selection
     for root in roots:
         _skip_navigation(root, landmarks)
     if article and visible and (cuts := _furniture(roots or [body], landmarks)):

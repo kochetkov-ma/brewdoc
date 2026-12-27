@@ -87,6 +87,13 @@ PAGES = {
     "article without visible text": ('<article><p hidden>H</p><blockquote><p hidden>x</p></blockquote></article><p>Out</p>',
                                      "Out", 1, 0, True),
     "article below half of the page": ('<article><p>Card</p></article><p>Story</p>', "Card\n\nStory", 2, 0, True),
+    "large main without the paragraphs": (
+        '<main><h1>Goods</h1>' + '<div>Lens for 100</div>' * 9 + '</main><div><p>' + 'How to choose. ' * 6 + '</p></div>',
+        "\n\n".join(["### Goods", *["Lens for 100"] * 9, " ".join(["How to choose."] * 6)]), 11, 0, True),
+    "side box and comments beside a main without paragraphs": (
+        '<main><h1>Goods</h1>' + '<div>Lens for 100</div>' * 20 + '</main><aside><p>' + 'About us. ' * 9 + '</p></aside>'
+        '<div class="comments"><p>' + 'Good lens. ' * 9 + '</p></div>',
+        "\n\n".join(["### Goods", *["Lens for 100"] * 20]), 21, 0, False),
     "blocks of links inside the article": (
         '<article><p>The story</p><div><p><a href="/a">More</a></p></div><p>See <a href="/b">here</a></p></article>',
         "The story\n\nSee [here](/b)", 2, 0, False),

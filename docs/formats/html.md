@@ -42,8 +42,10 @@ Caption: Florence's weekly lesson timetable
 1. It takes every visible `<main>`. If there is none, it takes the outer `<article>` elements.
 2. A single `<h1>` before the content stays as the title. Menus with links inside the content are left out.
 3. When the articles are only small cards of a larger page, the part of the page around them is kept.
-4. When nothing fits, or the content found holds less than half of the page text, the whole page is printed and the receipt says `"article_fallback": true`.
-
+4. The whole page is printed and the receipt says `"article_fallback": true` when:
+   - nothing fits,
+   - the content found holds less than half of the page text, or
+   - more text stands in long paragraphs outside it than inside, at least a fifth of the page text.
 5. These blocks in the content are left out, also when the whole page is printed:
    - Blocks that are at least 80% links, except on a page that is a list of links itself.
    - Rows of three or more short cards, each with a link and a picture or heading, with the same exception.
