@@ -928,6 +928,24 @@ def _is_card_row(node, measures: dict) -> bool:
             and all(size <= 600 and marks & _LINK and marks & _LABEL for _tag, size, _links, marks in cards))
 
 
+def _before_title(root, measures: dict, text: int) -> set:
+    """Find the blocks that stand wholly before the only `h1` of `root`, by `mem_id`, if they hold a fifth or less."""
+    titles = [title for title in root.css("h1") if measures.get(title.mem_id, _NOTHING)[0]]
+    if len(titles) != 1:
+        return set()
+    found, size, node = set(), 0, titles[0]
+    while node.mem_id != root.mem_id:
+        around = _children(node.parent)
+        before = around[:[child.mem_id for child in around].index(node.mem_id)]
+        # Loose text would lose the words that a link or an emphasis holds.
+        if not any(child.tag == "-text" and child.text().strip() for child in before):
+            shown = {child.mem_id for child in before if child.mem_id in measures}
+            found |= shown
+            size += sum(measures[number][0] for number in shown)
+        node = node.parent
+    return found if 5 * size <= text else set()
+
+
 def _furniture(roots: list, landmarks: dict) -> set:
     """Find the outermost blocks of `roots` that are no main text, by `mem_id`.
     A block with over half of the text is searched inside; blocks that together hold as much all stay."""
@@ -936,16 +954,16 @@ def _furniture(roots: list, landmarks: dict) -> set:
     found, cut, is_list = set(), 0, 2 * links >= text
     names = _FURNITURE_NAMES if any(map(_is_forum, roots)) else _FURNITURE_NAMES | _COMMENT_NAMES
     for root, measures in measured:
-        pending = _children(root)
+        early, pending = _before_title(root, measures, text), _children(root)
         while pending:
             node = pending.pop()
             size, linked, marks = measures.get(node.mem_id, _NOTHING)
             if not size:
                 continue
-            if 2 * size <= text and node.tag in _SECTIONS and (
+            if 2 * size <= text and (node.mem_id in early or node.tag in _SECTIONS and (
                     node.tag in ("aside", "footer") or not marks & _TITLE and _names(node) & names
                     or not is_list and (node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size
-                                        or _is_card_row(node, measures))):
+                                        or _is_card_row(node, measures)))):
                 found.add(node.mem_id)
                 cut += size
             else:

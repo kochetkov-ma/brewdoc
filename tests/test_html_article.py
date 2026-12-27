@@ -118,6 +118,15 @@ PAGES = {
         + '<div><h3>Next</h3><p>Go <a href="/n">on</a></p></div>' * 3 + '</div><ul>'
         + '<li><h3>Step</h3><p>Do</p></li>' * 3 + '</ul></article>',
         "The story of the day is long\n\n" + "\n\n".join(["- ##### Step\n\n  Do"] * 3), 7, 0, False),
+    "short text before the only title": (
+        '<main><p>News</p><div><p>1 May</p><h1>Rain in the north</h1></div><p>It rained all day in the north</p></main>',
+        "### Rain in the north\n\nIt rained all day in the north", 2, 0, False),
+    "loose line before the only title": (
+        '<main><p>News</p><div>By <b>Ann</b><h1>More rain</h1></div><p>It rained all day in the north</p></main>',
+        "By **Ann**\n\n### More rain\n\nIt rained all day in the north", 3, 0, False),
+    "long text before the only title": (
+        '<main><p>It rained all day in the north</p><h1>More rain</h1><p>Tomorrow</p></main>',
+        "It rained all day in the north\n\n### More rain\n\nTomorrow", 3, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 

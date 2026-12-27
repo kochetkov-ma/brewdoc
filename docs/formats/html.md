@@ -51,6 +51,7 @@ Caption: Florence's weekly lesson timetable
    - Rows of three or more short cards, each with a link and a picture or heading, with the same exception.
    - `<footer>` and `<aside>`, and blocks whose `id` or `class` names them as such: footer, sidebar, related, share, newsletter, cookie and similar words. A named block with an `<h1>` stays.
    - Reader comments, except on a forum or a page of questions and answers.
+   - Text before the only `<h1>`, such as a date or a category, when it is at most a fifth of the content.
 
    They all stay when they hold more than half of the content. Otherwise the receipt adds `link lists and page furniture left out by --article: 3` to `not_carried`.
 
