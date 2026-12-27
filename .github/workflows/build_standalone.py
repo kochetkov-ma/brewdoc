@@ -49,12 +49,22 @@ UNUSED_PROCESS_MODULES = tuple(f'multiprocessing.{name}' for name in (
     'forkserver', 'managers', 'pool', 'popen_fork', 'popen_forkserver', 'popen_spawn_posix', 'popen_spawn_win32', 'queues',
     'resource_tracker', 'sharedctypes', 'spawn', 'synchronize'))
 UNUSED_HOOK = 'pyi_rth_multiprocessing'  # prepares exactly those modules at every start
+
+
+def foreign_modules(system: str) -> dict[str, list[str]]:
+    """Name the modules that only another system runs, each with its reviewed importers, which check the system first."""
+    # The collected list of all brewdoc modules counts as an import of _standalone.py.
+    rows = {'truststore._macos': ('Darwin', ['truststore._api']), 'truststore._windows': ('Windows', ['truststore._api']),
+            'brewdoc._urljs.windows': ('Windows', ['_standalone.py', 'brewdoc._urljs.native', 'brewdoc.htmljs'])}
+    return {name: importers for name, (owner, importers) in rows.items() if owner != system}
+
+
 # Third-party modules, then standard modules for servers, tests, archives, debugging, or with a working replacement.
 UNUSED_MODULES = ('selectolax.parser', 'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', 'xml.sax', 'pprint', 'py_compile',
                   'tracemalloc', '_pickle', '_uuid', '_pydatetime', '_pydecimal', 'importlib._bootstrap', 'importlib._bootstrap_external',
-                  *UNUSED_PROCESS_MODULES)
+                  *UNUSED_PROCESS_MODULES, *foreign_modules(platform.system()))
 # Reviewed imports of those modules: no conversion runs them, or Python itself already provides the module (importlib).
-UNUSED_IMPORTERS = {**dict.fromkeys(UNUSED_PROCESS_MODULES, ['multiprocessing.context']),
+UNUSED_IMPORTERS = {**foreign_modules(platform.system()), **dict.fromkeys(UNUSED_PROCESS_MODULES, ['multiprocessing.context']),
                     'multiprocessing.forkserver': ['multiprocessing', 'multiprocessing.context', 'multiprocessing.util'],
                     'multiprocessing.resource_tracker': ['multiprocessing', 'multiprocessing.util'],
                     'multiprocessing.spawn': ['multiprocessing.context', 'pyi_rth_multiprocessing.py'],

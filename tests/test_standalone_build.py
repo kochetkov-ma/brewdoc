@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import platform
 import random
 import stat
 import struct
@@ -234,7 +235,9 @@ excluded module named multiprocessing.resource_tracker - imported by multiproces
 excluded module named multiprocessing.forkserver - imported by multiprocessing (delayed), multiprocessing.util (delayed), \
 multiprocessing.context (delayed)
 """ + "".join(f"excluded module named multiprocessing.{name} - imported by multiprocessing.context (delayed)\n" for name in (
-        "managers", "pool", "popen_fork", "popen_forkserver", "popen_spawn_posix", "popen_spawn_win32", "queues", "sharedctypes", "synchronize"))
+        "managers", "pool", "popen_fork", "popen_forkserver", "popen_spawn_posix", "popen_spawn_win32", "queues", "sharedctypes", "synchronize")) + "".join(
+        f"excluded module named {name} - imported by {', '.join(f'{importer} (delayed)' for importer in importers)}\n"
+        for name, importers in BUILDER.foreign_modules(platform.system()).items())
     review = "Review the importers of excluded modules: "
     rows = {"reviewed": ("", report, "accepted"),
             "new importer": ("", report.replace("shutil (delayed)", "shutil (delayed), brewdoc.epub (top-level)"), review + "tarfile"),
@@ -247,6 +250,15 @@ multiprocessing.context (delayed)
     actual["new exclusion"] = refusal(BUILDER.check_freeze, "", report)
     # THEN a module that conversions could miss stops the build by name
     assert actual == {**{name: row[-1] for name, row in rows.items()}, "new exclusion": review + "msvcrt"}, "exclusions must stay harmless"
+
+
+def test_each_bundle_leaves_out_only_the_modules_of_other_systems():
+    # GIVEN the modules that serve one system each
+    windows, macos = ["truststore._windows", "brewdoc._urljs.windows"], ["truststore._macos"]
+    # WHEN each system asks for the modules of the others
+    actual = {system: sorted(BUILDER.foreign_modules(system)) for system in ("Linux", "Darwin", "Windows")}
+    # THEN Windows keeps its script worker, and Windows and macOS keep their certificate check
+    assert actual == {"Linux": sorted(windows + macos), "Darwin": sorted(windows), "Windows": macos}, "HTTPS and scripts need them"
 
 
 def test_linux_bundle_keeps_its_promised_c_library(tmp_path, monkeypatch):
