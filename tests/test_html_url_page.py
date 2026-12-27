@@ -577,3 +577,43 @@ def test_full_receipt_keeps_every_entry_about_the_whole_page():
     assert ([error["category"] for error in acquisition["errors"]], acquisition["error_count"]) == (
         ["script_resource_failed"] * 13 + ["capture_timeout", "csp_policy_unsupported", "content_not_confirmed"], 32), \
         "a reader must see why the page is in doubt"
+
+
+step_4 = pytest.mark.xfail(strict=True, reason="step 4")
+SETTINGS = "<main><h1>Explore projects</h1><p>42 projects match.</p></main><script>window.gon={address:'%s'}</script>"
+FRAME = '<h1>One moment</h1><p>Confirm that you are human.</p><iframe src="%s"></iframe>'
+
+
+@pytest.mark.parametrize("decision,body", [
+    pytest.param(None, SETTINGS % "https://www.recaptcha.net/recaptcha/api.js", id="recaptcha-in-settings", marks=step_4),
+    pytest.param(None, SETTINGS % "https://js.hcaptcha.com/1/api.js", id="hcaptcha-in-settings", marks=step_4),
+    pytest.param(None, SETTINGS % "https://challenges.cloudflare.com/turnstile/v0/api.js", id="turnstile-in-settings", marks=step_4),
+    pytest.param(None, SETTINGS % "https://a1.us-east-1.token.awswaf.com/a1/challenge.js", id="aws-in-settings", marks=step_4),
+    pytest.param(None, '<h1>Forms</h1><p>We use <a href="https://www.hcaptcha.com/">hcaptcha.com</a>.</p>', id="link-to-a-captcha", marks=step_4),
+    pytest.param("recaptcha", FRAME % "https://www.google.com/recaptcha/api2/anchor?k=1", id="recaptcha-frame"),
+    pytest.param("hcaptcha", FRAME % "//newassets.hcaptcha.com/captcha/v1/a/static/hcaptcha.html", id="hcaptcha-frame"),
+    pytest.param("cloudflare", FRAME % "https://challenges.cloudflare.com/turnstile/v0/b", id="turnstile-frame"),
+    pytest.param("recaptcha", '<p>Confirm.</p><script src="https://www.recaptcha.net/recaptcha/api.js"></script>', id="recaptcha-script"),
+])
+def test_only_the_address_of_a_script_or_frame_names_a_captcha(decision, body):
+    # GIVEN a short page with a captcha address in its settings, a link, a script or a frame
+    # WHEN it is checked
+    found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto").kind
+    # THEN only an address that the page loads counts
+    assert found == decision, "a captcha address in plain text must not refuse a readable page, and a loaded one must"
+
+
+@pytest.mark.parametrize("starts,body", [
+    pytest.param("shell", '<div class="page"></div><script src="/app.js"></script>', id="mount-without-a-name", marks=step_4),
+    pytest.param("shell", '<div class="page"><div></div></div><script async src="/app.js"></script>', id="nested-mount", marks=step_4),
+    pytest.param("shell", '<script type="module" src="/app.js"></script>', id="script-alone", marks=step_4),
+    pytest.param(None, '<div class="page"></div>', id="no-script"),
+    pytest.param(None, '<div class="page"></div><script type="application/json" src="/data.json"></script>', id="data-only"),
+    pytest.param(None, "<p>%s</p>" % LONG + '<script src="/app.js"></script>', id="readable-page"),
+])
+def test_page_without_readable_text_starts_the_scripts_it_links(starts, body):
+    # GIVEN a page with or without readable text and with or without a linked script
+    # WHEN Auto checks it
+    found = _page_check("<html><body>%s</body></html>" % body, PAGE, (), render_js="auto").kind
+    # THEN an empty page that links a script needs it
+    assert found == starts, "an empty page must start its linked scripts instead of being refused as unreadable"

@@ -33,7 +33,9 @@ def shown(monkeypatch, body, after, mode="always", **capture):
     ('<app-root></app-root><script type="module" src="/boot.js"></script>', "Station 9\n"),
     ('<article><p id="rows">Loading <!-- -->Salem<!-- -->…</p><h1>Salem</h1></article>'
      '<script>setTimeout(()=>{document.getElementById("rows").textContent="Station 9"},50)</script>', "Station 9\n\n# Salem\n"),
-], ids=["module-fills-a-mount", "late-write-over-a-label"])
+    pytest.param('<div class="page"><app-root></app-root></div><script async src="/boot.js"></script>', "Station 9\n",
+                 marks=pytest.mark.xfail(strict=True, reason="step 4")),
+], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text"])
 def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, text):
     # GIVEN a page whose only record comes from its script
     boot = ok((("Content-Type", "text/javascript"),), b'document.querySelector("app-root").textContent="Station 9"')
