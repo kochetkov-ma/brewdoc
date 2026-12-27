@@ -5,6 +5,7 @@ import ctypes
 import importlib.metadata
 import importlib.util
 import platform
+import re
 import sys
 import threading
 import time
@@ -71,7 +72,16 @@ _EMPTY_ATTRIBUTES = frozenset('''allowfullscreen allowpaymentrequest async autof
     controls default defer disabled draggable formnovalidate hidden id ismap itemscope loop multiple muted nomodule novalidate
     open playsinline readonly required reversed selected style truespeed'''.split())
 _PLAIN_TEXT = frozenset(('script', 'style', 'title', 'textarea'))
+LONE_SURROGATE = re.compile('[\ud800-\udfff]')
 _ESCAPES = str.maketrans({'<': '&lt;', '>': '&gt;', '&': '&amp;', '\xa0': '&#160;'})
+
+
+def _decoded(data):
+    """Decode engine text; half of a character pair, as `slice` can leave it, becomes U+FFFD as in a browser."""
+    try:
+        return data.decode('utf-8')
+    except UnicodeDecodeError:
+        return LONE_SURROGATE.sub('\ufffd', data.decode('utf-8', 'surrogatepass'))
 
 
 def _library() -> ctypes.CDLL:
@@ -429,7 +439,7 @@ class Context:
         try:
             if size.value > 8 * 1024 * 1024:
                 raise NativeError('native string bytes exceeded', resource=True)
-            return ctypes.string_at(pointer, size.value).decode('utf-8') if read else size.value
+            return _decoded(ctypes.string_at(pointer, size.value)) if read else size.value
         finally:
             self.lib.JS_FreeCString(self.context, pointer)
 

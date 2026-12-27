@@ -90,3 +90,43 @@ def test_page_code_reaches_no_function_of_the_host():
     # THEN it found nothing, and only the host answered
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], asked) == (
         "sent ", [SITE + "first", SITE + "second"]), "a page must never answer its own request"
+
+
+def read_page(body, **options):
+    """Return the first paragraph, the state and categories, and the addresses asked with their methods and headers."""
+    asked = []
+
+    def fetch(request):
+        """Record a request and answer it."""
+        asked.append((request["url"], request.get("method", "GET"), request.get("headers", {})))
+        return {"status": 200, "headers": (), "final_url": request["url"], "body": b"sent"}
+
+    captured = render("<html><body><p>start</p>%s</body></html>" % body, SITE, fetch, time.monotonic() + 40, soft_window=5, **options)
+    return (re.search("<p.*?>(.*?)</p>", captured["html"], re.S)[1], captured["capture_status"],
+            [error["category"] for error in captured["errors"]], asked)
+
+
+ASKED = "<script>const p=document.querySelector('p'),show=text=>p.textContent=text;%s</script>"
+SENT = "fetch('/data',%s).then(answer=>answer.text()).then(show,error=>show(String(error)))"
+
+
+@pytest.mark.parametrize("code,expected", [
+    pytest.param("String.prototype.toUpperCase=()=>({});" + SENT % "{}", ("sent", "settled", [], [(SITE + "data", "GET", {})]), id="method-object"),
+    pytest.param("Object.fromEntries=()=>[];" + SENT % "{headers:{b:'2',a:1}}",
+                 ("sent", "settled", [], [(SITE + "data", "GET", {"a": "1", "b": "2"})]), id="headers-list"),
+    pytest.param(SENT % "{mode:{toString:()=>'cors'},credentials:new String('omit'),redirect:['follow']}",
+                 ("sent", "settled", [], [(SITE + "data", "GET", {})]), id="option-objects"),
+    pytest.param("Array.prototype.sort=()=>7;Map.prototype.forEach=()=>{};" + SENT % "{headers:{a:'1'}}",
+                 ("sent", "settled", [], [(SITE + "data", "GET", {"a": "1"})]), id="changed-containers"),
+    pytest.param("show('Word \\u{1F600}'.slice(0,6)+' end')", ("Word \ufffd end", "settled", [], []), id="half-pair-in-text"),
+    pytest.param("p.title='\\ud83d';show('kept')", ("kept", "settled", [], []), id="half-pair-in-attribute"),
+    pytest.param("fetch('/data?q=\\ud83d').then(answer=>answer.text()).then(show)",
+                 ("sent", "settled", [], [(SITE + "data?q=\ufffd", "GET", {})]), id="half-pair-in-address"),
+    pytest.param("const s=document.createElement('script');s.text='show(\"\\ud83d kept\")';document.body.append(s)",
+                 ("\ufffd kept", "settled", [], []), id="half-pair-in-script"),
+])
+def test_odd_values_of_a_page_reach_the_host_as_plain_text(code, expected):
+    # GIVEN a page whose changed built-ins, options or cut texts give the host other values than text
+    # WHEN it is captured
+    # THEN each value becomes the text that a browser would use, and the page is kept
+    assert read_page(ASKED % code) == expected, "one odd value must not cost the page"

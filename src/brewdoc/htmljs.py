@@ -836,7 +836,7 @@ def _worker(channel, parent_pid):
 
 def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
-    from ._urljs.native import Context, NativeError, process_memory
+    from ._urljs.native import LONE_SURROGATE, Context, NativeError, process_memory
     started = time.monotonic()
     soft_end = started + soft_window
     errors = []
@@ -914,6 +914,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             if reached:
                 raise NativeError('page limit exceeded', resource=True, fallback=reached)
             return value
+        def records(name, *args):
+            """Read records of the page runtime; its JSON escapes half of a character pair, which no request can carry."""
+            text = call(name, *args)
+            found = json.loads(text)
+            return json.loads(LONE_SURROGATE.sub('\ufffd', json.dumps(found, ensure_ascii=False))) if '\\ud' in text else found
         def inspect_pending(timers=None):
             """Observe actual pending work without running completion callbacks."""
             if timers is None:
@@ -925,7 +930,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def first_cause(stop, unfinished):
             """Return what stopped the page first; a stop of the whole capture is the last candidate."""
             native.blame_rejections()
-            found = json.loads(call('Cause', int(unfinished)))
+            found = records('Cause', int(unfinished))
             if found is None:
                 return cause('limit', stop) if stop else None
             if found['column'] and found['file'] in ran:
@@ -1029,7 +1034,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def scripts(*, initial=False):
             """Execute each discovered accepted script once; no source fetch starts after the soft window."""
             nonlocal unfetched
-            found = json.loads(call('Scripts'))
+            found = records('Scripts')
             if not found:
                 return 0
             # Resolve this entire discovery batch against the same base, even after an inline push.
@@ -1105,7 +1110,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             work = STEP_US * native.steps + 1000 * REQUEST_MS * requested
             now = float(call('Clock', 1000 * jump + work - spent))
             jump, spent = 0, work
-            queue = json.loads(call('Requests'))
+            queue = records('Requests')
             for queued in queue:
                 # Unserved requests and their promises stay pending in the receipt.
                 if time.monotonic() >= soft_end:
