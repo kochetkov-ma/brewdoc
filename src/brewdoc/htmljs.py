@@ -20,7 +20,7 @@ from urllib.parse import urljoin, urlsplit
 
 from .common import BrewdocError
 from ._standalone import child_command
-from ._urljs import GLUE_FILES, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_STACK, glue_source
+from ._urljs import GLUE_FILES, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, THREAD_STACK, glue_source
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _header, _refused_header, _remaining, _script_kind,
@@ -41,7 +41,6 @@ STEP_US = 20
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer'))
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
-STACK_LIMIT = SCRIPT_STACK + 262144
 _KEEP_BELOW = 56 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False
@@ -231,7 +230,7 @@ def _verify_stack():
         size, guard = stack_size.value, status == 0 and guard_size.value > 0
     else:
         raise BrewdocError('JS guarded thread platform unsupported')
-    if not STACK_LIMIT - 16384 <= size <= STACK_LIMIT or not guard:
+    if not THREAD_STACK - 16384 <= size <= THREAD_STACK or not guard:
         raise BrewdocError('JS effective guarded stack prerequisite unavailable')
 
 
@@ -332,7 +331,7 @@ def _guarded_call(function, *, protect=False, probe=False):
     """Run native work entirely on one verified bounded operating-system stack."""
     if sys.platform == 'win32':
         from ._urljs.windows import guarded_call
-        return guarded_call(function, STACK_LIMIT)
+        return guarded_call(function, THREAD_STACK)
     result, failure = [], []
     def invoke():
         """Check the effective thread stack before creating native state."""
@@ -347,7 +346,7 @@ def _guarded_call(function, *, protect=False, probe=False):
         except Exception as exc:
             failure.append(exc)
     # musl can report page padding as usable stack. Keep the effective bound unchanged.
-    previous = threading.stack_size(STACK_LIMIT - 16384 if sys.platform == 'darwin' or _MUSL else STACK_LIMIT)
+    previous = threading.stack_size(THREAD_STACK - 16384 if sys.platform == 'darwin' or _MUSL else THREAD_STACK)
     try:
         thread = threading.Thread(target=invoke)
         thread.start()
