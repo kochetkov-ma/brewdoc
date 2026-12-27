@@ -1128,7 +1128,8 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         heading, roots = [], []                        # the main text is not, or not only, in this selection
     layouts = _table_layouts(body, {root.mem_id for root in roots})
     data = {table.mem_id for table, (*_, layout, _reached) in layouts.items() if not layout}
-    if article and visible and (cuts := _furniture(roots or [body], landmarks, data)):
+    menus = set() if roots else landmarks.get("skipped", set())
+    if article and visible and (cuts := _furniture(roots or [body], landmarks, data) | menus):
         landmarks.setdefault("skipped", set()).update(cuts)
         tally["article_cuts"] = len(cuts)
     tables = _prepare_tables(layouts, landmarks)

@@ -16,6 +16,8 @@ from test_html import (ARTICLE_OMISSION, HTML_OMISSIONS, LINKS_OMISSION, expecte
                        expected_refusal, supported_html)
 from test_html_url import RAN_ENGINE, expected_url_success
 
+CUT = "link lists and page furniture left out by --article: 1"
+
 
 def article_refusal(path, reason):
     """Pin the complete failure receipt with the article disclosure."""
@@ -276,6 +278,10 @@ def without_links(document, receipt):
                  id="selected-without-links"),
     pytest.param('<p>Unmarked prose</p>', [], lambda path, out: (
         expected_document(path, "Unmarked prose\n", 1), fallback_receipt(path, out, 1)), id="whole-page"),
+    pytest.param('<main><nav><a href="/m">Menu</a></nav><p>Hi</p></main><p>Unmarked prose</p>', [], lambda path, out: (
+        expected_document(path, "Hi\n\nUnmarked prose\n", 2).replace(
+            "- " + HTML_OMISSIONS[-1] + "\n", "- " + HTML_OMISSIONS[-1] + "\n- " + CUT + "\n"),
+        dict(fallback_receipt(path, out, 2), not_carried=[*HTML_OMISSIONS, CUT])), id="whole-page-without-its-menu"),
 ])
 def test_article_cli_replaces_the_output_file_and_prints_one_receipt(tmp_path, capsys, source, flags, expected):
     # GIVEN a page and an older output file
