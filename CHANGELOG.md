@@ -2,11 +2,11 @@
 
 What changed for users in each version of BrewDoc, newest first.
 
-Every version number from 0.5.0 on links to its full release notes and downloads. Older ones share a link.
+Every version number from 0.9.1 on links to its full release notes and downloads. Older versions share one link.
 
 ## 0.13.0 (draft, not released)
 
-- `--article` leaves out link lists, cards, footers, side boxes, share buttons, cookie notices and, outside forums, comments. It shows hidden text of React sites.
+- `--article` leaves out link lists, cards, footers, side boxes, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.
 - `--article` uses the whole page when it finds less than half of the text. Receipt: `article_share`, the share kept.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
@@ -61,10 +61,11 @@ Every version number from 0.5.0 on links to its full release notes and downloads
 - A saved web page takes about 30% less processor work than in 0.11.1. We measured 50 real pages, and each needs at least 23% less. A page whose scripts run longer can take more.
 - BrewDoc loads only the reader of the format it converts, so small files need less work.
 - Large files need less memory: an `.xlsb` with 2 million cells about 580 instead of 1,950 MiB.
-- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. The package itself grew from 0.87 to 1.05 MB.
+- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. The package itself grew from 0.87 to 1.05 MB, because it holds these parts and larger readers.
 - Standalone downloads are about half as large. The Linux one needs glibc 2.28 or newer, as in RHEL 8.
 - Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.
 - npm works with Node.js 24.21 to 26. HTML and web pages work with Python 3.15.
+- New documentation: one short page per topic.
 
 ## [0.11.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1) (2026-12-22)
 
@@ -81,7 +82,7 @@ Every version number from 0.5.0 on links to its full release notes and downloads
 
 ## [0.10.1](https://github.com/kochetkov-ma/brewdoc/tree/v0.10.1) (2026-12-19)
 
-- The PyPI package includes the engine for scripts.
+- The Python package includes the engine for scripts. Only published on PyPI.
 
 ## [0.10.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.10.0) (2026-12-19)
 
@@ -99,42 +100,20 @@ Every version number from 0.5.0 on links to its full release notes and downloads
 - Word and PowerPoint keep all characters, such as Japanese or Arabic text.
 - HTML keeps powers such as `10²⁴`. In PDF tables a raised note number is no longer read as a negative value.
 
-## [0.9.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.0) (2026-12-15)
+## [0.9.0 and earlier](https://github.com/kochetkov-ma/brewdoc/releases)
 
-- `--fetch-css` leaves out text that a page's style sheets hide.
-- PDF: all characters are kept, and tables keep empty fields, merged labels and header rows.
-- More web apps convert.
-
-## [0.8.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.8.0) (2026-10-27)
-
-- A source report for all 15 formats lists links, scripts, macros and attachments, and lets you save each part.
-- Workbook cells keep their real position.
-
-## [0.7.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.1) (2026-10-19)
-
-- Pages that need a browser convert at least their built-in summary.
-- `--url` uses the certificates of the operating system.
-
-## [0.7.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.0) (2026-10-19)
-
-- `--render-js auto` runs scripts only where they are needed.
-- Captcha, login and empty script pages are refused by name.
-- `--no-links` drops link addresses. Mislabelled character sets are repaired.
-
-## [0.6.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.6.0) (2026-10-18)
-
-- Cleaner Markdown, `--body-only`.
-- `--url` also reads PDF, Office and other documents.
-- `--article` keeps the whole page when it finds no article.
-
-## [0.5.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.5.0) (2026-10-14)
-
-- New formats: ODT, ODP, EML, Markdown and text.
-
-## [0.4.1 and earlier](https://github.com/kochetkov-ma/brewdoc/releases)
-
-- 0.4.1: limits for Office packages. 0.4.0: `--article`.
-- 0.3.0 to 0.3.3: EPUB, `--url`, downloads for Windows, macOS and Linux, npm packages.
-- 0.2.0: PDF, Word, PowerPoint, workbooks and HTML.
+- 0.9.0 (2026-12-15): `--fetch-css` leaves out text that a page's style sheets hide. PDF: all characters are kept, and tables keep empty fields, merged labels and header rows. More single-page web apps convert.
+- 0.8.0 (2026-10-27): A source report for all 15 formats lists links, scripts, macros and attachments, and lets you save each part. Workbook cells keep their real position.
+- 0.7.1 (2026-10-19): Pages that need a browser convert at least their built-in summary. `--url` uses the certificates of the operating system.
+- 0.7.0 (2026-10-19): `--render-js auto` runs scripts only where they are needed. Captcha, login and empty script pages are refused by name. `--no-links` drops link addresses. Mislabelled character sets are repaired.
+- 0.6.0 (2026-10-18): Cleaner Markdown with few escapes, and `--body-only`. `--url` also reads PDF, Office and other documents. `--article` keeps the whole page when it finds no article.
+- 0.5.0 (2026-10-14): New formats: ODT, ODP, EML, Markdown and text.
+- 0.4.1 (2026-10-13): limits for Office packages.
+- 0.4.0 (2026-10-13): `--article`.
+- 0.3.3 (2026-10-13): package description only.
+- 0.3.2 (2026-10-12): npm packages, installation guide.
+- 0.3.1 (2026-10-11): downloads for Windows, macOS and Linux.
+- 0.3.0 (2026-10-11): EPUB and `--url`.
+- 0.2.0 (2026-10-11): PDF, Word, PowerPoint, workbooks and HTML.
 
 Up: [BrewDoc](README.md) · Next: [Installation](INSTALL.md)
