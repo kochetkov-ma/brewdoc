@@ -138,7 +138,7 @@ PAGES = {
     "content of Drupal, MediaWiki, Sphinx, MkDocs and Docusaurus named with a furniture word": named_blocks(
         True, 'class="node node--type-share"', 'class="layout-two-sidebars"', 'class="mw-content vector-toc-available"',
         'class="admonition-share admonition"', 'id="http.cookies.Morsel"', 'class="md-content md-content--no-footer"',
-        'class="docItemCol with-toc"'),
+        'class="docItemCol with-toc"', 'id="cookies" class="admonition note"', 'class="page page--sidebar"'),
     "content with Bootstrap, Tailwind or own names that hold a furniture word": named_blocks(
         True, 'class="card-footer"', 'class="modal-example"', 'class="lg:pr-[var(--sidebar)] group/sidebar"',
         'class="bg-footer"', 'class="content with-sidebar"', 'class="share-price"', 'class="plan recommended"',

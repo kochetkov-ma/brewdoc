@@ -49,7 +49,7 @@ Caption: Florence's weekly lesson timetable
 5. These blocks in the content are left out, also when the whole page is printed:
    - Blocks that are at least 80% links, except on a page that is a list of links itself. Blocks with code or a data table stay.
    - Rows of three or more short cards, each with a linked picture or heading, with the same exception. Entries without a picture that all end in a full sentence stay.
-   - `<footer>`, and blocks whose `id` or `class` names them as page furniture: footer, sidebar, related, share, newsletter, cookie and similar words. A named block with an `<h1>` stays. The `id` of a section does not count, because it often comes from the heading. Quotes stay whole.
+   - `<footer>`, and blocks with a `class` or `id` that names page furniture: footer, sidebar, related, share, newsletter, cookie and similar words. The whole name must fit: `share-buttons`, `post-footer` and `cookie-banner` do, `share-price`, `with-sidebar` and the WordPress class `tag-cookies` do not. An `id` counts only on a block without a class and without a heading, because document tools use it as a link target. Names of articles, list entries, tables and their cells do not count. A named block with an `<h1>` stays. Quotes stay whole.
    - Reader comments, except on a forum or a page of questions and answers.
    - Blocks with two or more form fields and at most 80 characters of text per field. Tick boxes and radio buttons do not count as fields.
    - Text before the only `<h1>`, such as a date or a category, when it is at most a fifth of the content.
@@ -90,6 +90,7 @@ body content outside the selected article or main subtree and navigation inside 
 - A table used for page layout prints as normal text, and the choice between data and layout can be wrong.
 - Repeated buttons and "read more" links can remain.
 - On pages without `<main>` and `<article>`, `--article` only leaves out the blocks of rule 5. Other text around the content stays.
+- `--article` still drops a block of real content whose whole class is a furniture word, such as `class="social"` on a portfolio entry.
 - `--article` can still drop text that stands outside a large `<main>` or `<article>`. Look at `article_share` and convert the page without `--article` when text is missing.
 
 ## Exact rules

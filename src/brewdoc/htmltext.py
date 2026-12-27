@@ -911,8 +911,11 @@ def _skip_navigation(root, landmarks: dict) -> None:
 
 
 def _names(node) -> set:
-    """Return the lower-case words of `class` and `id`."""
-    return {word for name in ("class", "id") for word in _words((node.attributes.get(name) or "")[:1000])}
+    """Return the lower-case words of `class` and `id`; the `id` of a section only repeats its heading."""
+    names = (node.attributes.get("class") or "")[:1000]
+    if node.tag != "section" and "section" not in names.split():
+        names += " " + (node.attributes.get("id") or "")[:1000]
+    return set(_words(names))
 
 
 def _words(name: str) -> list[str]:
@@ -921,22 +924,22 @@ def _words(name: str) -> list[str]:
 
 
 def _is_named(node, names: frozenset) -> bool:
-    """Tell a block with a whole class or `id` that is one of `names`, alone or with words for its place or shape.
-    The `id` of a paragraph, a section or a block with a heading is a link target made from the text."""
+    """Tell a block with a whole class or `id` that is one of `names`, alone or with general words around it.
+    An `id` on a paragraph, a section or a block with a class or a heading is a link target of a document tool."""
     def matches(name: str) -> bool:
         """Compare what is left of a name without its first and last general words."""
-        words = _words(name) if re.fullmatch("[A-Za-z0-9_-]+", name) else []
+        words = _words(name) if re.fullmatch("[A-Za-z0-9_-]{1,100}", name) and "--" not in name else []
         while words and words[0] in _NAME_STARTS:
             del words[0]
         while words and (words[-1] in _NAME_ENDS or words[-1].isdigit()):
             del words[-1]
         return bool(words) and names.issuperset(words)
 
-    classes = (node.attributes.get("class") or "")[:1000].split()
+    classes = (node.attributes.get("class") or "").split()
     return node.tag not in _CONTENT_TAGS and (
         any(map(matches, classes))
-        or node.tag not in ("p", "section") and "section" not in classes
-        and matches((node.attributes.get("id") or "")[:1000].strip())
+        or not classes and node.tag not in ("p", "section")
+        and matches((node.attributes.get("id") or "").strip())
         and not _holds(node, lambda child: child.tag in _HEADINGS))
 
 
