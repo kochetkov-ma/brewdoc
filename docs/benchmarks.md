@@ -86,7 +86,7 @@ Our goal for precision was 0.87. **Both sets miss it.** 2 more of the 414 pages 
 
 **We know these 60 pages and developed 0.13.0 with them, so expect less on others.** BrewDoc refuses 6 of the 20 script pages and passes one as complete with 1 of 6 facts.
 
-**On 30 script pages drawn by lot and hidden from the developer, 0.13.0 finds 68 of 150 facts, 0.12.1 32.** 9 pages are better, 2 worse. By our own rule [this is no proof](../benchmarks/results/0.13.0/sealed-script-pages/README.md) of a gain: it needs 10 to 2.
+**On 30 script pages drawn by lot and hidden from the developer, 0.13.0 finds 68 of 150 facts, 0.12.1 32.** 9 pages are better, 2 worse. By our own rule [this is no proof](../benchmarks/results/0.13.0/sealed-script-pages/README.md) of a gain: it needs 10 to 2. Both runs came before the last fixes.
 
 | Facts found | Static, of 109 | Mixed, of 112 | Script, of 112 |
 |---|---:|---:|---:|

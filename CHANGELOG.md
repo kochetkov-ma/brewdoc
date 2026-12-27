@@ -1,12 +1,12 @@
 # Changes
 
-What changed for users in each version, newest first.
+What changed for users, newest version first.
 
 Version numbers from 0.9.1 on link to full release notes and downloads.
 
 ## [0.13.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.13.0) (2026-12-27)
 
-Many more web pages that need scripts show their content: on 20 pages that we know 67 of 112 facts, before 4. Others still fail. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
+Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, before 4. On 30 drawn by lot it finds 68 of 150, before 32, and nothing on 15 of them: by our rule no proof of a gain. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
 **Cost:** 20 recorded pages that need scripts take 4.6 times the processor work of 0.12.1 in total, and 91 instead of 53 MiB of memory (median). Pages that run no scripts take about 5% more, local files about the same. [Measured](docs/speed.md)
 
@@ -20,32 +20,32 @@ Many more web pages that need scripts show their content: on 20 pages that we kn
 - More web pages start their scripts: those without readable text that link a script file or import a module, and those that show only `Loading...`, also beside a menu.
 - More web pages are `partial`: if they still show `Loading`, also in German, French, Spanish, Portuguese or Russian, or if scripts wait for a worker, a database or a font.
 - `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#why-a-capture-is-partial).
-- Fewer web pages are refused as a captcha: its address in the settings of a page does not count, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
+- Fewer web pages are refused as a captcha: its address in page settings does not count, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
 - After scripts ran, the text of closed `<details>` is printed too.
 
 **Web pages with scripts**
 
 - `first_cause` in the receipt names [what stopped a page first](docs/web-javascript.md#the-first-cause).
-- Small test pages built with Angular, Alpine, Lit, Stencil, SvelteKit and htmx now show the data that they request if they are empty at first. Beside other text the data can stay missing: try `--render-js always`. Components work inside each other, and content that a server puts into them is shown.
+- Small test pages built with Angular, Alpine, Lit, Stencil, SvelteKit and htmx now show the data that they request if they are empty at first. Beside other text the data can stay missing: try `--render-js always`. Components can be nested, and content that a server puts into them is shown.
 - Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests. They may change built-in functions and read web addresses as browsers do.
 - Scripts may send [their own headers](docs/web-script-reference.md#requests-of-scripts), to other sites only with permission. Cookies and logins are never sent: a request that asks for cookies goes out without them.
 - Scripts format numbers, money, dates and plurals in English, such as `$1,234.50`. [Other languages and time zones](docs/web-script-reference.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
 - Numbers that count up and parts that fade in show their last state. Lists that load more at their end show up to five more parts.
-- Pages with random numbers give the same Markdown each time.
-- Pages with core-js keep the class names of their elements. Old SVG links (`xlink:href`) and data packed twice with gzip are read.
+- Pages with random numbers always give the same Markdown.
+- Pages with core-js keep the class names of their elements. Old SVG links (`xlink:href`) and data gzipped twice are read.
 
 **Limits**
 
 - A web page may need 150 requests instead of 100. Broken answers now count against the 32 MiB in total. A too large data answer no longer costs the whole page.
 - Scripts may use 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256). [All limits](docs/limits.md#scripts)
-- A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.
+- A script that calls itself without end gets an error, as in a browser. Before, the page was refused.
 - With `--url`, the headers of an answer are [limited too](docs/limits.md#web-addresses). Addresses whose path starts with `//` are requested as written.
 
 **Installation**
 
 - Containers and servers without Python: [`install.sh`](INSTALL.md#containers) installs BrewDoc with one line on Debian, Ubuntu, Alpine, Amazon Linux and AlmaLinux. Or copy the program from the image `ghcr.io/kochetkov-ma/brewdoc`.
 - Downloads and npm packages for Linux ARM64 and for Alpine, x64 and ARM64. [Platforms](INSTALL.md#platforms)
-- `brewdoc --self-check` also runs a script of a web page. If BrewDoc finds no folder for temporary files, it says so.
+- `brewdoc --self-check` also runs a script of a web page. It says if there is no folder for temporary files.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
 

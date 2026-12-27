@@ -94,7 +94,7 @@ The program expects three more files in its folder:
 - `tranco/49PKX.zip`: the Tranco list named in the rules.
 - `known-hosts.txt`: the 6,452 hosts that we knew. We do not publish this list. It is checked against its SHA-256, so
   the program stops without it. [left-out.json](../results/0.13.0/sealed-script-pages/left-out.json) names the
-  190 of them that the draw reached.
+  190 hosts left out because of it.
 
 `node select.mjs` makes the first load, `--second-pass` the second one and `--pack FOLDER STRIKES.tsv` writes the set.
 It loads thousands of sites, and they have changed since: a new run gives other pages.

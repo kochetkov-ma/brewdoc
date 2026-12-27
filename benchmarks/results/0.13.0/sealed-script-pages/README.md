@@ -68,7 +68,11 @@ We looked at them after the result was fixed. **What we found does not change it
   of 4,045,640 bytes with more text in it. Both loads of 0.12.1 got the large one, both loads of 0.13.0 the small one.
   At 19:53 UTC we loaded the page five more times with each version. 0.12.1 got the large answer once, 0.13.0 twice. From
   the same answer both versions write the same Markdown, byte for byte.
-- **Page 19, `www.airchina.com.cn`: 0.13.0 loses text here.** 0.12.1 found one fact in both loads, 0.13.0 none. @@PAGE19@@
+- **Page 19, `www.airchina.com.cn`: 0.13.0 loses text here.** 0.12.1 found one fact in both loads, 0.13.0 none.
+  0.13.0 newly has the browser function `performance.measure`, but it did not know the names of loading steps such as
+  `navigationStart`. Next.js uses that name while it starts. It got an error, and the page was removed. 0.12.1 had no such
+  function, so the page skipped it. We fixed this after the opening and before the release. In the recording of the page the
+  fixed version finds one fact again, like 0.12.1. We did not load the live page again.
 
 ## How to read it
 
@@ -85,23 +89,28 @@ We looked at them after the result was fixed. **What we found does not change it
 ## The replay does not count
 
 When we chose the pages we also recorded them. Without a network 0.12.1 finds 26 facts in these recordings and 0.13.0 65,
-with 9 pages better and 1 worse. **This is not the result.** The program that opened the set, written before, gives the
-replay no part in the decision. It also is less exact: 0.13.0 sent requests on 12 pages that nobody had recorded.
+with 9 pages better and 1 worse. **This is not the result.** The program that opened the set was written before and gives
+the replay no part in the decision. That program is not public. The replay is also less exact: 0.13.0 sent
+requests on 12 pages that nobody had recorded.
 
 ## Limits
 
 - 30 pages are few. They are pages of the 100,000 most visited sites whose `robots.txt` permits programs, need no login
-  and show at least 150 words. At most 10 are of one class and 4 of one type of site. They do not stand for the whole web.
+  and show at least 150 words. The rules allow at most 10 of one class and 4 of one type of site. The 30 drawn pages keep to
+  that, but with the two reserves 5 are of the type software. They do not stand for the whole web.
 - One evening, one Mac with an M4 Max and 16 cores, one network. The computer was busy: its load was 2.6 to 15.9. BrewDoc has
   limits in real time, so a quiet computer can give other numbers.
 - 0.12.1 is the public package, 0.13.0 the release candidate, commit `897dce8`. The hashes are in `results.json`.
+- **The released 0.13.0 is not exactly the measured program.** After the opening we fixed the error of page 19 and similar
+  incomplete browser functions. We did not measure the pages again, and the result stays.
 - Both versions and a browser loaded each page in turn: 192 loads for 32 pages, none repeated.
 - This set is used up. The next release needs a new one.
 
 ## Files
 
 - [results.json](results.json): all 40 drawn pages with address, class, type of site, language and facts, every load with
-  the facts found and what stopped BrewDoc first, and the replay. Eight reserves were never loaded.
+  the facts found, and the replay. `first_cause` is the one of the receipt, or else the first error that the receipt lists.
+  For a refused page it is the reason of the refusal. Eight reserves were never loaded.
 - [left-out.json](left-out.json): the 7,066 hosts that were left out, by rule. A filter and a list of words decided about adult
   content, and both can be wrong. One host, `performax.cz`, stands under its real reason: the reviewer had struck its
   cookie lines. The table in the rules counts it among the 65 of the limits.

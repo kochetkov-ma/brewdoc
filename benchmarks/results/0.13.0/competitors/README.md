@@ -12,6 +12,7 @@ the small language model are in the [0.12.0 results](../../0.12.0/competitors/RE
 
 - Measured on 2026-12-27, 16:36 to 18:56 UTC, on GitHub's hosted `macos-15` computer, with commit `897dce8`, the release
   candidate. The wheel hash in `results.json` is that of this commit.
+- The released 0.13.0 has later fixes of incomplete browser functions. The live pages were not measured again with it.
 - **We know these 60 pages and developed 0.13.0 with them.** The scores say little about other pages.
 - BrewDoc 0.13.0 has every fact that 0.12.1 has. On the 20 script pages it finds all facts of 10, a part of 4 and none of 6.
   It refuses these 6 with a reason, two of them as a captcha, although other tools could read them.
