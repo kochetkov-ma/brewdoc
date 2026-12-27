@@ -12,11 +12,11 @@ Many more web pages that need scripts show their content, others still fail. [Ho
 
 - `--article` also leaves out link lists, rows of cards below an article, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. [Rules](docs/formats/html.md#options) and [scores](docs/benchmarks.md#which-tool-finds-the-main-text-of-a-saved-web-page)
 - `--article` uses the whole page when it finds less than half of the text, or when more long paragraphs stand outside the main part. `article_fallback` is then `true`. The new `article_share` is the share of the text that was kept.
-- `--article` shows text that React sites send hidden, at the place where the site puts it.
+- `--article` shows text that React sites send hidden, at its place on the page.
 - If scripts remove the content of a web page, you get the page as loaded, an earlier state or its summary for search engines. [Which page wins](docs/web-javascript.md#which-page-wins)
-- An empty page whose scripts show only an error message, a cookie notice, share links or navigation gives its summary, or is [refused by that name](docs/web.md#when-a-page-is-refused). Content beside an error message stays.
-- More web pages start their scripts: those without readable text, and those that show only `Loading...`, also beside a menu.
-- More web pages are `partial`: those that still show `Loading`, also in German, French, Spanish, Portuguese or Russian, and those whose scripts wait for a worker, a database or a font.
+- If the scripts of an empty page show only an error message, a named cookie window, share links or a breadcrumb, you get its summary for search engines if its JSON-LD or `<noscript>` text has at least 200 characters. Otherwise the page is refused and [the reason is named](docs/web.md#when-a-page-is-refused). Content beside an error message stays.
+- More web pages start their scripts: those without readable text that link a script file or import a module, and those that show only `Loading...`, also beside a menu.
+- More web pages are `partial`: if they still show `Loading`, also in German, French, Spanish, Portuguese or Russian, or if scripts wait for a worker, a database or a font.
 - `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#why-a-capture-is-partial).
 - Fewer web pages are refused as a captcha: its address in the settings of a page does not count, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
 - After scripts ran, the text of closed `<details>` is printed too.
@@ -24,17 +24,17 @@ Many more web pages that need scripts show their content, others still fail. [Ho
 **Web pages with scripts**
 
 - `first_cause` in the receipt names [what stopped a page first](docs/web-javascript.md#the-first-cause).
-- Many pages built with Angular, Alpine, Lit, Stencil, SvelteKit or htmx now show the data that they request. Components work inside other components, and the content that a server puts into them is shown.
-- Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests. They may change built-in functions, and they read web addresses as in a browser.
+- Many pages built with Angular, Alpine, Lit, Stencil, SvelteKit or htmx now show the data that they request. Components work inside each other, and content that a server puts into them is shown.
+- Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests. They may change built-in functions and read web addresses as browsers do.
 - Scripts may send [their own headers](docs/web-script-reference.md#requests-of-scripts), to other sites only with permission. Cookies and logins are never sent: a request that asks for cookies goes out without them.
 - Scripts format numbers, money, dates and plurals in English, such as `$1,234.50`. [Other languages and time zones](docs/web-script-reference.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
 - Numbers that count up and parts that fade in show their last state. Lists that load more at their end show up to five more parts.
 - Pages with random numbers give the same Markdown each time.
-- Pages with the library core-js keep the class names of their elements. Pages with old SVG links (`xlink:href`) and data packed twice with gzip are read.
+- Pages with core-js keep the class names of their elements. Old SVG links (`xlink:href`) and data packed twice with gzip are read.
 
 **Limits**
 
-- A web page may need 150 requests instead of 100. Broken answers now count against the 32 MiB in total. A data answer that is too large no longer costs the whole page.
+- A web page may need 150 requests instead of 100. Broken answers now count against the 32 MiB in total. A too large data answer no longer costs the whole page.
 - Scripts may use 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256). [All limits](docs/limits.md#scripts)
 - A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.
 - With `--url`, the headers of an answer are [limited too](docs/limits.md#web-addresses). Addresses whose path starts with `//` are requested as written.

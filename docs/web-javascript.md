@@ -190,7 +190,7 @@ If there is neither, you get what the scripts show. Otherwise it depends on how 
 If the scripts show nothing but the following, you get the summary. Without one the page is refused:
 
 - an error message, also with a menu or footer beside it
-- a cookie notice: it asks whether the site may use cookies, and has a button or field for each of its titles or no other text
+- a cookie notice of up to 200 words. It is a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each of its titles. Without any button or field it has no title and no other text. A longer one is a policy, which is content
 - share links: one or two words each that lead to other sites, in an element named `share` or `social`
 - navigation: up to six short names in a `<nav>` or an element named `breadcrumb` or `pagination`. More than two names without page numbers in `pagination` are content
 

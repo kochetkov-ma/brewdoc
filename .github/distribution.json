@@ -105,7 +105,7 @@
   "release_features": [
     "**Changed:** `--article` also leaves out link lists, rows of teasers below an article, footers, share buttons, cookie notices, form fields and, outside forums, reader comments.",
     "**Changed:** `--article` prints the whole page when the part that it found holds less than half of the text. 0.12.1 printed only that part. `article_fallback` in the receipt is then `true`, and the new `article_share` is the share of the text that was kept.",
-    "**Changed:** when the scripts of an empty page show only an error message, a cookie notice or share links, BrewDoc no longer converts that as the page. You get the summary that the page holds for search engines, or a refusal that names the reason.",
+    "**Changed:** when the scripts of an empty page show only an error message, a cookie notice or share links, BrewDoc no longer converts that as the page. You get the summary that the page holds for search engines if it has at least 200 characters. A description alone is not enough: then the page is refused with the reason.",
     "**Changed:** more web pages are marked `partial`, for example when they still show `Loading...` or when a script waits for a worker or a database.",
     "**Limit:** many pages that build their content with scripts still fail or lose a part. [Tools with a whole browser](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/comparison.md) read more of them.",
     "Many more web pages that need scripts show their content. On 20 recorded pages BrewDoc found 64 of 112 facts, 0.12.1 found 4. We developed with these pages and gave the scripts more time than normal, so expect less on others. [How we measured](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/web-javascript.md#the-engine).",
