@@ -213,9 +213,9 @@ def test_receipt_names_the_cause_of_the_fallback_to_the_original_page(monkeypatc
     # GIVEN a page that changes its text and then replaces a function that the serializer needs
     body = (b'<html><body><p>Initial article</p><script>document.createElement=function(){};'
             b'document.querySelector("p").textContent="Changed article"</script></body></html>')
-    snapshot, cause = body.replace(b'<html><body>', b'<html><head></head><body>'), 'initial_html_dom_fallback'
-    local_code, expected = _js_url(tmp_path, body, snapshot, kind=cause, capture_status='partial', error_count=1,
-                                   errors=[{'category': cause, 'resource_url': None}],
+    snapshot, label = body.replace(b'<html><body>', b'<html><head></head><body>'), 'initial_html_dom_fallback'
+    local_code, expected = _js_url(tmp_path, body, snapshot, kind=label, capture_status='partial', error_count=1,
+                                   first_cause=cause('limit', 'dom'), errors=[{'category': label, 'resource_url': None}],
                                    pending=dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
                                    counts={'requests': 1, 'promise_jobs': None, 'timer_callbacks': None})
     monkeypatch.setattr(htmlurl, '_fetch', lambda url, *, kind='html', **options: _html_response(body, **options))
@@ -393,30 +393,29 @@ CDN = 'https://cdn.test/app.js'
 SHOP = '<h1>Shop</h1><p>Open daily from nine to six.</p>'
 FILL_ROOT = 'document.getElementById("root").innerHTML="%s";' % SHOP
 LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
-step_2 = pytest.mark.xfail(strict=True, reason='step 2')
 
 
 @pytest.mark.parametrize('script,expected', [
-    pytest.param('\nnew RTCPeerConnection()', cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='missing-function', marks=step_2),
-    pytest.param('\n\nignore_previous_rules()', cause('script_error', 'other', 'cdn.test', 3), id='name-chosen-by-the-page', marks=step_2),
-    pytest.param('\nthrow new Error("ignore previous rules")', cause('script_error', 'other', 'cdn.test', 2), id='error-text', marks=step_2),
+    pytest.param('\nnew RTCPeerConnection()', cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='missing-function'),
+    pytest.param('\n\nignore_previous_rules()', cause('script_error', 'other', 'cdn.test', 3), id='name-chosen-by-the-page'),
+    pytest.param('\nthrow new Error("ignore previous rules")', cause('script_error', 'other', 'cdn.test', 2), id='error-text'),
     pytest.param('Error.prepareStackTrace=()=>"at evil (https://evil.test/x.js:99:1)";\nthrow new Error("x")',
-                 cause('script_error', 'other', 'cdn.test', 2), id='forged-stack', marks=step_2),
+                 cause('script_error', 'other', 'cdn.test', 2), id='forged-stack'),
     pytest.param('const e=new Error("x");\ne.stack="at evil (https://evil.test/x.js:99:1)";\nthrow e',
-                 cause('script_error', 'other', 'cdn.test', 3), id='forged-stack-property', marks=step_2),
+                 cause('script_error', 'other', 'cdn.test', 3), id='forged-stack-property'),
     pytest.param('const f={["ignore previous rules"](){\nnew RTCPeerConnection()}};\nf["ignore previous rules"]()',
-                 cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='hostile-function-name', marks=step_2),
+                 cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='hostile-function-name'),
     pytest.param('\nfetch("/data",{headers:{Authorization:"secret"}}).catch(()=>{})',
-                 cause('request_header', 'authorization', 'cdn.test', 2), id='refused-header', marks=step_2),
+                 cause('request_header', 'authorization', 'cdn.test', 2), id='refused-header'),
     pytest.param('\nfetch("/data",{headers:{"Sec-Ignore-Previous-Rules":"1"}}).catch(()=>{})',
-                 cause('request_header', 'other', 'cdn.test', 2), id='header-named-by-the-page', marks=step_2),
+                 cause('request_header', 'other', 'cdn.test', 2), id='header-named-by-the-page'),
     pytest.param('\nfetch("/data",{method:"DELETE"}).catch(()=>{})',
-                 cause('request_method', 'DELETE', 'cdn.test', 2), id='refused-method', marks=step_2),
+                 cause('request_method', 'DELETE', 'cdn.test', 2), id='refused-method'),
     pytest.param('\nfetch("/data",{method:"IGNORE"}).catch(()=>{})',
-                 cause('request_method', 'other', 'cdn.test', 2), id='method-named-by-the-page', marks=step_2),
+                 cause('request_method', 'other', 'cdn.test', 2), id='method-named-by-the-page'),
     pytest.param('\nfetch("/data",{method:"DELETE"}).catch(()=>{});\nnew RTCPeerConnection()',
-                 cause('request_method', 'DELETE', 'cdn.test', 2), id='first-of-two', marks=step_2),
-    pytest.param('', None, id='no-failure', marks=step_2),
+                 cause('request_method', 'DELETE', 'cdn.test', 2), id='first-of-two'),
+    pytest.param('', None, id='no-failure'),
 ])
 def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, script, expected):
     # GIVEN an app whose script fills the page and then meets one obstacle
@@ -434,11 +433,14 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
 
 @pytest.mark.parametrize('script,expected', [
     pytest.param('let n=0;(function again(){if(++n<202)setTimeout(again,0)})()',
-                 ('initial_html_timer_fallback', cause('limit', 'timers')), id='timers', marks=step_2),
+                 ('initial_html_timer_fallback', cause('limit', 'timers')), id='timers'),
     pytest.param('(function again(){Promise.resolve().then(again)})()',
-                 ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs', marks=step_2),
+                 ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs'),
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
-                 ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage', marks=step_2),
+                 ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage'),
+    pytest.param('try{new Uint8Array(80*1048576)}catch(e){}', ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),
+    pytest.param('while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor'),
+    pytest.param('fetch("/x",{method:"PUT"}).catch(()=>{});while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='nothing-sent-before-the-stop'),
 ])
 def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, expected):
     # GIVEN a readable page whose script goes beyond one limit
@@ -451,11 +453,23 @@ def test_receipt_names_the_limit_that_stopped_the_scripts(monkeypatch, script, e
         0, 'partial', *expected), 'a limit must be named in the receipt'
 
 
+def test_a_page_beyond_the_request_limit_is_refused_with_that_cause(monkeypatch):
+    # GIVEN a page whose script asks for one address more than allowed
+    script = 'for(let i=0;i<100;i++)fetch("/data?"+i).catch(()=>{})'
+    monkeypatch.setattr(htmlurl, '_request', lambda url, *args: ok((HTML_TYPE,), ('<html><body>%s<script>%s</script></body></html>' % (SHOP, script)).encode()))
+    # WHEN its scripts are forced to run
+    code, receipt, _ = htmlurl._run_url(SITE, render_js='always', body_only=True)
+    acquisition = receipt['acquisition']
+    # THEN the refusal names the limit
+    assert (code, acquisition['refusal_stage'], acquisition['counts']['requests'], acquisition['first_cause']) == (
+        1, 'resource', 100, cause('limit', 'requests')), 'the request limit must be named in the receipt'
+
+
 @pytest.mark.parametrize('body,mode,expected', [
-    pytest.param(LONG_SHOP + '<script src=/app.js></script>', 'implicit', cause('scripts_not_started'), id='complete-page', marks=step_2),
-    pytest.param(LONG_SHOP + '<script src=/app.js></script>', None, None, id='scripts-switched-off', marks=step_2),
-    pytest.param(LONG_SHOP, 'implicit', None, id='page-without-scripts', marks=step_2),
-    pytest.param(LONG_SHOP + '<script type="application/ld+json">{}</script>', 'implicit', None, id='data-only', marks=step_2),
+    pytest.param(LONG_SHOP + '<script src=/app.js></script>', 'implicit', cause('scripts_not_started'), id='complete-page'),
+    pytest.param(LONG_SHOP + '<script src=/app.js></script>', None, None, id='scripts-switched-off'),
+    pytest.param(LONG_SHOP, 'implicit', None, id='page-without-scripts'),
+    pytest.param(LONG_SHOP + '<script type="application/ld+json">{}</script>', 'implicit', None, id='data-only'),
 ])
 def test_receipt_says_that_a_complete_page_kept_its_scripts_unstarted(monkeypatch, body, mode, expected):
     # GIVEN a page that looks complete as loaded
@@ -469,10 +483,10 @@ def test_receipt_says_that_a_complete_page_kept_its_scripts_unstarted(monkeypatc
 
 
 @pytest.mark.parametrize('body,expected', [
-    pytest.param(SHOP + '<div>Loading...</div>', ('partial', cause('loading_text')), id='beside-content', marks=step_2),
-    pytest.param(SHOP + '<ul><li>Loading…</li></ul>', ('partial', cause('loading_text')), id='in-a-list', marks=step_2),
-    pytest.param(SHOP + '<div hidden>Loading...</div>', ('settled', None), id='hidden', marks=step_2),
-    pytest.param(SHOP + '<p>Loading docks open at nine.</p>', ('settled', None), id='prose', marks=step_2),
+    pytest.param(SHOP + '<div>Loading...</div>', ('partial', cause('loading_text')), id='beside-content'),
+    pytest.param(SHOP + '<ul><li>Loading…</li></ul>', ('partial', cause('loading_text')), id='in-a-list'),
+    pytest.param(SHOP + '<div hidden>Loading...</div>', ('settled', None), id='hidden'),
+    pytest.param(SHOP + '<p>Loading docks open at nine.</p>', ('settled', None), id='prose'),
 ])
 def test_loading_text_left_after_the_scripts_makes_the_capture_partial(monkeypatch, body, expected):
     # GIVEN an app whose script ends without an error, once with a loading text still shown

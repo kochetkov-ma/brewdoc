@@ -10,6 +10,7 @@ LINKEDOM_VERSION = "0.18.14"
 # The browser layer in load order. All files share one function scope, so this order is part of the behavior.
 GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
     "core.js",     # saved built-ins, shared state, snapshot records, Promise guard, protection of built-ins
+    "cause.js",    # first cause of an incomplete page, with positions from the engine
     "parser.js",   # first parse in steps, missing head and body
     "storage.js",  # UTF-8 size, localStorage and sessionStorage
     "address.js",  # strict HTTP address parser, copy of history state

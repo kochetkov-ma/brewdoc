@@ -196,6 +196,9 @@ class Context:
         self.root_modules = []
         self.promises = {}
         self.unhandled = {}
+        self.reasons = {}
+        self.failure = None  # The last script exception, owned until `blame` hands it over.
+        self.overrun = None
         self.fetch_module = fetch_module
         self.job_count = 0
         self.deadline = 0
@@ -283,18 +286,23 @@ class Context:
         self.steps += 1
         self.interrupted = time.thread_time() >= self.deadline or (
             self._active_deadline is not None and time.monotonic() >= self._active_deadline)
+        if self.interrupted and self.overrun is None:
+            late = self._active_deadline is not None and time.monotonic() >= self._active_deadline
+            self.overrun = 'time' if late else 'cpu_step'
         return int(self.interrupted)
 
     def _rejection(self, context, promise, reason, handled, opaque):
         identity = promise.u.pointer
         if handled:
-            retained = self.unhandled.pop(identity, None)
-            if retained is not None:
-                self.lib.JS_FreeValue(context, retained)
+            for table in (self.unhandled, self.reasons):
+                retained = table.pop(identity, None)
+                if retained is not None:
+                    self.lib.JS_FreeValue(context, retained)
         else:
             retained = self.promises.pop(identity, None)
             if identity not in self.unhandled:
                 self.unhandled[identity] = retained if retained is not None else self.lib.JS_DupValue(context, promise)
+                self.reasons[identity] = self.lib.JS_DupValue(context, reason)
 
     def _promise(self, context, event, promise, parent, opaque):
         identity = promise.u.pointer
@@ -437,6 +445,7 @@ class Context:
                 if internal:
                     raise NativeError('native InternalError refused', resource=True)
             message = self._text(exception)
+            self.failure, exception = exception, self.failure
         finally:
             if exception is not None:
                 self.lib.JS_FreeValue(self.context, exception)
@@ -524,6 +533,20 @@ class Context:
     def call_raw(self, name, *arguments):
         """Return an owned raw value without page-controlled string conversion."""
         return self._invoke(name, arguments, raw=True)
+
+    def blame(self):
+        """Hand the last script exception to the page runtime, which alone knows where it was thrown."""
+        failure, self.failure = self.failure, None
+        if failure is not None:
+            try:
+                self.call('__smallBlame', failure)
+            finally:
+                self.lib.JS_FreeValue(self.context, failure)
+
+    def blame_rejections(self):
+        """Hand over the reasons of all rejections that no handler has taken."""
+        for reason in list(self.reasons.values()):
+            self.call('__smallBlame', reason)
 
     def is_proxy(self, value):
         """Inspect the public native Proxy brand without invoking any trap."""
@@ -959,11 +982,14 @@ class Context:
     def close(self):
         """Release owned native values before their context and runtime."""
         if self.context:
-            for value in [*self.handles.values(), *self.promises.values(), *self.unhandled.values(), *self.root_modules]:
+            for value in [*self.handles.values(), *self.promises.values(), *self.unhandled.values(), *self.reasons.values(),
+                          *self.root_modules, *([self.failure] if self.failure is not None else [])]:
                 self.lib.JS_FreeValue(self.context, value)
             self.handles.clear()
             self.promises.clear()
             self.unhandled.clear()
+            self.reasons.clear()
+            self.failure = None
             self.root_modules.clear()
             self.lib.JS_FreeContext(self.context)
             self.context = None

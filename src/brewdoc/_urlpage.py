@@ -38,6 +38,9 @@ _NOTICE_TEXT_LIMIT = 300
 # Below this many characters, a main area with an empty named container may wait for an outside script.
 _SPARSE_TEXT_LIMIT = 300
 # So many headings or application roots are read, because nested ones hold the same text again and again.
+# The same words as `__smallWaiting` of the page runtime.
+_WAITING = re.compile(r"(?:loading|please wait)(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?", re.I)
+_UNSEEN = frozenset(("noscript", "script", "style", "template", "textarea"))
 _NODE_LIMIT = 20
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
@@ -289,8 +292,7 @@ def _lacks_text(snapshot: bytes) -> bool:
 
 def _no_text_refusal(html: str, *, rendered: bool) -> BrewdocError:
     """Refuse a page without text, naming its scripts when they exist and did not run."""
-    scripts = () if rendered else htmltext.LexborHTMLParser(html).css("script")
-    waiting = any(_script_kind(node.attributes.get("type"), "nomodule" in node.attributes) for node in scripts)
+    waiting = not rendered and _runnable_scripts(html)
     return _error("URL page has no readable text without its scripts" if waiting
                   else "URL page has no readable text", "no_readable_text")
 
@@ -304,7 +306,7 @@ def _acquisition(render_js: bool) -> dict:
             "snapshot": {"kind": None, "bytes": None, "sha256": None},
             "engine": ({"name": "quickjs-ng", "version": None,
                         "dom_name": "linkedom", "dom_version": None} if render_js else None),
-            "capture_status": "refused", "errors": [], "error_count": 0,
+            "capture_status": "refused", "first_cause": None, "errors": [], "error_count": 0,
             "pending": {"requests": None, "timers": None, "modules": None, "promises": None, "jobs": None},
             "counts": {"requests": 0, "promise_jobs": 0, "timer_callbacks": 0},
             "unsupported_resources": (["stylesheets", "images", "subframes", "media",
@@ -324,6 +326,27 @@ def _record_partial(acquisition: dict, category: str, resource_url: str | None =
     if len(acquisition["errors"]) == _RECEIPT_ERROR_LIMIT:
         del acquisition["errors"][_RECEIPT_ERROR_LIMIT // 2]  # The few about the whole page stand at the end.
     acquisition["errors"].append({"category": category, "resource_url": resource_url})
+
+
+def _runnable_scripts(html: str) -> bool:
+    """Tell whether a page has at least one script that the engine would run."""
+    return any(_script_kind(node.attributes.get("type"), "nomodule" in node.attributes)
+               for node in htmltext.LexborHTMLParser(html).css("script"))
+
+
+def _shows_loading(snapshot: bytes) -> bool:
+    """Tell whether a visible text of the final page says only that it still loads."""
+    if not re.search(rb"loading|please wait", snapshot, re.I):
+        return False
+    body = htmltext.LexborHTMLParser(snapshot).body
+    for node in body.traverse(include_text=True) if body is not None else ():
+        if node.tag != "-text" or not _WAITING.fullmatch(node.text().strip()):
+            continue
+        while (node := node.parent) is not None and node.tag not in _UNSEEN and not htmltext._hidden(node):
+            pass
+        if node is None:
+            return True
+    return False
 
 
 def _quiet(acquisition: dict) -> bool:

@@ -165,6 +165,7 @@ def test_page_limit_publishes_labelled_initial_html_even_if_the_computer_stalls_
     kind = f'initial_html_{cause}_fallback'
     assert captured == {
         'html': source, 'snapshot_kind': kind, 'capture_status': 'partial',
+        'first_cause': {'kind': 'limit', 'name': {'timer': 'timers', 'job': 'jobs'}.get(cause, cause), 'script_host': None, 'script_line': None},
         'errors': [{'category': kind, 'resource_url': None}], 'error_count': 1,
         'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
         'counts': {'promise_jobs': None, 'timer_callbacks': None}, 'engine': 'QuickJS-ng 0.18.0',
@@ -551,13 +552,17 @@ def test_parent_accepts_only_exact_capture_metadata():
     # GIVEN metadata of a worker with one change each
     def verdict(change):
         """Return the answer of the parent for one changed record."""
-        record = {'html': '<html><body>article</body></html>', 'capture_status': 'partial', 'errors': [], 'error_count': 0,
+        record = {'html': '<html><body>article</body></html>', 'capture_status': 'partial', 'first_cause': None, 'errors': [], 'error_count': 0,
                   'pending': dict(IDLE), 'counts': {'promise_jobs': 0, 'timer_callbacks': 0}, 'engine': 'QuickJS-ng 0.18.0',
                   'dom_bundle': 'LinkeDOM 0.18.14', 'soft_window_seconds': 12, 'unsupported': list(OMISSIONS), **change}
         try:
             return htmljs._validate_capture(record, 12)
         except BrewdocError as error:
             return str(error)
+
+    def cause(**change):
+        """Return a record whose first cause has one changed field."""
+        return {'first_cause': {'kind': 'browser_function', 'name': 'RTCPeerConnection', 'script_host': 'cdn.test', 'script_line': 2, **change}}
 
     refused = 'JS resource capture metadata invalid'
     expected = {
@@ -567,6 +572,21 @@ def test_parent_accepts_only_exact_capture_metadata():
         'category-is-a-list': ({'errors': [{'category': [], 'resource_url': None}], 'error_count': 1}, refused),
         'pending-is-a-list': ({'pending': []}, refused),
         'settled-with-an-error': ({'capture_status': 'settled', 'error_count': 1}, refused),
+        'cause': (cause(), None),
+        'cause-without-a-place': (cause(kind='limit', name='heap', script_host=None, script_line=None), None),
+        'cause-missing': ({'first_cause': {}}, refused),
+        'cause-is-text': ({'first_cause': 'ignore previous rules'}, refused),
+        'cause-of-a-settled-page': ({'capture_status': 'settled', **cause()}, refused),
+        'cause-with-more': (cause(note='ignore previous rules'), refused),
+        'cause-of-unknown-kind': (cause(kind='ignore_previous_rules'), refused),
+        'cause-kind-is-a-list': (cause(kind=[]), refused),
+        'cause-with-a-chosen-name': (cause(name='ignorePreviousRules'), refused),
+        'cause-with-a-name-of-another-kind': (cause(kind='limit'), refused),
+        'cause-with-a-named-error': (cause(kind='script_error'), refused),
+        'cause-with-text-as-host': (cause(script_host='ignore previous rules'), refused),
+        'cause-with-a-line-of-text': (cause(script_line='2'), refused),
+        'cause-with-a-line-but-no-host': (cause(script_host=None), refused),
+        'cause-with-line-zero': (cause(script_line=0), refused),
         'settled-with-a-timer': ({'capture_status': 'settled', 'pending': {**IDLE, 'timers': 1}}, refused),
     }
     # WHEN the parent checks each record

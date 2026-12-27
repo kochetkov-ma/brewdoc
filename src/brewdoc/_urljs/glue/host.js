@@ -20,7 +20,7 @@
     return found;
   };
   const report = (node, type) => {
-    try { node.dispatchEvent(new pageEvent(type)); } catch (reason) { errors.push(String(reason)); }
+    try { node.dispatchEvent(new pageEvent(type)); } catch (reason) { fail(reason); }
   };
   // Code that inserts a style or a preload waits for its event. BrewDoc never requests one, so call each one loaded.
   globalThis.__smallStyles = () => {
@@ -118,7 +118,7 @@
     else timers.delete(id);
     // One pump pass is one frame: its frames share the earliest request time, keeping output deterministic.
     const args = timer.frame ? [frameTime ??= timer.args[0]] : timer.args;
-    try { timer.callback(...args); } catch (reason) { errors.push(String(reason)); }
+    try { timer.callback(...args); } catch (reason) { fail(reason); }
   };
   globalThis.__smallTask = () => { looks = 0; };
   globalThis.__smallClock = microseconds => { frameTime = undefined; return clock += microseconds / 1000; };
@@ -204,14 +204,14 @@
   const readyState = state => {
     pageDocument.readyState = state;
     try { pageDocument.dispatchEvent(new pageEvent('readystatechange')); }
-    catch (reason) { errors.push(String(reason)); }
+    catch (reason) { fail(reason); }
   };
   globalThis.__smallReady = () => {
     readyState('interactive');
     try { pageDocument.dispatchEvent(new pageEvent('DOMContentLoaded', { bubbles: true })); }
-    catch (reason) { errors.push(String(reason)); }
+    catch (reason) { fail(reason); }
   };
   globalThis.__smallLoaded = () => {
     readyState('complete');
-    try { dispatchWindow(new pageEvent('load')); } catch (reason) { errors.push(String(reason)); }
+    try { dispatchWindow(new pageEvent('load')); } catch (reason) { fail(reason); }
   };

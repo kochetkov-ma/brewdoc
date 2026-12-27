@@ -30,7 +30,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 
 A captcha is refused before any script runs, and so is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
 
-BrewDoc can miss a page that looks complete but loads more later. `--render-js always` can help with such a page.
+BrewDoc can miss a page that looks complete but loads more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause). `--render-js always` can help with such a page.
 
 ## When the capture ends
 
@@ -53,6 +53,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
+- A visible text still says only `Loading` or `Please wait`.
 - Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
@@ -80,6 +81,30 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `initial_html_…_fallback`: The original page was converted. The [names](#what-happens-when-something-fails) say why
 
 Any other `category` is the step that refused, such as `dns` or `resource`.
+
+## The first cause
+
+`acquisition.first_cause` in the receipt names what went wrong first. Later errors are often only its result.
+
+```json
+{"kind": "browser_function", "name": "FontFace", "script_host": "www.example.com", "script_line": 1}
+```
+
+| `kind` | Meaning | `name` |
+|---|---|---|
+| `browser_function` | A script used a browser function that BrewDoc does not have | The function |
+| `script_error` | A script failed for another reason, or its file did not load | `other` |
+| `request_header` | A request with a header that BrewDoc does not send | The header |
+| `request_method` | A request with a method or an option that BrewDoc does not send | The method |
+| `limit` | A [limit](limits.md#scripts) stopped the scripts | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes` or `dom` |
+| `scripts_not_started` | The page has scripts, but BrewDoc did not run them | `other` |
+| `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
+
+- Names come only from lists in BrewDoc. Any other name is `other`, so no text of the page gets into this field.
+- `script_line` counts from the start of the script. Host and line are `null` when they are not known.
+- When a limit brings back the original page, that limit is the cause.
+- An error that the page catches and prints with `console.error` counts only if the capture is incomplete and nothing else is known.
+- `null` means that nothing of this kind was seen. The page can still be `partial`, for example because of its security policy. Then `errors` and `pending` tell more.
 
 ## What scripts can use
 
@@ -121,7 +146,7 @@ There is one exception for POST. On `hn.algolia.com`, with `--render-js auto` or
 
 A short page that was readable before its scripts ran is not refused for these reasons. It stays as loaded, as `partial`.
 
-A limit, or an error that the page does not catch, gives `partial` or a refusal. An error that the page catches itself is not reported.
+A limit, or an error that the page does not catch, gives `partial` or a refusal. An error that the page catches itself does not change the status.
 
 `acquisition.snapshot.kind` in the [receipt](receipt.md#web-addresses) names what was converted:
 

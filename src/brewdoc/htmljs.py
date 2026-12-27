@@ -20,6 +20,7 @@ from urllib.parse import urljoin, urlsplit
 from .common import BrewdocError
 from ._standalone import child_command
 from ._urljs import GLUE_FILES, LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
+from ._urljs.causes import cause, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLSyntaxError,
                          URLTimeoutError, _header, _remaining, _script_kind, _search_body, _stored_writes, _validate_url)
 
@@ -45,6 +46,7 @@ _CHILD_ONLY = False
 # Typed child stop causes -> parent-labelled original HTML; any other error refuses.
 _FALLBACKS = {'timing': 'initial_html_timeout_fallback', 'heap': 'initial_html_heap_fallback',
               'dom': 'initial_html_dom_fallback', **QUOTA_LABELS}
+_STOPPED = {label: 'time' if wire == 'timing' else wire for wire, label in _FALLBACKS.items()}
 
 
 def _capture_errors(errors: list[dict], limit: int) -> list[dict]:
@@ -645,14 +647,14 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                                   error_count=parent_error_count + result['error_count'])
                 return result
             elif message.get('kind') == 'error':
-                cause = next((name for wire, name in _FALLBACKS.items() if message == {'kind': 'error', 'cause': wire}), None)
+                stop = next((name for wire, name in _FALLBACKS.items() if message == {'kind': 'error', 'cause': wire}), None)
                 asked = message.get('cause') == getattr(quota, 'quota', None)
-                if cause is None or message['cause'] == 'script_size' and not asked:
+                if stop is None or message['cause'] == 'script_size' and not asked:
                     raise BrewdocError('JS resource execution refused')
                 reported = fallback = True
                 if asked:
                     raise quota
-                return _initial_capture(source, soft_window, parent_errors, parent_error_count, cause)
+                return _initial_capture(source, soft_window, parent_errors, parent_error_count, stop)
             else:
                 raise BrewdocError('JS resource IPC kind invalid')
     finally:
@@ -689,11 +691,12 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
             parent.close()
 
 
-def _initial_capture(source, soft_window, errors=(), error_count=0, cause='initial_html_timeout_fallback'):
+def _initial_capture(source, soft_window, errors=(), error_count=0, label='initial_html_timeout_fallback'):
     """Label original acquired HTML without claiming observed JavaScript completion."""
-    recorded = _capture_errors([*errors, {'category': cause, 'resource_url': None}], 20)
-    return {'html': source, 'snapshot_kind': cause,
+    recorded = _capture_errors([*errors, {'category': label, 'resource_url': None}], 20)
+    return {'html': source, 'snapshot_kind': label,
             'capture_status': 'partial',
+            'first_cause': cause('limit', _STOPPED[label]) if label in _STOPPED else None,
             'errors': recorded,
             'error_count': error_count + 1, 'pending': dict.fromkeys(('requests', 'timers', 'modules', 'promises', 'jobs')),
             'counts': {'promise_jobs': None, 'timer_callbacks': None},
@@ -703,7 +706,7 @@ def _initial_capture(source, soft_window, errors=(), error_count=0, cause='initi
 
 def _validate_capture(result, soft_window, document_url=None):
     """Refuse malformed child metadata before the receipt consumes it."""
-    required = {'html', 'capture_status', 'errors', 'error_count', 'pending', 'counts',
+    required = {'html', 'capture_status', 'first_cause', 'errors', 'error_count', 'pending', 'counts',
                 'engine', 'dom_bundle', 'soft_window_seconds', 'unsupported'}
     if 'route_url' in result:
         from ._html_runtime import LexborHTMLParser
@@ -745,10 +748,20 @@ def _validate_capture(result, soft_window, document_url=None):
     valid = valid and isinstance(counts, dict) and set(counts) == {'promise_jobs', 'timer_callbacks'}
     valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= 2000
     valid = valid and type(counts['timer_callbacks']) is int and 0 <= counts['timer_callbacks'] <= 200
-    valid = valid and (result['capture_status'] != 'settled' or result['error_count'] == 0
+    valid = valid and valid_cause(result['first_cause'])
+    valid = valid and (result['capture_status'] != 'settled' or result['error_count'] == 0 and result['first_cause'] is None
                       and not errors and all(value == 0 for value in pending.values()))
     if not valid:
         raise BrewdocError('JS resource capture metadata invalid')
+
+
+def _refused_option(request):
+    """Name why the host refused a request without looking at its headers: its method, or cookies it asked for."""
+    if request['method'] != 'GET' or request['body_present']:
+        return 'request_method', request['method']
+    if request['credentials'] == 'include':
+        return 'request_header', 'cookie'
+    return 'request_method', ''
 
 
 def _worker_fd(descriptor, parent_pid):
@@ -812,6 +825,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     unfetched = 0
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     requested = 0
+    ran = set()  # Addresses of all scripts that ran. Only they can appear in the first cause.
     def request(record):
         """Ask the authoritative parent for one bounded resource."""
         nonlocal requested
@@ -834,6 +848,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         response = request({'url': name, 'kind': 'module'})
         if response.get('error') or not 200 <= response['status'] < 300:
             raise BrewdocError('JS module resource failed')
+        ran.update((name, response['url']))
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
@@ -848,7 +863,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript',
-                 'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation')
+                 'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
+                 'Blame', 'Note', 'Refused', 'Cause')
         names += ('RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')
         native.save(['__small' + name for name in names])
         def reached_limit():
@@ -860,7 +876,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def call(name, *args):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
-                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase',
+                    ('AbortScript', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause',
                      'RawRoot', 'RawCurrent', 'RawAdvance', 'RawKey', 'RawDependency')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
@@ -880,7 +896,14 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             return {'requests': int(call('Pending')) + unfetched, 'timers': len(timers),
                     'modules': modules if modules else None if unknown_modules else 0,
                     'promises': native.pending_promises, 'jobs': bool(native.lib.JS_IsJobPending(native.runtime))}
-        def finish(pending, *, timed=False):
+        def first_cause(stop, unfinished):
+            """Return what stopped the page first; a stop of the whole capture is the last candidate."""
+            native.blame_rejections()
+            found = json.loads(call('Cause', int(unfinished)))
+            if found is None:
+                return cause('limit', stop) if stop else None
+            return script_cause(found['kind'], found['name'], found['file'], found['line'], ran)
+        def finish(pending, *, timed=False, stop=None):
             """Serialize once through protected controls and retain sanitized observations."""
             if native.recovery_deadline is None:
                 call('Shadow')
@@ -897,11 +920,14 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             recorded.extend({'category': 'unhandled_promise_rejection', 'resource_url': None} for _ in range(native.rejections))
             if timed:
                 recorded.append({'category': 'capture_timeout', 'resource_url': None})
+            first = first_cause(stop or ('time' if timed else None),
+                                timed or bool(recorded) or any(pending.values()) or unknown_modules)
             snapshot = call('Snapshot')
             route = call('Route')
             routing = {'route_url': route, 'bound_base': call('BoundBase')} if route != url else {}
             return {'html': snapshot, **routing,
-                    'capture_status': 'partial' if timed or recorded or any(pending.values()) or unknown_modules else 'settled',
+                    'capture_status': 'partial' if timed or recorded or first or any(pending.values()) or unknown_modules else 'settled',
+                    'first_cause': first,
                     'errors': _capture_errors(recorded, 20), 'error_count': len(recorded), 'pending': pending, 'counts': counts,
                     'engine': _ENGINE, 'dom_bundle': _DOM_BUNDLE,
                     'soft_window_seconds': soft_window, 'unsupported': list(OMISSIONS)}
@@ -962,9 +988,13 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     response = request({'url': script['src'], 'kind': script['kind'], **binding})
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
+                        failed = _page_url(script_base, script['src']) or ''
+                        ran.add(failed)
+                        call('Note', 'script_error', '', failed)
                         call('ScriptDone', script['index'], 0)
                         continue
                     text, name = response['body'], response['url']
+                ran.add(name)
                 unfetched_before = unfetched
                 active = not module
                 if active:
@@ -988,6 +1018,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                         call('EndScript')
                     if unfetched == unfetched_before:
                         errors.append({'category': 'script_execution_failed', 'resource_url': None})
+                        native.blame()
                 call('ScriptDone', script['index'], int(success))
             return len(found)
         def discover():
@@ -1009,8 +1040,12 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             for queued in queue:
                 # Unserved requests and their promises stay pending in the receipt.
                 if time.monotonic() >= soft_end:
-                    return finish(inspect_pending())
+                    return finish(inspect_pending(), stop='time')
                 response = request({**queued, 'kind': 'api'})
+                if response.get('error') == 'request_headers_unsupported':
+                    call('Refused', queued['id'], 'request_header', refused_header(queued['headers']))
+                elif response.get('error') == 'request_options_unsupported':
+                    call('Refused', queued['id'], *_refused_option(queued))
                 call('Complete', json.dumps({**response, 'id': queued['id']}))
             drain()
             added = discover()
@@ -1027,7 +1062,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             pending = inspect_pending(timers)
             if time.monotonic() >= soft_end:
                 # A page that still inserts scripts or styles is not finished, even with nothing pending.
-                return finish(pending, timed=bool(added) and not any(pending.values()))
+                return finish(pending, timed=bool(added) and not any(pending.values()),
+                              stop='time' if any(pending.values()) else None)
             # Look once more before settling: the last callback may have inserted a script or a style.
             if not (pending['requests'] or queue or added or pending['jobs'] or discover()):
                 # Nothing else can happen now, so page time jumps to the next timer.
@@ -1062,6 +1098,6 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         _send(channel, {'kind': 'timing', 'recovery_deadline': native.recovery_deadline})
         if not booted:
             raise URLTimeoutError('JS initialization timing stop') from exc
-        return finish(inspect_pending(), timed=True)
+        return finish(inspect_pending(), timed=True, stop=isinstance(exc, NativeError) and native.overrun or 'time')
     finally:
         native.close()

@@ -128,7 +128,7 @@
     close() { if (this.#peer) this.#peer.#peer = null; this.#peer = null; }
     #deliver(event) {
       promiseThen(promiseResolve(), () => {
-        try { this.dispatchEvent(event); this.#handler?.(event); } catch (reason) { errors.push(String(reason)); }
+        try { this.dispatchEvent(event); this.#handler?.(event); } catch (reason) { fail(reason); }
       });
     }
   }
@@ -174,7 +174,7 @@
         boundingClientRect: area, intersectionRect: area });
     }
     for (const [observer, list] of lists) {
-      try { observer.callback(list, observer); } catch (reason) { errors.push(String(reason)); }
+      try { observer.callback(list, observer); } catch (reason) { fail(reason); }
     }
   }
   class IntersectionObserver {

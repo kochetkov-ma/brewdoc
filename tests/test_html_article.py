@@ -255,13 +255,13 @@ def frozen_url(monkeypatch, source, render_js):
 def url_acquisition(body, snapshot, render_js):
     """Describe independent frozen source hashes and static or partial JS provenance."""
     mode = {
-        False: {"mode": "static", "engine": None, "capture_status": "static", "errors": [],
+        False: {"mode": "static", "engine": None, "capture_status": "static", "first_cause": None, "errors": [],
                 "error_count": 0, "pending": dict.fromkeys(
                     ("requests", "timers", "modules", "promises", "jobs")),
                 "unsupported_resources": STATIC_RESOURCES, "soft_window_seconds": None,
                 "soft_window_origin": None},
         True: {"mode": "javascript", "engine": RAN_ENGINE, "capture_status": "partial",
-               "errors": [{"category": "script", "resource_url": None}], "error_count": 1,
+               "first_cause": None, "errors": [{"category": "script", "resource_url": None}], "error_count": 1,
                "pending": {"requests": 0, "timers": 0, "modules": 0, "promises": 0, "jobs": False},
                "unsupported_resources": UNIX_RESOURCES, "soft_window_seconds": 12.0,
                "soft_window_origin": "request"},

@@ -137,6 +137,7 @@
       request.body_present = options.body !== undefined && options.body !== null;
       if (request.method === 'POST') {
         if (xhr === null || !request.body_present || typeof options.body !== 'string' || !searchBodyAllowed(options.body)) {
+          note('request_method', 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           reject(error('TypeError', 'request_options_unsupported')); return;
         }
@@ -145,7 +146,7 @@
         request.with_credentials = xhr.with_credentials;
         request.headers_conflict = xhr.headers_conflict;
       }
-      pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject, found: here() });
       options.signal?.addEventListener('abort', () => {
         const state = pending.get(id);
         if (!state) return;

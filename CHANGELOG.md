@@ -4,6 +4,10 @@ What changed for users in each version of BrewDoc, newest first.
 
 Every version number from 0.5.0 on links to its full release notes and downloads. Older versions share one link.
 
+## Next
+
+- `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
+
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
 
 - Pictures saved from an encrypted PDF that opens without a password are now decrypted, and large ones no longer take minutes.
@@ -53,18 +57,18 @@ Every version number from 0.5.0 on links to its full release notes and downloads
 **Faster, smaller and easier to use**
 
 - 48 of 68 PDF files need 3 to 60% less processor work than in 0.11.1, but 16 need 7 to 68% more. [Measured](docs/benchmarks.md#speed-and-memory)
-- A saved web page takes about 30% less processor work than in 0.11.1. We measured 50 real pages, and each needs at least 23% less. A page whose scripts run longer can take more.
-- BrewDoc loads only the reader of the format it converts, so small files need less work.
-- Large files need less memory: an `.xlsb` with 2 million cells about 580 instead of 1,950 MiB.
-- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. The package itself grew from 0.87 to 1.05 MB, because it holds these parts and larger readers.
-- Standalone downloads are about half as large. The Linux one needs glibc 2.28 or newer, as in RHEL 8.
-- Command line: `--version`, `-o` and `--output`, `python -m brewdoc`, a help text with examples, and hints for common mistakes.
-- npm works with Node.js 24.21 to 26. HTML and web pages work with Python 3.15.
-- New documentation: one short page per topic.
+- A saved web page takes about 30% less processor work than in 0.11.1. Each of 50 real pages needs at least 23% less. Longer scripts can take more.
+- Small files need less work, because only the reader of their format is loaded.
+- An `.xlsb` with 2 million cells needs about 580 instead of 1,950 MiB of memory.
+- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses, so the package grew from 0.87 to 1.05 MB.
+- Standalone downloads are about half as large. On Linux they need glibc 2.28 or newer, as in RHEL 8.
+- Command line: `--version`, `-o`, `--output`, `python -m brewdoc`, help with examples and hints.
+- npm works with Node.js 24.21 to 26, HTML and web pages with Python 3.15.
+- New documentation, one page per topic.
 
 ## [0.11.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1) (2026-12-22)
 
-- Large workbooks no longer lose rows, errors or dates. A sheet that is too large is refused by name.
+- Large workbooks no longer lose rows, errors or dates. Too large sheets are refused by name.
 - ODS comments no longer appear as cell values. A formula saved without a result shows `[missing cached result]`.
 - EPUB keeps powers: `10⁶` instead of `106`.
 - `brewdoc report.pdf | head -n 1` ends without a Python error.
@@ -82,7 +86,7 @@ Every version number from 0.5.0 on links to its full release notes and downloads
 ## [0.10.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.10.0) (2026-12-19)
 
 - `--render-js auto` finds empty and loading sections and waits for late content.
-- The receipt says when a page was captured only in part.
+- The receipt says when a capture is partial.
 - Table values stay under their header when a page hides cells.
 
 ## [0.9.2](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.9.2) (2026-12-19)
@@ -103,7 +107,7 @@ Every version number from 0.5.0 on links to its full release notes and downloads
 
 ## [0.8.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.8.0) (2026-10-27)
 
-- A source report for all 15 formats lists links, scripts, macros and attachments, and lets you save each part.
+- A source report for all formats lists links, scripts, macros and attachments, and lets you save each part.
 - Workbook cells keep their real position.
 
 ## [0.7.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.7.1) (2026-10-19)

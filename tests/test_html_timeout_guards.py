@@ -190,7 +190,8 @@ def test_watchdog_and_main_loop_signal_the_worker_group_once(monkeypatch):
     captured = htmljs.render(INITIAL.decode(), URL, lambda request: None, 100.5, soft_window=0.5)
     # THEN one signal proves the cancellation, and the original page comes back with unknown script state
     assert (captured, model.returncode, model.kills) == (
-        {"html": INITIAL.decode(), "capture_status": "partial", "errors": [FALLBACK],
+        {"html": INITIAL.decode(), "capture_status": "partial",
+         "first_cause": {"kind": "limit", "name": "time", "script_host": None, "script_line": None}, "errors": [FALLBACK],
          "error_count": 1, "snapshot_kind": "initial_html_timeout_fallback", "pending": UNKNOWN,
          "counts": {"promise_jobs": None, "timer_callbacks": None},
          "engine": "QuickJS-ng 0.18.0", "dom_bundle": "LinkeDOM 0.18.14", "soft_window_seconds": 0.5,

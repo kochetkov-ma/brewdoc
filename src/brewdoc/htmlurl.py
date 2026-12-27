@@ -33,9 +33,11 @@ from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
-                              _embedded_snapshot, _failed_startup, _html_syntax, _lacks_text, _no_text_refusal,
-                              _own_host, _page_base, _page_check, _page_refusal, _primary_collapsed, _quiet, _record_partial,
-                              _script_gain, _sheet_url, _snapshot)
+                              _embedded_snapshot, _failed_startup, _html_syntax, _lacks_text,
+                              _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
+                              _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
+                              _sheet_url, _shows_loading, _snapshot)
+from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
                                 URLQuotaError, URLResourceError, URLTimeoutError, _browser_target, _error, _header,
                                 _remaining, _request_key, _request_target, _search_body, _validate_url)
@@ -900,6 +902,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
             del response
+            if render_js and _runnable_scripts(source):
+                acquisition["first_cause"] = cause("scripts_not_started")
             if check.kind not in (None, "shell"):
                 raise _page_refusal(check.kind, acquisition["http_status"])
             static = source
@@ -930,7 +934,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             raise _page_refusal(check.kind, acquisition["http_status"])
             if run_scripts:
                 stage = "javascript"
-                acquisition.update(javascript)
+                acquisition.update(javascript, first_cause=None)
                 # A page that is readable already waits for its scripts no longer than they may run.
                 stop = min(deadline, started + acquisition["soft_window_seconds"]) if check.sparse else deadline
                 unanswered = False
@@ -999,8 +1003,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     except (BrewdocError, OSError, ValueError) as exc:
                         if not check.sparse and not isinstance(exc, URLQuotaError):
                             raise
-                        cause = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
-                        capture = htmljs._initial_capture(source, soft_window, cause=cause)
+                        label = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
+                        capture = htmljs._initial_capture(source, soft_window, label=label)
+                        capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
@@ -1009,6 +1014,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                                   else "partial")
                 version = htmljs.QUICKJS_ENGINE if os.name == "nt" else htmljs.QUICKJS_PACKAGE
                 acquisition["engine"].update({"version": version, "dom_version": htmljs.LINKEDOM_VERSION})
+                acquisition["first_cause"] = capture.get("first_cause")
                 errors = capture.get("errors", [])
                 acquisition["error_count"] = capture.get("error_count", len(errors))
                 acquisition["errors"] = [{"category": error.get("category", "script"),
@@ -1037,7 +1043,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if doubt:
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                     elif not gain:
-                        acquisition.update(capture_status="static", errors=[], error_count=0)
+                        acquisition.update(capture_status="static", errors=[], error_count=0, first_cause=None)
                 if check.kind not in (None, "shell"):
                     raise _page_refusal(check.kind, acquisition["http_status"], rendered=True)
                 elif (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
@@ -1064,6 +1070,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                        route_url=route_url if scripted else None)
             if _lacks_text(snapshot):
                 raise _no_text_refusal(source, rendered=acquisition["engine"] is not None)
+            if scripted and _shows_loading(snapshot):
+                acquisition["capture_status"] = "partial"
+                acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")
             del source
             if styles:
                 acquisition["unsupported_resources"].remove("stylesheets")
@@ -1104,6 +1113,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         resource_url = getattr(exc, "resource_url", None) or (final_url if stage != "options" else None)
         acquisition["errors"] = [{"category": stage, "resource_url": resource_url and _display_url(resource_url)}]
         acquisition["error_count"] = 1
+        if scripts:
+            acquisition["first_cause"] = acquisition["first_cause"] or spent_budget(exc)
         acquisition["challenge"] = getattr(exc, "challenge", None)
         refusal = acquisition_refusal(exc, stage, scripts=scripts)
         suffix = getattr(exc, "document_suffix", suffix)

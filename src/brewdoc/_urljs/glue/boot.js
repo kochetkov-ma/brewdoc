@@ -75,7 +75,7 @@
     Object.defineProperty(view.document, 'currentScript', { get: () => currentScript ?? null });
     Object.defineProperty(view.document, 'cookie', { get: () => '', set() {} });
     const silent = () => {};
-    globalThis.console = { log: silent, info: silent, warn: silent, error: silent, debug: silent };
+    globalThis.console = { log: silent, info: silent, warn: silent, error: logError, debug: silent };
     globalThis.URL = URL;
     globalThis.URLSearchParams = URLSearchParams;
     pageDocument = view.document;
@@ -241,7 +241,7 @@
         try {
           this.dispatchEvent(event);
           if (typeof this['on' + type] === 'function') this['on' + type](event);
-        } catch (reason) { errors.push(String(reason)); }
+        } catch (reason) { fail(reason); }
       }
       change(state) { this.readyState = state; this.emit('readystatechange'); }
       open(method, url, asynchronous = true) {
@@ -266,11 +266,13 @@
         const post = String(this.method).toUpperCase() === 'POST';
         const credentials = this.withCredentials;
         if (post && (typeof body !== 'string' || credentials !== false)) {
+          note('request_method', 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           throw new TypeError('request_options_unsupported');
         }
         if (!post && body !== null) throw new TypeError('only opened bodyless XHR supported');
         if (post && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
+          note('request_header', '', here());
           errors.push({ category: 'request_headers_unsupported' });
           throw new TypeError('request_headers_unsupported');
         }
