@@ -68,7 +68,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `cors_denied`: Another site does not allow the request
 - `request_options_unsupported`: A request with a body, or a method other than GET and HEAD
 - `request_headers_unsupported`: A request with a [refused header](#requests-of-scripts)
-- `resource_encoding_unsupported`: A loaded file is not UTF-8
+- `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
@@ -116,7 +116,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Built-ins | Scripts may change built-in functions, as polyfills do. That changes only what they see themselves, not what BrewDoc reads, reports or requests. `window` is the global object |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
-| Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
+| Network | `fetch` and `XMLHttpRequest` with GET and HEAD, answers as text, JSON, bytes, `Blob` or document. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` for English and UTC, with short numbers such as `1.2K`, money, percent, plurals, lists, `2 days ago` and common names of countries and languages. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` prints another language without its format, and dates in the time zone of your computer |
