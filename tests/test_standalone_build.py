@@ -180,6 +180,35 @@ def test_bundle_drops_unused_files_and_keeps_engines_metadata_and_licenses():
     assert actual == unused, "a dropped engine or license would break the bundle"
 
 
+def test_bundled_code_loses_only_its_docstrings():
+    # GIVEN docstrings of every kind, one text that the code also uses, an assert and a dataclass
+    source = '''"""Module text."""
+from dataclasses import dataclass
+@dataclass
+class Row:
+    """Class text."""
+    size: int
+    def used(self):
+        """Used text."""
+        return "Used text."
+def check(size):
+    """Function text."""
+    assert size == 1, "size"
+    return (lambda: "lambda")(), [name for name in ("a", "b") if name != "a"]
+'''
+    # WHEN the build prepares the code of that module
+    namespace, lines = {"__name__": "bundled"}, []
+    exec(BUILDER.without_docstrings(compile(source, "bundled.py", "exec")), namespace)  # noqa: S102
+    row, check = namespace["Row"], namespace["check"]
+    try:
+        check(2)
+    except AssertionError as failure:
+        lines = [str(failure), failure.__traceback__.tb_next.tb_lineno]
+    # THEN results, asserts and line numbers of errors stay the same
+    assert (namespace["__doc__"], row.__doc__, row.used.__doc__, check.__doc__, row(1), row(1).used(), check(1), lines) == (
+        None, "Row(size: int)", "Used text.", None, row(1), "Used text.", ("lambda", ["b"]), ["size", 12]), "only unread text may go"
+
+
 def test_freeze_report_admits_only_reviewed_importers_of_excluded_modules(monkeypatch):
     # GIVEN the five reviewed rows of a real PyInstaller report and one possible difference
     report = """missing module named msvcrt - imported by subprocess (optional), getpass (optional)

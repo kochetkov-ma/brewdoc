@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
+import dis
 import gzip
 import hashlib
 import io
 import importlib.util
 import importlib.metadata
+import inspect
 import json
 import logging
 import lzma
@@ -29,6 +31,7 @@ import tarfile
 import tempfile
 import time
 import tomllib
+import types
 import unicodedata
 import urllib.request
 import zipfile
@@ -924,6 +927,23 @@ print(len(names))
 '''
 
 
+def without_docstrings(code: types.CodeType) -> types.CodeType:
+    """Drop docstrings, which no bundled code reads, and keep asserts, names and line numbers."""
+    constants = [without_docstrings(item) if isinstance(item, types.CodeType) else item for item in code.co_consts]
+    steps = list(dis.get_instructions(code))
+    loaded = [step.arg for step in steps if step.opcode in dis.hasconst]
+    if code.co_flags & inspect.CO_NEWLOCALS:  # a function keeps its docstring as first constant, without loading it
+        unread = [0] if 0 not in loaded else []
+    else:  # a module or class loads it once to store it
+        unread = [step.arg for step, following in zip(steps, steps[1:])
+                  if (step.opname, following.opname, following.argval) == ('LOAD_CONST', 'STORE_NAME', '__doc__')
+                  and loaded.count(step.arg) == 1]
+    for index in unread:
+        if isinstance(constants[index], str):
+            constants[index] = None
+    return code.replace(co_consts=tuple(constants))
+
+
 def check_freeze(log: str, report: str) -> None:
     """Refuse a library that strip left alone or an unreviewed import of a module the bundle leaves out."""
     if 'Failed to run strip' in log:
@@ -993,15 +1013,18 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     tool_versions = {requirement.split('==')[0]: requirement.split('==')[1].split(';')[0].strip()
                      for requirement in project['dependency-groups']['standalone']}
     strip = target != 'windows-x64'
-    specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,collect_submodules,copy_metadata
+    specification.write_text(f'''from PyInstaller.depend.analysis import PyiModuleGraph
+from PyInstaller.utils.hooks import collect_data_files,collect_submodules,copy_metadata
 import json,runpy,sys
 from pathlib import Path
+builder=runpy.run_path({str(Path(__file__).resolve())!r})
+read_code=PyiModuleGraph.get_code_objects
+PyiModuleGraph.get_code_objects=lambda graph: {{name: builder['without_docstrings'](code) for name,code in read_code(graph).items()}}
 datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])+[({str(maps)!r},{maps.name!r})]
 if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
 analysis=Analysis([{str(entry)!r}],datas=datas,
  hiddenimports=collect_submodules('brewdoc')+['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),
  excludes={list(UNUSED_MODULES)!r})
-builder=runpy.run_path({str(Path(__file__).resolve())!r})
 for table in (analysis.datas,analysis.binaries): table[:]=[item for item in table if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
 Path({str(native_sources)!r}).write_text(json.dumps(builder['capture_native_sources'](analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
 archive=PYZ(analysis.pure)
