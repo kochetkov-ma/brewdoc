@@ -1,7 +1,7 @@
-> **One value is uncertain.** Crawl4AI, waiting for a quiet network, reached the 60 seconds on `mixed-094-ted.com` in its first
-> attempt while the computer was busy. We never load a live page a third time, so this was not repeated. The page has
-> 6 facts: the row could have at most 91 instead of 85 of 112 mixed facts. The second attempt, not on a busy computer, also
-> reached the limit.
+> **Three values are uncertain.** Crawl4AI, waiting for a quiet network, reached the 60 seconds on `static-008-who.int`,
+> `mixed-094-ted.com` and `script-045-uniprot.org` in its first attempts while the computer was busy. We never load a live page
+> a third time, so this was not repeated. Each page has 6 facts, so the row could have at most 103 of 109 static, 91 of 112
+> mixed and 106 of 112 script facts instead of 97, 85 and 100. The second attempts, not on a busy computer, reached the limit too.
 
 ### Which tool finds the facts on live web pages?
 
@@ -41,7 +41,7 @@ Failed means crashed, stopped at 60 s or at the memory limit, or an empty file r
 
 ### Versions and commands
 
-Checked on 2026-12-22. All Python tools ran on Python 3.12.16.
+Checked on 2026-12-22, BrewDoc on 2026-12-27. All Python tools ran on Python 3.12.16.
 
 | Tool | Version | Released | Licence |
 |---|---|---|---|

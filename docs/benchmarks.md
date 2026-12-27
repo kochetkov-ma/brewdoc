@@ -82,9 +82,9 @@ Our goal for precision was 0.87. **Both sets miss it.** 2 more of the 414 pages 
 
 ## Which tool finds the facts on live web pages?
 
-**On pages that need scripts Lightpanda with waiting is still clearly better:** it finds all 112 facts, BrewDoc 67.
+**On pages that need scripts Lightpanda and Crawl4AI, both with waiting, are clearly better:** they find 112 and 100 of 112 facts, BrewDoc 67.
 
-**We know these 60 pages and developed 0.13.0 with them, so expect less on others.** BrewDoc finds nothing on 6 of the 20 script pages and refuses them. One passes as complete with 1 of 6 facts.
+**We know these 60 pages and developed 0.13.0 with them, so expect less on others.** BrewDoc refuses 6 of the 20 script pages and passes one as complete with 1 of 6 facts.
 
 | Facts found | Static, of 109 | Mixed, of 112 | Script, of 112 |
 |---|---:|---:|---:|
@@ -98,7 +98,7 @@ Our goal for precision was 0.87. **Both sets miss it.** 2 more of the 414 pages 
 | Trafilatura 2.4.0 | 93 | 66 | 2 |
 | Defuddle 0.19.13 | 89 | 66 | 1 |
 
-We chose 60 public pages, 20 of each kind, and loaded them from GitHub's data centre, which some sites treat differently. Facts were read in a browser before the first test. The better of two attempts counts. Crawl4AI with waiting could have up to 6 more mixed facts: [one page](../benchmarks/results/0.13.0/competitors/README.md) hit the time limit on a busy computer.
+We chose 60 public pages, 20 of each kind, and loaded them from GitHub's data centre, which some sites treat differently. Facts were read in a browser before the first test. The better of two attempts counts. Crawl4AI with waiting could have up to 6 more facts of each kind: [three pages](../benchmarks/results/0.13.0/competitors/README.md) hit the time limit on a busy computer.
 
 ## Can a small language model work with it?
 

@@ -11,7 +11,7 @@ The [0.13.0 live pages](0.13.0/competitors/README.md) hold the scores of BrewDoc
 60 public pages that we know. All other comparisons with other tools are still those of 0.12.0.
 
 The [0.12.0 comparison with other tools](0.12.0/competitors/README.md) holds the scores behind the
-[results page](../../docs/benchmarks.md). [pdf-work.json](0.12.0/pdf-work.json) holds the work and memory of 68 PDF files
+[results page](../../docs/benchmarks.md), except its live pages. [pdf-work.json](0.12.0/pdf-work.json) holds the work and memory of 68 PDF files
 in 0.11.1 and 0.12.0. We used these files while writing the PDF rules, so they are no random sample.
 
 | Versions | Selection | Execution per pass and version | Source review |

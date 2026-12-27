@@ -25,7 +25,7 @@ Facts on this page were checked on 2026-12-21 and 2026-12-22, BrewDoc 0.13.0 on 
 
 | Tool | Formats | OCR or AI models | License, language | Download |
 |---|---|---|---|---|
-| BrewDoc 0.12.0 | 15 | None | MIT, Python | 1.05 MB, plus packages. Complete: 18 to 19 MB |
+| BrewDoc 0.13.0 | 15 | None | MIT, Python | 1.16 MB, plus packages. Complete, 0.12.0: 18 to 19 MB |
 | [Xberg](https://github.com/xberg-io/xberg) 1.5.5 | 15 | Optional | MIT, Rust | 46 to 87 MB |
 | [Docling](https://github.com/docling-project/docling) 2.159.1 | 14, no `.xlsb`. `.xls` needs LibreOffice, OpenDocument files an extra package | Layout, table and OCR models by default | MIT, Python | 1.5 MB, plus packages and models |
 | [MarkItDown](https://github.com/microsoft/markitdown) 0.1.10 | 11, no `.odt` `.odp` `.ods` `.xlsb` | A small model finds the file type | MIT, Python | 0.1 MB, plus packages |

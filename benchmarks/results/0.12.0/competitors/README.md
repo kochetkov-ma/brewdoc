@@ -1,6 +1,7 @@
 # BrewDoc 0.12.0 and other tools
 
-The numbers behind [Results](../../../../docs/benchmarks.md). [How we measured](../../../competitors/METHODOLOGY.md)
+The numbers behind [Results](../../../../docs/benchmarks.md), except the live pages, which
+are now those of [0.13.0](../../0.13.0/competitors/README.md). [How we measured](../../../competitors/METHODOLOGY.md)
 
 | Part | Tables | All values |
 |---|---|---|
