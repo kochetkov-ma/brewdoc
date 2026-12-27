@@ -18,9 +18,13 @@ TARGETS = [name for name, row in RELEASE.POLICY["targets"].items() if row["archi
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the install script is for Linux and macOS")
 
 
+# With MEET set, a self-check waits until 4 run at once, so that all 4 installations reach the lock together.
+MEETING = 'if [ -n "$MEET" ]; then : >"$MEET/$$"; n=0; until [ -e "$4" ] || [ $n = 99999 ]; do set -- "$MEET"/*; n=$((n+1)); done; fi'
+
+
 def program(version, code=0):
     """Return an archive whose program answers --version and ends its self-check with one exit code."""
-    script = f'#!/bin/sh\ncase $1 in --version) echo "brewdoc {version}" ;; *) echo "self-check of {version}"; exit {code} ;; esac\n'
+    script = f'#!/bin/sh\ncase $1 in --version) echo "brewdoc {version}" ;; *) {MEETING}; echo "self-check of {version}"; exit {code} ;; esac\n'
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:gz") as archive:
         for name, text, mode in (("brewdoc/brewdoc", script, 0o755), ("brewdoc/version.json", version, 0o644)):
@@ -108,19 +112,21 @@ def test_parallel_installations_always_leave_one_working_program(tmp_path):
     # GIVEN one release, and one folder whose lock another installation holds
     folder, held = release(tmp_path / "files", "1.0.0"), tmp_path / "held"
     lock = held / "lib/.brewdoc.lock"
-    lock.mkdir(parents=True)
+    lock.parent.mkdir(parents=True)
+    lock.touch()
     refused = "brewdoc install: another installation is running. If not, remove {}/lib/.brewdoc.lock\n".format
     # WHEN it is installed there, and in each of 6 rounds 4 times at once into a new folder
     waiting = install(folder, held)
     foreign, trees = [], []
     for number in range(6):
-        prefix = tmp_path / f"round{number}"
+        prefix, meet = tmp_path / f"round{number}", tmp_path / f"meet{number}"
+        meet.mkdir()
         with ThreadPoolExecutor(4) as pool:
-            answers = list(pool.map(lambda _: install(folder, prefix), range(4)))
+            answers = list(pool.map(lambda _: install(folder, prefix, MEET=str(meet)), range(4)))
         foreign += [row for row in answers if row[0] and row != (1, "", refused(prefix))]
         trees.append(tree(prefix) == installed("1.0.0", prefix))
     # THEN only the lock refuses an installation, and every round ends with the complete program alone
-    assert (waiting, tree(held), foreign, trees) == ((1, "", refused(held)), {"lib": None, "lib/.brewdoc.lock": None}, [], [True] * 6), \
+    assert (waiting, tree(held), foreign, trees) == ((1, "", refused(held)), {"lib": None, "lib/.brewdoc.lock": b""}, [], [True] * 6), \
         "installations at the same time must not destroy each other"
 
 

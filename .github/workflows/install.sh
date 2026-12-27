@@ -25,7 +25,7 @@ cleanup() {
       say 'brewdoc install: the previous version was restored' >&2
     fi
   fi
-  if [ -n "$lock" ]; then rmdir "$lock"; fi
+  if [ -n "$lock" ]; then rm -f "$lock"; fi
   if [ -n "$work" ]; then rm -rf "$work"; fi
   if [ "$code" != 0 ] && [ -n "$created" ]; then
     printf '%s' "$created" | while IFS= read -r path; do rmdir "$path" 2>/dev/null || :; done
@@ -149,8 +149,9 @@ main() {
     fail 'the self-check of the new version failed'
   fi
 
-  # From here on only one installation changes this folder.
-  mkdir "$root/lib/.brewdoc.lock" 2>/dev/null || fail "another installation is running. If not, remove $root/lib/.brewdoc.lock"
+  # From here on only one installation changes this folder. The shell creates the lock itself,
+  # because mkdir of Ubuntu 26.04 (Rust coreutils) can succeed in several processes at once.
+  (set -C; : >"$root/lib/.brewdoc.lock") 2>/dev/null || fail "another installation is running. If not, remove $root/lib/.brewdoc.lock"
   lock=$root/lib/.brewdoc.lock
   folder "$root/bin"
   if [ -d "$place" ]; then old=$work/old; mv "$place" "$old" || fail "cannot replace $place"; fi
