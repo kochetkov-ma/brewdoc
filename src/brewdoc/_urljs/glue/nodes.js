@@ -836,6 +836,149 @@
   setMethod(Document$1.prototype, 'createNodeIterator', (root, show = -1, filter = null) => new NodeIterator(root, show, filter));
   Object.assign(globalExports, { TreeWalker, NodeIterator });
 
+  // LinkeDOM knows only whole nodes as the ends of a range. An end is a place in a node: before a child or a character.
+  // Unlike in browsers, a range follows only the changes that it makes itself.
+  const isData = node => node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11;
+  const sizeOf = node => node.nodeType === 10 ? 0 : isData(node) ? node[VALUE].length : node.childNodes.length;
+  const childAt = ({ node, at }) => node.childNodes[at] ?? null;
+  const ending = node => ({ node, at: sizeOf(node) });
+  const beside = (node, further = 0) => {
+    const { parentNode } = node;
+    if (!parentNode) forbid('InvalidNodeTypeError', 'the node has no parent');
+    let at = further;
+    for (node = childBefore(node); node; node = childBefore(node)) at++;
+    return { node: parentNode, at };
+  };
+  const within = (above, node) => {
+    while (node && node !== above) node = node.parentNode;
+    return !!node;
+  };
+  const branch = (above, node) => {
+    while (node !== above && node.parentNode !== above) node = node.parentNode;
+    return node;
+  };
+  const isAfter = (one, two) => {
+    if (one.node === two.node) return one.at > two.at;
+    if (within(one.node, two.node)) return beside(branch(one.node, two.node)).at < one.at;
+    if (within(two.node, one.node)) return beside(branch(two.node, one.node)).at >= two.at;
+    return (one.node.compareDocumentPosition(two.node) & 2) > 0;
+  };
+  const commonOf = (one, two) => {
+    while (!within(one, two)) one = one.parentNode;
+    return one;
+  };
+  // Copy what stands between two places into `into`, or move it there, or only remove it. Nodes cut by an end are split.
+  const cutOut = (start, end, into, removing) => {
+    const common = commonOf(start.node, end.node);
+    if (isData(common)) {
+      const { data } = common;
+      if (into) insertNode(into, common.cloneNode()).data = sliceText(data, start.at, end.at);
+      if (removing) common.data = sliceText(data, 0, start.at) + sliceText(data, end.at);
+      return;
+    }
+    const first = start.node !== common && branch(common, start.node), last = end.node !== common && branch(common, end.node);
+    const nodes = hostList(), stop = last || childAt(end);
+    const cut = (node, from, to) => cutOut(from, to, into && !isData(node) ? insertNode(into, node.cloneNode()) : into, removing);
+    for (let node = first ? childAfter(first) : childAt(start); node && node !== stop; node = childAfter(node)) nodes.push(node);
+    if (first) cut(first, start, ending(first));
+    for (let index = 0; index < nodes.length; index++) {
+      if (into) insertNode(into, removing ? nodes[index] : nodes[index].cloneNode(true));
+      else detach(nodes[index]);
+    }
+    if (last) cut(last, { node: last, at: 0 }, end);
+  };
+  // LinkeDOM keeps the two ends in these fields of a range. A new range stands before the document.
+  const endsOf = range => {
+    range[START] ??= range[END] = { node: pageDocument, at: 0 };
+    return { start: range[START], end: range[END] };
+  };
+  const setEnd = (range, key, node, at) => {
+    if (at > sizeOf(node)) forbid('IndexSizeError', 'the place is behind the end of the node');
+    const other = key === START ? END : START, place = { node, at };
+    endsOf(range);
+    range[key] = place;
+    if (rootOf(node) !== rootOf(range[other].node) || isAfter(range[START], range[END])) range[other] = place;
+  };
+  const cutRange = (range, into, removing) => {
+    const { start, end } = endsOf(range);
+    if (range.collapsed) return into;
+    let after = start;
+    if (removing && !within(start.node, end.node)) {
+      let { node } = start;
+      while (!within(node.parentNode, end.node)) node = node.parentNode;
+      after = beside(node, 1);
+    }
+    cutOut(start, end, into, removing);
+    if (removing) range[START] = range[END] = after;
+    return into;
+  };
+  members(Range, {
+    setStart(node, at) { setEnd(this, START, node, at >>> 0); },
+    setEnd(node, at) { setEnd(this, END, node, at >>> 0); },
+    collapse(toStart) { const { start, end } = endsOf(this); this[START] = this[END] = toStart ? start : end; },
+    selectNode(node) { this[START] = beside(node); this[END] = beside(node, 1); },
+    selectNodeContents(node) { this[START] = { node, at: 0 }; this[END] = ending(node); },
+    cloneRange() {
+      const { start, end } = endsOf(this), copy = new Range();
+      copy[START] = start;
+      copy[END] = end;
+      return copy;
+    },
+    compareBoundaryPoints(how, other) {
+      const mine = endsOf(this)[how === 0 || how === 3 ? 'start' : 'end'], its = endsOf(other)[how < 2 ? 'start' : 'end'];
+      return isAfter(mine, its) ? 1 : isAfter(its, mine) ? -1 : 0;
+    },
+    deleteContents() { cutRange(this, null, true); },
+    extractContents() { return cutRange(this, new DocumentFragment$1(pageDocument), true); },
+    cloneContents() { return cutRange(this, new DocumentFragment$1(pageDocument), false); },
+    insertNode(node) {
+      const { start, end } = endsOf(this), { collapsed } = this, inText = isData(start.node);
+      const parent = inText ? start.node.parentNode : start.node;
+      if (!parent || inText && start.node.nodeType !== 3) forbid('HierarchyRequestError', 'nothing can stand here');
+      let before = inText ? start.node : childAt(start), last = !isData(end.node) && childAt(end);
+      checkPlace(parent, node, before);
+      if (inText) {
+        before = start.node.splitText(start.at);
+        if (end.node === start.node) this[END] = { node: before, at: end.at - start.at };
+      }
+      if (before === node) before = childAfter(node);
+      if (last === node) last = childAfter(node);
+      const first = partsOf(node)[0];
+      insertNode(parent, node, before);
+      // A callback can have moved the nodes away.
+      const place = (parent, next) => next && next.parentNode === parent ? beside(next) : ending(parent);
+      if (!inText && first) this[START] = place(parent, first);
+      if (collapsed) this[END] = place(parent, before);
+      else if (!isData(end.node)) this[END] = place(end.node, last);
+    },
+    surroundContents(parent) {
+      const { start, end } = endsOf(this), common = commonOf(start.node, end.node);
+      for (const { node } of [start, end])
+        if (node !== common && branch(common, node).nodeType !== 3) forbid('InvalidStateError', 'an end stands inside a node');
+      const content = this.extractContents();
+      refill(parent, []);
+      this.insertNode(parent);
+      insertNode(parent, content);
+      this.selectNode(parent);
+    },
+    createContextualFragment(html) {
+      const { node } = endsOf(this).start, document = node.ownerDocument ?? node;
+      if (!('ownerSVGElement' in node)) return htmlToFragment(document, asString(html));
+      const made = new DocumentFragment$1(document), nodes = childNodesOf(htmlToFragment(document, '<svg>' + html + '</svg>').firstChild);
+      for (let index = 0; index < nodes.length; index++) insertNode(made, nodes[index]);
+      return made;
+    },
+    toString() { return this.cloneContents().textContent; }
+  });
+  for (const [name, key] of [['Start', START], ['End', END]]) {
+    setMethod(Range.prototype, `set${name}Before`, function (node) { const { node: parent, at } = beside(node); setEnd(this, key, parent, at); });
+    setMethod(Range.prototype, `set${name}After`, function (node) { const { node: parent, at } = beside(node, 1); setEnd(this, key, parent, at); });
+  }
+  for (const [name, read] of entries({ startContainer: ({ start }) => start.node, startOffset: ({ start }) => start.at,
+    endContainer: ({ end }) => end.node, endOffset: ({ end }) => end.at, commonAncestorContainer: ({ start, end }) => commonOf(start.node, end.node),
+    collapsed: ({ start, end }) => start.node === end.node && start.at === end.at }))
+    defineProperty(Range.prototype, name, { configurable: true, enumerable: true, get() { return read(endsOf(this)); }, set() {} });
+  for (const [value, name] of entries(['START_TO_START', 'START_TO_END', 'END_TO_END', 'END_TO_START'])) Range[name] = asNumber(value);
   // The choice of a select stands in the `selected` attribute. A value that no option has leaves nothing chosen.
   const unchosen = new WeakMap();
   const optionsOf = select => {
