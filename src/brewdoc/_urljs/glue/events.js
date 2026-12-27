@@ -29,21 +29,70 @@
     if (node.nodeType === 11) return node.host ?? null;
     return node.nodeType ? slotOf(node) ?? node.parentNode : null;
   };
+  // Handlers such as `onclick`, from a property or from the code in an attribute. What the page set last counts.
+  const handlers = new WeakMap();
+  // The body shares these with the window. Libraries look for their names there.
+  const windowHandlers = { __proto__: null };
+  for (const type of ['load', 'hashchange', 'popstate', 'resize', 'scroll']) windowHandlers['on' + type] = true;
+  const writtenHandler = (target, name) => {
+    if (target !== hostGlobal) return target.nodeType === 1 ? target : null;
+    let node = windowHandlers[name] ? pageDocument[NEXT] : null;
+    while (node && node.localName !== 'body') node = node[NEXT];
+    return node;
+  };
+  const heldHandler = (target, name) => {
+    if (!weakGet(handlers, target)) weakSet(handlers, target, { __proto__: null });
+    return weakGet(handlers, target)[name] ??= { __proto__: null, text: null, call: null, listener: null };
+  };
+  function handlerOf(target, name) {
+    const element = writtenHandler(target, name), text = element && rawAttribute(element, name);
+    if (text === null && !weakGet(handlers, target)?.[name]) return null;
+    const known = heldHandler(target, name);
+    if (known.text === text) return known.call;
+    known.text = text;
+    known.call = null;
+    // Its names are looked up in the element, then in its form, then in the document.
+    if (text !== null) try {
+      known.call = applyFunction(new Function(`with(this.page)with(this.form)with(this.own)return function ${name}(event){\n${text}\n}`),
+        { __proto__: null, page: pageDocument, form: element.form ?? {}, own: element }, []);
+    } catch (reason) { fail(reason); }
+    return known.call;
+  }
+  const answer = (target, name) => event => {
+    const call = handlerOf(target, name);
+    if (call && applyFunction(call, target, [event]) === false && event.cancelable) event.defaultPrevented = true;
+  };
+  function setHandler(target, name, value) {
+    const call = typeof value === 'function' ? value : null, type = sliceText(name, 2);
+    handlerOf(target, name);
+    const known = heldHandler(target, name);
+    known.call = call;
+    if (call && !known.listener && known.text === null) applyFunction(addListener, target, [type, known.listener = answer(target, name)]);
+    if (call || !known.listener) return;
+    applyFunction(removeListener, target, [type, known.listener]);
+    known.listener = null;
+  }
+  const handlerOwner = (target, name) => windowHandlers[name] && target.localName === 'body' ? hostGlobal : target;
+  level0.get = (target, name) => handlerOf(handlerOwner(target, name), name);
+  level0.set = (target, name, value) => { setHandler(handlerOwner(target, name), name, value); };
   function callListeners({ node, target }, event, type, capture) {
     const phases = mapGet(weakGet(wm, node) ?? new Map(), type);
-    const listeners = phases && (capture ? phases.capture : phases.bubble);
-    if (!listeners || !mapSize(listeners)) return;
+    const listeners = phases ? capture ? phases.capture : phases.bubble : new Map();
+    // The handler of an attribute was there before any listener.
+    const written = !capture && handlerOf(node, 'on' + type) && !heldHandler(node, 'on' + type).listener;
+    if (!written && !mapSize(listeners)) return;
     setOwn(event, 'eventPhase', node === target ? 2 : capture ? 1 : 3);
     setOwn(event, 'currentTarget', node);
     setOwn(event, 'target', target);
     setOwn(event, 'srcElement', target);
     const called = hostList();
+    if (written) called.push({ __proto__: null, held: undefined, listener: answer(node, 'on' + type) });
     mapEach(listeners, (held, listener) => { called.push({ __proto__: null, held, listener }); });
     for (let index = 0; index < called.length && !event._stopImmediatePropagationFlag; index++) {
       const { held, listener } = called[index];
       if (mapGet(listeners, listener) !== held) continue;  // An earlier listener removed it.
-      if (held.once || held.signal?.aborted) mapDelete(listeners, listener);
-      if (held.signal?.aborted) continue;
+      if (held?.once || held?.signal?.aborted) mapDelete(listeners, listener);
+      if (held?.signal?.aborted) continue;
       // As in browsers, a listener that fails stops neither the others nor the code that sent the event.
       try {
         if (typeof listener === 'function') applyFunction(listener, node, [event]);

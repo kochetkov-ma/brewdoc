@@ -204,6 +204,16 @@ STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('s
 COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
              "disconnectedCallback(){seen.push('-'+this.id)}});")
 DOM_REPAIRS = {
+    "handler-attributes": ("window.seen=[];const d=document.createElement('div');d.innerHTML='<a href=\"/x\" onclick=\"seen.push(event.type,this.tagName,"
+        "tagName,typeof getElementById);return false\">x</a><b onclick=\"seen.push(1)\"></b>';document.body.append(d);const [a,b]=d.children,"
+        "f=()=>seen.push('f');a.addEventListener('click',e=>seen.push(e.defaultPrevented));a.click();b.addEventListener('click',()=>seen.push('l'));"
+        "b.click();b.onclick=()=>seen.push(2);b.click();b.setAttribute('onclick','seen.push(3)');b.click();seen.push(b.onclick.name);"
+        "b.removeAttribute('onclick');b.click();b.onclick=f;b.addEventListener('click',f);b.click();b.onclick=null;b.click();out([...seen,b.onclick])",
+        ["click", "A", "A", "function", True, 1, "l", 2, "l", 3, "l", "onclick", "l", "l", "f", "f", "l", "f", None]),
+    "body-handlers": ("window.seen=[];const add=name=>()=>seen.push(name);document.addEventListener('DOMContentLoaded',add('ready'));document.body.onresize="
+        "add('size');dispatchEvent(new Event('resize'));seen.push(window.onresize===document.body.onresize);document.body.setAttribute('onload',"
+        "'seen.push(this===window,event.type);setTimeout(()=>out(seen))');addEventListener('load',add('listener'))",
+        ["size", True, "ready", True, "load", "listener"]),
     "capture-order": (STOCK + "const p=document.querySelector('p'),on=(name,target,capture)=>target.addEventListener('stock',"
         "e=>seen.push(name+' '+e.eventPhase),capture);on('body',document.body);on('body-capture',document.body,true);on('p',p);"
         "on('p-capture',p,{capture:true});on('window-capture',window,true);stock(p,{bubbles:true});out(seen)",
