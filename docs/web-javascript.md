@@ -124,7 +124,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
 
-**Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. An animation of an element is over at once. `CSS.supports` always says yes. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing. `document.referrer` and `navigator.platform` are empty.
+**Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. An animation of an element only takes its time. `CSS.supports` always says yes. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing. `document.referrer` and `navigator.platform` are empty.
 
 **Always fails, as if switched off in a browser:** `indexedDB`, `Worker`, loading a `FontFace`, playing audio or video, notifications, windows and dialogs. `WebSocket` and `EventSource` too: `first_cause` names them, because their data is missing.
 

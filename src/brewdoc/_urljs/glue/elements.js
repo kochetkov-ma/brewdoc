@@ -179,29 +179,44 @@
       readyState: 0, networkState: 0, error: null, buffered: { length: 0 }, played: { length: 0 }, textTracks: [] })) setMethod(prototype, name, value);
   }
 
-  // An animation is over at once, so what waits for its end goes on.
+  // An animation changes nothing here, but it takes its time, so what waits for its end goes on. One timer serves all.
+  let moving = hostList();
+  const moveOn = () => {
+    const kept = hostList(), over = hostList();
+    for (let index = 0; index < moving.length; index++) (moving[index].ends <= clock ? over : kept).push(moving[index]);
+    moving = kept;
+    if (kept.length) setTimer(moveOn, 0, false, [], true);
+    for (let index = 0; index < over.length; index++) try { over[index].animation.finish(); } catch (reason) { fail(reason); }
+  };
   class Animation extends DOMEventTarget {
-    playState = 'running'; currentTime = 0; startTime = 0; playbackRate = 1; onfinish = null; oncancel = null; #end;
+    playState = 'idle'; startTime = null; playbackRate = 1; onfinish = null; oncancel = null; id = ''; #end;
     finished = new NativePromise(resolve => { this.#end = resolve; });
     ready = promiseResolve(this);
-    constructor(effect = null) {
-      super();
-      this.effect = effect;
-      later(() => this.finish());
+    constructor(effect = null) { super(); this.effect = effect; }
+    get currentTime() { return this.playState === 'idle' ? null : clock - (this.startTime ?? clock); }
+    set currentTime(value) { this.startTime = clock - asNumber(value); }
+    play() {
+      if (this.playState === 'running') return;
+      const { delay = 0, duration, iterations = 1, endDelay = 0 } = this.effect?.getTiming() ?? {};
+      const ends = clock + (asNumber(delay) || 0) + (asNumber(duration) || 0) * asNumber(iterations) + (asNumber(endDelay) || 0);
+      this.playState = 'running';
+      this.startTime = clock;
+      if (!(ends < Infinity)) return;
+      if (!moving.length) setTimer(moveOn, 0, false, [], true);
+      moving.push({ __proto__: null, animation: this, ends });
     }
     finish() {
       if (this.playState !== 'running') return;
       this.playState = 'finished';
       this.#end(this);
-      tell(this, 'finish', { currentTime: this.currentTime, timelineTime: null });
+      tell(this, 'finish', { currentTime: this.currentTime, timelineTime: clock });
     }
     cancel() { this.playState = 'idle'; }
-    play() {}
-    pause() {}
-    reverse() {}
+    pause() { this.playState = 'paused'; }
+    reverse() { this.play(); }
     persist() {}
     commitStyles() {}
-    updatePlaybackRate() {}
+    updatePlaybackRate(rate) { this.playbackRate = rate; }
   }
   class KeyframeEffect {
     #timing;
@@ -212,7 +227,11 @@
     getKeyframes() { return []; }
     setKeyframes() {}
   }
-  setMethod(Element$1.prototype, 'animate', function (frames, timing) { return new Animation(new KeyframeEffect(this, frames, timing)); });
+  setMethod(Element$1.prototype, 'animate', function (frames, timing) {
+    const animation = new Animation(new KeyframeEffect(this, frames, timing));
+    animation.play();
+    return animation;
+  });
   setMethod(Element$1.prototype, 'getAnimations', () => []);
   for (const name of ['hidePopover', 'releasePointerCapture', 'setPointerCapture', 'showPopover', 'togglePopover'])
     setMethod(Element$1.prototype, name, () => {});
