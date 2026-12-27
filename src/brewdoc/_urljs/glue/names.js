@@ -114,7 +114,20 @@
     return copy(value);
   }
 
-  // Deliver messages as jobs, so that a framework working in many small steps does not use up its 200 timers.
+  // As in browsers, a message comes after the promise callbacks that wait now. Later ones of a page that sends many come
+  // as jobs, because a page may run only 200 timers.
+  const mail = hostList();
+  let delivered = 0, mailTimers = 50;
+  const deliverNext = () => {
+    const send = mail[delivered];
+    mail[delivered++] = undefined;
+    try { send(); } catch (reason) { fail(reason); }
+  };
+  const deliver = send => {
+    mail.push(send);
+    if (mailTimers > 0 && timers.size < 100) { mailTimers--; setTimer(deliverNext); }
+    else promiseThen(promiseResolve(), deliverNext);
+  };
   class MessagePort extends DOMEventTarget {
     #peer = null; #waiting = []; #handler = null;
     static connect(one, two) { one.#peer = two; two.#peer = one; }
@@ -134,9 +147,7 @@
     }
     close() { if (this.#peer) this.#peer.#peer = null; this.#peer = null; }
     #deliver(event) {
-      promiseThen(promiseResolve(), () => {
-        try { this.dispatchEvent(event); this.#handler?.(event); } catch (reason) { fail(reason); }
-      });
+      deliver(() => { this.dispatchEvent(event); this.#handler?.(event); });
     }
   }
   class MessageChannel {

@@ -204,6 +204,12 @@ STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('s
 COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
              "disconnectedCallback(){seen.push('-'+this.id)}});")
 DOM_REPAIRS = {
+    "message-order": ("const seen=[],c=new MessageChannel(),add=name=>()=>seen.push(name);c.port1.onmessage=e=>{seen.push(e.data);"
+        "Promise.resolve().then(add('after '+e.data))};c.port2.postMessage(1);c.port2.postMessage(2);postMessage(1,'*');"
+        "addEventListener('message',()=>out(seen.concat('window')),{once:true});Promise.resolve().then(add('p')).then(add('q'))",
+        ["p", "q", 1, "after 1", 2, "after 2", "window"]),
+    "many-messages": ("const c=new MessageChannel();let next=0,sorted=true;c.port1.onmessage=e=>{sorted&&=e.data===next++;if(next===400)out(sorted)};"
+        "for(let n=0;n<400;n++)c.port2.postMessage(n)", True),
     "history-steps": ("(async()=>{const seen=[],step=()=>new Promise(done=>setTimeout(done,20)),hash=url=>new URL(url).hash;onpopstate=e=>seen.push(['pop',e.state,"
         "location.search+location.hash]);addEventListener('hashchange',e=>seen.push(['hash',hash(e.oldURL),hash(e.newURL)]));"
         "history.pushState({n:1},'','?p=1');location.hash='x';seen.push(history.state,history.length);await step();history.back();seen.push('later');"
