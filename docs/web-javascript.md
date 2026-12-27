@@ -189,7 +189,7 @@ If there is neither, you get what the scripts show. Otherwise it depends on how 
 If the scripts show nothing but the following, you get the summary. Without one the page is refused:
 
 - an error message, also with a menu or footer beside it
-- a cookie notice
+- a cookie notice: it asks whether the site may use cookies, and has a button or field for each of its titles or no other text
 - share links: one or two words each that lead to other sites, in an element named `share` or `social`
 - navigation: up to six short names in a `<nav>` or an element named `breadcrumb` or `pagination`. More than two names without page numbers in `pagination` are content
 

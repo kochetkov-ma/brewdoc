@@ -34,6 +34,8 @@ _FAILURE = re.compile(r"""(?:
 _COOKIES = re.compile(r"\bcookies?\b|\bкуки\b|\bgdpr\b", re.I)
 _AGREE = re.compile(r"\b(?:accept|agree|consent|declin|reject|akzept|zustimm|einwillig|ablehn|refus|acept|rechaz|aceit"
                     r"|rejeit|соглас|прин[яи])", re.I)
+# A notice says that the site uses cookies. A recipe or a study does not.
+_USES = re.compile(r"\b(?:us(?:e[sd]?|ing|age|o|a|amos)\b|requir|stor(?:e|ing)|nutz|verwend|setz|einsatz|utili[sz]|использ)", re.I)
 _SHARING = re.compile(r"(?:share|follow|find) ?(?:this|us|on|via|with|page|article|:| )*|teilen|partager|compartir|"
                       r"compartilhar|partilhar|поделиться", re.I)
 # Only a footer without a tag of its own needs this: it holds a link to such a page.
@@ -90,18 +92,22 @@ def _is_path(node) -> bool:
 
 
 def _asks_consent(node) -> bool:
-    """Recognize a cookie notice by its name or role and its text."""
+    """Recognize a cookie notice by its name or role and by the question whether the site may use cookies.
+    Each title needs a button or field to answer. Without any of these, no sentence may say anything else."""
     if not (any(name.startswith(_CONSENT_NAMES) for name in htmltext._names(node)) or htmltext._role(node) in _DIALOGS):
         return False
     text = node.text(separator=" ")
-    return bool(_COOKIES.search(text) and _AGREE.search(text)) and not _AMOUNT.search(text)
+    sentences = [part for part in _SENTENCE_END.split(text) if part.strip()]
+    controls = len(node.css("button, [role=button], input"))
+    return (any(_COOKIES.search(part) and _USES.search(part) for part in sentences) and bool(_AGREE.search(text))
+            and not _AMOUNT.search(text) and len(node.css("h1, h2, h3, h4, h5, h6")) <= controls
+            and (controls > 0 or all(_COOKIES.search(part) or _AGREE.search(part) for part in sentences)))
 
 
 def _holds_banner(node) -> bool:
     """Tell whether a whole cookie notice with a button stands inside, so that the rest may be the page."""
     return any(inner.mem_id != node.mem_id and inner.css_first("button, [role=button], input") is not None
-               and _asks_consent(inner) and _COOKIES.search("".join(
-                   part.text() for part in _page_nodes(inner) if part.tag == "-text"))
+               and _asks_consent(inner)
                for inner in node.css("[class], [id], [role]"))
 
 

@@ -22,6 +22,8 @@ FOOTER = ('<div><div>About</div><p><a href="https://forum.example.org/">Communit
 SURVEY = '<div role="dialog"><h2>Feedback</h2><label>How satisfied are you?</label><input type="radio"><textarea></textarea></div>'
 SHARE = '<div class="share-buttons"><span>Share on</span><a href="https://social.example.org/s?u=1">Mastodon</a></div>'
 
+POLICY = "".join("<h3>%s</h3><p>We use cookies to remember your choice. You can reject them at any time.</p>" % title
+                 for title in ("What cookies are", "Which cookies we use", "Third parties", "Contact") * 4)
 LINKS = "".join('<p><a href="/%s">%s</a></p>' % (name, name)
                 for name in ("Install", "Usage", "Files", "Options", "Limits", "Errors", "Changes"))
 
@@ -87,6 +89,11 @@ CONTENT = {
     "page in the frame of an open banner": '<div class="cookie-banner-open"><h2>Garden</h2><p>The garden is open.</p>%s</div>' % BANNER,
     "news in a social block": '<div class="social"><a href="https://a.example.org/1">Festival opens on Friday</a></div>',
     "own posts in a social block": '<div class="social"><a href="/post">Festival</a></div>',
+    "long cookie policy": '<div class="cookie-policy"><h2>Cookie policy</h2>%s<button>Cookie settings</button></div>' % POLICY,
+    "cookie policy without a title": '<div class="cookies-page">%s</div>' % POLICY,
+    "guide to a law": '<div class="gdpr"><h2>GDPR for shops</h2><p>Shops ask for consent before they use cookies. Fines are high.</p></div>',
+    "consent to a study": '<div class="consent-form"><h2>Study</h2><p>I agree to eat cookies for four weeks.</p><button>Agree</button></div>',
+    "recipe in a dialog": '<div role="dialog"><p>Refuse stale flour. Bake the cookies until golden. Let them cool.</p></div>',
     "price and legal link beside an error": ALERT + '<div><span>12 EUR</span><a href="/privacy">Privacy notice</a></div>'}
 
 
