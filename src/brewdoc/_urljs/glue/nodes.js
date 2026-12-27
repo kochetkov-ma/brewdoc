@@ -218,7 +218,7 @@
   // Lists of all matching elements below a node stay current too. Each keeps its size and one place in the links with the
   // number of hits up to it. A change tells the lists read last how many hits it moves, so loops over them stay linear.
   const found = hostList(), LISTS = 32, STEPS = 256, UNREAD = 256;
-  let unread = 0, treeChanges = 0, classChanges = 0, reads = 0;
+  let unread = 0, treeChanges = 0, attributeChanges = 0, reads = 0;
   const inside = (root, node, limit) => {
     for (node = node.parentNode; node && limit-- > 0; node = node.parentNode) {
       if (node === root) return true;
@@ -239,7 +239,7 @@
       unread = 0;
       this.used = ++reads;
       if (this.known) return this;
-      if (this.seen !== treeChanges + classChanges) this.forget();
+      if (this.seen !== treeChanges + attributeChanges) this.forget();
       if (building) return this;
       if (found.length < LISTS) found.push(this);
       else {
@@ -252,7 +252,7 @@
       return this;
     }
     // A list that makes room for another stays right until the next change.
-    leave() { this.known = false; this.seen = treeChanges + classChanges; }
+    leave() { this.known = false; this.seen = treeChanges + attributeChanges; }
     isHit(node) { return node.nodeType === 1 && node !== this.parent && this.fits(node); }
     after(node) {
       if (isTemplate(this.parent)) return null;
@@ -357,51 +357,55 @@
       if (within) list.move(sign * list.hits, stepBack(node), last[NEXT]);
     }
   };
-  // A new class moves an element in or out of the lists that ask for classes.
-  let changing = null, mixed = false;
-  const classChange = (element, work) => {
-    classChanges++;
-    if (changing) { if (changing !== element) mixed = true; return work(); }
+  // A new class, address or name moves an element in or out of the lists that ask for it.
+  const asked = create(null);
+  let changing = null, changingName = '', mixed = false;
+  const attributeChange = (element, name, work) => {
+    attributeChanges++;
+    if (changing) { if (changing !== element || changingName !== name) mixed = true; return work(); }
     if (++unread > UNREAD) forgetFound();
     changing = element;
+    changingName = name;
     mixed = false;
     const lists = hostList();
     for (let index = 0; index < found.length; index++)
-      if (startsWith(found[index].name, 'class ')) lists.push({ __proto__: null, list: found[index], was: found[index].isHit(element) });
+      if (found[index].attribute === name) lists.push({ __proto__: null, list: found[index], was: found[index].isHit(element) });
     try { return work(); } finally {
       changing = null;
-      classChanges++;
+      attributeChanges++;
+      if (mixed) forgetFound();
       for (let index = 0; index < lists.length; index++) {
         const { list, was } = lists[index], hits = list.isHit(element) - was;
         if (!hits || !list.known) continue;
-        const within = mixed ? null : inside(list.parent, element, STEPS);
+        const within = inside(list.parent, element, STEPS);
         if (within === null) { forgetFound(); break; }
         if (within && list.node === element) { list.at += hits; if (list.size >= 0) list.size += hits; }
         else if (within) list.move(hits, stepBack(element), null);
       }
     }
   };
-  const watchClass = (owner, names, elementOf) => {
+  const watchAttribute = (owner, names, nameOf, elementOf = self => self) => {
     for (const name of names) {
       const field = ownDescriptor(owner, name), key = field?.set ? 'set' : 'value', act = field?.[key];
       if (act) defineProperty(owner, name, { ...field, [key](...given) {
-        const element = reads ? elementOf(this, given[0]) : null;
-        return element ? classChange(element, () => applyFunction(act, this, given)) : applyFunction(act, this, given);
+        const changed = nameOf(this, given[0]), element = typeof changed === 'string' && asked[changed] ? elementOf(this) : null;
+        return element ? attributeChange(element, changed, () => applyFunction(act, this, given)) : applyFunction(act, this, given);
       } });
     }
   };
-  const isClass = name => name === 'class' || name?.name === 'class';
   for (const { prototype } of [Element$1, SVGElement$1]) {
-    watchClass(prototype, ['setAttribute', 'removeAttribute', 'setAttributeNode', 'removeAttributeNode'], (element, name) => isClass(name) ? element : null);
-    watchClass(prototype, ['className'], element => element);
+    watchAttribute(prototype, ['setAttribute', 'removeAttribute', 'setAttributeNode', 'removeAttributeNode'], (element, name) => name?.name ?? name);
+    watchAttribute(prototype, ['className'], () => 'class');
   }
-  watchClass(DOMTokenList.prototype, ['add', 'remove', 'toggle', 'replace'], list => list[OWNER_ELEMENT]);
-  watchClass(Attr$1.prototype, ['value'], attribute => attribute.name === 'class' ? attribute.ownerElement : null);
-  const findBelow = (parent, name, fits, byName = false) => {
+  watchAttribute(DOMTokenList.prototype, ['add', 'remove', 'toggle', 'replace'], () => 'class', list => list[OWNER_ELEMENT]);
+  watchAttribute(Attr$1.prototype, ['value'], attribute => attribute.name, attribute => attribute.ownerElement);
+  const findBelow = (parent, name, fits, byName = false, attribute = '') => {
     for (let index = 0; index < found.length; index++)
       if (found[index].parent === parent && found[index].name === name) return found[index].view;
     const state = new FoundList(parent, name, fits);
     state.byName = byName;
+    state.attribute = attribute;
+    if (attribute) asked[attribute] = true;
     return state.view = liveView(state);
   };
   setMethod(ParentNode.prototype, 'getElementsByTagName', function (name) {
@@ -417,8 +421,45 @@
       const text = ' ' + held.replace(/\s/g, ' ') + ' ';
       for (let index = 0; index < parts.length; index++) if (indexOfText(text, parts[index]) < 0) return false;
       return true;
-    });
+    }, false, 'class');
   });
+  // The selector library counts all children before each candidate again. The live list of the parent knows the place.
+  adapter.prevElementSibling = node => {
+    do node = childBefore(node); while (node && node.nodeType !== 1);
+    return node;
+  };
+  const placeInParent = element => {
+    childList(element.parentNode, true);
+    const list = element.parentNode[LIVE].elements.state.fresh();
+    return { __proto__: null, at: list.indexOf(element), size: list.count() };
+  };
+  // One selector is made for one search, so the places among elements of the same name are counted once for each parent.
+  const placesOfType = () => {
+    const places = new WeakMap();
+    return element => {
+      const sizes = create(null);
+      for (let node = weakGet(places, element) ? null : firstOf(element.parentNode); node; node = childAfter(node)) {
+        if (node.nodeType !== 1) continue;
+        const size = sizes[adapter.getName(node)] ??= { __proto__: null, count: 0 };
+        weakSet(places, node, { __proto__: null, at: size.count++, all: size });
+      }
+      const { at, all } = weakGet(places, element);
+      return { __proto__: null, at, size: all.count };
+    };
+  };
+  for (const [name, places, fromEnd] of [['nth-child', () => placeInParent, false], ['nth-last-child', () => placeInParent, true],
+    ['nth-of-type', placesOfType, false], ['nth-last-of-type', placesOfType, true]]) {
+    const make = filters[name];
+    filters[name] = (next, rule, ...given) => {
+      const fits = matches(/\sof\s/i, rule) ? trueFunc : nthCheck(rule), placeIn = places();
+      if (fits === trueFunc || fits === falseFunc) return make(next, rule, ...given);
+      return element => {
+        if (!element.parentNode) return fits(0) && next(element);
+        const { at, size } = placeIn(element);
+        return fits(fromEnd ? size - 1 - at : at) && next(element);
+      };
+    };
+  }
   setMethod(NonElementParentNode.prototype, 'getElementById', function (id) {
     const name = asString(id);
     for (let node = this[NEXT]; name && node !== this[END]; node = (isTemplate(node) ? node[END] : node)[NEXT])

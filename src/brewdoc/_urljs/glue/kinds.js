@@ -215,9 +215,14 @@
     const member = (name, field) => defineProperty(Document$1.prototype, name, { configurable: true, enumerable: true, ...field });
     for (const [name, tag] of entries({ forms: 'form', images: 'img', scripts: 'script', embeds: 'embed', plugins: 'embed' }))
       member(name, { get() { return findBelow(this, 'tag ' + tag, node => node.localName === tag); } });
-    for (const [name, selector] of entries({ links: 'a[href],area[href]', anchors: 'a[name]' }))
-      member(name, { get() { return this.querySelectorAll(selector); } });
-    member('styleSheets', { get() { return [...this.querySelectorAll('style')].map(style => style.sheet); } });
+    for (const [name, kinds, attribute] of [['links', /^(?:a|area)$/, 'href'], ['anchors', /^a$/, 'name']]) member(name, { get() {
+      return findBelow(this, name, node => rawAttribute(node, attribute) !== null && matches(kinds, node.localName), false, attribute);
+    } });
+    member('styleSheets', { get() {
+      const sheets = [], styles = this.getElementsByTagName('style');
+      for (let index = 0; index < styles.length; index++) setOwn(sheets, index, styles[index].sheet);
+      return sheets;
+    } });
     member('activeElement', { get() { return this.body; } });
     member('scrollingElement', { get() { return this.documentElement; } });
     member('compatMode', { get() { return this.doctype ? 'CSS1Compat' : 'BackCompat'; } });
@@ -229,6 +234,9 @@
     for (const name of ['fullscreenEnabled', 'pictureInPictureEnabled', 'prerendering', 'wasDiscarded']) member(name, { get: () => false });
     for (const [name, value] of entries({ hasFocus: () => true, getSelection: () => selection, elementFromPoint: () => null,
       elementsFromPoint: () => [], execCommand: () => false, queryCommandSupported: () => false, getAnimations: () => [], close: nothing,
-      getElementsByName(name) { return this.querySelectorAll('[name="' + CSS.escape(name) + '"]'); },
+      getElementsByName(name) {
+        const wanted = asString(name);
+        return findBelow(this, 'name ' + wanted, node => rawAttribute(node, 'name') === wanted, false, 'name');
+      },
       adoptNode(node) { node.parentNode?.removeChild(node); return node; } })) member(name, { writable: true, value });
   }

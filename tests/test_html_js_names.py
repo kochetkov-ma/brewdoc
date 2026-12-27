@@ -621,6 +621,8 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
                        "for(let i=0;i<4000;i++)d.lastChild.remove();n=kept.length",
         "slotted-children": "const s=make(),t=s.attachShadow({mode:'open'});t.innerHTML='<slot></slot>';t.firstChild.addEventListener('slotchange',()=>{});"
                             "for(let i=0;i<3000;i++)s.append(make());n=s.childNodes.length",
+        "links-and-places": "const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
+                            "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()",
         "write-a-long-value": "d.replaceChildren();d.title='y'.repeat(200000);for(let i=0;i<1500;i++)n+=d.outerHTML.length>200000",
     }
     source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b'),seen=[];"
@@ -630,7 +632,7 @@ def test_loops_over_the_children_of_a_large_page_stay_linear():
     captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
     # THEN no loop reaches the limit
     assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
-        "10000,20000,10000,5000,2500,10000,4000,2400,1200,10000,1200,4000,3000,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
+        "10000,20000,10000,5000,2500,10000,4000,2400,1200,10000,1200,4000,3000,4500,1500", "settled", []), "a list built again after each change, or a value read character by character, needs too much time"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"
