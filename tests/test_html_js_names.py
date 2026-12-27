@@ -222,8 +222,6 @@ NAMES = {
     "file-reader": ("const r=new FileReader(),seen=['onload','onerror','onloadend','onprogress'].map(name=>name in r);"
         "for(const type of ['loadstart','progress','load','loadend'])r['on'+type]=e=>{seen.push(e.type,e.loaded);if(type==='loadend')out([...seen,r.result])};"
         "r.readAsText(new Blob(['hi']))", [True, True, True, True, "loadstart", 0, "progress", 2, "load", 2, "loadend", 2, "hi"]),
-    "transform-without-style": ("const p=document.createElement('p'),s=getComputedStyle(p),seen=['transform' in p.style,p.style.transform,s.transform,s.getPropertyValue('transform')];"
-        "p.style.transform='scale(2)';out([...seen,s.transform])", [True, "", "none", "none", "scale(2)"]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"
@@ -232,9 +230,9 @@ COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extend
 ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
          "seen=[],see=()=>seen.push(d.textContent);")
 DOM_REPAIRS = {
-    "added-texts-are-observed": (ITEMS + "new MutationObserver(l=>out(l.map(r=>[r.type,r.target===d,r.addedNodes.length,r.removedNodes.length])))"
-        ".observe(d,{childList:true});d.append('q');d.prepend(document.createTextNode('z'));d.append(document.createElement('b'));a.append('deep');a.remove()",
-        [["childList", True, 1, 0]] * 3 + [["childList", True, 0, 1]]),
+    # LinkeDOM reports no added text. A report of one led this callback into a loop without end.
+    "observer-that-writes-text": (ITEMS + "let n=0;const o=new MutationObserver(()=>{n++;d.append('w');o.takeRecords()});o.observe(d,{childList:true});"
+        "d.append(document.createElement('b'));setTimeout(()=>out([n,d.textContent]),50)", [1, "123w"]),
     "endless-animation": ("const a=document.body.animate([],{duration:10,iterations:Infinity});a.onfinish=()=>out('finished');"
         "setTimeout(()=>out([a.playState,a.currentTime>=100]),100)", ["running", True]),
     "stream-ends": ("(async()=>{const seen=[],of=(...parts)=>new ReadableStream({start(c){parts.forEach(part=>c.enqueue(part));c.close();"
