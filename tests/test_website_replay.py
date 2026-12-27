@@ -106,18 +106,18 @@ def stored(method, path, text, status=200):
 @pytest.mark.parametrize("missing, public, answers, refused, lines, code", [
     pytest.param([("GET", "/new", b""), ("HEAD", "/new", b""), ("OPTIONS", "/gone", b""), ("GET", "/new", b"")], True,
                  [stored("GET", "/new", b"/new"), stored("HEAD", "/new", b""), stored("OPTIONS", "/gone", b"/gone", 404)], [],
-                 ["REPLAY AGAIN shop: 3 recorded, 0 impossible"], 0, id="each-gap-is-fetched-once"),
-    pytest.param([("GET", "/old?t=1798320999999", b"")], True, [], [], ["INCOMPLETE shop: 0 recorded, 0 impossible"], 1,
+                 ["REPLAY AGAIN {page}: 3 recorded, 0 impossible"], 0, id="each-gap-is-fetched-once"),
+    pytest.param([("GET", "/old?t=1798320999999", b"")], True, [], [], ["INCOMPLETE {page}: 0 recorded, 0 impossible"], 1,
                  id="a-recorded-answer-is-never-replaced"),
     pytest.param([("POST", "/api", b"q=1"), ("DELETE", "/api", b"")], True, [], [],
-                 ["INCOMPLETE shop: 0 recorded, 2 impossible", "  POST {site}/api | not sent: it has a body or changes data",
+                 ["INCOMPLETE {page}: 0 recorded, 2 impossible", "  POST {site}/api | not sent: it has a body or changes data",
                   "  DELETE {site}/api | not sent: it has a body or changes data"], 1, id="requests-that-change-data-are-listed"),
     pytest.param([("GET", "/new", b"")], False, [], [("GET", "/new", "ValueError: not a public address")],
-                 ["INCOMPLETE shop: 0 recorded, 1 impossible", "  GET {site}/new | ValueError: not a public address"], 1,
+                 ["INCOMPLETE {page}: 0 recorded, 1 impossible", "  GET {site}/new | ValueError: not a public address"], 1,
                  id="private-addresses-get-no-request"),
 ])
 def test_record_adds_only_the_missing_answers(tool, tmp_path, monkeypatch, site, missing, public, answers, refused, lines, code):
-    # GIVEN a store with one answer, and a run that missed some requests
+    # GIVEN two pages with one answer each, and a run that missed the same requests on both
     address, asked = site
     monkeypatch.setattr(tool, "is_public", {True: lambda _address: True, False: tool.is_public}[public])
     monkeypatch.setattr(tool, "now", lambda: "2026-12-27T08:00:00Z")
@@ -126,28 +126,31 @@ def test_record_adds_only_the_missing_answers(tool, tmp_path, monkeypatch, site,
     old = {**gap("GET", f"{address}/old?t=1798320106755", sent=sent), "status": 200, "headers": [], "body_sha256": "0"}
     (tmp_path / "pages").mkdir()
     (tmp_path / "bodies").mkdir()
-    (tmp_path / "pages/shop.json").write_text(json.dumps({"id": "shop", "answers": [old]}), encoding="utf-8")
+    page = json.dumps({"answers": [old]}).encode()
+    names = ("shop", "twin")
+    for name in names:
+        (tmp_path / f"pages/{name}.json").write_bytes(page)
     (tmp_path / "manifest.json").write_text(json.dumps(
-        {"format": tool.FORMAT, "files": {"pages/shop.json": tool.digest((tmp_path / "pages/shop.json").read_bytes())}}), encoding="utf-8")
-    run = {"pages": {"shop": {"missing": [gap(method, address + path, body, sent) for method, path, body in missing]},
-                     "full": {"missing": []}}}
+        {"format": tool.FORMAT, "files": {f"pages/{name}.json": tool.digest(page) for name in names}}), encoding="utf-8")
+    gaps = [gap(method, address + path, body, sent) for method, path, body in missing]
+    run = {"pages": {"shop": {"missing": gaps}, "full": {"missing": []}, "twin": {"missing": gaps}}}
     # WHEN the gaps are recorded, and once more from the same run
     first = tool.record(tmp_path, run, False, 10)
     requests = list(asked)
     tool.record(tmp_path, run, False, 10)
-    # THEN the server saw each new request once with the headers of the page, and the store holds the old and the new answers
-    page = json.loads((tmp_path / "pages/shop.json").read_text(encoding="utf-8"))
+    # THEN the server saw each new request once with the headers of the page, and both pages keep the old and the new answers
     bodies = {item["body_sha256"] for item in answers}
-    actual = {"summary": first, "requests": requests, "later": asked[len(requests):], "answers": page["answers"],
-              "refused": page["refused"], "files": tool.verify_store(tmp_path)["files"].keys(),
+    actual = {"summary": first, "requests": requests, "later": asked[len(requests):],
+              "pages": [json.loads((tmp_path / f"pages/{name}.json").read_text(encoding="utf-8")) for name in names],
+              "files": tool.verify_store(tmp_path)["files"].keys(),
               "bodies": {path.name for path in (tmp_path / "bodies").iterdir()}}
     assert actual == {
-        "summary": ([line.format(site=address) for line in lines], code),
+        "summary": ([line.format(site=address, page=name) for name in names for line in lines], code),
         "requests": [(item["method"], item["url"], "*/*", "7", tool.CLIENT) for item in answers], "later": [],
-        "answers": [old, *({**item, "url": address + item["url"]} for item in answers)],
-        "refused": [{**gap(method, address + path, sent=sent), "recorded_at": "2026-12-27T08:00:00Z", "refused": reason}
-                    for method, path, reason in refused],
-        "files": {"pages/shop.json", *(f"bodies/{name}" for name in bodies)}, "bodies": bodies,
+        "pages": [{"answers": [old, *({**item, "url": address + item["url"]} for item in answers)],
+                   "refused": [{**gap(method, address + path, sent=sent), "recorded_at": "2026-12-27T08:00:00Z", "refused": reason}
+                               for method, path, reason in refused]}] * 2,
+        "files": {"pages/shop.json", "pages/twin.json", *(f"bodies/{name}" for name in bodies)}, "bodies": bodies,
     }, "the requests, the store or the summary is wrong"
 
 
