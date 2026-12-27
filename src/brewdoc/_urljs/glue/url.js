@@ -1,9 +1,16 @@
   const urlParts = new WeakMap();
   const urlQueries = new WeakMap();
   const queryOwners = new WeakMap();
-  const formEncode = text => encodeURL(text).replace(/%20/g, '+')
+  const formEncode = text => encodeURL(text.toWellFormed()).replace(/%20/g, '+')
     .replace(/[!'()~]/g, letter => '%' + letter.charCodeAt(0).toString(16).toUpperCase());
-  const formDecode = text => { try { return decodeURIComponent(text.replace(/\+/g, ' ')); } catch { return text; } };
+  const formDecode = text => {
+    const plain = text.replace(/\+/g, ' ');
+    try { return decodeURIComponent(plain); } catch { /* A damaged text keeps what can be read. */ }
+    const bytes = [];
+    for (const part of plain.split(/(%[0-9a-f]{2})/i))
+      if (/^%[0-9a-f]{2}$/i.test(part)) bytes.push(parseInt(part.slice(1), 16)); else bytes.push(...new TextEncoder().encode(part));
+    return new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array(bytes));
+  };
   class URLSearchParams {
     #list = [];
     constructor(init = '') {
@@ -36,24 +43,17 @@
     [Symbol.iterator]() { return this.entries(); }
     toString() { return this.#list.map(([key, value]) => formEncode(key) + '=' + formEncode(value)).join('&'); }
   }
-  // Frameworks mark their own addresses with other schemes. These are plain data; the host refuses to request them.
-  const foreignURL = text => {
-    const found = executePattern(/^([a-z][a-z0-9+.-]*:)(\/\/[^/?#]*)?([^?#]*)(\?[^#]*)?(#.*)?$/is, trimText(text));
-    if (!found || matches(/^https?:$/i, found[1])) return null;
-    const protocol = lowerCase(found[1]), authority = found[2] ?? '', host = sliceText(authority, 2);
-    const pathname = found[3], search = found[4] ?? '', hash = found[5] ?? '';
-    const named = executePattern(/^(.*?)(?::(\d*))?$/s, host);
-    return { __proto__: null, protocol, authority, host, hostname: named[1], port: named[2] ?? '',
-      pathname, search, hash, href: protocol + authority + pathname + search + hash };
-  };
   class URL {
-    constructor(url, base) {
-      const foreign = foreignURL(String(url));
-      if (!foreign && base === undefined && !/^https?:\/\//i.test(String(url)))
-        throw new TypeError('URL without base must be absolute');
-      urlParts.set(this, foreign ?? anchorURL(url, base === undefined ? undefined : new URL(base).href));
+    constructor(url, base) { urlParts.set(this, parseURL(url, base === undefined ? null : parseURL(base))); }
+    get origin() { return urlParts.get(this).origin; }
+    get href() { return urlParts.get(this).href; }
+    set href(value) { this.#replace(parseURL(value)); }
+    #replace(parts) { urlParts.set(this, parts); urlQueries.delete(this); }
+    static {
+      for (const name of urlFields)
+        defineProperty(URL.prototype, name, { configurable: true, enumerable: true, get() { return shownPart(urlParts.get(this), name); },
+          set(value) { this.#replace(changeURL(urlParts.get(this), name, value)); } });
     }
-    get origin() { return urlParts.get(this).authority === undefined ? this.protocol + '//' + this.host : 'null'; }
     get searchParams() {
       if (!urlQueries.has(this)) {
         const query = new URLSearchParams(this.search);
@@ -64,19 +64,6 @@
     }
     toString() { return this.href; }
     toJSON() { return this.href; }
-  }
-  // Only href, pathname, search and hash are writable; other components stay read-only.
-  for (const name of ['href', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
-    const prefix = { pathname: '/', search: '?', hash: '#' }[name];
-    defineProperty(URL.prototype, name, {
-      configurable: true, enumerable: true, get() { return urlParts.get(this)[name]; },
-      set: name === 'href' || prefix ? function (value) {
-        const parts = { ...urlParts.get(this), [name]: String(value) };
-        if (prefix && parts[name] && !parts[name].startsWith(prefix)) parts[name] = prefix + parts[name];
-        const text = name === 'href' ? parts.href
-          : parts.protocol + (parts.authority ?? '//' + parts.host) + parts.pathname + parts.search + parts.hash;
-        urlParts.set(this, foreignURL(text) ?? anchorURL(text));
-        urlQueries.delete(this);
-      } : undefined
-    });
+    static canParse(url, base) { try { return !!new URL(url, base); } catch { return false; } }
+    static parse(url, base) { try { return new URL(url, base); } catch { return null; } }
   }

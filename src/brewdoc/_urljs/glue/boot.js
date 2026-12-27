@@ -158,12 +158,23 @@
     installHistory(parse(locationJSON));
     const anchorPrototype = view.HTMLAnchorElement.prototype;
     const href = Object.getOwnPropertyDescriptor(anchorPrototype, 'href');
-    const readHref = element => stringAttribute.get(element, 'href').trim();
+    // An address that no browser can read stays as written, and its parts are empty.
+    const target = link => {
+      if (!link.hasAttribute('href')) return null;
+      try { return anchorURL(link.getAttribute('href')); } catch { return null; }
+    };
     Object.defineProperty(anchorPrototype, 'href', {
-      configurable: true, get() { const raw = readHref(this); return raw ? anchorURL(raw).href : ''; }, set: href.set
+      configurable: true, get() { return target(this)?.href ?? stringAttribute.get(this, 'href'); }, set: href.set
     });
-    for (const component of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'])
-      Object.defineProperty(anchorPrototype, component, { configurable: true, get() { return anchorURL(readHref(this))[component]; } });
+    Object.defineProperty(anchorPrototype, 'origin', { configurable: true, get() { return target(this)?.origin ?? ''; } });
+    for (const name of urlFields)
+      Object.defineProperty(anchorPrototype, name, { configurable: true, get() {
+        const url = target(this);
+        return url ? shownPart(url, name) : name === 'protocol' ? ':' : '';
+      }, set(value) {
+        const url = target(this);
+        if (url) this.setAttribute('href', changeURL(url, name, value).href);
+      } });
     globalThis.getComputedStyle = element => {
       if (!element || element.nodeType !== 1) throw new TypeError('inline style requires an element');
       if (!inlineStyleUsed) { inlineStyleUsed = true; errors.push({ category: 'inline_style_only' }); }

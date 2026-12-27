@@ -114,7 +114,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Visibility | `IntersectionObserver` reports every shown element as visible, once |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
-| Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL`, `<base>` |
+| Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, streams, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
@@ -193,7 +193,7 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 
 ## Limits
 
-All numbers are on the [limits page](limits.md#scripts).
+See the [limits page](limits.md#scripts).
 
 ## Known problems
 

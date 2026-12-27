@@ -123,6 +123,14 @@
 
   function fetch(input, options = {}, xhr = null, base = requestBase()) {
     if (input instanceof Request) { options = new Request(input, options); input = options.url; }
+    const written = asString(input);
+    let address = written;
+    // The host reads plain addresses itself. Others get the form in which a browser sends them.
+    if (matches(/[^!-~]|[\\@]/, written)) try {
+      const url = anchorURL(written, base.route_url ?? anchorURL(base.base_href, originalURL).href);
+      if (url.username || url.password) return promiseReject(new NativeTypeError('address with a password'));
+      address = url.href;
+    } catch { /* The host refuses it and says so. */ }
     const id = nextId++;
     return new NativePromise((resolve, reject) => {
       if (options.signal?.aborted) { reject(options.signal.reason); return; }
@@ -131,7 +139,7 @@
       if (hidden && foreignOrigin(input)) {
         resolve(new Response({ status: 0, url: '', headers: {}, body: '', redirected: false })); return;
       }
-      const request = { __proto__: null, id, ...base, url: asString(input), method: String(options.method || 'GET').toUpperCase(),
+      const request = { __proto__: null, id, ...base, url: address, method: String(options.method || 'GET').toUpperCase(),
         headers: Object.fromEntries(new Headers(options.headers)), mode: hidden ? 'same-origin' : options.mode || 'cors',
         credentials: options.credentials || 'same-origin', redirect: options.redirect || 'follow' };
       request.body_present = options.body !== undefined && options.body !== null;
