@@ -1,4 +1,7 @@
-"""English formats answer as a full browser does; every other language or option stops the script instead of guessing."""
+"""English formats answer as a full browser does; others show ISO dates, plain digits and codes, and the receipt says so."""
+
+import html
+import json
 
 import pytest
 
@@ -20,8 +23,8 @@ FORMATS = {
     "one-digit": ("[1.25,999.95,3].map(new Intl.NumberFormat('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}).format)",
         ["1.3", "1,000.0", "3.0"]),
     "to-locale-string": ("[new Intl.NumberFormat(['en-US','de'],{useGrouping:false,maximumFractionDigits:2}).format(12345.005),"
-        "(1234567).toLocaleString(),(12.345).toLocaleString(undefined,{maximumFractionDigits:0}),(1234.5).toLocaleString('de-DE')]",
-        ["12345.01", "1,234,567", "12", "1234.5"]),
+        "(1234567).toLocaleString(),(12.345).toLocaleString(undefined,{maximumFractionDigits:0}),new Date(NaN).toLocaleString('de')]",
+        ["12345.01", "1,234,567", "12", "Invalid Date"]),
     "dates": ("[{},{dateStyle:'short'},{dateStyle:'full'},{dateStyle:'medium',timeStyle:'short'},{year:'numeric',month:'long',day:'numeric',"
         "hour:'numeric',minute:'2-digit'},{month:'short',day:'numeric'},{weekday:'short',year:'numeric',month:'numeric',day:'numeric'},"
         "{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false},{hour:'numeric',hour12:true}]"
@@ -36,17 +39,26 @@ FORMATS = {
         "{month:'short',day:'numeric',hour:'numeric'}]"
         ".map(o=>new Intl.DateTimeFormat('en-US',{weekday:'short',...o}).format(Date.UTC(2026,11,2,0,5,9)))",
         ["Wed 12:05 AM", "Wed 12 AM", "Wed 00:05", "Wed, 00", "Wed, 12:05 AM UTC", "Wed, Dec 2, 12 AM"]),
-    "date-parts-refused": ("[{second:'numeric'},{hour:'numeric',second:'numeric'},{dateStyle:'short',second:'2-digit'},{minute:'2-digit',second:'2-digit'},"
-        "{weekday:'short',year:'numeric'},{weekday:'long',month:'long'}]"
-        ".map(o=>{try{return new Intl.DateTimeFormat('en-US',o).format(0)}catch(e){return e.name}})", ["RangeError"] * 6),
+    "time-parts": ("[{second:'numeric'},{minute:'2-digit',second:'2-digit'},{minute:'numeric'},{weekday:'short',minute:'2-digit',second:'2-digit'},"
+        "{timeZoneName:'long'},{timeStyle:'full'},{timeZoneName:'longOffset'}]"
+        ".map(o=>new Intl.DateTimeFormat('en-US',o).format(Date.UTC(2026,11,2,0,5,9)))",
+        ["9", "05:09", "5", "Wed, 05:09", "12/2/2026, Coordinated Universal Time", "12:05:09 AM Coordinated Universal Time", "12/2/2026, GMT+00:00"]),
     "order": ("[['v1.10','v1.9','b','A','a','\\u00e9','e',''].sort(new Intl.Collator('en',{numeric:true}).compare),"
         "['a','\\u00e1','b'].map(x=>new Intl.Collator('en',{sensitivity:'base'}).compare('a',x)),"
         "Intl.DateTimeFormat().resolvedOptions().timeZone]",
         [["", "a", "A", "b", "e", "\u00e9", "v1.9", "v1.10"], [0, 0, -1], "UTC"]),
-    "refused": ("[()=>new Intl.NumberFormat('de-DE'),()=>new Intl.NumberFormat('en-IN'),()=>Intl.DateTimeFormat(['pt','en']),"
-        "()=>new Intl.NumberFormat('en',{style:'unit',unit:'meter'}),()=>new Intl.DateTimeFormat('en',{timeZone:'Europe/Lisbon'}),"
-        "()=>new Intl.Collator('sv'),()=>new Intl.DateTimeFormat().format(NaN)].map(f=>{try{return f()}catch(e){return e.name}})",
-        ["RangeError"] * 7),
+    "refused": ("[()=>new Intl.NumberFormat('d'),()=>new Intl.NumberFormat(null),()=>new Intl.NumberFormat('en',{style:'currency'}),"
+        "()=>new Intl.NumberFormat('en',{maximumFractionDigits:-1}),()=>new Intl.DateTimeFormat('en',{timeZone:'?'}),"
+        "()=>new Intl.DateTimeFormat('en',{dateStyle:'short',second:'2-digit'}),()=>new Intl.DateTimeFormat().format(NaN)]"
+        ".map(f=>{try{return f()}catch(e){return e.name}})",
+        ["RangeError", "TypeError", "TypeError", "RangeError", "RangeError", "TypeError", "RangeError"]),
+    "plurals-of-other-languages": ("Object.fromEntries('de es fr it ja ko nl pt pt-PT sv zh'.split(' ').map(l=>[l,[0,1,1.5,2,1e6]"
+        ".map(n=>new Intl.PluralRules(l).select(n)).join()]).concat([['kinds',new Intl.PluralRules('fr').resolvedOptions().pluralCategories]]))",
+        {**dict.fromkeys(("de", "nl", "sv"), "other,one,other,other,other"), **dict.fromkeys(("es", "it", "pt-PT"), "other,one,other,other,many"),
+         **dict.fromkeys(("fr", "pt"), "one,one,one,other,many"), **dict.fromkeys(("ja", "ko", "zh"), "other,other,other,other,other"),
+         "kinds": ["one", "many", "other"]}),
+    "small-numbers-of-other-languages": ("[(5).toLocaleString('de'),new Intl.NumberFormat('fr').format(999),new Intl.Collator('de').compare('a','b')]",
+        ["5", "999", -1]),
     "compact": ("[[0,-0,7.25,999,999.5,1000,1049,1050,1234,-1550,12345,99950,999499,999999,1e6,1234567,1.5e9,2.5e12,1e15]"
         ".map(new Intl.NumberFormat(undefined,{notation:'compact',compactDisplay:'short'}).format),"
         "[1234,1250000].map(new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2}).format),"
@@ -97,16 +109,36 @@ def test_english_formats_equal_a_full_implementation():
         "a format must never change what a number or a date says"
 
 
-@pytest.mark.parametrize("code, name", [
-    pytest.param("new Intl.NumberFormat('de-DE')", "Intl.NumberFormat", id="language"),
-    pytest.param("new Intl.NumberFormat('pt',{notation:'compact'})", "Intl.NumberFormat", id="compact-in-another-language"),
-    pytest.param("new Intl.DateTimeFormat('sv')", "Intl.DateTimeFormat", id="language-of-a-date"),
-    pytest.param("new Intl.DateTimeFormat('en',{timeZone:'Europe/Lisbon'})", "Intl.DateTimeFormat", id="time-zone"),
+ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new Intl.DateTimeFormat(l,{timeZone:'UTC',...o}).format(t);"
+
+
+@pytest.mark.parametrize("kind, name, code, expected", [
+    pytest.param("language", "Intl.DateTimeFormat", ON_A_DAY + "out([{},{dateStyle:'full',timeStyle:'short'},{dateStyle:'short'},{hour:'numeric'},"
+        "{month:'long',year:'numeric'},{month:'long'},{weekday:'short'},{day:'numeric',month:'short',timeZoneName:'long'}].map(o=>date('de',o))"
+        ".concat(date('en-GB'),date(['pt','en']),d.toLocaleDateString('ja'),d.toLocaleTimeString('fr',{timeZone:'UTC'}),"
+        "d.toLocaleString('de',{timeZone:'UTC'})))",
+        ["2026-12-27", "2026-12-27 14:05", "2026-12-27", "14:05", "2026-12", "December", "Sun", "12-27 UTC",
+         "2026-12-27", "2026-12-27", "2026-12-27", "14:05:09", "2026-12-27 14:05:09"], id="date"),
+    pytest.param("language", "Intl.NumberFormat", "const n=(o,v=-1234567.5)=>new Intl.NumberFormat('de',o).format(v);"
+        "out([n(),n({style:'currency',currency:'eur'}),n({notation:'compact'}),n({style:'percent'},.256),(1234).toLocaleString('de-DE'),"
+        "new Intl.NumberFormat('ar').format(7)])", ["-1234567.5", "-1234567.50\u00a0EUR", "-1234567.5", "26%", "1234", "7"], id="number"),
+    pytest.param("language", "Intl.RelativeTimeFormat", "out([new Intl.RelativeTimeFormat('de').format(-3000,'day'),new Intl.ListFormat('de').format(['a','b','c']),"
+        "new Intl.ListFormat('de',{type:'disjunction'}).format(['a','b']),new Intl.DisplayNames('de',{type:'region'}).of('DE'),"
+        "new Intl.PluralRules('ru').select(2),['b','a'].sort(new Intl.Collator('sv').compare)])",
+        ["3000 days ago", "a, b, c", "a / b", "Germany", "other", ["a", "b"]], id="words"),
+    pytest.param("time_zone", "Intl.DateTimeFormat", ON_A_DAY + "out([date('en',{timeZone:'Europe/Lisbon'}),date('en',{timeZone:'Asia/Tokyo',timeStyle:'full'}),"
+        "d.toLocaleString('en',{timeZone:'Asia/Tokyo'}),new Intl.DateTimeFormat('en',{timeZone:'+09:00'}).resolvedOptions().timeZone])",
+        ["12/27/2026, UTC", "2:05:09 PM UTC", "12/27/2026, 2:05:09 PM UTC", "+09:00"], id="time-zone"),
+    pytest.param("option", "Intl.DateTimeFormat", ON_A_DAY + "out([date('en',{weekday:'long',year:'numeric',month:'short'}),"
+        "date('en',{hour:'numeric',second:'numeric'}),new Intl.NumberFormat('en',{style:'currency',currency:'USD',currencySign:'accounting'}).format(-5),"
+        "new Intl.NumberFormat('en-u-nu-arab').format(1234),new Intl.DisplayNames('en',{type:'region'}).of('QQ'),(1234).toLocaleString('de_DE')])",
+        ["2026-12", "14:05:09", "-$5.00", "1,234", "QQ", "1234"], id="option"),
 ])
-def test_unknown_language_or_time_zone_stops_the_script_and_names_the_format_function(code, name):
-    # GIVEN a script that asks for a format whose words or times BrewDoc does not know
+def test_formats_without_data_show_neutral_values_and_name_the_gap(kind, name, code, expected):
+    # GIVEN a script that asks for a language, a time zone or an option that BrewDoc has no data for
     # WHEN the capture runs it
-    captured, text = capture("out('before');\nout(%s.format(0))" % code)
-    # THEN nothing is guessed, and the receipt names the format with the host and line of the page
-    assert (text, captured["capture_status"], captured["first_cause"]) == (
-        '"before"', "partial", cause("browser_function", name, "site.test", 2)), "a missing language must be named, never replaced by English"
+    captured, text = capture("\n" + code)
+    # THEN the page gets values that nobody can misread, and the receipt says what was missing and where
+    assert (json.loads(html.unescape(text)), captured["capture_status"], captured["errors"], captured["first_cause"]) == (
+        expected, "partial", [{"category": "format_%s_unsupported" % kind, "resource_url": None}],
+        cause("browser_function", name, "site.test", 2)), "a missing format must be shown neutrally and never without a mark"

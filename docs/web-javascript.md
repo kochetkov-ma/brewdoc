@@ -74,6 +74,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
 - `page_redirect_not_followed`: A script opened another address (`location.href = …`). The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
+- `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](#other-languages) that a script used
 - `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page an earlier state with more text was converted
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
@@ -119,7 +120,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD, answers as text, JSON, bytes, `Blob` or document. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` for English and UTC, with short numbers such as `1.2K`, money, percent, plurals, lists, `2 days ago` and common names of countries and languages. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` prints another language without its format, and dates in the time zone of your computer |
+| Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages) get neutral forms. Without a time zone `toLocaleString` prints dates in that of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
@@ -133,6 +134,19 @@ As in a browser, a page opened by `https` gets no scripts or data from `http`, a
 **Not supported:** clicks of a user, frames, closed shadow roots, logins, POST requests.
 
 One exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without any user data.
+
+### Other languages
+
+BrewDoc has no formats for other languages and time zones, also not for British English. The page keeps its own text, and its formats show forms that nobody can misread:
+
+| A script formats | You get |
+|---|---|
+| A date or time | `2026-12-27`, `14:05` |
+| A number or money | `1234.5`, `1234.50 EUR` |
+| A time in a zone other than UTC | The time in UTC with the label `UTC` |
+| Words, such as a month alone or `3 days ago` | English words. Lists without `and` |
+
+The capture is then `partial`, `errors` names the kind of format and `first_cause` the function. Whole numbers below 1,000 and the plurals of 23 other languages are correct and need no mark.
 
 ## Requests of scripts
 

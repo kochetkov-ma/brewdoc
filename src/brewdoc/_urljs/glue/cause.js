@@ -13,6 +13,7 @@
   let lastThrown;
   let firstCause = null;
   let logged = null;
+  let unformatted = null;  // The first format without data. It explains a page that nothing else stopped.
 
   function stackText(sites) {
     let text = '';
@@ -134,4 +135,4 @@
   globalThis.__smallBlame = blame;
   globalThis.__smallNote = (kind, name, file) => note(kind, name, nowhere(file));
   globalThis.__smallRefused = (id, kind, name) => note(kind, name, pending.get(id)?.found ?? nowhere(''));
-  globalThis.__smallCause = unfinished => controlJSON(firstCause ?? (unfinished ? logged : null));
+  globalThis.__smallCause = unfinished => controlJSON(firstCause ?? (unfinished ? unformatted ?? logged : null));
