@@ -43,6 +43,8 @@
     return nodes;
   };
   // Browsers read `observedAttributes` once, when a class is defined. Lit prepares its class in that getter.
+  // LinkeDOM gives `HTMLElement` a getter of that name, which would forbid every class to assign its own list.
+  delete HTMLElement.observedAttributes;
   const { define } = CustomElementRegistry.prototype;
   setMethod(CustomElementRegistry.prototype, 'define', function (name, kind, options) {
     if (typeof kind === 'function' && !this.get(name) && kind.prototype?.attributeChangedCallback) {
@@ -53,7 +55,7 @@
         if (this === kind) return names;
         if (!own) return Reflect.get(above, 'observedAttributes', this);
         return own.get ? applyFunction(own.get, this, []) : own.value;
-      } });
+      }, set(value) { setOwn(this, 'observedAttributes', value); } });
     }
     applyFunction(define, this, [name, kind, options ?? {}]);
     if (this.ownerDocument === pageDocument) react([pageDocument], joined);  // LinkeDOM looks only outside shadow trees.

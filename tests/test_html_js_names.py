@@ -277,6 +277,19 @@ DOM_REPAIRS = {
         "seen.push(r.bodyUsed,await c.text(),await r.text().catch(e=>e.name));const made=Response.json({n:1},{status:201}),part=new Response(new Uint8Array([65,66]));"
         "out([...seen,made.ok,made.status,made.headers.get('content-type'),(await made.json()).n,(await part.arrayBuffer()).byteLength,new Response(null).body])})()",
         [False, [97, 195, 169], True, "a\u00e9", "TypeError", True, 201, "application/json", 1, 2, None]),
+    "observed-attributes-assigned": ("class A extends HTMLElement{attributeChangedCallback(n){this.n=n}}A.observedAttributes=['q'];customElements.define('x-list',A);"
+        "const e=document.createElement('x-list');e.setAttribute('q','1');A.observedAttributes=['z'];out([e.n,A.observedAttributes,HTMLElement.observedAttributes])",
+        ["q", ["z"], None]),
+    # DOMPurify takes these getters from the prototype and calls them on nodes it does not trust.
+    "getters-of-a-node": ("const get=name=>Object.getOwnPropertyDescriptor(Node.prototype,name).get,p=document.querySelector('p');"
+        "out([get('nodeType').call(p),get('nodeType').call(p.firstChild),get('ownerDocument').call(p)===document,get('ownerDocument').call(document)])",
+        [1, 3, True, None]),
+    "classes-of-elements": ("const kinds={div:'Div',h3:'Heading',p:'Paragraph',ol:'OList',table:'Table',tbody:'TableSection',tr:'TableRow',td:'TableCell',form:'Form',dialog:'Dialog',b:''};"
+        "out(Object.entries(kinds).filter(([tag,name])=>document.createElement(tag).constructor!==window[`HTML${name}Element`]))", []),
+    # 4 comes later, 8 holds the other, 16 is inside it.
+    "order-of-nodes": ("const d=document.createElement('div');d.innerHTML='<a><b></b><i></i></a><u><s></s></u>';const [a,b,i,u,s]=d.querySelectorAll('*'),at=(x,y)=>x.compareDocumentPosition(y);"
+        "out([at(a,b),at(b,a),at(b,s),at(s,b),at(i,u),at(u,i),at(a,a),Node.DOCUMENT_POSITION_CONTAINED_BY,at(a,document)&Node.DOCUMENT_POSITION_DISCONNECTED])",
+        [20, 10, 4, 2, 4, 2, 0, 16, 1]),
     # Vue 2 watches every object of the kind `Object`. With the document among them it never ends.
     "kinds": ("const p=document.querySelector('p');out([document,p.firstChild,document.createDocumentFragment(),window,new Event('x'),p.childNodes,"
         "new URL('a:b'),history,Object.create({}),[],new Date].map(x=>Object.prototype.toString.call(x).slice(8,-1)))",
