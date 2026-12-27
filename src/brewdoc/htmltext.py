@@ -23,7 +23,8 @@ ARTICLE_OMISSION = (
     "complete page coverage is not claimed"
 )
 LINKS_OMISSION = "link destinations: omitted by --no-links"
-_NOTHING = (0, 0, False)
+_TITLE, _LINK, _LABEL = 1, 2, 4                        # an `h1`; an `a`; a picture or any heading
+_NOTHING = (0, 0, 0)
 _CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
 _SCRIPTS = {"sup": "super", "sub": "sub"}
@@ -896,7 +897,7 @@ def _is_forum(root) -> bool:
 
 def _measure(root, landmarks: dict) -> dict:
     """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links and
-    whether it is or holds an `h1`."""
+    flags of what it is or holds: `_TITLE`, `_LINK`, `_LABEL`."""
     measures, pending = {}, [(root, False, None)]
     while pending:
         node, linked, children = pending.pop()
@@ -908,10 +909,22 @@ def _measure(root, landmarks: dict) -> dict:
             continue
         text = sum(len(_SPACE.sub(" ", child.text()).strip()) for child in children if child.tag == "-text")
         inner = [measures[child.mem_id] for child in children if child.mem_id in measures]
-        measures[node.mem_id] = (text + sum(size for size, _links, _title in inner),
-                                 text * linked + sum(links for _size, links, _title in inner),
-                                 node.tag == "h1" or any(title for _size, _links, title in inner))
+        links = text * linked
+        marks = (_TITLE * (node.tag == "h1") | _LINK * (node.tag == "a")
+                 | _LABEL * (node.tag == "img" or node.tag in _HEADINGS))
+        for size, inner_links, inner_marks in inner:
+            text, links, marks = text + size, links + inner_links, marks | inner_marks
+        measures[node.mem_id] = text, links, marks
     return measures
+
+
+def _is_card_row(node, measures: dict) -> bool:
+    """Tell three or more short parts of one kind, each with a link and with a picture or a heading."""
+    cards = [(child.tag, *measures[child.mem_id]) for child in _children(node)
+             if measures.get(child.mem_id, _NOTHING)[0]]
+    return (len(cards) >= 3 and len({tag for tag, *_ in cards}) == 1
+            and cards[0][0] in ("a", "article", "div", "li", "section")
+            and all(size <= 600 and marks & _LINK and marks & _LABEL for _tag, size, _links, marks in cards))
 
 
 def _furniture(roots: list, landmarks: dict) -> set:
@@ -925,12 +938,13 @@ def _furniture(roots: list, landmarks: dict) -> set:
         pending = _children(root)
         while pending:
             node = pending.pop()
-            size, linked, title = measures.get(node.mem_id, _NOTHING)
+            size, linked, marks = measures.get(node.mem_id, _NOTHING)
             if not size:
                 continue
             if 2 * size <= text and node.tag in _SECTIONS and (
-                    node.tag in ("aside", "footer") or not title and _names(node) & names
-                    or not is_list and node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size):
+                    node.tag in ("aside", "footer") or not marks & _TITLE and _names(node) & names
+                    or not is_list and (node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size
+                                        or _is_card_row(node, measures))):
                 found.add(node.mem_id)
                 cut += size
             else:

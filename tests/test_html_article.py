@@ -106,6 +106,11 @@ PAGES = {
     "content that React streams in later": (
         '<main><p>Load</p><template id="B:0"></template></main><div hidden id="S:0"><p>The story</p></div>'
         '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, True),
+    "cards inside the article": (
+        '<article><p>The story of the day is long</p><div>'
+        + '<div><h3>Next</h3><p>Go <a href="/n">on</a></p></div>' * 3 + '</div><ul>'
+        + '<li><h3>Step</h3><p>Do</p></li>' * 3 + '</ul></article>',
+        "The story of the day is long\n\n" + "\n\n".join(["- ##### Step\n\n  Do"] * 3), 7, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 

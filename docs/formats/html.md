@@ -46,6 +46,7 @@ Caption: Florence's weekly lesson timetable
 
 5. These blocks in the content are left out, also when the whole page is printed:
    - Blocks that are at least 80% links, except on a page that is a list of links itself.
+   - Rows of three or more short cards, each with a link and a picture or heading, with the same exception.
    - `<footer>` and `<aside>`, and blocks whose `id` or `class` names them as such: footer, sidebar, related, share, newsletter, cookie and similar words. A named block with an `<h1>` stays.
    - Reader comments, except on a forum or a page of questions and answers.
 
