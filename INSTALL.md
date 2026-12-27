@@ -1,6 +1,6 @@
 # Installation
 
-BrewDoc can be installed as a Python package, with npm or Homebrew, or as a download that needs nothing else.
+Choose the way that fits you.
 
 | You have | Use | Works on |
 |---|---|---|
@@ -109,7 +109,7 @@ brew install kochetkov-ma/brew/brewdoc
 
 ## Standalone
 
-Download the archive for your system, check it, unpack it and start the program inside. Keep the whole folder together.
+Download the archive for your system, check it and unpack it. Keep the whole folder together.
 
 macOS with Apple Silicon:
 
@@ -131,7 +131,7 @@ tar -xzf brewdoc-0.12.1-linux-x64.tar.gz
 ./brewdoc/brewdoc report.pdf --out report.md
 ```
 
-The check must print `OK` behind the archive name. Go on only then.
+Go on only if the check prints `OK` behind the archive name.
 
 Windows PowerShell:
 
@@ -145,16 +145,16 @@ Expand-Archive brewdoc.zip -DestinationPath .
 .\brewdoc\brewdoc.exe report.pdf --out report.md
 ```
 
-The two long values must be equal. Go on only then.
+Go on only if the two long values are equal.
 
-- **Use it from any folder:** add the unpacked `brewdoc` folder to your `PATH`. For this terminal only, run `export PATH="$PWD/brewdoc:$PATH"` on macOS and Linux or `$env:Path = "$PWD\brewdoc;$env:Path"` in PowerShell. To keep it, add the full path to your shell profile or to the user `PATH` of Windows, then open a new terminal.
+- **Use it from any folder:** add the unpacked `brewdoc` folder to your `PATH`. For this terminal, run `export PATH="$PWD/brewdoc:$PATH"` on macOS and Linux or `$env:Path = "$PWD\brewdoc;$env:Path"` in PowerShell. To keep it, add the full path to your shell profile or the user `PATH` of Windows, then open a new terminal.
 - **Update:** unpack the new version into a new folder and change the `PATH`.
 - **Remove:** delete the folder and its `PATH` entry.
-- The Windows program is not signed, and the macOS program is not notarized by Apple. Your system may ask before it starts.
+- The Windows program is not signed, and the macOS program is not notarized by Apple. Your system may ask first.
 
 ## Containers
 
-Every release after 0.12.1 has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and puts it in place. Copy the line for your image:
+Every release after 0.12.1 has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and installs it. Copy the line for your image:
 
 ```dockerfile
 # Debian and Ubuntu
@@ -169,7 +169,7 @@ RUN curl -fsSL https://github.com/kochetkov-ma/brewdoc/releases/download/vX.Y.Z/
 
 Keep `brewdoc --version` at the end, or a failed download will not stop the build.
 
-- As root it installs into `/usr/local`, otherwise into `~/.local`, and then `~/.local/bin` must be in your `PATH`.
+- As root it installs into `/usr/local`, otherwise into `~/.local`. For another folder write `| BREWDOC_PREFIX=/opt/brewdoc sh` instead of `| sh`. Its `bin` must be in your `PATH`.
 - **Update:** the same line with a newer version. If it fails, the old version stays.
 - **Remove:** delete `lib/brewdoc` and `bin/brewdoc` there.
 - A read-only container needs `--tmpfs /tmp`.
@@ -185,6 +185,8 @@ COPY --from=ghcr.io/kochetkov-ma/brewdoc:X.Y.Z-alpine / /
 
 It adds `/usr/local/lib/brewdoc` and `/usr/local/bin/brewdoc`. Check it with `RUN brewdoc --version`. The wrong line for a system fails there.
 
+**An x64 image built on a Mac with Apple Silicon** (`--platform linux/amd64`) needs the `COPY` line: scripts of web pages do not run there, so `install.sh` fails at its self-check. On a real x64 computer they run.
+
 ## Platforms
 
 | System | Python package | Standalone, npm, Homebrew |
@@ -198,7 +200,7 @@ It adds `/usr/local/lib/brewdoc` and `/usr/local/bin/brewdoc`. Check it with `RU
 | Windows ARM64, 32-bit systems | Not supported | No |
 
 - **Python versions.** BrewDoc needs Python 3.12 or newer. HTML files and web pages need the standard CPython, 3.12 to 3.15. On another Python, HTML is refused by name and all other formats work.
-- **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and Ubuntu, Debian and Alpine for x64. The checks of the Python package on Linux ARM64 run in Debian and Alpine containers on a Mac with Apple Silicon.
+- **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and Ubuntu, Debian and Alpine for x64. The Python package on Linux ARM64 is tested in Debian and Alpine containers on a Mac.
 - **Certificates.** `--url` uses the certificates of your operating system.
 
 Up: [BrewDoc](README.md) · Next: [Command line](docs/cli.md) · [Websites](docs/web.md)
