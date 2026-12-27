@@ -214,7 +214,7 @@ step_7 = pytest.mark.xfail(strict=True, reason="step 7")
 
 @pytest.mark.parametrize("row", [
     *(pytest.param(NAMES[name], id=name, marks=step_7) for name in STEP_7),
-    *(pytest.param(row, id=name, marks=step_7) for name, row in DOM_REPAIRS.items()),
+    *(pytest.param(row, id=name) for name, row in DOM_REPAIRS.items()),
 ])
 def test_name_or_dom_behavior_follows_the_web_standard(row):
     # GIVEN a page with the smallest use of one name or one behavior of the document
@@ -224,7 +224,6 @@ def test_name_or_dom_behavior_follows_the_web_standard(row):
     assert (found, captured["errors"], captured["pending"]) == (expected, [], IDLE), "the page must go on as in a browser"
 
 
-@step_7
 def test_listener_that_dispatches_its_own_event_without_end_keeps_the_page():
     # GIVEN a listener that sends its own event again each time
     script = ("const t=new EventTarget();let n=0;t.addEventListener('stock',()=>{n++;t.dispatchEvent(new Event('stock'))});"

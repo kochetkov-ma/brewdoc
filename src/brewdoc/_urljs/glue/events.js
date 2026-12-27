@@ -1,0 +1,93 @@
+  // Events run on saved references, so a changed built-in cannot stop them or add errors to the record.
+  // A page that dispatches without end would use up the native stack, which ends the engine. Each level takes about 6 KiB.
+  const NESTING_LIMIT = 64;
+  let nesting = 0;
+  const isObject = value => value !== null && (typeof value === 'object' || typeof value === 'function');
+  function addListener(type, listener, options) {
+    if (!isObject(listener)) return;
+    const given = isObject(options), capture = !!(given ? options.capture : options);
+    const once = given && !!options.once, signal = given ? options.signal : undefined;
+    if (signal?.aborted) return;
+    const target = this ?? hostGlobal, name = asString(type);
+    let known = weakGet(wm, target);
+    if (!known) weakSet(wm, target, known = new Map());
+    let phases = mapGet(known, name);
+    if (!phases) mapSet(known, name, phases = { __proto__: null, capture: new Map(), bubble: new Map() });
+    const listeners = capture ? phases.capture : phases.bubble, former = mapGet(listeners, listener);
+    if (former && !former.signal?.aborted) return;
+    mapDelete(listeners, listener);
+    mapSet(listeners, listener, { __proto__: null, once, signal });
+  }
+  function removeListener(type, listener, options) {
+    const phases = mapGet(weakGet(wm, this ?? hostGlobal) ?? new Map(), asString(type));
+    if (phases) mapDelete((isObject(options) ? options.capture : options) ? phases.capture : phases.bubble, listener);
+  }
+  // Out of a shadow tree only a composed event goes on. The load of a part never reaches the window.
+  const parentOf = (node, event) => {
+    if (node.nodeType === 9) return event.type === 'load' ? null : node[EVENT_TARGET] ?? null;
+    if (node.nodeType === 11) return event.composed && node.host || null;
+    return node.nodeType ? node.parentNode : null;
+  };
+  function callListeners({ node, target }, event, type, capture) {
+    const phases = mapGet(weakGet(wm, node) ?? new Map(), type);
+    const listeners = phases && (capture ? phases.capture : phases.bubble);
+    if (!listeners || !mapSize(listeners)) return;
+    setOwn(event, 'eventPhase', node === target ? 2 : capture ? 1 : 3);
+    setOwn(event, 'currentTarget', node);
+    setOwn(event, 'target', target);
+    setOwn(event, 'srcElement', target);
+    const called = hostList();
+    mapEach(listeners, (held, listener) => { called.push({ __proto__: null, held, listener }); });
+    for (let index = 0; index < called.length && !event._stopImmediatePropagationFlag; index++) {
+      const { held, listener } = called[index];
+      if (mapGet(listeners, listener) !== held) continue;  // An earlier listener removed it.
+      if (held.once || held.signal?.aborted) mapDelete(listeners, listener);
+      if (held.signal?.aborted) continue;
+      // As in browsers, a listener that fails stops neither the others nor the code that sent the event.
+      try {
+        if (typeof listener === 'function') applyFunction(listener, node, [event]);
+        else listener.handleEvent(event);
+      } catch (reason) { fail(reason); }
+    }
+  }
+  function sendEvent(event) {
+    if (nesting >= NESTING_LIMIT) throw new RangeError('Maximum call stack size exceeded');
+    const path = hostList(), shown = [], type = asString(event.type);
+    let target = this ?? hostGlobal;
+    for (let node = target; node;) {
+      path.push({ __proto__: null, node, target });
+      setOwn(shown, shown.length, { currentTarget: node, target });
+      const next = parentOf(node, event);
+      if (next && node.nodeType === 11) target = next;  // Outside its tree the host stands for its content.
+      node = next;
+    }
+    setOwn(event, 'target', path[0].target);
+    setOwn(event, 'srcElement', path[0].target);
+    event._path = shown;  // `composedPath` reads this.
+    nesting++;
+    try {
+      for (let index = path.length - 1; index >= 0 && !event.cancelBubble; index--) callListeners(path[index], event, type, true);
+      for (let index = 0; index < path.length && !event.cancelBubble; index++)
+        if (event.bubbles || path[index].node === path[index].target) callListeners(path[index], event, type, false);
+    } finally { nesting--; }
+    event._path = [];
+    setOwn(event, 'eventPhase', 0);
+    setOwn(event, 'currentTarget', null);
+    event.cancelBubble = event._stopImmediatePropagationFlag = false;
+    return !event.defaultPrevented;
+  }
+  for (const [name, value] of entries({ addEventListener: addListener, removeEventListener: removeListener, dispatchEvent: sendEvent }))
+    setMethod(DOMEventTarget.prototype, name, value);
+  // LinkeDOM drops `composed`, which components need to reach a parent outside their shadow tree.
+  const PageEvent = function Event(type, options) {
+    if (!new.target) throw new NativeTypeError('Event requires new');
+    const made = construct(GlobalEvent, [asString(type), options ?? {}], new.target);
+    made.composed = !!options?.composed;
+    return made;
+  };
+  setPrototype(PageEvent, GlobalEvent);
+  defineProperty(PageEvent, 'prototype', { value: GlobalEvent.prototype });
+  setMethod(GlobalEvent.prototype, 'constructor', PageEvent);
+  setMethod(GlobalEvent.prototype, 'preventDefault', function () { if (this.cancelable) this.defaultPrevented = true; });
+  for (const kind of [CustomEvent, InputEvent]) setPrototype(kind, PageEvent);
+  globalExports.Event = PageEvent;

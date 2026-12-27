@@ -1,0 +1,406 @@
+  // Lists of children that stay current. Each keeps its size and its last place, so loops over 20,000 nodes stay linear.
+  const LIVE = Symbol('live');
+  const NodeWeakRef = WeakRef, readRef = saved(WeakRef.prototype.deref);
+  let building = 0;  // The parser and `cloneNode` link children without a call that a list could see.
+  const childAfter = node => {
+    const next = getEnd(node)[NEXT];
+    return next && next.nodeType !== -1 ? next : null;
+  };
+  const childBefore = node => {
+    const previous = node[PREV];
+    if (!previous || previous.nodeType === 2 || previous === node.parentNode) return null;
+    return previous.nodeType === -1 ? previous[START] : previous;
+  };
+  const firstOf = parent => {
+    let node = parent[NEXT];
+    while (node && node.nodeType === 2) node = node[NEXT];
+    return !node || node.nodeType === -1 ? null : node;
+  };
+  const lastOf = parent => {
+    const previous = parent[END]?.[PREV];
+    if (!previous || previous === parent || previous.nodeType === 2) return null;
+    return previous.nodeType === -1 ? previous[START] : previous;
+  };
+  class ChildList {
+    constructor(parent, elements) { this.parent = parent; this.elements = elements; this.unsure = false; this.forget(); }
+    forget() { this.size = this.at = -1; this.node = null; }
+    fresh() {
+      if (this.unsure || building) { this.forget(); this.unsure = building > 0; }
+      return this;
+    }
+    fit(node, step) {
+      while (node && this.elements && node.nodeType !== 1) node = step(node);
+      return node;
+    }
+    count() {
+      if (this.size < 0) {
+        this.size = 0;
+        for (let node = this.fit(firstOf(this.parent), childAfter); node; node = this.fit(childAfter(node), childAfter)) this.size++;
+      }
+      return this.size;
+    }
+    read(index) {
+      const last = this.count() - 1;
+      if (index > last) return undefined;
+      const way = this.node ? greatest(index - this.at, this.at - index) : last + 1;
+      if (index < way) { this.at = 0; this.node = this.fit(firstOf(this.parent), childAfter); }
+      else if (last - index < way) { this.at = last; this.node = this.fit(lastOf(this.parent), childBefore); }
+      for (; this.at < index; this.at++) this.node = this.fit(childAfter(this.node), childAfter);
+      for (; this.at > index; this.at--) this.node = this.fit(childBefore(this.node), childBefore);
+      return this.node;
+    }
+    added(count, before) {
+      if (this.size >= 0) this.size += count;
+      if (this.node && before) {
+        if (this.node === before) this.at += count;
+        else this.node = null;
+      }
+    }
+    removed(node) {
+      if (this.elements && node.nodeType !== 1) return;
+      if (this.size >= 0) this.size--;
+      if (this.node === node) this.node = this.fit(childAfter(node), childAfter);
+      else if (this.node && this.fit(childBefore(this.node), childBefore) === node) this.at--;
+      else if (this.fit(childAfter(node), childAfter)) this.node = null;
+    }
+    get(target, key) {
+      if (key === 'length') return this.fresh().count();
+      const index = placeOf(key);
+      return index < 0 ? target[key] : this.fresh().read(index);
+    }
+    has(target, key) {
+      const index = placeOf(key);
+      return index < 0 ? key in target : index < this.fresh().count();
+    }
+    ownKeys(target) {
+      const keys = [], size = this.fresh().count();
+      for (let index = 0; index < size; index++) setOwn(keys, index, asString(index));
+      const own = ownKeys(target);
+      for (let index = 0; index < own.length; index++) setOwn(keys, keys.length, own[index]);
+      return keys;
+    }
+    getOwnPropertyDescriptor(target, key) {
+      const index = placeOf(key);
+      if (index < 0) return ownDescriptor(target, key);
+      const value = this.fresh().read(index);
+      return value && { value, writable: false, enumerable: true, configurable: true };
+    }
+  }
+  const placeOf = key => {
+    if (typeof key !== 'string' || !(charCodeAt(key, 0) <= 57)) return -1;
+    const index = asNumber(key);
+    return index >= 0 && asString(index) === key && truncate(index) === index ? index : -1;
+  };
+  const listStates = new WeakMap();
+  // LinkeDOM itself calls array methods on these lists. Unlike an array, the list grows and shrinks during `forEach`.
+  class LiveNodes extends NodeList {
+    item(index) { return this[index >>> 0] ?? null; }
+    forEach(visit, self) { for (let index = 0; index < this.length; index++) applyFunction(visit, self, [this[index], index, this]); }
+    includes(node) {
+      const { parent, elements } = weakGet(listStates, this);
+      return !!node && node.parentNode === parent && (!elements || node.nodeType === 1);
+    }
+  }
+  const childList = (parent, elements) => {
+    const held = parent[LIVE] ??= { __proto__: null, all: null, elements: null };
+    const name = elements ? 'elements' : 'all';
+    if (!held[name]) {
+      const state = new ChildList(parent, elements), view = new Proxy(create(LiveNodes.prototype), state);
+      weakSet(listStates, view, state);
+      held[name] = { __proto__: null, state, view };
+    }
+    return held[name].view;
+  };
+  for (const [name, elements] of [['childNodes', false], ['children', true]])
+    defineProperty(ParentNode.prototype, name, { configurable: true, enumerable: true, get() { return childList(this, elements); } });
+  const eachList = (parent, visit) => {
+    const held = parent[LIVE];
+    if (held?.all) visit(held.all.state);
+    if (held?.elements) visit(held.elements.state);
+  };
+  const setMethod = (owner, name, value) => defineProperty(owner, name, { value, configurable: true, writable: true });
+  // Every removal passes here, before any callback of the page can look at the lists.
+  const iterators = hostList();
+  const beforeRemoval = node => {
+    const parent = node.parentNode;
+    if (!parent) return;
+    if (parent[LIVE]) eachList(parent, list => { list.removed(node); });
+    if (iterators.length) NodeIterator.leave(node);
+  };
+  for (const owner of [Element$1, CharacterData$1, DocumentType$1])
+    setMethod(owner.prototype, 'remove', function () { beforeRemoval(this); remove(this[PREV], this, getEnd(this)[NEXT]); });
+  const linkBefore = ParentNode.prototype.insertBefore;
+  setMethod(ParentNode.prototype, 'insertBefore', function (node, before = null) {
+    if ((this[LIVE] || node.nodeType === 11 && node[LIVE]) && node !== before && node !== this) {
+      let count = 1, elements = +(node.nodeType === 1);
+      if (node.nodeType === 11) {
+        count = elements = 0;
+        for (let child = firstOf(node); child; child = childAfter(child)) { count++; elements += child.nodeType === 1; }
+        eachList(node, list => { list.forget(); });
+      } else if (node.parentNode) node.remove();
+      const place = before && before.nodeType !== -1 ? before : null;
+      eachList(this, list => { list.added(list.elements ? elements : count, place); });
+    }
+    return applyFunction(linkBefore, this, [node, before]);
+  });
+  const built = work => { building++; try { return work(); } finally { building--; } };
+  const copyNode = Element$1.prototype.cloneNode;
+  setMethod(Element$1.prototype, 'cloneNode', function (deep = false) { return built(() => applyFunction(copyNode, this, [deep])); });
+
+  // Markup is read and written along the links, because one live list for each parsed element would fill the memory.
+  const insertChild = saved(ParentNode.prototype.insertBefore), emptyNode = saved(ParentNode.prototype.replaceChildren);
+  const markup = {
+    configurable: true, enumerable: true,
+    get() {
+      let text = '';
+      for (let node = firstOf(this); node; node = childAfter(node)) text += node;
+      return text;
+    },
+    set(value) {
+      const { ownerDocument } = this, nodes = hostList(), made = new ownerDocument.constructor();
+      made[CUSTOM_ELEMENTS] = ownerDocument[CUSTOM_ELEMENTS];
+      const text = value === null ? '' : asString(value);
+      if (text) built(() => parseFromString(made, ignoreCase(this), text));
+      for (let node = made[NEXT]; node; node = node[NEXT]) node.ownerDocument = ownerDocument;
+      for (let node = firstOf(made); node; node = childAfter(node)) nodes.push(node);
+      if (this[CONTENT]) emptyNode(this[CONTENT]);  // A template takes its new content on the next look.
+      emptyNode(this);
+      for (let index = 0; index < nodes.length; index++) insertChild(this, nodes[index], this[END]);
+    }
+  };
+  for (const owner of [Element$1, ShadowRoot$1]) defineProperty(owner.prototype, 'innerHTML', markup);
+  const parseText = DOMParser.prototype.parseFromString;
+  setMethod(DOMParser.prototype, 'parseFromString', function (source, type, ...globals) {
+    if (parseState !== 'bound') return applyFunction(parseText, this, [source, type, ...globals]);
+    const page = type === 'text/html', text = asString(source);
+    const made = built(() => applyFunction(parseText, this, [page && !trimText(text) ? '<html></html>' : text, type]));
+    if (page) completeDocument(made, true);
+    return made;
+  });
+  // HTML has no processing instructions: `<?x>` and `<!x>` are comments.
+  const comment = (parser, text, end) => {
+    parser.endIndex = end;
+    parser.cbs.oncomment?.(text);
+    parser.startIndex = end + 1;
+  };
+  const { onprocessinginstruction, ondeclaration, endOpenTag } = Parser$1.prototype;
+  setMethod(Parser$1.prototype, 'onprocessinginstruction', function (start, end) {
+    if (!this.htmlMode) return applyFunction(onprocessinginstruction, this, [start, end]);
+    comment(this, '?' + this.getSlice(start, end), end);
+  });
+  setMethod(Parser$1.prototype, 'ondeclaration', function (start, end) {
+    const text = this.getSlice(start, end);
+    if (!this.htmlMode || matches(/^doctype/i, text)) return applyFunction(ondeclaration, this, [start, end]);
+    comment(this, text, end);
+  });
+  // SVG keeps the case of its names, and the HTML parser restores it.
+  const svgNames = create(null);
+  for (const name of ('altGlyph altGlyphDef altGlyphItem animateColor animateMotion animateTransform clipPath feBlend feColorMatrix ' +
+    'feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting feDisplacementMap feDistantLight feDropShadow feFlood ' +
+    'feFuncA feFuncB feFuncG feFuncR feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight ' +
+    'feSpecularLighting feSpotLight feTile feTurbulence foreignObject glyphRef linearGradient radialGradient textPath').split(' '))
+    svgNames[lowerCase(name)] = name;
+  setMethod(Parser$1.prototype, 'endOpenTag', function (implied) {
+    if (this.htmlMode && this.foreignContext.length > 1) this.tagname = svgNames[this.tagname] ?? this.tagname;
+    applyFunction(endOpenTag, this, [implied]);
+  });
+  for (const name of ['tagName', 'nodeName'])
+    defineProperty(SVGElement$1.prototype, name, { configurable: true, enumerable: true, get() { return this.localName; } });
+
+  // Walkers follow the document order of the links: a node, its attributes, its children and its end.
+  const nodeAfter = (node, root) => {
+    const end = root[END];
+    let next = end ? node[NEXT] : null;
+    while (next && next !== end && (next.nodeType === 2 || next.nodeType === -1)) next = next[NEXT];
+    return next === end ? null : next;
+  };
+  const wanted = (walker, node) => {
+    if (!(walker.whatToShow >>> node.nodeType - 1 & 1)) return 3;
+    const { filter } = walker;
+    if (!filter) return 1;
+    return asNumber(typeof filter === 'function' ? filter(node) : filter.acceptNode(node));
+  };
+  const walkerFields = (walker, root, show, filter) => {
+    for (const [name, value] of entries({ root, whatToShow: show >>> 0, filter })) defineProperty(walker, name, { value, enumerable: true });
+  };
+  class TreeWalker {
+    constructor(root, show, filter) { walkerFields(this, root, show, filter); this.currentNode = root; }
+    #take(node) { if (node) this.currentNode = node; return node; }
+    #child(first, step) {
+      for (let node = first(this.currentNode); node;) {
+        const result = wanted(this, node);
+        if (result === 1) return this.#take(node);
+        const inner = result === 3 && first(node);
+        if (inner) { node = inner; continue; }
+        while (node && !step(node)) node = node.parentNode === this.root || node.parentNode === this.currentNode ? null : node.parentNode;
+        node = node && step(node);
+      }
+      return null;
+    }
+    #sibling(first, step) {
+      let node = this.currentNode;
+      while (node && node !== this.root) {
+        for (let next = step(node); next;) {
+          node = next;
+          const result = wanted(this, node);
+          if (result === 1) return this.#take(node);
+          next = result === 2 ? step(node) : first(node) ?? step(node);
+        }
+        node = node.parentNode;
+        if (!node || node === this.root || wanted(this, node) === 1) return null;
+      }
+      return null;
+    }
+    parentNode() {
+      for (let node = this.currentNode; node && node !== this.root;) {
+        node = node.parentNode;
+        if (node && wanted(this, node) === 1) return this.#take(node);
+      }
+      return null;
+    }
+    firstChild() { return this.#child(firstOf, childAfter); }
+    lastChild() { return this.#child(lastOf, childBefore); }
+    nextSibling() { return this.#sibling(firstOf, childAfter); }
+    previousSibling() { return this.#sibling(lastOf, childBefore); }
+    nextNode() {
+      let node = this.currentNode;
+      for (let result = 1; (node = nodeAfter(result === 2 ? getEnd(node) : node, this.root));)
+        if ((result = wanted(this, node)) === 1) return this.#take(node);
+      return null;
+    }
+    previousNode() {
+      for (let node = this.currentNode; node && node !== this.root;) {
+        for (let next = childBefore(node); next; next = childBefore(node)) {
+          node = next;
+          let result = wanted(this, node);
+          for (let last; result !== 2 && (last = lastOf(node));) result = wanted(this, node = last);
+          if (result === 1) return this.#take(node);
+        }
+        node = node.parentNode;
+        if (node && wanted(this, node) === 1) return this.#take(node);
+      }
+      return null;
+    }
+  }
+  const nodeBefore = (node, root) => {
+    if (node === root) return null;
+    let previous = childBefore(node);
+    if (!previous) return node.parentNode;
+    for (let last; (last = lastOf(previous));) previous = last;
+    return previous;
+  };
+  class NodeIterator {
+    #node; #before = true;
+    constructor(root, show, filter) {
+      walkerFields(this, root, show, filter);
+      this.#node = root;
+      iterators.push(new NodeWeakRef(this));
+    }
+    get referenceNode() { return this.#node; }
+    get pointerBeforeReferenceNode() { return this.#before; }
+    #move(step, before) {
+      for (let node = this.#node, stay = this.#before !== before; ; stay = false) {
+        if (!stay) node = step(node, this.root);
+        if (!node) return null;
+        if (wanted(this, node) !== 1) continue;
+        this.#node = node;
+        this.#before = before;
+        return node;
+      }
+    }
+    nextNode() { return this.#move(nodeAfter, false); }
+    previousNode() { return this.#move(nodeBefore, true); }
+    detach() {}
+    #leave(removed) {
+      let node = this.#node;
+      while (node && node !== removed) node = node === this.root ? null : node.parentNode;
+      if (!node || node === this.root) return;
+      const next = this.#before && nodeAfter(getEnd(removed), this.root);
+      if (next) { this.#node = next; return; }
+      this.#before = false;
+      this.#node = nodeBefore(removed, this.root);
+    }
+    // An iterator stands beside a removed node, as if it had left before.
+    static leave(removed) {
+      let kept = 0;
+      for (let index = 0; index < iterators.length; index++) {
+        const iterator = readRef(iterators[index]);
+        if (!iterator) continue;
+        iterators[kept++] = iterators[index];
+        iterator.#leave(removed);
+      }
+      iterators.length = kept;
+    }
+  }
+  setMethod(Document$1.prototype, 'createTreeWalker', (root, show = -1, filter = null) => new TreeWalker(root, show, filter));
+  setMethod(Document$1.prototype, 'createNodeIterator', (root, show = -1, filter = null) => new NodeIterator(root, show, filter));
+  Object.assign(globalExports, { TreeWalker, NodeIterator });
+
+  // Browsers read `observedAttributes` once, when a class is defined. Lit prepares its class in that getter.
+  const { define } = CustomElementRegistry.prototype;
+  setMethod(CustomElementRegistry.prototype, 'define', function (name, kind, options) {
+    if (typeof kind === 'function' && !this.get(name) && kind.prototype?.attributeChangedCallback) {
+      const names = [...kind.observedAttributes ?? []].map(asString), own = ownDescriptor(kind, 'observedAttributes');
+      const above = prototypeOf(kind);
+      // A class derived from this one still gets its own answer.
+      defineValue(kind, 'observedAttributes', { configurable: true, get() {
+        if (this === kind) return names;
+        if (!own) return Reflect.get(above, 'observedAttributes', this);
+        return own.get ? applyFunction(own.get, this, []) : own.value;
+      } });
+    }
+    return applyFunction(define, this, [name, kind, options ?? {}]);
+  });
+
+  // The choice of a select stands in the `selected` attribute. A value that no option has leaves nothing chosen.
+  const unchosen = new WeakMap();
+  const optionsOf = select => {
+    const found = hostList();
+    for (let node = select[NEXT]; node !== select[END]; node = node[NEXT])
+      if (node.nodeType === 1 && node.localName === 'option') found.push(node);
+    return found;
+  };
+  const chosenOf = (select, options = optionsOf(select)) => {
+    let first = -1;
+    for (let index = options.length - 1; index >= 0; index--) {
+      if (rawAttribute(options[index], 'selected') !== null) return index;
+      if (rawAttribute(options[index], 'disabled') === null) first = index;
+    }
+    return rawAttribute(select, 'multiple') !== null || weakGet(unchosen, select) === options.length ? -1 : first;
+  };
+  const choose = (select, wantedOption) => {
+    const options = optionsOf(select);
+    let found = false;
+    for (let index = 0; index < options.length; index++) {
+      const chosen = !found && wantedOption(options[index], index);
+      found ||= chosen;
+      options[index].toggleAttribute('selected', chosen);
+    }
+    weakSet(unchosen, select, found ? -1 : options.length);
+  };
+  const selectOf = option => {
+    let node = option.parentNode;
+    while (node && node.nodeType === 1 && node.localName !== 'select') node = node.parentNode;
+    return node?.nodeType === 1 ? node : null;
+  };
+  const optionText = option => trimText(option.textContent).replace(/\s+/g, ' ');
+  const optionValue = option => rawAttribute(option, 'value') ?? optionText(option);
+  const accessor = (owner, name, get, set) => defineProperty(owner.prototype, name, { configurable: true, enumerable: true, get, set });
+  accessor(HTMLOptionElement, 'value', function () { return optionValue(this); }, function (value) { this.setAttribute('value', asString(value)); });
+  accessor(HTMLOptionElement, 'text', function () { return optionText(this); }, function (value) { this.textContent = value; });
+  accessor(HTMLOptionElement, 'selected', function () {
+    const select = selectOf(this);
+    if (!select || rawAttribute(select, 'multiple') !== null) return rawAttribute(this, 'selected') !== null;
+    const options = optionsOf(select);
+    return options[chosenOf(select, options)] === this;
+  }, function (value) {
+    const select = selectOf(this);
+    if (value && select && rawAttribute(select, 'multiple') === null) choose(select, option => option === this);
+    else this.toggleAttribute('selected', !!value);
+  });
+  accessor(HTMLSelectElement, 'value', function () {
+    const options = optionsOf(this), index = chosenOf(this, options);
+    return index < 0 ? '' : optionValue(options[index]);
+  }, function (value) { choose(this, option => optionValue(option) === asString(value)); });
+  accessor(HTMLSelectElement, 'selectedIndex', function () { return chosenOf(this); },
+    function (value) { choose(this, (option, index) => index === asNumber(value)); });

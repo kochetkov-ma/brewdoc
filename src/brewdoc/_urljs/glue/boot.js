@@ -70,7 +70,10 @@
     const storageQuota = { bytes: 0, keys: 0, used: false };
     installStorage('localStorage', storageQuota);
     installStorage('sessionStorage', storageQuota);
-    globalThis.window = globalThis.self = globalThis.top = globalThis;
+    // The page is the top window. It has no frames and no opener.
+    globalThis.window = globalThis.self = globalThis.top = globalThis.parent = globalThis.frames = globalThis;
+    globalThis.length = 0;
+    globalThis.opener = globalThis.frameElement = null;
     // Events of the document go on to the global object, which is the window.
     view.document[EVENT_TARGET] = hostGlobal;
     defineProperty(view.document, 'defaultView', { configurable: true, enumerable: true, get: () => hostGlobal });
