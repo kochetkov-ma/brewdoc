@@ -70,6 +70,8 @@
     const method = name => Function.call.bind(prototypeOf(sites[0])[name]);
     siteFile = method('getFileName'); siteLine = method('getLineNumber'); siteColumn = method('getColumnNumber');
     siteName = method('getFunctionName'); siteFunction = method('getFunction'); siteNative = method('isNative');
+    // The page gets the same call sites, and the functions on the stack include those that answer its requests.
+    setOwn(prototypeOf(sites[0]), 'getFunction', function getFunction() { return undefined; });
   }]);
   new Error();
   applyFunction(engineHook, Error, [trace]);
