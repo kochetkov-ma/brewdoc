@@ -42,6 +42,11 @@ _FURNITURE_NAMES = frozenset("""
     addtoany breadcrumb breadcrumbs byline consent cookie cookiebot cookies copyright footer gdpr lightbox modal
     newsletter onetrust pagination popup recommendations recommended related share sharedaddy sharing sidebar similar
     social tags toc upsell upsells""".split())
+_COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpdcom", "wpdiscuz"})
+# On a forum the comments are the text. Its frame says so by a name or by a schema.org type.
+_FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
+                          "topic"})
+_FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
 _ELEMENT_LIMIT = 200_000
@@ -873,6 +878,13 @@ def _names(node) -> set:
     return set(re.findall("[a-z0-9]+", re.sub("([a-z])([A-Z])", r"\1 \2", names).lower()))
 
 
+def _is_forum(root) -> bool:
+    """Tell a page of questions or discussions by names around `root` or schema.org types anywhere."""
+    around = [root, *_ancestors(root)]
+    return any(_names(node) & _FORUM_NAMES for node in around) or _holds(
+        around[-1], lambda child: _FORUM_TYPE.search(child.attributes.get("itemtype") or ""))
+
+
 def _measure(root, landmarks: dict) -> dict:
     """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links and
     whether it is or holds an `h1`."""
@@ -899,6 +911,7 @@ def _furniture(roots: list, landmarks: dict) -> set:
     measured = [(root, _measure(root, landmarks)) for root in roots]
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
     found, cut, is_list = set(), 0, 2 * links >= text
+    names = _FURNITURE_NAMES if any(map(_is_forum, roots)) else _FURNITURE_NAMES | _COMMENT_NAMES
     for root, measures in measured:
         pending = _children(root)
         while pending:
@@ -907,7 +920,7 @@ def _furniture(roots: list, landmarks: dict) -> set:
             if not size:
                 continue
             if 2 * size <= text and node.tag in _SECTIONS and (
-                    node.tag in ("aside", "footer") or not title and _names(node) & _FURNITURE_NAMES
+                    node.tag in ("aside", "footer") or not title and _names(node) & names
                     or not is_list and node.tag not in _TEXT_PARTS and 5 * linked >= 4 * size):
                 found.add(node.mem_id)
                 cut += size

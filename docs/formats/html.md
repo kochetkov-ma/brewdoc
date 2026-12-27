@@ -47,6 +47,7 @@ Caption: Florence's weekly lesson timetable
 5. These blocks in the content are left out, also when the whole page is printed:
    - Blocks that are at least 80% links, except on a page that is a list of links itself.
    - `<footer>` and `<aside>`, and blocks whose `id` or `class` names them as such: footer, sidebar, related, share, newsletter, cookie and similar words. A named block with an `<h1>` stays.
+   - Reader comments, except on a forum or a page of questions and answers.
 
    They all stay when they hold more than half of the content. Otherwise the receipt adds `link lists and page furniture left out by --article: 3` to `not_carried`.
 
