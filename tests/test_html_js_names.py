@@ -440,11 +440,30 @@ DOM_REPAIRS = {
         ["<b> &amp; <i>x</i>", "&lt;b&gt; &amp;amp; &lt;i&gt;x&lt;/i&gt;",
          '<textarea title="a &amp;lt; &quot;b&quot;">&lt;/textarea&gt;&lt;h1&gt;4&lt;/h1&gt; &amp;amp;</textarea>', 'a &lt; "b"', "</textarea><h1>4</h1> &amp;"]),
     "lists-that-stay-current": (ITEMS + "const t=d.getElementsByTagName('li'),k=d.getElementsByClassName('row'),count=()=>seen.push([t.length,k.length]);a.className='row';"
-        "c.setAttribute('class','new row');count();b.innerHTML='<ul><li class=row>4</li></ul>';count();while(k.length)k[0].classList.remove('row');count();"
+        "c.setAttribute('class','new row');count();b.setAttribute({toString:()=>'class'},'row');count();b.className='';b.innerHTML='<ul><li class=row>4</li></ul>';count();while(k.length)k[0].classList.remove('row');count();"
         "for(let i=t.length-1;i>1;i--)t[i].remove();count();while(t.length)t[0].parentNode.removeChild(t[0]);count();see();"
         "d.innerHTML='<table><tr><tr><tr></table><form><input name=q><p><input></form>';const rows=d.querySelector('table').rows,fields=d.querySelector('form').elements;"
         "while(rows.length>1)d.querySelector('table').deleteRow(1);seen.push(rows.length,fields.q===fields[0]);while(fields.length)fields[0].remove();out([...seen,fields.q===undefined])",
-        [[3, 2], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
+        [[3, 2], [3, 3], [4, 3], [4, 0], [2, 0], [0, 0], "", 1, True, True]),
+    "lists-read-inside-an-attribute-callback": ("document.body.insertAdjacentHTML('beforeend','<div id=d><x-tab id=t class=tab></x-tab><b class=ready name=n></b></div>');"
+        "const d=document.getElementById('d'),t=document.getElementById('t'),seen=[],k=document.getElementsByClassName('ready'),n=document.getElementsByName('n'),l=document.links,h=document.anchors,"
+        "count=()=>{const now=[k.length,n.length,l.length,h.length,k[0]?.localName];if(now.join()!==seen.at(-1)?.join())seen.push(now)};customElements.define('x-tab',class extends HTMLElement{static observedAttributes=['class','name'];"
+        "attributeChangedCallback(){count();for(const e of k)e.textContent='4'}});customElements.define('x-link',class extends HTMLAnchorElement{static observedAttributes=['href','name'];"
+        "attributeChangedCallback(){count()}},{extends:'a'});seen.length=0;count();t.classList.add('ready');t.setAttribute('name','n');t.removeAttribute('name');"
+        "const a=document.createElement('a',{is:'x-link'});d.append(a);a.setAttribute('href','/x');a.setAttribute('name','n');a.removeAttribute('href');"
+        "d.remove();out([...seen,d.textContent])",
+        [[1, 1, 0, 0, "b"], [2, 1, 0, 0, "x-tab"], [2, 2, 0, 0, "x-tab"], [2, 1, 0, 0, "x-tab"], [2, 1, 1, 0, "x-tab"], [2, 2, 1, 1, "x-tab"], [2, 2, 0, 1, "x-tab"], "44"]),
+    "list-read-while-an-attribute-is-replaced": (ITEMS + "const k=d.getElementsByClassName('row'),n=document.createAttribute('class');n.value='row new';let last;customElements.define('x-new',"
+        "class extends HTMLElement{static observedAttributes=['class'];attributeChangedCallback(){last=k.length}});a.className='row';d.insertAdjacentHTML('beforeend','<x-new class=row></x-new>');"
+        "d.lastChild.setAttributeNode(n);out([last,k.length,k[1].className])", [2, 2, "row new"]),
+    "callbacks-that-change-more-or-throw": ("document.body.insertAdjacentHTML('beforeend','<div id=d><x-step id=t></x-step><x-step id=u></x-step></div>');"
+        "const d=document.getElementById('d'),t=document.getElementById('t'),u=document.getElementById('u'),seen=[],k=document.getElementsByClassName('k'),n=document.getElementsByName('k'),"
+        "count=()=>{const now=[k.length,n.length].join();if(now!==seen.at(-1))seen.push(now)};let work=null;customElements.define('x-step',class extends HTMLElement{static observedAttributes=['class','name'];"
+        "attributeChangedCallback(...given){const now=work;work=null;now?.(this,...given);count()}connectedCallback(){count()}disconnectedCallback(){count()}});seen.length=0;count();"
+        "work=()=>{count();u.className='k';count();t.setAttribute('name','k')};t.className='k';work=()=>u.setAttribute('class','');t.setAttribute('name','');"
+        "work=()=>d.append(t);t.className='';work=()=>t.remove();t.className='k';count();work=()=>d.append(t);t.className='k k';count();"
+        "work=()=>{count();throw new Error('x')};window.onerror=()=>true;try{u.className='k'}catch(e){}count();u.setAttribute({toString:()=>'class'},'');count();d.remove();count();out(seen)",
+        ["0,0", "1,0", "2,0", "2,1", "1,0", "0,0", "1,0", "2,0", "1,0", "0,0"]),
     "nodes-of-one-markup-join-before-callbacks": (ITEMS + "customElements.define('x-near',class extends HTMLElement{connectedCallback(){seen.push(this.nextSibling.data)}});"
         "d.innerHTML='<x-near></x-near>a &amp; b';const t=d.lastChild,e=document.createElement('p');t.data=null;try{e.append(e)}catch(x){seen.push(x.name)}"
         "e.attachShadow({mode:'open'}).textContent='tree';out([...seen,d.childNodes.length,t.data,e.shadowRoot.textContent])",

@@ -239,6 +239,7 @@
     constructor(parent, name, fits) { super(parent, true); this.name = name; this.fits = fits; this.known = false; this.used = 0; this.seen = -1; }
     forget() { this.size = -1; this.at = 0; this.node = this.parent; }
     fresh() {
+      if (writing) dropWriting();
       unread = 0;
       this.used = ++reads;
       if (this.known) return this;
@@ -330,8 +331,8 @@
   // Called while the node stands in the tree: after it joins and before it leaves.
   const noteChange = (node, sign) => {
     treeChanges++;
+    if (writing) dropWriting();
     if (!found.length) return;
-    if (changing) mixed = true;
     if (++unread > UNREAD) { forgetFound(); return; }
     const last = getEnd(node);
     for (let index = 0; index < found.length; index++) { found[index].hits = 0; found[index].held = -1; found[index].whole = false; }
@@ -362,28 +363,35 @@
   };
   // A new class, address or name moves an element in or out of the lists that ask for it.
   const asked = create(null);
-  let changing = null, changingName = '', mixed = false;
+  // The write of an attribute whose lists are corrected at its end. Its callbacks run before that end, so the first
+  // list, write or node that one of them touches makes all lists forget, and the callback goes on like other code.
+  let writing = null;
+  const dropWriting = () => { writing = null; forgetFound(); };
   const attributeChange = (element, name, work) => {
     attributeChanges++;
-    if (changing) { if (changing !== element || changingName !== name) mixed = true; return work(); }
-    if (++unread > UNREAD) forgetFound();
-    changing = element;
-    changingName = name;
-    mixed = false;
-    const lists = hostList();
-    for (let index = 0; index < found.length; index++)
-      if (found[index].attribute === name) lists.push({ __proto__: null, list: found[index], was: found[index].isHit(element) });
+    const inner = writing?.element === element && writing.name === name;
+    if (!inner) {
+      if (writing) dropWriting();
+      if (++unread > UNREAD) forgetFound();
+      const lists = hostList();
+      for (let index = 0; index < found.length; index++)
+        if (found[index].attribute === name) lists.push({ __proto__: null, list: found[index], was: found[index].isHit(element) });
+      writing = { __proto__: null, element, name, lists };
+    }
+    const own = writing;
     try { return work(); } finally {
-      changing = null;
       attributeChanges++;
-      if (mixed) forgetFound();
-      for (let index = 0; index < lists.length; index++) {
-        const { list, was } = lists[index], hits = list.isHit(element) - was;
-        if (!hits || !list.known) continue;
-        const within = inside(list.parent, element, STEPS);
-        if (within === null) { forgetFound(); break; }
-        if (within && list.node === element) { list.at += hits; if (list.size >= 0) list.size += hits; }
-        else if (within) list.move(hits, stepBack(element), null);
+      if (writing !== own) dropWriting();  // The outer call can write once more, as `setAttributeNode` does.
+      else if (!inner) {
+        writing = null;
+        for (let index = 0; index < own.lists.length; index++) {
+          const { list, was } = own.lists[index], hits = list.isHit(element) - was;
+          if (!hits) continue;
+          const within = inside(list.parent, element, STEPS);
+          if (within === null) { forgetFound(); break; }
+          if (within && list.node === element) { list.at += hits; if (list.size >= 0) list.size += hits; }
+          else if (within) list.move(hits, stepBack(element), null);
+        }
       }
     }
   };
@@ -398,7 +406,8 @@
     }
   };
   for (const { prototype } of [Element$1, SVGElement$1]) {
-    watchAttribute(prototype, ['setAttribute', 'removeAttribute', 'setAttributeNode', 'removeAttributeNode'], (element, name) => name?.name ?? name);
+    watchAttribute(prototype, ['setAttribute', 'removeAttribute'], (element, name) => asString(name));
+    watchAttribute(prototype, ['setAttributeNode', 'removeAttributeNode'], (element, attribute) => attribute?.name);
     watchAttribute(prototype, ['className'], () => 'class');
   }
   watchAttribute(DOMTokenList.prototype, ['add', 'remove', 'toggle', 'replace'], () => 'class', list => list[OWNER_ELEMENT]);
