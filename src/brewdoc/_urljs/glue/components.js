@@ -93,3 +93,63 @@
     while (options?.composed && root.host) root = rootOf(root.host);
     return root;
   });
+
+  // A slot tells its listeners when the nodes in it change. Nobody listens on most pages, so nothing is looked up there.
+  const slotted = new WeakMap();
+  let slotsWatched = false, slotOwners = hostList();
+  function slotsChanged(owner) {
+    if (!slotOwners.length) promiseThen(promiseResolve(), () => {
+      const owners = slotOwners;
+      slotOwners = hostList();
+      for (let index = 0; index < owners.length; index++) {
+        const root = weakGet(shadowRoots, owners[index])?.shadowRoot ?? owners[index];
+        const slots = root.localName === 'slot' ? [root] : elementsBelow([root], node => node.localName === 'slot');
+        for (let at = 0; at < slots.length; at++) try {
+          const nodes = slots[at].assignedNodes(), before = weakGet(slotted, slots[at]) ?? [];
+          if (nodes.length === before.length && nodes.every((node, place) => node === before[place])) continue;
+          weakSet(slotted, slots[at], nodes);
+          applyFunction(sendEvent, slots[at], [new pageEvent('slotchange', { bubbles: true })]);
+        } catch (reason) { fail(reason); }
+      }
+    });
+    slotOwners.push(owner);
+  }
+  // A server can send a shadow tree as `<template shadowrootmode>`. The class of the element then takes over that tree.
+  const sentRoots = new WeakSet();
+  function openSentRoots(root) {
+    const found = elementsBelow([root], node => node.localName === 'template' && rawAttribute(node, 'shadowrootmode') !== null);
+    for (let index = 0; index < found.length; index++) {
+      const template = found[index], host = template.parentNode, mode = lowerCase(rawAttribute(template, 'shadowrootmode'));
+      if (host?.nodeType !== 1 || mode !== 'open' && mode !== 'closed' || weakGet(shadowRoots, host)) continue;
+      const tree = host.attachShadow({ mode }), nodes = childNodesOf(template);
+      for (let at = 0; at < nodes.length; at++) tree.appendChild(nodes[at]);
+      template.remove();
+      markSeen(sentRoots, tree);
+      openSentRoots(tree);
+    }
+  }
+  const { attachShadow } = Element$1.prototype;
+  setMethod(Element$1.prototype, 'attachShadow', function (options) {
+    const { mode, shadowRoot } = weakGet(shadowRoots, this) ?? {};
+    if (shadowRoot && wasSeen(sentRoots, shadowRoot) && mode === options?.mode) {
+      sentRoots.delete(shadowRoot);
+      shadowRoot.replaceChildren();
+      return shadowRoot;
+    }
+    return applyFunction(attachShadow, this, [options]);
+  });
+  for (const kind of [ShadowRoot$1, Document$1]) {
+    const sheets = new WeakMap();
+    defineProperty(kind.prototype, 'adoptedStyleSheets', { configurable: true, enumerable: true, get() {
+      if (!weakGet(sheets, this)) weakSet(sheets, this, []);
+      return weakGet(sheets, this);
+    }, set(value) { weakSet(sheets, this, [...value]); } });
+  }
+  // As in browsers, `HTMLElement` takes no arguments. LinkeDOM reads the document and the name of the element from them.
+  const PageElement = function () {
+    if (!new.target) throw new NativeTypeError('HTMLElement requires new');
+    return construct(HTMLElement, [], new.target);
+  };
+  setPrototype(PageElement, HTMLElement);
+  defineProperty(PageElement, 'name', { value: 'HTMLElement' });
+  defineProperty(PageElement, 'prototype', { value: HTMLElement.prototype });

@@ -269,7 +269,13 @@
     const tag = (owner, value) => defineProperty(owner, kindTag, { value, configurable: true });
     for (const name of ownKeys(hostGlobal)) {
       const kind = builtInNames.has(name) || name === 'Image' ? null : ownValue(hostGlobal, name);
-      if (typeof kind === 'function' && kind.prototype && !hasOwn(kind.prototype, kindTag)) tag(kind.prototype, name);
+      if (typeof kind !== 'function' || !kind.prototype) continue;
+      if (!hasOwn(kind.prototype, kindTag)) tag(kind.prototype, name);
+      // As in browsers, `for in` finds the members of these classes. zone.js wraps an observer by that list.
+      for (const key of Object.getOwnPropertyNames(kind.prototype)) {
+        const member = ownDescriptor(kind.prototype, key);
+        if (key !== 'constructor' && !member.enumerable && member.configurable) defineProperty(kind.prototype, key, { enumerable: true });
+      }
     }
     tag(hostGlobal, 'Window');
   }

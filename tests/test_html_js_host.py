@@ -11,6 +11,7 @@ from brewdoc._urljs import native
 from brewdoc.htmljs import render
 from test_html_js import CLOCKED_WORKER
 from test_html_js_bootstrap import page_context
+from test_html_js_builtins import answers
 from test_html_js_content import native_supported
 from test_html_timeout import _replace_worker
 
@@ -201,3 +202,34 @@ def test_attribute_that_links_to_itself_costs_one_step(monkeypatch):
     with pytest.raises(native.NativeError) as stopped:
         capture_here(monkeypatch, "<p title=x>text</p><script>%s</script>" % script)
     assert (stopped.value.fallback, counted) == ("dom", ["__smallShown"]), "an endless walk must not repeat after each task"
+
+
+ANSWERS = {"json": ("application/json", b'{"a":1}'), "broken": ("application/json", b"{"), "page": ("text/html", b"<b>Porto</b>"),
+           "xml": ("application/xml", b"<list><item>Rope</item></list>"), "cyrillic": ("text/plain; charset=windows-1251", "Чай".encode("cp1251")),
+           "binary": ("application/octet-stream", b"\xff\x00")}
+READS = {
+    "arraybuffer": ("json", "arraybuffer", "x.response.byteLength+x.responseText", "7"),
+    "blob": ("json", "blob", "x.response.size+x.response.type", "7application/json"),
+    "json": ("json", "json", "x.response.a", "1"),
+    "json-that-is-broken": ("broken", "json", "x.response", "null"),
+    "document": ("page", "document", "x.response.querySelector('b').textContent+(x.response===x.responseXML)", "Portotrue"),
+    "xml": ("xml", "", "x.responseXML.querySelector('item').textContent+x.readyState+XMLHttpRequest.DONE", "Rope44"),
+    "named-encoding": ("cyrillic", "", "x.responseText", "Чай"),
+    "bytes-without-a-name": ("binary", "", "'read'", "error"),
+}
+
+
+def test_request_gives_its_answer_in_the_type_that_the_page_asked_for():
+    # GIVEN one request for each type, as axios and older pages send them
+    table = {name: ("const x=new XMLHttpRequest();x.open('GET','/%s');x.responseType='%s';x.onload=()=>out(String(%s));"
+                    "x.onerror=()=>out('error');x.send()" % (address, kind, read), text) for name, (address, kind, read, text) in READS.items()}
+
+    def fetch(request):
+        """Answer by the last part of the address."""
+        media, body = ANSWERS[request["url"].rpartition("/")[2]]
+        return {"status": 200, "final_url": request["url"], "headers": (("Content-Type", media),), "body": body}
+
+    # WHEN the capture runs them
+    _, found, expected = answers(table, fetch=fetch)
+    # THEN each answer has its type, an unreadable one is empty and unknown bytes are refused
+    assert found == expected, "a page must get the answer in the type that it set"

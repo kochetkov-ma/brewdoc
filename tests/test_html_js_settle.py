@@ -139,7 +139,12 @@ def test_capture_waits_only_for_work_that_can_add_missing_content():
                                      'setTimeout(()=>document.querySelector("h1").textContent="Late",850)</script>',
                                      (ends, 'partial', 0, {**IDLE, 'timers': 1})),
         'repeated-write': (shop + (late % 850).replace('setTimeout', 'setInterval'), (ends, 'partial', 0, {**IDLE, 'timers': 1})),
-        'interval-without-delay': (beside % 'setInterval(()=>{},0)', ('article', 'partial', 1, {**IDLE, 'timers': 2})),
+        # RxJS makes `delay` and `debounceTime` with an interval that it clears after its first tick.
+        'interval-used-once': (beside % 'const once=setInterval(()=>{clearInterval(once);rows.textContent="debounced"},300)',
+                               ('debounced', 'partial', 1, {**IDLE, 'timers': 1})),
+        'counter': (beside % 'let n=0;const up=setInterval(()=>{rows.textContent=++n+" ships";if(n===40)clearInterval(up)},20)',
+                    ('40 ships', 'partial', 40, {**IDLE, 'timers': 1})),
+        'interval-without-delay': (beside % 'setInterval(()=>{},0)', ('article', 'partial', 100, {**IDLE, 'timers': 2})),
         'promise-without-end': (beside % 'new Promise(()=>{})', ('article', 'partial', 0, {**IDLE, 'timers': 1, 'promises': 1})),
         'near-timer-beside-an-interval': (beside % 'setTimeout(()=>{rows.textContent="late"},300);setInterval(()=>{},5000)',
                                           ('late', 'partial', 1, {**IDLE, 'timers': 2})),

@@ -18,6 +18,7 @@ from pathlib import Path
 from multiprocessing.connection import Connection
 from urllib.parse import urljoin, urlsplit
 
+from ._html_encoding import _decode_bytes
 from .common import BrewdocError
 from ._standalone import child_command
 from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE,
@@ -478,7 +479,12 @@ def _host_response(request, fetch, document_url, base_url):
         try:
             body = body.decode('utf-8', 'strict')
         except UnicodeError:
-            return {'error': 'resource_encoding_unsupported'}
+            # As in browsers, the answer may name another encoding. Bytes without a name are never guessed.
+            named = re.search(r'(?i);\s*charset\s*=\s*["\']?([\w.:-]+)', response_headers.get('content-type', ''))
+            try:
+                body = _decode_bytes(body, named[1] if named else None)
+            except BrewdocError:
+                return {'error': 'resource_encoding_unsupported'}
     if not isinstance(body, str) or len(body.encode('utf-8')) > BYTE_LIMIT:
         raise URLResourceError('JS resource response byte limit exceeded')
     exposed = {'cache-control', 'content-language', 'content-length', 'content-type',
@@ -1172,9 +1178,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 if idle + step > (IDLE_MS if near else WAITING_MS) or not near and counts['timer_callbacks'] >= 100:
                     return finish(pending)
                 if not near and call('Waiting') != '1':
-                    # A transition shows its last text only after many frames. They go on until a later timer would run.
-                    late.update(t['id'] for t in timers if not t['frame'])
-                    if all(not t['frame'] for t in timers) or any(t['id'] in late and t['due'] <= now + FRAME_MS for t in timers):
+                    # A transition or a counter shows its last text only after many frames or quick ticks of an interval.
+                    # They go on until a later timer would run.
+                    late.update(t['id'] for t in timers if not t['moving'])
+                    if all(not t['moving'] for t in timers) or any(t['id'] in late and t['due'] <= now + FRAME_MS for t in timers):
                         return finish(pending)
                 jump = max(PASS_MS if near else FRAME_MS, math.ceil(step))
                 idle += jump
