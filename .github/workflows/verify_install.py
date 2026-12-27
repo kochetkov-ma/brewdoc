@@ -1319,7 +1319,7 @@ def probe(checkout: Path, bundle: Path, render_js: bool = False, *, smoke: bool 
     scripts = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
     console = str(scripts / ("brewdoc.exe" if os.name == "nt" else "brewdoc"))
     checked = command([console, "--self-check"], Path.cwd())
-    if (checked.stdout, checked.stderr) != (("self-check: ok (38 checks)" + os.linesep).encode(), b""):
+    if (checked.stdout, checked.stderr) != (("self-check: ok (39 checks)" + os.linesep).encode(), b""):
         raise ValueError("Installed console self-check verdict changed")
     if smoke:
         return {"verification_scope": "smoke", "python": sys.version, "runtime": identity,

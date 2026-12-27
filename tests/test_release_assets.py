@@ -282,7 +282,7 @@ def native_verification(native, result):
     """Return what the consumer of one native archive reports."""
     windows = {"exited_owner": {"code": 1, "stdout_bytes": 0, "stderr_bytes": 0}, "job": {"kind": "ready"}}
     return {"schema": 1, "verdict": "PASS", "verification_scope": "smoke", "source_sha": native["source_sha"], "version": native["version"],
-            "target": native["target"], "archive_sha256": native["archive"]["sha256"], "self_check": 38,
+            "target": native["target"], "archive_sha256": native["archive"]["sha256"], "self_check": 39,
             "probes": ["epub2", "formula"], "fixtures": [], "https": {"file_ok": True, "acquisition": {"capture_status": "static"}},
             "invalid_tls": {"acquisition": {"refusal_stage": "tls"}}, "inspection": result,
             "children": {"dns": ["127.0.0.1"], "worker": {}} | (windows if native["target"] == "windows-x64" else {}),
@@ -327,7 +327,7 @@ def npm_consumer(target, npm, native, result, mode="local"):
     """Return what one npm host reports about a global installation and npx."""
     epub = next(row for row in native["probes"] if row["probe"] == "epub2")
     probe = {"probe": "epub2", "path": epub["path"], "markdown_sha256": epub["markdown_sha256"]}
-    consumer = {"self_check": 38, "selected_package": NPM.PACKAGES[target], "fixtures": [], "inspection": result}
+    consumer = {"self_check": 39, "selected_package": NPM.PACKAGES[target], "fixtures": [], "inspection": result}
     return {"schema": 1, "verdict": "PASS", "verification_scope": "smoke", "mode": mode, "target": target, "version": npm["version"],
             "source_sha": npm["source_sha"], "node": npm["node"], "npm": npm["npm"],
             "packages": {row["metadata"]["name"]: row["integrity"] for row in npm["packages"]},
@@ -982,7 +982,7 @@ def test_native_report_must_prove_every_check_of_the_same_release(current):
     rows = {
         **{target: ((target, lambda native, report: None), "accepted") for target in RELEASE.TARGETS},
         **{f"changed {key}": (("linux-x64", lambda _native, report, key=key, value=value: report.update({key: value})), differs) for key, value in {
-            "self_check": 37, "verdict": "FAIL", "source_sha": "b" * 40, "archive_sha256": "d" * 64, "probes": ["epub2"],
+            "self_check": 38, "verdict": "FAIL", "source_sha": "b" * 40, "archive_sha256": "d" * 64, "probes": ["epub2"],
             "fixtures": [{"path": "foreign.pdf"}], "target": "macos-arm64"}.items()},
         "scope": (("linux-x64", lambda _native, report: report.update(verification_scope="full")), "Native consumer verification scope differs"),
         "no inspection": (("linux-x64", lambda _native, report: report.pop("inspection")), packet),
@@ -1052,7 +1052,7 @@ def test_npm_report_must_prove_both_ways_to_start_the_published_packages(current
         "integrity": (lambda report: report["packages"].update(brewdoc="sha512-other"), identity),
         "no npx": (lambda report: report["consumers"].pop("npx"), identity),
         "scope": (lambda report: report.update(verification_scope="full"), "npm consumer verification scope differs"),
-        "self-check": (lambda report: report["consumers"]["npx"].update(self_check=37), smoke),
+        "self-check": (lambda report: report["consumers"]["npx"].update(self_check=38), smoke),
         "other package": (lambda report: report["consumers"]["global"].update(selected_package="brewdoc-darwin-arm64"), smoke),
         "no conversion": (lambda report: report["consumers"]["global"].update(probes=[]), smoke),
         "no global inspection": (lambda report: report["consumers"]["global"].pop("inspection"), packet),
@@ -1088,7 +1088,7 @@ def test_reports_of_the_first_releases_with_eleven_documents_still_pass(current)
         records[target] = (native, report)
     refused = {"javascript": {"acquisition": {"refusal_stage": "prerequisites", "counts": {"requests": 0}}}}
     package = NPM.PACKAGES["linux-x64"]
-    consumer = {"self_check": 38, "selected_package": package, "atomic_refusal": True, "help_sha256": "e" * 64, "fixtures": fixtures}
+    consumer = {"self_check": 39, "selected_package": package, "atomic_refusal": True, "help_sha256": "e" * 64, "fixtures": fixtures}
     npm = current.npm | facts
     report = RELEASE.read_json(current.evidence / "linux-x64/npm-public.json") | facts | {"consumers": dict.fromkeys(("global", "local", "npx"), consumer)}
     manifest = {"version": "0.3.0", "source_sha": current.source_sha}

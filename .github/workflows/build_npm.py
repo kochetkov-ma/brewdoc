@@ -722,7 +722,7 @@ def consumer_probe(arguments: list[str], work: Path, environment: dict, native: 
     """Check installed CLI outputs against the same sealed native oracle."""
     helper = native_builder()
     check = cli_result(arguments, ["--self-check"], work, environment, 45)
-    if (check.returncode, check.stdout, check.stderr) != (0, ("self-check: ok (38 checks)" + os.linesep).encode("ascii"), b""):
+    if (check.returncode, check.stdout, check.stderr) != (0, ("self-check: ok (39 checks)" + os.linesep).encode("ascii"), b""):
         raise ValueError(f"npm consumer self-check changed (exit {check.returncode}; "
                          f"stdout={check.stdout[:512]!r}; stderr={check.stderr[:512]!r})")
     packet = helper.verifier().admit_inspection(native, version=native["version"], source_sha=native["source_sha"])
@@ -738,7 +738,7 @@ def consumer_probe(arguments: list[str], work: Path, environment: dict, native: 
         copied.parent.mkdir(exist_ok=True)
         copied.write_bytes(payload)
         helper.check_output(cli_result(arguments, [str(copied)], work, environment), row)
-        return {"self_check": 38, "selected_package": selected_package, "fixtures": [],
+        return {"self_check": 39, "selected_package": selected_package, "fixtures": [],
                 "probes": [{"probe": "epub2", "path": row["path"], "markdown_sha256": row["markdown_sha256"]}], **inspection}
     help_result = cli_result(arguments, ["--help"], work, environment, 45)
     if help_result.returncode != 0 or help_result.stderr or not help_result.stdout.startswith(b"usage: brewdoc"):
@@ -761,7 +761,7 @@ def consumer_probe(arguments: list[str], work: Path, environment: dict, native: 
     if (result.returncode, receipt["file_ok"], receipt["units"], destination.read_bytes(), result.stderr) != (
             1, False, 0, b"preserve existing output\n", b""):
         raise ValueError("npm consumer changed atomic malformed refusal")
-    return {"self_check": 38, "selected_package": selected_package, "fixtures": fixtures,
+    return {"self_check": 39, "selected_package": selected_package, "fixtures": fixtures,
             "atomic_refusal": True, "help_sha256": digest(help_result.stdout), **inspection}
 
 
@@ -874,7 +874,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
                 write_json(local_prefix / "package.json", {"name": "brewdoc-consumer-proof", "version": "1.0.0", "private": True})
                 run_npm(["install", "--prefix", str(local_prefix), "--ignore-scripts", "--save-exact", package], work, environment)
             npx_check = run_npm(["--yes", f"--package={package}", "brewdoc", "--self-check"], work, environment, npx=True)
-            if smoke and (npx_check.stdout, npx_check.stderr) != (("self-check: ok (38 checks)" + os.linesep).encode("ascii"), b""):
+            if smoke and (npx_check.stdout, npx_check.stderr) != (("self-check: ok (39 checks)" + os.linesep).encode("ascii"), b""):
                 raise ValueError("npx smoke self-check changed")
             npx_packages = list((work / "config/cache/_npx").glob("*/node_modules/brewdoc"))
             if len(npx_packages) != 1:
@@ -909,7 +909,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
                 if name == "npx":
                     arguments = npm_command(["--yes", f"--package={package}", "brewdoc"], npx=True)
                 if smoke and name == "npx":
-                    consumers[name] = {"self_check": 38, "selected_package": selected["metadata"]["name"], "fixtures": [], "probes": []}
+                    consumers[name] = {"self_check": 39, "selected_package": selected["metadata"]["name"], "fixtures": [], "probes": []}
                     if packet is not None:
                         consumers[name]["inspection"] = helper.probe_inspection_cli(arguments, consumer_work, environment, packet)
                 else:

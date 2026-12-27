@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import datetime
 import io
+import platform
 import re
-import tempfile
+import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from brewdoc.common import (UNIT_COUNTERS, BrewdocError, _escape_markdown_text, 
 from brewdoc.docx import render_doc
 from brewdoc.epub import render_epub
 from brewdoc.inspection import readable_projection
+from brewdoc.output import temporary_folder
 from brewdoc.pdf import render_pdf
 from brewdoc.pptx import render_presentation
 from brewdoc.service import EXIT_FAIL, EXIT_OK, run
@@ -280,7 +283,7 @@ def self_check() -> int:
     try:
         _run_checks(want)
     except BrewdocError as exc:
-        failures.append(str(exc))
+        failures.append("%s. %s" % (exc, exc.hint) if exc.hint else str(exc))
     for failure in failures:
         print("FAIL %s" % failure)
     print("self-check: %s (%d checks)" % ("FAIL" if failures else "ok", len(checks)))
@@ -308,7 +311,7 @@ def _run_checks(want) -> None:
     want("a ragged table is padded, never cut", markdown_table([["a", "b"], ["c"]]),
          ["| a | b |", "| --- | --- |", "| c |  |"])
 
-    with tempfile.TemporaryDirectory(prefix="brewdoc_docx_") as tmp:
+    with temporary_folder("brewdoc_docx_") as tmp:
         doc_path = Path(tmp, "fixture.docx")
         doc_path.write_bytes(synthetic_docx())
         markdown, tally = render_doc(doc_path)
@@ -323,7 +326,7 @@ def _run_checks(want) -> None:
         want("the docx tally counts its chapter and its table",
              (tally["chapters"], tally["tables"], tally["text_regions"]), (1, 1, 1))
 
-    with tempfile.TemporaryDirectory(prefix="brewdoc_pptx_") as tmp:
+    with temporary_folder("brewdoc_pptx_") as tmp:
         presentation_path = Path(tmp, "fixture.pptx")
         presentation_path.write_bytes(synthetic_pptx())
         markdown, tally = render_presentation(presentation_path)
@@ -335,7 +338,7 @@ def _run_checks(want) -> None:
         want("a presentation render is deterministic",
              sha256(render_presentation(presentation_path)[0]), sha256(markdown))
 
-    with tempfile.TemporaryDirectory(prefix="brewdoc_") as tmp:
+    with temporary_folder("brewdoc_") as tmp:
         pdf_path = Path(tmp, "fixture.pdf")
         pdf_path.write_bytes(synthetic_pdf(_fixture_pages()))
         markdown, tally = render_pdf(pdf_path)
@@ -462,6 +465,34 @@ def _run_checks(want) -> None:
              ((written_rc, written_line["file_ok"], written_md,
                epub_out.read_bytes() if written_rc == EXIT_OK else None), new_routes),
              ((EXIT_OK, True, epub_md, epub_md.encode("utf-8")), expected_routes))
+        _check_scripts(want, Path(tmp, "script.html"))
+
+
+SCRIPT_PAGE = """<title>Script</title><p id="text">Loading</p><script>
+setTimeout(() => { document.getElementById("text").textContent = ["Delayed", "text"].join(" "); }, 50);
+</script>"""
+SCRIPT_SYSTEMS = {("win32", "amd64"), ("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64")}
+
+
+def _check_scripts(want, path: Path) -> None:
+    """Convert a page whose text comes from a timer in the real script worker, without any request."""
+    if not htmltext._SUPPORTED_RUNTIME or (sys.platform, platform.machine().lower()) not in SCRIPT_SYSTEMS:
+        print("scripts of web pages are not supported on this system")
+        return
+    from brewdoc import htmljs
+
+    capture = htmljs.render(SCRIPT_PAGE, "https://self-check.invalid/", _refuse_request,
+                            time.monotonic() + 30, soft_window=5)
+    path.write_text(capture["html"], encoding="utf-8")
+    code, _receipt, markdown = run(path)
+    want("a page script with a timer adds its text",
+         (capture["capture_status"], code, chapter_lines(markdown, "Script") if code == EXIT_OK else markdown),
+         ("settled", EXIT_OK, ["Delayed text"]))
+
+
+def _refuse_request(_record: dict) -> dict:
+    """Keep the self-check offline."""
+    raise BrewdocError("the self-check makes no request")
 
 
 def chapter_lines(markdown: str, heading: str) -> list[str]:

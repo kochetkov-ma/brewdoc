@@ -556,7 +556,7 @@ def native_record(folder, target="linux-x64", version="0.7.1", *, inspection=Non
     manifest["inventory"] = BUILDER.archive_bundle(root, asset, "zip" if windows else "tar.gz")
     manifest["archive"].update(bytes=asset.stat().st_size, sha256=BUILDER.digest(asset))
     report = {"schema": 1, "verdict": "PASS", "source_sha": manifest["source_sha"], "version": version, "target": target,
-              "archive_sha256": manifest["archive"]["sha256"], "verification_scope": manifest["verification_scope"], "self_check": 38,
+              "archive_sha256": manifest["archive"]["sha256"], "verification_scope": manifest["verification_scope"], "self_check": 39,
               "fixtures": [], "probes": ["epub2", "formula"],
               **({"inspection": VERIFIER.expected_inspection_result(inspection)} if inspection else {})}
     BUILDER.write_json(folder / target / "manifest.json", manifest)
@@ -572,7 +572,7 @@ def test_archive_is_accepted_only_with_the_complete_report_of_its_native_check(t
     foreign, incomplete = "Standalone artifact lacks matching native acceptance", "Standalone synthetic smoke verification is incomplete"
     evidence = "Consumer inspection evidence differs from its sealed packet"
     rows = {"verdict": ("old", {"verdict": "FAIL"}, foreign), "source": ("old", {"source_sha": "d" * 40}, foreign),
-            "archive": ("old", {"archive_sha256": SHA["b"]}, foreign), "self-check": ("old", {"self_check": 37}, incomplete),
+            "archive": ("old", {"archive_sha256": SHA["b"]}, foreign), "self-check": ("old", {"self_check": 38}, incomplete),
             "corpus": ("old", {"fixtures": [{"path": "corpus.pdf"}]}, incomplete), "probe": ("old", {"probes": ["epub2"]}, incomplete),
             "scope": ("old", {"verification_scope": "full"}, "Standalone verification scope differs from its manifest"),
             "unexpected inspection": ("old", {"inspection": {}}, "Unexpected inspection verification without a sealed packet"),
@@ -864,7 +864,7 @@ def test_verified_archive_runs_every_check_and_its_report_admits_the_release(tmp
     BUILDER.write_json(output / "manifest.json", manifest)
     BUILDER.write_json(bundle / "ci-package/manifest.json", {"version": "0.7.1", "checkout_sha": "a" * 40})
     settled = subprocess.CompletedProcess([], 0, b'{"acquisition": {"capture_status": "settled"}}\n', b"")
-    fixed = {("--self-check",): subprocess.CompletedProcess([], 0, ("self-check: ok (38 checks)" + os.linesep).encode(), b""),
+    fixed = {("--self-check",): subprocess.CompletedProcess([], 0, ("self-check: ok (39 checks)" + os.linesep).encode(), b""),
              ("--url", BUILDER.PUBLIC_PAGE, "--timeout", "30"): tls_answer(None, 0),
              ("--url", "https://self-signed.badssl.com/", "--timeout", "30"): tls_answer("tls"),
              ("--url", BUILDER.PUBLIC_PAGE, "--render-js", "--timeout", "5"): settled}

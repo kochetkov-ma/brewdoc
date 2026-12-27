@@ -6,11 +6,21 @@ import os
 import secrets
 import shutil
 import stat
+import tempfile
 import unicodedata
 from collections.abc import Container
 from pathlib import Path
 
 from brewdoc.common import BrewdocError
+
+
+def temporary_folder(prefix: str) -> tempfile.TemporaryDirectory:
+    """Create a folder for temporary files, or say that the system offers none."""
+    try:
+        return tempfile.TemporaryDirectory(prefix=prefix)
+    except OSError as exc:
+        raise BrewdocError("no folder for temporary files can be written",
+                           "Set TMPDIR to a folder that can be written.") from exc
 
 
 def _check_name(shown: str, key: str | None, formats: Container[str], stem: str = "page") -> None:

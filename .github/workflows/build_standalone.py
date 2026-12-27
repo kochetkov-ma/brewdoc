@@ -432,7 +432,7 @@ def validate_verification(manifest: dict, verification: dict) -> None:
             'PASS', manifest['source_sha'], manifest['version'], manifest['target'], manifest['archive']['sha256']):
         raise ValueError('Standalone artifact lacks matching native acceptance')
     if verification_scope(manifest) == 'smoke':
-        expected = {'schema': 1, 'self_check': 38, 'fixtures': [],
+        expected = {'schema': 1, 'self_check': 39, 'fixtures': [],
                     'probes': [row['probe'] for row in manifest['probes']]}
         if {key: verification.get(key) for key in expected} != expected:
             raise ValueError('Standalone synthetic smoke verification is incomplete')
@@ -1284,7 +1284,7 @@ def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Pat
         binary = root.parent / manifest['executable']
         environment = consumer_environment(work)
         check = command([str(binary), '--self-check'], cwd=work, env=environment, timeout=30)
-        if (check.stdout, check.stderr) != ((f'self-check: ok (38 checks){os.linesep}').encode('ascii'), b''):
+        if (check.stdout, check.stderr) != ((f'self-check: ok (39 checks){os.linesep}').encode('ascii'), b''):
             raise ValueError('Frozen shipped self-check differs from the supported interpreter contract')
         fixture_results = []
         for ordinal, row in enumerate(manifest['oracle'], 1):
@@ -1356,7 +1356,7 @@ def verify(checkout: Path, bundle: Path, output: Path, target: str, archive: Pat
                    'verification_scope': scope,
                    'version': manifest['version'], 'target': target, 'archive_sha256': digest(asset),
                    'verdict': 'PASS', 'host': platform.platform(), 'consumer_environment_keys': sorted(environment),
-                   'self_check': 38, 'fixtures': fixture_results, 'children': children,
+                   'self_check': 39, 'fixtures': fixture_results, 'children': children,
                    'probes': [row['probe'] for row in manifest['probes']],
                    'https': public_receipt, 'invalid_tls': invalid_receipt, 'javascript': js_receipt,
                    **({'inspection': inspection} if packet is not None else {})})

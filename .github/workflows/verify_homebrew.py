@@ -115,7 +115,7 @@ def installed_probe(binary: Path, manifest: dict, work: Path, *, refusal: dict) 
     work.mkdir()
     environment = native.consumer_environment(work)
     check = native.command([str(binary), "--self-check"], cwd=work, env=environment, timeout=30)
-    if (check.stdout, check.stderr) != (b"self-check: ok (38 checks)\n", b""):
+    if (check.stdout, check.stderr) != (b"self-check: ok (39 checks)\n", b""):
         raise ValueError("Installed Homebrew self-check differs")
     probes = []
     if native.verification_scope(manifest) != "smoke":
@@ -143,7 +143,7 @@ def installed_probe(binary: Path, manifest: dict, work: Path, *, refusal: dict) 
         probes.append(row["probe"])
     refused = native.zip_xml_refusal_probe([str(binary)], work, environment, **refusal)
     children = native.child_checks(binary, work, environment, True)
-    return {"self_check": 38, "probes": probes, "zip_xml_refusal": refused, "children": children}
+    return {"self_check": 39, "probes": probes, "zip_xml_refusal": refused, "children": children}
 
 
 def verify(args: argparse.Namespace) -> None:

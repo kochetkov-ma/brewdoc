@@ -279,7 +279,7 @@ def test_installed_probe_runs_only_the_installed_program(tmp_path, monkeypatch):
         "output": {"verification_scope": "smoke", "probes": [row | {"markdown_sha256": "0" * 64}]}}.items()]
     # THEN every call uses the installed path, and both outputs equal the sealed ones
     assert (actual, commands[:3], checks, (work / "html.md").read_bytes()) == (
-        {"self_check": 38, "probes": ["html"], "zip_xml_refusal": None, "children": None},
+        {"self_check": 39, "probes": ["html"], "zip_xml_refusal": None, "children": None},
         [[str(binary), "--self-check"], [str(binary), str(work / "probe.html")],
          [str(binary), str(work / "probe.html"), "--out", str(work / "html.md")]],
         [([str(binary)], {"inspection": False, "current": False}), (binary, True)], markdown.encode()), "no other program may give the proof"

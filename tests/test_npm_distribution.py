@@ -23,7 +23,7 @@ NPM = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NPM)
 LINUX, MACOS, MAIN = "brewdoc-linux-x64-glibc", "brewdoc-darwin-arm64", "brewdoc"
 FULL_LIST, SHORT_LIST = "application/json", "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*"
-SELF_CHECK = ("self-check: ok (38 checks)" + os.linesep).encode()
+SELF_CHECK = ("self-check: ok (39 checks)" + os.linesep).encode()
 
 
 def refusals(cases, operation):
@@ -719,7 +719,7 @@ def platform_tarball(path, *, version="0.7.1", packet=None, observed=None, membe
                   "brewdoc/brewdoc": {"kind": "file", "mode": 0o755, "bytes": len(binary), "sha256": NPM.digest(binary)},
                   "brewdoc/alias": {"kind": "symlink", "mode": 0o777, "target": "brewdoc"}}}
     verified = {"schema": 1, "verdict": "PASS", "target": "macos-arm64", "version": version, "source_sha": source_sha,
-                "archive_sha256": "a" * 64, "verification_scope": "smoke", "self_check": 38, "fixtures": [], "probes": ["epub2", "formula"]}
+                "archive_sha256": "a" * 64, "verification_scope": "smoke", "self_check": 39, "fixtures": [], "probes": ["epub2", "formula"]}
     if packet:
         native["inspection"], verified["inspection"] = packet, observed
     metadata = NPM.package_metadata(version, "macos-arm64")
@@ -819,7 +819,7 @@ def test_smoke_consumer_converts_only_the_sealed_epub_under_a_unicode_folder(tmp
     # THEN self-check and one conversion with its sealed name are the whole smoke run
     source = tmp_path / "Unicode café/sample.epub"
     assert (installed_cli.calls, source.read_bytes()) == ([["--self-check"], [str(source)]], b"synthetic book"), "no corpus file is needed"
-    assert result == {"self_check": 38, "selected_package": MACOS, "fixtures": [], "probes": [
+    assert result == {"self_check": 39, "selected_package": MACOS, "fixtures": [], "probes": [
         {"probe": "epub2", "path": "sample.epub", "markdown_sha256": row["markdown_sha256"]}]}, "the evidence names the seal"
 
 
@@ -855,7 +855,7 @@ def test_full_consumer_keeps_help_fixtures_and_the_untouched_output_of_a_refusal
     # THEN all four checks ran and are part of the evidence
     assert installed_cli.calls == [["--self-check"], ["--help"], [str(tmp_path / "fixture.epub")], [
         str(tmp_path / "malformed.epub"), "--out", str(tmp_path / "atomic refusal.md")]], "the full run stays complete"
-    assert result == {"self_check": 38, "selected_package": MACOS, "atomic_refusal": True, "help_sha256": NPM.digest(help_text),
+    assert result == {"self_check": 39, "selected_package": MACOS, "atomic_refusal": True, "help_sha256": NPM.digest(help_text),
                       "fixtures": [{"path": "fixture.epub", "markdown_sha256": row["markdown_sha256"]}]}, "the evidence names each check"
 
 
@@ -933,7 +933,7 @@ def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_prof
         "smoke waits for the URL of npm users of its own two packages first and repeats no other platform or local installation")
     assert NPM.read_json(macos_consumer.output) == {
         **macos_consumer.evidence, "mode": "public", "target": "macos-arm64", "node": NPM.NODE_VERSION, "npm": NPM.NPM_VERSION,
-        "consumers": {"global": "brewdoc", "npx": {"self_check": 38, "selected_package": MACOS, "fixtures": [], "probes": [],
+        "consumers": {"global": "brewdoc", "npx": {"self_check": 39, "selected_package": MACOS, "fixtures": [], "probes": [],
                                                    "inspection": ["/node", "consumer-npx", "packet"]}},
         "signatures": {"verified_packages": 2, "verified_attestations": 2, "stdout_sha256": NPM.digest(outputs["audit"])},
         "cancellation": "brewdoc/bin/brewdoc.cjs"}, "the report names every check"
