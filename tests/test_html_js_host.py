@@ -1,0 +1,184 @@
+"""Page code reaches no function of the host, hides no limit and cannot end the worker."""
+
+import re
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from brewdoc import htmljs
+from brewdoc._urljs import native
+from brewdoc.htmljs import render
+from test_html_js import CLOCKED_WORKER
+from test_html_js_content import native_supported
+from test_html_timeout import _replace_worker
+
+pytestmark = native_supported
+SITE = "https://site.test/"
+# The getter does its work only once, and only after the script that inserted the node has ended.
+GETTER = """<html><body><p>loaded</p><script>const node=document.createTextNode('words');let armed=false;
+Object.defineProperty(node,'nodeType',{get(){if(armed){armed=false;node.remove();%s}return 3}});
+document.body.append(node);armed=true</script></body></html>"""
+
+
+@pytest.mark.parametrize("work,expected", [
+    pytest.param("for(;;);", ("partial", "cpu_step", ["capture_timeout"]), id="processor"),
+    pytest.param("const kept=[];for(;;)kept.push(new Uint8Array(3e7))", ("partial", "heap", ["initial_html_heap_fallback"]), id="memory"),
+    pytest.param("throw 1", ("settled", None, []), id="exception"),
+])
+def test_limit_that_a_getter_hits_while_the_page_is_measured_stays_in_the_receipt(monkeypatch, work, expected):
+    # GIVEN a page whose node runs page code when the host counts the text
+    _replace_worker(monkeypatch, CLOCKED_WORKER % ("__smallShown", 0))
+    # WHEN that code removes the node and then hits a limit
+    captured = render(GETTER % work, SITE, lambda request: None, time.monotonic() + 40, soft_window=5)
+    # THEN the receipt names the limit, while an exception costs nothing but one saved copy
+    assert (captured["capture_status"], (captured["first_cause"] or {}).get("name"), [error["category"] for error in captured["errors"]]) == \
+        expected, "a page must not hide the limit that it hit"
+
+
+def capture_here(monkeypatch, body):
+    """Capture a page in this process, so that a test can count calls of the engine."""
+    # Earlier tests may have pushed the peak of this process over the limit of a worker.
+    monkeypatch.setattr(native, "process_memory", lambda: 0)
+    host = SimpleNamespace(send_bytes=lambda data: None)
+    return htmljs._guarded_call(lambda: htmljs._capture("<html><body>%s</body></html>" % body, SITE, host, 30, time.monotonic() + 60))
+
+
+def test_page_that_grows_in_many_steps_is_copied_only_a_few_times(monkeypatch):
+    # GIVEN a page of ten equal rows that adds one row in each of 60 timers
+    copies, snapshot = [], native.Context.snapshot
+    monkeypatch.setattr(native.Context, "snapshot", lambda context: copies.append(1) or snapshot(context))
+    script = ("const add=()=>{const row=document.createElement('p');row.textContent='row';document.body.append(row)};"
+              "for(let i=0;i<10;i++)add();for(let i=1;i<=60;i++)setTimeout(add,i)")
+    # WHEN it is captured
+    captured = capture_here(monkeypatch, "<script>%s</script>" % script)
+    # THEN it is copied at 10, 13, 17, 22, 28, 36, 46 and 58 rows and once at the end
+    assert (captured["capture_status"], captured["html"].count("<p>row</p>"), len(copies)) == ("settled", 70, 9), \
+        "copies must follow the growth of the text, not the number of tasks"
+
+
+# Page code looks at the stack inside each kind of host call, takes what it can reach, and answers its own request with it.
+TAKER = """<html><body><p>start</p><script>
+const taken=[],reached=[],show=text=>document.querySelector('p').textContent=text;
+Error.prepareStackTrace=(error,sites)=>{for(const site of sites){const kind=Object.getPrototypeOf(site);
+  for(const key of Object.getOwnPropertyNames(kind)){let value;try{value=site[key]()}catch(e){}
+    if(value!==null&&(typeof value==='function'||typeof value==='object')){taken.push(value);reached.push(key)}}}return ''};
+function look(){void new Error().stack;
+  for(const read of [()=>arguments.callee.caller,()=>look.caller,()=>look.arguments]){let value;try{value=read()}catch(e){}
+    if(value!==null&&value!==undefined){taken.push(value);reached.push(read.toString())}}
+  if(this!==undefined&&this!==window&&this!==document&&!(this instanceof EventTarget)){taken.push(this);reached.push('this')}}
+Object.defineProperty(Object.prototype,'then',{configurable:true,get(){look();return undefined}});
+addEventListener('load',look);setTimeout(look,0);queueMicrotask(look);
+document.body.toString=look;new Promise(look);class Mine extends Array{static get [Symbol.species](){look();return Array}}Mine.of(1).map(look);
+Array.prototype.constructor=Mine;
+fetch('/first').then(()=>{fetch('/second').then(answer=>answer.text()).then(text=>show(text+' '+[...new Set(reached)]));
+  for(const value of taken)for(let id=1;id<40;id++)
+    try{value(JSON.stringify({id,status:200,url:'',headers:{},body:'forged'}))}catch(e){}})</script></body></html>"""
+
+
+def test_page_code_reaches_no_function_of_the_host():
+    # GIVEN a page that searches the stack for host functions and calls each one with an answer of its own
+    asked = []
+
+    def fetch(request):
+        """Record a request and answer it."""
+        asked.append(request["url"])
+        return {"status": 200, "headers": (), "final_url": request["url"], "body": b"sent"}
+
+    # WHEN it asks for two addresses
+    captured = render(TAKER, SITE, fetch, time.monotonic() + 20, soft_window=5)
+    # THEN it found nothing, and only the host answered
+    assert (re.search("<p>(.*?)</p>", captured["html"])[1], asked) == (
+        "sent ", [SITE + "first", SITE + "second"]), "a page must never answer its own request"
+
+
+def read_page(body, **options):
+    """Return the first paragraph, the state and categories, and the addresses asked with their methods and headers."""
+    asked = []
+
+    def fetch(request):
+        """Record a request and answer it."""
+        asked.append((request["url"], request.get("method", "GET"), request.get("headers", {})))
+        return {"status": 200, "headers": (), "final_url": request["url"], "body": b"sent"}
+
+    captured = render("<html><body><p>start</p>%s</body></html>" % body, SITE, fetch, time.monotonic() + 40, soft_window=5, **options)
+    return (re.search("<p.*?>(.*?)</p>", captured["html"], re.S)[1], captured["capture_status"],
+            [error["category"] for error in captured["errors"]], asked)
+
+
+ASKED = "<script>const p=document.querySelector('p'),show=text=>p.textContent=text;%s</script>"
+SENT = "fetch('/data',%s).then(answer=>answer.text()).then(show,error=>show(String(error)))"
+
+
+@pytest.mark.parametrize("code,expected", [
+    pytest.param("String.prototype.toUpperCase=()=>({});" + SENT % "{}", ("sent", "settled", [], [(SITE + "data", "GET", {})]), id="method-object"),
+    pytest.param("Object.fromEntries=()=>[];" + SENT % "{headers:{b:'2',a:1}}",
+                 ("sent", "settled", [], [(SITE + "data", "GET", {"a": "1", "b": "2"})]), id="headers-list"),
+    pytest.param(SENT % "{mode:{toString:()=>'cors'},credentials:new String('omit'),redirect:['follow']}",
+                 ("sent", "settled", [], [(SITE + "data", "GET", {})]), id="option-objects"),
+    pytest.param("Array.prototype.sort=()=>7;Map.prototype.forEach=()=>{};" + SENT % "{headers:{a:'1'}}",
+                 ("sent", "settled", [], [(SITE + "data", "GET", {"a": "1"})]), id="changed-containers"),
+    pytest.param("show('Word \\u{1F600}'.slice(0,6)+' end')", ("Word \ufffd end", "settled", [], []), id="half-pair-in-text"),
+    pytest.param("p.title='\\ud83d';show('kept')", ("kept", "settled", [], []), id="half-pair-in-attribute"),
+    pytest.param("fetch('/data?q=\\ud83d').then(answer=>answer.text()).then(show)",
+                 ("sent", "settled", [], [(SITE + "data?q=%EF%BF%BD", "GET", {})]), id="half-pair-in-address"),
+    pytest.param("const s=document.createElement('script');s.text='show(\"\\ud83d kept\")';document.body.append(s)",
+                 ("\ufffd kept", "settled", [], []), id="half-pair-in-script"),
+])
+def test_odd_values_of_a_page_reach_the_host_as_plain_text(code, expected):
+    # GIVEN a page whose changed built-ins, options or cut texts give the host other values than text
+    # WHEN it is captured
+    # THEN each value becomes the text that a browser would use, and the page is kept
+    assert read_page(ASKED % code) == expected, "one odd value must not cost the page"
+
+
+# A small Promise class of a page: it calls its handlers, but keeps every failure to itself.
+OWN = """globalThis.Promise=class{constructor(run){this.waiting=[];try{run(value=>{this.waiting.splice(0).forEach(go=>{try{go(value)}catch(e){}});
+this.then=go=>{go(value);return this}},()=>{})}catch(e){}}then(go){this.waiting.push(go);return this}catch(){return this}};"""
+LOAD = "new Promise((done,fail)=>fetch('/data').then(answer=>{if(answer.ok)answer.text().then(done);else fail()})).then(%s);"
+HIDDEN = ("partial", ["promise_completion_unobservable"])
+
+
+@pytest.mark.parametrize("status,start,code,expected", [
+    pytest.param(500, "Prices", OWN + LOAD % "show", ("Prices", *HIDDEN), id="load-failed"),
+    pytest.param(200, "Prices", OWN + LOAD % "text=>JSON.parse(text)", ("Prices", *HIDDEN), id="answer-without-effect"),
+    pytest.param(200, "Loading", OWN + "new Promise(()=>{}).then(show)", ("Loading", *HIDDEN), id="never-ends"),
+    pytest.param(200, "Loading", OWN + LOAD % "show", ("Pears cost 3 EUR", "settled", []), id="finished-visibly"),
+    pytest.param(200, "Prices", OWN, ("Prices", "settled", []), id="polyfill-alone"),
+    pytest.param(500, "Prices", "const own=Promise;" + OWN + LOAD % "show" + "globalThis.Promise=own;", ("Prices", "settled", []), id="put-back"),
+    pytest.param(500, "Prices", LOAD % "show", ("Prices", "partial", ["unhandled_promise_rejection"]), id="native-promise"),
+])
+def test_page_with_its_own_promise_class_is_partial_only_when_work_may_be_missing(status, start, code, expected):
+    # GIVEN a page with or without a Promise class of its own that loads a text
+    body = "<html><body><p>%s</p>%s</body></html>" % (start, ASKED % code)
+    # WHEN it is captured
+    captured = render(body, SITE, lambda request: {"status": status, "headers": (), "final_url": request["url"], "body": b"Pears cost 3 EUR"},
+                      time.monotonic() + 40, soft_window=5)
+    # THEN only a failed load, an answer without effect or a page that still waits is marked
+    assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], [error["category"] for error in captured["errors"]]) == \
+        expected, "a page must not count as complete when its own promises can hide lost text"
+
+
+def test_attribute_that_links_to_itself_costs_one_step(monkeypatch):
+    # GIVEN a page whose attribute has itself as its next node, on a clock that moves only while the host counts text
+    counted, invoke, spent = [], native.Context._invoke, [0]
+
+    def step(context, name, arguments, **options):
+        """Note each count of the text."""
+        counted.extend([name] if name == "__smallShown" else [])
+        return invoke(context, name, arguments, **options)
+
+    def used():
+        """Let processor time pass only after the first count began."""
+        spent[0] += bool(counted)
+        return spent[0]
+
+    monkeypatch.setattr(native.Context, "_invoke", step)
+    monkeypatch.setattr(native, "time", SimpleNamespace(monotonic=time.monotonic, thread_time=used))
+    script = ("const p=document.querySelector('p'),own=p.getAttributeNode('title');"
+              "own[Object.getOwnPropertySymbols(own).find(key=>key.description==='next')]=own;setTimeout(()=>{},1);setTimeout(()=>{},2)")
+    # WHEN it is captured
+    # THEN the first endless walk ends the capture, and the broken tree is refused
+    with pytest.raises(native.NativeError) as stopped:
+        capture_here(monkeypatch, "<p title=x>text</p><script>%s</script>" % script)
+    assert (stopped.value.fallback, counted) == ("dom", ["__smallShown"]), "an endless walk must not repeat after each task"

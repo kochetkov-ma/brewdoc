@@ -70,6 +70,8 @@
     const method = name => Function.call.bind(prototypeOf(sites[0])[name]);
     siteFile = method('getFileName'); siteLine = method('getLineNumber'); siteColumn = method('getColumnNumber');
     siteName = method('getFunctionName'); siteFunction = method('getFunction'); siteNative = method('isNative');
+    // The page gets the same call sites, and the functions on the stack include those that answer its requests.
+    setOwn(prototypeOf(sites[0]), 'getFunction', function getFunction() { return undefined; });
   }]);
   new Error();
   applyFunction(engineHook, Error, [trace]);
@@ -126,6 +128,7 @@
   }
   // Without `in`, because the page can put a Proxy into a prototype chain.
   const lacks = (owner, key) => !(present[owner ? owner + '.' + key : key] || ownDescriptor(owners[owner], key));
+  globalThis.__smallOwnPromise = () => +(ownValue(hostGlobal, 'Promise') !== NativePromise);
   globalThis.__smallLacks = (owner, key) => +lacks(owner, key);
   globalThis.__smallBlame = blame;
   globalThis.__smallNote = (kind, name, file) => note(kind, name, nowhere(file));

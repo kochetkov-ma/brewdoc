@@ -1,5 +1,16 @@
+  const sortNames = saved(Array.prototype.sort);
+  let headerValues;
+  // What the host reads: plain text by name, whatever the page has changed.
+  const plainHeaders = headers => {
+    const plain = create(null), values = headerValues(headers), names = hostList();
+    mapEach(values, (value, name) => { names.push(name); });
+    sortNames(names);
+    for (let index = 0; index < names.length; index++) plain[asString(names[index])] = asString(mapGet(values, names[index]));
+    return plain;
+  };
   class Headers {
     #values = new Map();
+    static { headerValues = headers => headers.#values; }
     constructor(source) {
       const pairs = source ?? {};
       for (const [name, value] of Symbol.iterator in pairs ? pairs : entries(pairs)) this.append(name, value);
@@ -53,7 +64,7 @@
     constructor(input, options = {}) {
       const from = input instanceof Request ? input : { url: new URL(input, pageDocument.baseURI).href };
       this.url = from.url;
-      this.method = String(options.method ?? from.method ?? 'GET').toUpperCase();
+      this.method = upperCase(asString(options.method ?? from.method ?? 'GET'));
       this.headers = new Headers(options.headers ?? from.headers);
       this.signal = options.signal ?? from.signal ?? new AbortSignal();
       this.body = options.body ?? from.body ?? null;
@@ -82,7 +93,7 @@
     json() { return promiseThen(this.text(), text => parse(text)); }
     clone() {
       if (this.bodyUsed) throw new TypeError('body already consumed');
-      return new Response({ status: this.status, url: this.url, headers: Object.fromEntries(this.headers),
+      return new Response({ status: this.status, url: this.url, headers: plainHeaders(this.headers),
         body: this.payload, redirected: this.redirected });
     }
   }
@@ -139,17 +150,18 @@
       if (hidden && foreignOrigin(input)) {
         resolve(new Response({ status: 0, url: '', headers: {}, body: '', redirected: false })); return;
       }
-      const request = { __proto__: null, id, ...base, url: address, method: String(options.method || 'GET').toUpperCase(),
-        headers: Object.fromEntries(new Headers(options.headers)), mode: hidden ? 'same-origin' : options.mode || 'cors',
-        credentials: options.credentials || 'same-origin', redirect: options.redirect || 'follow' };
-      request.body_present = options.body !== undefined && options.body !== null;
+      const { body } = options;
+      const request = { __proto__: null, id, ...base, url: address, method: upperCase(asString(options.method || 'GET')),
+        headers: plainHeaders(new Headers(options.headers)), mode: hidden ? 'same-origin' : asString(options.mode || 'cors'),
+        credentials: asString(options.credentials || 'same-origin'), redirect: asString(options.redirect || 'follow') };
+      request.body_present = body !== undefined && body !== null;
       if (request.method === 'POST') {
-        if (xhr === null || !request.body_present || typeof options.body !== 'string' || !searchBodyAllowed(options.body)) {
+        if (xhr === null || !request.body_present || typeof body !== 'string' || !searchBodyAllowed(body)) {
           note('request_method', 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           reject(error('TypeError', 'request_options_unsupported')); return;
         }
-        request.body = options.body;
+        request.body = body;
         request.xhr = true;
         request.with_credentials = xhr.with_credentials;
         request.headers_conflict = xhr.headers_conflict;

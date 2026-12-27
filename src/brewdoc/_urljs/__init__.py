@@ -9,6 +9,9 @@ LINKEDOM_VERSION = "0.18.14"
 # Limits of the worker. On Linux the process limit covers all addresses, so it is far above the memory for scripts.
 HEAP_LIMIT = 128 * 1048576
 PROCESS_LIMIT = 448 * 1048576
+# Nested calls get a RangeError at the first size, before they reach the end of the thread. The rest is for callbacks.
+SCRIPT_STACK = 8 * 1048576
+THREAD_STACK = SCRIPT_STACK + 262144
 STEP_SECONDS = 2.0
 STORAGE_LIMIT = 1048576
 

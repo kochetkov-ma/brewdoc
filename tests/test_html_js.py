@@ -83,20 +83,28 @@ def test_runaway_script_keeps_what_it_wrote_before_the_stop(monkeypatch):
     ), 'a stop for time must keep the page without claiming that its scripts completed'
 
 
-@pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')
-@pytest.mark.parametrize('script', [
-    'function f(){f()}f()',
-    'eval("function f(){let "+Array.from({length:2000},(_,i)=>"v"+i+"=0").join(",")+";f()}f()")',
-    'eval("(".repeat(10000)+"0"+")".repeat(10000))',
-], ids=['calls', 'large-frames', 'nested-source'])
-def test_caught_stack_exhaustion_still_refuses(monkeypatch, script):
-    # GIVEN a page that catches its own stack overflow, on a computer of any speed
-    source = '<html><body><p>article</p><script>try{' + script + '}catch(e){}</script></body></html>'
+DEEP = 'let deep={};for(let i=0;i<200000;i++)deep={deep};JSON.stringify(deep)'
+
+
+@pytest.mark.parametrize('script,expected', [
+    ('try{%s}catch(e){document.querySelector("p").append(" ",e.name)}' % script, ('settled', [], 'article RangeError')) for script in (
+        'function f(){f()}f()',
+        'eval("function f(){let "+Array.from({length:2000},(_,i)=>"v"+i+"=0").join(",")+";f()}f()")',
+        'eval("(".repeat(10000)+"0"+")".repeat(10000))', DEEP, 'JSON.parse("[".repeat(100000))',
+        '(function f(){return [1].map(f)})()')
+] + [
+    (DEEP, ('partial', ['script_execution_failed'], 'article')),
+    ('document.body.insertAdjacentHTML("beforeend","<b>".repeat(30000))', ('settled', [], 'article'))],
+    ids=['calls', 'large-frames', 'nested-source', 'nested-data', 'nested-json', 'callbacks', 'not-caught', 'nested-markup'])
+def test_script_that_nests_without_end_gets_an_error_and_the_page_stays(monkeypatch, script, expected):
+    # GIVEN a page whose script nests deeper than the stack of the engine, on a computer of any speed
+    source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     _replace_worker(monkeypatch, CLOCKED_WORKER % (None, 0))
     # WHEN the page is captured
-    # THEN no partial snapshot is published
-    with pytest.raises(BrewdocError, match='resource|crash'):
-        render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=12)
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 20, soft_window=12)
+    # THEN the script fails or goes on as in a browser, and the loaded page is kept
+    assert (captured['capture_status'], [error['category'] for error in captured['errors']],
+            re.search('<p>(.*?)</p>', captured['html'])[1]) == expected, 'endless nesting must not end the worker'
 
 
 @pytest.mark.parametrize('script', [

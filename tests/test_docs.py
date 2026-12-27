@@ -23,7 +23,7 @@ ROOT = Path(__file__).parents[1]
 DOCS, FORMATS = ROOT / "docs", ROOT / "docs/formats"
 REPOSITORY = re.compile(r"https://github\.com/kochetkov-ma/brewdoc/blob/v\d+\.\d+\.\d+/([^)\s]+)")
 # Bytes each page may have, so that it stays readable in one sitting and cheap for a language model.
-SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 12_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
+SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 13_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
          "docs/cli.md": 9_000, "docs/receipt.md": 8_500, "docs/python-api.md": 5_000, "docs/web.md": 7_000,
          "docs/web-javascript.md": 17_500, "docs/limits.md": 6_000, "docs/benchmarks.md": 8_500,
          "docs/comparison.md": 6_000, "docs/formats/README.md": 3_000, "docs/formats/html.md": 12_000,
@@ -121,7 +121,7 @@ LIMITS = {
                       "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
     "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "%d s" % _urljs.STEP_SECONDS, "45 s",
-                size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), "2,000", "200", "200", "200",
+                size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK), "2,000", "200", "200", "200",
                 size(_urljs.STORAGE_LIMIT)],
     "Inspection report": [size(REPORT["source_bytes"]), size(REPORT["decoded_bytes"]), number(REPORT["records"]),
                           number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"])],

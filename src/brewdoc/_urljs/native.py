@@ -5,13 +5,15 @@ import ctypes
 import importlib.metadata
 import importlib.util
 import platform
+import re
 import sys
 import threading
 import time
 from urllib.parse import urlsplit
 
 from .._urlpolicy import URLPolicyError, URLResourceError, URLTimeoutError
-from . import HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, STEP_SECONDS, WINDOWS_DLL_SHA256
+from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_STACK, STEP_SECONDS,
+               WINDOWS_DLL_SHA256)
 from .importmap import resolve
 
 
@@ -72,7 +74,16 @@ _EMPTY_ATTRIBUTES = frozenset('''allowfullscreen allowpaymentrequest async autof
     controls default defer disabled draggable formnovalidate hidden id ismap itemscope loop multiple muted nomodule novalidate
     open playsinline readonly required reversed selected style truespeed'''.split())
 _PLAIN_TEXT = frozenset(('script', 'style', 'title', 'textarea'))
+LONE_SURROGATE = re.compile('[\ud800-\udfff]')
 _ESCAPES = str.maketrans({'<': '&lt;', '>': '&gt;', '&': '&amp;', '\xa0': '&#160;'})
+
+
+def _decoded(data):
+    """Decode engine text; half of a character pair, as `slice` can leave it, becomes U+FFFD as in a browser."""
+    try:
+        return data.decode('utf-8')
+    except UnicodeDecodeError:
+        return LONE_SURROGATE.sub('\ufffd', data.decode('utf-8', 'surrogatepass'))
 
 
 def _library() -> ctypes.CDLL:
@@ -222,7 +233,7 @@ class Context:
         if not self.runtime:
             raise NativeError('native runtime allocation failed', resource=True)
         self.lib.JS_SetMemoryLimit(self.runtime, ctypes.c_size_t(-1).value)
-        self.lib.JS_SetMaxStackSize(self.runtime, 0 if guarded_stack else 1024 * 1024)
+        self.lib.JS_SetMaxStackSize(self.runtime, SCRIPT_STACK if guarded_stack else 1048576)
         self.lib.JS_SetCanBlock(self.runtime, False)
         self.context = self.lib.JS_NewContext(self.runtime)
         if not self.context:
@@ -429,7 +440,7 @@ class Context:
         try:
             if size.value > 8 * 1024 * 1024:
                 raise NativeError('native string bytes exceeded', resource=True)
-            return ctypes.string_at(pointer, size.value).decode('utf-8') if read else size.value
+            return _decoded(ctypes.string_at(pointer, size.value)) if read else size.value
         finally:
             self.lib.JS_FreeCString(self.context, pointer)
 
@@ -555,11 +566,6 @@ class Context:
         """Hand over the reasons of all rejections that no handler has taken."""
         for reason in list(self.reasons.values()):
             self.call('__smallBlame', reason)
-
-    def is_proxy(self, value):
-        """Inspect the public native Proxy brand without invoking any trap."""
-        self._begin(recovery=self.recovery_deadline is not None)
-        return bool(self.lib.JS_IsProxy(value))
 
     def _refuse_snapshot(self):
         """Latch a source-guard refusal before a later timing stop can mask it."""

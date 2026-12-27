@@ -60,6 +60,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `script_execution_failed`: A script stopped with an error
 - `javascript_callback_failed`: A timer or event function stopped with an error
 - `unhandled_promise_rejection`: A promise failed, and the page did not handle it
+- `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site does not allow the request

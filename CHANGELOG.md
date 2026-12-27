@@ -14,13 +14,14 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state. [Which page wins](docs/web-javascript.md#which-page-wins) is documented.
 - The text of closed `<details>` is printed also after scripts ran.
 - A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it.
-- Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. The receipt no longer has `promise_completion_unobservable`.
+- Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#what-happens-when-something-fails).
 - Pages built with Lit show the data that they request. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, and import maps work.
 - When one listener of a web page fails, the others still run.
 - Web pages that use random numbers give the same Markdown each time.
 - More web pages start, because scripts find [the names they ask for](docs/web-javascript.md#what-scripts-can-use), such as `HTMLDocument`, `screen` and `ReadableStream`, and short English numbers such as `1.2K`.
 - Scripts read web addresses as browsers do, also with user names, spaces and letters such as `é` in the host. The checks of each request stay the same.
 - Scripts of a web page may use more: 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256).
+- A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.
 - `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.
 - `--article` uses the whole page when it finds less than half of the text. Receipt: `article_share`, the share kept.
 
