@@ -169,6 +169,8 @@ DOM_REPAIRS = {
     "parsed-fragment": ("const d=text=>new DOMParser().parseFromString(text,'text/html');"
         "out([d('<b>x</b> y').documentElement.outerHTML,d('x').body.textContent,d('').body.textContent])",
         ["<html><head></head><body><b>x</b> y</body></html>", "x", ""]),
+    "question-mark-comment": ("const d=document.createElement('div');d.innerHTML='<ul><?mark$1$></ul>';const c=d.firstChild.firstChild;"
+        "out([c?.nodeType,c?.data,d.innerHTML])", [8, "?mark$1$", "<ul><!--?mark$1$--></ul>"]),
     "svg-names": ("const d=document.createElement('div');d.innerHTML='<svg><linearGradient></linearGradient></svg>';const s=d.firstChild;"
         "out([document.createElementNS('http://www.w3.org/2000/svg','path').tagName,s.tagName,s.nodeName,s.firstChild.tagName,d.tagName])",
         ["path", "svg", "svg", "linearGradient", "DIV"]),
