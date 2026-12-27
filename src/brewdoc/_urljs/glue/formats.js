@@ -8,7 +8,9 @@
     errors.push({ category: 'format_' + kind + '_unsupported' });
     unformatted ??= earlier(null, 'browser_function', 'Intl.' + name, here());
   };
+  // Pages keep thousands of equal formats, so the functions are made once for each set of options.
   const formatKind = (name, choices, build) => {
+    const built = create(null);
     const kind = function (locales, options) {
       if (!new.target) return new kind(locales, options);
       if (locales === null) throw new NativeTypeError('language name required');
@@ -19,17 +21,23 @@
       for (const [key, allowed] of entries(choices)) {
         let value = options?.[key];
         if (value === undefined) continue;
-        const counted = typeof allowed[0] === 'number';
+        const counted = typeof allowed[0] === 'number', free = typeof allowed === 'function';
         if (counted) value = truncate(asNumber(value));
-        if (typeof allowed === 'function' ? allowed(value) : allowed.includes(value)) given[key] = value;
-        else if (counted || typeof allowed === 'function') throw new RangeError('format option invalid');
+        else if (free) value = asString(value);
+        if (free ? allowed(value) : allowed.includes(value)) given[key] = value;
+        else if (counted || free) throw new RangeError('format option invalid');
         else limited = true;
       }
-      this.resolvedOptions = () => ({ locale, numberingSystem: 'latn', calendar: 'gregory', timeZone: 'UTC', ...given });
-      build(this, given, { language, foreign, mark: () => {
-        if (foreign) markFormat('language', name);
-        if (limited) markFormat('option', name);
-      } });
+      const same = [locale, limited, ...entries(given).flat()].join('|');
+      if (!built[same]) {
+        const own = { resolvedOptions: () => ({ locale, numberingSystem: 'latn', calendar: 'gregory', timeZone: 'UTC', ...given }) };
+        build(own, given, { language, foreign, mark: () => {
+          if (foreign) markFormat('language', name);
+          if (limited) markFormat('option', name);
+        } });
+        built[same] = own;
+      }
+      Object.assign(this, built[same]);
     };
     defineProperty(kind, 'name', { value: name });
     kind.supportedLocalesOf = locales => localeList(locales).filter(locale => /^en(?:-US)?$/i.test(locale));
