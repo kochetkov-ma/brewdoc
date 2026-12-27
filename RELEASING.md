@@ -11,7 +11,9 @@ The universal wheel carries the Windows x64 DLL (678,912 bytes) and license (7,4
 so Windows can load the verified DLL directly from the installation. `verify_install.py` stops
 above these byte limits: wheel 1,110,000, sdist 1,100,000, JavaScript support (engine package,
 bundled scripts, DLL and license) 10,000,000, whole macOS ARM64 installation 40,000,000 without
-bytecode. `build_standalone.py` and `build_npm.py` limit their own archives.
+bytecode. `build_npm.py` limits its own archives. `build_standalone.py` stops above `archive_limit` in
+`.github/distribution.json`: the measured archive plus 5 percent, rounded up to 100,000 bytes. Measure Linux ARM64
+and Alpine ARM64 in their containers and the other targets, also Alpine x64, in their first hosted build.
 
 ## Release format
 

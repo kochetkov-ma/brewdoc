@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
+import dis
 import gzip
 import hashlib
 import io
 import importlib.util
 import importlib.metadata
+import inspect
 import json
 import logging
 import lzma
@@ -29,6 +31,7 @@ import tarfile
 import tempfile
 import time
 import tomllib
+import types
 import unicodedata
 import urllib.request
 import zipfile
@@ -39,13 +42,37 @@ from xml.sax.saxutils import escape
 from multiprocessing.connection import Connection
 from pathlib import Path, PurePosixPath
 
-# The one table of native targets; archive_limit is the measured archive, licenses included, plus 5 percent.
+# The one table of native targets; archive_limit is the measured archive plus 5 percent only for targets measured per RELEASING.md.
 TARGETS = json.loads((Path(__file__).parents[1] / 'distribution.json').read_text(encoding='utf-8'))['targets']
-# Third-party modules, then standard modules reached only by servers, tests, archives or missing C code.
-UNUSED_MODULES = ('selectolax.parser', 'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', '_pydatetime', '_pydecimal')
-# Reviewed imports of those modules, all on paths that no conversion takes; PyInstaller reports any other.
-UNUSED_IMPORTERS = {'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'],
-                    'xmlrpc.client': ['multiprocessing.connection'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
+# BrewDoc uses only the connections of multiprocessing and starts no process with it.
+UNUSED_PROCESS_MODULES = tuple(f'multiprocessing.{name}' for name in (
+    'forkserver', 'managers', 'pool', 'popen_fork', 'popen_forkserver', 'popen_spawn_posix', 'popen_spawn_win32', 'queues',
+    'resource_tracker', 'sharedctypes', 'spawn', 'synchronize'))
+UNUSED_HOOK = 'pyi_rth_multiprocessing'  # prepares exactly those modules at every start
+
+
+def foreign_modules(system: str) -> dict[str, list[str]]:
+    """Name the modules that only another system runs, each with its reviewed importers, which check the system first."""
+    # The collected list of all brewdoc modules counts as an import of _standalone.py.
+    rows = {'truststore._macos': ('Darwin', ['truststore._api']), 'truststore._windows': ('Windows', ['truststore._api']),
+            'brewdoc._urljs.windows': ('Windows', ['_standalone.py', 'brewdoc._urljs.native', 'brewdoc.htmljs'])}
+    return {name: importers for name, (owner, importers) in rows.items() if owner != system}
+
+
+# Third-party modules, then standard modules for servers, tests, archives, debugging, or with a working replacement.
+UNUSED_MODULES = ('selectolax.parser', 'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', 'xml.sax', 'pprint', 'py_compile',
+                  'tracemalloc', '_pickle', '_uuid', '_pydatetime', '_pydecimal', 'importlib._bootstrap', 'importlib._bootstrap_external',
+                  *UNUSED_PROCESS_MODULES, *foreign_modules(platform.system()))
+# Reviewed imports of those modules: no conversion runs them, or Python itself already provides the module (importlib).
+UNUSED_IMPORTERS = {**foreign_modules(platform.system()), **dict.fromkeys(UNUSED_PROCESS_MODULES, ['multiprocessing.context']),
+                    'multiprocessing.forkserver': ['multiprocessing', 'multiprocessing.context', 'multiprocessing.util'],
+                    'multiprocessing.resource_tracker': ['multiprocessing', 'multiprocessing.util'],
+                    'multiprocessing.spawn': ['multiprocessing.context', 'pyi_rth_multiprocessing.py'],
+                    'importlib._bootstrap': ['importlib', 'importlib._abc', 'importlib.machinery', 'importlib.util'],
+                    'importlib._bootstrap_external': ['importlib', 'importlib.abc', 'importlib.machinery', 'importlib.util'],
+                    'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'], 'xmlrpc.client': ['multiprocessing.connection'],
+                    'pprint': ['pickle', 'sysconfig'], 'py_compile': ['zipfile'], 'tracemalloc': ['warnings'],
+                    '_pickle': ['pickle'], '_uuid': ['uuid'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
 # Paths inside _internal; Windows 10 brings the C runtime, every glibc system libgcc, pdfminer.six and quickjs-ng read their version.
 UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
                           r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
@@ -368,6 +395,9 @@ def validate_manifest(manifest: dict) -> None:
             raise ValueError('Unsupported standalone inventory kind')
     if records.get(manifest['executable'], {}).get('kind') != 'file':
         raise ValueError('Standalone inventory has no executable')
+    for hook in manifest.get('runtime', {}).get('native_hooks', []):
+        if records.get('brewdoc/' + hook['notice']['path'], {}).get('kind') != 'file':
+            raise ValueError('Standalone archive lacks the notice of ' + hook['name'])
     scope = verification_scope(manifest)
     rows = manifest['oracle']
     current_formats = tuple(map(int, version.split('.'))) >= (0, 5, 0)
@@ -484,19 +514,37 @@ def inventory(root: Path, *, logical_root: str | None = None) -> dict:
     return records
 
 
+def compress_gzip(data: bytes) -> bytes:
+    """Compress to one ordinary gzip stream whose every 64 KiB part gets the zlib table size that packs it best."""
+    def pack(start: int) -> bytes:
+        """Return the smallest form of one part, which may refer to the 32 KiB before it."""
+        packed = []
+        for memory in range(5, 10):
+            encoder = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS, memory, zdict=data[max(0, start - 32768):start])
+            packed.append(encoder.compress(data[start:start + 65536]) + encoder.flush(zlib.Z_SYNC_FLUSH))
+        return min(packed, key=len)
+
+    with ThreadPoolExecutor() as pool:
+        parts = b''.join(pool.map(pack, range(0, len(data), 65536)))
+    # A header without name and time, an empty last block, then the check values.
+    return b'\x1f\x8b\x08\0\0\0\0\0\x02\xff' + parts + b'\x03\0' + struct.pack('<LL', zlib.crc32(data), len(data) % 2**32)
+
+
 def archive_bundle(root: Path, destination: Path, archive_format: str) -> dict:
     """Write one complete directory while preserving its admitted relative links."""
     records = inventory(root)
     if archive_format == 'zip':
         if any(value['kind'] == 'symlink' for value in records.values()):
             raise ValueError('Windows standalone ZIP cannot contain symbolic links')
-        with zipfile.ZipFile(destination, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(destination, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for name, record in records.items():
                 archive.write(root.parent / name, name + ('/' if record['kind'] == 'directory' else ''))
     elif archive_format == 'tar.gz':
-        with tarfile.open(destination, 'w:gz', dereference=False) as archive:
+        content = io.BytesIO()
+        with tarfile.open(fileobj=content, mode='w', dereference=False) as archive:
             for name in records:
                 archive.add(root.parent / name, arcname=name, recursive=False)
+        destination.write_bytes(compress_gzip(content.getvalue()))
     else:
         raise ValueError('Unsupported standalone archive format')
     return records
@@ -643,8 +691,8 @@ def capture_native_sources(binaries: list, scripts: list, environment: Path, too
     return {'hooks': sorted(hooks, key=lambda row: row['name'])}
 
 
-def collect_runtime_hook_notices(root: Path, records: list) -> tuple[list, list]:
-    """Retain complete original included hook sources only after their captured bytes agree."""
+def collect_runtime_hook_notices(root: Path, records: list) -> list:
+    """Copy the included hook sources after a check of their bytes, and name their later place in LICENSES.txt."""
     records = sorted(records, key=lambda row: row['name'])
     seen = set()
     for record in records:
@@ -657,20 +705,35 @@ def collect_runtime_hook_notices(root: Path, records: list) -> tuple[list, list]
         seen.add(name)
     if not seen:
         raise ValueError('Runtime hook source evidence is empty')
-    retained, hooks = [], []
+    hooks = []
     for record in records:
         source = Path(record['source'])
         destination = root / 'licenses/installed/runtime-hooks' / record['name']
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
-        notice = {'path': destination.relative_to(root).as_posix(), 'bytes': destination.stat().st_size,
-                  'sha256': digest(destination)}
-        if (notice['bytes'], notice['sha256']) != (record['bytes'], record['sha256']):
+        if (destination.stat().st_size, digest(destination)) != (record['bytes'], record['sha256']):
             raise ValueError('Runtime hook retained notice bytes changed')
-        retained.append(notice)
         hooks.append({**{key: record[key] for key in ('name', 'component', 'version', 'bytes', 'sha256')},
-                      'notice': notice})
-    return retained, hooks
+                      'notice': {'path': 'licenses/LICENSES.txt', 'heading': destination.relative_to(root).as_posix()}})
+    return hooks
+
+
+NOTICES_HEADER = 'Licenses and notices of everything in this folder. Each text follows its original file names.\n'
+
+
+def merge_notices(folder: Path) -> None:
+    """Merge all notices into LICENSES.txt, with equal texts once, and keep only the record of their sources beside it."""
+    provenance = (folder / 'supplemental/provenance.json').read_bytes()
+    (folder / 'supplemental/provenance.json').unlink()
+    names = {}
+    for path in sorted(folder.rglob('*')):
+        if path.is_file():
+            names.setdefault(path.read_bytes(), []).append(path.relative_to(folder.parent).as_posix())
+    shutil.rmtree(folder)
+    folder.mkdir()
+    (folder / 'provenance.json').write_bytes(provenance)
+    (folder / 'LICENSES.txt').write_bytes(NOTICES_HEADER.encode() + b''.join(
+        b'\n' + ''.join(f'===== {name}\n' for name in group).encode() + b'\n' + text + b'\n' for text, group in names.items()))
 
 
 ORACLE_CODE = '''import hashlib, importlib.util, json, sys
@@ -924,6 +987,23 @@ print(len(names))
 '''
 
 
+def without_docstrings(code: types.CodeType) -> types.CodeType:
+    """Drop docstrings, which no bundled code reads, and keep asserts, names and line numbers."""
+    constants = [without_docstrings(item) if isinstance(item, types.CodeType) else item for item in code.co_consts]
+    steps = list(dis.get_instructions(code))
+    loaded = [step.arg for step in steps if step.opcode in dis.hasconst]
+    if code.co_flags & inspect.CO_NEWLOCALS:  # a function keeps its docstring as first constant, without loading it
+        unread = [0] if 0 not in loaded else []
+    else:  # a module or class loads it once to store it
+        unread = [step.arg for step, following in zip(steps, steps[1:])
+                  if (step.opname, following.opname, following.argval) == ('LOAD_CONST', 'STORE_NAME', '__doc__')
+                  and loaded.count(step.arg) == 1]
+    for index in unread:
+        if isinstance(constants[index], str):
+            constants[index] = None
+    return code.replace(co_consts=tuple(constants))
+
+
 def check_freeze(log: str, report: str) -> None:
     """Refuse a library that strip left alone or an unreviewed import of a module the bundle leaves out."""
     if 'Failed to run strip' in log:
@@ -993,15 +1073,19 @@ def build(checkout: Path, bundle: Path, output: Path, target: str, *, smoke: boo
     tool_versions = {requirement.split('==')[0]: requirement.split('==')[1].split(';')[0].strip()
                      for requirement in project['dependency-groups']['standalone']}
     strip = target != 'windows-x64'
-    specification.write_text(f'''from PyInstaller.utils.hooks import collect_data_files,collect_submodules,copy_metadata
+    specification.write_text(f'''from PyInstaller.depend.analysis import PyiModuleGraph
+from PyInstaller.utils.hooks import collect_data_files,collect_submodules,copy_metadata
 import json,runpy,sys
 from pathlib import Path
+builder=runpy.run_path({str(Path(__file__).resolve())!r})
+read_code=PyiModuleGraph.get_code_objects
+PyiModuleGraph.get_code_objects=lambda graph: {{name: builder['without_docstrings'](code) for name,code in read_code(graph).items()}}
 datas=collect_data_files('brewdoc',excludes=['_vendor/quickjs-windows-x64*'])+[({str(maps)!r},{maps.name!r})]
 if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
 analysis=Analysis([{str(entry)!r}],datas=datas,
  hiddenimports=collect_submodules('brewdoc')+['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),
  excludes={list(UNUSED_MODULES)!r})
-builder=runpy.run_path({str(Path(__file__).resolve())!r})
+analysis.scripts[:]=[item for item in analysis.scripts if item[0]!={UNUSED_HOOK!r}]
 for table in (analysis.datas,analysis.binaries): table[:]=[item for item in table if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
 Path({str(native_sources)!r}).write_text(json.dumps(builder['capture_native_sources'](analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
 archive=PYZ(analysis.pure)
@@ -1010,7 +1094,7 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
 ''', encoding='utf-8')
     result = command([str(python), '-I', '-m', 'PyInstaller', '--noconfirm', '--clean',
                       '--distpath', str(output / 'bundle'), '--workpath', str(output / 'freeze-work'),
-                      str(specification)], cwd=output)
+                      str(specification)], cwd=output, env={**os.environ, 'PYINSTALLER_ZLIB_COMPRESSION_LEVEL': '9'})
     log = result.stdout + result.stderr
     (output / 'freeze.log').write_bytes(log)
     check_freeze(log.decode('utf-8', 'replace'),
@@ -1025,7 +1109,6 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
             if digest(shipped) != digest(checkout / 'src' / name):
                 raise ValueError('Frozen Windows engine or notice differs from source')
     copy_notices(checkout, root / 'licenses/supplemental')
-    installed_licenses = []
     for record in runtime_info.pop('licenses'):
         source = Path(record['path'])
         name = PurePosixPath(record['name'])
@@ -1034,17 +1117,12 @@ collection=COLLECT(executable,analysis.binaries,analysis.datas,strip={strip},upx
         destination = root / 'licenses/installed' / record['component'] / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
-        installed_licenses.append({'path': destination.relative_to(root).as_posix(),
-                                  'bytes': destination.stat().st_size, 'sha256': digest(destination)})
-    if not installed_licenses:
-        raise ValueError('Standalone runtime notices were not retained')
     sources = json.loads(native_sources.read_text(encoding='utf-8'))
-    retained, runtime_info['native_hooks'] = collect_runtime_hook_notices(root, sources['hooks'])
-    installed_licenses.extend(retained)
+    runtime_info['native_hooks'] = collect_runtime_hook_notices(root, sources['hooks'])
+    merge_notices(root / 'licenses')
     # Good ARM64 files for musl name GLIBC_2.0, so this check is for glibc archives only.
     if selected.get('libc') == 'glibc':
         check_glibc(root, selected['minimum_libc'])
-    write_json(root / 'licenses/installed-manifest.json', sorted(installed_licenses, key=lambda row: row['path']))
     version = producer['version']
     write_json(root / 'version.json', {'version': version, 'source_sha': producer['checkout_sha'],
                                       'python': data['python'], 'target': target})
