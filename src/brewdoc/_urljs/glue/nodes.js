@@ -408,6 +408,21 @@
     }
   };
   for (const owner of [Element$1, ShadowRoot$1]) defineProperty(owner.prototype, 'innerHTML', markup);
+  // The content of a title and a text field is text: read as markup it has escapes, and markup that is set loses them.
+  const escaped = text => asString(new Text$1(pageDocument, text)), shellOf = saved(Element$1.prototype.toString);
+  for (const kind of [HTMLTitleElement, HTMLTextAreaElement]) {
+    defineProperty(kind.prototype, 'innerHTML', { configurable: true, enumerable: true, get() { return escaped(textOf(this)); },
+      set(value) { this.textContent = value === null ? '' : textOf(htmlToFragment(this.ownerDocument, asString(value).replace(/</g, '&lt;'))); } });
+    setMethod(kind.prototype, 'toString', function () {
+      const shell = shellOf(this.cloneNode()), end = lastIndexOfText(shell, '</');
+      return sliceText(shell, 0, end) + escaped(textOf(this)) + sliceText(shell, end);
+    });
+  }
+  const attributeText = Attr$1.prototype.toString;
+  setMethod(Attr$1.prototype, 'toString', function () {
+    if (!this[VALUE] || !ignoreCase(this)) return applyFunction(attributeText, this, []);
+    return this.name + '="' + this[VALUE].replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/\xa0/g, '&nbsp;') + '"';
+  });
   const parseText = DOMParser.prototype.parseFromString;
   setMethod(DOMParser.prototype, 'parseFromString', function (source, type, ...globals) {
     if (parseState !== 'bound') return applyFunction(parseText, this, [source, type, ...globals]);
@@ -431,6 +446,16 @@
     const text = this.getSlice(start, end);
     if (!this.htmlMode || matches(/^doctype/i, text)) return applyFunction(ondeclaration, this, [start, end]);
     comment(this, text, end);
+  });
+  // The parser reads escapes in a title, but not in a text field.
+  const { startSpecial, stateInSpecialTag } = Tokenizer.prototype;
+  setMethod(Tokenizer.prototype, 'startSpecial', function (sequence, offset) {
+    applyFunction(startSpecial, this, [sequence, offset]);
+    if (sequence !== Sequences.TextareaEnd) { delete this.stateInSpecialTag; return; }
+    setOwn(this, 'stateInSpecialTag', code => {
+      if (this.sequenceIndex || code === 60) applyFunction(stateInSpecialTag, this, [code]);
+      else if (code === 38) this.startEntity();
+    });
   });
   // SVG keeps the case of its names, and the HTML parser restores it.
   const svgNames = create(null);

@@ -383,6 +383,11 @@ DOM_REPAIRS = {
         ["+x", "+y", *["-x", "+x", "-y", "+y", "3"] * 2, '3<x-row id="x"><x-row id="y"></x-row></x-row>']),
     "list-with-a-new-node-before-its-last-place": (ITEMS + "const l=d.childNodes,p=document.createElement('p');see(l[1]);d.insertBefore(p,l[1]);out([l[1]===p,l[2]===b,l[3]===c,l[0]===a])",
         [True, True, True, True]),
+    # A text field that decodes markup is a common way to read escapes.
+    "markup-of-text-fields": ("const d=document.createElement('div'),t=document.createElement('textarea');t.innerHTML='&lt;b&gt; &amp;amp; <i>x</i>';"
+        "const seen=[t.value,t.innerHTML];t.textContent='</textarea><h1>4</h1> &amp;';t.title='a &lt; \"b\"';d.append(t);d.innerHTML+='';out([...seen,d.innerHTML,d.firstChild.title,d.firstChild.textContent])",
+        ["<b> &amp; <i>x</i>", "&lt;b&gt; &amp;amp; &lt;i&gt;x&lt;/i&gt;",
+         '<textarea title="a &amp;lt; &quot;b&quot;">&lt;/textarea&gt;&lt;h1&gt;4&lt;/h1&gt; &amp;amp;</textarea>', 'a &lt; "b"', "</textarea><h1>4</h1> &amp;"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
@@ -461,6 +466,25 @@ def test_callback_that_fails_does_not_stop_the_code_that_caused_it(script):
     assert (text, captured["capture_status"], captured["errors"], captured["pending"]) == (
         "true", "partial", [{"category": "javascript_callback_failed", "resource_url": None}], IDLE), \
         "a failed callback must neither stop its caller nor end the engine"
+
+
+def test_text_that_looks_like_markup_stays_text_in_the_written_page():
+    # GIVEN a script that writes markup into every place where a browser reads only text
+    leak = "<h1>Leak</h1>"
+    script = ("const make=(name,text)=>{const e=document.createElement(name);e.textContent=text;document.body.append(e)};document.title='Use <'+'/title>%s';"
+              "make('textarea','<'+'/textarea>%s &amp;');make('style','<'+'/style>%s');make('script','\"<'+'/script>%s\"');make('script','\"<!-- <'+'script>\"');"
+              "make('plaintext','row');make('xmp','<'+'/xmp>%s');for(const text of ['-->%s','>%s','->%s','--!>%s','note'])document.body.append(document.createComment(text));"
+              "document.body.title='a &lt; b'" % ((leak,) * 9))
+    # WHEN the page is captured
+    captured = render("<html><head><title>t</title></head><body><script>" + script + "</script></body></html>", "https://site.test/",
+                      lambda request: None, time.monotonic() + 20, soft_window=10)
+    # THEN no text ends its own element, and none hides what follows
+    head, body = captured["html"].split("<script>" + script + "</script>")
+    assert (head, body) == (
+        "<html><head><title>Use &lt;/title&gt;&lt;h1&gt;Leak&lt;/h1&gt;</title></head><body title=\"a &amp;lt; b\">",
+        "<textarea>&lt;/textarea&gt;&lt;h1&gt;Leak&lt;/h1&gt; &amp;amp;</textarea><style><\\/style>%s</style><script>\"<\\/script>%s\"</script>"
+        "<script>\"<!-- \\u003cscript>\"</script><pre>row</pre><pre>&lt;/xmp&gt;&lt;h1&gt;Leak&lt;/h1&gt;</pre><!----&gt;%s--><!--&gt;%s--><!---&gt;%s--><!----!&gt;%s--><!--note--></body></html>"
+        % ((leak,) * 6)), "text of the page must not become a heading or swallow the rest"
 
 
 def test_import_map_gives_modules_their_addresses():

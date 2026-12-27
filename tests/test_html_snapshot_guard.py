@@ -238,11 +238,11 @@ const fragment=document.createDocumentFragment(),parent=Object.create(Object.get
 document.body.replaceChildren(p);Object.setPrototypeOf(p,parent);
 if(p.toString!==fragment.toString)throw new Error('fixture borrowed serializer differs');""" + READY, "<p>Initial article</p>"),
         "text-and-comment": (SETUP + r"""body.innerHTML='\u003cp safe="&quot;&amp;">Text &amp; words\u003c!--note-->\u003c/p>';""" + written,
-                             '<p safe="&quot;&">Text &amp; words<!--note--></p>'),
+                             '<p safe="&quot;&amp;">Text &amp; words<!--note--></p>'),
         "template": (SETUP + r"""body.innerHTML='\u003ctemplate>\u003cp>Template words\u003c/p>\u003c/template>';""" + written,
                      "<template><p>Template words</p></template>"),
         "raw-text": (SETUP + r"""body.innerHTML='\u003cstyle>p{color:red}\u003c/style>\u003ctextarea>A & B\u003c/textarea>';""" + written,
-                     "<style>p{color:red}</style><textarea>A & B</textarea>"),
+                     "<style>p{color:red}</style><textarea>A &amp; B</textarea>"),
         "parsed-doctype": ("globalThis.__guard_calls=0;globalThis.__guard_ready=1;document.body.innerHTML='Untouched';", "Untouched"),
     }
     # WHEN each is captured
