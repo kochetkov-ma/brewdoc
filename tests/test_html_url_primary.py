@@ -259,6 +259,8 @@ def test_scripts_never_cost_a_shell_its_embedded_data(monkeypatch, rendered, exp
 @pytest.mark.parametrize("later,expected", [
     pytest.param("root.innerHTML=''", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
                  id="emptied-later"),
+    pytest.param("root.innerHTML=''/*held*/", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
+                 id="emptied-later-with-90-mib-in-use"),
     pytest.param("root.innerHTML='<p>Error</p>'", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
                  id="error-later"),
     pytest.param("root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
@@ -266,7 +268,8 @@ def test_scripts_never_cost_a_shell_its_embedded_data(monkeypatch, rendered, exp
 ])
 def test_fullest_state_of_a_shell_wins_over_a_later_empty_one(monkeypatch, later, expected):
     # GIVEN a shell that its script fills at once and changes again in a later timer
-    boot = ("const root=document.getElementById('root');root.innerHTML='<h1>Trips</h1><p>Port 7</p><p>Port 9</p>';"
+    boot = ("globalThis.held=new Uint8Array(%d);" % (90 * 1048576 if "held" in later else 0) +
+            "const root=document.getElementById('root');root.innerHTML='<h1>Trips</h1><p>Port 7</p><p>Port 9</p>';"
             "setTimeout(()=>{%s},20)" % later)
     serve(htmlurl, monkeypatch, {URL: page_hop("<html><body><div id=root></div><script src=/boot.js></script></body></html>"),
                                  BOOT: ok((("Content-Type", "text/javascript"),), boot.encode())})

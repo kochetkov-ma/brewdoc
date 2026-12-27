@@ -13,6 +13,8 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state.
 - A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. The receipt no longer has `promise_completion_unobservable`.
+- Pages built with Lit show the data that they request. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, and import maps work.
+- When one listener of a web page fails, the others still run.
 - Web pages that use random numbers give the same Markdown each time.
 - Scripts of a web page may use more: 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256).
 - `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.

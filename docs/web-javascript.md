@@ -110,8 +110,8 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 
 | Area | Supported |
 |---|---|
-| Scripts | Classic scripts, modules, static and dynamic imports, inline modules |
-| Page | Reading and changing elements, events, open shadow roots, `MutationObserver`, `DOMContentLoaded`, `load` |
+| Scripts | Classic scripts, modules, static and dynamic imports, import maps |
+| Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots, `MutationObserver`, `DOMContentLoaded`, `load` |
 | Built-ins | Scripts may change built-in functions, as polyfills do. That changes only what they see themselves, not what BrewDoc reads, reports or requests. `window` is the global object |
 | Visibility | `IntersectionObserver` reports every shown element as visible, once |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
@@ -127,7 +127,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 
 A page opened by `https` gets no scripts and no data from `http` addresses, as in a browser, and the capture is then `partial`. A redirect from `https` to `http` refuses the page.
 
-**Not supported:** clicks of a user, frames, workers, WebSockets, closed shadow roots, import maps, audio and video, logins, POST requests.
+**Not supported:** clicks of a user, frames, workers, WebSockets, closed shadow roots, audio and video, logins, POST requests.
 
 There is one exception for POST. On `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search request without any user data.
 

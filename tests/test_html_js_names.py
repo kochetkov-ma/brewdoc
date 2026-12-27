@@ -1,10 +1,12 @@
 """One row per browser name that stopped a sampled page, with the smallest behavior that lets the page go on."""
 
 import json
+import re
 import time
 
 import pytest
 
+from brewdoc._urljs import importmap
 from brewdoc.htmljs import render
 from test_html_js_bootstrap import page_context
 from test_html_js_builtins import answers, capture
@@ -187,6 +189,23 @@ DOM_REPAIRS = {
     "attributes-of-a-custom-element": ("const seen=[];customElements.define('x-seen',class extends HTMLElement{static get observedAttributes(){"
         "seen.push('asked');return ['n']}attributeChangedCallback(...change){seen.push(change.slice(0,3))}});seen.push('defined');"
         "document.createElement('x-seen').setAttribute('n','1');out(seen)", ["asked", "defined", ["n", None, "1"]]),
+    "event-on-its-way": (STOCK + "const b=document.body,p=document.querySelector('p');b.addEventListener('stock',function(e){"
+        "seen.push(this===b,e.currentTarget===b,e.target===p,e.composedPath().length)},{once:true});const e=new Event('stock',{bubbles:true});"
+        "p.dispatchEvent(e);e.preventDefault();out([...seen,e.target===p,e.currentTarget,e.eventPhase,e.composedPath().length,e.defaultPrevented])",
+        [True, True, True, 5, True, None, 0, 0, False]),
+    "event-out-of-a-shadow-tree": (STOCK + "const h=document.createElement('x-box'),r=h.attachShadow({mode:'open'});r.innerHTML='<b></b>';document.body.append(h);"
+        "r.addEventListener('stock',e=>seen.push('root '+e.target.localName));document.body.addEventListener('stock',e=>seen.push('body '+e.target.localName),{once:true});"
+        "stock(r.firstChild,{bubbles:true});r.firstChild.dispatchEvent(new CustomEvent('stock',{bubbles:true,composed:true}));h.remove();out(seen)",
+        ["root b", "root b", "body x-box"]),
+    "observed-attributes-of-a-derived-class": ("class Base extends HTMLElement{static get observedAttributes(){return this.fields}attributeChangedCallback(n){seen.push(n)}}"
+        "class A extends Base{static fields=['a']}class B extends A{static fields=['b']}const seen=[];customElements.define('x-one',A);customElements.define('x-two',B);"
+        "for(const x of ['x-one','x-two'])for(const n of ['a','b'])document.createElement(x).setAttribute(n,'');out(seen)", ["a", "b"]),
+    "walker-with-a-filter": ("const d=document.createElement('div');d.innerHTML='<b>1<i>2</i></b><u>3<s>4</s></u>';const w=document.createTreeWalker(d,1,"
+        "{acceptNode:n=>n.localName==='b'?2:n.localName==='u'?3:1});"
+        "out([w.nextNode().localName,w.nextNode(),w.parentNode()===d,w.previousNode()])", ["s", None, True, None]),
+    "options-of-a-select": ("const s=document.createElement('select');s.innerHTML='<option disabled>Pick<option> Red  pear <optgroup><option value=p>Plum</optgroup>';"
+        "const seen=[s.selectedIndex,s.value,s.options[1].selected];s.options[2].selected=true;seen.push(s.value,s.selectedIndex);s.selectedIndex=-1;"
+        "seen.push(s.value);s.append(document.createElement('option'));out([...seen,s.selectedIndex])", [1, "Red pear", True, "p", 2, "", 1]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
@@ -236,7 +255,6 @@ def test_listener_that_dispatches_its_own_event_without_end_keeps_the_page():
         "endless nesting may fail a listener but must not end the engine"
 
 
-@step_7
 def test_import_map_gives_modules_their_addresses():
     # GIVEN a page whose modules use names that only its import map explains, one of them by its beginning
     source = ('<html><body><p>pending</p><script type="importmap">{"imports":{"stock":"/lib/stock.js","tools/":"/lib/"}}</script>'
@@ -250,7 +268,51 @@ def test_import_map_gives_modules_their_addresses():
         time.monotonic() + 10, soft_window=5)
     # THEN each name is requested at its mapped address and the page shows both values
     assert (captured["html"], captured["capture_status"], captured["errors"], asked) == (
-        source.replace(">pending<", ">Rope 40 m<"), "settled", [], list(modules)), "modules must load through the import map of the page"
+        source.replace(">pending<", ">Rope 40 m<"), "partial", [], list(modules)), "modules must load through the import map of the page"
+
+
+def test_import_map_resolves_names_as_the_html_standard():
+    # GIVEN the map of a page with a scope, a name by its beginning, a blocked name and a later map
+    base, lib = "https://site.test/app/", "https://site.test/lib/"
+    tables = importmap.merge(importmap.read(json.dumps({"imports": {
+        "stock": "/lib/stock.js", "tools/": "/lib/", "tools/deep/": "/lib/d/", "off": None, "bad": "stock.js", "/app/old.js": "./new.js"},
+        "scopes": {"/lib/": {"stock": "/lib/own.js"}}}), base), importmap.read('{"imports":{"stock":"/no.js","late":"https://cdn.test/late.js"}}', base))
+    page, blocked = base + "main.js", "module name is blocked by the import map"
+    rows = {"name": ("stock", page), "scope": ("stock", lib + "a.js"), "beginning": ("tools/a/b.js", page), "longest-beginning": ("tools/deep/c.js", page),
+            "address": ("./old.js", page), "later-map": ("late", page), "relative": ("../x.js", page), "blocked": ("off", page), "not-an-address": ("bad", page),
+            "leaves-its-folder": ("tools/../../x.js", page), "unknown": ("unknown", page), "broken-address": ("https://[", page)}
+    # WHEN each name is resolved
+    found = {}
+    for name, row in rows.items():
+        try:
+            found[name] = importmap.resolve(tables, *row)
+        except ValueError as exc:
+            found[name] = str(exc)
+    # THEN it gets the address that a browser requests, or the reason why it has none
+    assert found == {
+        "name": lib + "stock.js", "scope": lib + "own.js", "beginning": lib + "a/b.js", "longest-beginning": lib + "d/c.js", "address": base + "new.js",
+        "later-map": "https://cdn.test/late.js", "relative": "https://site.test/x.js", "blocked": blocked, "not-an-address": blocked,
+        "leaves-its-folder": blocked, "unknown": "bare module specifiers are unsupported", "broken-address": "bare module specifiers are unsupported",
+    }, "a wrong address would load other code than a browser does"
+    assert [importmap.read(text, base) for text in ("{", "[]", "[" * 100000)] == [{}] * 3, "a damaged map must not stop the page"
+
+
+def test_loops_over_the_children_of_a_large_page_stay_linear():
+    # GIVEN 20,000 elements and the loops in which pages read a list while they change it
+    loops = {
+        "read": "for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName",
+        "insert": "for(let i=0;i<d.children.length;i+=2)d.insertBefore(make(),d.children[i]);n=d.childNodes.length",
+        "remove-from-the-end": "for(let i=d.childNodes.length-1;i>=20000;i--)d.childNodes[i].remove();n=d.children.length",
+        "remove-from-the-start": "while(d.childNodes.length){d.removeChild(d.childNodes[0]);n++}",
+    }
+    source = ("<html><body><p></p><script>const d=document.createElement('div'),make=()=>document.createElement('b'),seen=[];"
+              "for(let i=0;i<20000;i++)d.append(make())</script>%s</body></html>" % "".join(
+                  "<script>{let n=0;%s;seen.push(n);document.querySelector('p').textContent=seen}</script>" % code for code in loops.values()))
+    # WHEN each loop runs as one step, whose processor time is limited
+    captured = render(source, "https://site.test/", lambda request: None, time.monotonic() + 40, soft_window=30)
+    # THEN no loop reaches the limit
+    assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], captured["errors"]) == (
+        "20000,40000,20000,20000", "settled", []), "a list that is built again after each change makes such a loop quadratic"
 
 
 LINK = ("const link=o=>{const a=document.createElement('a');for(const k in o)a.setAttribute(k,o[k]);a.innerHTML='<b>go</b>';"

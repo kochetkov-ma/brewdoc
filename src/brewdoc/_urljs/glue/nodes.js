@@ -12,9 +12,9 @@
     return previous.nodeType === -1 ? previous[START] : previous;
   };
   const firstOf = parent => {
-    let node = parent[NEXT];
+    let node = parent[END] && parent[NEXT];
     while (node && node.nodeType === 2) node = node[NEXT];
-    return !node || node.nodeType === -1 ? null : node;
+    return node && node.nodeType !== -1 ? node : null;
   };
   const lastOf = parent => {
     const previous = parent[END]?.[PREV];
@@ -43,8 +43,8 @@
       const last = this.count() - 1;
       if (index > last) return undefined;
       const way = this.node ? greatest(index - this.at, this.at - index) : last + 1;
-      if (index < way) { this.at = 0; this.node = this.fit(firstOf(this.parent), childAfter); }
-      else if (last - index < way) { this.at = last; this.node = this.fit(lastOf(this.parent), childBefore); }
+      if (last - index < least(way, index)) { this.at = last; this.node = this.fit(lastOf(this.parent), childBefore); }
+      else if (index < way) { this.at = 0; this.node = this.fit(firstOf(this.parent), childAfter); }
       for (; this.at < index; this.at++) this.node = this.fit(childAfter(this.node), childAfter);
       for (; this.at > index; this.at--) this.node = this.fit(childBefore(this.node), childBefore);
       return this.node;
