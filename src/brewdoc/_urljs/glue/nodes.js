@@ -183,10 +183,12 @@
     defineProperty(HTMLTemplateElement.prototype, name, { configurable: true, enumerable: true, get: empty });
   // The content is copied once. A loop that takes out its first child would never end if an empty content was filled again.
   const opened = new WeakSet();
+  let anyOpened = false;
   defineProperty(HTMLTemplateElement.prototype, 'content', { configurable: true, enumerable: true, get() {
     const content = this[CONTENT];
     if (wasSeen(opened, this)) return content;
     markSeen(opened, this);
+    anyOpened = true;
     for (let node = firstOf(this); node; node = childAfter(node)) insertNode(content, node.cloneNode(true));
     return content;
   } });
@@ -238,6 +240,7 @@
     }
     isHit(node) { return node.nodeType === 1 && node !== this.parent && this.fits(node); }
     after(node) {
+      if (isTemplate(this.parent)) return null;
       node = (isTemplate(node) ? node[END] : node)[NEXT];
       return node === this.parent[END] ? null : node;
     }
@@ -436,10 +439,13 @@
     unlink(node);
     if (reactive && node.nodeType === 1) react([node], triggerDisconnected);
   };
-  const emptyNode = parent => {
+  // As in browsers, callbacks run after all nodes have left and joined.
+  const refill = (parent, nodes) => {
     const gone = reactive && childNodesOf(parent);
     for (let node = firstOf(parent); node; node = firstOf(parent)) unlink(node);
+    for (let index = 0; index < nodes.length; index++) link(parent, nodes[index]);
     if (gone) react(gone, triggerDisconnected);
+    settle(parent, nodes);
   };
   // As in browsers, a component that moves leaves and joins the page after the whole move.
   const moved = node => {
@@ -460,15 +466,19 @@
     if (node.nodeType === 2 || node.nodeType === 9) forbid('HierarchyRequestError', 'this kind of node has no parent');
     if (before && before.parentNode !== parent) forbid('NotFoundError', 'the place is not a child of this node');
   };
+  const settle = (parent, nodes) => {
+    if (reactive) react(nodes, moved);
+    if (inView.length) lookAgain();
+    if (slotsWatched && weakGet(shadowRoots, parent)) slotsChanged(parent);
+  };
+  const partsOf = node => node.nodeType === 11 ? childNodesOf(node) : [node];
   const insertNode = (parent, node, before = null) => {
     if (before?.nodeType === -1) before = null;  // LinkeDOM names the end of a parent as the place.
     checkPlace(parent, node, before);
     if (node === before) before = childAfter(node);
-    const nodes = node.nodeType === 11 ? childNodesOf(node) : [node];
+    const nodes = partsOf(node);
     for (let index = 0; index < nodes.length; index++) link(parent, nodes[index], before);
-    if (reactive) react(nodes, moved);
-    if (inView.length) lookAgain();
-    if (slotsWatched && weakGet(shadowRoots, parent)) slotsChanged(parent);
+    settle(parent, nodes);
     return node;
   };
   const replaceNode = (parent, node, old) => {
@@ -485,7 +495,7 @@
     if (nodes.length === 1) return made(nodes[0]);
     const fragment = new DocumentFragment$1(document);
     for (let index = 0; index < nodes.length; index++) {
-      const node = made(nodes[index]), parts = node.nodeType === 11 ? childNodesOf(node) : [node];
+      const node = made(nodes[index]), parts = partsOf(node);
       checkPlace(fragment, node);
       for (let at = 0; at < parts.length; at++) link(fragment, parts[at]);
     }
@@ -513,8 +523,7 @@
     replaceChildren(...nodes) {
       const node = oneNode(this, nodes);
       checkPlace(this, node);
-      emptyNode(this);
-      insertNode(this, node);
+      refill(this, partsOf(node));
     },
     normalize() {
       for (let node = this[NEXT], next; node !== this[END]; node = next) {
@@ -563,22 +572,44 @@
   });
   for (const { prototype } of [Element$1, DocumentFragment$1])
     defineProperty(prototype, 'textContent', { ...ownDescriptor(prototype, 'textContent'), set(text) {
-      emptyNode(this);
-      if (text !== null && text !== undefined && text !== '') insertNode(this, new Text$1(this.ownerDocument, text));
+      refill(this, text === null || text === undefined || text === '' ? [] : [new Text$1(this.ownerDocument, text)]);
     } });
-  defineProperty(Element$1.prototype, 'outerHTML', { ...ownDescriptor(Element$1.prototype, 'outerHTML'), set(html) {
+  defineProperty(Element$1.prototype, 'outerHTML', { configurable: true, enumerable: true, get() { writeContents(this); return asString(this); }, set(html) {
     if (this.parentNode) replaceNode(this.parentNode, htmlToFragment(this.ownerDocument, html === null ? '' : asString(html)), this);
   } });
   const built = work => { building++; try { return work(); } finally { building--; } };
+  // Copies and markup are made from the links of a template, so changes of its content go there first.
+  const writeContents = root => {
+    if (anyOpened && root[END]) for (let node = root; node !== root[END]; node = node[NEXT]) {
+      if (!isTemplate(node)) continue;
+      const end = node[END];
+      if (wasSeen(opened, node)) {
+        let last = node;
+        while (last[NEXT].nodeType === 2) last = last[NEXT];
+        knownAdjacent(last, end);
+        for (let child = firstOf(node[CONTENT]); child; child = childAfter(child)) {
+          const copy = child.cloneNode(true);
+          copy.parentNode = node;
+          knownBoundaries(end[PREV], copy, end);
+        }
+      }
+      if (node === root) return;
+      node = end;
+    }
+  };
   const copyNode = Element$1.prototype.cloneNode;
-  setMethod(Element$1.prototype, 'cloneNode', function (deep = false) { return built(() => applyFunction(copyNode, this, [deep])); });
+  setMethod(Element$1.prototype, 'cloneNode', function (deep = false) {
+    if (deep) writeContents(this);
+    return built(() => applyFunction(copyNode, this, [deep]));
+  });
 
   // Markup is read and written along the links, because one live list for each parsed element would fill the memory.
   const markup = {
     configurable: true, enumerable: true,
     get() {
       let text = '';
-      for (let node = firstOf(this[CONTENT] && wasSeen(opened, this) ? this[CONTENT] : this); node; node = childAfter(node)) text += node;
+      writeContents(this);
+      for (let node = firstOf(this); node; node = childAfter(node)) text += node;
       return text;
     },
     set(value) {
@@ -588,9 +619,8 @@
       if (text) built(() => parseFromString(made, ignoreCase(this), text));
       for (let node = made[NEXT]; node; node = node[NEXT]) node.ownerDocument = ownerDocument;
       for (let node = firstOf(made); node; node = childAfter(node)) nodes.push(node);
-      if (this[CONTENT]) { emptyNode(this[CONTENT]); opened.delete(this); }  // The next look takes the new content.
-      emptyNode(this);
-      for (let index = 0; index < nodes.length; index++) insertNode(this, nodes[index]);
+      if (this[CONTENT]) { refill(this[CONTENT], []); opened.delete(this); }  // The next look takes the new content.
+      refill(this, nodes);
     }
   };
   for (const owner of [Element$1, ShadowRoot$1]) defineProperty(owner.prototype, 'innerHTML', markup);
@@ -623,7 +653,31 @@
     parser.cbs.oncomment?.(text);
     parser.startIndex = end + 1;
   };
-  const { onprocessinginstruction, ondeclaration, endOpenTag } = Parser$1.prototype;
+  // The parser reports each escape apart, but browsers make one text of all words between two tags.
+  const joinWords = parser => {
+    const { cbs } = parser, joined = parser.cbs = create(null);
+    let words = '';
+    for (const name of ['onopentag', 'onclosetag', 'oncomment', 'onprocessinginstruction', 'oncdatastart', 'oncdataend', 'onend'])
+      joined[name] = (...given) => {
+        if (words) cbs.ontext(words);
+        words = '';
+        if (cbs[name]) applyFunction(cbs[name], cbs, given);
+      };
+    joined.ontext = text => { words += text; };
+  };
+  const { onprocessinginstruction, ondeclaration, endOpenTag, oncdata } = Parser$1.prototype;
+  for (const name of ['ontext', 'ontextentity']) {
+    const act = Parser$1.prototype[name];
+    setMethod(Parser$1.prototype, name, function (from, end) {
+      if (prototypeOf(this.cbs)) joinWords(this);
+      applyFunction(act, this, [from, end]);
+    });
+  }
+  // A marked section inside a drawing is text. Elsewhere in HTML it is a comment.
+  setMethod(Parser$1.prototype, 'oncdata', function (start, end, offset) {
+    if (this.htmlMode && this.foreignContext[0]) { this.ontext(start, end - offset); this.startIndex = end + 1; }
+    else applyFunction(oncdata, this, [start, end, offset]);
+  });
   setMethod(Parser$1.prototype, 'onprocessinginstruction', function (start, end) {
     if (!this.htmlMode) return applyFunction(onprocessinginstruction, this, [start, end]);
     comment(this, '?' + this.getSlice(start, end), end);
@@ -659,7 +713,7 @@
 
   // Walkers follow the document order of the links: a node, its attributes, its children and its end.
   const nodeAfter = (node, root) => {
-    const end = root[END];
+    const end = !isTemplate(root) && root[END];
     let next = end ? (isTemplate(node) ? node[END] : node)[NEXT] : null;
     while (next && next !== end && (next.nodeType === 2 || next.nodeType === -1)) next = next[NEXT];
     return next === end ? null : next;

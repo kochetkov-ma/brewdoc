@@ -254,6 +254,7 @@
 
   // Text and fragments can be made with `new`.
   setMethod(Text$1.prototype, 'splitText', function (offset) {
+    if (offset > this.data.length) throw new DOMException('offset is behind the text', 'IndexSizeError');
     const rest = this.ownerDocument.createTextNode(this.data.slice(offset));
     this.data = this.data.slice(0, offset);
     this.parentNode?.insertBefore(rest, this.nextSibling);
