@@ -1,0 +1,314 @@
+  // Charts draw into this; nothing of a canvas reaches the output.
+  const drawings = new WeakMap();
+  const drawing = canvas => {
+    const context = { canvas };
+    for (const name of ['arc', 'arcTo', 'beginPath', 'bezierCurveTo', 'clearRect', 'clip', 'closePath', 'drawImage',
+      'ellipse', 'fill', 'fillRect', 'fillText', 'lineTo', 'moveTo', 'putImageData', 'quadraticCurveTo', 'rect',
+      'resetTransform', 'restore', 'rotate', 'roundRect', 'save', 'scale', 'setLineDash', 'setTransform', 'stroke',
+      'strokeRect', 'strokeText', 'transform', 'translate']) context[name] = () => {};
+    for (const name of ['createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern'])
+      context[name] = () => ({ addColorStop() {}, setTransform() {} });
+    const image = (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
+    return Object.assign(context, {
+      createImageData: image, getImageData: (left, top, width, height) => image(width, height), getLineDash: () => [],
+      isPointInPath: () => false, isPointInStroke: () => false,
+      measureText: () => ({ width: 0, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0,
+        actualBoundingBoxLeft: 0, actualBoundingBoxRight: 0, fontBoundingBoxAscent: 0, fontBoundingBoxDescent: 0 })
+    });
+  };
+
+  // Names that stopped sampled pages. No name here applies styles, computes a layout or asks the host for anything.
+  function installNames(view) {
+    const expose = (name, value) => defineProperty(hostGlobal, name, { value, configurable: true, writable: true });
+    // LinkeDOM offers these classes only as members of window.
+    for (const name of [...ownKeys(globalExports), 'DOMParser', 'Image'])
+      if (!(name in hostGlobal)) expose(name, view[name]);
+    expose('Intl', { NumberFormat, DateTimeFormat, Collator });
+    const plainNumber = Number.prototype.toLocaleString;
+    Number.prototype.toLocaleString = function (locales, options) {
+      // The engine ignores both arguments. Keep its plain digits where the English format does not apply.
+      try { return new NumberFormat(locales, options).format(this); } catch { return applyFunction(plainNumber, this, []); }
+    };
+    // LinkeDOM gives every SVG element one class, so no element is an instance of this one.
+    expose('SVGAElement', class SVGAElement {});
+    for (const [name, value] of entries({ TextEncoder, TextDecoder, structuredClone, AbortSignal, AbortController, Request,
+      MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, ResizeObserver,
+      crypto })) expose(name, value);
+    pageDocument.adoptedStyleSheets = [];
+    pseudos['popover-open'] = () => false;  // The selector library throws on this name.
+    const implementation = {
+      hasFeature: () => true,
+      createHTMLDocument(title) {
+        const made = new DOMParser().parseFromString('...', 'text/html');
+        if (title !== undefined) made.title = asString(title);
+        return made;
+      }
+    };
+    defineProperty(Document$1.prototype, 'implementation', { configurable: true, enumerable: true, get: () => implementation });
+    const zero = { configurable: true, enumerable: true, get: () => 0 };
+    for (const name of ['scrollX', 'scrollY', 'pageXOffset', 'pageYOffset']) defineProperty(hostGlobal, name, zero);
+    for (const name of ['offsetWidth', 'offsetHeight', 'offsetTop', 'offsetLeft', 'clientWidth', 'clientHeight',
+      'clientTop', 'clientLeft', 'scrollWidth', 'scrollHeight']) defineProperty(Element$1.prototype, name, zero);
+    for (const name of ['scrollTop', 'scrollLeft']) defineProperty(Element$1.prototype, name, { ...zero, set() {} });
+    for (const name of ['scroll', 'scrollTo', 'scrollBy']) {
+      expose(name, () => {});
+      Element$1.prototype[name] = () => {};
+    }
+    Element$1.prototype.scrollIntoView = () => {};
+    Element$1.prototype.getClientRects = () => [];
+    HTMLCanvasElement.prototype.getContext = function (type) {
+      if (type !== '2d') return null;
+      if (!drawings.has(this)) drawings.set(this, drawing(this));
+      return drawings.get(this);
+    };
+  }
+
+  globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern) => {
+    if (parseState !== 'ready') failParsing(new Error('initial parser view is not ready'));
+    const view = parsedView;
+    parsedView = undefined;
+    const storageQuota = { bytes: 0, keys: 0, used: false };
+    installStorage('localStorage', storageQuota);
+    installStorage('sessionStorage', storageQuota);
+    globalThis.window = globalThis.self = view;
+    globalThis.document = view.document;
+    Object.defineProperty(view.document, 'currentScript', { get: () => currentScript ?? null });
+    Object.defineProperty(view.document, 'cookie', { get: () => '', set() {} });
+    const silent = () => {};
+    globalThis.console = { log: silent, info: silent, warn: silent, error: silent, debug: silent };
+    globalThis.URL = URL;
+    globalThis.URLSearchParams = URLSearchParams;
+    pageDocument = view.document;
+    pageWindow = view;
+    const htmlConstructor = view.HTMLElement;
+    const htmlInstance = Function.call.bind(Function.prototype[Symbol.hasInstance]);
+    const innerText = ownDescriptor(Element$1.prototype, 'innerText');
+    const createFragment = Function.call.bind(pageDocument.createDocumentFragment);
+    const createText = Function.call.bind(pageDocument.createTextNode);
+    const createElement = Function.call.bind(pageDocument.createElement);
+    const appendChild = Function.call.bind(ParentNode.prototype.appendChild);
+    const replaceChildren = Function.call.bind(ParentNode.prototype.replaceChildren);
+    const sliceText = Function.call.bind(String.prototype.slice);
+    defineProperty(htmlConstructor.prototype, 'innerText', {
+      configurable: true, enumerable: innerText.enumerable, get: innerText.get,
+      set(value) {
+        if (!htmlInstance(htmlConstructor, this)) throw new NativeTypeError('innerText requires an HTML element');
+        if (typeof value === 'symbol') throw new NativeTypeError('innerText symbol unsupported');
+        const text = value === null ? '' : asString(value);
+        const document = this.ownerDocument;
+        const fragment = createFragment(document);
+        let start = 0;
+        for (let index = 0; index < text.length; index++) {
+          const code = charCodeAt(text, index);
+          if (code !== 10 && code !== 13) continue;
+          if (index > start) appendChild(fragment, createText(document, sliceText(text, start, index)));
+          appendChild(fragment, createElement(document, 'br'));
+          if (code === 13 && charCodeAt(text, index + 1) === 10) index++;
+          start = index + 1;
+        }
+        if (start < text.length) appendChild(fragment, createText(document, sliceText(text, start)));
+        replaceChildren(this, fragment);
+      }
+    });
+    const descendants = Function.call.bind(ParentNode.prototype.querySelectorAll);
+    const documentDescendants = Function.call.bind(view.Document.prototype.querySelectorAll);
+    const namedElements = Function.call.bind(ParentNode.prototype.getElementsByTagName);
+    ParentNode.prototype.getElementsByTagName = function (name) {
+      if (name !== '*') return namedElements(this, name);
+      return this.nodeType === 9 ? documentDescendants(this, '*') : descendants(this, '*');
+    };
+    snapshot = pageDocument.toString.bind(pageDocument);
+    queryAll = pageDocument.querySelectorAll.bind(pageDocument);
+    queryOne = pageDocument.querySelector.bind(pageDocument);
+    // The parent already corroborated each initial loading label against its section.
+    contentTargets = new Map();
+    for (const selector of targetsJSON ? parse(targetsJSON) : []) {
+      const node = queryOne(selector);
+      if (node) contentTargets.set(selector, { node, label: node.textContent.trim() });
+    }
+    if (contentTargets.size) writePattern = new RegExp(pattern, 'g');
+    pageEvent = view.Event;
+    dispatchWindow = view.dispatchEvent.bind(view);
+    for (const key of ['HTMLElement', 'customElements', 'Event', 'CustomEvent', 'EventTarget', 'Node', 'MutationObserver',
+                       'Document', 'Element', 'addEventListener', 'removeEventListener', 'dispatchEvent'])
+      globalThis[key] = view[key];
+    let windowName = '';
+    defineProperty(hostGlobal, 'name', {
+      configurable: true, enumerable: true, get() { return windowName; }, set(value) { windowName = `${value}`; }
+    });
+    Object.defineProperty(document, 'readyState', { value: 'loading', writable: true });
+    defineProperty(pageDocument, 'hidden', { value: false });
+    defineProperty(pageDocument, 'visibilityState', { value: 'visible' });
+    // Keep handler assignments in listener order even when a page replaces the callback.
+    for (const [target, type] of [[pageDocument, 'readystatechange'], [pageWindow, 'load'], [pageWindow, 'hashchange']]) {
+      let handler = null;
+      const invoke = event => handler.call(target, event);
+      defineProperty(target, 'on' + type, {
+        configurable: true, enumerable: true, get: () => handler,
+        set(value) {
+          const next = typeof value === 'function' ? value : null;
+          if (!handler && next) target.addEventListener(type, invoke);
+          if (handler && !next) target.removeEventListener(type, invoke);
+          handler = next;
+        }
+      });
+    }
+    installHistory(parse(locationJSON));
+    const anchorPrototype = view.HTMLAnchorElement.prototype;
+    const href = Object.getOwnPropertyDescriptor(anchorPrototype, 'href');
+    const readHref = element => stringAttribute.get(element, 'href').trim();
+    Object.defineProperty(anchorPrototype, 'href', {
+      configurable: true, get() { const raw = readHref(this); return raw ? anchorURL(raw).href : ''; }, set: href.set
+    });
+    for (const component of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'])
+      Object.defineProperty(anchorPrototype, component, { configurable: true, get() { return anchorURL(readHref(this))[component]; } });
+    globalThis.getComputedStyle = element => {
+      if (!element || element.nodeType !== 1) throw new TypeError('inline style requires an element');
+      if (!inlineStyleUsed) { inlineStyleUsed = true; errors.push({ category: 'inline_style_only' }); }
+      const read = element.style.getPropertyValue.bind(element.style);
+      return new Proxy(Object.freeze({ getPropertyValue: name => read(String(name)) || '' }), {
+        get(target, name) {
+          if (name === 'getPropertyValue') return target.getPropertyValue;
+          if (typeof name !== 'string') return undefined;
+          return read(name === 'cssFloat' ? 'float' : name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())) || '';
+        }, set() { return false; }
+      });
+    };
+    // A beacon has no answer, so none is sent and the page goes on.
+    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, sendBeacon: () => true };
+    globalThis.innerWidth = 1024;
+    if (pageDocument.documentElement)
+      defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });
+    globalThis.matchMedia = query => {
+      const media = asString(query).trim().toLowerCase();
+      const width = /^(?:(?:screen|all)\s+and\s*)?\(\s*(min|max)-width\s*:\s*([0-9]{1,6})px\s*\)$/.exec(media);
+      const result = new view.EventTarget();
+      result.media = media;
+      defineProperty(result, 'matches', { get() {
+        if (!width) return media === '' || media === 'screen' || media === 'all';
+        return width[1] === 'min' ? hostGlobal.innerWidth >= +width[2] : hostGlobal.innerWidth <= +width[2];
+      } });
+      result.addListener = listener => result.addEventListener('change', listener);
+      result.removeListener = listener => result.removeEventListener('change', listener);
+      return result;
+    };
+    pageDocument.write = (...parts) => {
+      if (!currentScript) throw new Error('document.write outside initial classic script unsupported');
+      writeBuffer += parts.join('');
+      if (writeBuffer.length > 8 * 1048576) { violation = true; throw new RangeError('document.write byte bound'); }
+    };
+    pageDocument.writeln = (...parts) => pageDocument.write(...parts, '\n');
+    globalThis.fetch = (input, options) => fetch(input, options);
+    globalThis.Headers = Headers;
+    globalThis.Response = Response;
+    globalThis.queueMicrotask = callback => promiseThen(promiseResolve(), callback);
+    globalThis.setTimeout = (callback, delay, ...args) => setTimer(callback, delay, false, args);
+    globalThis.setInterval = (callback, delay, ...args) => setTimer(callback, delay, true, args);
+    globalThis.clearTimeout = id => timers.delete(id);
+    globalThis.clearInterval = globalThis.clearTimeout;
+    // Frames are due at once so one always runs on the next pump pass, which never waits for them.
+    globalThis.requestAnimationFrame = callback => setTimer(callback, 0, false, [clock], true);
+    globalThis.cancelAnimationFrame = globalThis.clearTimeout;
+    const pageDate = function Date(...args) {
+      const given = args.length ? args : [born + readClock()];
+      return new.target ? construct(asDate, given, new.target) : asString(new asDate(born + readClock()));
+    };
+    defineProperty(pageDate, 'prototype', { value: asDate.prototype });
+    defineProperty(asDate.prototype, 'constructor', { value: pageDate });
+    for (const [name, value] of entries({ now: () => truncate(born + readClock()), parse: asDate.parse, UTC: asDate.UTC }))
+      defineProperty(pageDate, name, { configurable: true, writable: true, value });
+    defineProperty(hostGlobal, 'Date', { configurable: true, writable: true, value: pageDate });
+    defineProperty(hostGlobal, 'performance', { configurable: true, writable: true, value: { now: readClock, timeOrigin: born } });
+    globalThis.requestIdleCallback = callback => {
+      if (typeof callback !== 'function') throw new NativeTypeError('idle callback required');
+      return setTimer(() => {
+        const end = clock + 50;
+        callback({ didTimeout: false, timeRemaining: () => Math.max(0, end - readClock()) });
+      });
+    };
+    globalThis.cancelIdleCallback = globalThis.clearTimeout;
+    globalThis.XMLHttpRequest = class extends EventTarget {
+      #headersConflict = false;
+      #url;
+      #base;
+      constructor() {
+        super(); this.readyState = 0; this.status = 0; this.responseType = ''; this.headers = {};
+        this.responseText = ''; this.response = ''; this.responseURL = ''; this.timeout = 0;
+        this.withCredentials = false;
+      }
+      emit(type) {
+        const event = new pageEvent(type);
+        try {
+          this.dispatchEvent(event);
+          if (typeof this['on' + type] === 'function') this['on' + type](event);
+        } catch (reason) { errors.push(String(reason)); }
+      }
+      change(state) { this.readyState = state; this.emit('readystatechange'); }
+      open(method, url, asynchronous = true) {
+        if (!asynchronous) throw new TypeError('synchronous XHR unsupported');
+        this.method = method;
+        this.#url = asString(url);
+        this.#base = requestBase();
+        this.change(1);
+      }
+      setRequestHeader(name, value) {
+        if (this.readyState !== 1) throw new Error('XHR not opened');
+        if (entries(this.headers).some(([key]) => key.toLowerCase() === String(name).toLowerCase()))
+          this.#headersConflict = true;
+        this.headers[name] = value;
+      }
+      getResponseHeader(name) { return this.responseHeaders?.get(name) ?? null; }
+      getAllResponseHeaders() {
+        return this.responseHeaders ? [...this.responseHeaders.entries()].map(([name, value]) => name + ': ' + value + '\r\n').join('') : '';
+      }
+      send(body = null) {
+        if (this.readyState !== 1) throw new TypeError('XHR not opened');
+        const post = String(this.method).toUpperCase() === 'POST';
+        const credentials = this.withCredentials;
+        if (post && (typeof body !== 'string' || credentials !== false)) {
+          errors.push({ category: 'request_options_unsupported' });
+          throw new TypeError('request_options_unsupported');
+        }
+        if (!post && body !== null) throw new TypeError('only opened bodyless XHR supported');
+        if (post && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
+          errors.push({ category: 'request_headers_unsupported' });
+          throw new TypeError('request_headers_unsupported');
+        }
+        if (!['', 'text', 'json'].includes(this.responseType)) throw new TypeError('XHR responseType unsupported');
+        this.controller = new AbortController();
+        const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
+        const responseText = promiseThen(
+          fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
+            ...(post ? { body } : {}) }, post ? { with_credentials: credentials,
+              headers_conflict: this.#headersConflict } : null, this.#base), response => {
+            this.status = response.status; this.responseURL = response.url;
+            this.responseHeaders = response.headers; this.change(2);
+            return response.text();
+          });
+        const loaded = promiseThen(responseText, text => {
+            this.change(3); this.responseText = text;
+            this.response = this.responseType === 'json' ? parse(text) : text;
+            this.change(4); this.emit('load'); this.emit('loadend');
+          });
+        promiseFinally(promiseCatch(loaded, reason => {
+            this.status = 0; this.change(4);
+            this.emit(this.timedOut ? 'timeout' : reason.name === 'AbortError' ? 'abort' : 'error');
+            this.emit('loadend');
+          }), () => clearTimeout(timeout));
+      }
+      abort() { this.controller?.abort(); }
+    };
+    installNames(view);
+    installPromises();
+    const kinds = [Object, Array, Map, Set, WeakSet, NativePromise, Function];
+    for (const owner of [...kinds.map(kind => kind.prototype), ...kinds, Promise, JSON, DocumentBase.prototype])
+      protect(owner);
+    for (const iterable of [[], new Map(), new Set(), ''])
+      protectChain(prototypeOf(iterable[Symbol.iterator]()));
+    for (const name of ['Node', 'Element', 'Document', 'HTMLElement', 'HTMLScriptElement', 'HTMLAnchorElement',
+      'Text', 'Comment', 'DocumentType']) {
+      protectChain(view[name]?.prototype);
+    }
+    captureSnapshotDependencies();
+    parseState = 'bound';
+  };

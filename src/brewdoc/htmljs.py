@@ -19,7 +19,7 @@ from urllib.parse import urljoin, urlsplit
 
 from .common import BrewdocError
 from ._standalone import child_command
-from ._urljs import LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE
+from ._urljs import GLUE_FILES, LINKEDOM_VERSION, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
 from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLSyntaxError,
                          URLTimeoutError, _header, _remaining, _script_kind, _search_body, _stored_writes, _validate_url)
 
@@ -111,8 +111,8 @@ def _check_runtime(*, deadline=None):
         if probe.returncode != int(signal.SIGUSR1):
             raise BrewdocError('JS native fault handler prerequisite unavailable')
         _SIGNAL_PREREQUISITE = True
-    for name in ('_vendor/linkedom-worker.js', '_urljs/glue.js'):
-        if not Path(__file__).with_name(name.split('/')[0]).joinpath(name.split('/')[1]).is_file():
+    for path in (Path(__file__).with_name('_vendor') / 'linkedom-worker.js', *GLUE_FILES):
+        if not path.is_file():
             raise BrewdocError('JS installed bundle unavailable')
 
 
@@ -843,9 +843,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         bundle, short_ends = _SHORT_END.subn('if', bundle)
         if not marker or not suffix.endswith('};\n') or short_ends != 1:
             raise BrewdocError('JS installed DOM bundle shape refused')
-        glue = Path(__file__).with_name('_urljs').joinpath('glue.js').read_text(encoding='utf-8')
         # The budget of one call stops page code. This is our own fixed code, so only the total time limits it.
-        native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'installed-bootstrap', budget=math.inf)
+        native.eval('(()=>{' + bundle + '\n' + glue_source() + '\n})();', 'installed-bootstrap', budget=math.inf)
         names = ('ParseStart', 'ParseResume', 'ParseEnd', 'Boot', 'Requests', 'Complete', 'Timers',
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'Snapshot', 'StartScript', 'EndScript', 'AbortScript',

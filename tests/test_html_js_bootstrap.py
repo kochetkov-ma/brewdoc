@@ -11,6 +11,7 @@ import pytest
 
 from brewdoc import htmljs
 from brewdoc.common import BrewdocError
+from brewdoc._urljs import glue_source
 from brewdoc._urljs.native import Context, NativeError
 from test_html_js import AVAILABLE, CLOCKED_WORKER
 from test_html_timeout import _replace_worker
@@ -33,11 +34,6 @@ def _installed_bundle():
     return bundle
 
 
-def _installed_glue():
-    """Read the exact installed page runtime."""
-    return Path(htmljs.__file__).with_name("_urljs").joinpath("glue.js").read_text()
-
-
 @contextlib.contextmanager
 def page_context(before=""):
     """Yield an engine of this process with one empty page; `before` runs ahead of the page runtime."""
@@ -45,7 +41,7 @@ def page_context(before=""):
                 "pathname": "/", "search": "", "hash": "", "origin": "https://fixture.test"}
     names = ["ParseStart", "ParseEnd", "Boot", "Errors", "Violation"]
     with Context({}.__getitem__) as native:
-        native.eval(before + "(()=>{" + _installed_bundle() + "\n" + _installed_glue() + "\n})();", "bootstrap", budget=float("inf"))
+        native.eval(before + "(()=>{" + _installed_bundle() + "\n" + glue_source() + "\n})();", "bootstrap", budget=float("inf"))
         native.save(["__small" + name for name in names])
         native.call("__smallParseStart", "<html><body></body></html>")
         native.call("__smallParseEnd")
@@ -137,7 +133,7 @@ globalThis.__testOriginal=source=>{
 globalThis.__testObserve=()=>{
 """ + _TREE + "return JSON.stringify([document.toString(),tree(document)]);};"
     with Context({}.__getitem__) as native:
-        native.eval("(()=>{" + _installed_bundle() + "\n" + instrumentation + "\n" + _installed_glue() + "})();",
+        native.eval("(()=>{" + _installed_bundle() + "\n" + instrumentation + "\n" + glue_source() + "})();",
                     "observed-parser-bootstrap", budget=float("inf"))
         native.save([*_INITIALIZATION_HANDLES, "__smallBoot", "__smallSnapshot", "__testFail",
                      "__testReset", "__testState", "__testOriginal", "__testObserve", "__testLockEnd",

@@ -2,8 +2,9 @@
 
 import json
 
+from brewdoc._urljs import glue_source
 from brewdoc._urljs.native import Context
-from test_html_js_bootstrap import _installed_bundle, _installed_glue
+from test_html_js_bootstrap import _installed_bundle
 from test_html_js_builtins import answers
 from test_html_js_content import IDLE, native_supported
 
@@ -79,7 +80,7 @@ globalThis.__testCurrent=()=>JSON.stringify({controls:controls(document),
   frozen:[Object.isFrozen(HTMLElement.prototype),Object.isFrozen(Element$1.prototype),Object.isFrozen(Object.prototype)]});
 """
     with Context({}.__getitem__) as native:
-        native.eval("(()=>{'use strict';" + _installed_bundle() + "\n" + instrumentation + "\n" + _installed_glue() + "})();", "inner-text-counterpart", budget=float("inf"))
+        native.eval("(()=>{'use strict';" + _installed_bundle() + "\n" + instrumentation + "\n" + glue_source() + "})();", "inner-text-counterpart", budget=float("inf"))
         native.save(["__testOriginal", "__testCurrent", "__smallParseStart", "__smallParseEnd", "__smallBoot"])
         original = json.loads(native.call("__testOriginal"))
         assert original["style"] == ["p{color:blue}", "p{color:blue}", True], "the installed style override must invalidate its native cached stylesheet"

@@ -1,0 +1,217 @@
+  function setTimer(callback, delay = 0, repeat = false, args = [], frame = false) {
+    if (typeof callback !== 'function') throw new TypeError('string timers unsupported');
+    if (timers.size >= 200) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
+    const id = nextId++;
+    const milliseconds = Math.max(0, Math.min(2147483647, Number(delay) || 0));
+    const targets = [];
+    if (writePattern && !repeat && !frame && !currentScript?.hasAttribute('src')) {
+      const source = functionSource(callback);
+      if (currentScript && scriptTargets && hasOwn(scriptTargets, source))
+        targets.push(scriptTargets[source]);
+      writePattern.lastIndex = 0;
+      let match;
+      while (targets.length < contentTargets.size && (match = executePattern(writePattern, source))) {
+        if (!match[1] || (match[4] === 'innerHTML' && !match[5])) continue;
+        const selector = match[1] === 'getElementById' ? '#' + match[3] : match[3];
+        if (contentTargets.has(selector) && !targets.includes(selector)) targets.push(selector);
+      }
+    }
+    timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame, targets });
+    return id;
+  }
+
+  // Text and bytes. Only UTF-8 is known, as every response reaches the page as UTF-8 text.
+  class TextEncoder {
+    get encoding() { return 'utf-8'; }
+    encode(text = '') {
+      return Uint8Array.from(unescape(encodeURL(asString(text).toWellFormed())), letter => letter.charCodeAt(0));
+    }
+  }
+  class TextDecoder {
+    #left = 0; #code = 0; #low = 0x80; #high = 0xbf; #started = false;
+    constructor(label = 'utf-8', { fatal = false, ignoreBOM = false } = {}) {
+      if (!/^\s*(?:utf-?8|unicode-1-1-utf-8)\s*$/i.test(label)) throw new RangeError('only UTF-8 supported');
+      this.encoding = 'utf-8';
+      this.fatal = !!fatal;
+      this.ignoreBOM = !!ignoreBOM;
+    }
+    decode(input = new Uint8Array(), { stream = false } = {}) {
+      const bytes = ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+        : new Uint8Array(input);
+      const parts = [];
+      const add = code => {
+        if (this.#started || code !== 0xfeff || this.ignoreBOM) parts.push(String.fromCodePoint(code));
+        this.#started = true;
+      };
+      const reset = () => { this.#left = 0; this.#low = 0x80; this.#high = 0xbf; };
+      const bad = () => {
+        reset();
+        if (this.fatal) { this.#started = false; throw new NativeTypeError('invalid UTF-8 text'); }
+        add(0xfffd);
+      };
+      for (let index = 0; index < bytes.length; index++) {
+        const byte = bytes[index];
+        if (this.#left) {
+          if (byte < this.#low || byte > this.#high) { bad(); index--; continue; }
+          this.#low = 0x80;
+          this.#high = 0xbf;
+          this.#code = this.#code << 6 | byte & 0x3f;
+          if (!--this.#left) add(this.#code);
+        } else if (byte < 0x80) add(byte);
+        else if (byte < 0xc2 || byte > 0xf4) bad();
+        else {
+          // The first byte sets the length; four of them also narrow the second byte.
+          this.#left = byte < 0xe0 ? 1 : byte < 0xf0 ? 2 : 3;
+          this.#code = byte & 0x3f >> this.#left;
+          this.#low = { 0xe0: 0xa0, 0xf0: 0x90 }[byte] ?? 0x80;
+          this.#high = { 0xed: 0x9f, 0xf4: 0x8f }[byte] ?? 0xbf;
+        }
+      }
+      if (!stream) {
+        if (this.#left) bad();
+        this.#started = false;
+      }
+      return parts.join('');
+    }
+  }
+
+  function structuredClone(value) {
+    const seen = new Map();
+    const copy = item => {
+      if (typeof item === 'function' || typeof item === 'symbol' || item instanceof DOMEventTarget)
+        throw error('DataCloneError', 'value cannot be cloned');
+      if (item === null || typeof item !== 'object') return item;
+      if (seen.has(item)) return seen.get(item);
+      const keep = result => { seen.set(item, result); return result; };
+      if (item instanceof asDate) return keep(new asDate(timeOf(item)));
+      if (item instanceof RegExp) return keep(new RegExp(item.source, item.flags));
+      if (item instanceof ArrayBuffer) return keep(item.slice(0));
+      if (ArrayBuffer.isView(item))
+        return keep(new item.constructor(copy(item.buffer), item.byteOffset, item.length ?? item.byteLength));
+      if (item instanceof Error) return keep(error(item.name, item.message));
+      if (item instanceof Map) {
+        const result = keep(new Map());
+        for (const [key, child] of item) result.set(copy(key), copy(child));
+        return result;
+      }
+      if (item instanceof Set) {
+        const result = keep(new Set());
+        for (const child of item) result.add(copy(child));
+        return result;
+      }
+      const result = keep(isArray(item) ? new Array(item.length) : {});
+      for (const [key, child] of entries(item))
+        defineProperty(result, key, { value: copy(child), configurable: true, enumerable: true, writable: true });
+      return result;
+    };
+    return copy(value);
+  }
+
+  // Deliver messages as jobs, so that a framework working in many small steps does not use up its 200 timers.
+  class MessagePort extends DOMEventTarget {
+    #peer = null; #waiting = []; #handler = null;
+    static connect(one, two) { one.#peer = two; two.#peer = one; }
+    get onmessage() { return this.#handler; }
+    set onmessage(value) { this.#handler = typeof value === 'function' ? value : null; this.start(); }
+    postMessage(data) {
+      const event = new pageEvent('message');
+      event.data = structuredClone(data);
+      const peer = this.#peer;
+      if (peer?.#waiting) peer.#waiting.push(event);
+      else peer?.#deliver(event);
+    }
+    start() {
+      const waiting = this.#waiting ?? [];
+      this.#waiting = null;
+      for (const event of waiting) this.#deliver(event);
+    }
+    close() { if (this.#peer) this.#peer.#peer = null; this.#peer = null; }
+    #deliver(event) {
+      promiseThen(promiseResolve(), () => {
+        try { this.dispatchEvent(event); this.#handler?.(event); } catch (reason) { errors.push(String(reason)); }
+      });
+    }
+  }
+  class MessageChannel {
+    port1 = new MessagePort();
+    port2 = new MessagePort();
+    constructor() { MessagePort.connect(this.port1, this.port2); }
+  }
+
+  // Styles are never applied, so a sheet only keeps its rules.
+  class CSSStyleSheet {
+    cssRules = [];
+    insertRule(rule, index = 0) { this.cssRules.splice(index, 0, { cssText: String(rule) }); return index; }
+    deleteRule(index) { this.cssRules.splice(index, 1); }
+    replaceSync() { this.cssRules = []; }
+    replace() { this.replaceSync(); return promiseResolve(this); }
+  }
+  // No layout exists, so no size ever changes.
+  class ResizeObserver {
+    constructor(callback) { if (typeof callback !== 'function') throw new NativeTypeError('observer callback required'); }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  // Without a layout every connected, visible target counts as in view, once per element. A feed that watches each new
+  // last row would still load up to the request limit and lose the page, so later rounds stop and the receipt says so.
+  const reported = new WeakSet();
+  let watched = [], viewRounds = 0;
+  function reportViews() {
+    const batch = watched.filter(([, target]) => target.isConnected && !concealed(target));
+    watched = [];
+    if (batch.length && ++viewRounds > 5) {
+      if (viewRounds === 6) errors.push({ category: 'scroll_loading_limited' });
+      return;
+    }
+    const lists = new Map();
+    for (const [observer, target] of batch) {
+      reported.add(target);
+      const area = target.getBoundingClientRect();
+      if (!lists.has(observer)) lists.set(observer, []);
+      lists.get(observer).push({ target, isIntersecting: true, intersectionRatio: 1, time: clock, rootBounds: null,
+        boundingClientRect: area, intersectionRect: area });
+    }
+    for (const [observer, list] of lists) {
+      try { observer.callback(list, observer); } catch (reason) { errors.push(String(reason)); }
+    }
+  }
+  class IntersectionObserver {
+    constructor(callback, { root = null, rootMargin = '0px', threshold = 0 } = {}) {
+      if (typeof callback !== 'function') throw new NativeTypeError('observer callback required');
+      this.callback = callback;
+      this.root = root;
+      this.rootMargin = rootMargin;
+      this.thresholds = [threshold].flat();
+    }
+    observe(target) {
+      if (reported.has(target)) return;
+      if (!watched.length) setTimer(reportViews);
+      watched.push([this, target]);
+    }
+    unobserve(target) { watched = watched.filter(([observer, node]) => observer !== this || node !== target); }
+    disconnect() { watched = watched.filter(([observer]) => observer !== this); }
+    takeRecords() { return []; }
+  }
+
+  // A repeatable sequence, so that the same page gives the same output. Never use it for a secret.
+  let randomState = 0x2545f491;
+  const randomByte = () => {
+    randomState ^= randomState << 13;
+    randomState ^= randomState >>> 17;
+    randomState ^= randomState << 5;
+    return randomState & 255;
+  };
+  const crypto = {
+    getRandomValues(target) {
+      const bytes = new Uint8Array(target.buffer, target.byteOffset, target.byteLength);
+      if (bytes.length > 65536) throw error('QuotaExceededError', 'too many random bytes');
+      for (let index = 0; index < bytes.length; index++) bytes[index] = randomByte();
+      return target;
+    },
+    randomUUID() {
+      return '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, digit =>
+        (digit ^ randomByte() & 15 >> digit / 4).toString(16));
+    }
+  };

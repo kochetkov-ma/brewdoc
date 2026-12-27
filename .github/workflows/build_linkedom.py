@@ -15,7 +15,7 @@ LINKEDOM = ("https://registry.npmjs.org/linkedom/-/linkedom-0.18.14.tgz",
             "b7c52080a08ff079dcb83f6fd5ffe315f1af5d197be9fae02d48b5fdc4845c52", "package/worker.js")
 TERSER = ("https://registry.npmjs.org/terser/-/terser-5.51.4.tgz",
           "b897695d2a82b656e0800761da835806e841a66b3c6a4d2aabc37cba2f2fc0dc", "package/dist/bundle.min.js")
-# Remove whitespace and comments except origins and licences; glue.js uses the internal names, htmljs.py the export line.
+# Remove whitespace and comments except origins and licences; _urljs/glue uses the internal names, htmljs.py the export line.
 MINIFY = r"""
 const {terser, worker} = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 const tools = require('node:vm').runInNewContext(terser + ';this');

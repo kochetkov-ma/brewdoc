@@ -21,6 +21,8 @@ import zipfile
 
 import pytest
 
+from brewdoc._urljs import GLUE_FILES
+
 CHECKOUT = Path(__file__).resolve().parents[1]
 HELPER = CHECKOUT / ".github/workflows/verify_install.py"
 
@@ -718,8 +720,8 @@ def test_url_runtime_counts_the_real_engine_package_and_the_bundled_scripts(monk
     rows = [row for row in csv.reader(engine.read_text("RECORD").splitlines()) if not row[0].endswith(".pyc")]
     assert sum(name.endswith(".so") for name, *_rest in rows) == 1, "the package brings one native engine"
     recorded = {Path(verification.os.path.normpath(engine.locate_file(name))): size for name, _digest, size in rows}
-    bundled = [source / "brewdoc" / name for name in (
-        "_urljs/glue.js", "_vendor/linkedom-worker.js", "_vendor/quickjs-windows-x64.dll", "_vendor/quickjs-windows-x64-LICENSE.txt")]
+    bundled = [*GLUE_FILES, *(source / "brewdoc" / name for name in (
+        "_vendor/linkedom-worker.js", "_vendor/quickjs-windows-x64.dll", "_vendor/quickjs-windows-x64-LICENSE.txt"))]
     expected = {path: int(size or path.stat().st_size) for path, size in recorded.items()}  # RECORD has no size for itself
     expected |= {path: path.stat().st_size for path in bundled}
     monkeypatch.setattr(verification.sys, "prefix", source.anchor)

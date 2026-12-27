@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from brewdoc import htmljs
-from brewdoc._urljs import native as native_module
+from brewdoc._urljs import glue_source, native as native_module
 
 
 pytestmark = pytest.mark.skipif(sys.platform != 'linux', reason='Native ownership proofs require isolated Linux.')
@@ -22,9 +22,8 @@ def healthy_native():
     worker = Path(htmljs.__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text()
     bundle, marker, suffix = worker.rpartition('\nexport {')
     assert (marker, suffix.endswith('};\n')) == ('\nexport {', True), 'The fixture must load the real installed DOM export boundary.'
-    glue = Path(htmljs.__file__).with_name('_urljs').joinpath('glue.js').read_text()
     with native_module.Context({}.__getitem__) as native:
-        native.eval('(()=>{' + bundle + '\n' + glue + '\n})();', 'ownership-bootstrap', budget=float('inf'))
+        native.eval('(()=>{' + bundle + '\n' + glue_source() + '\n})();', 'ownership-bootstrap', budget=float('inf'))
         native.save(['__smallParseStart', '__smallParseEnd', '__smallBoot', '__smallSnapshot',
                      '__smallRawRoot', '__smallRawCurrent', '__smallRawAdvance',
                      '__smallRawKey', '__smallRawDependency'])
