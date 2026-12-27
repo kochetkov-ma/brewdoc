@@ -66,6 +66,40 @@ No BrewDoc version runs on a candidate. Every host that is left out is recorded 
 The archive holds the list, facts, browser text and a recording of each page. The coordinator keeps its key. The
 developer of the web engine sees only totals.
 
+## The sealed set
+
+Sealed on 2026-12-27 at 09:43 UTC, before any change to the engine that alters which text is found. Only the reporting of
+the [first cause](../../docs/web-javascript.md#the-first-cause) and `--article` were changed earlier.
+
+| Item | Value |
+|---|---|
+| Time `T` | 2026-12-27 08:10:55 UTC, commit time of the rules |
+| drand quicknet round | 35185231 |
+| SHA-256 of `result.tgz.enc` | `4b7700b968a4481e96bc6e2825eb2f8511c96075c70b31f191c3e626ebc908d5` |
+| Pages 1 to 30 | React 10, other 8, Vue 7, Angular 4, web components 1, with 150 facts |
+| Reserves 31 to 40 | React 4, Vue 3, Angular 2, other 1, with 49 facts |
+
+The browser of the second load crashed at 09:29 UTC. The 44 loads that failed only for this reason were repeated. The
+reviewer struck six consent lines, which replaced one page, and no other fact.
+
+| Hosts left out, by reason | Count |
+|---|---:|
+| Raw HTML has more than 60 words | 3,184 |
+| No answer | 1,309 |
+| `robots.txt` refuses | 702 |
+| Status other than 200 | 620 |
+| Leads to another site | 573 |
+| Known to us | 190 |
+| Few words in the browser | 127 |
+| No script | 89 |
+| Check page | 82 |
+| Limits | 65 |
+| Few candidate lines | 39 |
+| Login | 36 |
+| Not HTML | 31 |
+| Adult content | 14 |
+| Browser failed | 5 |
+
 ## The opening
 
 The archive is opened once, on the release candidate, after all reviews. The first complete result counts.
