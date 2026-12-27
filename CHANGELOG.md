@@ -24,7 +24,7 @@ Many more web pages that need scripts show their content, others still fail. [Ho
 **Web pages with scripts**
 
 - `first_cause` in the receipt names [what stopped a page first](docs/web-javascript.md#the-first-cause).
-- Pages built with Angular, Alpine, Lit, Stencil, SvelteKit or htmx show the data that they request. Components work inside other components, and the content that a server puts into them is shown.
+- Many pages built with Angular, Alpine, Lit, Stencil, SvelteKit or htmx now show the data that they request. Components work inside other components, and the content that a server puts into them is shown.
 - Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests. They may change built-in functions, and they read web addresses as in a browser.
 - Scripts may send [their own headers](docs/web-script-reference.md#requests-of-scripts), to other sites only with permission. Cookies and logins are never sent: a request that asks for cookies goes out without them.
 - Scripts format numbers, money, dates and plurals in English, such as `$1,234.50`. [Other languages and time zones](docs/web-script-reference.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
