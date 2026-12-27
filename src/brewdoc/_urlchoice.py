@@ -122,10 +122,10 @@ def _lost(old: list[tuple[str, ...]], new: list[tuple[str, ...]]) -> bool:
                 added.update(right)
     missing = Counter()
     for part in gone:
-        if part <= added:
-            added -= part
+        if all(added[word] >= count for word, count in part.items()):
+            added.subtract(part)  # Counter operators would read all added words again for each part.
         else:
-            missing += part
+            missing.update(part)
     grown = sum(map(len, shown)) - sum(map(len, texts))
     return bool(missing) and (missing.total() > _SHORT or grown < _GROWTH * missing.total()
                               or any(word.isdecimal() or word in ("<tr>", "<cell>") for word in missing))
