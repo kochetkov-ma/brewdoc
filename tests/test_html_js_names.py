@@ -331,6 +331,9 @@ DOM_REPAIRS = {
     "animation-of-an-element": ("const a=document.querySelector('p').animate([],100);a.onfinish=()=>a.finished.then(x=>out([x===a,a.playState,a instanceof Animation]))",
         [True, "finished", True]),
     "player": ("const v=document.createElement('video');v.pause();v.play().catch(e=>out([e.name,v.paused,v.canPlayType('video/mp4')]))", ["NotAllowedError", True, ""]),
+    # zone.js wraps an observer by the members that `for in` finds on it.
+    "members-of-classes-are-listed": ("const o=new IntersectionObserver(()=>{}),seen=[];for(const name in o)if(/^(observe|disconnect|constructor)$/.test(name))seen.push(name);"
+        "out(seen.sort())", ["disconnect", "observe"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
