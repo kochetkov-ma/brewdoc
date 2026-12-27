@@ -130,3 +130,55 @@ def test_odd_values_of_a_page_reach_the_host_as_plain_text(code, expected):
     # WHEN it is captured
     # THEN each value becomes the text that a browser would use, and the page is kept
     assert read_page(ASKED % code) == expected, "one odd value must not cost the page"
+
+
+# A small Promise class of a page: it calls its handlers, but keeps every failure to itself.
+OWN = """globalThis.Promise=class{constructor(run){this.waiting=[];try{run(value=>{this.waiting.splice(0).forEach(go=>{try{go(value)}catch(e){}});
+this.then=go=>{go(value);return this}},()=>{})}catch(e){}}then(go){this.waiting.push(go);return this}catch(){return this}};"""
+LOAD = "new Promise((done,fail)=>fetch('/data').then(answer=>{if(answer.ok)answer.text().then(done);else fail()})).then(%s);"
+HIDDEN = ("partial", ["promise_completion_unobservable"])
+
+
+@pytest.mark.parametrize("status,start,code,expected", [
+    pytest.param(500, "Prices", OWN + LOAD % "show", ("Prices", *HIDDEN), id="load-failed"),
+    pytest.param(200, "Prices", OWN + LOAD % "text=>JSON.parse(text)", ("Prices", *HIDDEN), id="answer-without-effect"),
+    pytest.param(200, "Loading", OWN + "new Promise(()=>{}).then(show)", ("Loading", *HIDDEN), id="never-ends"),
+    pytest.param(200, "Loading", OWN + LOAD % "show", ("Pears cost 3 EUR", "settled", []), id="finished-visibly"),
+    pytest.param(200, "Prices", OWN, ("Prices", "settled", []), id="polyfill-alone"),
+    pytest.param(500, "Prices", "const own=Promise;" + OWN + LOAD % "show" + "globalThis.Promise=own;", ("Prices", "settled", []), id="put-back"),
+    pytest.param(500, "Prices", LOAD % "show", ("Prices", "partial", ["unhandled_promise_rejection"]), id="native-promise"),
+])
+def test_page_with_its_own_promise_class_is_partial_only_when_work_may_be_missing(status, start, code, expected):
+    # GIVEN a page with or without a Promise class of its own that loads a text
+    body = "<html><body><p>%s</p>%s</body></html>" % (start, ASKED % code)
+    # WHEN it is captured
+    captured = render(body, SITE, lambda request: {"status": status, "headers": (), "final_url": request["url"], "body": b"Pears cost 3 EUR"},
+                      time.monotonic() + 40, soft_window=5)
+    # THEN only a failed load, an answer without effect or a page that still waits is marked
+    assert (re.search("<p>(.*?)</p>", captured["html"])[1], captured["capture_status"], [error["category"] for error in captured["errors"]]) == \
+        expected, "a page must not count as complete when its own promises can hide lost text"
+
+
+def test_attribute_that_links_to_itself_costs_one_step(monkeypatch):
+    # GIVEN a page whose attribute has itself as its next node, on a clock that moves only while the host counts text
+    counted, invoke, spent = [], native.Context._invoke, [0]
+
+    def step(context, name, arguments, **options):
+        """Note each count of the text."""
+        counted.extend([name] if name == "__smallShown" else [])
+        return invoke(context, name, arguments, **options)
+
+    def used():
+        """Let processor time pass only after the first count began."""
+        spent[0] += bool(counted)
+        return spent[0]
+
+    monkeypatch.setattr(native.Context, "_invoke", step)
+    monkeypatch.setattr(native, "time", SimpleNamespace(monotonic=time.monotonic, thread_time=used))
+    script = ("const p=document.querySelector('p'),own=p.getAttributeNode('title');"
+              "own[Object.getOwnPropertySymbols(own).find(key=>key.description==='next')]=own;setTimeout(()=>{},1);setTimeout(()=>{},2)")
+    # WHEN it is captured
+    # THEN the first endless walk ends the capture, and the broken tree is refused
+    with pytest.raises(native.NativeError) as stopped:
+        capture_here(monkeypatch, "<p title=x>text</p><script>%s</script>" % script)
+    assert (stopped.value.fallback, counted) == ("dom", ["__smallShown"]), "an endless walk must not repeat after each task"

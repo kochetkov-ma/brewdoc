@@ -748,7 +748,8 @@ def _validate_capture(result, soft_window, document_url=None):
                   'resource_encoding_unsupported', 'ancillary_transport_failed', 'script_resource_failed',
                   'script_execution_failed', 'javascript_callback_failed', 'unhandled_promise_rejection',
                   'csp_policy_unsupported', 'inline_style_only', 'ephemeral_storage_only',
-                  'page_redirect_not_followed', 'scroll_loading_limited', 'capture_timeout'}
+                  'page_redirect_not_followed', 'scroll_loading_limited', 'capture_timeout',
+                  'promise_completion_unobservable'}
     errors = result['errors']
     valid = valid and isinstance(errors, list) and len(errors) <= 20
     valid = valid and all(isinstance(error, dict) and set(error) == {'category', 'resource_url'}
@@ -871,6 +872,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
+    asked_at, unanswered = None, False  # The text size before the first request of the page; one had no good answer.
     fullest, most = None, 0  # The state of the page that showed the most text so far, and its size.
     try:
         worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
@@ -884,7 +886,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks')
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def reached_limit():
@@ -971,6 +973,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 native.heap_exhausted = native.snapshot_refused = False
             finally:
                 native.steps, native.overrun = steps, overrun
+        def hides_work():
+            """Tell whether a `Promise` class of the page, whose state the engine cannot see, may hold failed or open work."""
+            return call('OwnPromise') == '1' and (
+                unanswered or asked_at is not None and shown() <= asked_at or call('Waiting') == '1')
         def finish(pending, *, timed=False, stop=None):
             """Serialize once through protected controls and retain sanitized observations."""
             if native.recovery_deadline is None:
@@ -987,6 +993,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             recorded.extend({'category': 'unhandled_promise_rejection', 'resource_url': None} for _ in range(native.rejections))
             if timed:
                 recorded.append({'category': 'capture_timeout', 'resource_url': None})
+            elif not recorded and hides_work():
+                recorded.append({'category': 'promise_completion_unobservable', 'resource_url': None})
             first = first_cause(stop or ('time' if timed else None),
                                 timed or bool(recorded) or any(pending.values()) or unknown_modules)
             final = page()
@@ -1115,7 +1123,9 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 # Unserved requests and their promises stay pending in the receipt.
                 if time.monotonic() >= soft_end:
                     return finish(inspect_pending(), stop='time')
+                asked_at = shown() if asked_at is None else asked_at
                 response = request({**queued, 'kind': 'api'})
+                unanswered = unanswered or bool(response.get('error')) or not 200 <= response['status'] < 300
                 if response.get('error') == 'request_headers_unsupported':
                     call('Refused', queued['id'], 'request_header', refused_header(queued['headers']))
                 elif response.get('error') == 'request_options_unsupported':

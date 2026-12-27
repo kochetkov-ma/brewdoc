@@ -128,6 +128,7 @@
   }
   // Without `in`, because the page can put a Proxy into a prototype chain.
   const lacks = (owner, key) => !(present[owner ? owner + '.' + key : key] || ownDescriptor(owners[owner], key));
+  globalThis.__smallOwnPromise = () => +(ownValue(hostGlobal, 'Promise') !== NativePromise);
   globalThis.__smallLacks = (owner, key) => +lacks(owner, key);
   globalThis.__smallBlame = blame;
   globalThis.__smallNote = (kind, name, file) => note(kind, name, nowhere(file));

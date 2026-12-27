@@ -13,7 +13,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
 - Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state.
 - A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it.
-- Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. The receipt no longer has `promise_completion_unobservable`.
+- Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#what-happens-when-something-fails).
 - Web pages that use random numbers give the same Markdown each time.
 - Scripts of a web page may use more: 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256).
 - A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.
