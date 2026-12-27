@@ -23,7 +23,22 @@
     // LinkeDOM offers these classes only as members of window.
     for (const name of [...ownKeys(globalExports), 'DOMParser', 'Image'])
       if (!(name in hostGlobal)) expose(name, view[name]);
-    expose('Intl', { NumberFormat, DateTimeFormat, Collator, Locale });
+    expose('Intl', { NumberFormat, DateTimeFormat, Collator, Locale, PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, getCanonicalLocales });
+    // Without a time zone a date shows the time of this computer, as its other methods do.
+    for (const [name, usual] of entries({ toLocaleDateString: { year: 'numeric', month: 'numeric', day: 'numeric' },
+      toLocaleTimeString: { hour: 'numeric', minute: 'numeric', second: 'numeric' }, toLocaleString: null })) {
+      const plain = asDate.prototype[name], own = /DateS/.test(name) ? /^(?:weekday|year|month|day|dateStyle)$/ : /TimeS/.test(name)
+        ? /^(?:hour|minute|second|timeStyle)$/ : /^(?:weekday|year|month|day|hour|minute|second|dateStyle|timeStyle)$/;
+      const every = usual ?? { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' };
+      setMethod(asDate.prototype, name, function (locales, options) {
+        try {
+          const given = { ...options }, local = given.timeZone === undefined;
+          if (local && (given.timeZoneName || given.timeStyle === 'long')) throw new RangeError('name of the time zone unknown');
+          const format = new DateTimeFormat(locales, ownNamesOf(given).some(key => own.test(key) && given[key] !== undefined) ? given : { ...every, ...given });
+          return format.format(local ? timeOf(this) - this.getTimezoneOffset() * 60000 : timeOf(this));
+        } catch { return applyFunction(plain, this, []); }
+      });
+    }
     const plainNumber = Number.prototype.toLocaleString;
     Number.prototype.toLocaleString = function (locales, options) {
       // The engine ignores both arguments. Keep its plain digits where the English format does not apply.
@@ -32,7 +47,7 @@
     // LinkeDOM gives every SVG element one class, so no element is an instance of this one.
     expose('SVGAElement', class SVGAElement {});
     for (const [name, value] of entries({ TextEncoder, TextDecoder, structuredClone, AbortSignal, AbortController, Request,
-      MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, ResizeObserver,
+      MessageChannel, MessagePort, Storage, CSSStyleSheet, IntersectionObserver, IntersectionObserverEntry, ResizeObserver,
       crypto })) expose(name, value);
     pageDocument.adoptedStyleSheets = [];
     pseudos['popover-open'] = () => false;  // The selector library throws on this name.
@@ -191,7 +206,7 @@
       });
     };
     // A beacon has no answer, so none is sent and the page goes on.
-    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true };
+    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
     globalThis.innerWidth = 1024;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });

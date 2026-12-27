@@ -61,12 +61,15 @@
   }
 
   class Request {
+    #signal;
+    // Libraries look for it on the prototype before they pass a signal on.
+    get signal() { return this.#signal; }
     constructor(input, options = {}) {
       const from = input instanceof Request ? input : { url: new URL(input, pageDocument.baseURI).href };
       this.url = from.url;
       this.method = upperCase(asString(options.method ?? from.method ?? 'GET'));
       this.headers = new Headers(options.headers ?? from.headers);
-      this.signal = options.signal ?? from.signal ?? new AbortSignal();
+      this.#signal = options.signal ?? from.signal ?? new AbortSignal();
       this.body = options.body ?? from.body ?? null;
       this.mode = options.mode ?? from.mode ?? 'cors';
       this.credentials = options.credentials ?? from.credentials ?? 'same-origin';

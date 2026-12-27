@@ -1119,6 +1119,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         drain()
         keep()
         jump, spent, idle = START_MS, 0, 0
+        late = set()  # Timers that running frames alone must not reach.
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise URLTimeoutError('JS loading deadline exceeded')
@@ -1161,11 +1162,15 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             if not (pending['requests'] or queue or added or pending['jobs'] or discover()):
                 # Nothing else can happen now, so page time jumps to the next timer.
                 step = min((0 if t['frame'] else t['due'] - now for t in timers), default=math.inf)
-                near = any(t['due'] <= now + SETTLE_MS or t['content'] and idle + t['due'] - now <= IDLE_MS
+                near = any(t['due'] <= now + SETTLE_MS and t['id'] not in late or t['content'] and idle + t['due'] - now <= IDLE_MS
                            for t in timers if not t['repeat'] and not t['frame'])
-                if idle + step > (IDLE_MS if near else WAITING_MS) or not near and (
-                        counts['timer_callbacks'] >= 100 or call('Waiting') != '1'):
+                if idle + step > (IDLE_MS if near else WAITING_MS) or not near and counts['timer_callbacks'] >= 100:
                     return finish(pending)
+                if not near and call('Waiting') != '1':
+                    # A transition shows its last text only after many frames. They go on until a later timer would run.
+                    late.update(t['id'] for t in timers if not t['frame'])
+                    if all(not t['frame'] for t in timers) or any(t['id'] in late and t['due'] <= now + FRAME_MS for t in timers):
+                        return finish(pending)
                 jump = max(PASS_MS if near else FRAME_MS, math.ceil(step))
                 idle += jump
                 continue

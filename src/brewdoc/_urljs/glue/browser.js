@@ -294,4 +294,5 @@
     hostGlobal.navigator.platform = '';
     if (route.protocol === 'https:') crypto.subtle = subtle;
     installTimes(hostGlobal.performance);
+    installKinds();
   }

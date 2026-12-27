@@ -16,9 +16,12 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - A web page without readable text starts its scripts. A captcha address in the settings of a page and a reCAPTCHA that only rates visits no longer refuse it.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#what-happens-when-something-fails).
 - Pages built with Lit show the data that they request. Custom elements start inside other components, and events go through slots. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, import maps work, and a listener that fails does not stop the others.
+- Pages with the common library core-js no longer lose the class names of their elements.
 - Pages with an old SVG link (`xlink:href`) and data that a server packs twice with gzip are read.
+- Short animations finish: numbers that count up and parts that fade in show their last state.
+- Scripts format money, percent, dates, plurals and relative times in English, for example `$1,234.50` and `1/1/2026`.
 - Pages with random numbers give the same Markdown each time.
-- More web pages start, because scripts find [the names they ask for](docs/web-javascript.md#what-scripts-can-use), such as `HTMLDocument`, `HTMLDivElement`, `screen`, `ReadableStream` and `Intl.Locale`, short English numbers such as `1.2K`, and answers as streams.
+- More web pages start, because scripts find [the names they ask for](docs/web-javascript.md#what-scripts-can-use), such as `HTMLDocument`, `HTMLDivElement`, `screen`, `ReadableStream` and `Intl.Locale`, short English numbers such as `1.2K`, form fields, table rows, keyboard events, `FormData` and `CSS.supports`, and answers as streams.
 - Scripts read web addresses as browsers do, also with spaces and letters such as `é`. The checks stay the same.
 - Scripts of a web page may use more: 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256).
 - A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.

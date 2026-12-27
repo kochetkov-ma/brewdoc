@@ -44,7 +44,7 @@ FORMATS = {
         "Intl.DateTimeFormat().resolvedOptions().timeZone]",
         [["", "a", "A", "b", "e", "\u00e9", "v1.9", "v1.10"], [0, 0, -1], "UTC"]),
     "refused": ("[()=>new Intl.NumberFormat('de-DE'),()=>new Intl.NumberFormat('en-IN'),()=>Intl.DateTimeFormat(['pt','en']),"
-        "()=>new Intl.NumberFormat('en',{style:'currency',currency:'EUR'}),()=>new Intl.DateTimeFormat('en',{timeZone:'Europe/Lisbon'}),"
+        "()=>new Intl.NumberFormat('en',{style:'unit',unit:'meter'}),()=>new Intl.DateTimeFormat('en',{timeZone:'Europe/Lisbon'}),"
         "()=>new Intl.Collator('sv'),()=>new Intl.DateTimeFormat().format(NaN)].map(f=>{try{return f()}catch(e){return e.name}})",
         ["RangeError"] * 7),
     "compact": ("[[0,-0,7.25,999,999.5,1000,1049,1050,1234,-1550,12345,99950,999499,999999,1e6,1234567,1.5e9,2.5e12,1e15]"
@@ -55,6 +55,35 @@ FORMATS = {
         [["0", "-0", "7.3", "999", "1K", "1K", "1K", "1.1K", "1.2K", "-1.6K", "12K", "100K", "999K", "1M", "1M", "1.2M", "1.5B", "2.5T",
           "1000T"], ["1.23K", "1.25M"],
          ["0.012", "0.95", "1", "100", "-1000T", "12,345T"], ["1.234K", "5.00M"]]),
+    "money-and-share": ("[new Intl.NumberFormat('en',{style:'currency',currency:'USD'}).format(-1234.5),new "
+        "Intl.NumberFormat('en',{style:'currency',currency:'JPY'}).format(1234.5),new "
+        "Intl.NumberFormat('en',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(99.5),new "
+        "Intl.NumberFormat('en',{style:'currency',currency:'CHF'}).format(5),new "
+        "Intl.NumberFormat('en',{style:'percent'}).format(0.256),new "
+        "Intl.NumberFormat('en',{style:'percent',maximumFractionDigits:1}).format(-0.1256),new "
+        "Intl.NumberFormat('en',{maximumSignificantDigits:3}).format(123456),new "
+        "Intl.NumberFormat('en',{maximumSignificantDigits:3}).format(0.0123456),new "
+        "Intl.NumberFormat('en',{signDisplay:'always'}).format(5),new "
+        "Intl.NumberFormat('en',{minimumIntegerDigits:2}).format(5),new "
+        "Intl.NumberFormat('en',{notation:'compact',compactDisplay:'long'}).format(1234567),new "
+        "Intl.NumberFormat('en',{style:'currency',currency:'USD'}).formatToParts(-1234.5).map(x=>x.type+x.value).join('|'),new "
+        "Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).formatToParts(0).map(x=>x.type+x.va"
+        "lue).join('|').replace(/\\u202f/g,' ')]",
+        ["-$1,234.50", "\u00a51,235", "\u20ac100", "CHF\u00a05.00", "26%", "-12.6%", "123,000", "0.0123", "+5", "05",
+         "1.2 million", "minusSign-|currency$|integer1|group,|integer234|decimal.|fraction50",
+         "monthJan|literal |day1|literal, |year1970|literal, |hour12|literal:|minute00|literal |dayPeriodAM"]),
+    "words": ("[...[0,1,2,1.5].map(x=>new Intl.PluralRules('en').select(x)),...[1,2,3,4,11,12,13,21,22,103].map(x=>new Intl.PluralRul"
+        "es('en',{type:'ordinal'}).select(x)),...[[-1,'day'],[2,'weeks'],[-1,'month'],[0,'hour'],[-"
+        "3,'quarter']].flatMap(x=>[{},{numeric:'auto'},{style:'short'}].map(o=>new Intl.RelativeTimeFormat('en',o).format(...x)"
+        ")),...[['a'],['a','b'],['a','b','c']].flatMap(x=>[{},{type:'disjunction'},{style:'short'}].map(o=>new "
+        "Intl.ListFormat('en',o).format(x))),...[['region','DE'],['language','pt-BR'],['language','fr'],['language','fr-"
+        "BE'],['currency','EUR']].map(([type,x])=>new Intl.DisplayNames('en',{type}).of(x)),Intl.getCanonicalLocales('EN-"
+        "us')[0],new Intl.Locale('ar').maximize().script]",
+        ["other", "one", "other", "other", "one", "two", "few", "other", "other", "other", "other", "one", "two", "few",
+         "1 day ago", "yesterday", "1 day ago", "in 2 weeks", "in 2 weeks", "in 2 wk.", "1 month ago", "last month",
+         "1 mo. ago", "in 0 hours", "this hour", "in 0 hr.", "3 quarters ago", "3 quarters ago", "3 qtrs. ago", "a", "a", "a",
+         "a and b", "a or b", "a & b", "a, b, and c", "a, b, or c", "a, b, & c", "Germany", "Brazilian Portuguese", "French",
+         "French (Belgium)", "Euro", "en-US", "Arab"]),
     "supported-languages": ("[Intl.NumberFormat.supportedLocalesOf(['en-US']),Intl.NumberFormat.supportedLocalesOf('en')]", [["en-US"], ["en"]]),
 }
 

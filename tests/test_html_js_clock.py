@@ -105,6 +105,8 @@ def test_page_with_content_loses_nothing_that_the_released_version_rendered():
                           'setTimeout(()=>{},400)</script>', (*done, 41, 0)),
         "frames": (ROWS + 'let n=0;(function frame(){if(++n<50)requestAnimationFrame(frame);else rows.append(" one way")})();'
                    'setTimeout(()=>{},400)</script>', (*done, 1, 0)),
+        "count-up": (ROWS + 'let first;requestAnimationFrame(function frame(t){first??=t;if(t-first<1500)requestAnimationFrame(frame);'
+                     'else rows.append(" one way")})</script>', (*done, 0, 0)),
         "endless-poll": ('<script>(function poll(){setTimeout(poll,100)})()</script>', ("Fares price 25 EUR", "partial", 120, 1)),
     }
     # WHEN page time is counted instead of measured
