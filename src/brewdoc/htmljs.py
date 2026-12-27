@@ -49,7 +49,7 @@ _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'form
 # What the browser layer may report by name; anything else counts as a failed callback.
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
-    'page_redirect_not_followed', 'scroll_loading_limited', *_FORMATS))
+    'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
 _LISTED = 20  # The receipt lists so many errors and counts the others.
 _KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
@@ -770,7 +770,7 @@ def _validate_capture(result, soft_window, document_url=None):
                   'script_execution_failed', 'javascript_callback_failed', 'unhandled_promise_rejection',
                   'csp_policy_unsupported', 'inline_style_only', 'ephemeral_storage_only',
                   'page_redirect_not_followed', 'scroll_loading_limited', 'capture_timeout',
-                  'promise_completion_unobservable', *_FORMATS}
+                  'browser_function_unavailable', 'promise_completion_unobservable', *_FORMATS}
     errors = result['errors']
     valid = valid and isinstance(errors, list) and len(errors) <= 20
     valid = valid and all(isinstance(error, dict) and set(error) == {'category', 'resource_url'}
