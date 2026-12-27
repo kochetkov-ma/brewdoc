@@ -1117,12 +1117,12 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     if article:
         _show_streamed(body)
     heading, roots = _article_roots(body, landmarks) if article and visible else ([], [])
+    for root in roots:
+        _skip_navigation(root, landmarks)
     page_text = _text_size(body, landmarks) if article and visible else 0
     if (2 * sum(_text_size(root, landmarks) for root in heading + roots) < page_text
             or roots and _misses_prose(body, roots, landmarks, page_text)):
         heading, roots = [], []                        # the main text is not, or not only, in this selection
-    for root in roots:
-        _skip_navigation(root, landmarks)
     if article and visible and (cuts := _furniture(roots or [body], landmarks)):
         landmarks.setdefault("skipped", set()).update(cuts)
         tally["article_cuts"] = len(cuts)

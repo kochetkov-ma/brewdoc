@@ -132,6 +132,9 @@ PAGES = {
         '<div><p>Find</p><input type="search"><input type="submit"></div><ul><li><input type="checkbox"> Salt</li>'
         '<li><input type="checkbox"> Oil</li></ul></article>',
         "The story of the day is long\n\nFind\n\n- [ ] Salt\n- [ ] Oil", 4, 0, False),
+    "main with a long menu and one word": (
+        '<main><nav>' + '<a href="/m">Menu</a> ' * 40 + '</nav><p>Hi</p></main><p>The story stands beside it</p>',
+        "Hi\n\nThe story stands beside it", 2, 0, True),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 
