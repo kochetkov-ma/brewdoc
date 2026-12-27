@@ -10,8 +10,9 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - A web page may need 150 requests instead of 100. An oversized data answer no longer costs the whole page.
 - With `--url`, broken answers also count against the limit of 32 MiB, and headers have [limits of their own](docs/limits.md#web-addresses).
 - Addresses whose path starts with `//` are requested as written.
-- `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`.
+- `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading` is `partial`, also a short one whose scripts did not start.
 - Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state. [Which page wins](docs/web-javascript.md#which-page-wins) is documented.
+- An empty page whose scripts show only an error message, a cookie notice, share links or navigation is [refused by that name](docs/web.md#when-a-page-is-refused).
 - The text of closed `<details>` is printed also after scripts ran.
 - A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#what-happens-when-something-fails).
@@ -26,7 +27,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Scripts read web addresses as browsers do, also with spaces and letters such as `é`. The checks stay the same.
 - Scripts of a web page may use more: 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256).
 - A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.
-- `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites.
+- `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites, at the place where the site puts it.
 - `--article` uses the whole page when it finds less than half of the text. Receipt: `article_share`, the share kept.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)

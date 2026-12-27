@@ -38,6 +38,7 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acqui
                               _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
                               _sheet_url, _shows_loading, _snapshot)
 from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for
+from brewdoc._urlnotice import only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_target,
@@ -1155,11 +1156,16 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, check, snapshot_kind = static, PageCheck(), "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
                 elif snapshot_kind != "static_html":
-                    if before.kind == "shell" and check.kind is None and (content := _shell_content(static)) and (
-                            not _stands_for(_snapshot(
-                                source, final_url, sheets=rendered_styles and rendered_styles.copy(), scripting=True,
-                                route_url=route_url)[0], content[0])):
-                        check = before
+                    if before.kind == "shell" and check.kind is None:
+                        page = _snapshot(source, final_url, sheets=rendered_styles and rendered_styles.copy(),
+                                         scripting=True, route_url=route_url)[0]
+                        notice, content = only_notice(page, route_url), _shell_content(static)
+                        if content and (notice or not _stands_for(page, content[0])):
+                            check = before
+                        elif notice:
+                            raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
+                                         notice)
+                        del page
                     styles = rendered_styles
             if check.kind:  # The last capture is still a shell: convert what the page holds without scripts or refuse.
                 if not (content := _shell_content(static)):
@@ -1182,6 +1188,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if scripted and _shows_loading(snapshot):
                 acquisition["capture_status"] = "partial"
                 acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")
+            elif acquisition["first_cause"] == cause("scripts_not_started") and _shows_loading(snapshot, short=True):
+                acquisition["capture_status"] = "partial"
             del source
             if styles:
                 acquisition["unsupported_resources"].remove("stylesheets")
@@ -1212,7 +1220,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     except (BrewdocError, OSError, ValueError, ImportError) as exc:
         scripts = stage == "javascript"
         stage = getattr(exc, "acquisition_stage", stage)
-        scripts = scripts and stage not in ("challenge", "javascript_required")
+        scripts = scripts and stage not in ("challenge", "javascript_required", "no_readable_text")
         acquisition["capture_status"] = "refused"
         acquisition["refusal_stage"] = stage
         acquisition["counts"]["requests"] = budget["accepted_requests"]

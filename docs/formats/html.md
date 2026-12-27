@@ -56,7 +56,7 @@ Caption: Florence's weekly lesson timetable
 
    They all stay when they hold more than half of the content. Otherwise the receipt adds `link lists and page furniture left out by --article: 3` to `not_carried`.
 
-Some sites built with React send their text hidden and let a script show it. `--article` shows this text without the script. Without `--article` it stays hidden.
+Some sites built with React send their text hidden and let a script show it. `--article` shows this text without the script, at its real place. Without `--article` it stays hidden.
 
 `article_share` in the receipt is the share of the page text that was kept, for example `0.62`. Page menus, menus inside the content, page headers and page footers do not count as page text.
 

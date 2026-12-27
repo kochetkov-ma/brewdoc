@@ -129,7 +129,14 @@ PAGES = {
         "Question\n\nAnswer", 2, 0, False),
     "content that React streams in later": (
         '<main><p>Load</p><template id="B:0"></template></main><div hidden id="S:0"><p>The story</p></div>'
-        '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, True),
+        '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, False),
+    "parts that React streams into each other and into the header": (
+        '<header><template id="B:0"></template></header><main><p>First</p><template id="B:1"></template><p>Last</p></main>'
+        '<div hidden id="S:2"><p>Inner</p></div><div hidden id="S:0"><p>Search</p></div>'
+        '<div hidden id="S:1"><p>Outer</p><template id="P:2"></template></div>', "First\n\nOuter\n\nInner\n\nLast", 4, 0, False),
+    "parts that React streams into each other in a circle": (
+        '<main><p>Story</p></main><div hidden id="S:0"><p>Even</p><template id="B:1"></template></div>'
+        '<div hidden id="S:1"><p>Odd</p><template id="B:0"></template></div>', "Story\n\nEven\n\nOdd", 3, 0, True),
     "cards inside the article": (
         '<article><p>The story of the day is long</p><div>'
         + '<div><h3><a href="/n">Next</a></h3><p>Go on</p></div>' * 3 + '</div><ul>'

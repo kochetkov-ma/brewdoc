@@ -4,7 +4,7 @@ When BrewDoc runs the scripts of a web page, what its engine supports, and why a
 
 ## The engine
 
-BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both are installed with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Most pages that build their whole content with scripts need more than this engine:** BrewDoc found 4 of 112 facts on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
+BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both come with it, and nothing is downloaded later. There is no browser, no layout and no screen. **Many pages that build their content with scripts need more than this engine:** on [20 such pages](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages), recorded on 26 December 2026, BrewDoc finds 64 of 112 facts (0.12.1: 4). We developed with these pages, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
@@ -48,13 +48,13 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 
 ## Why a capture is partial
 
-`partial` warns that something may be missing. It does not prove a loss. Once scripts have run, each of these is enough, even when all text is there:
+`partial` warns that something may be missing, but proves no loss. Once scripts have run, each of these is enough, even when all text is there:
 
 - The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
-- A visible text still says only `Loading` or `Please wait`.
+- A visible text still says only `Loading` or `Please wait`. If scripts never started, it counts in a main section under 1,000 characters.
 - Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
@@ -119,7 +119,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD, answers as text, JSON, bytes, `Blob` or document. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` for English and UTC, with short numbers such as `1.2K`, money, percent, plurals, lists, `2 days ago` and common names of countries and languages. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` prints another language without its format, and dates in the time zone of your computer |
+| Language | `Intl` for English and UTC, with short numbers such as `1.2K`, money, percent, plurals, lists, `2 days ago` and common names of countries and languages. Another language or time zone is an error that `first_cause` names. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. `toLocaleString` prints another language without its format, and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
@@ -165,6 +165,7 @@ These headers stop a request:
 | With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
 | Scripts fill an empty page and later nearly empty it, or stop at a limit | The state that showed the most text. `partial` with `content_not_confirmed` |
 | Scripts of an empty page show less than half of its summary for search engines, and not twice as much text | The summary, or the hidden text that React sent with the page. `partial` |
+| Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary for search engines, else refused by that name |
 | The page needs more than 150 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, or breaks a safety rule | Refused |
 | The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |

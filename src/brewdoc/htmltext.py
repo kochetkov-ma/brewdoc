@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from itertools import count
+from itertools import count, islice
 from pathlib import Path
 from urllib.parse import unquote, urljoin
 
@@ -798,13 +798,32 @@ def _html_blocks(body, tally: dict, tables: dict, landmarks: dict, *, aside_arti
     return blocks
 
 
+def _streamed_places(area) -> list:
+    """Return the `B:n` and `P:n` placeholders of React, which wait for a part `S:n`."""
+    return [node for node in area.css("template[id]") if (node.attributes["id"] or "").startswith(("B:", "P:"))]
+
+
 def _show_streamed(body) -> None:
-    """Show each hidden `S:n` part that React sent for its placeholder `B:n` and that a script would put there."""
-    awaited = {"S:" + name[2:] for node in body.css("template[id]")
-               if (name := node.attributes["id"] or "").startswith("B:")}
+    """Put each hidden `S:n` part that React sent at its placeholder, as its script would, and show it."""
+    places = _streamed_places(body)
+    awaited = {"S:" + place.attributes["id"][2:] for place in places}
+    parts, inner = {}, set()
     for node in body.css("div[hidden][id]") if awaited else ():
         if node.attributes["id"] in awaited:
             del node.attrs["hidden"]
+            if node.parent.mem_id == body.mem_id and node.attributes["id"] not in parts:
+                parts[node.attributes["id"]] = node
+                inner.update(place.mem_id for place in _streamed_places(node))
+    # A move copies a part. From the outside in, each is copied once, and a circle of parts stays where it is.
+    pending = [place for place in places if place.mem_id not in inner]
+    for place in pending:
+        part = parts.get("S:" + place.attributes["id"][2:])
+        if part is None or len(list(islice(_ancestors(place), _DEPTH_LIMIT))) == _DEPTH_LIMIT:
+            continue
+        del parts[part.attributes["id"]]
+        place.insert_before(part)
+        part.decompose()
+        pending += _streamed_places(place.prev)
 
 
 def _article_roots(body, landmarks: dict) -> tuple[list, list]:
