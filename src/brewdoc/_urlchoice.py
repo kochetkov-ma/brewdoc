@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from brewdoc import htmltext
-from brewdoc._urlnotice import _says_failure
+from brewdoc._urlnotice import _LABEL_WORDS, _is_label, _read_notice, _says_failure, _text_of
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area, _page_body,
                               _page_nodes, _page_units, _snapshot)
 from brewdoc.common import BrewdocError
@@ -24,6 +24,9 @@ _SIGN_IN = re.compile(r"\s*(?:please )?(?:(?:sign|log) ?in to |melden sie sich a
 # So many words may change in place. As many may go without a trace on a page that grows by ten times as much.
 _SHORT = 8
 _GROWTH = 10
+_CODE, _LINK = frozenset({"code", "pre"}), frozenset({"a"})
+# Beside an error message, a title or a part of the program is no content.
+_ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
 # Runs without a common anchor are split again only so often, which keeps the work in proportion to the page.
 _SPLITS = 4
 
@@ -165,15 +168,29 @@ def _shell_content(static: str) -> tuple[str, str] | None:
     return (summary, "embedded_data") if summary else None
 
 
-def _stands_for(scripted: bytes, content: str, settled: bool) -> bool:
+def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
     """Tell whether a page after its scripts may replace what the shell offered: it holds half of that or twice as
-    much text. A page without an error message or a call to sign in also may if it is `settled` or has a new number."""
+    much text, or it asks nobody to sign in and is `settled` or has a new number. Beside an error it needs new content."""
     after = _page_body(scripted)
     held, shown = (Counter(word.lower() for word in _words(_page_units(body)[0])) for body in (_page_body(content), after))
     if 2 * (held & shown).total() >= held.total() or shown.total() >= 2 * held.total():
         return True
-    texts = [node for node in _page_nodes(after) if node.tag == "-text"]
-    return any(node.text().strip() for node in texts) and not any(_says_failure(node.text()) or _SIGN_IN.match(node.text()) for node in texts) and (
-        settled or any(
-        word.isdecimal() and word not in held for node in texts for word in _PARTS.findall(node.text())
-        if not any(parent.tag in ("code", "pre") for parent in htmltext._ancestors(node))))
+    texts = [node for node in _page_nodes(after) if node.tag == "-text" and node.text().strip()]
+    if any(_SIGN_IN.match(node.text()) for node in texts):
+        return False
+    rest = _read_notice(scripted, url)[1]
+    if rest is None:
+        return True
+    if any(_says_failure(node.text()) for node in texts):
+        shown = [node for node in rest if not _inside(node, _ASIDE)]
+        if len(shown) <= _LABEL_WORDS:  # So few short names with links are a menu.
+            shown = [node for node in shown if not (_inside(node, _LINK) and _is_label(_text_of(node)))]
+        return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))
+    return bool(texts or rest) and (settled or any(
+        word.isdecimal() and word not in held for node in texts if not _inside(node, _CODE)
+        for word in _PARTS.findall(node.text())))
+
+
+def _inside(node, tags: frozenset) -> bool:
+    """Tell whether a node stands in an element with one of these tags."""
+    return any(parent.tag in tags for parent in htmltext._ancestors(node))

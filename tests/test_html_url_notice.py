@@ -22,12 +22,19 @@ FOOTER = ('<div><div>About</div><p><a href="https://forum.example.org/">Communit
 SURVEY = '<div role="dialog"><h2>Feedback</h2><label>How satisfied are you?</label><input type="radio"><textarea></textarea></div>'
 SHARE = '<div class="share-buttons"><span>Share on</span><a href="https://social.example.org/s?u=1">Mastodon</a></div>'
 
+LINKS = "".join('<p><a href="/%s">%s</a></p>' % (name, name)
+                for name in ("Install", "Usage", "Files", "Options", "Limits", "Errors", "Changes"))
+
 NOTICES = {
     "error, footer and consent line": (ALERT + '<a href="/">Go back to Home Page</a>' + FOOTER
                                        + '<div class="cookiebanner">This site requires cookies. You agree.</div>', "an error message"),
     "error, path, survey and cookies": ("<main><nav><ol><li>docker/alpine</li></ol></nav><p>Couldn\u2019t load this repository"
                                         "</p><p>Something went wrong. Please refresh and try again.</p></main>" + SURVEY + BANNER,
                                         "an error message"),
+    "error with its number, a menu and a footer": (
+        "<main><header><nav>%s</nav></header>%s<p>Error 500</p><p>If the problem persists, contact support.</p></main>" % (
+            LINKS, ALERT) + FOOTER, "an error message"),
+    "error below a short path": ('<div class="breadcrumb"><a href="/pears">Pears</a></div>' + ALERT, "an error message"),
     "error of a framework": ("<h2>Application error: a client-side exception has occurred</h2>", "an error message"),
     "German error": ("<h1>Etwas ist schiefgelaufen.</h1><p>Bitte versuchen Sie es sp\u00e4ter erneut.</p>", "an error message"),
     "Portuguese error": ("<h1>Ocorreu um erro</h1><p>Tente novamente mais tarde.</p>", "an error message"),
@@ -73,8 +80,10 @@ CONTENT = {
     "linked list named after its page numbers": '<div class="pagination"><p><a href="/1">Pear 1 costs 4 EUR</a></p></div>',
     "names in a wrapper of page numbers": '<div class="pagination-wrapper">%s</div>' % "".join(
         '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")),
-    "index in a menu": "<main><nav>%s</nav></main>" % "".join(
-        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Install", "Usage", "Files", "Options", "Limits", "Errors", "Changes")) + BANNER,
+    "index in a menu": "<main><nav>%s</nav></main>" % LINKS + BANNER,
+    "index in a menu beside an error": "<main><nav>%s</nav></main>" % LINKS + ALERT,
+    "card that leads to the start page": '<a href="/"><h2>Pears</h2><p>In season</p></a>' + BANNER,
+    "card below page numbers": '<div class="pagination"><a href="/"><h2>Pears</h2><p>In season</p></a></div>',
     "shop for cookies": '<div class="cookie-list"><p>Oat cookies cost 4 EUR. We accept cards.</p></div>',
     "page in the frame of an open banner": '<div class="cookie-banner-open"><h2>Garden</h2><p>The garden is open.</p>%s</div>' % BANNER,
     "news in a social block": '<div class="social"><a href="https://a.example.org/1">Festival opens on Friday</a></div>',
