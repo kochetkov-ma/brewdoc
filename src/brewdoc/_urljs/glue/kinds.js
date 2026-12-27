@@ -165,11 +165,26 @@
   for (const name of ['addRange', 'collapse', 'collapseToEnd', 'collapseToStart', 'deleteFromDocument', 'empty', 'extend', 'modify',
     'removeAllRanges', 'removeRange', 'selectAllChildren', 'setBaseAndExtent', 'setPosition']) setMethod(Selection.prototype, name, () => {});
 
+  // Only the question of htmx: which elements below have an attribute whose name starts so? Any other path is an error.
+  class XPathEvaluator {
+    createExpression(path) {
+      const names = executePattern(/^\s*\.\/\/\*\[\s*@\*\[\s*(starts-with\(name\(\), ?"[\w:-]+"\)(?:\s+or\s+starts-with\(name\(\), ?"[\w:-]+"\))*)\s*\]\s*\]\s*$/, asString(path));
+      if (!names) throw new PageException('path not supported', 'NotSupportedError');
+      const starts = names[1].split('"').filter((_, index) => index % 2);
+      return { evaluate(root) {
+        const found = [...root.querySelectorAll('*')].filter(node => node.getAttributeNames().some(name => starts.some(start => startsWith(name, start))));
+        let next = 0;
+        return { resultType: 4, iterateNext: () => found[next++] ?? null };
+      } };
+    }
+  }
+  weakSet(ownNames, XPathEvaluator.prototype.createExpression, 'XPathEvaluator');
+
   function installKinds() {
     const expose = (name, value) => defineProperty(hostGlobal, name, { value, configurable: true, writable: true });
     const nothing = () => {}, selection = new Selection(), secure = route.protocol === 'https:';
     for (const [name, value] of entries({ ...eventKinds, DOMRect, DOMRectReadOnly, DOMPoint, File, FileReader, FormData, WebSocket, EventSource,
-      BroadcastChannel, Notification, XMLSerializer, CSS, Selection, Animation, KeyframeEffect, HTMLCollection: NodeList, DOMTokenList, Range,
+      BroadcastChannel, Notification, XMLSerializer, XPathEvaluator, CSS, Selection, Animation, KeyframeEffect, HTMLCollection: NodeList, DOMTokenList, Range,
       getSelection: () => selection, alert: nothing, confirm: () => false, prompt: () => null, open: () => null, print: nothing,
       focus: nothing, blur: nothing, stop: nothing, close: nothing, reportError: reason => { fail(reason); },
       innerHeight: 768, outerWidth: 1024, outerHeight: 768, screenX: 0, screenY: 0, screenLeft: 0, screenTop: 0, devicePixelRatio: 1,

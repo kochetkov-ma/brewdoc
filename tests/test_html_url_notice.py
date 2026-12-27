@@ -89,7 +89,7 @@ def test_notice_never_replaces_what_the_page_held(monkeypatch, before, after, re
 
 def test_loading_text_makes_a_page_partial_if_its_scripts_never_started(monkeypatch):
     # GIVEN pages that look complete, so that their scripts do not start
-    text, script = "<p>%s</p>" % ("Runner sends the results of your jobs back. " * 9), '<script src="/app.js"></script>'
+    text, script = "<p>%s</p>" % ("Runner sends the results of your jobs back. " * 9), '<script>boot()</script>'
     spinner = '<div role="status"><span>Loading</span></div>'
     started = (0, "static", cause("scripts_not_started"))
     rows = {

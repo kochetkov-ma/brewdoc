@@ -52,6 +52,7 @@ _NODE_LIMIT = 20
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
 _LOADING = re.compile(r"\s*loading(?:\s*|\b.{0,100}(?:…|\.\.\.)\s*)", re.I)
+_IMPORT = re.compile(r"""\bimport\s*(?:\(\s*|(?:[\w${}*,\s]+?\bfrom\s*)?)["'`](?:https?:/)?\.{0,2}/""")
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
 _SOURCE_HOST = re.compile(r"(?:https?:)?//([^/?#:]+)", re.I)
@@ -441,16 +442,17 @@ def _empty_container(node) -> bool:
 
 
 def _sparse_area(area) -> bool:
-    """Report a main area with little text and an empty named container, leaving out page chrome."""
-    size, empty = 0, False
+    """Report a main area with little text and an empty named container, or with a loading label beside a short text."""
+    size, empty, waiting = 0, False, False
     for node in _page_nodes(area):
         if node.tag == "-text":
             size += len(" ".join(node.text().split()))
-            if size >= _SPARSE_TEXT_LIMIT:
+            if size >= _PAGE_TEXT_LIMIT:
                 return False
+            waiting = waiting or _is_waiting(node)
         else:
             empty = empty or _empty_container(node)
-    return empty
+    return waiting or empty and size < _SPARSE_TEXT_LIMIT
 
 
 def _main_area(body):
@@ -718,6 +720,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     linked = compared and any((source := (script.attributes.get("src") or "").strip()) and not _tracked(source, own)
                               for script in own_scripts)
     filler = external and linked
+    # SvelteKit links no script file: an inline script imports the modules that fill the page.
+    starter = filler or auto and any(_IMPORT.search(script.text()) for script in own_scripts)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
         for node in reversed(parser.css("[hidden], [aria-hidden], [style]")):
@@ -799,8 +803,10 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
-    bare = (filler or not auto) and not _has_page_text(body)
-    empty = bare and _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0])
+    texts = [node for node in _page_nodes(body) if node.tag == "-text" and node.text().strip()] if starter or not auto else []
+    bare = (starter or not auto) and all(map(_is_waiting, texts))
+    # A page that shows only a loading label beside its menus has no text either.
+    empty = bare and (bool(texts) or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
     if empty:
         return decided("shell")
     sparse = filler and (bare or _sparse_area(_main_area(body) or body))

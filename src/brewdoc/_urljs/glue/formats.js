@@ -1,23 +1,38 @@
-  // English formats in UTC. Any other language, time zone or option throws, because a guess could change what a number
-  // or a date says.
-  const isEnglish = locale => /^en(?:-US)?$/i.test(locale);
+  // English formats in UTC. Another language, time zone or option never stops a page: it gets ISO dates, plain digits and
+  // codes, which nobody can take for another value, and the receipt says so.
   const localeList = locales => locales === undefined ? [] : isArray(locales) ? locales : [locales];
+  const marked = create(null);
+  const markFormat = (kind, name) => {
+    if (marked[kind]) return;
+    marked[kind] = true;
+    errors.push({ category: 'format_' + kind + '_unsupported' });
+    unformatted ??= earlier(null, 'browser_function', 'Intl.' + name, here());
+  };
   const formatKind = (name, choices, build) => {
     const kind = function (locales, options) {
       if (!new.target) return new kind(locales, options);
-      const [locale] = localeList(locales);
-      if (locale !== undefined && !isEnglish(locale)) throw new RangeError('only English formats supported');
-      const given = {};
-      for (const [key, value] of entries(options ?? {})) {
+      if (locales === null) throw new NativeTypeError('language name required');
+      const [chosen] = localeList(locales), locale = chosen === undefined ? 'en-US' : new Locale(chosen).toString();
+      const [, language, extra] = /^(.*?)(-[a-z\d]-.*)?$/.exec(locale);
+      const foreign = !/^en(?:-US)?$/.test(language), given = {};
+      let limited = !!extra && !/^-u(?:-ca-gregory)?(?:-nu-latn)?$/.test(extra);
+      for (const [key, allowed] of entries(choices)) {
+        let value = options?.[key];
         if (value === undefined) continue;
-        if (!(typeof choices[key] === 'function' ? choices[key](value) : choices[key]?.includes(value))) throw new RangeError('format option unsupported');
-        given[key] = value;
+        const counted = typeof allowed[0] === 'number';
+        if (counted) value = truncate(asNumber(value));
+        if (typeof allowed === 'function' ? allowed(value) : allowed.includes(value)) given[key] = value;
+        else if (counted || typeof allowed === 'function') throw new RangeError('format option invalid');
+        else limited = true;
       }
-      this.resolvedOptions = () => ({ locale: 'en-US', numberingSystem: 'latn', calendar: 'gregory', timeZone: 'UTC', ...given });
-      build(this, given);
+      this.resolvedOptions = () => ({ locale, numberingSystem: 'latn', calendar: 'gregory', timeZone: 'UTC', ...given });
+      build(this, given, { language, foreign, mark: () => {
+        if (foreign) markFormat('language', name);
+        if (limited) markFormat('option', name);
+      } });
     };
     defineProperty(kind, 'name', { value: name });
-    kind.supportedLocalesOf = locales => localeList(locales).filter(isEnglish);
+    kind.supportedLocalesOf = locales => localeList(locales).filter(locale => /^en(?:-US)?$/i.test(locale));
     return kind;
   };
   // The parts of a language name. They say nothing about a format, so every well-formed name is allowed.
@@ -55,7 +70,7 @@
     getTextInfo() { return { direction: /^(?:Arab|Hebr|Syrc|Thaa)$/.test(this.maximize().script) ? 'rtl' : 'ltr' }; }
     get textInfo() { return this.getTextInfo(); }
   }
-  const digitCounts = Array.from({ length: 21 }, (_, count) => count), positive = digitCounts.slice(1);
+  const digitCounts = Array.from({ length: 101 }, (_, count) => count), positive = digitCounts.slice(1, 22);
   const compactSteps = { short: ['', 'K', 'M', 'B', 'T'], long: ['', ' thousand', ' million', ' billion', ' trillion'] };
   const signs = { AUD: 'A$', BRL: 'R$', CAD: 'CA$', CNY: 'CN\u00a5', EUR: '\u20ac', GBP: '\u00a3', HKD: 'HK$', ILS: '\u20aa', INR: '\u20b9', JPY: '\u00a5',
     KRW: '\u20a9', MXN: 'MX$', NZD: 'NZ$', PHP: '\u20b1', TWD: 'NT$', USD: '$', VND: '\u20ab' };
@@ -65,11 +80,16 @@
   // The parts of a number: `[type, text]`. Other formats join or list them.
   const textOfParts = parts => parts.map(([, text]) => text).join('');
   const listed = parts => parts.map(([type, value]) => ({ type, value }));
+  // Languages that write a whole number below 1,000 as English does.
+  const sameDigits = /^(?:bg|ca|cs|da|de|el|en|es|et|fi|fr|hr|hu|id|it|ja|ko|lt|lv|nb|nl|nn|no|pl|pt|ro|ru|sk|sl|sr|sv|th|tr|uk|vi|zh)(?:-|$)/;
   const NumberFormat = formatKind('NumberFormat', { style: ['decimal', 'percent', 'currency'], notation: ['standard', 'compact'],
     compactDisplay: ['short', 'long'], currency: code => /^[a-z]{3}$/i.test(code), currencyDisplay: ['symbol', 'narrowSymbol', 'code'],
     currencySign: ['standard'], signDisplay: ['auto', 'always', 'never', 'exceptZero'], useGrouping: [true, false, 'auto', 'always'],
     numberingSystem: ['latn'], minimumIntegerDigits: positive, minimumFractionDigits: digitCounts, maximumFractionDigits: digitCounts,
-    maximumSignificantDigits: positive }, (own, given) => {
+    maximumSignificantDigits: positive, minimumSignificantDigits: [], roundingIncrement: ['', 1], roundingMode: ['halfExpand'],
+    roundingPriority: ['auto'], trailingZeroDisplay: ['auto'], unit: [], unitDisplay: [] }, (own, given, { language, foreign, mark }) => {
+    // Separators, short words and signs of money differ by language. Plain digits and the code of a currency do not.
+    if (foreign) given = { ...given, notation: undefined, useGrouping: false, currencyDisplay: 'code' };
     const compact = given.notation === 'compact', chosen = given.minimumFractionDigits ?? given.maximumFractionDigits;
     const code = given.style === 'currency' && given.currency?.toUpperCase(), percent = given.style === 'percent';
     if (given.style === 'currency' && !code) throw new NativeTypeError('currency code is required');
@@ -85,6 +105,7 @@
         const sign = below ? shownSign === 'never' || zero && shownSign === 'exceptZero' ? null : ['minusSign', '-']
           : shownSign === 'always' || shownSign === 'exceptZero' && !zero ? ['plusSign', '+'] : null;
         const money = code ? /^(.*?)(\u00a0?)$/.exec(currencySign(code, given.currencyDisplay)) : null;
+        if (foreign && money) return [...sign ? [sign] : [], ...parts, ['literal', '\u00a0'], ['currency', code]];
         return [...sign ? [sign] : [], ...money ? [['currency', money[1]], ...money[2] ? [['literal', money[2]]] : []] : [], ...parts,
           ...percent ? [['percentSign', '%']] : []];
       };
@@ -122,50 +143,77 @@
       if (word) parts.push(...word[0] === ' ' ? [['literal', ' ']] : [], ['compact', word.trim()]);
       return around(parts, !/[1-9]/.test(integer + shown));
     };
-    own.format = value => textOfParts(partsOf(value));
-    own.formatToParts = value => listed(partsOf(value));
+    const shownParts = value => {
+      const parts = partsOf(value);
+      if (!foreign || !sameDigits.test(language) || !/^\d{1,3}$/.test(textOfParts(parts))) mark();
+      return parts;
+    };
+    own.format = value => textOfParts(shownParts(value));
+    own.formatToParts = value => listed(shownParts(value));
   });
   const monthNames = 'January February March April May June July August September October November December'.split(' ');
   const dayNames = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
   const width = ['numeric', '2-digit'];
+  const zoneNames = { short: 'UTC', long: 'Coordinated Universal Time', shortOffset: 'GMT+0', longOffset: 'GMT+00:00',
+    shortGeneric: 'GMT+0', longGeneric: 'GMT+00:00' };
   const DateTimeFormat = formatKind('DateTimeFormat', { weekday: ['narrow', 'short', 'long'], year: width, day: width, hour: width,
     month: [...width, 'narrow', 'short', 'long'], minute: width, second: width, hour12: [true, false], hourCycle: ['h12', 'h23'], calendar: ['gregory'], numberingSystem: ['latn'],
-    timeZone: ['UTC', 'Etc/UTC', 'GMT'], timeZoneName: ['short'], dateStyle: ['short', 'medium', 'long', 'full'],
-    timeStyle: ['short', 'medium', 'long'] }, (own, given) => {
+    timeZone: name => matches(/^(?:[a-z][\w+-]*(?:\/[\w+-]+)*|[+-]\d{2}(?::?\d{2})?)$/i, asString(name)), timeZoneName: ownNamesOf(zoneNames),
+    dateStyle: ['short', 'medium', 'long', 'full'], timeStyle: ['short', 'medium', 'long', 'full'],
+    dayPeriod: [], era: [], fractionalSecondDigits: [] }, (own, given, { foreign, mark: markOptions }) => {
     const { dateStyle, timeStyle } = given;
+    const parts = ['weekday', 'year', 'month', 'day', 'hour', 'minute', 'second'];
+    if ((dateStyle || timeStyle) && parts.some(name => given[name])) throw new NativeTypeError('date style and fields contradict each other');
     let fields = { ...given };
     if (dateStyle) Object.assign(fields, { year: dateStyle === 'short' ? '2-digit' : 'numeric', day: 'numeric',
       month: { short: 'numeric', medium: 'short' }[dateStyle] ?? 'long', weekday: dateStyle === 'full' ? 'long' : undefined });
     if (timeStyle) Object.assign(fields, { hour: 'numeric', minute: 'numeric', second: timeStyle === 'short' ? undefined : 'numeric',
-      timeZoneName: timeStyle === 'long' ? 'short' : undefined });
-    if (!['weekday', 'year', 'month', 'day', 'hour', 'minute', 'second'].some(name => fields[name]))
-      fields = { ...fields, year: 'numeric', month: 'numeric', day: 'numeric' };
-    if ((fields.weekday || fields.year) && fields.day && !fields.month ||
-        fields.weekday && !fields.day && (fields.month || fields.year) ||
-        fields.minute && !fields.hour || fields.second && !fields.minute)
-      throw new RangeError('date field combination unsupported');
+      timeZoneName: { long: 'short', full: 'long' }[timeStyle] });
+    if (!parts.some(name => fields[name])) fields = { ...fields, year: 'numeric', month: 'numeric', day: 'numeric' };
+    const dated = fields.year || fields.month || fields.day;
+    // Nobody writes these fields together, so their English order is not known here.
+    const odd = (fields.weekday || fields.year) && fields.day && !fields.month || fields.weekday && dated && !fields.day ||
+      fields.hour && fields.second && !fields.minute;
+    const zone = fields.timeZone ?? 'UTC', elsewhere = !matches(/^(?:(?:Etc\/)?(?:GMT|UCT|UTC|Universal|Zulu))$/i, asString(zone));
+    const zoneName = fields.timeZoneName ? zoneNames[(foreign || elsewhere) && !/Offset$/.test(fields.timeZoneName) ? 'short' : fields.timeZoneName]
+      : elsewhere && 'UTC';
     const two = value => asString(value).padStart(2, '0');
     const sized = (name, value) => fields[name] && (fields[name] === '2-digit' ? two(value % 100) : asString(value));
     const cut = (name, text) => fields[name] === 'narrow' ? text[0] : fields[name] === 'short' ? text.slice(0, 3) : text;
     // Each field gets a mark in front of it and one behind, so that the finished text can be read as parts.
     const kinds = ['weekday', 'month', 'day', 'year', 'hour', 'minute', 'second', 'dayPeriod', 'timeZoneName'];
     const mark = (name, text) => text && String.fromCharCode(0xe000 + kinds.indexOf(name)) + text + '\ue0ff';
+    const wordy = ['narrow', 'short', 'long'].includes(fields.month);
+    // ISO 8601: `2026-12-27 14:05`. A weekday or a month alone keeps its English name.
+    const isoTexts = (date, weekday, month) => {
+      const { year, day, hour, minute, second } = fields;
+      const days = [year && mark('year', asString(date.getUTCFullYear()).padStart(4, '0')),
+        fields.month && !(wordy && !year && !day) || year && day ? mark('month', two(date.getUTCMonth() + 1)) : fields.month && month,
+        day && mark('day', two(date.getUTCDate()))].filter(Boolean).join('-');
+      const clockTime = (hour || minute || second) && [mark('hour', two(date.getUTCHours())), mark('minute', two(date.getUTCMinutes())),
+        second && mark('second', two(date.getUTCSeconds()))].filter(Boolean).join(':');
+      return [days || weekday, clockTime, zoneName && mark('timeZoneName', zoneName)].filter(Boolean).join(' ');
+    };
     const compose = (value = born + readClock()) => {
-      const date = new asDate(value);
-      const [hour, words] = [date.getUTCHours(), ['narrow', 'short', 'long'].includes(fields.month)];
+      const date = new asDate(value), hour = date.getUTCHours();
       if (Number.isNaN(hour)) throw new RangeError('invalid date');
+      markOptions();
+      if (elsewhere) markFormat('time_zone', 'DateTimeFormat');
       const year = mark('year', sized('year', date.getUTCFullYear())), day = mark('day', sized('day', date.getUTCDate()));
-      const month = mark('month', words ? cut('month', monthNames[date.getUTCMonth()]) : sized('month', date.getUTCMonth() + 1));
-      const calendar = words ? [[month, day].filter(Boolean).join(' '), year].filter(Boolean).join(day ? ', ' : ' ')
-        : [month, day, year].filter(Boolean).join('/');
+      const month = mark('month', wordy ? cut('month', monthNames[date.getUTCMonth()]) : sized('month', date.getUTCMonth() + 1));
       const weekday = fields.weekday && mark('weekday', cut('weekday', dayNames[date.getUTCDay()]));
-      const half = !(fields.hour12 === false || fields.hour12 === undefined && fields.hourCycle === 'h23');
+      if (odd && !foreign) markFormat('option', 'DateTimeFormat');
+      if (foreign || odd) return isoTexts(date, weekday, month);
+      const calendar = wordy ? [[month, day].filter(Boolean).join(' '), year].filter(Boolean).join(day ? ', ' : ' ')
+        : [month, day, year].filter(Boolean).join('/');
+      const half = fields.hour && !(fields.hour12 === false || fields.hour12 === undefined && fields.hourCycle === 'h23');
       const shown = half ? hour % 12 || 12 : hour;
-      const clockTime = fields.hour && [mark('hour', fields.hour === '2-digit' || !half ? two(shown) : asString(shown)),
-        fields.minute && mark('minute', two(date.getUTCMinutes())), fields.second && mark('second', two(date.getUTCSeconds()))].filter(Boolean).join(':') +
+      const last = (name, value, follows) => fields[name] && mark(name, follows ? two(value) : asString(value));
+      const clockTime = [fields.hour && mark('hour', fields.hour === '2-digit' || !half ? two(shown) : asString(shown)),
+        last('minute', date.getUTCMinutes(), fields.hour || fields.second), last('second', date.getUTCSeconds(), fields.minute)].filter(Boolean).join(':') +
         (half ? ' ' + mark('dayPeriod', hour < 12 ? 'AM' : 'PM') : '');
-      const time = [clockTime, fields.timeZoneName && mark('timeZoneName', 'UTC')].filter(Boolean).join(' ');
-      const close = !calendar && !fields.timeZoneName && (half || fields.minute);  // `Wed 12:05 AM`, but `Wed, 00`
+      const time = [clockTime, zoneName && mark('timeZoneName', zoneName)].filter(Boolean).join(' ');
+      const close = !calendar && !zoneName && (half || fields.hour && fields.minute);  // `Wed 12:05 AM`, but `Wed, 00`
       return [[weekday, calendar].filter(Boolean).join(', '), time].filter(Boolean)
         .join(fields.month === 'long' ? ' at ' : close ? ' ' : ', ');
     };
@@ -173,13 +221,15 @@
     own.formatToParts = value => listed([...compose(value).matchAll(/([\ue000-\ue0fe])([^\ue0ff]*)\ue0ff|([^\ue000-\ue0ff]+)/g)]
       .map(([, kind, field, literal]) => kind ? [kinds[charCodeAt(kind, 0) - 0xe000], field] : ['literal', literal]));
   });
-  const Collator = formatKind('Collator', { numeric: [true, false], sensitivity: ['base', 'variant'], usage: ['sort', 'search'] },
-    (own, given) => {
+  const Collator = formatKind('Collator', { numeric: [true, false], sensitivity: ['base', 'variant'], usage: ['sort', 'search'],
+    caseFirst: ['false'], collation: ['default'], ignorePunctuation: [false] }, (own, given, { language, foreign, mark }) => {
+      const usualOrder = foreign && /^(?:de|en|fr(?!-CA)|it|nl|pt)(?:-|$)/.test(language);
       const plain = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
       const order = (one, two) => one < two ? -1 : +(one > two);
       const runs = text => given.numeric ? text.match(/\d+|\D+/g) ?? [] : [text];
       own.compare = (one, two) => {
         [one, two] = [asString(one), asString(two)];
+        if (!usualOrder) mark();
         const [left, right] = [runs(plain(one)), runs(plain(two))];
         for (let index = 0; index < left.length && index < right.length; index++) {
           const numbers = given.numeric && /^\d/.test(left[index]) && /^\d/.test(right[index]);
@@ -192,23 +242,41 @@
         return order(one.normalize('NFD').toLowerCase(), two.normalize('NFD').toLowerCase()) || order(two, one);
       };
     });
+  // Which words of a language go with which numbers, only where that is simple.
+  const inWords = names => new RegExp('^(?:' + names.replaceAll(' ', '|') + ')(?:-|$)');
+  const pluralWhole = inWords('de en et fi it nl pt-PT sv'), pluralOne = inWords('bg el es hu nb nn no tr'), pluralBelowTwo = inWords('fr pt');
+  const pluralNone = inWords('id ja ko ms th vi zh'), pluralMillions = inWords('es fr it pt');
+  const ordinalNone = inWords('bg de el es et fi id ja ko nb nl nn no pt th tr zh');
   const PluralRules = formatKind('PluralRules', { type: ['cardinal', 'ordinal'], minimumFractionDigits: digitCounts, maximumFractionDigits: digitCounts,
-    minimumIntegerDigits: positive, maximumSignificantDigits: positive }, (own, given) => {
-    const shown = new NumberFormat('en', { useGrouping: false, ...given, type: undefined });
+    minimumIntegerDigits: positive, maximumSignificantDigits: positive, minimumSignificantDigits: [] }, (own, given, { language, foreign, mark }) => {
+    const shown = new NumberFormat('en', { ...given, useGrouping: false }), ordinal = given.type === 'ordinal', english = inWords('en').test(language);
+    const known = english || (ordinal ? ordinalNone : [pluralWhole, pluralOne, pluralBelowTwo, pluralNone].find(rule => rule.test(language)));
+    const choose = value => {
+      const text = shown.format(value).replace('-', ''), number = asNumber(text);
+      if (ordinal && english) {
+        const [, tens, last] = /(\d?)(\d)$/.exec(text) ?? [];
+        return tens === '1' || text.includes('.') ? 'other' : { 1: 'one', 2: 'two', 3: 'few' }[last] ?? 'other';
+      }
+      if (ordinal || !known) return 'other';
+      if (pluralMillions.test(language) && /^[1-9]\d*0{6}$/.test(text)) return 'many';
+      return (known === true || known === pluralWhole ? text === '1' : known === pluralOne ? number === 1 : known === pluralBelowTwo && number < 2)
+        ? 'one' : 'other';
+    };
+    const usual = own.resolvedOptions, kinds = ['one', 'two', 'few', 'many', 'other'];
+    own.resolvedOptions = () => ({ ...usual(), pluralCategories: kinds.filter(kind => [1, 2, 3, 4, 1000000].some(value => choose(value) === kind)) });
     own.select = value => {
-      const text = shown.format(value).replace('-', '');
-      if (given.type !== 'ordinal') return text === '1' ? 'one' : 'other';
-      const [, tens, last] = /(\d?)(\d)$/.exec(text) ?? [];
-      return tens === '1' || text.includes('.') ? 'other' : { 1: 'one', 2: 'two', 3: 'few' }[last] ?? 'other';
+      if (!foreign || !known) mark();
+      return choose(value);
     };
   });
   const shortUnits = { year: 'yr.', quarter: 'qtr.', month: 'mo.', week: 'wk.', day: 'day', hour: 'hr.', minute: 'min.', second: 'sec.' };
-  const RelativeTimeFormat = formatKind('RelativeTimeFormat', { numeric: ['always', 'auto'], style: ['long', 'short'], numberingSystem: ['latn'] }, (own, given) => {
-    const number = new NumberFormat('en');
+  const RelativeTimeFormat = formatKind('RelativeTimeFormat', { numeric: ['always', 'auto'], style: ['long', 'short'], numberingSystem: ['latn'] }, (own, given, { foreign, mark }) => {
+    const number = new NumberFormat('en', { useGrouping: !foreign });
     own.format = (value, name) => {
       const unit = asString(name).replace(/s$/, ''), amount = asNumber(value), short = given.style === 'short';
       if (!hasOwn(shortUnits, unit)) throw new RangeError('time unit unknown');
       if (!finiteNumber(amount)) throw new RangeError('time amount must be finite');
+      mark();
       const word = short ? shortUnits[unit] : unit;
       if (given.numeric === 'auto') {
         const found = unit === 'day' ? { '-1': 'yesterday', 0: 'today', 1: 'tomorrow' }[amount] : unit === 'second' ? !amount && 'now'
@@ -219,7 +287,7 @@
       return amount < 0 || Object.is(amount, -0) ? number.format(size) + ' ' + many + ' ago' : 'in ' + number.format(size) + ' ' + many;
     };
   });
-  const ListFormat = formatKind('ListFormat', { type: ['conjunction', 'disjunction', 'unit'], style: ['long', 'short', 'narrow'] }, (own, given) => {
+  const ListFormat = formatKind('ListFormat', { type: ['conjunction', 'disjunction', 'unit'], style: ['long', 'short', 'narrow'] }, (own, given, { foreign, mark }) => {
     const { type = 'conjunction', style = 'long' } = given;
     const word = type === 'disjunction' ? 'or' : type === 'unit' || style === 'narrow' ? '' : style === 'long' ? 'and' : '&';
     const comma = type === 'unit' && style === 'narrow' ? ' ' : ', ';
@@ -227,11 +295,13 @@
       const items = [...list];
       if (items.some(item => typeof item !== 'string')) throw new NativeTypeError('list needs texts');
       if (items.length < 2) return items.join('');
+      mark();
+      if (foreign) return items.join(type === 'disjunction' ? ' / ' : ', ');
       if (items.length === 2) return items.join(word ? ' ' + word + ' ' : comma);
       return items.slice(0, -1).join(comma) + comma + (word && word + ' ') + items.at(-1);
     };
   });
-  // English names of languages, regions and currencies. Any other name throws, because its code alone would look like one.
+  // English names of languages, regions and currencies. For any other name its code stands.
   const readNames = text => {
     const names = new Map();
     for (const item of text.split('|')) names.set(item.slice(0, item.indexOf(':')), item.slice(item.indexOf(':') + 1));
@@ -295,13 +365,14 @@
     script: readNames('Latn:Latin|Cyrl:Cyrillic|Arab:Arabic|Hans:Simplified|Hant:Traditional|Deva:Devanagari|Grek:Greek|Hebr:Hebrew|' +
       'Jpan:Japanese|Kore:Korean|Thai:Thai')
   };
-  const DisplayNames = formatKind('DisplayNames', { type: ['language', 'region', 'currency', 'script'], style: ['long', 'short', 'narrow'],
-    fallback: ['code', 'none'], languageDisplay: ['dialect', 'standard'] }, (own, given) => {
+  const DisplayNames = formatKind('DisplayNames', { type: ['language', 'region', 'currency', 'script', 'calendar', 'dateTimeField'], style: ['long', 'short', 'narrow'],
+    fallback: ['code', 'none'], languageDisplay: ['dialect', 'standard'] }, (own, given, { mark }) => {
     if (!given.type) throw new NativeTypeError('kind of name is required');
-    const names = englishNames[given.type];
+    const names = englishNames[given.type] ?? new Map();
     own.of = function of(code) {
+      mark();
       const text = asString(code);
-      const name = given.type === 'language' ? new Locale(text).baseName : given.type === 'script' ? text : text.toUpperCase();
+      const name = given.type === 'language' ? new Locale(text).baseName : /^(?:region|currency)$/.test(given.type) ? text.toUpperCase() : text;
       const found = names.get(given.languageDisplay === 'standard' ? '' : name) ?? names.get(name);
       if (found && !(given.languageDisplay === 'standard' && name.includes('-'))) return found;
       if (given.type === 'language') {
@@ -310,7 +381,8 @@
         if (names.has(language) && (script || region) && (!script || more[0]) && (!region || more[1]))
           return names.get(language) + ' (' + more.filter(Boolean).join(', ') + ')';
       }
-      throw new RangeError('name is not known');
+      markFormat('option', 'DisplayNames');
+      return given.fallback === 'none' ? undefined : name;
     };
     weakSet(ownNames, own.of, 'Intl.DisplayNames');
   });

@@ -303,6 +303,9 @@ DOM_REPAIRS = {
     "kinds": ("const p=document.querySelector('p');out([document,p.firstChild,document.createDocumentFragment(),window,new Event('x'),p.childNodes,"
         "new URL('a:b'),history,Object.create({}),[],new Date].map(x=>Object.prototype.toString.call(x).slice(8,-1)))",
         ["HTMLDocument", "Text", "DocumentFragment", "Window", "Event", "NodeList", "URL", "History", "Object", "Array", "Date"]),
+    "attributes-of-htmx": ("const d=document.createElement('div');d.innerHTML='<p hx-on:click=1><b data-hx-on-x=1></b><i hx-get=1></i></p>';d.setAttribute('hx-on:a','');"
+        "const e=new XPathEvaluator().createExpression('.//*[@*[ starts-with(name(), \"hx-on:\") or starts-with(name(), \"data-hx-on-\") ]]').evaluate(d);"
+        "out([e.iterateNext().tagName,e.iterateNext().tagName,e.iterateNext()])", ["P", "B", None]),
     "language-names": ("const l=new Intl.Locale('EN-latn-us-u-ca-buddhist'),bad=[];for(const t of ['','e','en_US',7])try{new Intl.Locale(t)}catch(e){bad.push(e.name)}"
         "out([l.language,l.script,l.region,l.baseName,String(l),String(new Intl.Locale('pt',{region:'br'})),bad])",
         ["en", "Latn", "US", "en-Latn-US", "en-Latn-US-u-ca-buddhist", "pt-BR", ["RangeError"] * 3 + ["TypeError"]]),

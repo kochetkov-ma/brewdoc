@@ -31,18 +31,26 @@
         ? /^(?:hour|minute|second|timeStyle)$/ : /^(?:weekday|year|month|day|hour|minute|second|dateStyle|timeStyle)$/;
       const every = usual ?? { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' };
       setMethod(asDate.prototype, name, function (locales, options) {
+        const time = timeOf(this);
+        if (time !== time) return 'Invalid Date';
         try {
-          const given = { ...options }, local = given.timeZone === undefined;
-          if (local && (given.timeZoneName || given.timeStyle === 'long')) throw new RangeError('name of the time zone unknown');
+          // With the name of a zone it shows UTC, the only zone whose name is known.
+          const given = { ...options }, local = given.timeZone === undefined && !given.timeZoneName && !/^(?:long|full)$/.test(given.timeStyle);
           const format = new DateTimeFormat(locales, ownNamesOf(given).some(key => own.test(key) && given[key] !== undefined) ? given : { ...every, ...given });
-          return format.format(local ? timeOf(this) - this.getTimezoneOffset() * 60000 : timeOf(this));
-        } catch { return applyFunction(plain, this, []); }
+          return format.format(local ? time - this.getTimezoneOffset() * 60000 : time);
+        } catch {
+          markFormat('option', 'DateTimeFormat');
+          return applyFunction(plain, this, []);
+        }
       });
     }
-    const plainNumber = Number.prototype.toLocaleString;
+    const plainNumber = Number.prototype.toLocaleString, plainValue = Number.prototype.valueOf;
     Number.prototype.toLocaleString = function (locales, options) {
-      // The engine ignores both arguments. Keep its plain digits where the English format does not apply.
-      try { return new NumberFormat(locales, options).format(this); } catch { return applyFunction(plainNumber, this, []); }
+      const number = applyFunction(plainValue, this, []);
+      try { return new NumberFormat(locales, options).format(number); } catch {
+        markFormat('option', 'NumberFormat');
+        return applyFunction(plainNumber, this, []);
+      }
     };
     // LinkeDOM gives every SVG element one class, so no element is an instance of this one.
     expose('SVGAElement', class SVGAElement {});
