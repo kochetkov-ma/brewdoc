@@ -210,18 +210,34 @@ def check(size):
 
 
 def test_freeze_report_admits_only_reviewed_importers_of_excluded_modules(monkeypatch):
-    # GIVEN the five reviewed rows of a real PyInstaller report and one possible difference
+    # GIVEN the reviewed rows of a real PyInstaller report and one possible difference
     report = """missing module named msvcrt - imported by subprocess (optional), getpass (optional)
 missing module named 'xmlrpc.client' - imported by multiprocessing.connection (delayed)
 excluded module named _pydecimal - imported by decimal (optional)
 excluded module named _pydatetime - imported by datetime (optional)
 excluded module named tarfile - imported by shutil (delayed)
 excluded module named unittest - imported by pdfminer.ccitt (delayed, conditional)
-"""
+excluded module named _pickle - imported by pickle (optional)
+excluded module named _uuid - imported by uuid (optional)
+excluded module named pprint - imported by pickle (conditional), sysconfig (delayed)
+excluded module named py_compile - imported by zipfile (delayed)
+excluded module named tracemalloc - imported by warnings (delayed, conditional, optional)
+excluded module named importlib._bootstrap - imported by importlib (top-level), importlib._abc (top-level), importlib.util (top-level), \
+importlib.machinery (top-level)
+excluded module named importlib._bootstrap_external - imported by importlib (optional), importlib.util (top-level), \
+importlib.machinery (top-level), importlib.abc (top-level)
+excluded module named multiprocessing.spawn - imported by multiprocessing.context (delayed, conditional), \
+/build/PyInstaller/hooks/rthooks/pyi_rth_multiprocessing.py (delayed)
+excluded module named multiprocessing.resource_tracker - imported by multiprocessing (delayed), multiprocessing.util (delayed)
+excluded module named multiprocessing.forkserver - imported by multiprocessing (delayed), multiprocessing.util (delayed), \
+multiprocessing.context (delayed)
+""" + "".join(f"excluded module named multiprocessing.{name} - imported by multiprocessing.context (delayed)\n" for name in (
+        "managers", "pool", "popen_fork", "popen_forkserver", "popen_spawn_posix", "popen_spawn_win32", "queues", "sharedctypes", "synchronize"))
     review = "Review the importers of excluded modules: "
     rows = {"reviewed": ("", report, "accepted"),
             "new importer": ("", report.replace("shutil (delayed)", "shutil (delayed), brewdoc.epub (top-level)"), review + "tarfile"),
             "lost importer": ("", report.replace("excluded module named unittest", "missing module named other"), review + "unittest"),
+            "module of a hook": ("", report + "excluded module named xml.sax - imported by brewdoc.epub (top-level)\n", review + "xml.sax"),
             "strip": ("WARNING: Failed to run strip on 'libpython3.12.dylib'!", report, "PyInstaller could not strip every native library")}
     # WHEN the build reads each report
     actual = {name: refusal(BUILDER.check_freeze, log, text) for name, (log, text, _message) in rows.items()}

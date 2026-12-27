@@ -44,11 +44,25 @@ from pathlib import Path, PurePosixPath
 
 # The one table of native targets; archive_limit is the measured archive, licenses included, plus 5 percent.
 TARGETS = json.loads((Path(__file__).parents[1] / 'distribution.json').read_text(encoding='utf-8'))['targets']
-# Third-party modules, then standard modules reached only by servers, tests, archives or missing C code.
-UNUSED_MODULES = ('selectolax.parser', 'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', '_pydatetime', '_pydecimal')
-# Reviewed imports of those modules, all on paths that no conversion takes; PyInstaller reports any other.
-UNUSED_IMPORTERS = {'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'],
-                    'xmlrpc.client': ['multiprocessing.connection'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
+# BrewDoc uses only the connections of multiprocessing and starts no process with it.
+UNUSED_PROCESS_MODULES = tuple(f'multiprocessing.{name}' for name in (
+    'forkserver', 'managers', 'pool', 'popen_fork', 'popen_forkserver', 'popen_spawn_posix', 'popen_spawn_win32', 'queues',
+    'resource_tracker', 'sharedctypes', 'spawn', 'synchronize'))
+UNUSED_HOOK = 'pyi_rth_multiprocessing'  # prepares exactly those modules at every start
+# Third-party modules, then standard modules for servers, tests, archives, debugging, or with a working replacement.
+UNUSED_MODULES = ('selectolax.parser', 'cffi', 'pycparser', 'asyncio', 'unittest', 'xmlrpc', 'tarfile', 'xml.sax', 'pprint', 'py_compile',
+                  'tracemalloc', '_pickle', '_uuid', '_pydatetime', '_pydecimal', 'importlib._bootstrap', 'importlib._bootstrap_external',
+                  *UNUSED_PROCESS_MODULES)
+# Reviewed imports of those modules: no conversion runs them, or Python itself already provides the module (importlib).
+UNUSED_IMPORTERS = {**dict.fromkeys(UNUSED_PROCESS_MODULES, ['multiprocessing.context']),
+                    'multiprocessing.forkserver': ['multiprocessing', 'multiprocessing.context', 'multiprocessing.util'],
+                    'multiprocessing.resource_tracker': ['multiprocessing', 'multiprocessing.util'],
+                    'multiprocessing.spawn': ['multiprocessing.context', 'pyi_rth_multiprocessing.py'],
+                    'importlib._bootstrap': ['importlib', 'importlib._abc', 'importlib.machinery', 'importlib.util'],
+                    'importlib._bootstrap_external': ['importlib', 'importlib.abc', 'importlib.machinery', 'importlib.util'],
+                    'unittest': ['pdfminer.ccitt'], 'tarfile': ['shutil'], 'xmlrpc.client': ['multiprocessing.connection'],
+                    'pprint': ['pickle', 'sysconfig'], 'py_compile': ['zipfile'], 'tracemalloc': ['warnings'],
+                    '_pickle': ['pickle'], '_uuid': ['uuid'], '_pydatetime': ['datetime'], '_pydecimal': ['decimal']}
 # Paths inside _internal; Windows 10 brings the C runtime, every glibc system libgcc, pdfminer.six and quickjs-ng read their version.
 UNUSED_FILES = re.compile(r'ucrtbase|api-ms-win-|libgcc_s\.so|pycparser|cffi|pdfminer/|selectolax/(?!lexbor\.[^/]*(so|pyd)$)'
                           r'|(?!pdfminer_six|quickjs_ng)[^/]*\.dist-info', re.IGNORECASE)
@@ -1025,6 +1039,7 @@ if sys.platform!='win32': datas+=copy_metadata('quickjs-ng')
 analysis=Analysis([{str(entry)!r}],datas=datas,
  hiddenimports=collect_submodules('brewdoc')+['selectolax.lexbor','python_calamine']+([] if sys.platform=='win32' else ['_quickjs']),
  excludes={list(UNUSED_MODULES)!r})
+analysis.scripts[:]=[item for item in analysis.scripts if item[0]!={UNUSED_HOOK!r}]
 for table in (analysis.datas,analysis.binaries): table[:]=[item for item in table if not builder['UNUSED_FILES'].match(item[0].replace('\\\\','/'))]
 Path({str(native_sources)!r}).write_text(json.dumps(builder['capture_native_sources'](analysis.binaries,analysis.scripts,Path(sys.prefix),{tool_versions!r})),encoding='utf-8')
 archive=PYZ(analysis.pure)
