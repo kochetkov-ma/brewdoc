@@ -53,9 +53,16 @@
       }
     };
     // The engine compares by code numbers, which puts accents and small letters behind all others.
-    const plainCompare = String.prototype.localeCompare, usual = new Collator();
+    // A sort asks thousands of times for the same order, so the last one is kept.
+    const plainCompare = String.prototype.localeCompare;
+    let order = new Collator(), asked = '';
     setMethod(String.prototype, 'localeCompare', function (other, locales, options) {
-      try { return (locales === undefined && options === undefined ? usual : new Collator(locales, options)).compare(this, other); } catch {
+      try {
+        const wanted = locales === undefined && options === undefined ? ''
+          : `${locales}|${options?.numeric}|${options?.sensitivity}|${options?.usage}|${options?.caseFirst}|${options?.ignorePunctuation}`;
+        if (wanted !== asked) { order = new Collator(locales, options); asked = wanted; }
+        return order.compare(this, other);
+      } catch {
         markFormat('option', 'Collator');
         return applyFunction(plainCompare, this, [other]);
       }

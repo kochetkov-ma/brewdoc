@@ -102,9 +102,11 @@ FORMATS = {
          "6 ft|6\u2032|6 feet", "55 mph|55mph|55 miles per hour"]),
     "ranges": ("[[3,5],[3,3],[-3,5]].flatMap(x=>[{},{style:'currency',currency:'USD'},{style:'unit',unit:'kilometer'}]"
         ".map(o=>new Intl.NumberFormat('en',o).formatRange(...x))).concat(new Intl.DateTimeFormat('en',{timeZone:'UTC'}).formatRange(0,1e10),"
-        "new Intl.DateTimeFormat('en',{dateStyle:'medium',timeZone:'UTC'}).formatRange(0,1))",
+        "new Intl.DateTimeFormat('en',{dateStyle:'medium',timeZone:'UTC'}).formatRange(0,1),...[3,40,400].map(days=>new Intl.DateTimeFormat('en',"
+        "{month:'short',day:'numeric',timeZone:'UTC'}).formatRange(0,days*864e5)),new Intl.DateTimeFormat('en',{dateStyle:'full',timeZone:'UTC'}).formatRange(0,2592e5))",
         ["3\u20135", "$3.00 \u2013 $5.00", "3\u20135 km", "~3", "~$3.00", "~3 km", "-3 \u2013 5", "-$3.00 \u2013 $5.00", "-3 \u2013 5 km",
-         "1/1/1970\u2009\u2013\u20094/26/1970", "Jan 1, 1970"]),
+         "1/1/1970 \u2013 4/26/1970", "Jan 1, 1970", "Jan 1 \u2013 4", "Jan 1 \u2013 Feb 10",
+         "Jan 1, 1970 \u2013 Feb 5, 1971", "Thursday, January 1 \u2013 Sunday, January 4, 1970"]),
     "parts-of-words": ("[new Intl.ListFormat('en').formatToParts(['a','b','c']),new Intl.RelativeTimeFormat('en').formatToParts(-3,'day')]"
         ".map(x=>x.map(p=>p.type+p.value).join('|'))", ["elementa|literal, |elementb|literal, and |elementc", "integer3|literal days ago"]),
     "supported-languages": ("[Intl.NumberFormat.supportedLocalesOf(['en-US']),Intl.NumberFormat.supportedLocalesOf('en')]", [["en-US"], ["en"]]),

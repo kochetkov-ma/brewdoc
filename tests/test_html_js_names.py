@@ -204,6 +204,8 @@ STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('s
 COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extends HTMLElement{connectedCallback(){seen.push('+'+this.id)}"
              "disconnectedCallback(){seen.push('-'+this.id)}});")
 DOM_REPAIRS = {
+    "endless-animation": ("const a=document.body.animate([],{duration:10,iterations:Infinity});a.onfinish=()=>out('finished');"
+        "setTimeout(()=>out([a.playState,a.currentTime>=100]),100)", ["running", True]),
     "stream-ends": ("(async()=>{const seen=[],of=(...parts)=>new ReadableStream({start(c){parts.forEach(part=>c.enqueue(part));c.close();"
         "try{c.enqueue(0)}catch(e){seen.push(e.name)}}}),all=async stream=>{const parts=[];try{for await(const part of stream)parts.push(part)}"
         "catch(e){parts.push(e.message)}return parts};const [a,b]=of('a','b').tee();a.cancel();seen.push(await all(b));"
@@ -468,7 +470,7 @@ def test_name_or_dom_behavior_follows_the_web_standard(row):
 
 @pytest.mark.parametrize("script", [
     pytest.param("const t=new EventTarget();let n=0;t.addEventListener('stock',()=>{n++;t.dispatchEvent(new Event('stock'))});"
-                 "t.dispatchEvent(new Event('stock'));out(n>1)", id="listener-without-end"),
+                 "t.dispatchEvent(new Event('stock'));out(n===64)", id="listener-without-end"),
     pytest.param("customElements.define('x-row',class extends HTMLElement{connectedCallback(){throw new Error('no stock')}});"
                  "const row=document.createElement('x-row');document.body.append(row);out(row.isConnected);row.remove()", id="custom-element"),
 ])
