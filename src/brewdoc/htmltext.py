@@ -885,8 +885,11 @@ def _skip_navigation(root, landmarks: dict) -> None:
 
 
 def _names(node) -> set:
-    """Return the lower-case words of `id` and `class`; a capital letter inside a name starts a word."""
-    names = " ".join((node.attributes.get("id") or "", node.attributes.get("class") or ""))[:1000]
+    """Return the lower-case words of `class` and `id`; a capital letter inside a name starts a word.
+    Document tools make the `id` of a section from its heading, so it tells nothing about the block."""
+    names = (node.attributes.get("class") or "")[:1000]
+    if node.tag != "section" and "section" not in names.split():
+        names += " " + (node.attributes.get("id") or "")[:1000]
     return set(re.findall("[a-z0-9]+", re.sub("([a-z])([A-Z])", r"\1 \2", names).lower()))
 
 

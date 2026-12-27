@@ -104,6 +104,11 @@ PAGES = {
         '<div id="share-box"><h1>Kept</h1></div><footer>Foot</footer>'
         '<div id="comments"><p>Nice</p></div></article>',
         "The long story\n\nFact\n\n### Kept", 3, 0, False),
+    "sections with an id made from their heading": (
+        '<main><p>The long story of cookies and other works</p><section id="cookies"><h2>Cookies</h2></section>'
+        '<section id="related-work" class="level2"><h2>Works</h2></section>'
+        '<div id="footer" class="section"><h2>Footer</h2></div><section class="related"><p>Next</p></section></main>',
+        "The long story of cookies and other works\n\n#### Cookies\n\n#### Works\n\n#### Footer", 4, 0, False),
     "named blocks with most of the text": (
         '<main><p>Story</p><div class="sidebar"><p>First</p></div><div class="related"><p>Other</p></div></main>',
         "Story\n\nFirst\n\nOther", 3, 0, False),
