@@ -18,6 +18,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -625,6 +626,22 @@ def wait_public_record(record: dict) -> str | None:
     return missing
 
 
+def check_names() -> None:
+    """Require every platform name on npm with the owners of the main package; reads only."""
+    owners = {}
+    for name in ("brewdoc", *PACKAGES.values()):
+        # The own query avoids a cached 404 of a name that was created a moment ago.
+        address = urllib.request.Request(f"{REGISTRY}/{name}?check={uuid.uuid4().hex}", headers={"Accept": PACKAGE_LISTS[0]})
+        body = registry_read(address, 30, PACKAGE_LIST_LIMIT)
+        owners[name] = None if body is None else sorted({row["name"] for row in json.loads(body).get("maintainers", [])})
+    if not (expected := owners.pop("brewdoc")):
+        raise ValueError("npm shows no owner of brewdoc")
+    wrong = [f"{name} " + ("does not exist" if found is None else f"belongs to {', '.join(found) or 'nobody'}")
+             for name, found in owners.items() if found != expected]
+    if wrong:
+        raise ValueError(f"npm names are not ready: {', '.join(wrong)}. RELEASING.md says what to do under New npm names")
+
+
 def publish(input_dir: Path) -> None:
     """Publish every missing platform, wait until npm shows them all, then do the same for the main package."""
     manifest = verify_release(input_dir)
@@ -952,7 +969,7 @@ def probe(input_dir: Path, target: str, mode: str, output: Path, smoke: bool = F
 def main() -> None:
     """Dispatch only bounded npm distribution operations."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["pack", "aggregate", "verify", "publish", "check-public", "probe"])
+    parser.add_argument("operation", choices=["pack", "aggregate", "verify", "publish", "check-public", "check-names", "probe"])
     parser.add_argument("--native-dir", type=Path)
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path)
@@ -963,7 +980,7 @@ def main() -> None:
     parser.add_argument("--node", default=NODE_VERSION, help="Require this exact Node version for a consumer probe")
     args = parser.parse_args()
     required = {"pack": ("native_dir", "output"), "aggregate": ("input", "output"),
-                "probe": ("input", "target", "output")}.get(args.operation, ("input",))
+                "probe": ("input", "target", "output"), "check-names": ()}.get(args.operation, ("input",))
     for name in required:
         if getattr(args, name) is None:
             parser.error(f"{args.operation} requires --{name.replace('_', '-')}")
@@ -975,6 +992,8 @@ def main() -> None:
         verify_release(args.input.resolve())
     elif args.operation == "publish":
         publish(args.input.resolve())
+    elif args.operation == "check-names":
+        check_names()
     elif args.operation == "check-public":
         check_public(args.input.resolve(), args.output.resolve() if args.output else None)
     else:

@@ -17,6 +17,8 @@ from urllib.request import Request
 
 import pytest
 
+from table_contract import outcomes, refusal
+
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("build_npm", ROOT / ".github/workflows/build_npm.py")
 NPM = importlib.util.module_from_spec(SPEC)
@@ -25,6 +27,7 @@ LINUX, MACOS, MAIN = "brewdoc-linux-x64-glibc", "brewdoc-darwin-arm64", "brewdoc
 ARM, ALPINE = "brewdoc-linux-arm64-glibc", "brewdoc-linux-x64-musl"
 FULL_LIST, SHORT_LIST = "application/json", "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*"
 SELF_CHECK = ("self-check: ok (39 checks)" + os.linesep).encode()
+NEXT = "RELEASING.md says what to do under New npm names"
 
 
 def refusals(cases, operation):
@@ -177,6 +180,40 @@ def test_other_bytes_at_the_url_of_npm_users_stop_the_release_before_the_main_pa
     # THEN it stops at the first such answer
     assert (str(failure.value), [name for name, _public in registry.uploads], tarball_reads(registry, MACOS)) == (
         "Existing npm version integrity differs", [LINUX, MACOS], ["unique", "plain"]), "npm users would install these bytes"
+
+
+NAMES = {
+    "ready": ({}, "no refusal"),
+    "name that anyone can take": ({ARM: None}, f"npm names are not ready: {ARM} does not exist. {NEXT}"),
+    "names of somebody else": ({ARM: ["other"], ALPINE: ["owner", "other"]}, f"npm names are not ready: {ARM} belongs to other, {ALPINE} belongs to other, owner. {NEXT}"),
+    "no answer for the main package": ({MAIN: None}, "npm shows no owner of brewdoc"),
+}
+
+
+def test_a_release_starts_only_when_the_owner_of_the_main_package_has_every_name(monkeypatch):
+    # GIVEN a registry with one owner of all names, except for the changes of each row
+    def check(changes):
+        """Return the refusal of one registry state and require exactly one read of every name."""
+        owners, reads = {name: ["owner"] for name in (MAIN, *NPM.PACKAGES.values())} | changes, []
+
+        def request(url, timeout):
+            """Answer the full package list, or 404 for a name that npm does not have."""
+            name = NPM.urllib.parse.urlparse(url.full_url).path[1:]
+            reads.append((url.get_method(), name))
+            if owners[name] is None:
+                raise HTTPError(url.full_url, 404, "Not Found", None, None)
+            return http_response(json.dumps({"name": name, "maintainers": [{"name": owner} for owner in owners[name]]}).encode())
+
+        monkeypatch.setattr(NPM.urllib.request, "urlopen", request)
+        monkeypatch.setattr(NPM.sys, "argv", ["build_npm.py", "check-names"])
+        answer = refusal(NPM.main)
+        assert reads == [("GET", name) for name in owners], "each name is read once, and nothing is written"
+        return answer
+
+    # WHEN the names are checked before the tag
+    actual, expected = outcomes(NAMES, check)
+    # THEN every name that is free or belongs to others stops the release
+    assert actual == expected, "PyPI must not be published when npm users could get a foreign program"
 
 
 def npm_failure(code, summary="CANARY_SECRET"):

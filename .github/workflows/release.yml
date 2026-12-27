@@ -35,6 +35,8 @@ jobs:
       - name: Read the npm targets from the target table
         id: table
         run: echo "npm_targets=$(jq -c '.npm.packages | keys_unsorted' .github/distribution.json)" >> "$GITHUB_OUTPUT"
+      - name: Require every npm name with the owners of the main package before anything is public
+        run: uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py check-names
       - name: Admit and download one exact-source successful main CI producer
         run: uv run --no-project --python 3.12.16 python .github/workflows/release_assets.py reuse-ci --checkout "$BREWDOC_PACKAGE_CHECKOUT" --tag "$BREWDOC_RELEASE_TAG" --source-sha "$BREWDOC_SOURCE_SHA" --output "${{ runner.temp }}/producer"
       - name: Generate staged instructions from unchanged admitted bytes

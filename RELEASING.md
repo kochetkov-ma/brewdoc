@@ -120,15 +120,18 @@ Keep credential values out of source, packages, logs and evidence.
 
 `brewdoc-linux-arm64-glibc`, `brewdoc-linux-x64-musl` and `brewdoc-linux-arm64-musl` are new after 0.12.1.
 The main package names every platform package, and anyone can take a name that npm does not have yet.
-So the release sends the main package only after npm shows all the others.
+So every name must exist before the tag. The first job of the tag workflow checks this and stops before PyPI, and
+the release sends the main package only after npm shows all the others.
 
-- **Before the tag:** the npm token must be allowed to create packages, not only to write to existing ones. If you
-  are not sure, publish an empty version 0.0.0 of each new name by hand as the owner of `brewdoc`.
+- **Before the tag:** publish an empty version 0.0.0 of each new name by hand as the owner of `brewdoc`. The npm token
+  of the release must be allowed to write to these packages.
+- **Check the names:** `uv run --no-project --python 3.12.16 python .github/workflows/build_npm.py check-names` only
+  reads. It ends with 0 when every name in `npm.packages` exists and has the same maintainers as `brewdoc`.
 - **If you cannot get a name:** before the tag, remove its row from `npm.packages` in `distribution.json` and from
   `npm-consumer` in `ci.yml`, and adapt the tests that list the packages. The main package then does not name it.
   The archive, `install.sh` and the image for that system stay.
 - **If npm refuses a name after the tag:** the job `npm-publish` fails and names it. PyPI is already public, the
-  GitHub release is not. Correct the token or create the name by hand as above, then rerun the failed jobs. They send
+  GitHub release is not. Correct the rights of the token, then rerun the failed jobs. They send
   only what is missing. Do not publish the release files by hand, because the check needs their provenance. If somebody
   else has the name, release a new version without its row.
 
@@ -153,7 +156,8 @@ Public, and reruns the failed job. This works only on the website, and a public 
    repeats this check before it publishes.
 2. Complete final local checks including `test_heavy.sh`, reviewed PR CI, squash merge and
    exact merged-main CI. Review its complete successful producer artifacts and
-   publisher readiness before tagging. The tag equals v plus project.version.
+   publisher readiness before tagging. Run `build_npm.py check-names` ([New npm names](#new-npm-names)): it must
+   end with 0. The tag equals v plus project.version.
 3. The tag workflow admits that exact main push producer, complete unexpired
    artifacts, source/tool identities, transport digests and package/consumer scope.
    Reuse its wheel/sdist/native/npm bytes without rebuilding. Missing, foreign,
