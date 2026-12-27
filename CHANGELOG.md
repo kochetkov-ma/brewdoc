@@ -14,7 +14,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state. [Which page wins](docs/web-javascript.md#which-page-wins) is documented.
 - An empty page whose scripts show only an error message, a cookie notice, share links or navigation is [refused by that name](docs/web.md#when-a-page-is-refused).
 - The text of closed `<details>` is printed also after scripts ran.
-- A web page without readable text starts its scripts. A captcha address in the settings of a page no longer refuses it, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
+- A web page without readable text, or with only `Loading...` beside its menu, starts its scripts. A captcha address in the settings of a page no longer refuses it, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
 - Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#what-happens-when-something-fails).
 - Pages built with Lit show the data that they request. Custom elements start inside other components, and events go through slots. Shadow trees that a server sends are shown once scripts ran. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, import maps work, and a listener that fails does not stop the others.
 - Pages with the common library core-js no longer lose the class names of their elements.

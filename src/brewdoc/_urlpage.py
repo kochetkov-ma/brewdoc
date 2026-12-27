@@ -441,13 +441,14 @@ def _empty_container(node) -> bool:
 
 
 def _sparse_area(area) -> bool:
-    """Report a main area with little text and an empty named container, leaving out page chrome."""
+    """Report a main area with little text and an empty named container or a loading label, leaving out page chrome."""
     size, empty = 0, False
     for node in _page_nodes(area):
         if node.tag == "-text":
             size += len(" ".join(node.text().split()))
             if size >= _SPARSE_TEXT_LIMIT:
                 return False
+            empty = empty or _is_waiting(node)
         else:
             empty = empty or _empty_container(node)
     return empty
@@ -799,8 +800,10 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
-    bare = (filler or not auto) and not _has_page_text(body)
-    empty = bare and _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0])
+    texts = [node for node in _page_nodes(body) if node.tag == "-text" and node.text().strip()] if filler or not auto else []
+    bare = (filler or not auto) and all(map(_is_waiting, texts))
+    # A page that shows only a loading label beside its menus has no text either.
+    empty = bare and (bool(texts) or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
     if empty:
         return decided("shell")
     sparse = filler and (bare or _sparse_area(_main_area(body) or body))
