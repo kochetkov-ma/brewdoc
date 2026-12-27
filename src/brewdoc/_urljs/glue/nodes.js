@@ -49,6 +49,17 @@
       for (; this.at > index; this.at--) this.node = this.fit(childBefore(this.node), childBefore);
       return this.node;
     }
+    // Looks both ways from the node for the last place or an end, whichever is nearer.
+    indexOf(node) {
+      const last = this.count() - 1;
+      for (let back = node, ahead = node, steps = 0, index = -1; ; steps++) {
+        if (back === this.node) index = this.at + steps;
+        else if (ahead === this.node) index = this.at - steps;
+        else if (!(back = this.fit(childBefore(back), childBefore))) index = steps;
+        else if (!(ahead = this.fit(childAfter(ahead), childAfter))) index = last - steps;
+        if (index >= 0) { this.at = index; this.node = node; return index; }
+      }
+    }
     added(count, before) {
       if (this.size >= 0) this.size += count;
       if (this.node && before) {
@@ -420,14 +431,14 @@
     if (held?.elements) visit(held.elements.state);
   };
   // All moves and removals pass here. They call no method of a node, because a page can replace each of them.
-  const iterators = hostList(), ranges = hostList();
+  const iterators = hostList();
   const unlink = node => {
     const parent = node.parentNode, last = getEnd(node);
     if (!parent) return;
     if (slotsWatched && weakGet(shadowRoots, parent)) slotsChanged(parent);
+    if (mapSize(ranges.refs)) leaveRanges(node);  // Before the lists change, because it asks them for the place.
     if (parent[LIVE]) eachList(parent, list => { list.removed(node); });
     if (iterators.length) NodeIterator.leave(node);
-    if (ranges.length) leaveRanges(node);
     noteChange(node, -1);
     setAdjacent(node[PREV], last[NEXT]);
     node[PREV] = last[NEXT] = node.parentNode = null;
@@ -854,9 +865,13 @@
   const beside = (node, further = 0) => {
     const { parentNode } = node;
     if (!parentNode) forbid('InvalidNodeTypeError', 'the node has no parent');
-    let at = further;
-    for (node = childBefore(node); node; node = childBefore(node)) at++;
-    return { node: parentNode, at };
+    let at = 0;
+    for (let next = childBefore(node); next; next = childBefore(next)) if (++at > 32) {
+      childList(parentNode, false);
+      at = parentNode[LIVE].all.state.fresh().indexOf(node);
+      break;
+    }
+    return { node: parentNode, at: at + further };
   };
   const within = (above, node) => {
     while (node && node !== above) node = node.parentNode;
@@ -897,33 +912,51 @@
     if (last) cut(last, { node: last, at: 0 }, end);
   };
   // LinkeDOM keeps the two ends in these fields of a range. A new range stands before the document.
-  const setEnds = (range, start, end = start) => {
-    if (!range[END]) ranges.push(new NodeWeakRef(range));
-    range[START] = start;
-    range[END] = end;
+  // Each node knows the ranges that end in it, so a removal need not ask all ranges. None of these lists keeps a range alive.
+  const refList = () => ({ __proto__: null, refs: new Map(), limit: 32 }), ranges = refList();
+  const rangesIn = new WeakMap(), rangeRefs = new WeakMap();
+  const holdRange = (list, ref) => {
+    mapSet(list.refs, ref, true);
+    if (mapSize(list.refs) <= list.limit) return;
+    mapEach(list.refs, (_, held) => { if (!readRef(held)) mapDelete(list.refs, held); });
+    list.limit = 2 * mapSize(list.refs) + 32;
   };
+  const putEnd = (range, key, place) => {
+    const other = range[key === START ? END : START]?.node, old = range[key]?.node;
+    let ref = weakGet(rangeRefs, range);
+    if (!ref) { weakSet(rangeRefs, range, ref = new NodeWeakRef(range)); holdRange(ranges, ref); }
+    range[key] = place;
+    if (old === place.node) return;
+    if (old && old !== other) mapDelete(weakGet(rangesIn, old).refs, ref);
+    if (other === place.node) return;
+    if (!weakGet(rangesIn, place.node)) weakSet(rangesIn, place.node, refList());
+    holdRange(weakGet(rangesIn, place.node), ref);
+  };
+  const setEnds = (range, start, end = start) => { putEnd(range, START, start); putEnd(range, END, end); };
   const endsOf = range => {
     if (!range[END]) setEnds(range, { node: pageDocument, at: 0 });
     return { start: range[START], end: range[END] };
   };
   const leaveRanges = removed => {
-    const deep = firstOf(removed), leaves = ({ node }) => node === removed || deep && within(removed, node);
-    let kept = 0, place = null;
-    for (let index = 0; index < ranges.length; index++) {
-      const range = readRef(ranges[index]);
-      if (!range) continue;
-      ranges[kept++] = ranges[index];
-      if (leaves(range[START])) range[START] = place ??= beside(removed);
-      if (leaves(range[END])) range[END] = place ??= beside(removed);
-    }
-    ranges.length = kept;
+    const last = getEnd(removed), left = hostList();
+    let steps = mapSize(ranges.refs), node = removed;
+    for (; node !== last && steps > 0; node = node[NEXT], steps--) if (weakGet(rangesIn, node)) left.push(weakGet(rangesIn, node));
+    if (node !== last) { left.length = 0; left.push(ranges); }  // Fewer ranges than nodes.
+    else if (weakGet(rangesIn, node)) left.push(weakGet(rangesIn, node));
+    let place = null;
+    for (let index = 0; index < left.length; index++) mapEach(left[index].refs, (_, ref) => {
+      const range = readRef(ref);
+      if (!range) { mapDelete(left[index].refs, ref); return; }
+      if (within(removed, range[START].node)) putEnd(range, START, place ??= beside(removed));
+      if (within(removed, range[END].node)) putEnd(range, END, place ??= beside(removed));
+    });
   };
   const setEnd = (range, key, node, at) => {
     if (at > sizeOf(node)) forbid('IndexSizeError', 'the place is behind the end of the node');
     const other = key === START ? END : START, place = { node, at };
     endsOf(range);
-    range[key] = place;
-    if (rootOf(node) !== rootOf(range[other].node) || isAfter(range[START], range[END])) range[other] = place;
+    putEnd(range, key, place);
+    if (rootOf(node) !== rootOf(range[other].node) || isAfter(range[START], range[END])) putEnd(range, other, place);
   };
   const cutRange = (range, into, removing) => {
     const { start, end } = endsOf(range);
@@ -965,7 +998,7 @@
       checkPlace(parent, node, before);
       if (inText) {
         before = start.node.splitText(start.at);
-        if (end.node === start.node) this[END] = { node: before, at: end.at - start.at };
+        if (end.node === start.node) putEnd(this, END, { node: before, at: end.at - start.at });
       }
       if (before === node) before = childAfter(node);
       if (last === node) last = childAfter(node);
@@ -973,9 +1006,9 @@
       insertNode(parent, node, before);
       // A callback can have moved the nodes away.
       const place = (parent, next) => next && next.parentNode === parent ? beside(next) : ending(parent);
-      if (!inText && first) this[START] = place(parent, first);
-      if (collapsed) this[END] = place(parent, before);
-      else if (!isData(end.node)) this[END] = place(end.node, last);
+      if (!inText && first) putEnd(this, START, place(parent, first));
+      if (collapsed) putEnd(this, END, place(parent, before));
+      else if (!isData(end.node)) putEnd(this, END, place(end.node, last));
     },
     surroundContents(parent) {
       const { start, end } = endsOf(this), common = commonOf(start.node, end.node);

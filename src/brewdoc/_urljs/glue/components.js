@@ -115,11 +115,14 @@
 
   // A slot tells its listeners when the nodes in it change. Nobody listens on most pages, so nothing is looked up there.
   const slotted = new WeakMap();
-  let slotsWatched = false, slotOwners = hostList();
+  let slotsWatched = false, slotOwners = hostList(), slotsDue = new WeakSet();
   function slotsChanged(owner) {
+    if (wasSeen(slotsDue, owner)) return;
+    markSeen(slotsDue, owner);
     if (!slotOwners.length) promiseThen(promiseResolve(), () => {
       const owners = slotOwners;
       slotOwners = hostList();
+      slotsDue = new WeakSet();
       for (let index = 0; index < owners.length; index++) {
         const root = weakGet(shadowRoots, owners[index])?.shadowRoot ?? owners[index];
         const slots = root.localName === 'slot' ? [root] : elementsBelow([root], node => node.localName === 'slot');
