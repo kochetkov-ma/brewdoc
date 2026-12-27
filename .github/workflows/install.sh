@@ -7,7 +7,7 @@ umask 022
 version='@VERSION@'
 # Target, system, processor, C library, its oldest version, SHA-256 of the archive.
 targets='@TARGETS@'
-work='' old='' new='' link='' created='' root=''
+work='' old='' new='' link='' lock='' created='' root=''
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'brewdoc install: %s\n' "$*" >&2; exit 1; }
@@ -25,6 +25,7 @@ cleanup() {
       say 'brewdoc install: the previous version was restored' >&2
     fi
   fi
+  if [ -n "$lock" ]; then rmdir "$lock"; fi
   if [ -n "$work" ]; then rm -rf "$work"; fi
   if [ "$code" != 0 ] && [ -n "$created" ]; then
     printf '%s' "$created" | while IFS= read -r path; do rmdir "$path" 2>/dev/null || :; done
@@ -103,9 +104,10 @@ fetch() {
   [ -s "$2" ] || fail "download failed: $1"
 }
 
-# Create a missing folder and remember it, so that a failed first installation leaves nothing.
+# Create a missing folder with its parents and remember each, so that a failed first installation leaves nothing.
 folder() {
   if [ -d "$1" ]; then return; fi
+  folder "$(dirname "$1")"
   mkdir -p "$1" 2>/dev/null || fail "cannot create $1"
   created="$1
 $created"
@@ -117,21 +119,22 @@ main() {
   if [ -n "${BREWDOC_PREFIX:-}" ]; then root=$BREWDOC_PREFIX
   elif [ "$(id -u)" = 0 ]; then root=/usr/local
   else root=${HOME:?is not set}/.local; fi
+  trap cleanup EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  folder "$root"
+  # The link needs the full path, and the next run compares it: no relative path, no slash at the end.
+  root=$(CDPATH='' cd "$root" && pwd) || fail "cannot open $root"
   start=$root/bin/brewdoc place=$root/lib/brewdoc
   if [ -e "$start" ] || [ -L "$start" ]; then
     [ "$(readlink "$start" 2>/dev/null)" = "$place/brewdoc" ] || fail "$start belongs to another installation. Remove it first"
   fi
   if [ -e "$place" ] && [ ! -f "$place/version.json" ]; then fail "$place is not a BrewDoc folder. Remove it first"; fi
 
-  trap cleanup EXIT
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  folder "$root"
   folder "$root/lib"
-  folder "$root/bin"
   work=$(mktemp -d "$root/lib/.brewdoc.XXXXXX" 2>/dev/null) || fail "cannot write to $root/lib"
-  [ -w "$root/bin" ] || fail "cannot write to $root/bin"
+  [ ! -d "$root/bin" ] || [ -w "$root/bin" ] || fail "cannot write to $root/bin"
 
   archive=brewdoc-$version-$target.tar.gz
   fetch "${BREWDOC_BASE_URL:-https://github.com/kochetkov-ma/brewdoc/releases/download/v$version}/$archive" "$work/$archive"
@@ -146,6 +149,10 @@ main() {
     fail 'the self-check of the new version failed'
   fi
 
+  # From here on only one installation changes this folder.
+  mkdir "$root/lib/.brewdoc.lock" 2>/dev/null || fail "another installation is running. If not, remove $root/lib/.brewdoc.lock"
+  lock=$root/lib/.brewdoc.lock
+  folder "$root/bin"
   if [ -d "$place" ]; then old=$work/old; mv "$place" "$old" || fail "cannot replace $place"; fi
   new=$place
   mv "$work/new/brewdoc" "$place" || fail "cannot write to $place"

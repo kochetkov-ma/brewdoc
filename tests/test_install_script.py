@@ -1,5 +1,6 @@
 """The install script of a release puts one complete program in place or changes nothing."""
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import os
@@ -42,7 +43,7 @@ def release(folder, version, code=0):
 
 def install(folder, prefix, script=None, **environment):
     """Pipe the script into sh as the guide says, with the files of a local folder."""
-    done = subprocess.run(["sh"], input=(folder / "install.sh").read_bytes() if script is None else script, capture_output=True,
+    done = subprocess.run(["sh"], input=(folder / "install.sh").read_bytes() if script is None else script, capture_output=True, cwd=folder.parent,
                           env={"PATH": os.environ["PATH"], "HOME": str(prefix), "BREWDOC_BASE_URL": folder.as_uri(),
                                "BREWDOC_PREFIX": str(prefix), **environment}, timeout=60)
     return done.returncode, done.stdout.decode(), done.stderr.decode()
@@ -83,23 +84,44 @@ def test_failed_installation_leaves_nothing_and_a_failed_update_keeps_the_old_ve
     damage, code, message = FAILURES[failure]
     good, bad = release(tmp_path / "good", "1.0.0"), release(tmp_path / "bad", "2.0.0", code)
     damage(bad)
-    empty, used = tmp_path / "empty", tmp_path / "used"
+    empty, used = tmp_path / "new/empty", tmp_path / "used"
     # WHEN the bad one is installed first and as an update
     first = install(bad, empty)
     before = install(good, used)
     update = install(bad, used)
     # THEN nothing remains of it, and the working version stays complete
-    assert ([(row[0], message in row[2]) for row in (first, update)], empty.exists(), before[0], tree(used)) == (
+    assert ([(row[0], message in row[2]) for row in (first, update)], empty.parent.exists(), before[0], tree(used)) == (
         [(1, True)] * 2, False, 0, installed("1.0.0", used)), f"{failure}: {first} {before} {update}"
 
 
-def test_installation_is_replaced_by_the_new_version_and_repeated_without_a_trace(tmp_path):
-    # GIVEN two good releases
+@pytest.mark.parametrize("spelling", ["{}/prefix", "{}/prefix/", "prefix", "./new/../prefix/"])
+def test_installation_is_replaced_by_the_new_version_and_repeated_without_a_trace(tmp_path, spelling):
+    # GIVEN two good releases and one folder, written in full, relative or with a slash at the end
     old, new, prefix = release(tmp_path / "old", "1.0.0"), release(tmp_path / "new", "2.0.0"), tmp_path / "prefix"
     # WHEN the first is installed and the second one twice
-    codes = [install(folder, prefix)[0] for folder in (old, new, new)]
+    codes = [install(folder, spelling.format(tmp_path))[0] for folder in (old, new, new)]
     # THEN only the second version is there
     assert (codes, tree(prefix)) == ([0] * 3, installed("2.0.0", prefix)), "an update must leave no old or temporary file"
+
+
+def test_parallel_installations_always_leave_one_working_program(tmp_path):
+    # GIVEN one release, and one folder whose lock another installation holds
+    folder, held = release(tmp_path / "files", "1.0.0"), tmp_path / "held"
+    lock = held / "lib/.brewdoc.lock"
+    lock.mkdir(parents=True)
+    refused = "brewdoc install: another installation is running. If not, remove {}/lib/.brewdoc.lock\n".format
+    # WHEN it is installed there, and in each of 6 rounds 4 times at once into a new folder
+    waiting = install(folder, held)
+    foreign, trees = [], []
+    for number in range(6):
+        prefix = tmp_path / f"round{number}"
+        with ThreadPoolExecutor(4) as pool:
+            answers = list(pool.map(lambda _: install(folder, prefix), range(4)))
+        foreign += [row for row in answers if row[0] and row != (1, "", refused(prefix))]
+        trees.append(tree(prefix) == installed("1.0.0", prefix))
+    # THEN only the lock refuses an installation, and every round ends with the complete program alone
+    assert (waiting, tree(held), foreign, trees) == ((1, "", refused(held)), {"lib": None, "lib/.brewdoc.lock": None}, [], [True] * 6), \
+        "installations at the same time must not destroy each other"
 
 
 def test_nothing_starts_until_the_whole_script_has_arrived(tmp_path):
