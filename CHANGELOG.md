@@ -6,30 +6,44 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 
 ## 0.13.0 (draft, not released)
 
-- Scripts of a web page may send [their own headers and `HEAD`](docs/web-javascript.md#requests-of-scripts), to other sites only with permission. Never cookies, logins or changes: a request that asks for cookies goes out without them.
-- A web page may need 150 requests instead of 100. An oversized data answer no longer costs the whole page.
-- With `--url`, broken answers also count against the limit of 32 MiB, and headers have [limits of their own](docs/limits.md#web-addresses).
-- Addresses whose path starts with `//` are requested as written.
-- `first_cause` in the receipt names [what stopped a web page first](docs/web-javascript.md#the-first-cause). A page that still shows `Loading`, also in German, French, Spanish, Portuguese or Russian, is `partial`, also a short one whose scripts did not start.
-- Scripts no longer make a web page worse: if they remove its content, you get the page as loaded, its summary or an earlier state. Content beside an error message stays. [Which page wins](docs/web-javascript.md#which-page-wins) is documented.
-- An empty page whose scripts show only an error message, a cookie notice, share links or navigation gives its summary for search engines, or is [refused by that name](docs/web.md#when-a-page-is-refused).
-- The text of closed `<details>` is printed also after scripts ran.
-- A web page without readable text, or with only `Loading...` beside its menu, starts its scripts. A captcha address in the settings of a page no longer refuses it, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
-- Scripts of a web page may change built-in functions, and `window` is the global object, as in a browser. More framework pages start. `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#what-happens-when-something-fails).
-- Pages built with Lit show the data that they request. Custom elements start inside other components, and events go through slots. Shadow trees that a server sends are shown once scripts ran. Events, child lists, `select`, SVG names and parsed fragments behave as in a browser, import maps work, and a listener that fails does not stop the others.
-- Pages with the common library core-js no longer lose the class names of their elements.
-- Pages with an old SVG link (`xlink:href`) and data that a server packs twice with gzip are read.
-- Short animations finish: numbers that count up, also with an interval, and parts that fade in show their last state.
-- Angular, Alpine, Stencil, SvelteKit and htmx pages show the data that they request. Lists that load more at their end show five more parts.
-- Scripts format money, percent, dates, plurals and relative times in English, such as `$1,234.50`. [Other languages and time zones](docs/web-javascript.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
+Many more web pages that need scripts show their content, others still fail. [How many](docs/web-javascript.md#the-engine)
+
+**Look at these first, they can change your results**
+
+- `--article` also leaves out link lists, rows of cards below an article, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. [Rules](docs/formats/html.md#options) and [scores](docs/benchmarks.md#which-tool-finds-the-main-text-of-a-saved-web-page)
+- `--article` uses the whole page when it finds less than half of the text, or when more long paragraphs stand outside the main part. `article_fallback` is then `true`. The new `article_share` is the share of the text that was kept.
+- `--article` shows text that React sites send hidden, at the place where the site puts it.
+- If scripts remove the content of a web page, you get the page as loaded, an earlier state or its summary for search engines. [Which page wins](docs/web-javascript.md#which-page-wins)
+- An empty page whose scripts show only an error message, a cookie notice, share links or navigation gives its summary, or is [refused by that name](docs/web.md#when-a-page-is-refused). Content beside an error message stays.
+- More web pages start their scripts: those without readable text, and those that show only `Loading...`, also beside a menu.
+- More web pages are `partial`: those that still show `Loading`, also in German, French, Spanish, Portuguese or Russian, and those whose scripts wait for a worker, a database or a font.
+- `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#why-a-capture-is-partial).
+- Fewer web pages are refused as a captcha: its address in the settings of a page does not count, nor does a reCAPTCHA that only rates visits beside 200 characters of text.
+- After scripts ran, the text of closed `<details>` is printed too.
+
+**Web pages with scripts**
+
+- `first_cause` in the receipt names [what stopped a page first](docs/web-javascript.md#the-first-cause).
+- Pages built with Angular, Alpine, Lit, Stencil, SvelteKit or htmx show the data that they request. Components work inside other components, and the content that a server puts into them is shown.
+- Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests. They may change built-in functions, and they read web addresses as in a browser.
+- Scripts may send [their own headers](docs/web-script-reference.md#requests-of-scripts), to other sites only with permission. Cookies and logins are never sent: a request that asks for cookies goes out without them.
+- Scripts format numbers, money, dates and plurals in English, such as `$1,234.50`. [Other languages and time zones](docs/web-script-reference.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
+- Numbers that count up and parts that fade in show their last state. Lists that load more at their end show up to five more parts.
 - Pages with random numbers give the same Markdown each time.
-- More web pages start, because scripts find [the names they ask for](docs/web-javascript.md#what-scripts-can-use), such as `HTMLDocument`, `HTMLDivElement`, `screen`, `ReadableStream` and `Intl.Locale`, form fields, table rows, keyboard events, `FormData` and `CSS.supports`, and answers as streams.
-- A web page whose scripts wait for a worker, a database or a font is `partial`.
-- Scripts read web addresses as browsers do, also with spaces and letters such as `é`.
-- Scripts of a web page may use more: 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256).
+- Pages with the library core-js keep the class names of their elements. Pages with old SVG links (`xlink:href`) and data packed twice with gzip are read.
+
+**Limits**
+
+- A web page may need 150 requests instead of 100. Broken answers now count against the 32 MiB in total. A data answer that is too large no longer costs the whole page.
+- Scripts may use 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256). [All limits](docs/limits.md#scripts)
 - A script that calls itself without end gets an error, as in a browser. Before, the whole page was refused.
-- `--article` leaves out link lists, cards, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It shows hidden text of React sites, at the place where the site puts it.
-- `--article` uses the whole page when it finds less than half of the text. Receipt: `article_share`, the share kept.
+- With `--url`, the headers of an answer are [limited too](docs/limits.md#web-addresses). Addresses whose path starts with `//` are requested as written.
+
+**Installation**
+
+- Containers and servers without Python: [`install.sh`](INSTALL.md#containers) installs BrewDoc with one line on Debian, Ubuntu, Alpine, Amazon Linux and AlmaLinux. Or copy the program from the image `ghcr.io/kochetkov-ma/brewdoc`.
+- Downloads and npm packages for Linux ARM64 and for Alpine, x64 and ARM64. [Platforms](INSTALL.md#platforms)
+- `brewdoc --self-check` also runs a script of a web page. If BrewDoc finds no folder for temporary files, it says so.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
 
