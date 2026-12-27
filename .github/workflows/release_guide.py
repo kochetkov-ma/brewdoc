@@ -90,7 +90,7 @@ def admit(checkout: Path, native_path: Path, npm_path: Path, phase: str,
     if (native_path.parent / "SHA256SUMS").read_text(encoding="ascii") != "\n".join(checksums) + "\n":
         raise ValueError("Guide native checksum inventory differs")
     npm_policy = policy["npm"]
-    if set(npm_policy["packages"]) != {"linux-x64", "macos-arm64"}:
+    if not set(npm_policy["packages"]) <= {name for name, row in policy["targets"].items() if row["archive"] == "tar.gz"}:
         raise ValueError("Guide npm target set differs")
     if (npm.get("schema"), npm.get("version"), npm.get("source_sha"), npm.get("node"), npm.get("npm")) != (
             1, version, source, npm_policy["node"], npm_policy["npm"]):
@@ -168,13 +168,14 @@ def render(facts: dict) -> str:
     base = f"{REPOSITORY}/releases/download/v{version}"
     condition = ("Staged release. Install commands and downloads apply after publication and verification.\n\n"
                  if facts["phase"] == "staged" else "")
-    npm = ("npm/npx: Linux x64/glibc and macOS ARM64.\n\n"
+    *names, last = [policy["targets"][target]["label"] for target in policy["npm"]["packages"]]
+    names = ", ".join(names) + (" and " if names else "") + last
+    npm = (f"npm/npx: {names}.\n\n"
            f"```sh\nnpm install --global brewdoc@{version}\n"
            f"npx --yes --package brewdoc@{version} brewdoc --self-check\n```\n\n"
            if facts["phase"] == "public" else "npm/npx availability awaits public verification.\n\n")
-    labels = {"linux-x64": "Linux x64/glibc", "windows-x64": "Windows x64", "macos-arm64": "macOS ARM64"}
     downloads = " | ".join(
-        f"[{labels[target]}]({base}/{record['archive']['filename']})" for target, record in facts["targets"].items())
+        f"[{policy['targets'][target]['label']}]({base}/{record['archive']['filename']})" for target, record in facts["targets"].items())
     return f'''[Release notes](#user-content-release-notes) | [Installation](#user-content-installation) | [Downloads](#user-content-downloads) | [Documentation](#user-content-documentation)
 
 <a name="release-notes"></a>
@@ -209,7 +210,7 @@ Standalone bundles include Python. Extract the archive and keep the complete dir
 
 {downloads}
 
-Verify [SHA256SUMS]({base}/SHA256SUMS).
+Verify [SHA256SUMS]({base}/SHA256SUMS). On Linux and macOS [install.sh]({base}/install.sh) downloads, checks and installs the right one.
 
 <a name="documentation"></a>
 ## Documentation
@@ -220,7 +221,8 @@ Verify [SHA256SUMS]({base}/SHA256SUMS).
 
 def render_homebrew(facts: dict) -> str:
     """Render only public Unix bundle identities, without a second dependency graph."""
-    if facts["phase"] != "public" or set(facts["targets"]) != {"linux-x64", "windows-x64", "macos-arm64"}:
+    # Published releases keep the targets that they had, so only the two of the formula are required.
+    if facts["phase"] != "public" or not {"linux-x64", "macos-arm64"} <= set(facts["targets"]):
         raise ValueError("Homebrew requires admitted public native targets")
     version, source = facts["version"], facts["source_sha"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[0-9a-f]{40}", source):
@@ -302,7 +304,7 @@ def check_document(name: str, text: str, version: str, policy: dict, *, maintain
     """Refuse a page with versions, addresses or files of another release and name each of them."""
     assets = {f"brewdoc-{version}-{target}.{facts['archive']}" for target, facts in policy["targets"].items()}
     assets.update({f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz",
-                   "SHA256SUMS", "binaries.json", "npm-manifest.json", "release-manifest.json"})
+                   "SHA256SUMS", "binaries.json", "npm-manifest.json", "release-manifest.json", "install.sh"})
     assets.update(f"{name}-{version}.tgz" for name in (*policy["npm"]["packages"].values(), policy["npm"]["name"]))
     number = r"(\d+\.\d+\.\d+)"
     # Saved benchmark results stay at the version that they measured.

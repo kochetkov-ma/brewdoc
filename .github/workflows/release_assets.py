@@ -23,8 +23,8 @@ import stat
 
 REPOSITORY = "kochetkov-ma/brewdoc"
 CHECKOUT = Path(__file__).resolve().parents[2]
-TARGETS = ("linux-x64", "windows-x64", "macos-arm64")
-NPM_TARGETS = ("linux-x64", "macos-arm64")
+POLICY = json.loads((CHECKOUT / ".github/distribution.json").read_text(encoding="utf-8"))
+TARGETS, NPM_TARGETS = tuple(POLICY["targets"]), tuple(POLICY["npm"]["packages"])
 MAX_ASSET = 512 * 1024 * 1024
 CONTROLS = {"release-manifest.json", "SHA256SUMS", "staged-body.md"}
 CI_ARTIFACTS = ("ci-dist", "ci-native-assets", "ci-npm-release",
@@ -264,7 +264,7 @@ def prepare(checkout: Path, bundle: Path, native: Path, output: Path, body: Path
             npm: Path | None = None, producer_record: Path | None = None) -> dict:
     """Reuse artifact admission, then seal the exact upload set and draft body."""
     if npm is None:
-        raise ValueError("The new release requires all three npm packages")
+        raise ValueError("The new release requires every npm package")
     packages = helper("verify_install")
     producer = read_json(bundle / "ci-package/manifest.json")
     packages.verify_manifest(bundle, producer)
@@ -317,8 +317,10 @@ def prepare(checkout: Path, bundle: Path, native: Path, output: Path, body: Path
     if {path.name for path in npm.iterdir()} != {path.name for path in npm_paths}:
         raise ValueError("npm aggregate has unexpected files")
     paths.extend(npm_paths)
+    script = installer(version, binaries["targets"])
     assets = {path.name: identity(path) for path in paths}
-    if len(assets) != len(paths) or set(assets).intersection(CONTROLS):
+    assets["install.sh"] = {"bytes": len(script), "sha256": hashlib.sha256(script).hexdigest()}
+    if len(assets) != len(paths) + 1 or set(assets).intersection(CONTROLS):
         raise ValueError("Release asset names collide")
     staged_body = identity(body)
     body.read_text(encoding="utf-8")
@@ -333,11 +335,21 @@ def prepare(checkout: Path, bundle: Path, native: Path, output: Path, body: Path
     output.mkdir(parents=True, exist_ok=False)
     for path in paths:
         shutil.copyfile(path, output / path.name)
+    (output / "install.sh").write_bytes(script)
     shutil.copyfile(body, output / "staged-body.md")
     write_json(output / "release-manifest.json", manifest)
     (output / "SHA256SUMS").write_text(checksums(assets), encoding="ascii")
     admit(output, manifest["tag"], source_sha, inspection=inspection)
     return manifest
+
+
+def installer(version: str, records: dict) -> bytes:
+    """Build the version, the targets of the one table and the archive hashes into the install script."""
+    rows = [" ".join((name, row["system"], row["machine"], row.get("libc", "-"), row.get("minimum_libc", "-"),
+                      records[name]["archive"]["sha256"]))
+            for name, row in POLICY["targets"].items() if name in records and row["archive"] == "tar.gz"]
+    script = Path(__file__).with_name("install.sh").read_text(encoding="utf-8")
+    return script.replace("@VERSION@", version).replace("@TARGETS@", "\n".join(rows)).encode("utf-8")
 
 
 def checksums(assets: dict) -> str:
@@ -408,7 +420,7 @@ def admit(folder: Path, tag: str, source_sha: str, *, inspection: dict | None = 
     """Require the sealed complete set before every remote operation."""
     manifest = read_json(folder / "release-manifest.json")
     if manifest.get("npm") is not True:
-        raise ValueError("The new release requires all three npm packages")
+        raise ValueError("The new release requires every npm package")
     if (manifest["schema"], manifest["repository"], manifest["tag"], manifest["source_sha"]) != (
             1, REPOSITORY, tag, source_sha) or tag != "v" + manifest["version"]:
         raise ValueError("Release tag, repository or source differs")
@@ -419,7 +431,7 @@ def admit(folder: Path, tag: str, source_sha: str, *, inspection: dict | None = 
         raise ValueError("Sealed native aggregate identity differs")
     version = manifest["version"]
     inspection = release_inspection(manifest, inspection=inspection)
-    names = {f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz", "binaries.json"}
+    names = {f"brewdoc-{version}-py3-none-any.whl", f"brewdoc-{version}.tar.gz", "binaries.json", "install.sh"}
     builder = helper("build_standalone")
     for target in TARGETS:
         record = binaries["targets"][target]
@@ -448,6 +460,8 @@ def admit(folder: Path, tag: str, source_sha: str, *, inspection: dict | None = 
         raise ValueError("Release directory has missing or unexpected files")
     if {name: identity(folder / name) for name in assets} != assets:
         raise ValueError("Release asset bytes changed")
+    if (folder / "install.sh").read_bytes() != installer(version, binaries["targets"]):
+        raise ValueError("Sealed install script differs from its archives")
     if identity(folder / "staged-body.md") != manifest["body"]:
         raise ValueError("Staged release body changed")
     if (folder / "SHA256SUMS").read_text(encoding="ascii") != checksums(assets):
@@ -472,7 +486,7 @@ def release_state(folder: Path, manifest: dict, *, missing: bool = False,
                   release_id: int | None = None) -> tuple[dict | None, dict]:
     """Reject foreign releases and unexpected, duplicate or differently sized assets."""
     if manifest.get("npm") is not True:
-        raise ValueError("The new release requires all three npm packages")
+        raise ValueError("The new release requires every npm package")
     tag_preflight(manifest)
     release = api(f"releases/tags/{manifest['tag']}", missing=True)
     if release is None:
@@ -748,7 +762,7 @@ def native_report(report: dict, native: dict, source_sha: str, version: str, tar
     if builder.verification_scope(report) != scope:
         raise ValueError("Native consumer verification scope differs")
     wanted = {"schema": 1, "verdict": "PASS", "source_sha": source_sha, "version": version,
-              "target": target, "archive_sha256": native["archive"]["sha256"], "self_check": 38,
+              "target": target, "archive_sha256": native["archive"]["sha256"], "self_check": helper("verify_install").SELF_CHECKS,
               "probes": [row["probe"] for row in native["probes"]],
               "fixtures": [{"path": row["path"], "markdown_sha256": row["markdown_sha256"]} for row in native["oracle"]]}
     if {key: report.get(key) for key in wanted} != wanted:
@@ -798,13 +812,13 @@ def npm_report(report: dict, target: str, manifest: dict, native: dict, npm: dic
     if {key: report.get(key) for key in expected} != expected or set(report["consumers"]) != consumers:
         raise ValueError("npm public consumer identity differs")
     package = next(row["metadata"]["name"] for row in npm["packages"] if row.get("target") == target)
-    wanted = {"self_check": 38, "selected_package": package, "atomic_refusal": True,
+    wanted = {"self_check": helper("verify_install").SELF_CHECKS, "selected_package": package, "atomic_refusal": True,
               "fixtures": [{"path": row["path"], "markdown_sha256": row["markdown_sha256"]} for row in native["oracle"]]}
     for name, consumer in report["consumers"].items():
         check_report_inspection(consumer, packet)
         if scope == "smoke":
             epub = next(row for row in native["probes"] if row["probe"] == "epub2")
-            smoke = {"self_check": 38, "selected_package": package, "fixtures": [],
+            smoke = {"self_check": helper("verify_install").SELF_CHECKS, "selected_package": package, "fixtures": [],
                      "probes": [{"probe": "epub2", "path": epub["path"], "markdown_sha256": epub["markdown_sha256"]}]
                          if name == "global" else []}
             if {key: consumer.get(key) for key in smoke} != smoke:
@@ -830,26 +844,23 @@ def admit_public(folder: Path, manifest: dict, evidence: Path, *, inspection: di
     release, assets = verify_public(folder, manifest)
     inspection = release_inspection(manifest, inspection=inspection)
     if {path.name for path in evidence.iterdir() if path.is_dir()} != set(TARGETS):
-        raise ValueError("Public acceptance requires exactly three native report directories")
+        raise ValueError("Public acceptance requires exactly one native report directory per target")
     binaries = read_json(folder / "binaries.json")
     npm = read_json(folder / "npm-manifest.json")
     for target in TARGETS:
         native = binaries["targets"][target]
         native_evidence(evidence / target, target, manifest, native, release, assets, inspection=inspection)
-    for target in NPM_TARGETS:
-        native = binaries["targets"][target]
-        npm_evidence(evidence / target, target, manifest, native, npm, inspection=inspection)
     pypi_public(folder, manifest)
     if inspection is not None:
         pypi_inspection(evidence, manifest, inspection=inspection)
-    if helper("build_npm").verification_scope(npm) == "smoke":
-        expected_registry = {"schema": 1, "verdict": "PASS", "version": manifest["version"],
-                             "source_sha": manifest["source_sha"], "verification_scope": "smoke",
-                             "packages": {row["metadata"]["name"]: row["integrity"] for row in npm["packages"]}}
-        if read_json(evidence / "npm-public-registry.json") != expected_registry:
+    builder = helper("build_npm")
+    if builder.verification_scope(npm) == "smoke":
+        if read_json(evidence / "npm-public-registry.json") != builder.registry_evidence(npm):
             raise ValueError("Central public npm byte evidence differs")
     else:
-        helper("build_npm").check_public(folder)
+        builder.check_public(folder)
+    for target in NPM_TARGETS:
+        npm_evidence(evidence / target, target, manifest, binaries["targets"][target], npm, inspection=inspection)
     consumers = {target: {"native": "PASS"} for target in TARGETS}
     for target in NPM_TARGETS:
         consumers[target].update({"npm": "PASS", "npx": "PASS"})
@@ -922,6 +933,9 @@ def main(argv: list[str] | None = None) -> int:
     reuse.add_argument("--output", type=Path, required=True)
     reuse.add_argument("--tag", required=True)
     reuse.add_argument("--source-sha", required=True)
+    script = commands.add_parser("installer", allow_abbrev=False)
+    script.add_argument("--native", type=Path, required=True, help="folder with the manifest.json of one target")
+    script.add_argument("--output", type=Path, required=True)
     scope = commands.add_parser("ci-scope", allow_abbrev=False)
     scope.add_argument("--checkout", type=Path, required=True)
     scope.add_argument("--base", required=True)
@@ -948,6 +962,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if arguments.operation == "reuse-ci":
         reuse_ci(arguments.checkout, arguments.output, arguments.tag, arguments.source_sha)
+        return 0
+    if arguments.operation == "installer":
+        record = read_json(arguments.native / "manifest.json")
+        arguments.output.write_bytes(installer(record["version"], {record["target"]: record}))
         return 0
     if arguments.operation == "ci-scope":
         selected = ci_scope(arguments.checkout, arguments.base, arguments.head)

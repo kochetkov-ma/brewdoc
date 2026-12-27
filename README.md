@@ -16,6 +16,8 @@ python -m pip install "brewdoc==0.12.1"
 
 You need Python 3.12 or newer. If pip refuses with `externally-managed-environment`, use [a folder of its own][install] or uv. With [uv](https://docs.astral.sh/uv/), pipx, npm, Homebrew or a download without Python: [all ways to install][install].
 
+**In a container** with Python use pip or [uvx][install]. The version after 0.12.1 adds one line without Python for Debian, Ubuntu, Amazon Linux, AlmaLinux and Alpine.
+
 ## Convert your first file
 
 ```sh

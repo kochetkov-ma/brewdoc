@@ -176,6 +176,18 @@ def test_failed_conversion_or_output_names_its_cause_without_a_temporary_path(mo
         b"previous output"), "conversion refusals must be explained without paths"
 
 
+def test_missing_temporary_folder_is_named_with_the_setting_that_repairs_it(monkeypatch):
+    # GIVEN a page and a system without a writable folder for temporary files
+    serve(htmlurl, monkeypatch, {PAGE: page_hop(STORY)})
+    monkeypatch.setattr(output.tempfile, "TemporaryDirectory", failing(lambda: OSError(errno.ENOENT, "No usable", SECRET)))
+    # WHEN the page is converted
+    code, receipt, _markdown = htmlurl._run_url(PAGE, render_js=False)
+    # THEN the refusal tells what to set and shows no path
+    assert (code, receipt["reason"], receipt["hint"], SECRET in json.dumps(receipt)) == (
+        1, "no folder for temporary files can be written", "Set TMPDIR to a folder that can be written.", False), \
+        "a read-only container must not read like a network problem"
+
+
 READERS = {
     "xls": ("spreadsheet unreadable: %s/a.xls: Workbook is password protected" % SECRET, "Workbook is password protected",
             "without a password"),

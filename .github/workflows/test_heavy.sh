@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 debian=python:3.12.16-trixie@sha256:6a5147c10864953ec4f0bfb231392018cf6eef451f6226a1355f8009864d4a31
-work=$(mktemp -d)
+# Docker on macOS may not see the usual folder for temporary files, but it sees the home folder.
+work=$(mktemp -d "$HOME/.brewdoc-heavy.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 git clone -q --depth 1 "file://$PWD" "$work/suite"
 echo "Checking the committed state $(git rev-parse --short HEAD) of $PWD"
@@ -53,12 +54,27 @@ heavy_here() {
   uv run --locked pytest -q -n $((processors > 8 ? processors - 6 : 2)) -m heavy
 }
 
-uv build -q --wheel --no-sources --out-dir "$work/dist" "$work/suite"
+# shellcheck disable=SC2329  # start() calls it.
+install_script() {
+  local scripts=$work/build/.github/workflows image=
+  case $1 in linux-*) image=$debian ;; esac
+  bash "$scripts/build_alpine.sh" "$1" "$work" "$work/$1" --smoke "$image"
+  bash "$scripts/test_install_script.sh" "$work/$1"
+}
+
+uv build -q --no-sources --no-create-gitignore --out-dir "$work/dist" "$work/suite"
 machine=$(uname -m)
 container=${machine/arm64/aarch64}
 start wheel-host bash "$work/suite/.github/workflows/test_js_wheel.sh" "$work/dist" "$machine" host
 start wheel-alpine bash "$work/suite/.github/workflows/test_js_wheel.sh" "$work/dist" "$container" alpine
 start wheel-debian bash "$work/suite/.github/workflows/test_js_wheel.sh" "$work/dist" "$container" debian
+if [ "$container" = aarch64 ]; then
+  # A copy of its own, because the Debian suite must not get the Python environment of this system.
+  git clone -q "$work/suite" "$work/build"
+  (cd "$work/build" && uv sync -q --locked && uv run -q --no-project --python 3.12.16 python .github/workflows/verify_install.py prepare --smoke --bundle "$work")
+  start install-linux-arm64 install_script linux-arm64
+  start install-alpine-arm64 install_script alpine-arm64
+fi
 finish
 # macOS and the Docker machine have separate memory, so these two cannot change each other's worker limits.
 start heavy-host heavy_here

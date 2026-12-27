@@ -10,6 +10,8 @@ import pytest
 
 import brewdoc
 from brewdoc import cli
+from brewdoc.htmljs import JSUnavailableError
+from test_html_url import failing
 from test_install_verification import (CHECKOUT, PROJECT_VERSION, complete_inspection_packet, pack_script,
                                        public_api_case, refusal, run_oracle, sealed_pair, verification)
 
@@ -198,4 +200,32 @@ def test_shipped_self_check_runs_every_newer_format_and_fails_when_they_break(mo
     assert (code, broken, [line.partition(":")[0] for line in lines]) == (
         1, [".md", ".txt", ".odt", ".odp", ".eml"],
         ["FAIL Unicode formats write exact UTF-8 and text keeps its source bytes", "self-check"]), "a broken format must fail the shipped check"
-    assert lines[-1] == "self-check: FAIL (38 checks)", "installers compare this exact count"
+    assert lines[-1] == "self-check: FAIL (39 checks)", "installers compare this exact count"
+
+
+LATE = "a page script with a timer adds its text"
+DELAYED = {
+    "scripts do not run": ("htmljs.render", lambda source, *_arguments, **_options: {"html": source, "capture_status": "partial"},
+                           [f"FAIL {LATE}: got ('partial', 0, ['Loading']) want ('settled', 0, ['Delayed text'])",
+                            "self-check: FAIL (39 checks)"]),
+    "engine is missing": ("htmljs._check_runtime", failing(lambda: JSUnavailableError("JS runtime unavailable")),
+                          ["FAIL JS runtime unavailable", "self-check: FAIL (38 checks)"]),
+    "unsupported system": ("selfcheck.SCRIPT_SYSTEMS", set(),
+                           ["scripts of web pages are not supported on this system", "self-check: ok (38 checks)"]),
+    "no temporary folder": ("output.tempfile.TemporaryDirectory", failing(lambda: OSError("No usable temporary directory")),
+                            ["FAIL no folder for temporary files can be written. Set TMPDIR to a folder that can be written.",
+                             "self-check: FAIL (6 checks)"]),
+}
+
+
+@pytest.mark.parametrize("case", DELAYED)
+def test_the_self_check_proves_delayed_scripts_or_names_what_is_missing(monkeypatch, capsys, case):
+    # GIVEN an installation whose script worker, system or temporary folder does not work
+    import brewdoc.selfcheck as shipped
+
+    name, value, expected = DELAYED[case]
+    monkeypatch.setattr("brewdoc." + name, value)
+    # WHEN the package checks itself
+    code = shipped.self_check()
+    # THEN only an unsupported system passes, and the output says so
+    assert (code, capsys.readouterr().out.splitlines()) == (0 if "ok" in expected[-1] else 1, expected), "static text must not hide broken scripts"

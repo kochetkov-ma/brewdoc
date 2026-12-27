@@ -17,13 +17,17 @@ from urllib.request import Request
 
 import pytest
 
+from table_contract import outcomes, refusal
+
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("build_npm", ROOT / ".github/workflows/build_npm.py")
 NPM = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NPM)
 LINUX, MACOS, MAIN = "brewdoc-linux-x64-glibc", "brewdoc-darwin-arm64", "brewdoc"
+ARM, ALPINE = "brewdoc-linux-arm64-glibc", "brewdoc-linux-x64-musl"
 FULL_LIST, SHORT_LIST = "application/json", "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*"
-SELF_CHECK = ("self-check: ok (38 checks)" + os.linesep).encode()
+SELF_CHECK = ("self-check: ok (39 checks)" + os.linesep).encode()
+NEXT = "RELEASING.md says what to do under New npm names"
 
 
 def refusals(cases, operation):
@@ -178,6 +182,40 @@ def test_other_bytes_at_the_url_of_npm_users_stop_the_release_before_the_main_pa
         "Existing npm version integrity differs", [LINUX, MACOS], ["unique", "plain"]), "npm users would install these bytes"
 
 
+NAMES = {
+    "ready": ({}, "no refusal"),
+    "name that anyone can take": ({ARM: None}, f"npm names are not ready: {ARM} does not exist. {NEXT}"),
+    "names of somebody else": ({ARM: ["other"], ALPINE: ["owner", "other"]}, f"npm names are not ready: {ARM} belongs to other, {ALPINE} belongs to other, owner. {NEXT}"),
+    "no answer for the main package": ({MAIN: None}, "npm shows no owner of brewdoc"),
+}
+
+
+def test_a_release_starts_only_when_the_owner_of_the_main_package_has_every_name(monkeypatch):
+    # GIVEN a registry with one owner of all names, except for the changes of each row
+    def check(changes):
+        """Return the refusal of one registry state and require exactly one read of every name."""
+        owners, reads = {name: ["owner"] for name in (MAIN, *NPM.PACKAGES.values())} | changes, []
+
+        def request(url, timeout):
+            """Answer the full package list, or 404 for a name that npm does not have."""
+            name = NPM.urllib.parse.urlparse(url.full_url).path[1:]
+            reads.append((url.get_method(), name))
+            if owners[name] is None:
+                raise HTTPError(url.full_url, 404, "Not Found", None, None)
+            return http_response(json.dumps({"name": name, "maintainers": [{"name": owner} for owner in owners[name]]}).encode())
+
+        monkeypatch.setattr(NPM.urllib.request, "urlopen", request)
+        monkeypatch.setattr(NPM.sys, "argv", ["build_npm.py", "check-names"])
+        answer = refusal(NPM.main)
+        assert reads == [("GET", name) for name in owners], "each name is read once, and nothing is written"
+        return answer
+
+    # WHEN the names are checked before the tag
+    actual, expected = outcomes(NAMES, check)
+    # THEN every name that is free or belongs to others stops the release
+    assert actual == expected, "PyPI must not be published when npm users could get a foreign program"
+
+
 def npm_failure(code, summary="CANARY_SECRET"):
     """Return npm's own error answer for a failed upload."""
     payload = json.dumps({"error": {"code": code, "summary": summary}}).encode()
@@ -212,7 +250,9 @@ def test_package_that_npm_already_holds_never_fails_the_release(tmp_path, regist
 
 @pytest.mark.parametrize("answer,error,message,cause,ended", [
     (npm_failure("E401"), RuntimeError,
-     "npm publish failed (1); code=E401; cause=authentication-rejected; authenticated output was suppressed", "None", 240),
+     "npm refused " + MACOS + " (npm publish failed (1); code=E401; cause=authentication-rejected; authenticated output was suppressed). "
+     "The main package was not published: its users would get nothing or a foreign program under these names. "
+     "RELEASING.md says what to do under New npm names", "None", 240),
     (npm_failure("E503"), ValueError, "Published npm version is absent from the registry: " + MACOS,
      "npm publish failed (1); code=E503; cause=registry-unavailable; authenticated output was suppressed", 1440),
 ], ids=["refused", "unavailable"])
@@ -284,6 +324,33 @@ def test_main_package_stays_unpublished_while_a_platform_is_not_public(tmp_path,
     # THEN the release stops before the package that depends on it
     assert (str(failure.value), [name for name, _public in registry.uploads], registry.clock.now) == (
         "Published npm version is absent from the registry: " + LINUX, [LINUX, MACOS], 1200), "main must never precede a platform"
+
+
+def test_main_package_never_names_a_package_that_npm_refused(tmp_path, registry):
+    # GIVEN two new packages: npm refuses both in the first run, and one again because its name has another owner meanwhile
+    registry.records.update({name: package_record(name) for name in (ARM, ALPINE)} | {MAIN: registry.records.pop(MAIN)})
+    registry.delays.update({ARM: 30, ALPINE: 30})
+    registry.tarballs.update({name: b"tarball of " + name.encode() for name in (ARM, ALPINE)})
+    runs = {"refused": {ARM: "E404", ALPINE: "E403"}, "name of somebody else": {ARM: "E403"}, "allowed": {}}
+    actual = {}
+    # WHEN the publish job runs and is repeated
+    for name, codes in runs.items():
+        registry.failures.update({package: (False, npm_failure(code)) for package, code in codes.items()})
+        first, answer = len(registry.uploads), "published"
+        try:
+            NPM.publish(tmp_path)
+        except RuntimeError as error:
+            answer = str(error)
+        actual[name] = (answer, [package for package, _public in registry.uploads[first:]])
+    # THEN no main package leads npm users to a name that anyone can take, and one run names every refused package
+    refused = ("npm refused {}. The main package was not published: its users would get nothing or a foreign program under these names. "
+               "RELEASING.md says what to do under New npm names").format
+    reason = "{} (npm publish failed (1); code={}; cause={}; authenticated output was suppressed)".format
+    arm, alpine = (reason(package, "E403", "registry-forbidden") for package in (ARM, ALPINE))
+    assert actual == {
+        "refused": (refused(reason(ARM, "E404", "registry-not-found") + ", " + alpine), [LINUX, MACOS, ARM, ALPINE]),
+        "name of somebody else": (refused(arm), [ARM, ALPINE]), "allowed": ("published", [ARM, MAIN])}, (
+        "only a run in which npm has every platform sends the main package")
 
 
 def public_answers():
@@ -557,10 +624,15 @@ def test_package_metadata_fixes_versions_platforms_and_the_node_range():
     main, linux = NPM.package_metadata("0.3.1"), NPM.package_metadata("0.3.1", "linux-x64")
     # THEN npm selects exactly one platform package of the same version
     assert {key: main[key] for key in ("engines", "optionalDependencies", "brewdocTargets")} == {
-        "engines": {"node": ">=24.21.0 <27"}, "optionalDependencies": {LINUX: "0.3.1", MACOS: "0.3.1"},
+        "engines": {"node": ">=24.21.0 <27"}, "optionalDependencies": dict.fromkeys(
+            [LINUX, MACOS, ARM, ALPINE, "brewdoc-linux-arm64-musl"], "0.3.1"),
         "brewdocTargets": {
             "linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc", "executable": "binary/brewdoc", "package": LINUX, "minimumLibc": "2.28"},
-            "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc", "package": MACOS}}}, "the launcher reads these values"
+            "macos-arm64": {"os": "darwin", "cpu": "arm64", "executable": "binary/brewdoc", "package": MACOS},
+            "linux-arm64": {"os": "linux", "cpu": "arm64", "libc": "glibc", "executable": "binary/brewdoc", "package": ARM, "minimumLibc": "2.28"},
+            "alpine-x64": {"os": "linux", "cpu": "x64", "libc": "musl", "executable": "binary/brewdoc", "package": ALPINE, "minimumLibc": "1.2.5"},
+            "alpine-arm64": {"os": "linux", "cpu": "arm64", "libc": "musl", "executable": "binary/brewdoc", "package": "brewdoc-linux-arm64-musl",
+                             "minimumLibc": "1.2.5"}}}, "the launcher reads these values"
     assert {key: linux[key] for key in ("name", "version", "os", "cpu", "libc")} == {
         "name": LINUX, "version": "0.3.1", "os": ["linux"], "cpu": ["x64"], "libc": ["glibc"]}, "npm filters by these values"
     with pytest.raises(ValueError, match="^Unsupported npm target: windows-x64$"):
@@ -579,10 +651,11 @@ def test_windows_archive_cannot_become_an_npm_package(tmp_path, monkeypatch):
     assert (tmp_path / "npm").exists() is False, "no npm folder is created"
 
 
-def platform_records(folder, *changes):
-    """Write both platform records of one version, with optional changes per platform."""
+def platform_records(folder, second=None):
+    """Write the platform records of one version, with an optional change of the second one."""
     records = []
-    for target, change in zip(NPM.PACKAGES, changes, strict=True):
+    for target in NPM.PACKAGES:
+        change = second or {} if target == "macos-arm64" else {}
         (folder / target).mkdir(parents=True)
         record = {"target": target, "filename": target + ".tgz", "version": "0.3.2", "source_sha": "a" * 40,
                   "metadata": NPM.package_metadata("0.3.2", target), "verification_scope": "smoke", **change}
@@ -592,9 +665,9 @@ def platform_records(folder, *changes):
     return records
 
 
-def test_npm_release_lists_linux_macos_and_the_main_package_in_publication_order(tmp_path, monkeypatch):
-    # GIVEN both accepted platform tarballs of one source
-    records = platform_records(tmp_path / "targets", {}, {})
+def test_npm_release_lists_every_platform_and_then_the_main_package(tmp_path, monkeypatch):
+    # GIVEN the accepted platform tarballs of one source
+    records = platform_records(tmp_path / "targets")
     main = {"filename": "brewdoc.tgz", "metadata": NPM.package_metadata("0.3.2")}
     checked = []
     monkeypatch.setattr(NPM, "release_version", lambda: "0.3.2")
@@ -602,11 +675,11 @@ def test_npm_release_lists_linux_macos_and_the_main_package_in_publication_order
     monkeypatch.setattr(NPM, "pack_directory", lambda folder, output, extra: {**main, **extra})
     # WHEN the release is assembled
     NPM.aggregate(tmp_path / "targets", tmp_path / "release")
-    # THEN the manifest binds version, source, tools and scope, and both tarballs were read again
+    # THEN the manifest binds version, source, tools and scope, and every tarball was read again
     shared = {"version": "0.3.2", "source_sha": "a" * 40, "verification_scope": "smoke"}
     assert (NPM.read_json(tmp_path / "release/npm-manifest.json"), checked) == (
         {"schema": 1, **shared, "node": NPM.NODE_VERSION, "npm": NPM.NPM_VERSION, "packages": [*records, {**main, **shared}]},
-        ["linux-x64.tgz", "macos-arm64.tgz"]), "the publisher follows this order"
+        [target + ".tgz" for target in NPM.PACKAGES]), "the publisher follows this order"
 
 
 def test_npm_release_refuses_platforms_that_do_not_belong_together(tmp_path, monkeypatch):
@@ -615,13 +688,13 @@ def test_npm_release_refuses_platforms_that_do_not_belong_together(tmp_path, mon
     changes = {"scope": {"verification_scope": "full"}, "source": {"source_sha": "b" * 40}, "metadata": {"metadata": {}},
                "same-target": {"target": "linux-x64"}}
     for name, change in changes.items():
-        platform_records(tmp_path / name, {}, change)
+        platform_records(tmp_path / name, change)
     # WHEN the release is assembled
     # THEN each disagreement stops it
     monkeypatch.setattr(NPM, "verify_tarball", lambda path, record: None)
     assert refusals({name: name for name in changes}, lambda name: NPM.aggregate(tmp_path / name, tmp_path / name / "release")) == {
         "scope": "npm target verification scopes differ", "source": "npm target versions or sources differ",
-        "metadata": "Platform package metadata differs", "same-target": "npm aggregation requires exactly two platform records"}, (
+        "metadata": "Platform package metadata differs", "same-target": "npm aggregation requires exactly one record of each platform"}, (
         "only one source with one scope makes a release")
 
 
@@ -719,7 +792,7 @@ def platform_tarball(path, *, version="0.7.1", packet=None, observed=None, membe
                   "brewdoc/brewdoc": {"kind": "file", "mode": 0o755, "bytes": len(binary), "sha256": NPM.digest(binary)},
                   "brewdoc/alias": {"kind": "symlink", "mode": 0o777, "target": "brewdoc"}}}
     verified = {"schema": 1, "verdict": "PASS", "target": "macos-arm64", "version": version, "source_sha": source_sha,
-                "archive_sha256": "a" * 64, "verification_scope": "smoke", "self_check": 38, "fixtures": [], "probes": ["epub2", "formula"]}
+                "archive_sha256": "a" * 64, "verification_scope": "smoke", "self_check": 39, "fixtures": [], "probes": ["epub2", "formula"]}
     if packet:
         native["inspection"], verified["inspection"] = packet, observed
     metadata = NPM.package_metadata(version, "macos-arm64")
@@ -819,7 +892,7 @@ def test_smoke_consumer_converts_only_the_sealed_epub_under_a_unicode_folder(tmp
     # THEN self-check and one conversion with its sealed name are the whole smoke run
     source = tmp_path / "Unicode café/sample.epub"
     assert (installed_cli.calls, source.read_bytes()) == ([["--self-check"], [str(source)]], b"synthetic book"), "no corpus file is needed"
-    assert result == {"self_check": 38, "selected_package": MACOS, "fixtures": [], "probes": [
+    assert result == {"self_check": 39, "selected_package": MACOS, "fixtures": [], "probes": [
         {"probe": "epub2", "path": "sample.epub", "markdown_sha256": row["markdown_sha256"]}]}, "the evidence names the seal"
 
 
@@ -855,7 +928,7 @@ def test_full_consumer_keeps_help_fixtures_and_the_untouched_output_of_a_refusal
     # THEN all four checks ran and are part of the evidence
     assert installed_cli.calls == [["--self-check"], ["--help"], [str(tmp_path / "fixture.epub")], [
         str(tmp_path / "malformed.epub"), "--out", str(tmp_path / "atomic refusal.md")]], "the full run stays complete"
-    assert result == {"self_check": 38, "selected_package": MACOS, "atomic_refusal": True, "help_sha256": NPM.digest(help_text),
+    assert result == {"self_check": 39, "selected_package": MACOS, "atomic_refusal": True, "help_sha256": NPM.digest(help_text),
                       "fixtures": [{"path": "fixture.epub", "markdown_sha256": row["markdown_sha256"]}]}, "the evidence names each check"
 
 
@@ -914,7 +987,7 @@ def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_prof
         NPM.write_json(folder / "native-manifest.json", native)
         return subprocess.CompletedProcess([], 0, str(folder / "package.json").encode(), b"")
 
-    helper = SimpleNamespace(verifier=lambda: SimpleNamespace(admit_inspection=lambda *unused, **options: "packet"),
+    helper = SimpleNamespace(verifier=lambda: SimpleNamespace(SELF_CHECKS=39, admit_inspection=lambda *unused, **options: "packet"),
                              probe_inspection_cli=lambda arguments, work, environment, packet: [arguments[0], work.name, packet])
     doubles = {"native_builder": lambda: helper, "run_npm": npm, "check_tools": lambda *unused: None,
                "public_record": lambda record, *, deadline=None: calls.append((record["metadata"]["name"], deadline)) or deadline is not None,
@@ -933,7 +1006,7 @@ def test_public_smoke_probe_checks_global_and_npx_with_the_whole_inspection_prof
         "smoke waits for the URL of npm users of its own two packages first and repeats no other platform or local installation")
     assert NPM.read_json(macos_consumer.output) == {
         **macos_consumer.evidence, "mode": "public", "target": "macos-arm64", "node": NPM.NODE_VERSION, "npm": NPM.NPM_VERSION,
-        "consumers": {"global": "brewdoc", "npx": {"self_check": 38, "selected_package": MACOS, "fixtures": [], "probes": [],
+        "consumers": {"global": "brewdoc", "npx": {"self_check": 39, "selected_package": MACOS, "fixtures": [], "probes": [],
                                                    "inspection": ["/node", "consumer-npx", "packet"]}},
         "signatures": {"verified_packages": 2, "verified_attestations": 2, "stdout_sha256": NPM.digest(outputs["audit"])},
         "cancellation": "brewdoc/bin/brewdoc.cjs"}, "the report names every check"

@@ -657,5 +657,5 @@ def test_the_self_check_names_a_missing_pdf_library(monkeypatch, capsys):
     # THEN it prints one FAIL line and its verdict instead of a traceback
     lines = capsys.readouterr().out.splitlines()
     assert (code, lines[0], len(lines), lines[1].startswith("self-check: FAIL (")) == (
-        1, "FAIL BrewDoc installation is incomplete: import of brewdoc._pdf_layout halted; None in sys.modules", 2, True), (
+        1, "FAIL BrewDoc installation is incomplete: import of brewdoc._pdf_layout halted; None in sys.modules. Reinstall BrewDoc.", 2, True), (
         "a broken installation must fail the self-check by name")

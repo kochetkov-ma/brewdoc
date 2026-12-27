@@ -39,6 +39,8 @@ WINDOWS_ENGINE = {
 SDIST_MARKDOWN = {"FORMATS.md", "INSTALL.md", "README.md"}
 # Reviewed byte limits: downloads by suffix, what --url adds to an installation, and a whole macOS ARM64 installation.
 PACKAGE_LIMITS = {".whl": 1_110_000, ".gz": 1_100_000}
+# Checks of `brewdoc --self-check`: every installer compares this exact count.
+SELF_CHECKS = 39
 URL_RUNTIME_LIMIT, INSTALLED_LIMIT = 10_000_000, 40_000_000
 UNICODE_ROUTES = {"html", "epub", "sheet", "text", "odt", "odp", "eml"}
 EPUB_INPUTS = {"tests/fixtures/epub/epubcheck-minimal.epub",
@@ -52,9 +54,12 @@ INSPECTION_SENTINEL = b"preserve existing output\n"
 INSPECTION_SOURCE_FILES = tuple("tests/" + name for name in (
     "test_documents.py", "test_extraction_regressions.py", "test_inspect_pdf.py", "test_biff.py",
     "test_biff12.py", "test_workbook_fidelity.py", "test_inspect_workbook.py", "test_inspection_acceptance.py"))
-TARGETS = {"linux-x64": ("Linux", {"x86_64", "amd64"}),
-           "macos-arm64": ("Darwin", {"arm64", "aarch64"}),
-           "windows-x64": ("Windows", {"x86_64", "amd64"})}
+
+
+def native_targets() -> dict:
+    """Read the one target table when needed, because some checks run a copy of this file alone."""
+    policy = Path(__file__).resolve().parents[1] / "distribution.json"
+    return json.loads(policy.read_text(encoding="utf-8"))["targets"]
 
 
 def runtime_identity() -> dict:
@@ -85,18 +90,22 @@ def runtime_identity() -> dict:
 
 def check_runtime(identity: dict, expected_python: str, target: str) -> None:
     """Admit only the requested normal-GIL CPython patch and native target."""
-    system, machines = TARGETS[target]
-    minor = "".join(expected_python.split(".")[:2])
-    soabi = {"linux-x64": f"cpython-{minor}-x86_64-linux-gnu",
-             "macos-arm64": f"cpython-{minor}-darwin", "windows-x64": f"cp{minor}-win_amd64"}[target]
-    os_matches = {"linux-x64": identity.get("os_name") == "ubuntu" and identity.get("os_version") == "26.04",
-                  "macos-arm64": identity.get("os_version", "").split(".")[0] == "15",
-                  "windows-x64": "Windows Server 2025" in identity.get("os_name", "")}[target]
+    selected = native_targets()[target]
+    system, machine, libc = selected["system"], selected["machine"], selected.get("libc")
+    minor, runner = "".join(expected_python.split(".")[:2]), selected["runner"].split("-")
+    soabi = {"Linux": f"cpython-{minor}-{machine}-linux-{'musl' if libc == 'musl' else 'gnu'}",
+             "Darwin": f"cpython-{minor}-darwin", "Windows": f"cp{minor}-win_{machine.lower()}"}[system]
+    os_name, os_version = identity.get("os_name", ""), identity.get("os_version", "")
+    release = ".".join(os_version.split(".")[:2])
+    # An Alpine target runs in its pinned image, every other one directly on its runner.
+    os_matches = (os_name == "alpine" and f"-alpine{release}@" in selected["image"] if "image" in selected
+                  else {"Linux": [os_name, os_version] == runner[:2], "Darwin": os_version.split(".")[0] == runner[1],
+                        "Windows": f"Windows Server {runner[1]}" in os_name}[system])
     if (identity.get("implementation") != "CPython" or identity.get("version") != expected_python
-            or identity.get("system") != system or identity.get("machine", "").lower() not in machines
+            or identity.get("system") != system or identity.get("machine", "").lower() != machine.lower()
             or not os_matches or identity.get("pointer_bits") != 64 or identity.get("gil_disabled") is not False
             or identity.get("abi_flags") != "" or identity.get("soabi") != soabi
-            or (system == "Linux" and identity.get("libc", [""])[0] != "glibc")):
+            or (libc == "glibc" and identity.get("libc", [""])[0] != "glibc")):
         raise ValueError("Installed verification runtime differs from the selected cell")
 
 
@@ -1312,7 +1321,7 @@ def probe(checkout: Path, bundle: Path, render_js: bool = False, *, smoke: bool 
     scripts = Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
     console = str(scripts / ("brewdoc.exe" if os.name == "nt" else "brewdoc"))
     checked = command([console, "--self-check"], Path.cwd())
-    if (checked.stdout, checked.stderr) != (("self-check: ok (38 checks)" + os.linesep).encode(), b""):
+    if (checked.stdout, checked.stderr) != ((f"self-check: ok ({SELF_CHECKS} checks)" + os.linesep).encode(), b""):
         raise ValueError("Installed console self-check verdict changed")
     if smoke:
         return {"verification_scope": "smoke", "python": sys.version, "runtime": identity,
@@ -1511,7 +1520,7 @@ def main() -> None:
     parser.add_argument("--render-js", action="store_true", help="Probe the render-js compatibility installation")
     parser.add_argument("--smoke", action="store_true", help="Use two synthetic probes and only base installations")
     parser.add_argument("--expected-python", help="Require this exact normal-GIL CPython patch")
-    parser.add_argument("--target", choices=tuple(TARGETS), help="Require this native runtime target")
+    parser.add_argument("--target", choices=tuple(native_targets()), help="Require this native runtime target")
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--version")

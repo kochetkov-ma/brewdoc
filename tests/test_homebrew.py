@@ -273,26 +273,27 @@ def test_installed_probe_runs_only_the_installed_program(tmp_path, monkeypatch):
     monkeypatch.setattr(homebrew.native, "zip_xml_refusal_probe", lambda command, _work, _environment, **options: checks.append((command, options)))
     monkeypatch.setattr(homebrew.native, "child_checks", lambda program, _work, _environment, javascript: checks.append((program, javascript)))
     # WHEN the consumer checks the installation
-    actual = homebrew.installed_probe(binary, {"verification_scope": "smoke", "probes": [row]}, work, refusal=form)
-    refused = [refusal(homebrew.installed_probe, binary, manifest, tmp_path / name, refusal=form) for name, manifest in {
-        "full": {"probes": [row]}, "source": {"verification_scope": "smoke", "probes": [row | {"source_sha256": "0" * 64}]},
-        "output": {"verification_scope": "smoke", "probes": [row | {"markdown_sha256": "0" * 64}]}}.items()]
+    actual = homebrew.installed_probe(binary, {"verification_scope": "smoke", "probes": [row]}, work, checks=39, refusal=form)
+    refused = [refusal(homebrew.installed_probe, binary, manifest, tmp_path / name, checks=count, refusal=form) for name, count, manifest in (
+        ("count", 38, {"verification_scope": "smoke", "probes": [row]}), ("full", 39, {"probes": [row]}), ("source", 39, {"verification_scope": "smoke", "probes": [row | {"source_sha256": "0" * 64}]}),
+        ("output", 39, {"verification_scope": "smoke", "probes": [row | {"markdown_sha256": "0" * 64}]}))]
     # THEN every call uses the installed path, and both outputs equal the sealed ones
     assert (actual, commands[:3], checks, (work / "html.md").read_bytes()) == (
-        {"self_check": 38, "probes": ["html"], "zip_xml_refusal": None, "children": None},
+        {"self_check": 39, "probes": ["html"], "zip_xml_refusal": None, "children": None},
         [[str(binary), "--self-check"], [str(binary), str(work / "probe.html")],
          [str(binary), str(work / "probe.html"), "--out", str(work / "html.md")]],
         [([str(binary)], {"inspection": False, "current": False}), (binary, True)], markdown.encode()), "no other program may give the proof"
-    assert refused == ["Homebrew consumer requires the admitted native smoke profile", "Installed Homebrew probe source differs",
+    assert refused == ["Installed Homebrew self-check differs", "Homebrew consumer requires the admitted native smoke profile", "Installed Homebrew probe source differs",
                        "Standalone Markdown differs from the sealed engine"], "a different profile, source or output is no proof"
 
 
-def test_each_published_release_keeps_its_own_refusal_receipt():
-    # GIVEN releases on both sides of the two receipt changes
-    rows = {"0.4.1": (False, False), "0.7.1": (False, False), "0.8.0": (True, False), "0.11.1": (True, False), "0.12.0": (True, True)}
+def test_each_published_release_keeps_its_own_refusal_receipt_and_self_check_count():
+    # GIVEN releases on both sides of the two receipt changes and of the additional self-check
+    rows = {"0.4.1": (False, False, 38), "0.7.1": (False, False, 38), "0.8.0": (True, False, 38), "0.11.1": (True, False, 38),
+            "0.12.0": (True, True, 38), "0.12.1": (True, True, 38), "0.12.2": (True, True, 39), "0.13.0": (True, True, 39)}
     # WHEN the consumer selects the form
-    actual = {version: tuple(homebrew.refusal_form(version).values()) for version in rows}
-    # THEN inspection starts at 0.8.0, and hints with artifact totals at 0.12.0
+    actual = {version: (*homebrew.refusal_form(version).values(), homebrew.self_check_count(version)) for version in rows}
+    # THEN inspection starts at 0.8.0, hints with artifact totals at 0.12.0 and the 39th check after 0.12.1
     assert actual == rows, "the bootstrap install is still 0.4.1"
 
 
