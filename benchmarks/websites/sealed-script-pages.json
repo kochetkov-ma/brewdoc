@@ -1,0 +1,62 @@
+{
+ "tranco": {
+  "id": "49PKX",
+  "date": "2026-12-26",
+  "ranks": 100000,
+  "csv_sha256": "49e64da4cc20c6e6fd1948a5ea55e4689e3cfa80fce937e98121e00d71945013",
+  "zip_sha256": "6808f4a78da159bda429d76d2aafbcf18a227f78a64eefd4c73faab4c06a3237"
+ },
+ "drand": {
+  "chain": "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
+  "genesis_time": 1692803367,
+  "period": 3
+ },
+ "known_hosts": {
+  "count": 6452,
+  "sha256": "9c30edc6b3d07be2eee66d4d29a4e2fa102fc91a6541c45e792b74988baf2b33"
+ },
+ "browser": {
+  "playwright": "1.66.1",
+  "chromium": "161.0.8219.4",
+  "viewport": [1280, 800],
+  "locale": "en-US",
+  "timezone": "UTC"
+ },
+ "limits": {
+  "html_bytes": 3000000,
+  "raw_words": 60,
+  "browser_words": 150,
+  "links": 5,
+  "line_words": [5, 30],
+  "facts": 5,
+  "positions": [0.1, 0.3, 0.5, 0.7, 0.9],
+  "second_load_minutes": 60,
+  "sealed": {"pages": 30, "class": 10, "site_type": 4, "not_english": 6},
+  "reserve": {"pages": 10, "class": 4, "site_type": 2, "not_english": 2}
+ },
+ "robots_refusal_statuses": [401, 402, 403, 418, 429],
+ "login_path": "(^|[/._-])(log-?in|sign-?in|sso|oauth2?|auth)([/._?-]|$)",
+ "check_page": "just a moment|attention required|verify(ing)? (that )?you are (a )?human|are you a robot|not a robot|checking your browser|unusual traffic|access denied|captcha-delivery|px-captcha|_incapsula_resource|cf-chl-|cf_chl_",
+ "adult": "porn|xxx|hentai|onlyfans|nsfw|erotic|\\bescorts?\\b|\\bnudes?\\b|\\bsex ?(cam|chat|video|toy|shop)s?\\b|camgirl",
+ "excluded_areas": "nav, header, footer, dialog, [role=navigation], [role=banner], [role=contentinfo], [role=dialog], [role=alertdialog], [aria-modal=true]",
+ "consent_area": "cookie|consent|gdpr|onetrust",
+ "english_words": ["the", "and", "to", "for", "with", "your", "you", "are", "our", "from", "this", "that"],
+ "english_share": 0.03,
+ "classes": ["angular", "react", "vue", "svelte", "web-components", "other"],
+ "site_types": {
+  "documentation": "documentation|\\bdocs\\b|api reference|developer guide|quickstart|changelog",
+  "shop": "add to cart|shopping cart|free shipping|\\bshop\\b|\\bstore\\b|checkout|carrito|tienda|panier|boutique|warenkorb|carrinho|loja|корзин|магазин|购物|商城|カート|keranjang|sepet",
+  "news": "\\bnews\\b|breaking|editorial|journalist|newspaper|noticias|notícias|actualités|nachrichten|новост|新闻|新聞|ニュース|berita|haber",
+  "finance": "\\bbank|\\bloans?\\b|invest|insurance|trading|crypto|\\bcredit\\b|\\bbanco|seguros|versicherung|банк|кредит|银行|金融|保険|pinjaman",
+  "education": "university|\\bschool|\\bcourses?\\b|students?\\b|curriculum|universidad|universidade|université|escuela|escola|университет|школ|大学|学校|kuliah|sekolah",
+  "government": "ministry|government|municipal|public service|gobierno|governo|ministerio|ministère|behörde|министерств|правительств|政府|市役所|pemerintah",
+  "health": "\\bhealth|patients?\\b|clinic|hospital|medical|pharma|salud|saúde|santé|gesundheit|врач|клиник|医院|健康|病院|kesehatan",
+  "travel": "\\bhotels?\\b|flights?\\b|\\btravel|\\btours?\\b|booking|viajes|viagem|voyage|reisen|отел|путешеств|旅游|酒店|旅行|wisata",
+  "games": "\\bgames?\\b|gaming|casino|\\bbet(ting|s)?\\b|\\bslots?\\b|esports|juegos|jogos|jeux|spiele|игр|казино|游戏|ゲーム|permainan",
+  "media": "\\bmovies?\\b|\\bmusic\\b|streaming|podcast|\\bvideos?\\b|\\btv\\b|películas|filmes|фильм|музык|视频|电影|動画|音楽",
+  "community": "\\bforum|community|members? online|\\bposts?\\b|followers|foro|fórum|форум|сообществ|论坛|社区|掲示板",
+  "jobs-and-property": "\\bjobs?\\b|careers|vacanc|real estate|apartments?|for rent|empleo|empregos|inmobiliaria|imóveis|immobilien|ваканс|недвижим|招聘|房产|求人|不動産",
+  "software": "software|\\bplatform\\b|\\bapi\\b|\\bcloud\\b|\\bsaas\\b|integrations?|analytics|dashboard|open source|automation|\\bai\\b|programa|plataforma|logiciel|программ|软件|平台|ソフト",
+  "company": "our services|our team|our clients|about us|industr|manufactur|solutions|nosotros|servicios|serviços|unternehmen|компани|услуг|公司|企業|会社|perusahaan"
+ }
+}
