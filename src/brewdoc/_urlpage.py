@@ -26,6 +26,8 @@ _WEAK_CHALLENGES = {"ddos-guard": ("/.well-known/ddos-guard/",), "aws-waf": ("to
                     "generic": ("checking your browser", "проверка браузера", "проверяем браузер",
                                 "проверка вашего браузера", "please enable cookies", "вы не робот",
                                 "are you a robot")}
+# These count in the scripts and addresses of a page, never in its text.
+_CHALLENGE_CODE = ("/.well-known/ddos-guard/", "gokuprops", "_cf_chl_opt", "__cf_chl_f_tk", "/cdn-cgi/challenge-platform/")
 # Captcha services: they count only in the address of a script or frame, and lose to shell evidence.
 _CAPTCHA_HOSTS = frozenset({"token.awswaf.com", "hcaptcha.com", "/recaptcha/",
                             "challenges.cloudflare.com/turnstile"})
@@ -44,14 +46,22 @@ _APP_ROOTS = "#root, #app, #__next, #__nuxt"
 _NOTICE_TEXT_LIMIT = 300
 # Below this many characters, a main area with an empty named container may wait for an outside script.
 _SPARSE_TEXT_LIMIT = 300
-# The same words and skipped elements as in `__smallWaiting` of the page runtime. A button or heading may be named so.
-_WAITING = re.compile(r"(?:loading|please wait)(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?", re.I)
+# The same words as WAITING in `_urljs/glue/host.js`. A button or heading may be named so.
+# Words that also mean something else, such as "Laden" for a shop, count only before an ellipsis.
+_WAITING = re.compile(
+    r"(?:loading|please wait|cargando|carregando|a carregar|wird geladen|bitte warten|chargement en cours|veuillez patienter"
+    r"|por favor,? (?:espere|aguarde)|(?:espere|aguarde),? por favor|aguarde|загружается|(?:пожалуйста,? )?подождите)"
+    r"(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?"
+    r"|(?:laden|(?:lade|lädt|chargement|загрузка)(?: [^.\u2026]{0,40})?|[^.\u2026]{1,40} (?:wird|werden) geladen) ?(?:\u2026|\.{3})", re.I)
+# One of these stands in every such text, so other pages need no search.
+_WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "warten", "chargement", "patienter", "espere",
+                  "aguarde", "загр", "подождите")
 _NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript", "script", "style", "template", "textarea"))
 # So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
-_LOADING = re.compile(r"\s*loading(?:\s*|\b.{0,100}(?:…|\.\.\.)\s*)", re.I)
+_LOADING = re.compile(r"\s*(?:loading(?:\s*|\b.{0,100}(?:…|\.\.\.))|%s)\s*" % _WAITING.pattern, re.I)
 _IMPORT = re.compile(r"""\bimport\s*(?:\(\s*|(?:[\w${}*,\s]+?\bfrom\s*)?)["'`](?:https?:/)?\.{0,2}/""")
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
@@ -353,7 +363,8 @@ def _is_waiting(node) -> bool:
 def _shows_loading(snapshot: bytes, *, short: bool = False) -> bool:
     """Tell whether the final page still shows a loading text.
     With `short` it counts only in a main section with little text, not as a widget beside the content."""
-    if not re.search(rb"loading|please wait", snapshot, re.I):
+    page = snapshot.decode("utf-8", "replace").lower()
+    if not any(part in page for part in _WAITING_PARTS):
         return False
     body = htmltext.LexborHTMLParser(snapshot).body
     area = body and short and _main_area(body) or body
@@ -370,12 +381,18 @@ def _quiet(acquisition: dict) -> bool:
             and all(error["category"] in notes for error in acquisition["errors"]))
 
 
+def _loading_only(text: str) -> bool:
+    """Tell whether a loading label without a subject is the whole text."""
+    return re.fullmatch(r"loading\s*(?:…|\.\.\.)", text, re.I) is not None or (
+        not text.lower().startswith("loading") and _WAITING.fullmatch(text) is not None)
+
+
 def _loading_text(node) -> bool:
     """Recognize an exact loading label, corroborating a named subject with its section heading."""
     label = " ".join(node.text().split())
     match = re.fullmatch(r"loading(?: (.{1,100}?))?\s*(?:…|\.\.\.)", label, re.I)
     if not match:
-        return False
+        return not label.lower().startswith("loading") and _WAITING.fullmatch(label) is not None
     if not match[1]:
         return True
     section = next((p for p in htmltext._ancestors(node) if p.tag in ("main", "article")), None)
@@ -546,7 +563,7 @@ def _notice_mount(body, *, filled: bool) -> tuple[str, str | None] | None:
     if any(not child.tag.startswith("-") for child in htmltext._children(node)):
         return None
     value = node.text().strip()
-    if bool(value) != filled or re.match(r"loading\b", value, re.I):
+    if bool(value) != filled or re.match(r"loading\b", value, re.I) or _WAITING.fullmatch(value):
         return None
     return node.tag, node.attributes.get("id")
 
@@ -667,6 +684,13 @@ def _loaded_captchas(parser, page) -> tuple[str, bool, bool]:
     return "\n".join(kept), rated, False
 
 
+def _page_code(parser) -> str:
+    """Return the scripts of a page and the addresses that it loads or sends forms to, in lower case."""
+    addresses = (node.attributes.get(name) or "" for name, selector in (
+        ("src", "script, iframe, frame, img"), ("href", "link"), ("action", "form")) for node in parser.css(selector))
+    return "\n".join((*(node.text() for node in parser.css("script")), *addresses)).lower()
+
+
 def _names_captcha(source: str) -> bool:
     """Tell whether a script comes from a captcha service, so that it fills no page."""
     return any(host in source.lower() for host in _CAPTCHA_HOSTS)
@@ -684,9 +708,10 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     lowered = functools.cache(html.lower)
     fields = {(key.lower(), value.strip().lower()) for key, value in headers}
     title = " ".join(node.text().lower() for node in parser.css("head title"))
+    code = _page_code(parser) if any(marker in lowered() for marker in _CHALLENGE_CODE) else ""
     if ("cf-mitigated", "challenge") in fields or (
             any(value in title for value in ("just a moment", "attention required"))
-            and ("/cdn-cgi/challenge-platform/" in lowered() or "_cf_chl_opt" in lowered())):
+            and ("/cdn-cgi/challenge-platform/" in code or "_cf_chl_opt" in code)):
         return PageCheck("cloudflare")
     if urlsplit(route_url or url).path == "/showcaptcha" or parser.css('form[action*="/checkcaptcha"]'):
         return PageCheck("yandex-smartcaptcha")
@@ -741,7 +766,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     text = " ".join(body.text(separator=" ").split()) if shown else ""
     visible = len(text)
     roots = parser.css(_APP_ROOTS)[:_NODE_LIMIT] if scripts and visible < _SHELL_TEXT_LIMIT else []
-    loading = external and "loading" in lowered()
+    loading = external
     sections = []
     if shown and (roots or targets or deferred or loading or compared or require_content):
         sections = parser.css("main") or parser.css("article")
@@ -749,7 +774,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     primary_text = " ".join(primary.text(separator=" ").split()) if primary is not None else text
     if primary is not None:
         if compared and primary_text == text:
-            primary_empty = not text or re.fullmatch(r"loading\s*(?:…|\.\.\.)", text, re.I) is not None
+            primary_empty = not text or _loading_only(text)
         membership = {primary.mem_id: True}
         if primary_text:
             roots = [n for n in roots if _primary_target(n, membership)]
@@ -770,14 +795,14 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         # Additional startup hints must never exempt a page from challenge checks.
         shell = own_scripts and (notice or empty_root) and not (box and before is not None and visible < _SHELL_TEXT_LIMIT)
         found = (name for name, markers in _WEAK_CHALLENGES.items()
-                 if any(marker in (notices if name == "generic" else loaded if marker in _CAPTCHA_HOSTS else lowered())
+                 if any(marker in (notices if name == "generic" else loaded if marker in _CAPTCHA_HOSTS else code)
                         for marker in markers if not (shell and marker in _CAPTCHA_HOSTS)))
         if challenge := next(found, None):
             return decided(challenge)
         if rated and not shell and (visible < _SHELL_TEXT_LIMIT or _ROBOT_QUESTION.search(text)):
             # Its own scripts may still fill the page. Without them, or after them, nothing but the check is left.
             return decided("shell" if linked and before is None else "recaptcha")
-    if require_content and (not primary_text or re.fullmatch(r"loading\s*(?:…|\.\.\.)", primary_text, re.I)
+    if require_content and (not primary_text or _loading_only(primary_text)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
     if before is not None and old_browser and not before.old_browser:

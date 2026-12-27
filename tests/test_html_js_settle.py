@@ -8,13 +8,14 @@ import ssl
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
 from brewdoc import htmljs, htmlurl
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
-from brewdoc._urlpage import _page_check
+from brewdoc._urlpage import _WAITING, _page_check
 from test_html_js import AVAILABLE, IDLE
 from test_html_timeout import LOOPING_PAGE, URL, _html_response, _replace_worker
 from test_html_timeout_guards import WORKER_BOOT
@@ -531,9 +532,21 @@ def test_receipt_says_that_a_complete_page_kept_its_scripts_unstarted(monkeypatc
         0, [SITE], 'static', [], expected), 'unstarted scripts must be visible in the receipt and must cost nothing'
 
 
+def test_loading_words_are_the_same_in_the_page_runtime():
+    # GIVEN the script of the page runtime that knows the words of a loading text
+    source = (Path(htmljs.__file__).parent / '_urljs/glue/host.js').read_text(encoding='utf-8')
+    # WHEN its pattern is read
+    pattern = re.search(r'const WAITING = /\^\(\?:(.*)\)\$/i;', source)[1]
+    # THEN it equals the pattern of the page checks
+    assert pattern == _WAITING.pattern, 'a label that starts the scripts must also make them wait'
+
+
 @pytest.mark.parametrize('body,expected', [
     pytest.param(SHOP + '<div>Loading...</div>', ('partial', cause('loading_text')), id='beside-content'),
     pytest.param(SHOP + '<ul><li>Loading…</li></ul>', ('partial', cause('loading_text')), id='in-a-list'),
+    pytest.param(SHOP + '<div>Wird geladen…</div>', ('partial', cause('loading_text')), id='in-german'),
+    pytest.param(SHOP + '<div>Загрузка данных...</div>', ('partial', cause('loading_text')), id='in-russian'),
+    pytest.param(SHOP + '<p>Chargement</p><p>Laden</p>', ('settled', None), id='ordinary-words'),
     pytest.param(SHOP + '<div hidden>Loading...</div>', ('settled', None), id='hidden'),
     pytest.param(SHOP + '<button>Loading</button><h2>Loading</h2>', ('settled', None), id='button-and-heading'),
     pytest.param(SHOP + '<p>Loading docks open at nine.</p>', ('settled', None), id='prose'),

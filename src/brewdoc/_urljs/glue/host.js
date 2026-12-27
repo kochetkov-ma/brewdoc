@@ -81,12 +81,14 @@
   }
   // The selector library needs built-ins that a page may have broken. Then nothing counts as found.
   const firstMatch = selector => { try { return queryOne(selector); } catch { return null; } };
+  // The same words as `_WAITING` in `_urlpage.py`.
+  const WAITING = /^(?:(?:loading|please wait|cargando|carregando|a carregar|wird geladen|bitte warten|chargement en cours|veuillez patienter|por favor,? (?:espere|aguarde)|(?:espere|aguarde),? por favor|aguarde|загружается|(?:пожалуйста,? )?подождите)(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?|(?:laden|(?:lade|lädt|chargement|загрузка)(?: [^.\u2026]{0,40})?|[^.\u2026]{1,40} (?:wird|werden) geladen) ?(?:\u2026|\.{3}))$/i;
   function needsContent(selector) {
     const { node, label } = contentTargets.get(selector);
     if (node !== firstMatch(selector)) return false;
     for (let next = node[NEXT]; next !== node[END]; next = next[NEXT]) if (next.nodeType === 1) return false;
     const text = trimText(textOf(node));
-    if (text && text !== label && !matches(/^loading\s*(?:…|\.{3})$/i, text)) return false;
+    if (text && text !== label && !matches(WAITING, text)) return false;
     for (let parent = node; parent?.nodeType === 1; parent = parent.parentNode)
       if (lowerCase(trimText(rawAttribute(parent, 'aria-hidden') ?? '')) === 'true') return false;
     return !concealed(node);
@@ -105,7 +107,7 @@
         else if (matches(/^(?:article|div|dl|ol|p|section|table|tbody|ul)$|-/, name) && !childrenOf(node).length &&
           (rawAttribute(node, 'id') || rawAttribute(node, 'class'))) waiting = true;
       } else if (node.nodeType === 3 && trimText(node[VALUE])) {
-        if (!matches(/^(?:loading|please wait)(?:[^.\u2026]{0,40}(?:\u2026|\.{3}))?$/i, trimText(node[VALUE]))) return 0;
+        if (!matches(WAITING, trimText(node[VALUE]))) return 0;
         waiting = true;
       }
     }

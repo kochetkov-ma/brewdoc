@@ -36,7 +36,12 @@ NOTICES = {
                       "an error message"),
     "cookie banner": (BANNER, "a cookie notice"), "cookie banner on a page that loads": (BANNER + "<p>Loading\u2026</p>", "a cookie notice"),
     "cookie dialog without names": ('<div role="dialog"><p>We use cookies. Accept or decline them.</p></div>', "a cookie notice"),
+    "cookie banner in its frame": ('<div class="cookie-sdk">%s</div><a href="#main">Skip to content</a><main id="main"></main>' % BANNER, "a cookie notice"),
+    "cookie notice of several parts": ('<div class="cookie-bar"><h2 class="cookie-bar__title">Your privacy</h2><p class="cookie-bar__text">'
+                                       'We use cookies for 13 months.</p><button>Accept all cookies</button></div>', "a cookie notice"),
     "share links": (SHARE, "share links"),
+    "page numbers alone": ('<ul class="pagination"><li><a href="/1">First</a></li><li>1</li><li><a href="/2">2</a></li>'
+                           '<li><a href="/2">Next</a></li><li><a href="/9">Last</a></li></ul>', "navigation"),
     "path and download picture": (CRUMBS + '<a href="/file"><img src="/pdf.svg?1" alt="Download PDF"></a>', "navigation")}
 CONTENT = {
     "one price": "<p>12 EUR</p>", "one sentence": "<p>The museum is closed today.</p>",
@@ -54,7 +59,27 @@ CONTENT = {
     "cookie policy": "<h1>Cookie policy</h1><p>We use two cookies. You agree by staying.</p>",
     "product in a dialog": '<div role="dialog"><h2>Pear</h2><p>8 EUR</p><input name="count"></div>' + BANNER,
     "photo below a path": CRUMBS + '<a href="/1"><img src="/1.jpg" alt="Sunset over Lisbon"></a>',
-    "links to other sites": '<p><a href="https://a.example.org/">Alpha</a></p>', "task app": "<h1>todos</h1>"}
+    "links to other sites": '<p><a href="https://a.example.org/">Alpha</a></p>', "task app": "<h1>todos</h1>",
+    "routes after a hash": "".join('<p><a href="#/item/%d">Pear</a></p>' % number for number in range(2)) + BANNER,
+    "routes beside share links": '<a href="#/pears">Pears</a>' + SHARE,
+    "cards that act as buttons": '<div role="button"><h2>Pear</h2><p>A sweet pear, 8 EUR</p></div>' + BANNER,
+    "many names that act as buttons": "".join('<p role="button">%s</p>' % name for name in ("Pears", "Plums", "Figs", "Dates")) + BANNER,
+    "answers as buttons": "<main><ul>%s</ul></main>" % "".join(
+        "<li><button>%s</button></li>" % name for name in ("Yes", "No", "Maybe", "Never")) + BANNER,
+    "news in a link to the start page": '<a href="/"><h2>News</h2><p>The river rose on Monday.</p></a>' + BANNER,
+    "logos of teams": "".join('<a href="/%s"><img src="/%s.svg" alt="%s"></a>' % (name, name, name)
+                              for name in ("Porto", "Braga", "Faro", "Evora")) + BANNER,
+    "list named after its page numbers": '<div class="pagination-list"><p>Pear 12 EUR</p><p>Plum 14 EUR</p></div>',
+    "linked list named after its page numbers": '<div class="pagination"><p><a href="/1">Pear 1 costs 4 EUR</a></p></div>',
+    "names in a wrapper of page numbers": '<div class="pagination-wrapper">%s</div>' % "".join(
+        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")),
+    "index in a menu": "<main><nav>%s</nav></main>" % "".join(
+        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Install", "Usage", "Files", "Options", "Limits", "Errors", "Changes")) + BANNER,
+    "shop for cookies": '<div class="cookie-list"><p>Oat cookies cost 4 EUR. We accept cards.</p></div>',
+    "page in the frame of an open banner": '<div class="cookie-banner-open"><h2>Garden</h2><p>The garden is open.</p>%s</div>' % BANNER,
+    "news in a social block": '<div class="social"><a href="https://a.example.org/1">Festival opens on Friday</a></div>',
+    "own posts in a social block": '<div class="social"><a href="/post">Festival</a></div>',
+    "price and legal link beside an error": ALERT + '<div><span>12 EUR</span><a href="/privacy">Privacy notice</a></div>'}
 
 
 def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(monkeypatch):

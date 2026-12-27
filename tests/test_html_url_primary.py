@@ -1,5 +1,7 @@
 """The text that stands after the scripts is the result; an earlier text returns only when they merely emptied the page."""
 
+import json
+
 import pytest
 
 from brewdoc import htmljs, htmlurl, service
@@ -34,7 +36,9 @@ def shown(monkeypatch, body, after, mode="always", **capture):
     ('<article><p id="rows">Loading <!-- -->Salem<!-- -->…</p><h1>Salem</h1></article>'
      '<script>setTimeout(()=>{document.getElementById("rows").textContent="Station 9"},50)</script>', "Station 9\n\n# Salem\n"),
     ('<div class="page"><app-root></app-root></div><script async src="/boot.js"></script>', "Station 9\n"),
-], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text"])
+    ('<main><p>Загрузка…</p></main><app-root hidden></app-root><script src="/boot.js"></script>'
+     '<script>const d=document;setTimeout(()=>{d.querySelector("p").textContent="Station 9"},2000)</script>', "Station 9\n"),
+], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text", "late-text-over-a-russian-label"])
 def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, text):
     # GIVEN a page whose only record comes from its script
     boot = ok((("Content-Type", "text/javascript"),), b'document.querySelector("app-root").textContent="Station 9"')
@@ -242,6 +246,12 @@ SUMMARY_SHELL = ('<html><head><title>Ferry trips</title><script type="applicatio
         0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="frame-only"),
     pytest.param("<h1>Ferry trips</h1><p>%s</p><p>42 files</p>" % SUMMARY, (
         0, "settled", "javascript_dom", [], "# Ferry trips\n\n%s\n\n42 files\n" % SUMMARY.strip()), id="summary-and-more"),
+    pytest.param("<h1>Ferry 5</h1><p>Leaves at 9:15.</p>", (0, "settled", "javascript_dom", [], "# Ferry 5\n\nLeaves at 9:15.\n"), id="short-page"),
+    pytest.param("<h1>Ferry</h1><p>Closed today.</p>", (0, "settled", "javascript_dom", [], "# Ferry\n\nClosed today.\n"), id="short-page-without-numbers"),
+    pytest.param("<h1>Something went wrong and this page crashed!</h1><pre>Error 7 at line 31</pre>", (
+        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="crash-with-numbers"),
+    pytest.param("<h1>Something went wrong</h1><p>Error 7</p>", (
+        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-number"),
 ])
 def test_scripts_never_cost_a_shell_its_embedded_data(monkeypatch, rendered, expected):
     # GIVEN a shell whose summary for search engines has the only facts
@@ -251,28 +261,40 @@ def test_scripts_never_cost_a_shell_its_embedded_data(monkeypatch, rendered, exp
     assert found == expected, "embedded data may only give way to a page that holds it"
 
 
+TRIPS = "<h1>Trips</h1><p>Port 7</p><p>Port 9</p>"
+EARLIER = (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n")
+TRAM = "root.innerHTML='<h1>Tram 5</h1><p>Leaves at 9:15.</p>'"
+SETTLED = (0, "settled", "javascript_dom", [], "# Tram 5\n\nLeaves at 9:15.\n")
+CONSENT = '<div class="cookie-consent"><p>%s</p></div>' % ("We use cookies, you may accept or decline them. " * 20)
+
+
 @native_supported
-@pytest.mark.parametrize("later,expected", [
-    pytest.param("root.innerHTML=''", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
-                 id="emptied-later"),
-    pytest.param("root.innerHTML=''/*held*/", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
-                 id="emptied-later-with-90-mib-in-use"),
-    pytest.param("root.innerHTML='<p>Error</p>'", (0, "partial", "javascript_dom", ["content_not_confirmed"], "# Trips\n\nPort 7\n\nPort 9\n"),
-                 id="error-later"),
-    pytest.param("root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
+@pytest.mark.parametrize("first,later,expected", [
+    pytest.param(TRIPS, "root.innerHTML=''", EARLIER, id="emptied-later"),
+    pytest.param(TRIPS, "root.innerHTML=''/*held*/", EARLIER, id="emptied-later-with-90-mib-in-use"),
+    pytest.param(TRIPS, "root.innerHTML='<p>Error</p>'", EARLIER, id="error-later"),
+    pytest.param(TRIPS + "<p>Port 11</p>", "root.innerHTML='<p>Loading</p>'",
+                 (*EARLIER[:4], EARLIER[4] + "\nPort 11\n"), id="label-later"),
+    pytest.param(TRIPS, "root.innerHTML+='<p>Port 11</p>'", (0, "settled", "javascript_dom", [], "# Trips\n\nPort 7\n\nPort 9\n\nPort 11\n"),
                  id="more-later"),
+    pytest.param(CONSENT, TRAM, SETTLED, id="page-after-a-cookie-notice"),
+    pytest.param("<p>%s</p>" % ("Something went wrong. " * 40), TRAM, SETTLED, id="page-after-an-error"),
+    pytest.param("<p>%s</p>" % ("While you wait, read how we clean our trams. " * 20), TRAM, SETTLED, id="page-after-a-welcome-text"),
+    pytest.param("<ul>%s</ul>" % ("<li>Tram of the northern network</li>" * 40), TRAM, SETTLED, id="page-after-a-list"),
+    pytest.param(CONSENT, "root.innerHTML=''", (1, "refused", None, ["javascript_required"],
+                 "URL page content was not produced by the bounded JavaScript engine"), id="nothing-after-a-cookie-notice"),
 ])
-def test_fullest_state_of_a_shell_wins_over_a_later_empty_one(monkeypatch, later, expected):
+def test_earlier_state_of_a_shell_stands_only_for_a_later_one_without_content(monkeypatch, first, later, expected):
     # GIVEN a shell that its script fills at once and changes again in a later timer
     boot = ("globalThis.held=new Uint8Array(%d);" % (90 * 1048576 if "held" in later else 0) +
-            "const root=document.getElementById('root');root.innerHTML='<h1>Trips</h1><p>Port 7</p><p>Port 9</p>';"
-            "setTimeout(()=>{%s},20)" % later)
+            "const root=document.getElementById('root');root.innerHTML=%s;"
+            "setTimeout(()=>{%s},20)" % (json.dumps(first), later))
     serve(htmlurl, monkeypatch, {URL: page_hop("<html><body><div id=root></div><script src=/boot.js></script></body></html>"),
                                  BOOT: ok((("Content-Type", "text/javascript"),), boot.encode())})
     # WHEN plain --url converts it in the real engine
     code, receipt, markdown = htmlurl._run_url(URL, render_js="implicit", body_only=True)
     acquisition = receipt["acquisition"]
-    # THEN the last state with the most text is the result
+    # THEN the last state is the result unless it is empty, a loading label or a notice
     assert (code, acquisition["capture_status"], acquisition["snapshot"]["kind"],
             [error["category"] for error in acquisition["errors"]], readable_markdown(markdown) or receipt["reason"]) == expected, \
-        "a page that showed its content once must not end empty"
+        "only content may stand for a later state, and only for one without content"
