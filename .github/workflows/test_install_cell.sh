@@ -1,5 +1,6 @@
 #!/bin/sh
 # Run inside an image with an installed BrewDoc, for test_install_script.sh: root|user MACHINE SCRIPT_ADDRESS
+# Without BREWDOC_WRONG_URL only the good installation of a public release.
 set -eu
 fail() { echo "FAIL $*"; exit 1; }
 if command -v curl >/dev/null; then read_script() { curl -fsSL "$1"; }; else read_script() { wget -qO- "$1"; }; fi
@@ -30,6 +31,7 @@ check() {
 }
 check
 echo "PASS $1: version, self-check with a delayed script, DOCX and HTML byte for byte"
+if [ -z "$BREWDOC_WRONG_URL" ]; then exit; fi
 
 for source in "$BREWDOC_WRONG_URL wrong" "$BREWDOC_GONE_URL failed"; do
   if install "${source% *}" /tmp/work/clean > answer 2>&1; then cat answer; fail "a bad release was installed"; fi

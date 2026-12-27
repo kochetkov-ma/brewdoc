@@ -216,8 +216,8 @@ jobs:
     if: "!cancelled() && github.event_name == 'push' && needs.github-release.result == 'success' && needs.pypi-consumer.result == 'success' && needs.distribution-admit.result == 'success'"
     needs: [github-release, pypi-consumer, distribution-admit]
     runs-on: ${{ matrix.os }}
-    # Limits reach 52min before setup, downloads and CLI checks: two 20min npm waits and four 3min npm commands.
-    timeout-minutes: 60
+    # Limits reach 52min before setup, downloads, install.sh and CLI checks: two 20min npm waits and four 3min npm commands.
+    timeout-minutes: 65
     defaults:
       run:
         shell: bash
@@ -306,6 +306,9 @@ jobs:
         run: |
           cp "$RUNNER_TEMP/public-downloads/${{ matrix.target }}/$BREWDOC_ARCHIVE" "$RUNNER_TEMP/public-evidence/${{ matrix.target }}/"
           bash .github/workflows/build_alpine.sh "${{ matrix.target }}" "$RUNNER_TEMP/release-package" "$RUNNER_TEMP/public-evidence/${{ matrix.target }}" --smoke
+      - name: Install the public archive with the public install.sh and the documented line in plain images
+        if: runner.os == 'Linux'
+        run: bash .github/workflows/test_install_script.sh "$RUNNER_TEMP/public-evidence/${{ matrix.target }}" "https://github.com/$GITHUB_REPOSITORY/releases/download/$BREWDOC_RELEASE_TAG"
       - uses: actions/download-artifact@v8.0.2
         if: contains(fromJSON(needs.distribution-admit.outputs.npm_targets), matrix.target)
         with:

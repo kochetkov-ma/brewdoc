@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and verify one Alpine archive in its pinned image, where Actions do not run on ARM64: TARGET BUNDLE OUTPUT [--smoke].
+# Build and verify one Linux archive in the pinned image of its target, or in IMAGE: TARGET BUNDLE OUTPUT [--smoke [IMAGE]].
 # If OUTPUT already holds manifest.json and its archive, only verify them.
 set -euo pipefail
 checkout=$(cd "$(dirname "$0")/../.." && pwd)
@@ -7,10 +7,10 @@ checkout=$(cd "$(dirname "$0")/../.." && pwd)
 read -r image uv < <(uv run --no-project --python 3.12.16 python -c '
 import json, sys
 policy = json.load(open(sys.argv[1], encoding="utf-8"))
-print(policy["targets"][sys.argv[2]]["image"], policy["uv"])' "$checkout/.github/distribution.json" "$1")
+print(sys.argv[3] or policy["targets"][sys.argv[2]]["image"], policy["uv"])' "$checkout/.github/distribution.json" "$1" "${5:-}")
 mkdir -p "$3"
 docker run --rm --init --name "brewdoc-build-$1-$$" -v "$checkout:/checkout:ro" -v "$2:/bundle:ro" -v "$3:/output" "$image" sh -ec '
-  apk add -q --no-cache binutils git
+  if command -v apk >/dev/null; then apk add -q --no-cache binutils git; fi
   python -m pip install -q --disable-pip-version-check --root-user-action=ignore "uv==$2"
   git config --global --add safe.directory /checkout
   # Work inside the container: a folder of the host may not keep links and file modes.
