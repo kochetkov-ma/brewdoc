@@ -1,6 +1,10 @@
+  const evaluate = eval;
   const least = Math.min.bind(Math), greatest = Math.max.bind(Math);
   function setTimer(callback, delay = 0, repeat = false, args = [], frame = false) {
-    if (typeof callback !== 'function') throw new TypeError('string timers unsupported');
+    if (typeof callback !== 'function') {
+      const code = asString(callback);  // As in browsers, where a missing callback is the harmless text `undefined`.
+      callback = () => evaluate(code);
+    }
     if (timers.size >= 200) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
     const id = nextId++;
     const milliseconds = least(greatest(asNumber(delay) || 0, 0), 2147483647);

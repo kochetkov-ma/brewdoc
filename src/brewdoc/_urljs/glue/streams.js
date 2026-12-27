@@ -141,4 +141,68 @@
       } finally { reader.releaseLock(); }
     }
     values() { return this[Symbol.asyncIterator](); }
+    async pipeTo(target) {
+      const reader = this.getReader(), writer = target.getWriter();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          await writer.write(value);
+        }
+        await writer.close();
+      } catch (reason) {
+        await writer.abort(reason);
+        throw reason;
+      } finally { reader.releaseLock(); writer.releaseLock(); }
+    }
+    pipeThrough({ readable, writable }) {
+      promiseCatch(this.pipeTo(writable), () => {});
+      return readable;
+    }
+  }
+  // Every write waits for the one before it.
+  class WritableStream {
+    #sink; #last; #writer = null; #failed = null; #closed = false;
+    #control = { error: reason => { this.#failed ??= { reason }; } };
+    constructor(sink = {}) {
+      this.#sink = sink ?? {};
+      this.#last = promiseResolve(this.#sink.start?.(this.#control));
+    }
+    get locked() { return this.#writer !== null; }
+    #next(work) {
+      const done = promiseThen(this.#last, () => {
+        if (this.#failed) throw this.#failed.reason;
+        return settled(work);
+      });
+      this.#last = promiseCatch(done, reason => { this.#failed ??= { reason }; });
+      return done;
+    }
+    getWriter() {
+      if (this.locked) throw new NativeTypeError('stream is locked');
+      const own = this;
+      const ended = work => { if (own.#closed) return promiseReject(new NativeTypeError('stream is closed')); own.#closed = true; return work(); };
+      return this.#writer = {
+        get ready() { return promiseThen(own.#last, () => undefined); },
+        get closed() { return promiseThen(own.#last, () => { if (own.#failed) throw own.#failed.reason; }); },
+        get desiredSize() { return own.#failed ? null : own.#closed ? 0 : 1; },
+        write: chunk => own.#closed ? promiseReject(new NativeTypeError('stream is closed')) : own.#next(() => own.#sink.write?.(chunk, own.#control)),
+        close: () => ended(() => own.#next(() => own.#sink.close?.())),
+        abort: reason => ended(() => { own.#failed ??= { reason }; return settled(() => own.#sink.abort?.(reason)); }),
+        releaseLock() { own.#writer = null; }
+      };
+    }
+    close() { const writer = this.getWriter(), done = writer.close(); writer.releaseLock(); return done; }
+    abort(reason) { const writer = this.getWriter(), done = writer.abort(reason); writer.releaseLock(); return done; }
+  }
+  class TransformStream {
+    constructor(change = {}) {
+      let output;
+      this.readable = new ReadableStream({ start(control) { output = control; } });
+      const control = { get desiredSize() { return output.desiredSize; }, enqueue: chunk => output.enqueue(chunk),
+        error: reason => output.error(reason), terminate: () => output.close() };
+      const started = change.start?.(control);
+      this.writable = new WritableStream({ start: () => started, abort: reason => output.error(reason),
+        write: chunk => change.transform ? change.transform(chunk, control) : control.enqueue(chunk),
+        close: async () => { await change.flush?.(control); output.close(); } });
+    }
   }

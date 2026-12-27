@@ -115,7 +115,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL`, `<base>` |
-| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `ReadableStream`, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
+| Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, streams, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
@@ -123,11 +123,11 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 
 **Without effect:** layout sizes are 0, scrolling does nothing, a canvas stays empty, `ResizeObserver` never reports. An added style sheet counts as loaded, but is not requested. `navigator.sendBeacon` and `no-cors` requests to other sites send nothing. `document.referrer` and `navigator.platform` are empty.
 
-**Always fails, as if switched off in a browser:** `indexedDB`, loading a `FontFace`.
+**Always fails, as if switched off in a browser:** `indexedDB`, `Worker`, loading a `FontFace`.
 
 A page opened by `https` gets no scripts and no data from `http` addresses, as in a browser, and the capture is then `partial`. A redirect from `https` to `http` refuses the page.
 
-**Not supported:** clicks of a user, frames, workers, WebSockets, closed shadow roots, import maps, audio and video, logins, POST requests.
+**Not supported:** clicks of a user, frames, WebSockets, closed shadow roots, import maps, audio and video, logins, POST requests.
 
 One exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without any user data.
 

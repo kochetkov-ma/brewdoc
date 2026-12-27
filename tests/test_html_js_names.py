@@ -142,6 +142,26 @@ NAMES = {
         [True, [False, "a"], [False, "b"], [True, None]]),
     "stream-read-while-pulling": ("let n=0;const r=new ReadableStream({async pull(c){await null;c.enqueue(++n)}},{highWaterMark:0}).getReader();"
         "Promise.all([r.read(),r.read(),r.read()]).then(all=>out(all.map(x=>x.value)))", [1, 2, 3]),
+    "blob": ("const b=new Blob(['a\\u00e9',new Uint8Array([33]),new Blob(['z'])],{type:'Text/Plain'}),a=URL.createObjectURL(b);"
+        "Promise.all([b.text(),b.slice(1,3).text(),b.arrayBuffer(),(async()=>{for await(const c of b.stream())return c.length})()]).then(([all,part,raw,size])=>"
+        "out([b.size,b.type,all,part,raw.byteLength,size,a.startsWith('blob:https://site.test/'),a===URL.createObjectURL(b)]))",
+        [5, "text/plain", "a\u00e9!z", "\u00e9", 5, 5, True, False]),
+    # No worker runs, so a page must hear that its script did not load.
+    "worker": ("const w=new Worker('/w.js'),seen=[];w.onerror=e=>{seen.push(e.type,e.target===w);out(seen)};w.onmessage=()=>seen.push('answer');"
+        "w.postMessage({n:1});seen.push('later')", ["later", "error", True]),
+    "history-class": ("const push=History.prototype.pushState;History.prototype.pushState=function(...args){args[2]+='?seen';return push.apply(this,args)};"
+        "history.pushState(null,'','/c');History.prototype.pushState=push;out([history instanceof History,location.search])", [True, "?seen"]),
+    "text-timer": ("globalThis.told=out;setTimeout(undefined);setTimeout('told(1+1)',5)", 2),
+    "font-set": ("const f=new FontFace('Own','url(/own.woff2)');document.fonts.add(f);f.load().catch(e=>document.fonts.ready.then(set=>"
+        "out([e.name,f.status,set===document.fonts,set.size,set.has(f),set.check('12px Own'),set.check('12px Other')])))",
+        ["NetworkError", "error", True, 1, True, False, True]),
+    "transform-stream": ("const seen=[],source=new ReadableStream({start(c){c.enqueue(1);c.enqueue(2);c.close()}});"
+        "(async()=>{for await(const n of source.pipeThrough(new TransformStream({transform(n,c){c.enqueue(n*2)},flush(c){c.enqueue('end')}})))"
+        "seen.push(n);out([seen,source.locked])})()", [[2, 4, "end"], False]),
+    "write-of-the-document": ("const {configurable,enumerable,writable,value}=Object.getOwnPropertyDescriptor(Document.prototype,'write');"
+        "out([configurable,enumerable,writable,value===document.write])", [True, True, True, True]),
+    "marks": ("performance.mark('a',{startTime:2});performance.mark('b',{startTime:5});const m=performance.measure('m','a','b');performance.clearMarks('a');"
+        "out([m.startTime,m.duration,performance.getEntriesByName('m').length,performance.getEntriesByType('mark').map(e=>e.name)])", [2, 3, 1, ["b"]]),
     "focus-state": ("const p=document.querySelector('p');out([':focus',':hover, :focus',':focus-visible'].map(s=>p.matches(s)))", [False] * 3),
 }
 STOCK = "const seen=[],stock=(target,options)=>target.dispatchEvent(new Event('stock',options));"

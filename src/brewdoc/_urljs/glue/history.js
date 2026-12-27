@@ -112,11 +112,13 @@
       if (push) length++;
     }
     // Routers wrap these methods. The route itself stays in this closure, so a page changes only its own object.
-    defineProperty(hostGlobal, 'history', { value: {
-      scrollRestoration: 'auto',
-      get length() { return length; },
-      get state() { return state; },
-      pushState(data, unused, url) { change(data, url, true); },
+    class History {
+      scrollRestoration = 'auto';
+      get length() { return length; }
+      get state() { return state; }
+      pushState(data, unused, url) { change(data, url, true); }
       replaceState(data, unused, url) { change(data, url, false); }
-    } });
+    }
+    defineProperty(hostGlobal, 'History', { value: History, configurable: true, writable: true });
+    defineProperty(hostGlobal, 'history', { value: new History() });
   }

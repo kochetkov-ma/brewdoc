@@ -76,6 +76,67 @@
     }
   }
 
+  // The fonts that scripts add to the document. The document itself waits for none.
+  class FontFaceSet extends DOMEventTarget {
+    #faces = new Set(); status = 'loaded'; ready = promiseResolve(this);
+    #named(font) {
+      return [...this.#faces].filter(({ family }) => asString(font).toLowerCase().includes(family.replace(/["']/g, '').toLowerCase()));
+    }
+    get size() { return this.#faces.size; }
+    add(face) { this.#faces.add(face); return this; }
+    delete(face) { return this.#faces.delete(face); }
+    clear() { this.#faces.clear(); }
+    has(face) { return this.#faces.has(face); }
+    check(font) { return !this.#named(font).length; }
+    async load(font) {
+      const faces = this.#named(font);
+      for (const face of faces) await face.load();
+      return faces;
+    }
+    forEach(callback, self) { this.#faces.forEach(face => callback.call(self, face, face, this)); }
+    values() { return this.#faces.values(); }
+    [Symbol.iterator]() { return this.values(); }
+  }
+
+  // No second program runs, so a worker ends as one whose script did not load.
+  class Worker extends DOMEventTarget {
+    onmessage = null; onerror = null; onmessageerror = null;
+    constructor(address) {
+      super();
+      try { new URL(address, pageDocument.baseURI); } catch { throw new PageException('invalid worker address', 'SyntaxError'); }
+      later(() => tell(this, 'error', { cancelable: true, message: '', filename: '', lineno: 0, colno: 0, error: null }));
+    }
+    postMessage(message) { structuredClone(message); }
+    terminate() {}
+  }
+
+  class Blob {
+    #bytes; #type;
+    constructor(parts = [], { type = '' } = {}) {
+      const read = part => part instanceof Blob ? part.#bytes : part instanceof ArrayBuffer ? new Uint8Array(part)
+        : ArrayBuffer.isView(part) ? new Uint8Array(part.buffer, part.byteOffset, part.byteLength) : new TextEncoder().encode(asString(part));
+      const all = [...parts].map(read);
+      this.#bytes = new Uint8Array(all.reduce((size, bytes) => size + bytes.length, 0));
+      let at = 0;
+      for (const bytes of all) { this.#bytes.set(bytes, at); at += bytes.length; }
+      this.#type = /^[\x20-\x7e]*$/.test(type) ? asString(type).toLowerCase() : '';
+    }
+    get size() { return this.#bytes.length; }
+    get type() { return this.#type; }
+    slice(from, to, type) { return new Blob([this.#bytes.slice(from, to)], { type }); }
+    text() { return promiseResolve(new TextDecoder().decode(this.#bytes)); }
+    arrayBuffer() { return promiseResolve(this.#bytes.slice().buffer); }
+    bytes() { return promiseResolve(this.#bytes.slice()); }
+    stream() { return new ReadableStream({ start: control => { if (this.size) control.enqueue(this.#bytes.slice()); control.close(); } }); }
+  }
+  // The address is a mere name. A request for it leaves the page no answer.
+  let blobCount = 0;
+  URL.createObjectURL = blob => {
+    if (!(blob instanceof Blob)) throw new NativeTypeError('blob required');
+    return 'blob:' + initialOrigin + '/' + asString(++blobCount).padStart(8, '0') + '-0000-4000-8000-000000000000';
+  };
+  URL.revokeObjectURL = () => {};
+
   // Times of the page. Every step of the loading that is over took no time.
   const timeline = [];
   class PerformanceEntry {
@@ -191,6 +252,12 @@
     own(Document$1, 'getElementsByTagName', { writable: true, value: ParentNode.prototype.getElementsByTagName });
     own(Document$1, 'cookie', { get: () => '', set() {} });
     own(Document$1, 'referrer', { get: () => '' });
+    for (const name of ['write', 'writeln']) {
+      own(Document$1, name, { writable: true, value: pageDocument[name] });
+      delete pageDocument[name];
+    }
+    const fonts = new FontFaceSet();
+    own(Document$1, 'fonts', { get: () => fonts });
     for (const kind of [Document$1, DocumentFragment$1, Element$1])
       for (const name of ['append', 'prepend', 'replaceChildren', 'querySelector', 'querySelectorAll'])
         if (!hasOwn(kind.prototype, name)) own(kind, name, { writable: true, value: kind.prototype[name] });
@@ -198,8 +265,8 @@
     const filter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2,
       SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_PROCESSING_INSTRUCTION: 64,
       SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048 };
-    for (const [name, value] of entries({ HTMLDocument: pageKind, NodeFilter: filter, FontFace, postMessage, onmessage: null,
-      IDBFactory, IDBRequest, IDBOpenDBRequest, indexedDB: new IDBFactory(), PerformanceEntry, PerformanceObserver, ReadableStream,
+    for (const [name, value] of entries({ HTMLDocument: pageKind, NodeFilter: filter, Blob, FontFace, FontFaceSet, Worker, postMessage, onmessage: null,
+      IDBFactory, IDBRequest, IDBOpenDBRequest, indexedDB: new IDBFactory(), PerformanceEntry, PerformanceObserver, ReadableStream, WritableStream, TransformStream,
       screen: { width: 1024, height: 768, availWidth: 1024, availHeight: 768, availLeft: 0, availTop: 0, colorDepth: 24,
         pixelDepth: 24 } })) expose(name, value);
     // An unknown system, which the standard writes as an empty text.
