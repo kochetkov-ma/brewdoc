@@ -20,7 +20,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 - Pages with the common library core-js no longer lose the class names of their elements.
 - Pages with an old SVG link (`xlink:href`) and data that a server packs twice with gzip are read.
 - Short animations finish: numbers that count up, also with an interval, and parts that fade in show their last state.
-- Angular, Alpine and Stencil pages show the data that they request. Lists that load more at their end show five more parts.
+- Angular, Alpine, Stencil and SvelteKit pages show the data that they request. Lists that load more at their end show five more parts.
 - Scripts format money, percent, dates, plurals and relative times in English, such as `$1,234.50`. [Other languages and time zones](docs/web-javascript.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
 - Pages with random numbers give the same Markdown each time.
 - More web pages start, because scripts find [the names they ask for](docs/web-javascript.md#what-scripts-can-use), such as `HTMLDocument`, `HTMLDivElement`, `screen`, `ReadableStream` and `Intl.Locale`, form fields, table rows, keyboard events, `FormData` and `CSS.supports`, and answers as streams.
