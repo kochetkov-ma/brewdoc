@@ -7,7 +7,7 @@ BrewDoc can be installed as a Python package, with npm or Homebrew, or as a down
 | Python 3.12 or newer | [pip](#pip), [uv](#uv) or [pipx](#pipx) | Windows, macOS, Linux |
 | Node.js 24.21 to 26 | [npm](#npm-and-npx) | macOS with Apple Silicon, Linux x64 |
 | Homebrew | [Homebrew](#homebrew) | macOS 15 or newer with Apple Silicon, Linux x64 |
-| None of these | [Standalone download](#standalone) | Windows x64, macOS with Apple Silicon, Linux x64 |
+| None of these | [Standalone download](#standalone) or [one line in a Dockerfile](#containers) | Windows x64, macOS with Apple Silicon, Linux x64. After 0.12.1 also Linux ARM64 and Alpine |
 
 Every way installs the same program, including the engine for web pages with scripts. After the installation local files are converted offline, and nothing is downloaded later.
 
@@ -152,6 +152,28 @@ The two long values must be equal. Go on only then.
 - **Remove:** delete the folder and its `PATH` entry.
 - The Windows program is not signed, and the macOS program is not notarized by Apple. Your system may ask before it starts.
 
+## Containers
+
+Every release after 0.12.1 has the file `install.sh`. It downloads the standalone program for the system, checks its SHA-256, runs its self-check and puts it in place. A missing tool is named with the command that installs it. Copy the line for your image:
+
+```dockerfile
+# Debian and Ubuntu
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && curl -fsSL https://github.com/kochetkov-ma/brewdoc/releases/download/vX.Y.Z/install.sh | sh && brewdoc --version
+# Alpine
+RUN wget -qO- https://github.com/kochetkov-ma/brewdoc/releases/download/vX.Y.Z/install.sh | sh && brewdoc --version
+# Amazon Linux
+RUN dnf install -y tar gzip && curl -fsSL https://github.com/kochetkov-ma/brewdoc/releases/download/vX.Y.Z/install.sh | sh && brewdoc --version
+# AlmaLinux
+RUN curl -fsSL https://github.com/kochetkov-ma/brewdoc/releases/download/vX.Y.Z/install.sh | sh && brewdoc --version
+```
+
+Keep `brewdoc --version` at the end. Without it a failed download does not stop the build.
+
+- As root the script installs into `/usr/local`, otherwise into `~/.local`, and then `~/.local/bin` must be in your `PATH`.
+- **Update:** the same line with a newer version. If it fails, the old version stays.
+- **Remove:** delete `lib/brewdoc` and `bin/brewdoc` in that folder.
+- Start a container with a read-only file system with `--tmpfs /tmp`.
+
 ## Platforms
 
 | System | Python package | Standalone, npm, Homebrew |
@@ -159,13 +181,13 @@ The two long values must be equal. Go on only then.
 | Windows x64 | Yes | Standalone, for Windows 10 or later, tested on Windows Server 2025 |
 | macOS, Apple Silicon | Yes | Yes, tested on macOS 15 |
 | Linux x64 with glibc (Debian, Ubuntu) | Yes | Yes, with glibc 2.28 or newer: RHEL 8 and 9, Amazon Linux 2023, Debian 12, Ubuntu 22.04 and later |
-| Linux ARM64 with glibc | Yes | No |
-| Alpine Linux, x64 and ARM64 | Yes | No |
+| Linux ARM64 with glibc | Yes | Standalone, in releases after 0.12.1, with glibc 2.28 or newer |
+| Alpine Linux, x64 and ARM64 | Yes | Standalone, in releases after 0.12.1, for Alpine 3.22 or newer |
 | Intel Mac | Not tested and not supported. Web pages convert without scripts | No |
 | Windows ARM64, 32-bit systems | Not supported | No |
 
 - **Python versions.** BrewDoc needs Python 3.12 or newer. HTML files and web pages need the standard CPython, 3.12 to 3.15. On another Python, HTML is refused by name and all other formats work.
-- **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and Ubuntu, Debian and Alpine for x64. The checks on Linux ARM64 run in Debian and Alpine containers on a Mac with Apple Silicon.
+- **Tests.** Each release is installed and tested on Windows x64, macOS with Apple Silicon, and Ubuntu, Debian and Alpine for x64. The checks of the Python package on Linux ARM64 run in Debian and Alpine containers on a Mac with Apple Silicon.
 - **Certificates.** `--url` uses the certificates of your operating system.
 
 Up: [BrewDoc](README.md) · Next: [Command line](docs/cli.md) · [Websites](docs/web.md)
