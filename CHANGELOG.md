@@ -6,7 +6,7 @@ Every version number from 0.9.1 on links to its full release notes and downloads
 
 ## 0.13.0 (draft, not released)
 
-- Scripts of a web page may send [their own headers and `HEAD`](docs/web-javascript.md#requests-of-scripts), to other sites only with permission. Never cookies, logins or changes.
+- Scripts of a web page may send [their own headers and `HEAD`](docs/web-javascript.md#requests-of-scripts), to other sites only with permission. Never cookies, logins or changes: a request that asks for cookies goes out without them.
 - A web page may need 150 requests instead of 100. A data answer above 8 MiB no longer costs the whole page.
 - With `--url`, broken answers also count against the limit of 32 MiB, and headers have [limits of their own](docs/limits.md#web-addresses).
 - Addresses whose path starts with `//` are requested as written.

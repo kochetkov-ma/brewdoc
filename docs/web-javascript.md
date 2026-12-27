@@ -1,6 +1,6 @@
 # Scripts on web pages
 
-When BrewDoc runs the scripts of a web page, what its engine supports, and why a page can come out incomplete. The short guide is [Websites](web.md).
+When BrewDoc runs the scripts of a web page, what its engine supports, and why a page can come out incomplete.
 
 ## The engine
 
@@ -42,7 +42,7 @@ When nothing is left over and nothing failed, the capture is `settled`, otherwis
 
 **Page time** is a clock of its own. It counts 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When nothing else is left to do, it jumps to the next timer. So the load of your computer does not decide which timers run. `Date` starts at the real date in the time zone of your computer, so a page that prints today's date changes every day.
 
-In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`.
+In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`, also on a busy computer.
 
 ## Why a capture is partial
 
@@ -63,7 +63,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site does not allow the request
-- `request_options_unsupported`: A request with a body, cookies or a method other than GET and HEAD
+- `request_options_unsupported`: A request with a body, or a method other than GET and HEAD
 - `request_headers_unsupported`: A request with a [refused header](#requests-of-scripts)
 - `resource_encoding_unsupported`: A loaded file is not UTF-8
 - `csp_policy_unsupported`: The page has a content security policy
@@ -142,6 +142,8 @@ Scripts may only read. Redirects and CORS questions count as requests.
 | A redirect to another site | Without the headers of the script |
 | With a body or another method | No, except the search above |
 
+A request that asks for cookies goes out without them. As in browsers, the page then reads the answer of another site only if that site names it and sends `Access-Control-Allow-Credentials: true`.
+
 These headers stop a request:
 
 - `Cookie`, `Authorization`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
@@ -202,7 +204,6 @@ See the [limits page](limits.md#scripts).
 - A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
 - Closed `<details>` are left out after scripts ran, also when `--render-js always` runs them on a readable page.
 - The order of `async` and `defer` scripts is close to a browser's, not equal.
-- On a very busy or slow computer a large page may hit the time limit and come out `partial`.
 - A script that waits for a long time in a loop instead of using a timer is stopped after 2 seconds of work. The result is `partial`.
 
 Up: [Websites](web.md) · Next: [Limits](limits.md) · [Receipt](receipt.md)

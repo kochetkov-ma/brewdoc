@@ -300,6 +300,7 @@
         const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
+            credentials: !post && credentials ? 'include' : 'same-origin',
             ...(post ? { body } : {}) }, post ? { with_credentials: credentials,
               headers_conflict: this.#headersConflict } : null, this.#base), response => {
             this.status = response.status; this.responseURL = response.url;
