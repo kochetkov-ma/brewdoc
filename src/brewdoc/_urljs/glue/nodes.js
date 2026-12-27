@@ -192,7 +192,7 @@
     for (let node = firstOf(this); node; node = childAfter(node)) insertNode(content, node.cloneNode(true));
     return content;
   } });
-  for (const { prototype } of [Element$1, DocumentFragment$1]) for (let owner = prototype; owner; owner = prototypeOf(owner)) {
+  for (const { prototype } of [Element$1, DocumentFragment$1, ShadowRoot$1]) for (let owner = prototype; owner; owner = prototypeOf(owner)) {
     const field = ownDescriptor(owner, 'textContent');
     if (!field) continue;
     defineProperty(prototype, 'textContent', { ...field, configurable: true, get() {
@@ -448,7 +448,7 @@
   const forbid = (name, message) => { throw new DOMException(message, name); };
   const checkPlace = (parent, node, before) => {
     if (!node || !isNode(node)) throw new NativeTypeError('parameter is not a node');
-    if (firstOf(node) || isTemplate(node) || weakGet(shadowRoots, node))
+    if (node === parent || firstOf(node) || isTemplate(node) || weakGet(shadowRoots, node))
       for (let above = parent; above; above = above.parentNode ?? above.host ?? (above.nodeType === 11 ? above[PRIVATE] : null))
         if (above === node) forbid('HierarchyRequestError', 'a node cannot stand inside itself');
     if (node.nodeType === 2 || node.nodeType === 9) forbid('HierarchyRequestError', 'this kind of node has no parent');
@@ -563,7 +563,7 @@
     insertAdjacentHTML(position, html) { insertBeside(this, position, htmlToFragment(this.ownerDocument, asString(html))); },
     insertAdjacentText(position, text) { insertBeside(this, position, new Text$1(this.ownerDocument, text)); }
   });
-  for (const { prototype } of [Element$1, DocumentFragment$1])
+  for (const { prototype } of [Element$1, DocumentFragment$1, ShadowRoot$1])
     defineProperty(prototype, 'textContent', { ...ownDescriptor(prototype, 'textContent'), set(text) {
       refill(this, text === null || text === undefined || text === '' ? [] : [new Text$1(this.ownerDocument, text)]);
     } });
