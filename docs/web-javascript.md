@@ -38,6 +38,8 @@ Scripts are done when no request is open, no script is waiting and no timer is d
 - It can see that the timer fills an empty or `Loading…` container. The limit is 12 seconds of page time.
 - The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`. The limit is 3 seconds of page time, or 100 timers.
 
+Animation frames run on for up to 3 seconds of page time, but not into a timer that is due in more than 500 ms.
+
 When nothing is left over and nothing failed, the capture is `settled`, otherwise `partial`.
 
 **Page time** is a clock of its own. It counts 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When nothing else is left to do, it jumps to the next timer. So the load of your computer does not decide which timers run. `Date` starts at the real date in the time zone of your computer, so a page that prints today's date changes every day.
