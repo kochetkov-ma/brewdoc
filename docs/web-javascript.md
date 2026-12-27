@@ -119,7 +119,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Network | `fetch` and `XMLHttpRequest` with GET and HEAD. See [Requests of scripts](#requests-of-scripts) |
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel`, `postMessage`, `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-256 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
-| Language | `Intl` for English and UTC, with short numbers such as `1.2K`. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` ignores both: it prints numbers without the format of that language and dates in the time zone of your computer |
+| Language | `Intl` for English and UTC, with short numbers such as `1.2K`, money, percent, plurals, lists, `2 days ago` and common names of countries and languages. Another language or time zone is an error that `first_cause` names. `Intl.Locale` reads every language name. `toLocaleString` prints another language without its format, and dates in the time zone of your computer |
 | Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
