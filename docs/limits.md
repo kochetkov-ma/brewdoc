@@ -131,7 +131,7 @@ Tables in `.odt` and `.odp`:
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-One huge built-in operation, such as sorting a giant list of long texts, does not end at the limit of its step. Only the total wait or the 45 s of the engine process ends it, and the page is refused.
+One huge built-in operation, such as sorting a giant list of long texts, does not end at the limit of its step. Only the total wait ends it, with the page as loaded, or the 45 s of the engine process, with a refusal.
 
 ## Inspection report
 
