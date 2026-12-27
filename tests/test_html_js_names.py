@@ -308,6 +308,29 @@ DOM_REPAIRS = {
     "feature-checks": ("out([navigator.javaEnabled(),...['isIntersecting','intersectionRatio'].map(name=>name in IntersectionObserverEntry.prototype),"
         "'signal' in Request.prototype,new Request('/').signal.aborted,new Request('/',{signal:AbortSignal.abort()}).signal.aborted])",
         [False, True, True, True, False, True]),
+    "kinds-of-events": ("const k=new KeyboardEvent('keydown',{key:'a',bubbles:true}),e=new ErrorEvent('error',{message:'m'});"
+        "out([k.key,k.shiftKey,k.type,k.bubbles,k instanceof UIEvent,k instanceof Event,e.message,e.lineno,new MouseEvent('x').clientX,new PopStateEvent('x').state])",
+        ["a", False, "keydown", True, True, True, "m", 0, 0, None]),
+    "form-data": ("const f=document.createElement('form');f.innerHTML='<input name=q value=rope><input type=checkbox name=c checked><input type=checkbox name=n>"
+        "<select name=s><option value=1>A</select><button name=b>go</button>';const d=new FormData(f);d.append('x',2);d.set('q','lamp');"
+        "out([String(new URLSearchParams(d)),d.getAll('x'),d.has('n'),f.elements.length,f.elements.q.value])", ["c=on&s=1&x=2&q=lamp", ["2"], False, 5, "rope"]),
+    "css-functions": ("out([CSS.supports('display','grid'),CSS.escape('1a b#'),CSS.escape('-'),document.querySelector('.'+CSS.escape('w-1/2'))])",
+        [True, "\\31 a\\ b\\#", "\\-", None]),
+    "file-reader": ("const r=new FileReader();r.onload=e=>out([r.result,r.readyState,e.type]);r.readAsDataURL(new File(['ab'],'a.txt',{type:'text/plain'}))",
+        ["data:text/plain;base64,YWI=", 2, "load"]),
+    "window-and-navigator": ("out([navigator.languages,innerHeight,devicePixelRatio,isSecureContext,origin,document.characterSet,document.compatMode,"
+        "document.activeElement===document.body,document.scripts.length,String(getSelection()),confirm('?'),open('/x')])",
+        [["en-US", "en"], 768, 1, True, "https://site.test", "UTF-8", "BackCompat", True, 2, "", False, None]),
+    "table-members": ("const t=document.createElement('table'),b=t.createTBody(),r=b.insertRow();r.insertCell().textContent='Rope';r.insertCell(0).textContent='1';"
+        "t.createTHead().insertRow().insertCell().textContent='No';t.createCaption().textContent='Stock';t.insertRow().insertCell().textContent='2';t.deleteRow(1);"
+        "out([t.outerHTML,t.rows.length,t.rows[1].rowIndex,t.tBodies.length,t.rows[1].cells[0].cellIndex])",
+        ["<table><caption>Stock</caption><thead><tr><td>No</td></tr></thead><tbody><tr><td>2</td></tr></tbody></table>", 2, 1, 1, 0]),
+    "nodes-made-with-new": ("const p=document.createElement('p'),f=new DocumentFragment();f.append(new Text('ab'),new Comment('c'),new Option('Red','r'));p.append(f);"
+        "const rest=p.firstChild.splitText(1);out([p.innerHTML,rest.data,rest instanceof Text,f instanceof DocumentFragment])",
+        ['ab<!--c--><option value="r">Red</option>', "b", True, True]),
+    "animation-of-an-element": ("const a=document.querySelector('p').animate([],100);a.onfinish=()=>a.finished.then(x=>out([x===a,a.playState,a instanceof Animation]))",
+        [True, "finished", True]),
+    "player": ("const v=document.createElement('video');v.pause();v.play().catch(e=>out([e.name,v.paused,v.canPlayType('video/mp4')]))", ["NotAllowedError", True, ""]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
@@ -328,6 +351,17 @@ def test_browser_names_answer_as_pages_expect():
     assert (found, captured["capture_status"], captured["errors"], captured["pending"], requests) == (
         expected, "partial", [{"category": name, "resource_url": None} for name in ("inline_style_only", "ephemeral_storage_only")],
         IDLE, ["https://site.test/data"]), "a missing or wrong name stops the whole page"
+
+
+def test_lasting_connections_fail_and_are_named():
+    # GIVEN a page that waits for data over a socket
+    asked = []
+    # WHEN the capture runs it
+    captured, found = capture("const w=new WebSocket('wss://site.test/live'),seen=[w.url,w.readyState,WebSocket.OPEN];w.onerror=()=>seen.push('error');"
+                              "w.onclose=e=>out([...seen,e.code,w.readyState])", fetch=asked.append)
+    # THEN the socket ends as in a browser without a connection, nothing leaves, and the receipt names it
+    assert (json.loads(found), captured["capture_status"], captured["errors"], captured["first_cause"]["name"], asked) == (
+        ["wss://site.test/live", 0, 1, "error", 1006, 3], "partial", [], "WebSocket", []), "missing live data must not look complete"
 
 
 def test_address_with_other_letters_reaches_the_host_as_a_plain_one():

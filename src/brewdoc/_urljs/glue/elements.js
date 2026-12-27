@@ -1,0 +1,255 @@
+  // Members of tables, forms, media and drawings that LinkeDOM lacks.
+  const reader = (kind, name, get) => defineProperty(kind.prototype, name, { configurable: true, enumerable: true, get });
+  const reflect = (kind, fields, flag) => {
+    for (const [name, attribute] of entries(fields)) accessor(kind, name,
+      function () { return flag ? this.hasAttribute(attribute) : this.getAttribute(attribute) ?? ''; },
+      function (value) { if (flag) this.toggleAttribute(attribute, !!value); else this.setAttribute(attribute, asString(value)); });
+  };
+  const childrenNamed = (node, names) => {
+    const found = [];
+    for (let child = firstOf(node); child; child = childAfter(child)) if (child.nodeType === 1 && matches(names, child.localName)) found.push(child);
+    return found;
+  };
+  const { HTMLTableElement, HTMLTableRowElement, HTMLTableSectionElement: Section, HTMLFormElement, HTMLLabelElement, HTMLDetailsElement,
+    HTMLDialogElement, HTMLVideoElement, HTMLAudioElement, HTMLFieldSetElement } = { ...HTMLClasses, ...globalExports };
+
+  // Rows and cells. A table counts the rows of its head first and those of its foot last.
+  const rowsOf = table => [...childrenNamed(table, /^thead$/).flatMap(part => childrenNamed(part, /^tr$/)),
+    ...childrenNamed(table, /^(?:tbody|tr)$/).flatMap(part => part.localName === 'tr' ? [part] : childrenNamed(part, /^tr$/)),
+    ...childrenNamed(table, /^tfoot$/).flatMap(part => childrenNamed(part, /^tr$/))];
+  const insertAt = (list, index, name, parent) => {
+    if (index < -1 || index > list.length) throw new DOMException('position is not in the table', 'IndexSizeError');
+    const made = parent.ownerDocument.createElement(name), next = index === -1 ? undefined : list[index];
+    if (next) next.parentNode.insertBefore(made, next); else (list.at(-1)?.parentNode ?? parent).appendChild(made);
+    return made;
+  };
+  const removeAt = (list, index) => {
+    const node = list.at(index);
+    if (index < -1 || !node && index !== -1) throw new DOMException('position is not in the table', 'IndexSizeError');
+    node?.remove();
+  };
+  reader(HTMLTableElement, 'rows', function () { return NodeList.from(rowsOf(this)); });
+  reader(HTMLTableElement, 'tBodies', function () { return NodeList.from(childrenNamed(this, /^tbody$/)); });
+  for (const [field, made, name] of [['tHead', 'THead', 'thead'], ['tFoot', 'TFoot', 'tfoot'], ['caption', 'Caption', 'caption']]) {
+    const names = new RegExp('^' + name + '$');
+    reader(HTMLTableElement, field, function () { return childrenNamed(this, names)[0] ?? null; });
+    setMethod(HTMLTableElement.prototype, 'create' + made, function () {
+      if (this[field]) return this[field];
+      const part = this.ownerDocument.createElement(name);
+      const before = name === 'caption' ? firstOf(this) : name === 'thead' ? childrenNamed(this, /^(?!caption$|colgroup$)/)[0] : null;
+      this.insertBefore(part, before ?? null);
+      return part;
+    });
+    setMethod(HTMLTableElement.prototype, 'delete' + made, function () { this[field]?.remove(); });
+  }
+  setMethod(HTMLTableElement.prototype, 'createTBody', function () {
+    const part = this.ownerDocument.createElement('tbody');
+    this.insertBefore(part, childrenNamed(this, /^tbody$/).at(-1)?.nextSibling ?? null);
+    return part;
+  });
+  setMethod(HTMLTableElement.prototype, 'insertRow', function (index = -1) {
+    const rows = rowsOf(this);
+    return insertAt(rows, index, 'tr', rows.length ? this : childrenNamed(this, /^tbody$/).at(-1) ?? this.createTBody());
+  });
+  setMethod(HTMLTableElement.prototype, 'deleteRow', function (index) { removeAt(rowsOf(this), index); });
+  reader(Section, 'rows', function () { return NodeList.from(childrenNamed(this, /^tr$/)); });
+  setMethod(Section.prototype, 'insertRow', function (index = -1) { return insertAt(childrenNamed(this, /^tr$/), index, 'tr', this); });
+  setMethod(Section.prototype, 'deleteRow', function (index) { removeAt(childrenNamed(this, /^tr$/), index); });
+  reader(HTMLTableRowElement, 'cells', function () { return NodeList.from(childrenNamed(this, /^t[dh]$/)); });
+  setMethod(HTMLTableRowElement.prototype, 'insertCell', function (index = -1) { return insertAt(childrenNamed(this, /^t[dh]$/), index, 'td', this); });
+  setMethod(HTMLTableRowElement.prototype, 'deleteCell', function (index) { removeAt(childrenNamed(this, /^t[dh]$/), index); });
+  reader(HTMLTableRowElement, 'rowIndex', function () { const table = this.closest('table'); return table ? rowsOf(table).indexOf(this) : -1; });
+  reader(HTMLTableRowElement, 'sectionRowIndex', function () { return childrenNamed(this.parentNode ?? this, /^tr$/).indexOf(this); });
+  reader(HTMLTableCellElement, 'cellIndex', function () { return childrenNamed(this.parentNode ?? this, /^t[dh]$/).indexOf(this); });
+
+  // Forms.
+  const fieldKinds = [HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement, HTMLButtonElement];
+  const fieldsOf = form => {
+    const fields = NodeList.from(form.querySelectorAll('button,fieldset,input,object,output,select,textarea'));
+    for (const field of fields) for (const name of [field.getAttribute('id'), field.getAttribute('name')])
+      if (name && !(name in fields)) defineProperty(fields, name, { configurable: true, value: field });
+    return fields;
+  };
+  for (const kind of [HTMLFormElement, HTMLFieldSetElement]) reader(kind, 'elements', function () { return fieldsOf(this); });
+  reader(HTMLFormElement, 'length', function () { return fieldsOf(this).length; });
+  reflect(HTMLFormElement, { action: 'action', method: 'method', target: 'target', enctype: 'enctype' });
+  for (const name of ['reset', 'submit']) setMethod(HTMLFormElement.prototype, name, () => {});  // Nothing is ever sent.
+  setMethod(HTMLFormElement.prototype, 'requestSubmit', function () {
+    this.dispatchEvent(new eventKinds.SubmitEvent('submit', { bubbles: true, cancelable: true }));
+  });
+  const checks = new WeakMap();
+  accessor(HTMLInputElement, 'checked', function () { return weakGet(checks, this) ?? this.hasAttribute('checked'); },
+    function (value) { weakSet(checks, this, !!value); });
+  accessor(HTMLInputElement, 'defaultValue', function () { return this.getAttribute('value') ?? ''; },
+    function (value) { this.setAttribute('value', asString(value)); });
+  accessor(HTMLTextAreaElement, 'defaultValue', function () { return this.textContent; }, function (value) { this.textContent = asString(value); });
+  reflect(HTMLInputElement, { defaultChecked: 'checked' }, true);
+  reflect(HTMLInputElement, { min: 'min', max: 'max', step: 'step', pattern: 'pattern', accept: 'accept', autocomplete: 'autocomplete' });
+  accessor(HTMLInputElement, 'valueAsNumber', function () { return this.value === '' ? NaN : asNumber(this.value); },
+    function (value) { this.value = asString(value); });
+  reader(HTMLInputElement, 'files', function () { return lowerCase(this.type ?? '') === 'file' ? new NodeList() : null; });
+  reader(HTMLSelectElement, 'selectedOptions', function () { return NodeList.from(optionsOf(this)).filter(option => option.selected); });
+  reader(HTMLSelectElement, 'length', function () { return optionsOf(this).length; });
+  reader(HTMLSelectElement, 'type', function () { return this.multiple ? 'select-multiple' : 'select-one'; });
+  setMethod(HTMLSelectElement.prototype, 'add', function (option, before = null) {
+    this.insertBefore(option, typeof before === 'number' ? optionsOf(this)[before] ?? null : before);
+  });
+  reader(HTMLOptionElement, 'index', function () {
+    const options = this.closest('select') ? optionsOf(this.closest('select')) : [];
+    for (let index = 0; index < options.length; index++) if (options[index] === this) return index;
+    return 0;
+  });
+  accessor(HTMLOptionElement, 'label', function () { return this.getAttribute('label') ?? this.text; },
+    function (value) { this.setAttribute('label', asString(value)); });
+  for (const kind of fieldKinds) {
+    reflect(kind, { required: 'required', multiple: 'multiple', readOnly: 'readonly' }, true);
+    reader(kind, 'form', function () { return this.closest('form'); });
+    reader(kind, 'labels', function () { return NodeList.from(this.ownerDocument.querySelectorAll('label')).filter(label => label.control === this); });
+    for (const name of ['select', 'setRangeText', 'setSelectionRange', 'showPicker']) setMethod(kind.prototype, name, () => {});
+    for (const name of ['selectionStart', 'selectionEnd']) accessor(kind, name, () => 0, () => {});
+  }
+  reflect(HTMLLabelElement, { htmlFor: 'for' });
+  reader(HTMLLabelElement, 'control', function () {
+    return (this.hasAttribute('for') ? this.ownerDocument.getElementById(this.htmlFor) : this.querySelector('button,input,select,textarea')) ?? null;
+  });
+  // A form field is checked for `required` and for a message of the page. No user types here, so no other rule can fail.
+  const messages = new WeakMap();
+  const isMissing = field => field.hasAttribute('required') && !field.disabled && !(/^(?:checkbox|radio)$/i.test(field.type)
+    ? field.checked : field.value);
+  class ValidityState {
+    #field;
+    constructor(field) { this.#field = field; }
+    get customError() { return !!weakGet(messages, this.#field); }
+    get valueMissing() { return isMissing(this.#field); }
+    get valid() { return !this.customError && !this.valueMissing; }
+    static { for (const name of ['badInput', 'patternMismatch', 'rangeOverflow', 'rangeUnderflow', 'stepMismatch', 'tooLong', 'tooShort',
+      'typeMismatch']) defineProperty(this.prototype, name, { configurable: true, enumerable: true, get: () => false }); }
+  }
+  globalExports.ValidityState = ValidityState;
+  function checkValidity() {
+    if (this.localName === 'form') {
+      let valid = true;
+      for (const field of this.querySelectorAll('input,select,textarea,button')) valid = applyFunction(checkValidity, field, []) && valid;
+      return valid;
+    }
+    const { valid } = this.validity;
+    if (!valid) this.dispatchEvent(new pageEvent('invalid', { cancelable: true }));
+    return valid;
+  }
+  for (const kind of fieldKinds) {
+    defineProperty(kind.prototype, 'validity', { configurable: true, enumerable: true, get() { return new ValidityState(this); } });
+    defineProperty(kind.prototype, 'willValidate', { configurable: true, enumerable: true, get() { return !this.disabled; } });
+    defineProperty(kind.prototype, 'validationMessage', { configurable: true, enumerable: true, get() {
+      return weakGet(messages, this) || (isMissing(this) ? 'Please fill out this field.' : ''); } });
+    setMethod(kind.prototype, 'setCustomValidity', function (message) { weakSet(messages, this, asString(message)); });
+  }
+  for (const kind of [...fieldKinds, HTMLFormElement])
+    for (const name of ['checkValidity', 'reportValidity']) setMethod(kind.prototype, name, checkValidity);
+
+  // Boxes that open, links, pictures and players. Nothing is played or drawn.
+  for (const kind of [HTMLDetailsElement, HTMLDialogElement]) reflect(kind, { open: 'open' }, true);
+  for (const name of ['show', 'showModal']) setMethod(HTMLDialogElement.prototype, name, function () { this.open = true; });
+  setMethod(HTMLDialogElement.prototype, 'close', function () {
+    if (!this.open) return;
+    this.open = false;
+    this.dispatchEvent(new pageEvent('close'));
+  });
+  for (const kind of [HTMLAnchorElement, HTMLLinkElement]) reader(kind, 'relList', function () {
+    const names = () => (this.getAttribute('rel') ?? '').split(/\s+/).filter(Boolean);
+    return { get length() { return names().length; }, get value() { return names().join(' '); }, contains: name => names().includes(name), supports: () => true,
+      add: (...added) => this.setAttribute('rel', [...new Set([...names(), ...added])].join(' ')),
+      remove: (...dropped) => this.setAttribute('rel', names().filter(name => !dropped.includes(name)).join(' ')) };
+  });
+  reflect(HTMLLinkElement, { as: 'as', crossOrigin: 'crossorigin', integrity: 'integrity' });
+  accessor(HTMLAnchorElement, 'text', function () { return this.textContent; }, function (value) { this.textContent = value; });
+  reflect(HTMLImageElement, { crossOrigin: 'crossorigin', loading: 'loading', decoding: 'decoding' });
+  reader(HTMLImageElement, 'complete', () => true);
+  reader(HTMLImageElement, 'currentSrc', function () { return this.src; });
+  for (const name of ['naturalWidth', 'naturalHeight']) reader(HTMLImageElement, name, () => 0);
+  setMethod(HTMLImageElement.prototype, 'decode', () => promiseResolve());
+  for (const { prototype } of [HTMLVideoElement, HTMLAudioElement]) {
+    for (const name of ['addTextTrack', 'fastSeek', 'load', 'pause']) setMethod(prototype, name, () => {});
+    setMethod(prototype, 'canPlayType', () => '');
+    setMethod(prototype, 'play', () => {
+      const refused = promiseReject(new DOMException('playing is not allowed', 'NotAllowedError'));
+      promiseCatch(refused, () => {});
+      return refused;
+    });
+    for (const [name, value] of entries({ paused: true, ended: false, muted: false, currentTime: 0, duration: NaN, volume: 1, playbackRate: 1,
+      readyState: 0, networkState: 0, error: null, buffered: { length: 0 }, played: { length: 0 }, textTracks: [] })) setMethod(prototype, name, value);
+  }
+
+  // An animation is over at once, so what waits for its end goes on.
+  class Animation extends DOMEventTarget {
+    playState = 'running'; currentTime = 0; startTime = 0; playbackRate = 1; onfinish = null; oncancel = null; #end;
+    finished = new NativePromise(resolve => { this.#end = resolve; });
+    ready = promiseResolve(this);
+    constructor(effect = null) {
+      super();
+      this.effect = effect;
+      later(() => this.finish());
+    }
+    finish() {
+      if (this.playState !== 'running') return;
+      this.playState = 'finished';
+      this.#end(this);
+      tell(this, 'finish', { currentTime: this.currentTime, timelineTime: null });
+    }
+    cancel() { this.playState = 'idle'; }
+    play() {}
+    pause() {}
+    reverse() {}
+    persist() {}
+    commitStyles() {}
+    updatePlaybackRate() {}
+  }
+  class KeyframeEffect {
+    #timing;
+    constructor(target, frames, timing) { this.target = target; this.#timing = isObject(timing) ? timing : { duration: timing }; }
+    getTiming() { return this.#timing; }
+    getComputedTiming() { return this.#timing; }
+    updateTiming(timing) { this.#timing = { ...this.#timing, ...timing }; }
+    getKeyframes() { return []; }
+    setKeyframes() {}
+  }
+  setMethod(Element$1.prototype, 'animate', function (frames, timing) { return new Animation(new KeyframeEffect(this, frames, timing)); });
+  setMethod(Element$1.prototype, 'getAnimations', () => []);
+  for (const name of ['hidePopover', 'releasePointerCapture', 'setPointerCapture', 'showPopover', 'togglePopover'])
+    setMethod(Element$1.prototype, name, () => {});
+  setMethod(Element$1.prototype, 'hasPointerCapture', () => false);
+  setMethod(Element$1.prototype, 'checkVisibility', function () { return attached(this) && !concealed(this); });
+  setMethod(Element$1.prototype, 'setHTMLUnsafe', function (markup) { this.innerHTML = asString(markup); });
+  reader(Element$1, 'offsetParent', () => null);
+  setMethod(HTMLElement.prototype, 'attachInternals', function () {
+    return { form: null, shadowRoot: this.shadowRoot, states: new Set(), labels: [], willValidate: false, validationMessage: '',
+      validity: { valid: true }, setFormValue() {}, setValidity() {}, checkValidity: () => true, reportValidity: () => true };
+  });
+
+  // Measures of a drawing without a layout.
+  const flat = () => ({ x: 0, y: 0, width: 0, height: 0 });
+  const matrix = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, inverse: matrix, multiply: matrix });
+  const spot = () => ({ x: 0, y: 0, matrixTransform: spot });
+  for (const [name, value] of entries({ getBBox: flat, createSVGRect: flat, getPointAtLength: spot, createSVGPoint: spot, getCTM: matrix,
+    getScreenCTM: matrix, createSVGMatrix: matrix, getTotalLength: () => 0, getComputedTextLength: () => 0, getSubStringLength: () => 0,
+    getNumberOfChars() { return this.textContent.length; } })) setMethod(SVGElement$1.prototype, name, value);
+  for (const [name, value] of entries({ getBoundingClientRect: () => new DOMRect(), getClientRects: () => [] })) setMethod(Range.prototype, name, value);
+
+  // Text and fragments can be made with `new`.
+  setMethod(Text$1.prototype, 'splitText', function (offset) {
+    const rest = this.ownerDocument.createTextNode(this.data.slice(offset));
+    this.data = this.data.slice(0, offset);
+    this.parentNode?.insertBefore(rest, this.nextSibling);
+    return rest;
+  });
+  for (const [name, { prototype }, make] of [['Text', Text$1, 'createTextNode'], ['Comment', Comment$2, 'createComment'],
+    ['DocumentFragment', DocumentFragment$1, 'createDocumentFragment']]) {
+    const kind = { [name]: function (data = '') {
+      if (!new.target) throw new NativeTypeError('constructor requires new');
+      const made = pageDocument[make](asString(data));
+      return new.target === kind ? made : setPrototype(made, new.target.prototype);
+    } }[name];
+    kind.prototype = prototype;
+    setPrototype(kind, prototypeOf(globalExports[name]));
+    setMethod(prototype, 'constructor', kind);
+    globalExports[name] = kind;
+  }

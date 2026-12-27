@@ -33,6 +33,8 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
     "streams.js",  # ReadableStream of the page's own data
     "response.js",  # Response
     "browser.js",  # databases, fonts, times, digest, members of document and navigator
+    "kinds.js",  # events, files, connections and other common names, members of window and document
+    "elements.js",  # members of tables, forms, media, drawings and text
     "formats.js",  # English number, date and sort formats of Intl
     "boot.js",     # canvas, installation of all names on the page, XMLHttpRequest
     "host.js",     # calls of the worker: scripts, timers, requests, shadow trees
