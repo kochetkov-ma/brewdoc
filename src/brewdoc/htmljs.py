@@ -20,7 +20,7 @@ from urllib.parse import urljoin, urlsplit
 
 from .common import BrewdocError
 from ._standalone import child_command
-from ._urljs import GLUE_FILES, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, glue_source
+from ._urljs import GLUE_FILES, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_STACK, glue_source
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _header, _refused_header, _remaining, _script_kind,
@@ -41,7 +41,7 @@ STEP_US = 20
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer'))
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
-STACK_LIMIT = 1048576
+STACK_LIMIT = SCRIPT_STACK + 262144
 _KEEP_BELOW = 56 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
 _CHILD_ONLY = False

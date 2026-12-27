@@ -11,7 +11,7 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 from .._urlpolicy import URLPolicyError, URLResourceError, URLTimeoutError
-from . import HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, STEP_SECONDS, WINDOWS_DLL_SHA256
+from . import HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIPT_STACK, STEP_SECONDS, WINDOWS_DLL_SHA256
 
 
 class NativeError(RuntimeError):
@@ -220,7 +220,7 @@ class Context:
         if not self.runtime:
             raise NativeError('native runtime allocation failed', resource=True)
         self.lib.JS_SetMemoryLimit(self.runtime, ctypes.c_size_t(-1).value)
-        self.lib.JS_SetMaxStackSize(self.runtime, 0 if guarded_stack else 1024 * 1024)
+        self.lib.JS_SetMaxStackSize(self.runtime, SCRIPT_STACK)
         self.lib.JS_SetCanBlock(self.runtime, False)
         self.context = self.lib.JS_NewContext(self.runtime)
         if not self.context:

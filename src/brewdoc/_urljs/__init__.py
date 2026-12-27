@@ -9,6 +9,8 @@ LINKEDOM_VERSION = "0.18.14"
 # Limits of the worker. On Linux the process limit covers all addresses, so it is far above the memory for scripts.
 HEAP_LIMIT = 128 * 1048576
 PROCESS_LIMIT = 448 * 1048576
+# Nested calls end with an error of the script at this depth. The thread has more, for the callbacks into Python.
+SCRIPT_STACK = 1048576
 STEP_SECONDS = 2.0
 STORAGE_LIMIT = 1048576
 
