@@ -298,23 +298,25 @@ def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
     assert found == {name: expected for name, (_answers, _options, expected) in ways.items()}, "a reader must always learn what was sent"
 
 
-NEVER_LEAVES = {  # name: (script of the page that calls `show`, text shown)
-    "beacon": ("show(navigator.sendBeacon('/d','a=1'))", "true;"),
-    "unreadable-to-the-page": ("fetch('%s/d',{method:'POST',body:'a=1',mode:'no-cors'}).then(reply=>show(reply.type))" % B, "opaque;"),
-    "stream": ("fetch('/d',{method:'POST',duplex:'half',body:new Blob(['a=1']).stream()}).catch(error=>show(error.name))", "TypeError;"),
-    "malformed-options": ("fetch('/d',{method:'POST',body:'a=1',redirect:'error'}).catch(error=>show(error.name))", "TypeError;"),
+OPTION = {"kind": "request_method", "name": "other", "script_host": "a.test", "script_line": 1}
+NEVER_LEAVES = {  # name: (script of the page that calls `show`, text shown, first cause)
+    "beacon": ("show(navigator.sendBeacon('/d','a=1'))", "true;", None),
+    "unreadable-to-the-page": ("fetch('%s/d',{method:'POST',body:'a=1',mode:'no-cors'}).then(reply=>show(reply.type))" % B, "opaque;", None),
+    "stream": ("fetch('/d',{method:'POST',duplex:'half',body:new Blob(['a=1']).stream()}).catch(error=>show(error.name))", "TypeError;", OPTION),
+    "malformed-options": ("fetch('/d',{method:'POST',body:'a=1',redirect:'error'}).catch(error=>show(error.name))", "TypeError;", OPTION),
 }
 
 
-@pytest.mark.parametrize("script,shown", [pytest.param(*row, id=name) for name, row in NEVER_LEAVES.items()])
-def test_other_ways_to_send_data_stay_closed(monkeypatch, script, shown):
+@pytest.mark.parametrize("script,shown,cause", [pytest.param(*row, id=name) for name, row in NEVER_LEAVES.items()])
+def test_other_ways_to_send_data_stay_closed(monkeypatch, script, shown, cause):
     # GIVEN a page that sends data in a way that the option does not open, and then loads its other content
     source = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s"
               ";setTimeout(()=>fetch('/after').then(()=>show('after')))</script></body></html>" % script)
     # WHEN it is rendered with POST allowed
     server, _, receipt, text = capture(monkeypatch, "page", {A + "/": html(source)})
-    # THEN only the other content is loaded
-    assert (text, requested(server), receipt["acquisition"]["post"]["sent"]) == (shown + "after;", [GOT], 0), \
+    # THEN only the other content is loaded, and the cause never blames POST itself
+    assert (text, requested(server), receipt["acquisition"]["post"]["sent"], receipt["acquisition"]["first_cause"]) == \
+        (shown + "after;", [GOT], 0, cause), \
         "the option is about POST that the page can read, and nothing else"
 
 

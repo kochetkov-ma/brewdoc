@@ -187,7 +187,7 @@
       if (request.method === 'POST') {
         if (allowPost ? body instanceof ReadableStream
           : xhr === null || !request.body_present || typeof body !== 'string' || !searchBodyAllowed(body)) {
-          note('request_method', 'POST', here());
+          note('request_method', allowPost ? '' : 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           reject(error('TypeError', 'request_options_unsupported')); return;
         }

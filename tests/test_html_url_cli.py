@@ -56,6 +56,7 @@ WRONG_MODES = {
     "name-with-a-file": (["page.html", "--user-agent", "Ferry/1.0"], "--user-agent requires --url"),
     "name-with-check": (["--self-check", "--user-agent", "Ferry/1.0"], "--user-agent requires --url"),
     "name-empty": (["--url", URL, "--user-agent", ""], NO_NAME),
+    "name-only-spaces": (["--url", URL, "--user-agent", "  "], NO_NAME),
     "name-empty-after-sign": (["--url", URL, "--user-agent="], NO_NAME),
     "name-line-break": (["--url", URL, "--user-agent", "Ferry\r\nCookie: a=b"], NO_NAME),
     "name-last-line-break": (["--url", URL, "--user-agent", "Ferry\n"], NO_NAME),

@@ -97,8 +97,8 @@ def _timeout_seconds(value: str) -> float:
 
 
 def _user_agent(value: str) -> str:
-    """Refuse only what cannot stand in a request header."""
-    if not (value and value.isascii() and value.isprintable()):
+    """Refuse only what cannot stand in a request header, whose outer spaces do not count."""
+    if not (value.strip(" ") and value.isascii() and value.isprintable()):
         raise argparse.ArgumentTypeError("must be printable ASCII text and not empty")
     return value
 
