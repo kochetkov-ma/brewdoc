@@ -129,6 +129,9 @@ WRONG_OPTIONS = {
     "joined-value": (["a.txt", "-oa.md"], "unrecognized arguments: -oa.md" + SEE_HELP),
     "opposite-links": (["a.txt", "--links"], "unrecognized arguments: --links" + SEE_HELP),
     "same-side": (["a.txt", "--nolinks"], "unrecognized arguments: --nolinks\nhint: Did you mean --no-links?\n"),
+    "short-allow-post": (["--url", "https://example.com/", "--al"], "unrecognized arguments: --al" + SEE_HELP),
+    "cut-allow-post": (["--url", "https://example.com/", "--allow-pos"],
+        "unrecognized arguments: --allow-pos\nhint: Did you mean --allow-post?\n"),
     "out-dash": (["a.txt", "--out", "-"], NO_DASH),
     "out-folder": (["a.txt", "--out", "new/"], "output name is not a file name: new/\n"
         "hint: Use --out new/a.md\n"),
