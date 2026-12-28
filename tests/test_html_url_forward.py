@@ -301,6 +301,39 @@ def test_only_tags_that_stay_open_count_as_nesting(monkeypatch):
     assert actual == expected, "only real nesting counts"
 
 
+def test_table_parts_outside_a_table_cost_one_measurement_however_many_they_are(monkeypatch):
+    # GIVEN pages with table parts that the parser ignores, alone or before something that it keeps
+    cells, deep, large = "<td>" * 600, "HTML depth limit exceeded: 256", "HTML element limit exceeded: 200000"
+    rows = {
+        "3000 cells": ("<td>x" * 3000, ("no refusal", 1)), "30000 cells": ("<td>x" * 30000, ("no refusal", 1)),
+        "30000 rows": ("<tr><td>x" * 30000, ("no refusal", 1)), "30000 bodies": ("<tbody><td>x" * 30000, ("no refusal", 1)),
+        "cells before a table": (cells + "<table>" + "<tr><td>x" * 3000 + "</table>", ("no refusal", 1)),
+        "cells before deep nesting": (cells + "<b>" * 600, (deep, 1)),
+        # Only a measurement of the whole page counts elements that do not stay open
+        "cells before a large template": ("<p>Text</p>" + cells + "<template>" + "<br>" * 199_996 + "</template>", (large, 1)),
+        # and tables that need no measurement, or are refused by their first one
+        "ordinary table": ("<table>" + "<tr><td>x</td><td>y</td></tr>" * 3000 + "</table>", ("no refusal", 0)),
+        "tables in tables": ("<table><tr><td>" * 600, (deep, 1)),
+    }
+    parsed = []
+
+    def counted(page):
+        """Record one measurement and run it."""
+        parsed.append(len(page))
+        return LexborHTMLParser(page)
+
+    def checked(page):
+        """Return the verdict on one page and how often it was parsed for that."""
+        parsed.clear()
+        return refusal(htmltext._check_depth, page, error=BrewdocError), len(parsed)
+
+    monkeypatch.setattr(_htmldepth, "LexborHTMLParser", counted)
+    # WHEN their depth is checked before the page is parsed
+    # THEN ten times as many ignored parts need no further measurement, and every refusal stays
+    actual, expected = outcomes(rows, checked)
+    assert actual == expected, "the cost of ignored table parts must not grow with the square of the page"
+
+
 def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
     # GIVEN an empty page whose script adds nothing
     page = "<html><head></head><body><div></div><script>window.ready=1</script></body></html>"
