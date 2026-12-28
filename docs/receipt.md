@@ -33,7 +33,7 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | `receipt_schema`, `markdown_schema` | Version of the receipt and of the Markdown layout. The second only after a conversion |
 | `selected_sheets` | Sheets chosen with `--sheet` |
 | `article_fallback` | `true` when `--article` used the whole page: it found nothing, less than half of the text stays after the cuts, or [more long paragraphs](formats/html.md#options) stand outside the content than inside. Link lists, cards and forms are still left out |
-| `article_share` | Share of page text kept by `--article`, 0 to 1 |
+| `article_share` | Share of page text kept by `--article`, 0 to 1. The line `selected article or main subtree` in `not_carried` is fixed text: the content can also be [another block](formats/html.md#options), such as a `<div>` |
 | `charset_fallback` | The guessed character set of an HTML file or a message |
 | `acquisition` | How a web page was loaded |
 
