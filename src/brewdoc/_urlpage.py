@@ -62,6 +62,9 @@ _NODE_LIMIT = 20
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
 _LOADING = re.compile(r"\s*(?:loading(?:\s*|\b.{0,100}(?:…|\.\.\.))|%s)\s*" % _WAITING.pattern, re.I)
+# A box this small that cuts off the rest shows nothing: its text is for screen readers and search engines.
+_PIXEL = re.compile(r"(?:^|;)\s*(width|height)\s*:\s*[01](?:px)?\s*(?=[;!]|$)", re.I)
+_CUT = re.compile(r"(?:^|;)\s*(?:overflow\s*:\s*(?:hidden|clip)|clip(?:-path)?\s*:)", re.I)
 _IMPORT = re.compile(r"""\bimport\s*(?:\(\s*|(?:[\w${}*,\s]+?\bfrom\s*)?)["'`](?:https?:/)?\.{0,2}/""")
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
@@ -113,6 +116,22 @@ def _page_nodes(area) -> Iterator:
         elif node.tag != "-comment" and not htmltext._dropped(node) and not htmltext._page_landmark(node, landmarks):
             yield node
             pending.extend(reversed(htmltext._children(node)))
+
+
+def _unseen(node) -> bool:
+    """Tell whether a browser never shows a text: a page title that a stream left in the body, or a box of one pixel."""
+    for parent in htmltext._ancestors(node):
+        style = parent.attributes.get("style") or ""
+        if parent.tag == "title" or len({name.lower() for name in _PIXEL.findall(style)}) == 2 and _CUT.search(style):
+            return True
+    return False
+
+
+def _only_unseen(body) -> bool:
+    """Tell whether a page has text, but a browser would show none of it and no named picture."""
+    nodes = [node for node in _page_nodes(body) if node.tag == "img" and (node.attributes.get("alt") or "").strip()
+             or node.tag == "-text" and node.text().strip()]
+    return bool(nodes) and all(node.tag == "-text" and _unseen(node) for node in nodes)
 
 
 def _has_page_text(body) -> bool:
@@ -805,6 +824,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if require_content and (not primary_text or _loading_only(primary_text)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
+    if before is not None and before.empty and shown and _only_unseen(body):
+        return decided("shell")  # The scripts of an empty page added nothing that a browser shows.
     if before is not None and old_browser and not before.old_browser:
         return decided("shell")  # The scripts put a notice in place of the content.
     if not scripts:
@@ -829,9 +850,10 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
     texts = [node for node in _page_nodes(body) if node.tag == "-text" and node.text().strip()] if starter or not auto else []
+    texts = [node for node in texts if not _unseen(node)]
     bare = (starter or not auto) and all(map(_is_waiting, texts))
     # A page that shows only a loading label beside its menus has no text either.
-    empty = bare and (bool(texts) or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
+    empty = bare and (bool(texts) or _only_unseen(body) or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
     if empty:
         return decided("shell")
     sparse = filler and (bare or _sparse_area(_main_area(body) or body))

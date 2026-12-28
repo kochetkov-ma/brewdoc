@@ -248,6 +248,9 @@ CONTACT = '<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class="list"
 LONG = "Lisbon to Porto costs 25 EUR. " * 12
 MENU = '<div class="top">%s</div>' % " ".join("Menu item number %d" % index for index in range(30))
 NOTICE = "Best viewed with JavaScript enabled"
+BOX = '<div style="position:absolute;%s"><h1>Videos</h1><p>A platform for our videos.</p></div>'
+UNSEEN = "<app-root>%s</app-root>" % (BOX % "width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)")
+STREAMED = "<nav>Home</nav><title>Film 7 - Tickets</title><div hidden><main><div class=pulse></div></main></div>" + APP
 FOOTER = "<footer><p>%s</p></footer>" % NOTICE + APP
 STARTUP = {
     "complete guide about scripts": auto(None, GUIDE + ANALYTICS), "guide beside data": auto(None, GUIDE + DATA),
@@ -283,6 +286,16 @@ STARTUP = {
     "module imported by an inline script": auto("shell", "<div><script>{import('/start.js').then(run)}</script></div>"),
     "text beside an inline import": auto(None, "<main><p>Lisbon.</p><div class=list></div></main><script>import('/start.js')</script>"),
     "inline script without an import": auto(None, "<nav>Home</nav><script>important('/start.js')</script>"),
+    "only a title that arrived in the body": auto("shell", STREAMED),
+    "title in the body beside a text": auto(None, "<title>Film 7 - Tickets</title><main><p>Lisbon.</p></main>" + APP),
+    "title in the body without scripts": auto(None, "<title>Film 7 - Tickets</title>"),
+    "only text for screen readers": auto("shell", UNSEEN + MODULE),
+    "text for screen readers beside a tracker": auto(None, UNSEEN + "<script src=https://www.google-analytics.com/a.js></script>"),
+    "text for screen readers beside a text": auto(None, UNSEEN + "<p>Lisbon.</p>" + APP),
+    "text for screen readers beside a picture": auto("sparse", UNSEEN + '<img src=a.png alt="Tram 28">' + APP),
+    "text for screen readers and a label": auto("shell", UNSEEN + "<p>Loading\u2026</p>" + APP),
+    "narrow box that cuts nothing": auto(None, BOX % "width:1px;height:1px" + APP),
+    "low box": auto(None, BOX % "height:1px;overflow:hidden" + APP),
     "only a loading label": auto("shell", "<header>Shop</header><nav>Home</nav><main><div class=spin>Loading...</div></main>" + APP),
     "loading label without scripts": auto(None, "<main><p>Loading...</p></main>"),
     "loading label beside a tracker": auto(None, "<p>Loading...</p><script src=https://www.google-analytics.com/a.js></script>"),
@@ -327,6 +340,9 @@ SCRIPTED = {
     "199 new characters": after("shell", WAITING, WAITING + "A" * 199),
     "no new characters": after("shell", WAITING + "A" * 200, WAITING + "A" * 200),
     "guide about scripts": after(None, GUIDE + ANALYTICS, GUIDE + ANALYTICS),
+    "still only text for screen readers": after("shell", UNSEEN + MODULE, UNSEEN + MODULE),
+    "still only a title in the body": after("shell", STREAMED, STREAMED),
+    "content beside text for screen readers": after(None, UNSEEN + MODULE, UNSEEN + "<p>Lisbon.</p>" + MODULE),
     "menu beside a filled notice": after(None, "<nav>%s</nav><div id=app>%s</div>" % (MENU, NOTICE) + APP,
                                          "<nav>%s</nav><div id=app><p>Kettle 25 EUR</p></div>" % MENU + APP),
     "captcha path": case("yandex-smartcaptcha", CATALOG, route_url="https://example.com/showcaptcha"),
