@@ -824,8 +824,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if require_content and (not primary_text or _loading_only(primary_text)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
-    if before is not None and before.empty and shown and _only_unseen(body):
-        return decided("shell")  # The scripts of an empty page added nothing that a browser shows.
+    if shown and (require_content or before is not None and before.empty) and _only_unseen(body):
+        return decided("shell")
     if before is not None and old_browser and not before.old_browser:
         return decided("shell")  # The scripts put a notice in place of the content.
     if not scripts:
