@@ -262,6 +262,8 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
                   (0, None, CONVERTED, 2, [START, APP, NEXT, APP, THIRD])),
         "back": ({START: leaving("go()"), NEXT: leaving("location='/docs/'", note.replace("One moment", "The ferry leaves at 9."))},
                  (0, None, CONVERTED + PARTIAL, 1, [START, APP, NEXT, APP])),
+        "back to an empty page": ({START: leaving("go()"), NEXT: leaving("location='/docs/'")},
+                                  (1, "no_readable_text", EMPTY, 1, [START, APP, NEXT, APP])),
         "to itself": ({START: leaving("location.reload()")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
         "only its query": ({START: leaving("location.search='?page=2'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
         "only its path": ({START: leaving("location.pathname='/docs/next'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
@@ -271,6 +273,10 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
             1, "no_readable_text", OPENS + "https://intranet.test", 0, [START, APP])),
         "to a private address by HTTP": ({START: leaving("go()", note), NEXT: moved("https://intranet.test/")}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT, "https://intranet.test/"])),
+        "to another site by HTTP": ({START: leaving("go()"), NEXT: moved("https://other.test/story"), "https://other.test/story": story}, (
+            0, None, CONVERTED, 2, [START, APP, NEXT, "https://other.test/story"])),
+        "to a private address by HTTP from an empty page": ({START: leaving("go()"), NEXT: moved("https://intranet.test/")}, (
+            1, "dns", PRIVATE, 2, [START, APP, NEXT, "https://intranet.test/"])),
         "to plain HTTP": ({START: leaving("location='http://site.test/docs/next'")}, (
             1, "no_readable_text", OPENS + "http://site.test", 0, [START, APP])),
         "too long": ({START: leaving("onload=()=>{document.body.innerHTML='<p>The ferry leaves at 9.</p>';location='/'+'a'.repeat(2e7)}")}, (
@@ -308,6 +314,7 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
         "login": (closed, SIGN_IN, kept, both), "old browser": (closed, OLD, kept, both),
         "error": (closed, "<h1>Something went wrong</h1><p>Our team was told about it.</p>", kept, both),
         "content": (closed, STORY, ("partial", 1, TEXT.strip()), both),
+        "content in doubt": (closed, "<p>The ferry leaves at 9.</p><div id=list></div><script src=https://intranet.test/lost.js></script>", ("partial", 1, TEXT.strip()), [*both, "https://intranet.test/lost.js"]),
         "note with a link": ("<main><p>If you are not redirected, <a href=/docs/next>click here</a></p></main>", STORY, ("static", 1, TEXT.strip()), both),
         "only forwards": (wait, STORY, ("static", 1, TEXT.strip()), both)}
 
@@ -317,9 +324,10 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
             seen = wire(patch, NAMELESS | {START: leaving("go()", body.replace("</main>", "<div id=more></div></main>")), NEXT: page_hop(target)})
             _code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True)
         acquisition = receipt["acquisition"]
-        return (acquisition["capture_status"], acquisition["redirect_count"], readable_markdown(markdown).strip()), seen
+        doubts = [error["category"] for error in acquisition["errors"]].count("content_not_confirmed")
+        return (acquisition["capture_status"], acquisition["redirect_count"], readable_markdown(markdown).strip()), doubts, seen
 
     # WHEN plain URL conversion runs their scripts
-    found, expected = outcomes({name: (body, target, (state, seen)) for name, (body, target, state, seen) in table.items()}, follow)
+    found, expected = outcomes({name: (body, target, (state, int(state[0] == "partial"), seen)) for name, (body, target, state, seen) in table.items()}, follow)
     # THEN only a few words give way, only to content, and the receipt names the doubt
     assert found == expected, "a login page must not replace what the reader came for"

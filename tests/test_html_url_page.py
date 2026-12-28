@@ -7,7 +7,7 @@ import pytest
 
 from brewdoc import _urlpage, htmltext
 from brewdoc._urlpage import (_client_redirect, _embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts,
-                              _script_gain, _snapshot)
+                              _script_gain, _script_redirect, _snapshot)
 from brewdoc.common import BrewdocError
 from test_html import supported_html
 from test_html_url import (AIRBNB_DATA, AIRBNB_SHELL, ARTICLE, AWS_WAF_GOKU, BROWSER_CHECK, CLOUDFLARE, HN_SHELL, LOGIN_FORM,
@@ -434,8 +434,8 @@ def test_nested_elements_do_not_hold_the_page_check():
     assert [name for name, seconds in spent.items() if seconds > 0.5] == [], "a page must not outlast its deadline in the check"
 
 
-def executed_lines(html):
-    """Count the lines of BrewDoc that one page check runs, without those of a pattern compiled on first use."""
+def executed_lines(html, judge):
+    """Count the lines of BrewDoc that one judgment of a page runs, without those of a pattern compiled on first use."""
     lines, before = [], sys.gettrace()
 
     def trace(frame, event, _argument):
@@ -443,10 +443,9 @@ def executed_lines(html):
         lines.append(event)
         return trace if frame.f_globals["__name__"].startswith("brewdoc.") else None
 
-    parser = htmltext.LexborHTMLParser("<body>" + html + APP)
     sys.settrace(trace)
     try:
-        _page_check("<body>" + html + APP, PAGE, (), render_js="auto", parser=parser)
+        judge("<body>" + html + APP)
     finally:
         sys.settrace(before)
     return len(lines)
@@ -459,8 +458,20 @@ def test_work_of_the_page_check_grows_with_nested_parts_not_with_their_square():
              "loading labels": lambda depth: "<div>Loading... " * depth,
              "titles": lambda depth: "<div>" * depth + "<title>Film</title>" * depth,
              "busy parts": lambda depth: "<nav>" + "<div aria-busy=true>" * depth + "</div>" * depth + "</nav><p>Lisbon.</p>"}
-    # WHEN the lines that each check runs are counted, after a first check has filled the caches
-    lines = {name: [executed_lines(page(depth)) for depth in (400, 400, 600, 800)][1:] for name, page in pages.items()}
+    leading = {"blank texts": lambda depth: "<p>You are being redirected</p>" + "<div> " * depth,
+               "texts beside a note": lambda depth: "<p>You are being redirected</p>" + "<div>" * depth + "<b>-</b>" * (depth // 10)}
+
+    def check(html):
+        """Judge a page before its scripts."""
+        _page_check(html, PAGE, (), render_js="auto", parser=htmltext.LexborHTMLParser(html))
+
+    def leave(html):
+        """Judge a page whose scripts open another address."""
+        assert _script_redirect([html], PAGE, PAGE + "next") == (True, False), "the whole page must be read"
+
+    # WHEN the lines that each judgment runs are counted, after a first one has filled the caches
+    lines = {name: [executed_lines(page(depth), judge) for depth in (400, 400, 600, 800)][1:]
+             for table, judge in ((pages, check), (leading, leave)) for name, page in table.items()}
     # THEN the same number of new parts costs the same number of lines
     assert {name: third - second for name, (_first, second, third) in lines.items()} == {
         name: second - first for name, (first, second, _third) in lines.items()}, "a page must not outlast its deadline in the check"

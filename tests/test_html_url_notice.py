@@ -30,6 +30,9 @@ CHOICES = "".join("<h3>%s cookies</h3><p>These cookies are set by our site and b
 LINKS = "".join('<p><a href="/%s">%s</a></p>' % (name, name)
                 for name in ("Install", "Usage", "Files", "Options", "Limits", "Errors", "Changes"))
 
+UNSEEN = '<div style="position:absolute;width:1px;height:1px;overflow:hidden"><h1>Videos</h1><p>A platform for our videos</p></div>'
+APP = '<script src="/app.js"></script>'
+
 NOTICES = {
     "error, footer and consent line": (ALERT + '<a href="/">Go back to Home Page</a>' + FOOTER
                                        + '<div class="cookiebanner">This site requires cookies. You agree.</div>', "an error message"),
@@ -122,10 +125,15 @@ def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(mon
 @pytest.mark.parametrize("before,after,result", [
     ("<h1>Fares</h1><p>One day costs 7 EUR.</p>", ALERT, (0, "partial", "static_html")),
     ('<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % ("Trams run daily. " * 20)
-     + SHELL, BANNER.replace("<p>", "<p>%s" % ("You may accept or decline each of our cookies. " * 20)), (0, "partial", "embedded_data"))], ids=["readable page", "shell with a summary"])
+     + SHELL, BANNER.replace("<p>", "<p>%s" % ("You may accept or decline each of our cookies. " * 20)), (0, "partial", "embedded_data")),
+    (UNSEEN + APP, "<h1>Trams</h1><p>Closed today.</p>", (0, "settled", "javascript_dom")),
+    *((UNSEEN + APP, after, (0, "partial", "static_html")) for after in (
+        '<h1>Login</h1><form><p>Your account</p><input type="password"></form>', "<h1>Something went wrong</h1><p>Our team was told about it.</p>",
+        "<h1>Your privacy</h1><p>We use cookies to remember your choice. You can accept or decline them.</p>"))
+], ids=["readable page", "shell with a summary", "unseen text, content", "unseen text, login", "unseen text, error", "unseen text, cookie page"])
 def test_notice_never_replaces_what_the_page_held(monkeypatch, before, after, result):
     # GIVEN a page that held text before its scripts showed a notice alone
-    body = before if "root" in before else '<div id="list"></div>%s<script src="/app.js"></script>' % before
+    body = before if "/app.js" in before else '<div id="list"></div>%s<script src="/app.js"></script>' % before
     # WHEN it is converted with its scripts
     found = shown(monkeypatch, body, after, mode="auto")[:3]
     # THEN the text that the page held is the result

@@ -309,14 +309,15 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, boo
         return False, False
     words = False
     for html in pages:
-        parser, labels = htmltext.LexborHTMLParser(html), {}
+        parser, labels, links = htmltext.LexborHTMLParser(html), {}, {}
         if not _only_forwards(parser):
             return False, False
         nodes = list(_page_nodes(parser.body)) if parser.body is not None else []
         leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
         said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
-                if node.tag == "img" or node.tag == "-text" and not _is_waiting(node, labels) and not (leads and (
-                    _LEADS_ON.search(node.text()) or any(parent.tag == "a" for parent in htmltext._ancestors(node))))]
+                if node.tag == "img" or node.tag == "-text" and node.text().strip() and not _is_waiting(node, labels)
+                and not (leads and (_LEADS_ON.search(node.text()) or _inherited(
+                    node.parent, links, lambda parent: parent.tag == "a" or None)))]
         parts = _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
         if not _says_little(parts):
             return False, False
@@ -447,12 +448,15 @@ def _acquisition(render_js: bool) -> dict:
 
 
 def _record_partial(acquisition: dict, category: str, resource_url: str | None = None) -> None:
-    """Count one diagnostic about the whole page. In a full list it replaces one about a single script."""
+    """Count one diagnostic about the whole page once. In a full list it replaces one about a single script."""
     acquisition["capture_status"] = "partial"
+    entry = {"category": category, "resource_url": resource_url}
+    if entry in acquisition["errors"]:
+        return
     acquisition["error_count"] += 1
     if len(acquisition["errors"]) == _RECEIPT_ERROR_LIMIT:
         del acquisition["errors"][_RECEIPT_ERROR_LIMIT // 2]  # The few about the whole page stand at the end.
-    acquisition["errors"].append({"category": category, "resource_url": resource_url})
+    acquisition["errors"].append(entry)
 
 
 def _runnable_scripts(html: str) -> bool:

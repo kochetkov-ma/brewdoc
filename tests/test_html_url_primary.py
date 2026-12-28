@@ -270,6 +270,10 @@ def linked(names) -> str:
     pytest.param(FAILED_PART + linked(PORTS[:3]), (
         0, "settled", "javascript_dom", [], "Something went wrong\n\n%s\n" % "\n\n".join(
             "[%s](https://fixture.test/%s)" % (name, name) for name in PORTS[:3])), id="list-of-links-beside-an-error"),
+    pytest.param(FAILED_PART + "<p>Our team was told about it.</p>", (
+        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-sentence"),
+    pytest.param("<h1>Login</h1><form><p>Your account</p><input type=password></form>", (
+        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="login"),
     pytest.param("".join("<button>%s</button>" % name for name in PORTS[:4]).join(("<main>", "</main>")), (
         0, "settled", "javascript_dom", [], " ".join(PORTS[:4]) + "\n"), id="answers-as-buttons"),
 ])

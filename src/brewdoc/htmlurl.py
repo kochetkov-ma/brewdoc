@@ -695,13 +695,13 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int) ->
 
 
 def _site_of(address: str, current: str) -> str | None:
-    """Name another address that a script opened by scheme and host, because the rest may hold a secret."""
+    """Name another site that a script opened by scheme and host, because the rest may hold a secret."""
     try:
         target = _validate_url(address)
     except (BrewdocError, ValueError):
         return None
     parts = urlsplit(target)
-    return None if _request_key(target) == _request_key(current) else "%s://%s" % (parts.scheme, parts.hostname)
+    return None if _request_key(target)[0] == _request_key(current)[0] else "%s://%s" % (parts.scheme, parts.hostname)
 
 
 def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:

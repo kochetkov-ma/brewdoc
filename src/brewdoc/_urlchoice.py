@@ -32,7 +32,9 @@ _GROWTH = 10
 _WHOLE = 100
 # A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
 _OUTGROWN, _BARRIER = 20, 400
-_CODE = frozenset({"code", "pre"})
+# A login, an error or a notice can have twice as many words as a title, but seldom this many.
+_PASSAGE = 60
+_CODE, _LINK = frozenset({"code", "pre"}), frozenset({"a"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
 # Runs without a common anchor are split again only so often, which keeps the work in proportion to the page.
@@ -212,11 +214,12 @@ def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_
 
 
 def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
-    """Tell whether a page after its scripts may replace what the shell offered: it holds half of that or twice as
-    much text, or it asks nobody to sign in and is `settled` or has a new number. Beside an error it needs new content."""
+    """Tell whether a page after its scripts may replace what the shell offered: it holds half of that or far more text,
+    or it is no barrier and is `settled` or has a new number. Beside an error it needs a new price, time or link."""
     after = _page_body(scripted)
     held, shown = (Counter(word.lower() for word in _words(_page_units(body)[0])) for body in (_page_body(content), after))
-    if 2 * (held & shown).total() >= held.total() or shown.total() >= 2 * held.total():
+    longer = shown.total() >= 2 * held.total()
+    if 2 * (held & shown).total() >= held.total() or longer and shown.total() >= _PASSAGE:
         return True
     if held.total() > _WHOLE and _GROWTH * shown.total() < held.total():
         return False
@@ -227,11 +230,11 @@ def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:
         return True
     if errors:
         shown = [node for node in rest if not _inside(node, _ASIDE) and not _near_cookies(node, errors) and (
-            _AMOUNT.search(_text_of(node)) or not _TROUBLE.search(_text_of(node)))]
+            _AMOUNT.search(_text_of(node)) or _inside(node, _LINK) and not _TROUBLE.search(_text_of(node)))]
         return any(word.isalnum() and word.lower() not in held for node in shown for word in _PARTS.findall(_text_of(node)))
-    return bool(rest) and (settled or any(
+    return not shows_barrier(scripted, url) and (longer or bool(rest) and (settled or any(
         word.isdecimal() and word not in held for node in rest if not _inside(node, _CODE)
-        for word in _PARTS.findall(_text_of(node))))
+        for word in _PARTS.findall(_text_of(node)))))
 
 
 def _inside(node, tags: frozenset) -> bool:
