@@ -1005,8 +1005,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js),
-                                            # Each POST by its key with its answer or failure, None if it was never tried.
-                                            "posts": {}, "post_places": [], "post_requests": 0}
+                                            # Each POST by its key with its answer or failure, None if it never left.
+                                            "posts": {}, "post_places": [], "post_requests": 0,
+                                            # Failures of those that never left, because each credentials mode asks for itself.
+                                            "post_refusals": {}}
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
         javascript = {key: value for key, value in _acquisition(True).items()
@@ -1161,6 +1163,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
                         raise _error("URL HTTPS downgrade refused", "url")
                     answer = known.get(key)
+                    if post and answer is None:
+                        unsent, places = (key, request["credentials"]), len(budget["post_places"])
+                        answer = budget["post_refusals"].get(unsent)
                     if answer is None:
                         if post:
                             _check_post_count(budget)  # Without a trace, because a page may try any number of them.
@@ -1176,7 +1181,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             # After a timeout only this request ends: other scripts may have filled the page.
                             answer = _failure(_error("URL transport failed", "timeout")
                                               if kept and isinstance(exc, URLTimeoutError) else exc)
-                        if post:  # Also a failure, so it never leaves again.
+                        if post and len(budget["post_places"]) == places:
+                            budget["post_refusals"][unsent] = answer
+                        elif post:  # Also a failure, so it never leaves again.
                             known[key] = answer
                         elif kind != "api":
                             for alias in aliases:

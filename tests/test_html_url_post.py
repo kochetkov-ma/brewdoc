@@ -146,6 +146,10 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
     "with-credentials-and-a-good-answer": (
         [post(B + "/d", "{}", JSON, **INCLUDE)], {("OPTIONS", B + "/d"): allow("Content-Type\r\n" + SIGNED), B + "/d": NAMED},
         ("ok;", [asked(B + "/d"), sent(B + "/d", b"{}", JSON)], tally(1, 0, OTHER_D))),
+    "with-credentials-and-then-without": (
+        [post(B + "/d", "{}", JSON, **INCLUDE), post(B + "/d", "{}", JSON), post(B + "/d", "{}", JSON, **INCLUDE)],
+        {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
+        ("failed;ok;failed;", [asked(B + "/d"), asked(B + "/d"), sent(B + "/d", b"{}", JSON)], tally(1, 0, OTHER_D))),
     "marked-as-xhr": ([post("/d", "a=1", headers=MARK), post("/d", "a=1")], {},
                       ("ok;ok;", [sent(A + "/d", b"a=1", **MARK), sent(A + "/d", b"a=1")], tally(2, 0, OWN_D))),
     "error-status": ([post("/d", "a=1")], {A + "/d": answer(b"no", status="422 Unprocessable Content")},
