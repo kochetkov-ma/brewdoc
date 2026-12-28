@@ -300,6 +300,9 @@ PAGES = {
     "block with the long paragraphs on a page without main": (
         '<div>Latest prices</div><div><div><h1>Rain</h1>' + paragraphs(5)[0] + '</div><div>Our shops</div></div>',
         "### Rain\n\n" + paragraphs(5)[1], 6, 0, False),
+    "long paragraphs beside most of the text": (
+        '<main><div>Latest prices</div><div><div>' + paragraphs(4)[0] + '</div><div>' + LINES * 2 + '</div></div></main>',
+        paragraphs(4)[1] + "\n\n" + LINES * 2, 5, 0, False),
     "long paragraphs in two blocks inside main": (
         '<main><div>' + paragraphs(4)[0] + '</div><div>Our shops</div><div>' + paragraphs(2, 4)[0] + '</div></main>',
         paragraphs(4)[1] + "\n\nOur shops\n\n" + paragraphs(2, 4)[1], 7, 0, False),

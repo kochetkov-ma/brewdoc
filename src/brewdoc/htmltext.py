@@ -1064,20 +1064,16 @@ def _narrow(root, measures: dict) -> list:
 
 def _furniture(roots: list, measures: dict, refused=()) -> tuple[set, int]:
     """Find the outermost blocks of `roots` that are no main text, by `mem_id`, and count the text without them.
-    A block with over half of the text is searched inside, as are `refused` selections; no half is ever cut."""
+    A block with over half of the text is searched inside. Cuts over half of all or of a `refused` root come back."""
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root in roots) for index in (0, 1))
     found, is_list, prose, cards = {}, 2 * links >= text, 0, 0
     names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
-    opened = {node.mem_id for root in refused for node in (root, *_ancestors(root))}
     for root in roots:
         early, pending = _before_title(root, measures, text), _children(root)[::-1]
         while pending:
             node = pending.pop()
             size, linked, marks, fields, _prose = measures.get(node.mem_id, _NOTHING)
             if not size:
-                continue
-            if node.mem_id in opened:
-                pending.extend(_children(node)[::-1])
                 continue
             small, is_block = 2 * size <= text, node.tag in _SECTIONS
             cuts = small and (node.mem_id in early or is_block and (
@@ -1111,8 +1107,8 @@ def _choose_content(body, heading: list, roots: list, refused: list, measures: d
     """Return heading, roots and cuts of the first choice that keeps half of the page text: the block that holds
     the text, the selection, else no roots and the cuts of the whole page."""
     title = sum(measures.get(node.mem_id, _NOTHING)[0] for node in heading)
-    narrowed = _narrow(roots[0] if roots else body, measures) if len(roots) < 2 and not _is_forum(roots or [body]) else []
-    for choice in filter(None, (narrowed, roots)):
+    can_narrow = len(roots) < 2 and not _is_forum(roots or [body])
+    for choice in filter(None, (can_narrow and _narrow((roots or [body])[0], measures), roots)):
         cuts, kept = _furniture(choice, measures)
         if 2 * (title + kept) >= page_text:
             return heading, choice, cuts
@@ -1266,7 +1262,8 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     data = {table.mem_id for table, (*_, layout, _reached) in layouts.items() if not layout}
     is_selected = bool(roots)
     if article and visible:
-        heading, roots, cuts = _choose_content(body, heading, roots, refused, _measure(body, landmarks, data), page_text)
+        measures = _measure(body, landmarks, data)
+        heading, roots, cuts = _choose_content(body, heading, roots, refused, measures, page_text)
         if cuts := cuts if roots else cuts | landmarks.get("skipped", set()):
             landmarks.setdefault("skipped", set()).update(cuts)
             tally["article_cuts"] = len(cuts)
