@@ -258,8 +258,8 @@ def test_answer_size_is_digits_only_and_its_framing_is_certain(monkeypatch):
 
 
 def test_chunk_size_check_is_not_the_only_limit(monkeypatch):
-    # GIVEN a Python version that no longer calls the chunk size check, and a negative size before a long body
-    monkeypatch.delattr(htmlurl._Response, "_read_next_chunk_size")
+    # GIVEN a chunk size check that accepts a negative size, as http.client of Python 3.12 does, before a long body
+    monkeypatch.setattr(htmlurl._Response, "_read_next_chunk_size", lambda self: int(self.fp.readline(), 16))
     monkeypatch.setattr(htmlurl, "_BODY_LIMIT", 20000)
     server = Server(monkeypatch, {A + "/1": answer(b"-1\r\n" + b"x" * 90000, "Transfer-Encoding: chunked", length=False)})
     assert server.seen == [], "nothing is requested yet"

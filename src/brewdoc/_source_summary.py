@@ -5,9 +5,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable
-from urllib.parse import urljoin
 
-from brewdoc.common import _code_span, _url_target, new_tally, sanitise
+from brewdoc.common import _code_span, _joined_url, _url_target, new_tally, sanitise
 
 SUMMARY_HEADING = "## Source summary"
 SUMMARY_BYTES = 1_850                             # 2 KB for the file together with the marker line before it
@@ -362,7 +361,7 @@ def _missing_addresses(addresses: Iterable[str], readable: str, base: str = "") 
 def _joined(base: str, address: str) -> str:
     """Resolve a relative address as the page reader does."""
     try:
-        return urljoin(base, address)
+        return _joined_url(base, address)
     except ValueError:
         return address                            # the malformed address stays as written
 

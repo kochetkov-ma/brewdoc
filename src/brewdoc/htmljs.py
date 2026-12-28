@@ -16,10 +16,10 @@ import time
 import zlib
 from pathlib import Path
 from multiprocessing.connection import Connection
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from ._html_encoding import _decode_bytes
-from .common import BrewdocError
+from .common import BrewdocError, _joined_url
 from ._standalone import child_command
 from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE,
                      THREAD_STACK, glue_source)
@@ -372,7 +372,7 @@ def _guarded_call(function, *, protect=False, probe=False):
 def _page_url(base_url, value):
     """Resolve one page-controlled URL; None when unparseable or non-HTTP(S), like a browser network error."""
     try:
-        url = urljoin(base_url, value)
+        url = _joined_url(base_url, value)
         return _validate_url(url) if urlsplit(url).scheme in ('http', 'https') else None
     except (ValueError, URLSyntaxError):
         return None

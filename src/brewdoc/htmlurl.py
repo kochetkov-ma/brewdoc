@@ -21,11 +21,11 @@ import threading
 import time
 import zlib
 from pathlib import Path, PurePosixPath
-from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import truststore
 
-from brewdoc.common import BrewdocError
+from brewdoc.common import BrewdocError, _joined_url
 from brewdoc._compound import read_compound
 from brewdoc._standalone import child_command
 from brewdoc._html_encoding import _codec, _decode_bytes
@@ -683,7 +683,7 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int) ->
         raise _error("URL redirect limit exceeded after %d hops (last status %d)", "redirect", URLPolicyError,
                      _REDIRECT_LIMIT, status)
     try:
-        target = _validate_url(urljoin(current, location))
+        target = _validate_url(_joined_url(current, location))
     except (BrewdocError, ValueError) as exc:
         raise _error("URL redirect target refused", "redirect", URLPolicyError) from exc
     if urlsplit(current).scheme == "https" and urlsplit(target).scheme != "https":
@@ -882,7 +882,7 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
         key = _sheet_url(base, href)
         if not key or key[0] != origin:
             return {}
-        sheets.setdefault(key, urljoin(base, href))
+        sheets.setdefault(key, _joined_url(base, href))
         if len(sheets) > 4:
             return {}
     now = time.monotonic()

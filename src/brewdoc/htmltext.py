@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from itertools import count, islice
 from pathlib import Path
-from urllib.parse import unquote, urljoin
+from urllib.parse import unquote
 
 from brewdoc._formula import formula_tex, linear_formula
 from brewdoc._html_encoding import _decode_html
@@ -14,7 +14,7 @@ from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _HE
                                _PREFORMATTED, _SPACE, _ancestors, _children, _code_language, _code_script,
                                _display_state, _dropped, _hidden, _holds, _page_landmark, _role, _visibility)
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
-                            _emphasis, _escape_markdown_text, _last_character, _link_target as _target,
+                            _emphasis, _escape_markdown_text, _joined_url, _last_character, _link_target as _target,
                             _link_tokens, _merge_list, _ordered_marker, _script_text, _source_lines, _url_target,
                             new_tally, reading)
 
@@ -1177,7 +1177,7 @@ def _prepare_destinations(parser, links: bool) -> None:
             source = next(iter((attributes.get("srcset") or "").split()), "").rstrip(",")
         if base and source:
             try:
-                source = urljoin(base, source)
+                source = _joined_url(base, source)
             except ValueError:
                 pass                                   # the malformed address stays as written
         size = _repeated(size, source)

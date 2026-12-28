@@ -1,7 +1,9 @@
 """Names of modules that a page explains in `<script type="importmap">`, resolved as the HTML standard says."""
 
 import json
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
+
+from brewdoc.common import _joined_url
 
 _RELATIVE = ('/', './', '../')
 
@@ -10,8 +12,8 @@ def address(text: str, base: str) -> str | None:
     """Return the address of a specifier that is one, or None for a bare name."""
     try:
         if text.startswith(_RELATIVE):
-            return urljoin(base, text)
-        return urljoin(text, '') if urlsplit(text).scheme else None
+            return _joined_url(base, text)
+        return _joined_url(text, '') if urlsplit(text).scheme else None
     except ValueError:
         return None
 
@@ -55,7 +57,7 @@ def resolve(tables: dict[str, dict], specifier: str, base: str) -> str:
         if known is None:
             continue
         place = names[known]
-        url = place and (urljoin(place, name[len(known):]) if known != name else place)
+        url = place and (_joined_url(place, name[len(known):]) if known != name else place)
         if not url or not url.startswith(place):
             raise ValueError('module name is blocked by the import map')
         return url
