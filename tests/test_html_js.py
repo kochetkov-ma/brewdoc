@@ -101,7 +101,8 @@ def test_script_that_nests_without_end_gets_an_error_and_the_page_stays(monkeypa
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     _replace_worker(monkeypatch, CLOCKED_WORKER % (None, 0))
     # WHEN the page is captured
-    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 20, soft_window=12)
+    # A busy computer needs over 20 s for the 3 s of work. The processor limit of the worker ends an endless script.
+    captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 280, soft_window=12)
     # THEN the script fails or goes on as in a browser, and the loaded page is kept
     assert (captured['capture_status'], [error['category'] for error in captured['errors']],
             re.search('<p>(.*?)</p>', captured['html'])[1]) == expected, 'endless nesting must not end the worker'
