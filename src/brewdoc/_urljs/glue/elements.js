@@ -83,6 +83,7 @@
     function (value) { this.setAttribute('value', asString(value)); });
   accessor(HTMLTextAreaElement, 'defaultValue', function () { return this.textContent; }, function (value) { this.textContent = asString(value); });
   reflect(HTMLInputElement, { defaultChecked: 'checked' }, true);
+  reflect(HTMLButtonElement, { value: 'value' });
   reflect(HTMLInputElement, { min: 'min', max: 'max', step: 'step', pattern: 'pattern', accept: 'accept', autocomplete: 'autocomplete' });
   accessor(HTMLInputElement, 'valueAsNumber', function () { return this.value === '' ? NaN : asNumber(this.value); },
     function (value) { this.value = asString(value); });

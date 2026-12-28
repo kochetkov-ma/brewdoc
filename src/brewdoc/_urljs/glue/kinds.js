@@ -79,13 +79,13 @@
   class FormData {
     #items = [];
     static { formItems = form => form.#items; }
-    constructor(form) {
+    constructor(form, pressed) {
       if (form !== undefined) for (const field of fieldsOf(form)) {
-        const kind = lowerCase(field.type ?? ''), name = field.name;
-        if (!name || field.disabled || field.localName === 'button' || matches(/^(?:button|image|reset|submit)$/, kind) ||
-          matches(/^(?:checkbox|radio)$/, kind) && !field.checked) continue;
+        const kind = lowerCase(field.type ?? ''), name = field.name, ticked = matches(/^(?:checkbox|radio)$/, kind);
+        if (!name || field.disabled || kind === 'image' || ticked && !field.checked ||
+          field !== pressed && (field.localName === 'button' || matches(/^(?:button|reset|submit)$/, kind))) continue;
         const values = field.localName === 'select' ? field.selectedOptions.map(option => option.value)
-          : [kind === 'file' ? new File([], '') : field.value || (kind === 'checkbox' ? 'on' : '')];
+          : [kind === 'file' ? new File([], '') : ticked && rawAttribute(field, 'value') === null ? 'on' : field.value];
         for (const value of values) this.append(name, value);
       }
     }

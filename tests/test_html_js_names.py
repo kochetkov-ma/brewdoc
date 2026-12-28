@@ -565,6 +565,10 @@ DOM_REPAIRS = {
         "setTimeout(async()=>{location.hash='a';p.before(document.createElement('div'));for(let i=0;i<9;i++)await null;"
         "for(let n=setTimeout(()=>seen.push('page'),0);n>0;n--)clearTimeout(n);setTimeout(()=>{p.previousSibling.remove();p.remove();out(seen.sort())},100)},10)",
         ["abort", "hash", "view 1", "view 2", "view 3"]),
+    "form-data-of-a-pressed-button": ("const f=document.createElement('form');f.innerHTML='<input type=checkbox name=c value=\"\" checked><input type=checkbox name=d checked>"
+        "<input type=radio name=r checked><button name=b value=1>go</button><input name=t value=2><button name=b>go</button><input type=submit name=s value=4>';"
+        "out([undefined,null,f.elements[3],f.elements[5],f.elements[6]].map(b=>String(new URLSearchParams(new FormData(f,b)))))",
+        ["c=&d=on&r=on&t=2"] * 2 + ["c=&d=on&r=on&b=1&t=2", "c=&d=on&r=on&t=2&b=", "c=&d=on&r=on&t=2&s=4"]),
 }
 
 
