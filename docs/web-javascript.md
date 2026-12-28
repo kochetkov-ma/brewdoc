@@ -4,15 +4,15 @@ When BrewDoc runs scripts, which state you get, and why it can be incomplete. Wh
 
 ## The engine
 
-Scripts run in QuickJS-NG, LinkeDOM builds the page. Both come with it, nothing is downloaded later. There is no browser, layout or screen.
+Scripts run in QuickJS-NG, LinkeDOM builds the page. Both come with it, nothing is downloaded. There is no browser, layout or screen.
 
-**Many script pages need more than this engine.** On 20 recorded pages that need scripts, 0.13.0 found 64 of 112 facts, 0.12.1 found 4, at [4.6 times the processor work](speed.md#web-pages). Loaded live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with these pages, so expect less on others.
+**Many script pages need more than this engine.** On 20 pages that need scripts, recorded on 26 December 2026 and replayed offline with more time than a normal run, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Loaded live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with these pages, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
 | Python package on Windows x64, macOS with Apple Silicon, Linux x64 and ARM64 (glibc and Alpine) | Yes |
 | Standalone, npm and Homebrew | Yes |
-| Intel Mac, 32-bit or free-threaded Python | Not supported. Without the engine, pages convert without scripts |
+| Intel Mac, 32-bit or free-threaded Python | Not supported |
 
 If the engine is missing, the default mode converts what the page holds without scripts, as `partial` with the error `javascript_unavailable`. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
 
@@ -112,13 +112,13 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | `script_error` | A script failed for another reason, or its file did not load | `other` |
 | `request_header` | A request with a [refused header](web-script-reference.md#requests-of-scripts) | The header |
 | `request_method` | A request with a method or an option that BrewDoc does not send | The method |
-| `limit` | A [limit](limits.md#scripts) stopped the scripts | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
+| `limit` | A [limit](limits.md#scripts) stopped the scripts, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` if you switched scripts off | `other` |
 | `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
 
 - A name that is not in BrewDoc's lists is `other`.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown elsewhere counts from where it was made.
-- `repeated_post`: with `--allow-post` the page sent the same POST again after its answer, for example to ask whether a job is done. It [got the first answer again](web-script-reference.md#post-requests).
+- `repeated_post` stops nothing: a repeated POST [gets the first answer again](web-script-reference.md#post-requests). It is named only without another cause.
 - If a limit brings back the original page, it is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete without another cause.
 - `null`: nothing of this kind was seen. The page can still be `partial`, for example by its security policy: see `errors` and `pending`.
@@ -130,7 +130,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | One script has an error | The other scripts run on. `partial` |
 | A script file or data request fails, or a data answer is above 8 MiB | The page continues without it. `partial` |
 | A page limit is reached: script size, waiting timers, promise jobs, storage, memory | The original page. `partial`, see the kinds below |
-| Time is over, or 600 timers ran | The page as it is, or the original page if the engine does not answer. `partial` |
+| Time is over, or a 601st timer is due | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
 | With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
 | Scripts fill an empty page, but at the end it shows less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |

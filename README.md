@@ -59,10 +59,10 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 | `brewdoc report.pdf --body-only --out report.md` | Only the text of the document |
 | `brewdoc book.xlsx --sheet Q1 --out q1.md` | One sheet of a workbook |
 | `brewdoc --url https://example.com/ --out page.md` | A web page or an online file |
-| `brewdoc --url https://example.com/ --allow-post --out page.md` | A page whose scripts must send data (POST). They can change something on a server |
+| `brewdoc --url https://example.com/ --allow-post --out page.md` | A page whose scripts need POST. They can send data to any public site and change something on a server |
 | `brewdoc page.html --article --out page.md` | The main article of a page |
 
-[All options, exit codes and common mistakes][cli]
+[Options, exit codes, common mistakes][cli]
 
 ## Formats
 
@@ -92,7 +92,7 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 | anydoc 0.2.5 | 0.906 | 0.814 | 0.772 |
 | MarkItDown 0.1.10 | 0.844 | 0.273 | 0.000 |
 
-[All results and how we measured][results] · [When another tool is better][comparison]
+[All results and method][results] · [When another tool is better][comparison]
 
 ## Documentation
 

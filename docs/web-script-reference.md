@@ -96,7 +96,7 @@ brewdoc --url https://example.com/ --allow-post --out page.md
 **How it works:**
 
 - The option starts no scripts by itself. If they do not run, add `--render-js always`. With `--no-render-js` it is a wrong command.
-- Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if nothing failed before. Two POSTs are the same if address, body, headers and the site of the page are equal.
+- Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if there is no other. Two POSTs are the same if address, body, headers and the site of the page are equal.
 - To another site, BrewDoc first asks by OPTIONS where browsers do, for example for JSON.
 - A POST above a [limit](limits.md#web-addresses), with a refused header, to a refused port or without permission fails alone. So does one that the server redirects: BrewDoc does not follow with the data. Once their answers have used up the 32 MiB of a run, the next GET refuses the page.
 - A POST to a private address is never sent. It [refuses the page](web-javascript.md#what-happens-when-something-fails), as with GET.

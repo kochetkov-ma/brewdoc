@@ -22,7 +22,7 @@ If the source holds more, such as macros, the Markdown ends with `## Source summ
 
 Exit codes: 0 converted, 1 refused (read `reason` and `hint`), 2 wrong command (read standard error).
 
-Web pages: `acquisition.capture_status` is `partial` when something may be missing. Pages that build their content with scripts often fail: use a browser tool. `--allow-post` lets scripts send data and so change something on a server.
+Web pages: `acquisition.capture_status` is `partial` when something may be missing. Pages built by scripts often fail: use a browser tool. `--allow-post` lets scripts send data to any public site and change something on a server.
 
 One input per run, no folders or standard input.
 

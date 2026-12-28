@@ -23,7 +23,7 @@ BrewDoc runs the scripts of a page only when [content seems to be missing](web-j
 | `--render-js auto` | The same, and also allows the search request of Hacker News Search |
 | `--render-js always`, or `--render-js` alone | Runs the scripts of every page. A heavy page can hit a limit and give less than without scripts |
 | `--no-render-js` | Never runs scripts |
-| `--allow-post` | Scripts that run may also send data by POST. **They can change something on a server, such as an order or a vote**, and send data to any public site. It can help if `first_cause` in the receipt names `POST`. [Read this first](web-script-reference.md#post-requests) |
+| `--allow-post` | Scripts that run may also send data by POST, to any public site. **They can change something on a server, such as an order or a vote.** It can help if `first_cause` in the receipt names `POST`. [Read this first](web-script-reference.md#post-requests) |
 
 Scripts run in a small built-in engine: [how it works](web-javascript.md), [what they can use](web-script-reference.md).
 
@@ -70,16 +70,17 @@ BrewDoc follows up to 10 redirects by the server or a page that only forwards wi
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 | `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert the file |
 
-BrewDoc never solves a captcha and never logs in. It knows captcha pages only by fixed marks, so an unknown kind can convert as a page, like login pages with another title.
+BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed marks, so an unknown kind can convert as a page, like login pages with another title.
 
 ## What it sends and to whom
 
-- Only public addresses on the ports 80 and 443. Every name lookup, connection and redirect is checked.
-- No passwords and no proxy settings of your system. No cookies, except when an empty page only [sets one and loads itself again](web-script-reference.md#a-page-that-only-sets-a-cookie).
-- Certificates are checked with the trust store of your operating system. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
+- Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
+- No passwords or proxy settings of your system. No cookies, except when an empty page only [sets one and loads itself again](web-script-reference.md#a-page-that-only-sets-a-cookie).
+- With `--allow-post` scripts can send data to any public site.
+- Certificates are checked with the trust store of your system. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
 - A failed request is not repeated. At most 150 requests and 32 MiB in total: [all limits](limits.md#web-addresses).
-- Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css` and only from the same site.
-- Scripts have no access to your files or programs. The engine runs in its own process with limits for time and memory. This is no full sandbox against a flaw in the engine itself.
+- Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
+- Scripts cannot reach your files or programs. The engine runs in its own process with limits for time and memory, but is no full sandbox against a flaw in the engine.
 
 ### The name that sites see
 
