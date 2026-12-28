@@ -929,10 +929,11 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
         "two file names": ({SECRET_URL: ok((OCTET, ("Content-Disposition", 'attachment; filename="a.pdf"'),
                                             ("Content-Disposition", 'attachment; filename="b.pdf"')), b"%PDF-")},
                            ("media", "URL duplicate content-disposition header refused", SECRET_SHOWN, 1, 200, 0)),
-        "unknown charset": (page_as("text/html; charset=x-bogus"), ("encoding", encoding, SECRET_SHOWN, 1, 200, 0)),
         "replacement charset": (page_as("text/html; charset=iso-2022-kr"), ("encoding", encoding, SECRET_SHOWN, 1, 200, 0)),
         "two charsets": (page_as("text/html; charset=utf-8; charset=koi8-r"),
                          ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
+        "two types with charsets": (page_as("text/html; charset=utf-8, text/html; charset=koi8-r"),
+                                    ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
         "eleven hops": (redirect_chain(302), ("redirect", limit % 302, site + "hop10", 11, 302, 10)),
         "eleven hops, last 307": (redirect_chain(307), ("redirect", limit % 307, site + "hop10", 11, 307, 10))}
 
@@ -1223,6 +1224,10 @@ def test_url_receipt_names_the_decoding_charset_and_its_source(htmlurl, monkeypa
     table = {
         "header": ("text/html; charset=koi8-r", word.encode("koi8_r"), ("KOI8-R", "header", PRIVET_HTML)),
         "quoted label": ('text/html; charset="Windows-1251"', word.encode("cp1251"), ("windows-1251", "header", PRIVET_HTML)),
+        "list after the label": ("text/html; charset=windows-1251,utf-8", word.encode("cp1251"), ("windows-1251", "header", PRIVET_HTML)),
+        "unknown label, meta": ("text/html; charset=x-bogus", ('<meta charset="windows-1251">' + word).encode("cp1251"),
+                                ("windows-1251", "meta", PRIVET_META_HTML)),
+        "unknown quoted list": ('text/html; charset="koi8-r,gbk"', word.encode(), ("UTF-8", "default", PRIVET_HTML)),
         "header over meta": ("text/html; charset=windows-1251", ('<meta charset="koi8-r">' + word).encode("cp1251"),
                              ("windows-1251", "header", PRIVET_META_HTML)),
         "meta": ("text/html", ('<meta charset="windows-1251">' + word).encode("cp1251"),
@@ -1422,7 +1427,7 @@ def test_non_success_html_names_a_recognized_challenge_and_otherwise_keeps_the_s
         "cloudflare header": (403, (HTML_TYPE, marked), "<p>blocked</p>", ("challenge", "cloudflare", CAPTCHA % ("cloudflare", 403))),
         "qrator status": (439, (HTML_TYPE,), "<p>blocked</p>", ("challenge", "qrator", CAPTCHA % ("qrator", 439))),
         "shell": (404, (HTML_TYPE,), HN_SHELL, ("status", None, "URL HTTP status refused: 404")),
-        "undecodable": (403, (("Content-Type", "text/html; charset=x-bogus"), marked), CLOUDFLARE,
+        "undecodable": (403, (("Content-Type", "text/html; charset=iso-2022-kr"), marked), CLOUDFLARE,
                         ("status", None, "URL HTTP status refused: 403"))}
 
     def answered(status, headers, html):

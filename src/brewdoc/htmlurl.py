@@ -29,7 +29,7 @@ import truststore
 from brewdoc.common import BrewdocError, _joined_url
 from brewdoc._compound import read_compound
 from brewdoc._standalone import child_command
-from brewdoc._html_encoding import _codec, _decode_bytes
+from brewdoc._html_encoding import _ENCODINGS, _REFUSED_LABELS, _codec, _decode_bytes, _label
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
@@ -118,6 +118,9 @@ _MAGIC = {".pdf": lambda body: body[:1024].lstrip(_BLANKS).startswith(b"%PDF-"),
 # The WHATWG tags that identify HTML without a label, after a byte order mark, blanks and comments.
 _HTML_START = re.compile(rb"(?:\xef\xbb\xbf)?(?>\s+|<!--.*?-->)*+<(?:!doctype html|html|head|script|iframe|h1|div|font|"
                          rb"table|a|style|title|b|body|br|p)[\s>]", re.I | re.S)
+# Commas outside quotes separate the parts of a header; a part is a media type only with a slash.
+_HEADER_PARTS = re.compile(r'(?:[^",]|"(?:[^"\\]|\\.)*"?)+', re.S)
+_MEDIA_TYPE = re.compile(r"[ \t]*[!#$%&'*+.^_`|~0-9A-Za-z-]+/[!#$%&'*+.^_`|~0-9A-Za-z-]+[ \t]*(?:;|$)")
 # Content codings; servers also write "none" or a charset here for an unencoded body.
 _CODINGS = {"": None, "identity": None, "none": None, "utf-8": None, "gzip": "gzip", "x-gzip": "gzip",
             "deflate": "deflate"}
@@ -608,7 +611,7 @@ def _holds_binary(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
     try:
         return label is None or not _codec(label)[0].startswith("UTF-16")
     except BrewdocError:
-        return False  # An unknown charset refuses under its own reason.
+        return False  # A charset that is never decoded refuses under its own reason.
 
 
 def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -> tuple[str, str | None]:
@@ -662,13 +665,16 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
 
 
 def _charset(headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return the one raw Content-Type charset label, or None; a repeated label refuses."""
-    parameters = (_header(headers, "content-type") or "").split(";")[1:]
+    """Return the one Content-Type charset label, or None if no browser knows it; a repeated label refuses.
+    By the Fetch Standard a comma starts another media type, and a part that is none, as in `utf-8,gbk`, is ignored."""
+    first, *others = _HEADER_PARTS.findall(_header(headers, "content-type") or "") or [""]
+    parameters = [value for part in (first, *filter(_MEDIA_TYPE.match, others)) for value in part.split(";")[1:]]
     labels = [value.partition("=")[2] for value in parameters
               if value.partition("=")[0].strip().lower() == "charset"]
     if len(labels) > 1:
         raise _error("URL charset declared more than once", "encoding")
-    return labels[0] if labels else None
+    label = _label(labels[0]) if labels else ""
+    return label if label in _ENCODINGS or label in _REFUSED_LABELS else None
 
 
 def _text_snapshot(body: bytes, label: str | None) -> bytes:
