@@ -48,7 +48,8 @@ def _measure(html: str) -> None:
             raise BrewdocError("HTML depth limit exceeded: %d" % _DEPTH_LIMIT)
         if elements > _ELEMENT_LIMIT:
             raise BrewdocError("HTML element limit exceeded: %d" % _ELEMENT_LIMIT)
-        roots = [node, *(node.template_fragments() if node.tag == "template" else ())]
+        # Inside `<svg>` a template has children instead, and this call would find the templates below them again.
+        roots = node.template_fragments() if node.tag == "template" and node.child is None else [node]
         pending.extend((child, depth + 1) for root in roots for child in _children(root)
                        if child.tag and not child.tag.startswith("-"))
 

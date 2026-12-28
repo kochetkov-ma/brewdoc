@@ -257,7 +257,9 @@ def test_pages_with_many_open_tags_that_the_parser_closes_itself_stay_readable()
         "paragraphs": "<p>x", "items": "<li>x", "rows": "<table><tr><td>x<tr><td>y</table>", "spans": "<p><span>x",
         "bold": "<p><b>x", "script": "<script>'<div><template>'</script>", "comment": "<!--<div><template>-->",
         "attribute": "<a title='<div><template>'>x</a>", "icon": "<svg><title>x</title><path/><style>a<b</style></svg>",
-        "templates": "<template><i>x</i></template>"}.items()}
+        "templates": "<template><i>x</i></template>",
+        "drawn": "<p><span>x<svg>" + "<template><desc><template></template></desc>" * 8 + "</template>" * 8 + "</svg>",
+    }.items()}
     # WHEN their depth is checked before the page is parsed
     # THEN none is refused
     actual, expected = outcomes(rows, htmltext._check_depth)
