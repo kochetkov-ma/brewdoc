@@ -103,11 +103,11 @@ body content outside the selected article or main subtree and navigation inside 
 The first rule that fits decides:
 
 1. A byte order mark at the start of the file.
-2. With `--url`, the character set in the server's `Content-Type`.
+2. With `--url`, the character set in the server's `Content-Type`, if browsers know it.
 3. The first `<meta>` in the first 1,024 bytes that names one.
 4. UTF-8.
 
-A label for a single-byte character set gives way when the text is valid UTF-8. When UTF-8 does not fit either, BrewDoc looks for a later `<meta>` and then guesses between Windows-1252, Windows-1251 and KOI8-R from the bytes. A guess stands in the receipt as `charset_fallback`. Text that fits no rule is refused.
+A label for a single-byte character set gives way when the text is valid UTF-8. When UTF-8 does not fit either, BrewDoc looks for a later `<meta>` and then guesses between Windows-1252, Windows-1251 and KOI8-R from the bytes. A guess stands in the receipt as `charset_fallback`. If the server names an unknown character set, BrewDoc does not guess. Text that fits no rule is refused.
 
 ### Escaping
 

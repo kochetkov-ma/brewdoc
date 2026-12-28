@@ -8,7 +8,7 @@ brewdoc --url https://example.com/post --article --out post.md        # main art
 brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md         # an online PDF
 ```
 
-This is the only time BrewDoc uses the network. How the content prints is on the [HTML page](formats/html.md) or on the page of the document's [format](formats/README.md).
+This is the only time BrewDoc uses the network. How the content prints is on the [HTML page](formats/html.md) or the page of its [format](formats/README.md).
 
 ## Pages that need scripts
 
@@ -23,9 +23,9 @@ BrewDoc runs the scripts of a page only when content seems to be missing. An emp
 | `--render-js always` | Runs the scripts of every page. A heavy page can hit a limit and give less than without scripts |
 | `--no-render-js` | Never runs scripts |
 
-`--render-js` alone means `always`. Scripts run in a small built-in engine, not in a browser: [how it works](web-javascript.md), [what scripts can use](web-script-reference.md).
+`--render-js` alone means `always`. Scripts run in a small built-in engine, no browser: [how it works](web-javascript.md), [what scripts can use](web-script-reference.md).
 
-`--timeout SECONDS` limits the total wait for the network and scripts, 30 by default. Scripts get at most 12 seconds of it. More time helps with a slow server, not with a page that needs a real browser.
+`--timeout SECONDS` limits the total wait for the network and scripts, 30 by default. Scripts get at most 12 seconds of it. More time helps with a slow server, not with a page that needs a browser.
 
 ## Did I get everything?
 
@@ -44,7 +44,7 @@ If a page stays empty but holds a summary for search engines, BrewDoc converts t
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. When a label is missing, old or general, the bytes decide. As in browsers, `/../` in an address is resolved and an unknown character set does not count. A PDF or Office file labeled as a web page or text still converts. One labeled as another document format is refused.
+The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. When a label is missing, old or general, the bytes decide. `/../` in an address is resolved. An unknown character set is refused unless the page names a known one or is valid UTF-8. A PDF or Office file labeled as a web page or text still converts. A PDF or Office label on another format is refused.
 
 ## Redirects
 

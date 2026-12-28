@@ -29,7 +29,7 @@ import truststore
 from brewdoc.common import BrewdocError, _joined_url
 from brewdoc._compound import read_compound
 from brewdoc._standalone import child_command
-from brewdoc._html_encoding import _ENCODINGS, _REFUSED_LABELS, _codec, _decode_bytes, _label
+from brewdoc._html_encoding import _BOMS, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_bytes, _label
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
@@ -611,7 +611,7 @@ def _holds_binary(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
         return False
     label = _charset(headers)
     try:
-        return label is None or not _codec(label)[0].startswith("UTF-16")
+        return not label or not _codec(label)[0].startswith("UTF-16")
     except BrewdocError:
         return False  # A charset that is never decoded refuses under its own reason.
 
@@ -637,8 +637,8 @@ def _media_suffix(body: bytes, headers: tuple[tuple[str, str], ...], url: str) -
 
 
 def _page_source(body: bytes, headers: tuple[tuple[str, str], ...], label: str | None) -> tuple[str, str, str]:
-    """Decode a page to HTML text, its charset name and the source of that name."""
-    source, charset, charset_source = htmltext._decode_html(body, label)
+    """Decode a page to HTML text, its charset name and the source of that name; an unknown label forbids a guess."""
+    source, charset, charset_source = htmltext._decode_html(body, label or None, guess=label != "")
     return _html_syntax(source) if _media_type(headers) == _XHTML else source, charset, charset_source
 
 
@@ -662,11 +662,14 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
             raise _error("URL %s content type refused", "media", BrewdocError, kind)
         suffix, label = None, _charset(headers)
     try:
+        # Under an unknown label such as `utf16`, NUL bytes mean UTF-16, which would pass for ASCII.
+        if suffix in _TEXT and label == "" and b"\0" in body and not body.startswith(tuple(_BOMS)):
+            raise _error("URL %s encoding refused", "encoding", BrewdocError, kind)
         if suffix == ".html":
             return _page_source(body, headers, label)[0]
         if suffix in (".txt", ".md"):
-            _decode_bytes(body, label)
-        elif suffix is None and label is not None and _codec(label)[0] != "UTF-8":
+            _decode_bytes(body, label or None)
+        elif suffix is None and label and _codec(label)[0] != "UTF-8":
             raise _error("URL %s encoding refused", "encoding", BrewdocError, kind)
         elif suffix is None:
             body.decode("utf-8")
@@ -676,7 +679,7 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
 
 
 def _charset(headers: tuple[tuple[str, str], ...]) -> str | None:
-    """Return the one Content-Type charset label, or None if no browser knows it; a repeated label refuses.
+    """Return the one Content-Type charset label, None without one or "" if no browser knows it.
     By the Fetch Standard a comma starts another media type, and a part that is none, as in `utf-8,gbk`, is ignored."""
     first, *others = _HEADER_PARTS.findall(_header(headers, "content-type") or "") or [""]
     parameters = [value for part in (first, *filter(_MEDIA_TYPE.match, others)) for value in part.split(";")[1:]]
@@ -684,13 +687,13 @@ def _charset(headers: tuple[tuple[str, str], ...]) -> str | None:
               if value.partition("=")[0].strip().lower() == "charset"]
     if len(labels) > 1:
         raise _error("URL charset declared more than once", "encoding")
-    label = _label(labels[0]) if labels else ""
-    return label if label in _ENCODINGS or label in _REFUSED_LABELS else None
+    label = _label(labels[0]) if labels else None
+    return label if label is None or label in _ENCODINGS or label in _REFUSED_LABELS else ""
 
 
 def _text_snapshot(body: bytes, label: str | None) -> bytes:
     """Freeze a text body as UTF-8; UTF-8 bodies stay byte-identical, others are transcoded."""
-    snapshot = _decode_bytes(body, label).encode("utf-8")
+    snapshot = _decode_bytes(body, label or None).encode("utf-8")
     if len(snapshot) > _AGGREGATE_LIMIT:
         raise _error("URL text snapshot byte limit exceeded: %d", "resource", URLResourceError, _AGGREGATE_LIMIT)
     return body if body.removeprefix(codecs.BOM_UTF8) == snapshot else snapshot
