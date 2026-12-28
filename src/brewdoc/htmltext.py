@@ -60,6 +60,8 @@ _COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpd
 _FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
                           "topic"})
 _FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
+# Classes that forum programs give to a block of facts about a member. No text of a post carries them.
+_MEMBER_NAMES = frozenset({"-flair", "MessageCard__user-details", "author_statistics", "message-userExtras"})
 # Facts about a member that forums print beside each post. Counts and a bare score also stand beside topics.
 _MEMBER_FACT = re.compile(r"""^(?:
     (?P<joined>(?:join(?:ed|[ ]date)|registered|member[ ]since)\b:?\s+[^\n]*\d{4})
@@ -1053,8 +1055,8 @@ def _before_title(root, measures: dict, text: int) -> set:
 
 
 def _member_boxes(measured: list) -> set:
-    """Find the smallest blocks, two or more of a kind, with two facts about a member and no text but these and a `dl`.
-    Each block passes its text up once: a `dl` only its facts, a found block a word that no larger one may hold."""
+    """Find the blocks of `_MEMBER_NAMES`, two or more of a kind, that hold two facts about a member and no other text.
+    Each block passes its text up once, a `dl` only its facts: its other fields are about the member too."""
     kinds, read = {}, {}
     pending = [(root, measures, None) for root, measures in measured]
     while pending:
@@ -1071,11 +1073,11 @@ def _member_boxes(measured: list) -> set:
             facts = list(_MEMBER_FACT.finditer(text))
             if node.tag == "dl":
                 text = "\n".join(fact.group() for fact in facts)
-            names = {fact.lastgroup for fact in facts}
-            if (names - {"count", "score"} and (len(names) > 1 or terms > 1) and node.tag in _SECTIONS - _TEXT_PARTS
+            names, classes = {fact.lastgroup for fact in facts}, node.attributes.get("class") or ""
+            if (names - {"count", "score"} and (len(names) > 1 or terms > 1)
+                    and not _MEMBER_NAMES.isdisjoint(classes.split())
                     and not marks & (_TITLE | _DATA) and not re.search(r"\w", _MEMBER_FACT.sub("", text))):
-                kinds.setdefault((node.tag, node.attributes.get("class")), []).append(node.mem_id)
-                text = "found"
+                kinds.setdefault((node.tag, classes), []).append(node.mem_id)
             read[node.mem_id] = text, terms + (node.tag == "dt")
     return {number for found in kinds.values() if len(found) > 1 for number in found}
 
