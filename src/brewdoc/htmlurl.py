@@ -742,7 +742,9 @@ def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...]) -> str |
 
 
 def _check_post_count(budget: dict) -> None:
-    """Refuse one POST, or the question before one, too many. It fails alone and leaves the page the rest."""
+    """Refuse one POST, or the question before one, too many or after all bytes. It fails alone and leaves the page the rest."""
+    if budget["decoded_bytes"] >= _AGGREGATE_LIMIT:
+        raise _error("URL aggregate byte limit exceeded: %d", "resource", BrewdocError, _AGGREGATE_LIMIT)
     if budget["post_requests"] >= POST_REQUEST_LIMIT or budget["accepted_requests"] >= _REQUEST_LIMIT:
         raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, POST_REQUEST_LIMIT)
 

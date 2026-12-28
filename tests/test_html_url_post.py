@@ -625,17 +625,20 @@ def test_repeat_of_an_answered_post_makes_the_capture_partial(monkeypatch, scrip
         "nobody can know whether a repeat would have brought something new"
 
 
-def test_bytes_of_posts_above_the_limit_of_a_call_fail_alone(monkeypatch):
-    # GIVEN a page with text that gets 35 MiB by five POSTs, where all answers of a call may have 32 MiB
-    script = ("(async()=>{const got=[];for(let index=0;index<5;index++)await fetch('/'+index,{method:'POST'}).then(async reply=>got.push("
-              "(await reply.text()).length),()=>got.push('failed'));document.querySelector('#shown').textContent=got.join()})()")
+def test_posts_end_with_the_bytes_of_a_call_and_fail_alone(monkeypatch):
+    # GIVEN a page with text whose five POSTs bring 35 MiB, where all answers of a call may have 32 MiB, and which then sends two more
+    places = [*["/%d" % index for index in range(6)], B + "/6"]
+    script = ("(async()=>{const got=[];for(const place of %s)await fetch(place,{method:'POST',headers:{'X-A':'1'}}).then(async reply=>got.push("
+              "(await reply.text()).length),()=>got.push('failed'));document.querySelector('#shown').textContent=got.join()})()" % json.dumps(places))
     answers = {A + "/": html("<html><body>%s<p id=shown></p><script>%s</script></body></html>" % (FARES, script)),
-               **{"%s/%d" % (A, index): answer(b"a" * (7 * MIB)) for index in range(5)}}
+               **{"%s/%d" % (A, index): answer(b"a" * (7 * MIB)) for index in range(6)}}
     # WHEN it is rendered with POST allowed
-    _, code, receipt, text = capture(monkeypatch, "page", answers)
-    # THEN the last one fails and the page stays
-    assert (code, text.rpartition("\n")[2], receipt["acquisition"]["capture_status"], receipt["acquisition"]["post"]["sent"]) == (
-        0, ",".join([str(7 * MIB)] * 4 + ["failed"]), "partial", 5), "only the POST that is too much may fail"
+    server, code, receipt, text = capture(monkeypatch, "page", answers)
+    # THEN the one that is too much fails, the others and their CORS question never leave, and the page stays
+    entry = receipt["acquisition"]
+    assert (code, text.rpartition("\n")[2], entry["capture_status"], [url for _, url, *_ in requested(server)], entry["post"]) == (
+        0, ",".join([str(7 * MIB)] * 4 + ["failed"] * 3), "partial", ["%s/%d" % (A, index) for index in range(5)],
+        tally(5, 2, *[("a.test", "/%d" % index) for index in range(5)])), "a call may get 32 MiB and one answer, not one per POST"
 
 
 STALLED = answer(b"ok").replace(b"Length: 2", b"Length: 3")
