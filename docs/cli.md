@@ -47,6 +47,7 @@ An exit code of 0 says that the conversion worked. What the Markdown leaves out 
 | `brewdoc letter.docx --out docs` | 1 | It is a folder. Use --out docs/letter.md |
 | `brewdoc letter.docx --out a.docx` | 2 | Use --out a.md |
 | `brewdoc letter.docx --artifact report.json` | 2 | Give a key and a file, for example --artifact inspection/report=report.json |
+| `brewdoc book.xlsx --sheet -Q1` | 2 | If the value starts with -, write --sheet=-value |
 | `brewdoc a.pdf b.pdf` | 2 | One file per run. Quote names with spaces, repeat --sheet for each sheet, save with --out FILE.md. |
 
 To convert many files, run BrewDoc once for each:
