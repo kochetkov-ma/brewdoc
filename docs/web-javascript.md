@@ -59,7 +59,7 @@ Animation frames and intervals of up to 100 ms run on for up to 3 seconds of pag
 
 If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When idle it jumps to the next timer, so the load of your computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with today's date changes daily.
+**Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When idle it jumps to the next timer, so the load of your computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
 
 After 12 seconds of real time, or half of a shorter `--timeout`, BrewDoc takes the page as it is, as `partial`, even on a busy computer.
 
