@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 from urllib.parse import urlsplit
 
@@ -71,6 +71,9 @@ _LOADING = re.compile(r"\s*(?:loading(?:\s*|\b.{0,100}(?:…|\.\.\.))|%s)\s*" % 
 _PIXEL = frozenset(("0", "0px", "1px"))
 _CUT = re.compile(r"rect\((?:\s*[01](?:px)?\s*,?){4}\)|inset\((?:50|100)%\)")
 _IMPORT = re.compile(r"""\bimport\s*(?:\(\s*|(?:[\w${}*,\s]+?\bfrom\s*)?)["'`](?:https?:/)?\.{0,2}/""")
+# An inline script that opens another address fills an empty page as surely as a linked one.
+_LEAVES = re.compile(r"(?<![\w$.\-])(?:(?:window|document|self|top|parent)\s?\.\s?){0,3}location"
+                     r"(?:(?:\.href)?\s*=(?![=>])|\.(?:replace|assign)\s*\()")
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
 _SOURCE_HOST = re.compile(r"(?:https?:)?//([^/?#:]+)", re.I)
@@ -92,6 +95,13 @@ _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*
                       re.ASCII | re.IGNORECASE | re.DOTALL)
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 _ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
+# What may stand in a head. The first anything else starts the body, and so many parts are read at most.
+_HEAD_PARTS = 5000
+_HEAD_PART = re.compile(r"\s+|<!--.*?-->|<[!?][^>]*>|<(?:/?html|head|meta|link|base)(?=[\s/>])" + _ATTRIBUTES + "/?>"
+                        r"|<(script|style|title|noscript)(?=[\s/>])" + _ATTRIBUTES + r">(?P<text>.*?)</\1\s*>", re.DOTALL | re.I)
+# Such a `<noscript>` stays in the head. Any other content breaks out of it and passes for text of the page.
+_HEAD_NOSCRIPT = re.compile(r"(?:\s+|<!--.*?-->|<(?:link|meta)(?=[\s/>])" + _ATTRIBUTES + "/?>"
+                            r"|<style(?=[\s/>])" + _ATTRIBUTES + r">.*?</style\s*>)*+", re.DOTALL | re.I)
 # Comments, scripts and styles are matched to skip them; only CDATA and empty elements change.
 _XHTML = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)(?=[\s/>])" + _ATTRIBUTES + r">.*?(?:</\1\s*>|\Z)"
                     r"|<!\[CDATA\[(?P<data>.*?)(?:\]\]>|\Z)"
@@ -111,6 +121,21 @@ class PageCheck:
     empty: bool = False  # Nothing to read without the linked scripts.
     old_browser: bool = False  # A short page that tells the reader to change the browser.
     unseen: bool = False  # A shell whose text no browser shows. It may start scripts, but never cost the text.
+
+
+def _fallback_in_body(html: str) -> str:
+    """Move `<noscript>` content that would break out of the head into a `<noscript>` of the body, as browsers see it."""
+    if not re.search("<noscript", html, re.I):
+        return html
+    kept, moved, end = [], [], 0
+    for _part in range(_HEAD_PARTS):
+        part = _HEAD_PART.match(html, end)
+        if part is None:
+            return "".join((*kept, "<body>", *moved, html[end:])) if moved else html
+        breaks = (part[1] or "").lower() == "noscript" and not _HEAD_NOSCRIPT.fullmatch(part["text"])
+        (moved if breaks else kept).append(part[0])
+        end = part.end()
+    return html
 
 
 def _page_nodes(area) -> Iterator:
@@ -198,7 +223,7 @@ _WORDS = re.compile(r"(?<!\w)[-+\u2212](?=[\s$\xa2-\xa5\u20a0-\u20cf]*\d)|[$\xa2
 
 def _page_body(page: str | bytes):
     """Parse a snapshot and return its body without code and noscript text."""
-    parser = htmltext.LexborHTMLParser(page)
+    parser = htmltext.LexborHTMLParser(_fallback_in_body(page) if isinstance(page, str) else page)
     parser.strip_tags(["script", "style", "template", "noscript"])
     return parser.body
 
@@ -234,8 +259,8 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
     nothing, False lost some. Style sheets may ask for scripts, so both views of the static page count."""
     def parts(html: str, sheets, scripting: bool, route: str | None = None) -> tuple[list[str], bool]:
         """Return the parts that conversion of this page would read."""
-        return _page_parts(*_snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=scripting,
-                                      route_url=route))
+        return _page_parts(*_snapshot(_fallback_in_body(html), final_url, sheets=sheets and sheets.copy(),
+                                      scripting=scripting, route_url=route))
     try:
         after, loading = parts(scripted, styles, True, route_url)
     except BrewdocError:
@@ -302,14 +327,19 @@ def _only_forwards(parser) -> bool:
     return parser.body is None or len(" ".join(parser.body.text(separator=" ").split())) < _FORWARD_TEXT_LIMIT
 
 
+def _site_key(url: str) -> str:
+    """Return scheme, host and port of a checked address; a leading `www.` names the same site."""
+    return _request_key(url)[0].replace("://www.", "://", 1)
+
+
 def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
     """Tell whether to follow scripts to a checked address of the same site, and which words that leaves behind.
     Words count unless they say that something loads or that the page leads on."""
-    if _request_key(target)[0] != _request_key(url)[0]:
+    if _site_key(target) != _site_key(url):
         return False, frozenset()
     words = set()
     for html in pages:
-        parser, labels, links = htmltext.LexborHTMLParser(html), {}, {}
+        parser, labels, links = htmltext.LexborHTMLParser(_fallback_in_body(html)), {}, {}
         if not _only_forwards(parser):
             return False, frozenset()
         nodes = list(_page_nodes(parser.body)) if parser.body is not None else []
@@ -379,7 +409,7 @@ def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, b
 
 def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_url=None) -> tuple[bytes, str]:
     """Normalize URL-only declarations and inert relative targets through the HTML parser."""
-    parser = htmltext.LexborHTMLParser(html)
+    parser = htmltext.LexborHTMLParser(_fallback_in_body(html) if scripting else html)
     sheet_base = _page_base(parser, final_url) if sheets else None
     base = _page_base(parser, final_url, normalize=True, route_url=route_url)
     _url_visibility(parser, html, sheets=sheets, base=sheet_base, scripting=scripting)
@@ -829,7 +859,7 @@ def _names_captcha(source: str) -> bool:
     return any(host in source.lower() for host in _CAPTCHA_HOSTS)
 
 
-def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
+def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, blocked: int = 0,
                 render_js: str | None = None, before: PageCheck | None = None, sheets=None, parser=None,
                 scripting=False, route_url=None, require_content: bool = False, own: frozenset = frozenset()) -> PageCheck:
     """Decide one page. `before` is the check of the acquired source once JavaScript ran, `own` are the page's hosts.
@@ -884,6 +914,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     filler = external and linked
     # SvelteKit links no script file: an inline script imports the modules that fill the page.
     starter = filler or auto and any(_IMPORT.search(script.text()) for script in own_scripts)
+    leaves = auto and not starter and any(
+        "src" not in script.attributes and _LEAVES.search(script.text()) for script in own_scripts)
     busy = filler and "aria-busy" in lowered() and _still_loads(parser.body)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
@@ -968,16 +1000,36 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
-    kinds = _text_kinds(body, auto) if starter or not auto else {"text"}
+    kinds = _text_kinds(body, auto) if starter or leaves or not auto else {"text"}
     bare = "text" not in kinds
     # A page that shows only a loading label beside its menus has no text either.
     empty = bare and ("label" in kinds or bool(kinds) and not _names_something(body)
                       or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
-    unseen = empty and "unseen" in kinds
+    # A mere redirect may lead nowhere, so a label that was printed before stays as well.
+    unseen = empty and ("unseen" in kinds or leaves and bool(kinds))
     if empty:
         return decided("shell")
-    sparse = filler and (bare or _sparse_area(_main_area(body) or body, busy))
+    sparse = leaves and bare or filler and (bare or _sparse_area(_main_area(body) or body, busy))
     return decided(None)
+
+
+def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, parser=None, **options) -> PageCheck:
+    """Decide one page as `_decide_page` does. Where scripts count, a `<noscript>` in the head holds no text of the page.
+    That may start scripts, but neither refuse a page that is readable with this text nor cost the text."""
+    before = options.get("before")
+    page = html if before is None and options.get("render_js") is None else _fallback_in_body(html)
+    if page is html:
+        return _decide_page(html, url, headers, parser=parser, **options)
+    check = _decide_page(page, url, headers, **options)
+    if before is not None or check.sparse:
+        return check
+    blank = check.kind == "shell" or options["render_js"] == "always" and not _has_page_text(_page_body(page))
+    if check.kind is None and not blank:
+        return check
+    printed = _decide_page(html, url, headers, **options)
+    if printed.kind is not None:
+        return check
+    return replace(check, unseen=True) if blank else printed
 
 
 def _plain(text: str) -> str:

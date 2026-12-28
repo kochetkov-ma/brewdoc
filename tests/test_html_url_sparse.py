@@ -29,8 +29,12 @@ KEPT, DOUBT = ("static", "static_html", [], CONTACT_TEXT), ("partial", "static_h
 
 
 def document(body):
-    """Return a whole page around one body."""
-    return "<!doctype html><html><head><title>T</title></head><body>%s</body></html>" % body
+    """Return a whole page around one body. What stands before a `</head>` in it belongs to the head."""
+    head, _end, body = body.rpartition("</head>")
+    return "<!doctype html><html><head><title>T</title>%s</head><body>%s</body></html>" % (head, body)
+
+
+HEAD_LINK = "<noscript><a href=https://consent.test/>Cookie Consent by Example</a></noscript></head><app-root>%s</app-root>"
 
 
 def read(monkeypatch, body, answers=None, mode="implicit", **options):
@@ -65,6 +69,8 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
     few = "<main><p>Museum closed until spring</p><div id=more></div></main>"
     table = {
         "filled": (CONTACT, FILLED, {}, ("settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
+        "filled beside a noscript in the head": (HEAD_LINK % "", HEAD_LINK % "<p>Kettle 25 EUR</p>", {}, (
+            "settled", "javascript_dom", [], PRICE.strip())),
         "nothing added": (CONTACT, CONTACT, {}, KEPT), "failed": (CONTACT, CONTACT, {"errors": ["script_execution_failed"]}, (
             "partial", "static_html", ["script_execution_failed", UNSURE], CONTACT_TEXT)),
         "failed after filling": (CONTACT, FILLED, {"errors": ["script_execution_failed"]}, (
@@ -121,6 +127,7 @@ KEPT_TEXTS = {
     "heading beside a film": (HEADING + "<video src=f.mp4></video>", "# Contacts"),
     "heading beside a form": (HEADING + "<form><input name=q></form>", "# Contacts"),
     "box that a style sheet widens": ("<style>.v{width:auto!important}</style><div class=v style='%s'>Lisbon</div>" % VH, "Lisbon"),
+    "link of a noscript in the head": (HEAD_LINK % "", "[Cookie Consent by Example](https://consent.test/)"),
     "title in the body": ("<nav>Home</nav><title>Film 7</title>", "Film 7")}
 SEEN = {"named icon link", "picture title", "icon link named for screen readers"}
 
