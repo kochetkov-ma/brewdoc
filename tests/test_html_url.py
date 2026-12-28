@@ -1399,6 +1399,8 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
      CAPTCHA % ("yandex-smartcaptcha", 200), 1, "meta"),
     ({PAGE: page_hop(LOGIN_FORM % "Sign in")}, PAGE, PAGE, "login", LOGIN, 0, "default"),
 ], ids=["captcha-behind-a-redirect", "login"])
+                if "error" in answer:
+                    failed.append({"category": answer["error"], "resource_url": htmljs._refused_url(final_url, address)})
 def test_static_page_check_refuses_captcha_challenge_and_login_pages_with_a_plain_reason(
         htmlurl, monkeypatch, hops, final, shown, challenge, reason, redirect_count, charset_source):
     # GIVEN a captcha or login page answered with HTTP 200

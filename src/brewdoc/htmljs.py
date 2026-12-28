@@ -381,6 +381,14 @@ def _page_url(base_url, value):
         raise
 
 
+def _refused_url(base_url, value):
+    """Resolve the address of a failed request for the receipt, also when its host or port was refused."""
+    try:
+        return _page_url(base_url, value)
+    except URLPolicyError as exc:
+        return exc.resource_url
+
+
 def _validated_route(value: str, document_url: str) -> str:
     """Keep the original response origin authoritative for every virtual route."""
     route = _validate_url(value)
@@ -411,7 +419,12 @@ def _host_response(request, fetch, document_url, base_url):
                         ('body_present', 'xhr', 'with_credentials', 'headers_conflict'))
                  or request['body_present'] is not True or type(request.get('url')) is not str):
         raise URLPolicyError('JS search request IPC invalid')
-    url = _page_url(base_url, str(request.get('url', '')))
+    try:
+        url = _page_url(base_url, str(request.get('url', '')))
+    except URLPolicyError:
+        if post:
+            raise
+        url = None  # As in browsers, a refused port, host or user name fails only this request.
     kind = request.get('kind', 'api')
     if kind not in ('script', 'module', 'api'):
         raise URLPolicyError('JS unknown host request kind refused')
@@ -639,7 +652,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     parent_error_count += 1
                     if len(parent_errors) < 20:
                         parent_errors.append({'category': response['error'], 'resource_url':
-                                              _page_url(request_base, str(request.get('url', '')))})
+                                              _refused_url(request_base, str(request.get('url', '')))})
                 if timing_stop:
                     response = {'timing': True}
                 tell(response)
@@ -1090,7 +1103,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     response = request({'url': script['src'], 'kind': script['kind'], **binding})
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
-                        failed = _page_url(script_base, script['src']) or ''
+                        failed = _refused_url(script_base, script['src']) or ''
                         ran.setdefault(failed, zlib.compress(b''))
                         call('Note', 'script_error', '', failed)
                         call('ScriptDone', script['index'], 0)

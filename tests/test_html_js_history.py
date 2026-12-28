@@ -1,3 +1,4 @@
+import json
 import time
 
 import pytest
@@ -157,12 +158,19 @@ def test_inline_module_inserted_after_push_uses_the_base_of_the_document(base, d
     ), "an inserted module must use the base of its document instead of the first address"
 
 
-def test_history_cannot_normalize_away_a_parent_policy_refusal():
-    # GIVEN a forbidden spelling of an address after a valid change of the route
-    source = _page('history.pushState(null,"","next/");fetch("https://fixture.test:0443/item").catch(()=>{})')
+def test_request_to_a_refused_address_fails_alone_without_reaching_the_transport():
+    # GIVEN a page whose script file and whose own requests name addresses that the rules refuse
+    refused = ["https://fixture.test:8080/item", "https://fixture.test:0443/item",
+               "https://0x7f000001/item", "https://fixture.test/a/%2e%2e/../:8080/%2e/" + "a" * 8192, "ftp://fixture.test/item"]
+    source = _page('history.pushState(null,"","next/");(async()=>{const seen=[];for(const url of ' + json.dumps(refused)
+                   + ')await fetch(url).catch(error=>seen.push(error.name));document.querySelector("p").textContent=seen.join()})()'
+                   ).replace("</script>", '</script><script src="https://user:pw@fixture.test/a.js"></script>', 1)
     requests = []
-    # WHEN the page catches the failure of its own request
-    with pytest.raises(htmlurl.URLPolicyError) as caught:
-        htmljs.render(source, PAGE, requests.append, time.monotonic() + 10, soft_window=10)
-    # THEN the parent still refuses the page before any transport
-    assert (str(caught.value), requests) == ("URL port refused", []), "a route change must keep hard refusals"
+    # WHEN the page is captured
+    result = htmljs.render(source, PAGE, requests.append, time.monotonic() + 10, soft_window=10)
+    # THEN each fails like a network error under its address, nothing is requested and the page goes on
+    assert (_paragraph(result["html"]), result["capture_status"], requests,
+            sorted((error["category"], error["resource_url"] or "") for error in result["errors"])) == (
+        ",".join(["TypeError"] * 5), "partial", [], sorted(
+            [("ancillary_transport_failed", url) for url in ("https://user:pw@fixture.test/a.js", *refused[:2], "", "", "")]
+            + [("script_resource_failed", "")])), "one refused address must cost only its own request"

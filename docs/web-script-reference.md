@@ -1,6 +1,6 @@
 # What page scripts can use
 
-The functions, requests and languages that the scripts of a web page find in BrewDoc. When scripts run and which page you get is on [Scripts on web pages](web-javascript.md).
+What page scripts find in BrewDoc. When they run and which page you get: [Scripts on web pages](web-javascript.md).
 
 ## Functions
 
@@ -20,7 +20,7 @@ The functions, requests and languages that the scripts of a web page find in Bre
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
 
-Of 60 test files that we chose from [web-platform-tests](https://github.com/web-platform-tests/wpt), 50 report a result (43 in 0.12.1), and 295 of their 575 checks pass (195 of 474). That is a small selection, no score for how well BrewDoc follows the standards.
+Of 60 test files that we chose from [web-platform-tests](https://github.com/web-platform-tests/wpt), 50 report a result (43 in 0.12.1), and 295 of their 575 checks pass (195 of 474). This is no score for all standards.
 
 `XPathEvaluator` answers only the one question that htmx asks.
 
@@ -62,9 +62,9 @@ Scripts may only read. Redirects and CORS questions, by which BrewDoc asks anoth
 | A redirect to another site | Without the headers of the script |
 | With a body or another method | No, with one exception |
 
-The exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without any user data.
+The exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without user data.
 
-As in a browser, a page opened by `https` gets no scripts or data from `http`, and the capture is `partial`. A redirect from `https` to `http` refuses the page.
+As in a browser, a page opened by `https` gets no scripts or data from `http`. Such a request fails alone, like one to a port except 80 and 443 or with a user name. The capture is `partial`. A redirect from `https` to `http` or to such a port refuses the page.
 
 A request that asks for cookies goes out without them. As in browsers, the page then reads the answer of another site only if that site names it and sends `Access-Control-Allow-Credentials: true`.
 
