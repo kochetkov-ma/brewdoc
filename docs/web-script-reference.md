@@ -64,7 +64,7 @@ Scripts may only read. Redirects and CORS questions, which ask another site for 
 
 The exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without user data.
 
-As in a browser, an `https` page gets nothing from `http`. Such a request fails alone, like one to a port except 80 and 443 or with a user name, and the capture is `partial`. A redirect from `https` to `http` or to such a port refuses the page.
+A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, and the capture is `partial`. One with a user name also fails, but only for a script or module is it `partial`. A redirect to any of these refuses the page.
 
 Requests go out without cookies, even if asked. As in browsers, the page then reads the answer of another site only if that site names it and sends `Access-Control-Allow-Credentials: true`.
 

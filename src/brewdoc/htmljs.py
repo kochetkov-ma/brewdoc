@@ -424,7 +424,7 @@ def _host_response(request, fetch, document_url, base_url):
     except URLPolicyError:
         if post:
             raise
-        url = None  # As in browsers, a refused port, host or user name fails only this request.
+        url = None  # A refused port or host fails only this request, like a network error.
     kind = request.get('kind', 'api')
     if kind not in ('script', 'module', 'api'):
         raise URLPolicyError('JS unknown host request kind refused')
