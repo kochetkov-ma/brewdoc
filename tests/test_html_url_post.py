@@ -194,7 +194,7 @@ def test_allowed_post_leaves_once_with_exactly_its_own_bytes(monkeypatch, worker
 SCRIPT = answer(b"window.ready=1").replace(b"text/plain", b"text/javascript")
 AFTER = {"url": "/after"}  # The other content of the page.
 GOT = ("GET", A + "/after", ANY, b"")
-LIMIT = [post("/0", "a"), *[post("%s/%d" % (B, index), "{}", JSON) for index in range(37)]]
+LIMIT = [post("/0", "a"), post("/1", "a"), *[post("%s/%d" % (B, index), "{}", JSON) for index in range(37)]]
 FAILS_ALONE = {  # name: (requests before the other content, answers, (text shown before it, what left before it, receipt))
     "redirect-that-keeps-the-body": ([post("/d", "a=1")], {A + "/d": hop(B + "/e").replace(b"302 Found", b"307 Temporary Redirect"), B + "/e": OPEN},
                                      ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
@@ -211,12 +211,12 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
     "insecure-address": ([post("http://a.test/d", "a=1")], {}, ("failed;", [], tally(0, 1))),
     "body-above-the-limit": ([post("/d", "a" * MIB), post("/d", "a" * (MIB + 1))], {},
                              ("ok;failed;", [sent(A + "/d", b"a" * MIB)], tally(1, 1, OWN_D))),
-    "request-above-the-limit": (
+    "request-above-the-limit": (  # The question of the last JSON takes the 75th place, so its POST stays here too.
         [*LIMIT, post("/late", "a")], {address: reply for index in range(37) for address, reply in (
             (("OPTIONS", "%s/%d" % (B, index)), allow("Content-Type")), ("%s/%d" % (B, index), OPEN))},
-        ("ok;" * 38 + "failed;", [sent(A + "/0", b"a"), *[line for index in range(37) for line in (
-            asked("%s/%d" % (B, index)), sent("%s/%d" % (B, index), b"{}", JSON))]],
-         tally(38, 1, ("a.test", "/0"), *[("b.test", "/%d" % index) for index in range(37)]))),
+        ("ok;" * 38 + "failed;" * 2, [sent(A + "/0", b"a"), sent(A + "/1", b"a"), *[line for index in range(36) for line in (
+            asked("%s/%d" % (B, index)), sent("%s/%d" % (B, index), b"{}", JSON))], asked(B + "/36")],
+         tally(38, 2, ("a.test", "/0"), ("a.test", "/1"), *[("b.test", "/%d" % index) for index in range(36)]))),
     "other-method": ([post("/d", "a=1", method="PUT")], {}, ("failed;", [], tally(0, 0))),
 }
 
