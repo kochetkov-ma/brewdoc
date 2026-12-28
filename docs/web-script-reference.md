@@ -40,12 +40,12 @@ These fail as if they were switched off in a browser: `indexedDB`, `Worker`, loa
 
 ## Other languages
 
-BrewDoc has no formats for other languages and time zones, also not for British English. The page keeps its own text, and its formats show forms that nobody can misread:
+Numbers, shares and the usual money of about 30 languages look as in a browser. Other formats, also those of British English, show forms that nobody can misread:
 
 | A script formats | You get |
 |---|---|
 | A date or time | `2026-12-27`, `14:05` |
-| A number or money | `1234.5`, `1234.50 EUR` |
+| Another number or money | `1234.5`, `1234.50 EUR` |
 | A time in a zone other than UTC | The time in UTC with the label `UTC` |
 | Words, such as a month alone or `3 days ago` | English words. Lists without `and` |
 
@@ -70,7 +70,7 @@ A request that asks for cookies goes out without them. As in browsers, the page 
 
 These headers stop a request:
 
-- `Authorization`, unless it names nobody, as an empty one or `Bearer null` does. Then only this header is left out
+- `Authorization`. An empty one or `Bearer null` is only left out
 - `Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
 - Headers for the connection, length, encoding or date, or for another method, such as `X-HTTP-Method-Override`
 - A name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII

@@ -59,6 +59,13 @@ FORMATS = {
          "kinds": ["one", "many", "other"]}),
     "small-numbers-of-other-languages": ("[(5).toLocaleString('de'),new Intl.NumberFormat('fr').format(999),new Intl.Collator('de').compare('a','b')]",
         ["5", "999", -1]),
+    "numbers-of-other-languages": ("['de-DE','fr','es','pt-BR','nl','pl','sv','tr','ja','en-GB'].map(l=>[1234.5,-1234567.5].map(n=>n.toLocaleString(l)).concat("
+        "new Intl.NumberFormat(l,{style:'currency',currency:'EUR'}).format(-1234.5),new Intl.NumberFormat(l,{style:'percent'}).format(.12)))",
+        [["1.234,5", "-1.234.567,5", "-1.234,50\u00a0\u20ac", "12\u00a0%"], ["1\u202f234,5", "-1\u202f234\u202f567,5", "-1\u202f234,50\u00a0\u20ac", "12\u00a0%"],
+         ["1234,5", "-1.234.567,5", "-1234,50\u00a0\u20ac", "12\u00a0%"], ["1.234,5", "-1.234.567,5", "-\u20ac\u00a01.234,50", "12%"],
+         ["1.234,5", "-1.234.567,5", "\u20ac\u00a0-1.234,50", "12%"], ["1234,5", "-1\u00a0234\u00a0567,5", "-1234,50\u00a0\u20ac", "12%"],
+         ["1\u00a0234,5", "\u22121\u00a0234\u00a0567,5", "\u22121\u00a0234,50\u00a0\u20ac", "12\u00a0%"], ["1.234,5", "-1.234.567,5", "-\u20ac1.234,50", "%12"],
+         ["1,234.5", "-1,234,567.5", "-\u20ac1,234.50", "12%"], ["1,234.5", "-1,234,567.5", "-\u20ac1,234.50", "12%"]]),
     "compact": ("[[0,-0,7.25,999,999.5,1000,1049,1050,1234,-1550,12345,99950,999499,999999,1e6,1234567,1.5e9,2.5e12,1e15]"
         ".map(new Intl.NumberFormat(undefined,{notation:'compact',compactDisplay:'short'}).format),"
         "[1234,1250000].map(new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2}).format),"
@@ -179,8 +186,8 @@ ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new In
         "d.toLocaleString('de',{timeZone:'UTC'})))",
         ["2026-12-27", "2026-12-27 14:05", "2026-12-27", "14:05", "2026-12", "December", "Sun", "12-27 UTC",
          "2026-12-27", "2026-12-27", "2026-12-27", "14:05:09", "2026-12-27 14:05:09"], id="date"),
-    pytest.param("language", "Intl.NumberFormat", "const n=(o,v=-1234567.5)=>new Intl.NumberFormat('de',o).format(v);"
-        "out([n(),n({style:'currency',currency:'eur'}),n({notation:'compact'}),n({style:'percent'},.256),(1234).toLocaleString('de-DE'),"
+    pytest.param("language", "Intl.NumberFormat", "const n=(o,v=-1234567.5)=>new Intl.NumberFormat('ar',o).format(v);"
+        "out([n(),n({style:'currency',currency:'eur'}),n({notation:'compact'}),n({style:'percent'},.256),(1234).toLocaleString('fa-IR'),"
         "new Intl.NumberFormat('ar').format(7)])", ["-1234567.5", "-1234567.50\u00a0EUR", "-1234567.5", "26%", "1234", "7"], id="number"),
     pytest.param("language", "Intl.RelativeTimeFormat", "out([new Intl.RelativeTimeFormat('de').format(-3000,'day'),new Intl.ListFormat('de').format(['a','b','c']),"
         "new Intl.ListFormat('de',{type:'disjunction'}).format(['a','b']),new Intl.DisplayNames('de',{type:'region'}).of('DE'),"

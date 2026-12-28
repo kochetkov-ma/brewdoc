@@ -37,7 +37,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker or imports a module.
 - The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. Or it has under 1,000 characters and a loading text.
 
-On the short pages of the last point scripts can only add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept, unless it had fewer than ten of them and no number, and the scripts bring 20 times as many. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
+On the short pages of the last point scripts can only add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept, unless it had under ten, no number, and gets 20 times as many. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
 
 A captcha is refused before any script runs:
 
@@ -91,7 +91,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
 - `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail here. `first_cause` names the function if nothing else went wrong
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
-- `page_redirect_not_followed`: A script opened another address (`location.href = …`), and BrewDoc [did not go there](web.md#redirects). The page before it was converted
+- `page_redirect_not_followed`: A script opened another address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
 - `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page the scripts removed their own text again, so an earlier state was converted
