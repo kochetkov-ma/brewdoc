@@ -234,6 +234,7 @@ def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
 
 
 APP = SITE + "/app.js"
+WWW = "https://www.site.test"
 PARTIAL = ". Partial page capture. Some content may be missing."
 OPENS = EMPTY + " and its script opens another address: "
 NAMELESS = {APP: ok((("Content-Type", "text/javascript"),), b"function go(){location.href='/docs/next'}")}
@@ -277,6 +278,17 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
             1, "no_readable_text", OPENS + "https://intranet.test", 0, [START, APP])),
         "to a private address by HTTP": ({START: leaving("go()", note), NEXT: moved("https://intranet.test/")}, (
             0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT, "https://intranet.test/"])),
+        "to its www host and on": ({START: leaving("location='https://www.site.test/a'"), WWW + "/a": leaving("location='https://site.test/docs/next'"),
+                                    WWW + "/app.js": NAMELESS[APP], NEXT: story}, (
+            0, None, CONVERTED, 2, [START, APP, WWW + "/a", WWW + "/app.js", NEXT])),
+        "to its www host and back": ({START: leaving("location='https://www.site.test/a'"), WWW + "/a": leaving("location='%s'" % START),
+                                      WWW + "/app.js": NAMELESS[APP]}, (
+            1, "no_readable_text", OPENS + SITE, 1, [START, APP, WWW + "/a", WWW + "/app.js"])),
+        **{"to " + other: ({START: leaving("location='%s/a?token=secret'" % other)}, (
+            1, "no_readable_text", OPENS + other, 0, [START, APP])) for other in (
+                "https://m.site.test", "https://www.m.site.test", "http://www.site.test")},
+        "to another port of its www host": ({START: leaving("location='https://www.site.test:8443/'")}, (
+            1, "no_readable_text", EMPTY, 0, [START, APP])),
         "to another site by HTTP": ({START: leaving("go()"), NEXT: moved("https://other.test/story"), "https://other.test/story": story}, (
             0, None, CONVERTED, 2, [START, APP, NEXT, "https://other.test/story"])),
         "to a private address by HTTP from an empty page": ({START: leaving("go()"), NEXT: moved("https://intranet.test/")}, (

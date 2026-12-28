@@ -305,10 +305,15 @@ def _only_forwards(parser) -> bool:
     return parser.body is None or len(" ".join(parser.body.text(separator=" ").split())) < _FORWARD_TEXT_LIMIT
 
 
+def _site_key(url: str) -> str:
+    """Return scheme, host and port of a checked address; a leading `www.` names the same site."""
+    return _request_key(url)[0].replace("://www.", "://", 1)
+
+
 def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
     """Tell whether to follow scripts to a checked address of the same site, and which words that leaves behind.
     Words count unless they say that something loads or that the page leads on."""
-    if _request_key(target)[0] != _request_key(url)[0]:
+    if _site_key(target) != _site_key(url):
         return False, frozenset()
     words = set()
     for html in pages:
