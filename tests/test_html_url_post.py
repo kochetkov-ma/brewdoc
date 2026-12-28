@@ -117,8 +117,10 @@ def allow(names):
 
 
 OWN_D, OTHER_D = ("a.test", "/d"), ("b.test", "/d")
-NAMED = answer(b"ok", GRANT, "Access-Control-Allow-Credentials: true", "Set-Cookie: session=1; Secure")
+SIGNED = "Access-Control-Allow-Credentials: true"
+NAMED = answer(b"ok", GRANT, SIGNED, "Set-Cookie: session=1; Secure")
 INCLUDE = {"credentials": "include"}
+MARK = {"x-requested-with": "XMLHttpRequest"}
 SENT = {  # name: (requests of the page, answers, (text shown, what left, receipt))
     "nothing": ([{"url": "/d"}], {}, ("ok;", [("GET", A + "/d", ANY, b"")], tally(0, 0))),
     "own-site-json": ([post("/d", "{}", JSON)], {}, ("ok;", [sent(A + "/d", b"{}", JSON)], tally(1, 0, OWN_D))),
@@ -135,6 +137,15 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
                          ("ok;ok;", [sent(B + "/d", b"a=1"), sent(B + "/d", b"a=2")], tally(2, 0, OTHER_D))),
     "with-credentials-for-everybody": ([post(B + "/d", "a=1", **INCLUDE)], {B + "/d": answer(b"ok", "Access-Control-Allow-Origin: *")},
                                        ("failed;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
+    **{"with-credentials-and-a-question-" + name: ([post(B + "/d", "{}", JSON, **INCLUDE)], {("OPTIONS", B + "/d"): reply, B + "/d": NAMED}, (
+        "failed;", [asked(B + "/d")], tally(0, 1))) for name, reply in {
+            "that-names-no-credentials": allow("Content-Type"), "that-permits-any-header": allow("*\r\n" + SIGNED),
+            "that-permits-any-site": allow("Content-Type\r\n" + SIGNED).replace(GRANT.encode(), b"Access-Control-Allow-Origin: *")}.items()},
+    "with-credentials-and-a-good-answer": (
+        [post(B + "/d", "{}", JSON, **INCLUDE)], {("OPTIONS", B + "/d"): allow("Content-Type\r\n" + SIGNED), B + "/d": NAMED},
+        ("ok;", [asked(B + "/d"), sent(B + "/d", b"{}", JSON)], tally(1, 0, OTHER_D))),
+    "marked-as-xhr": ([post("/d", "a=1", headers=MARK), post("/d", "a=1")], {},
+                      ("ok;ok;", [sent(A + "/d", b"a=1", **MARK), sent(A + "/d", b"a=1")], tally(2, 0, OWN_D))),
     "error-status": ([post("/d", "a=1")], {A + "/d": answer(b"no", status="422 Unprocessable Content")},
                      ("422 no;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
     "same-one-twice": ([post("/d", "a=1"), post("/d#top", "a=1")], {}, ("ok;ok;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
@@ -170,23 +181,25 @@ SCRIPT = answer(b"window.ready=1").replace(b"text/plain", b"text/javascript")
 AFTER = {"url": "/after"}  # The other content of the page.
 GOT = ("GET", A + "/after", ANY, b"")
 LIMIT = [post("/0", "a"), *[post("%s/%d" % (B, index), "{}", JSON) for index in range(37)]]
-FAILS_ALONE = {  # name: (requests before the other content, answers, (text shown before it, what left before it, sent, destinations))
-    "redirect-inside": ([post("/d", "a=1")], {A + "/d": hop("/e")}, ("failed;", [sent(A + "/d", b"a=1")], 1, [OWN_D])),
+FAILS_ALONE = {  # name: (requests before the other content, answers, (text shown before it, what left before it, receipt))
+    "redirect-inside": ([post("/d", "a=1")], {A + "/d": hop("/e")}, ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
     "redirect-that-keeps-the-body": ([post("/d", "a=1")], {A + "/d": hop(B + "/e").replace(b"302 Found", b"307 Temporary Redirect"), B + "/e": OPEN},
-                                     ("failed;", [sent(A + "/d", b"a=1")], 1, [OWN_D])),
-    "cookie-header": ([post("/d", "a=1", headers={"Cookie": "a=1"})], {}, ("failed;", [], 0, [])),
-    "login-header": ([post("/d", "a=1", headers={"Authorization": "Bearer abc"})], {}, ("failed;", [], 0, [])),
-    "other-port": ([post(A + ":8443/d", "a=1")], {}, ("failed;", [], 0, [])),
-    "connection-closed-early": ([post("/d", "a=1")], {A + "/d": None}, ("failed;", [sent(A + "/d", b"a=1")], 1, [OWN_D])),
+                                     ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
+    "cookie-header": ([post("/d", "a=1", headers={"Cookie": "a=1"})], {}, ("failed;", [], tally(0, 1))),
+    "login-header": ([post("/d", "a=1", headers={"Authorization": "Bearer abc"})], {}, ("failed;", [], tally(0, 1))),
+    "boundary-grown-by-a-part": ([post("/d", "a=1", "multipart/form-data; boundary=" + "0" * 99999)], {}, ("failed;", [], tally(0, 1))),
+    "other-port": ([post(A + ":8443/d", "a=1"), post(A + ":8443/d#top", "a=1"), post(A + ":8443/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
+    "insecure-address": ([post("http://a.test/d", "a=1")], {}, ("failed;", [], tally(0, 1))),
+    "connection-closed-early": ([post("/d", "a=1")], {A + "/d": None}, ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
     "body-above-the-limit": ([post("/d", "a" * MIB), post("/d", "a" * (MIB + 1))], {},
-                             ("ok;failed;", [sent(A + "/d", b"a" * MIB)], 1, [OWN_D])),
+                             ("ok;failed;", [sent(A + "/d", b"a" * MIB)], tally(1, 1, OWN_D))),
     "request-above-the-limit": (
         [*LIMIT, post("/late", "a")], {address: reply for index in range(37) for address, reply in (
             (("OPTIONS", "%s/%d" % (B, index)), allow("Content-Type")), ("%s/%d" % (B, index), OPEN))},
         ("ok;" * 38 + "failed;", [sent(A + "/0", b"a"), *[line for index in range(37) for line in (
-            asked("%s/%d" % (B, index)), sent("%s/%d" % (B, index), b"{}", JSON))]], 38,
-         [("a.test", "/0"), *[("b.test", "/%d" % index) for index in range(37)]])),
-    **{"method-" + method.lower(): ([post("/d", "a=1", method=method)], {}, ("failed;", [], 0, []))
+            asked("%s/%d" % (B, index)), sent("%s/%d" % (B, index), b"{}", JSON))]],
+         tally(38, 1, ("a.test", "/0"), *[("b.test", "/%d" % index) for index in range(37)]))),
+    **{"method-" + method.lower(): ([post("/d", "a=1", method=method)], {}, ("failed;", [], tally(0, 0)))
        for method in ("PUT", "PATCH", "DELETE")},
 }
 
@@ -198,15 +211,17 @@ def test_post_that_fails_costs_the_page_nothing_else(monkeypatch, worker, reques
     # WHEN it is rendered with POST allowed
     text, left, counted, _ = outcome(monkeypatch, worker, [*requests, AFTER], answers)
     # THEN the page sees one network error, nothing goes further and its other content arrives
-    before, lines, count, places = expected
-    assert (text, left, counted["sent"], counted["destinations"]) == (
-        before + "ok;", [*lines, GOT], count, tally(0, 0, *places)["destinations"]), "only this request may fail"
+    before, lines, entry = expected
+    assert (text, left, counted) == (before + "ok;", [*lines, GOT], entry), "only this request may fail"
+
+
+SPARSE = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class=list></div></main><script src=/app.js></script>"
 
 
 @both_workers
 @pytest.mark.parametrize("text,render_js,expected", [
     (FARES, "always", (1, PRIVATE, "refused")),
-    ("<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class=list></div></main><script src=/app.js></script>", "implicit",
+    (SPARSE, "implicit",
      (0, "# Contact\n\nRua Augusta 12, Lisbon.", "partial"))], ids=["complete-page", "sparse-page"])
 def test_post_to_a_private_address_ends_as_a_get_does(monkeypatch, worker, text, render_js, expected):
     # GIVEN a page that asks for data at a private address, by GET and by POST
@@ -219,6 +234,31 @@ def test_post_to_a_private_address_ends_as_a_get_does(monkeypatch, worker, text,
             found[method] = (code, shown, receipt["acquisition"]["capture_status"]), [url for _, url, _ in server.sent if A not in url]
     # THEN both end the same way, and nothing goes there
     assert found == dict.fromkeys(("GET", "POST"), (expected, [])), "a body must not open or change the way to a private address"
+
+
+@both_workers
+def test_tracker_of_a_sparse_page_is_answered_here(monkeypatch, worker):
+    # GIVEN a page with few words that reports its visitor by POST
+    visit = page(post("https://www.google-analytics.com/collect", "a=1"), text=SPARSE)
+    # WHEN it is rendered with POST allowed
+    server, code, receipt, _ = capture(monkeypatch, worker, {A + "/": visit, A + "/app.js": SCRIPT}, render_js="implicit")
+    # THEN nothing goes there, and the receipt says so
+    assert (code, receipt["acquisition"]["engine"]["name"], [url for _, url, _ in server.sent if A not in url],
+            receipt["acquisition"]["post"]) == (0, "quickjs-ng", [], tally(0, 1)), "the option must not start to report visitors"
+
+
+@both_workers
+def test_followed_page_of_another_origin_sends_its_own_post(monkeypatch, worker):
+    # GIVEN a page that sends one POST and leads to another host of its site, which sends the same one
+    vote, other = post(B + "/vote", "a=1"), "https://www.a.test"
+    answers = {A + "/": page(vote, leads=other + "/next"), other + "/next": page(vote, text=FARES),
+               B + "/vote": answer(b"ok", "Access-Control-Allow-Origin: *")}
+    # WHEN it is rendered with POST allowed
+    server, code, receipt, _ = capture(monkeypatch, worker, answers)
+    # THEN each page sends it under its own name
+    assert (code, [line for line in requested(server) if line[0] == "POST"], receipt["acquisition"]["post"]) == (
+        0, [sent(B + "/vote", b"a=1"), sent(B + "/vote", b"a=1", origin=other)], tally(2, 0, ("b.test", "/vote"))), \
+        "a server sees two senders"
 
 
 @both_workers
