@@ -144,7 +144,7 @@
         while (charCodeAt(part, end) === 48) end++;
         if (end - at >= edge.length) edge = sliceText(part, at, end) + '0';
       }
-      // Here and not at the end, because one file may stand in a form many times.
+      // After each part, because one long text may stand in a form many times and fill the memory.
       if (size + (parts.length + 1) * (edge.length + 6) > POST_BODY_LIMIT) return [null, usual + EDGE];
     }
     let text = '';
