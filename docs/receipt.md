@@ -99,7 +99,7 @@ With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added:
 | `reload_cookie` | Name of a [cookie that loaded the page](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | The chosen script mode, and what really ran |
 | `charset`, `charset_source` | The character set of the page and where it was named |
-| `refusal_stage`, `challenge` | The step that refused, a captcha or login |
+| `refusal_stage`, `challenge` | The step that refused, and the captcha or login |
 
 Query values in addresses are removed.
 
