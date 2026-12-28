@@ -5,7 +5,39 @@ such pages than 0.13.0. We tune BrewDoc on known pages, so a gain there proves l
 on this page and the [selection program](sealed-script-pages/select.mjs) were committed before the draw and before any
 candidate was opened. [sealed-script-pages.json](sealed-script-pages.json) holds every number and pattern that they use.
 
-**Status: not drawn yet.**
+**Status: sealed on 2026-12-28 at 12:12 UTC, not opened yet.**
+
+## The sealed set
+
+| Item | Value |
+|---|---|
+| Time `T` | 2026-12-28 09:04:59 UTC, commit time of the rules |
+| drand quicknet round | 35215112 |
+| SHA-256 of `result.tgz.enc` | `c1af0c53267e6e1020dd99e38f29020c34bca437c2859bdeb398539b7fc4d761` |
+| Pages 1 to 60 | React 20, Vue 19, other 15, Angular 6, with 300 facts |
+| Reserves 61 to 75 | React 5, other 4, Vue 4, Angular 1, web components 1, with 74 facts |
+
+The reviewer struck one advertisement. No page had to be replaced. The first 9,425 hosts of the draw were examined.
+
+| Hosts left out, by reason | Count |
+|---|---:|
+| Raw HTML has more than 60 words | 3,139 |
+| No answer | 2,939 |
+| Known to us | 971 |
+| `robots.txt` refuses | 682 |
+| Status other than 200 | 649 |
+| Leads to another site | 530 |
+| Few words in the browser | 122 |
+| Check page | 85 |
+| No script | 64 |
+| Limits | 46 |
+| Login | 38 |
+| Not HTML | 35 |
+| Few candidate lines | 26 |
+| Adult content | 20 |
+| Network error in the selection program | 2 |
+| Browser failed | 1 |
+| Few lines in both loads | 1 |
 
 ## The first set
 
