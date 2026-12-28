@@ -34,10 +34,10 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The main section holds only a loading message, and a script file is linked.
 - The main section is empty, and a module or a deferred script is linked.
 - A short page writes its content with `document.write`.
-- The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker or imports a module. A `<title>` in the body does not count, nor does text in a box that its `style` cuts to 1 by 1 pixel.
-- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. Or it has under 1,000 characters and a loading text.
+- The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker or imports a module. A `<title>` in the body or text in a box cut to 1 by 1 pixel does not count.
+- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`.
 
-On the short pages of the last point scripts can only add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
+On these short pages scripts can only add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept. If they change nothing and no part still loads, the result is `static`. Known trackers are not requested, except on their own site.
 
 A captcha is refused before any script runs:
 
@@ -57,7 +57,7 @@ Scripts are done when no request is open, no script is waiting and no timer is d
 
 Animation frames and intervals of up to 100 ms run on for up to 3 seconds of page time or 100 timers, but not into a timer that is due in more than 500 ms.
 
-When nothing is left over and nothing failed, the capture is `settled`, otherwise `partial`.
+When nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
 **Page time** is a clock of its own. It counts 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When nothing else is left to do, it jumps to the next timer. So the load of your computer does not decide which timers run. `Date` starts at the real date in the time zone of your computer, so a page that prints today's date changes every day.
 

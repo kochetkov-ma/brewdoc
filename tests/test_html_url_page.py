@@ -246,6 +246,7 @@ OTHER_LABELS = ("Wird geladen", "Daten werden geladen\u2026", "Lade Daten...", "
 PRELOAD = "<app-root></app-root>" + '<link rel="modulepreload" href="/chunk.js">' * 3
 CONTACT = '<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class="list"></div></main>'
 LONG = "Lisbon to Porto costs 25 EUR. " * 12
+SHELF = "<main><h2>Best sellers</h2><p>%s</p>" + '<div aria-hidden="true" %s><span>Cargando...</span></div></main>'
 MENU = '<div class="top">%s</div>' % " ".join("Menu item number %d" % index for index in range(30))
 NOTICE = "Best viewed with JavaScript enabled"
 BOX = '<div style="position:absolute;%s"><h1>Videos</h1><p>A platform for our videos.</p></div>'
@@ -305,6 +306,14 @@ STARTUP = {
     "foreign label below a heading": auto("shell", "<main><h1>Preise</h1><p>Lade Preise\u2026</p></main>" + APP),
     "loading label beside 400 characters": auto("sparse", "<main><p>%s</p><span>Loading</span></main>" % LONG + APP),
     "loading label beside 1,000 characters": auto(None, "<main><p>%s</p><span>Loading</span></main>" % (LONG * 3) + APP),
+    "shelf that still loads": auto("sparse", SHELF % (LONG, "aria-busy=true") + APP),
+    "shelf that has loaded": auto(None, SHELF % (LONG, "aria-busy=false") + APP),
+    "shelf that still loads beside 1,000 characters": auto(None, SHELF % (LONG * 3, "aria-busy=true") + APP),
+    "shelf that still loads beside a tracker": auto(
+        None, SHELF % (LONG, "aria-busy=true") + "<script src=https://www.google-analytics.com/a.js></script>"),
+    "spinner that is off": auto(None, SHELF % (LONG, 'aria-busy=true style="display:none"') + APP),
+    "button that is busy": auto(None, "<main><p>%s</p><button aria-busy=true>Buy</button></main>" % LONG + APP),
+    "menu that still loads": auto(None, "<main><nav aria-busy=true></nav><p>%s</p></main><div aria-busy=true></div>" % LONG + APP),
     "heading and button about loading": auto(None, "<main><h1>Loading</h1><p>Lisbon.</p><button>Loading</button></main>" + APP),
     "place beside 300 characters": auto(None, "<main><p>%s</p><div class=list></div></main>" % LONG + APP),
     **{"ordinary text: " + text: auto(None, "<main><p>%s</p></main>" % text + APP) for text in (

@@ -59,6 +59,8 @@ _WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "wa
 _NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript", "script", "style", "template", "textarea"))
 # So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
+# A busy button, menu or footer says nothing about the content.
+_BESIDE = frozenset(("aside", "button", "footer", "nav"))
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
 _LOADING = re.compile(r"\s*(?:loading(?:\s*|\b.{0,100}(?:…|\.\.\.))|%s)\s*" % _WAITING.pattern, re.I)
@@ -186,6 +188,7 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
         after, loading = parts(scripted, styles, True, route_url)
     except BrewdocError:
         return False, False
+    loading = loading or "aria-busy" in scripted.lower() and _still_loads(htmltext.LexborHTMLParser(scripted))
     if after == parts(static, before_styles, True)[0]:
         return None, loading
     rest = iter(after)
@@ -477,9 +480,22 @@ def _empty_container(node) -> bool:
             and any(owner.attributes.get(name) for owner in (node, node.parent) for name in ("id", "class")))
 
 
-def _sparse_area(area) -> bool:
-    """Report a main area with little text and an empty named container, or with a loading label beside a short text."""
-    size, empty, waiting = 0, False, False
+def _still_loads(parser) -> bool:
+    """Tell whether a part of the main section, or of a page without one, says by `aria-busy` that it still loads.
+    Such a placeholder is often hidden from screen readers, but a switched off spinner loads nothing."""
+    area = parser.body and (_main_area(parser.body) or parser.body)
+    for node in area.css("[aria-busy]") if area is not None else ():
+        if (node.attributes["aria-busy"] or "").strip().lower() == "true" and not any(
+                parent.tag in _BESIDE or htmltext._display_state(parent)[0] == "removed"
+                for parent in (node, *htmltext._ancestors(node))):
+            return True
+    return False
+
+
+def _sparse_area(area, waiting: bool) -> bool:
+    """Report a main area with little text and an empty named container, or a short one that still loads (`waiting`,
+    or a loading label)."""
+    size, empty = 0, False
     for node in _page_nodes(area):
         if node.tag == "-text":
             size += len(" ".join(node.text().split()))
@@ -766,6 +782,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     filler = external and linked
     # SvelteKit links no script file: an inline script imports the modules that fill the page.
     starter = filler or auto and any(_IMPORT.search(script.text()) for script in own_scripts)
+    busy = filler and "aria-busy" in lowered() and _still_loads(parser)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
         for node in reversed(parser.css("[hidden], [aria-hidden], [style]")):
@@ -856,7 +873,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     empty = bare and (bool(texts) or _only_unseen(body) or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
     if empty:
         return decided("shell")
-    sparse = filler and (bare or _sparse_area(_main_area(body) or body))
+    sparse = filler and (bare or _sparse_area(_main_area(body) or body, busy))
     return decided(None)
 
 

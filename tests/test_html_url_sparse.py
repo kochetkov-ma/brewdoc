@@ -22,6 +22,8 @@ FILLED = CONTACT.replace("></div>", "><p>Kettle 25 EUR</p></div>")
 FILL = "document.querySelector('div').innerHTML='<p>Kettle 25 EUR</p>';"
 SCRIPT = "<script src=/app.js></script>"
 UNSURE = "content_not_confirmed"
+SHELF = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p>%s</main>"
+BUSY = "<section aria-busy=true aria-hidden=true>Cargando</section>"
 OUTDATED = "<h1>Your browser is unsupported, sorry.</h1><p>Use a recent version of Firefox.</p>"
 KEPT, DOUBT = ("static", "static_html", [], CONTACT_TEXT), ("partial", "static_html", [UNSURE], CONTACT_TEXT)
 
@@ -73,6 +75,10 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
         "label under a text": (CONTACT, FILLED.replace("</p></div>", "</p><p>Loading...</p></div>"), {}, (
             "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE + "\n\nLoading...")),
         "old browser": (CONTACT, OUTDATED, {}, DOUBT),
+        "shelf that still loads": (SHELF % BUSY, SHELF % BUSY, {}, DOUBT),
+        "shelf filled": (SHELF % BUSY, SHELF % "<p>Kettle 25 EUR</p>", {}, ("settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
+        "one of two shelves filled": (SHELF % (BUSY * 2), SHELF % ("<p>Kettle 25 EUR</p>" + BUSY), {}, (
+            "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE)),
         "link lost": (link % ("/a.pdf", ""), link % ("'javascript:void(0)'", "New"), {}, (
             "partial", "static_html", [UNSURE], "See [the fares](https://site.test/a.pdf).")),
         "closed answer": ("<details><summary>How long?</summary><p>30 days.</p></details>" + place,
