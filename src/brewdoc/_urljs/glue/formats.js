@@ -184,20 +184,22 @@
           : shownSign === 'always' || shownSign === 'exceptZero' && !zero ? ['plusSign', '+'] : null;
         if (local) {
           const kinds = { n: parts, '-': sign ? [[sign[0], below ? local.less : '+']] : [], '%': [['percentSign', '%']], ' ': [['literal', wide]] };
-          const mark = code && local.signs[code], short = mark && given.currencyDisplay === 'narrowSymbol' && mark.includes('$') && code !== 'BRL' ? '$' : mark;
+          const usual = code && local.signs[code], narrow = usual && given.currencyDisplay === 'narrowSymbol' && code !== 'BRL';
+          const short = narrow && (usual.includes('$') || signs[code]?.endsWith('$')) ? '$' : narrow && usual === code ? signs[code] ?? code : usual;
+          if (narrow && short === code) mark();
           kinds.c = [['currency', short]];
           return Array.from(code ? local.money : percent ? '-' + local.percent : '-n').flatMap((name, at, all) =>
-            // A sign that ends in a letter never touches the number.
-            name === 'c' && all[at + 1] === 'n' && /[a-z]$/i.test(short) ? [...kinds.c, ...kinds[' ']] : kinds[name]);
+            // A sign that ends in a letter never touches a digit.
+            name === 'c' && all[at + 1] === 'n' && parts[0][0] === 'integer' && /[a-z]$/i.test(short) ? [...kinds.c, ...kinds[' ']] : kinds[name]);
         }
         const money = code ? /^(.*?)(\u00a0?)$/.exec(currencySign(code, given.currencyDisplay)) : null;
         if (foreign && money) return [...sign ? [sign] : [], ...parts, ['literal', '\u00a0'], ['currency', code]];
-        return [...sign ? [sign] : [], ...money ? [['currency', money[1]], ...money[2] ? [['literal', money[2]]] : []] : [], ...parts,
+        return [...sign ? [sign] : [], ...money ? [['currency', money[1]], ...money[2] && parts[0][0] === 'integer' ? [['literal', money[2]]] : []] : [], ...parts,
           ...percent ? [['percentSign', '%']] : [], ...unit ? unitParts(textOfParts(parts) === '1') : []];
       };
       // Round the shortest decimal text half up, as ICU does; toFixed rounds the binary value.
       const text = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(asString(number).replace(/^-/, ''));
-      if (!text) return Number.isNaN(number) ? [['nan', 'NaN']] : around([['infinity', '\u221e']]);
+      if (!text) return Number.isNaN(number) ? around([['nan', 'NaN']], true) : around([['infinity', '\u221e']]);
       const [, whole, part = '', exponent = 0] = text;
       const digits = BigInt(whole + part), places = part.length - exponent - (percent ? 2 : 0);
       const round = (scale, kept) => {
@@ -241,7 +243,8 @@
     own.formatRangeToParts = (start, end) => {
       let from = shownParts(start);
       const to = shownParts(end), [first, last] = [textOfParts(from), textOfParts(to)];
-      if (first === 'NaN' || last === 'NaN') throw new RangeError('range needs numbers');
+      mark();  // Each language joins a range in its own way.
+      if (first.includes('NaN') || last.includes('NaN')) throw new RangeError('range needs numbers');
       if (first === last) return listed([['approximatelySign', '~'], ...to]).map(part => ({ ...part, source: 'shared' }));
       if (unit) from = from.filter(([type, text]) => type !== 'unit' && text !== ' ');
       return rangeParts(from, matches(/^[\d.,]+$/, textOfParts(from)) && (unit || matches(/^[\d.,]+$/, last)) ? '\u2013' : ' \u2013 ', to);

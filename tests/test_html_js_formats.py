@@ -66,6 +66,13 @@ FORMATS = {
          ["1.234,5", "-1.234.567,5", "\u20ac\u00a0-1.234,50", "12%"], ["1234,5", "-1\u00a0234\u00a0567,5", "-1234,50\u00a0\u20ac", "12%"],
          ["1\u00a0234,5", "\u22121\u00a0234\u00a0567,5", "\u22121\u00a0234,50\u00a0\u20ac", "12\u00a0%"], ["1.234,5", "-1.234.567,5", "-\u20ac1.234,50", "%12"],
          ["1,234.5", "-1,234,567.5", "-\u20ac1,234.50", "12%"], ["1,234.5", "-1,234,567.5", "-\u20ac1,234.50", "12%"]]),
+    "odd-values-of-other-languages": ("['de','tr','nl','id','en'].map(l=>[['EUR',NaN],['IDR',Infinity],['IDR',-5]].map(([currency,n])=>"
+        "new Intl.NumberFormat(l,{style:'currency',currency:l==='id'?'IDR':'EUR'}).format(n)).concat(new Intl.NumberFormat(l,{style:'percent'}).format(NaN)))"
+        ".concat([['pl','USD'],['hu','EUR'],['uk','USD']].map(([l,currency])=>new Intl.NumberFormat(l,{style:'currency',currency,currencyDisplay:'narrowSymbol'}).format(5)))"
+        ".concat(new Intl.NumberFormat('de',{currencyDisplay:'narrowSymbol'}).format(1234.5))",
+        [["NaN\u00a0\u20ac", "\u221e\u00a0\u20ac", "-5,00\u00a0\u20ac", "NaN\u00a0%"], ["\u20acNaN", "\u20ac\u221e", "-\u20ac5,00", "%NaN"],
+         ["\u20ac\u00a0NaN", "\u20ac\u00a0\u221e", "\u20ac\u00a0-5,00", "NaN%"], ["RpNaN", "Rp\u221e", "-Rp\u00a05", "NaN%"],
+         ["\u20acNaN", "\u20ac\u221e", "-\u20ac5.00", "NaN%"], "5,00\u00a0$", "5,00\u00a0\u20ac", "5,00\u00a0$", "1.234,5"]),
     "compact": ("[[0,-0,7.25,999,999.5,1000,1049,1050,1234,-1550,12345,99950,999499,999999,1e6,1234567,1.5e9,2.5e12,1e15]"
         ".map(new Intl.NumberFormat(undefined,{notation:'compact',compactDisplay:'short'}).format),"
         "[1234,1250000].map(new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2}).format),"
@@ -189,6 +196,9 @@ ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new In
     pytest.param("language", "Intl.NumberFormat", "const n=(o,v=-1234567.5)=>new Intl.NumberFormat('ar',o).format(v);"
         "out([n(),n({style:'currency',currency:'eur'}),n({notation:'compact'}),n({style:'percent'},.256),(1234).toLocaleString('fa-IR'),"
         "new Intl.NumberFormat('ar').format(7)])", ["-1234567.5", "-1234567.50\u00a0EUR", "-1234567.5", "26%", "1234", "7"], id="number"),
+    pytest.param("language", "Intl.NumberFormat", "out(new Intl.NumberFormat('de').formatRange(3,5))", "3\u20135", id="range"),
+    pytest.param("language", "Intl.NumberFormat", "out(new Intl.NumberFormat('ro',{style:'currency',currency:'RON',currencyDisplay:'narrowSymbol'}).format(5))",
+        "5,00\u00a0RON", id="narrow-sign"),
     pytest.param("language", "Intl.RelativeTimeFormat", "out([new Intl.RelativeTimeFormat('de').format(-3000,'day'),new Intl.ListFormat('de').format(['a','b','c']),"
         "new Intl.ListFormat('de',{type:'disjunction'}).format(['a','b']),new Intl.DisplayNames('de',{type:'region'}).of('DE'),"
         "new Intl.PluralRules('ru').select(2),['b','a'].sort(new Intl.Collator('sv').compare)])",

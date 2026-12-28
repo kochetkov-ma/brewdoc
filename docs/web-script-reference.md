@@ -40,7 +40,7 @@ These fail as if they were switched off in a browser: `indexedDB`, `Worker`, loa
 
 ## Other languages
 
-Numbers, shares and the usual money of about 30 languages look as in a browser. Other formats, also those of British English, show forms that nobody can misread:
+Numbers, shares and the usual money look as in a browser in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Other formats, also dates in British English, show forms that nobody can misread:
 
 | A script formats | You get |
 |---|---|
@@ -49,7 +49,7 @@ Numbers, shares and the usual money of about 30 languages look as in a browser. 
 | A time in a zone other than UTC | The time in UTC with the label `UTC` |
 | Words, such as a month alone or `3 days ago` | English words. Lists without `and` |
 
-The capture is then `partial`, `errors` names the kind of format and `first_cause` the function. Whole numbers below 1,000 and the plurals of 23 other languages are correct and need no mark.
+For these, and for a range of numbers in another language, the capture is `partial`, `errors` names the kind of format and `first_cause` the function. Whole numbers below 1,000 and the plurals of 23 other languages are correct and need no mark.
 
 ## Requests of scripts
 
@@ -70,7 +70,7 @@ A request that asks for cookies goes out without them. As in browsers, the page 
 
 These headers stop a request:
 
-- `Authorization`. An empty one or `Bearer null` is only left out
+- `Authorization`. An empty one, or one without a real value (`Bearer null`, `Bearer undefined`, `Basic null`, `token`), is only left out
 - `Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
 - Headers for the connection, length, encoding or date, or for another method, such as `X-HTTP-Method-Override`
 - A name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
