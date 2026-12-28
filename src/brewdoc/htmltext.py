@@ -42,14 +42,17 @@ _FRAMES = frozenset({"article", "center", "div", "form", "main", "section"})  # 
 _TEXT_PARTS = frozenset({"p", "li", "dt", "dd", "td", "th"})
 # Names in the `id` or `class` of blocks that sites put around their text.
 _FURNITURE_NAMES = frozenset("""
-    addtoany breadcrumb breadcrumbs byline consent cookie cookiebot cookies copyright footer gdpr lightbox modal
-    newsletter onetrust pagination popup recommendations related share sharedaddy sharing sidebar similar
-    social tags toc upsell upsells""".split())
+    addtoany breadcrumb breadcrumbs byline consent cookie cookiebot cookies copyright drawer flyout footer gdpr lightbox
+    modal nav navbar navigation newsletter offcanvas onetrust pagination popup recommendations related share sharedaddy
+    sharing sidebar similar social submenu tags toc upsell upsells""".split())
+_AUTHOR_NAMES = frozenset({"author", "authors"})
+_MENU_NAMES = frozenset({"dropdown", "menu"})
 # Words that may stand before and after such a name. With any other word it names a topic: `share-price`, `tag-cookies`.
-_NAME_STARTS = frozenset("article blog comment entry global news page post single site story widget".split())
+_NAME_STARTS = frozenset("about article blog comment entry global more news page post single site story widget".split())
 _NAME_ENDS = frozenset("""
-    area articles banner bar block box button buttons container dialog form heading icons inner items links list notice
-    outer pages panel posts products section signup stories title widget widgets wrap wrapper""".split())
+    area articles banner bar bio block body box button buttons card container content details dialog form heading icons
+    info inner items links list name notice outer pages panel posts products section signup stories text title topics
+    widget widgets wrap wrapper""".split())
 _CONTENT_TAGS = frozenset({"article", "dt", "dd", "li", "table", "td", "th"})  # a name on these tells the topic
 _WHOLE_NAMES = frozenset({"author-byline", "newsletter-subscribe"})  # the words alone may name a topic
 _CONSENT_IDS = frozenset({"CybotCookiebotDialog", "onetrust-banner-sdk", "onetrust-consent-sdk", "onetrust-pc-sdk"})
@@ -1067,7 +1070,8 @@ def _furniture(roots: list, measures: dict, refused=()) -> tuple[set, int]:
     A block with over half of the text is searched inside. Cuts over half of all or of a `refused` root come back."""
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root in roots) for index in (0, 1))
     found, is_list, prose, cards = {}, 2 * links >= text, 0, 0
-    names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
+    forum = _is_forum(roots)
+    names = _FURNITURE_NAMES | ({"signature"} if forum else _COMMENT_NAMES)
     for root in roots:
         early, pending = _before_title(root, measures, text), _children(root)[::-1]
         while pending:
@@ -1076,8 +1080,12 @@ def _furniture(roots: list, measures: dict, refused=()) -> tuple[set, int]:
             if not size:
                 continue
             small, is_block = 2 * size <= text, node.tag in _SECTIONS
+            # Dishes and folded answers hold few links, and a page about an author starts with a longer text.
+            extra = (_MENU_NAMES if 2 * linked >= size else frozenset()) | (
+                _AUTHOR_NAMES if not forum and size <= max(prose, _PARAGRAPH) else frozenset())
             cuts = small and (node.mem_id in early or is_block and (
-                node.tag == "footer" or not marks & _TITLE and _is_named(node, names)
+                node.tag == "footer" or not marks & _TITLE and (
+                    _is_named(node, names | extra) or node.tag != "aside" and _role(node) == "complementary")
                 or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
                     and node.tag not in ("table", "td", "th"))))
             if not cuts and is_block and not is_list:

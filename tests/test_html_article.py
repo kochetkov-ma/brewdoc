@@ -167,13 +167,28 @@ PAGES = {
         True, 'class="card-footer"', 'class="modal-example"', 'class="lg:pr-[var(--sidebar)] group/sidebar"',
         'class="bg-footer"', 'class="content with-sidebar"', 'class="share-price"', 'class="plan recommended"',
         'class="cookie-recipe"', 'id="social-security" class="chapter"', 'id="related-work"', 'class="informed-consent"', 'id="consent-sdk"',
-        'id="sidebar" class="admonition"', 'class="content right-sidebar"', 'class="service social-media"'),
+        'id="sidebar" class="admonition"', 'class="content right-sidebar"', 'class="service social-media"',
+        'class="backend"', 'class="weekend"', 'class="start-guide"', 'class="more-info"', 'class="about-text"',
+        'class="comp-social-club"', 'class="menu"', 'class="menu-card"', 'class="dropdown-content"', 'class="signature"',
+        'class="navigation-lesson"', 'class="author-guidelines"'),
     "furniture with a compound name": named_blocks(
         False, 'class="share-buttons"', 'class="block post__related-posts"', 'class="sharedaddy sd-sharing-enabled"',
         'class="cookie-banner"', 'id="footerWidgets"', 'id="sidebar-1"', 'class="social_links"', 'class="entry-footer"',
         'class="comments-area"', 'class="gdpr-cookie-consent"', 'class="newsletter-signup"', 'class="newsletter-subscribe"',
         'class="author-byline"', 'id="onetrust-consent-sdk"', 'id="onetrust-banner-sdk" class="otFlat bottom"',
-        'id="CybotCookiebotDialog"', 'id="sidebar" class="col-3"', 'id="right-sidebar"', 'class="col-md-4 right-sidebar"'),
+        'id="CybotCookiebotDialog"', 'id="sidebar" class="col-3"', 'id="right-sidebar"', 'class="col-md-4 right-sidebar"',
+        'class="author-bio"', 'class="more-related"', 'class="about-author"', 'class="footer-text"', 'class="modal-body"',
+        'class="site-navigation"', 'class="cart-notes" role="complementary"'),
+    "menus with half of their text in links": (
+        '<main><p>' + STORY + '</p><div class="menu"><p>Choose <a href="/a">Weather</a></p></div>'
+        '<div class="dropdown-list"><p>Choose <a href="/b">Reports</a></p></div></main>', STORY, 1, 0, False),
+    "page about an author": (
+        '<main><h1>Ann</h1><div class="author-bio">' + paragraphs(1)[0] + '</div><h2>Books</h2><p>' + STORY + '</p></main>',
+        "### Ann\n\n" + paragraphs(1)[1] + "\n\n#### Books\n\n" + STORY, 4, 0, False),
+    "page that holds only an author": (
+        '<main><div class="author"><p>Ann writes</p></div></main>', "Ann writes", 1, 0, False),
+    "page that holds only a menu of linked dishes": (
+        '<main><div class="menu"><p>Soup <a href="/s">Tomato</a></p></div></main>', "Soup [Tomato](/s)", 1, 0, False),
     "parts of text, tables and headings with a furniture name": (
         '<main><p>' + STORY + '</p><article class="tags"><p>Post</p></article><dl><dt id="http.cookies">Class</dt>'
         '<dd class="share">Meaning</dd></dl><ul><li id="tags">Entry</li></ul><h2 id="cookies">Cookies</h2>'
@@ -191,6 +206,9 @@ PAGES = {
     "comments of a forum": (
         '<div class="page-topic"><main><p>Question</p><div class="comments"><p>Answer</p></div></main></div>',
         "Question\n\nAnswer", 2, 0, False),
+    "authors and signatures of a forum": (
+        '<div class="page-topic"><main><p>Question</p><div class="author">Ann</div><div class="signature">Bye</div></main></div>',
+        "Question\n\nAnn", 2, 0, False),
     "content that React streams in later": (
         '<main><p>Load</p><template id="B:0"></template></main><div hidden id="S:0"><p>The story</p></div>'
         '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, False),
