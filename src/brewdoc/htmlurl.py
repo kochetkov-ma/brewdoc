@@ -21,7 +21,6 @@ import subprocess
 import threading
 import time
 import zlib
-from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -433,8 +432,8 @@ def _candidates(addresses: tuple[str, ...]) -> list[str]:
 def _request(url: str, deadline: float, accept: str, origin: str | None = None,
              requested_with: bool = False, connections: _Connections | None = None, *,
              body: bytes | None = None, limit: int | None = None, method: str = "GET",
-             page_headers: dict[str, str] | None = None, sending: Callable[[], None] | None = None) -> dict:
-    """Perform one pinned request with bounded response buffers and owned cleanup. `sending` runs before the first byte.
+             page_headers: dict[str, str] | None = None, places: list | None = None) -> dict:
+    """Perform one pinned request with bounded response buffers and owned cleanup. `places` collects where a page's POST went.
     It never sends bytes twice, so a request on a kept connection that ends early fails."""
     parts = urlsplit(url)
     kept = None if method == "POST" else connections  # A POST always gets a connection of its own.
@@ -472,13 +471,14 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         if requested_with and origin == "%s://%s" % (parts.scheme, parts.netloc):
             headers["X-Requested-With"] = "XMLHttpRequest"
         headers |= {"Accept" if name == "accept" else name: value for name, value in (page_headers or {}).items()}
-        if sending:
-            sending()
+        if places is not None:
+            places.append((parts.hostname, parts.path))
         connection.request(method, target, body=body, headers=headers)
         response = connection.getresponse()
         stage = "bytes"
         if method == "POST" and 300 <= response.status < 400:
-            raise _error("URL search redirect refused", "redirect", URLPolicyError)
+            # A moved POST of a page fails alone, a moved search ends the page.
+            raise _error("URL search redirect refused", "redirect", URLPolicyError if places is None else BrewdocError)
         headers = tuple(response.getheaders())
         types = list({value.partition(";")[0].strip().lower() for key, value in headers
                       if key.lower() == "content-type"})
@@ -763,12 +763,12 @@ def _charge(budget: dict, size: int) -> None:
         raise _error("URL aggregate byte limit exceeded: %d", "resource", URLResourceError, _AGGREGATE_LIMIT)
 
 
-def _post_key(request: dict) -> bytes:
+def _post_key(request: dict) -> str:
     """Name one POST of a page by all that a server sees of it. An unusable body is False."""
     body = request["body"]
     seen = [request["url"].partition("#")[0], body is not False and hashlib.sha256(body or b"").hexdigest(),
             request.get("headers") or {}, bool(request.get("requested_with")), request["origin"]]
-    return hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).digest()
+    return json.dumps(seen, sort_keys=True)
 
 
 def _post_entry(budget: dict) -> dict:
@@ -823,8 +823,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
         raise _error("URL child request policy refused", "url", URLPolicyError)
     post = method == "POST"
     if post:
-        place = urlsplit(current)
-        own |= {"body": body, "sending": lambda: budget["post_places"].append((place.hostname, place.path))}
+        own |= {"body": body, "places": budget["post_places"]}
     elif outgoing is not None:
         own = {"method": "POST", "body": outgoing, "page_headers": {"Content-Type": _SEARCH_CONTENT_TYPE}}
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
@@ -873,7 +872,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
             _charge(budget, _answer_size(response))
-            if (post or outgoing is not None) and 300 <= response["status"] < 400:
+            if outgoing is not None and 300 <= response["status"] < 400:
                 raise _error("URL search redirect refused", "redirect", URLPolicyError)
             if response["status"] in _REDIRECTS:
                 location = _location(_header(response["headers"], "location") or "")
@@ -925,9 +924,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     cache[_request_key(resource)] = response
             return response
     except BrewdocError as exc:
-        failed = getattr(exc, "acquisition_stage", None)
-        if isinstance(exc, URLResourceError) and failed == "bytes" or post and failed == "redirect":
-            # An oversized script stops all scripts, but oversized data or a moved POST fails only its own request.
+        if isinstance(exc, URLResourceError) and getattr(exc, "acquisition_stage", None) == "bytes":
+            # An oversized script stops all scripts, but oversized data fails only its own request.
             typed = (URLQuotaError(str(exc), "script_size") if kind in ("script", "module") else
                      BrewdocError(str(exc)) if kind == "api" else exc)
             vars(typed).update(vars(exc))
@@ -996,7 +994,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js),
-                                            # Each POST by its key with its answer or failure, None if it never left.
+                                            # Each POST by its key with its answer or failure, None if it was never tried.
                                             "posts": {}, "post_places": [], "post_requests": 0}
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
@@ -1153,8 +1151,6 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         raise _error("URL HTTPS downgrade refused", "url")
                     answer = known.get(key)
                     if answer is None:
-                        if post:  # Whatever happens from here on, it never leaves again.
-                            known[key] = _error("URL transport failed", "connect")
                         try:
                             answer = _fetch(address, deadline=stop, kind=kind, budget=budget,
                                             origin=request.get("origin"),
@@ -1167,7 +1163,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             if kept and isinstance(exc, URLTimeoutError):
                                 # Only this request ends: other scripts may have filled the page.
                                 answer = _error("URL transport failed", "timeout")
-                        if post:
+                        if post:  # Also a failure, so it never leaves again.
                             known[key] = answer
                         elif kind != "api":
                             for alias in aliases:
