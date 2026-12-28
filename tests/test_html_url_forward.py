@@ -5,11 +5,13 @@ import sys
 
 import pytest
 
-from brewdoc import htmltext, htmlurl
+from brewdoc import htmljs, htmltext, htmlurl
+from brewdoc._urlpolicy import URLQuotaError
+from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
-from table_contract import outcomes
+from table_contract import outcomes, refusal
 from test_html_js_content import native_supported
-from test_html_url import moved, ok, page_hop, pdf_bytes, scripted
+from test_html_url import JS_SHELL, moved, ok, page_hop, pdf_bytes, played, scripted
 
 SITE = "https://site.test"
 START, NEXT = SITE + "/docs/", SITE + "/docs/next"
@@ -242,7 +244,8 @@ for unit in sys.argv[2:]:
 def test_pages_of_endless_nesting_refuse_at_once_instead_of_ending_the_process(tmp_path):
     # GIVEN pages of 100,000 open elements: some made the native parser take minutes, templates broke its stack
     units = ["<template>", "<div>", "<span>", "<b>", "<table><tr><td>", "<svg><g>", "<noscript>", "<ul><li>", "<dl><dd>",
-             "<div><blockquote><ol><li><details>", "<svg><title><template>", "<!--><template>"]
+             "<div><blockquote><ol><li><details>", "<svg><title><template>", "<!--><template>",
+             "<template><col><noframes>"]
     # WHEN one process of its own converts each as online page and as local file
     done = subprocess.run([sys.executable, "-c", DEEP_PAGES, str(tmp_path), *units], capture_output=True, text=True,
                           timeout=60)
@@ -251,18 +254,38 @@ def test_pages_of_endless_nesting_refuse_at_once_instead_of_ending_the_process(t
         0, ["%s|HTML depth limit exceeded: 256|HTML depth limit exceeded: 256" % unit for unit in units]), done.stderr
 
 
-def test_pages_with_many_open_tags_that_the_parser_closes_itself_stay_readable():
+def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypatch):
+    from test_html_url_quotas import raising  # that module imports this one
+
+    # GIVEN an empty page whose scripts showed text inside 600 open elements first
+    wire(monkeypatch, {START: page_hop("<html><body><div id=app></div><script>go()</script></body></html>")})
+    deep, stopped = {"html": STORY + "<template>" * 600}, URLQuotaError("synthetic quota", "storage")
+    stopped.fullest = deep
+    # WHEN they end with a good page, or reach a quota
+    played(monkeypatch, STORY, fullest=deep)
+    ended = htmlurl._run_url(START, render_js="auto", body_only=True)
+    monkeypatch.setattr(htmljs, "render", raising(stopped))
+    limited = htmlurl._run_url(START, render_js="auto", body_only=True)
+    # THEN the good page is converted, and the quota leaves only the empty page
+    assert [(code, receipt["reason"], markdown) for code, receipt, markdown in (ended, limited)] == [
+        (0, CONVERTED, TEXT), (1, JS_SHELL, "")], "a state that cannot be parsed must neither refuse the page nor replace it"
+
+
+def test_only_tags_that_stay_open_count_as_nesting():
     # GIVEN flat pages whose tags have no end, or stand in a script, a comment or an attribute
-    rows = {name: (page * 3000, None) for name, page in {
+    rows = {name: (htmltext._check_depth, page * 3000, "no refusal") for name, page in {
         "paragraphs": "<p>x", "items": "<li>x", "rows": "<table><tr><td>x<tr><td>y</table>", "spans": "<p><span>x",
         "bold": "<p><b>x", "script": "<script>'<div><template>'</script>", "comment": "<!--<div><template>-->",
         "attribute": "<a title='<div><template>'>x</a>", "icon": "<svg><title>x</title><path/><style>a<b</style></svg>",
         "templates": "<template><i>x</i></template>",
-        "drawn": "<p><span>x<svg>" + "<template><desc><template></template></desc>" * 8 + "</template>" * 8 + "</svg>",
+        "drawn": "<p><span>x<svg>" + "<template><desc><template><i></i></template></desc>" * 8 + "</template>" * 8 + "</svg>",
     }.items()}
+    # and tags that nest only inside a drawing, where each unknown end tag makes the parser walk all of them
+    rows |= {tag: (htmltext._check_depth, "<svg>" + tag * 3000 + "</x>" * 3000, "HTML depth limit exceeded: 256")
+             for tag in ("<input>", "<option>", "<td>")}
     # WHEN their depth is checked before the page is parsed
-    # THEN none is refused
-    actual, expected = outcomes(rows, htmltext._check_depth)
+    # THEN only the drawings are refused
+    actual, expected = outcomes(rows, lambda *row: refusal(*row, error=BrewdocError))
     assert actual == expected, "only real nesting counts"
 
 

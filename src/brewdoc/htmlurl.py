@@ -1134,8 +1134,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     try:
                         capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window,
                                                 **({"content_targets": check.targets} if check.targets else {}))
-                        for state in filter(None, (capture, capture.get("fullest"))):
-                            _bounded(state["html"])
+                        _bounded(capture["html"])
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
                     except (BrewdocError, OSError, ValueError) as exc:
@@ -1146,6 +1145,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             "fullest": getattr(exc, "fullest", None), "left": getattr(exc, "left", None)}
                         capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
+                    if capture.get("fullest"):
+                        try:
+                            _bounded(capture["fullest"]["html"])
+                        except BrewdocError:  # Only this earlier state is unusable, not the page.
+                            capture["fullest"] = None
                 if (left := capture.get("left") or ""):
                     opened = _site_of(left, final_url)
                     states = [static, capture["html"], (capture.get("fullest") or capture)["html"]]

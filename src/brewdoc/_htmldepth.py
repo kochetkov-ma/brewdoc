@@ -13,6 +13,7 @@ _ELEMENT_LIMIT = 200_000
 # Real pages have some 40 levels. Writing nested templates needs about 100 bytes of stack for each.
 _PARSER_DEPTH = 512
 _LARGEST_STEP = 4096
+_NOWHERE = 1 << 30
 _VOID = frozenset("area base basefont bgsound br col embed hr img input link meta param source track wbr".split())
 _LINES = frozenset("p li dd dt".split())
 _ROWS = frozenset("tbody thead tfoot".split())
@@ -65,10 +66,11 @@ def _unwind(stack: list[str], targets, inner) -> None:
 
 def _check_depth(html: str) -> None:
     """Refuse excessive nesting before the page is parsed as a whole.
-    The count misses only a `tbody` or `tr` that the parser adds. Where it is high, parsing up to there decides."""
+    The count may miss only the `tbody` and `tr` that the parser adds. Where it is high, parsing up to there decides."""
     if html.count("<") <= _PARSER_DEPTH:
         return
     stack, step, position, doubted, blind = [], _PARSER_DEPTH, 0, False, False
+    drawing = _NOWHERE                                 # index of the outermost open `<svg>` or `<math>`
     while mark := _MARK.search(html, position):
         comment, closing, name = mark.groups()
         blind = blind or html.startswith("<![CDATA[", mark.start())
@@ -84,15 +86,21 @@ def _check_depth(html: str) -> None:
             if name is None:
                 continue
             name = name.lower()
+            if len(stack) <= drawing:
+                drawing = _NOWHERE
             if closing:
                 _unwind(stack, (name,), _PASSED.get(name, ()))
                 continue
-            if name in _CLOSES:
-                _unwind(stack, *_CLOSES[name])
-            if name in _VOID:
-                continue
-            if name in _CELLS and not (stack and stack[-1] in _ROWS | {"table", "tr", "template"}):
-                name = ""                              # outside a table the parser ignores it, so it closes nothing
+            if name in ("svg", "math"):
+                drawing = min(drawing, len(stack))
+            elif drawing == _NOWHERE:                  # in a drawing these elements nest like all others
+                if name in _CLOSES:
+                    _unwind(stack, *_CLOSES[name])
+                if name in _VOID:
+                    blind = name == "col" and "template" in stack  # after it the parser may ignore a `<noframes>`
+                    continue
+                if name in _CELLS and not (stack and stack[-1] in _ROWS | {"table", "tr", "template"}):
+                    name = ""                          # outside a table the parser ignores it, so it closes nothing
         stack.append(name)
         if name in _RAW and not blind:
             end = re.compile("</%s(?=[ \t\n\f\r/>])" % name, re.I).search(html, position)
