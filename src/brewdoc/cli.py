@@ -79,6 +79,10 @@ class _Parser(argparse.ArgumentParser):
 
     def error(self, message: str, hint: str | None = None) -> NoReturn:
         """Exit 2 with usage, the message and an optional hint on stderr."""
+        # argparse reads a separate value such as -foo as another option.
+        valueless = re.fullmatch(r"argument (--[a-z-]+): expected one argument", message)
+        if valueless:
+            hint = "If the value starts with -, write %s=-value" % valueless[1]
         super().error(_explained(message, hint))
 
     def _get_option_tuples(self, option_string: str) -> list[tuple]:

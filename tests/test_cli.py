@@ -177,7 +177,10 @@ WRONG_OPTIONS = {
     "check-article-first": (["--article", "--body-only", "--self-check"],
         "--article cannot be combined with --self-check\n"),
     "check-no-links": (["--no-links", "--self-check"], "--no-links cannot be combined with --self-check\n"),
-    "sheet-without-name": (["a.txt", "--sheet"], "argument --sheet: expected one argument\n"),
+    "sheet-without-name": (["a.txt", "--sheet"],
+        "argument --sheet: expected one argument\nhint: If the value starts with -, write --sheet=-value\n"),
+    "user-agent-like-an-option": (["--url", "https://example.com/", "--user-agent", "-foo"],
+        "argument --user-agent: expected one argument\nhint: If the value starts with -, write --user-agent=-value\n"),
 }
 
 
