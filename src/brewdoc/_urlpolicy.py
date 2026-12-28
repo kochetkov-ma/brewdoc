@@ -9,8 +9,11 @@ import re
 import time
 from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
+from brewdoc import __version__
 from brewdoc.common import BrewdocError
 
+# Every request names this client, and page scripts read it from `navigator.userAgent`.
+_USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".")[0]
 _BODY_LIMIT = 8 * 1048576
 _HEADER_LIMIT = 16 * 1024
 _SEARCH_KEY_SHA256 = "3f95312b20bf7c1216841a364f20f791c979bf845e00ccb7ba516d45d616ad47"

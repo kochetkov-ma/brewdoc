@@ -25,7 +25,7 @@ from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QU
                      THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
-from ._urlpolicy import (_SEARCH_CONTENT_TYPE, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+from ._urlpolicy import (_SEARCH_CONTENT_TYPE, _USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _header, _names_nobody, _refused_header, _remaining, _script_kind,
                          _search_body, _stored_writes, _validate_url)
 
@@ -1058,7 +1058,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         while pending_parse:
             pending_parse = int(call('ParseResume'))
         call('ParseEnd')
-        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern)
+        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern, _USER_AGENT)
         booted = True
         native.steps = 0  # Our own start costs the page START_MS, however much work it is.
         if int(call('Policy')):

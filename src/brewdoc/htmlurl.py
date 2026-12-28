@@ -42,7 +42,7 @@ from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _
                                 readable_words)
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
-from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
+from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_target,
                                 _error, _header, _needs_permission, _permits, _refused_header, _remaining,
                                 _request_key, _request_target, _search_body, _validate_url)
@@ -58,7 +58,6 @@ _LINE_LIMIT = 256 * 1024  # Bytes of one answer that are not its body
 _DEFAULT_TIMEOUT = 30.0
 _MAX_TIMEOUT = min(threading.TIMEOUT_MAX, (2**31 - 1) / 1000)
 _SOFT_WINDOW = 12.0
-_USER_AGENT = "brewdoc URL acquisition"
 _ACCEPT = {"html": "text/html,application/xhtml+xml,*/*;q=0.8", "css": "text/css",
            "script": "text/javascript, application/javascript",
            "module": "text/javascript, application/javascript", "api": "*/*"}

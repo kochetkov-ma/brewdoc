@@ -102,7 +102,7 @@
     installBrowser();
   }
 
-  globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern) => {
+  globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern, userAgent) => {
     if (parseState !== 'ready') failParsing(new Error('initial parser view is not ready'));
     const view = parsedView;
     parsedView = undefined;
@@ -213,7 +213,7 @@
       });
     };
     // A beacon has no answer, so none is sent and the page goes on.
-    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
+    globalThis.navigator = { userAgent, language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
     globalThis.innerWidth = 1024;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });

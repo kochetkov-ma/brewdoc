@@ -12,7 +12,7 @@ import threading
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import __version__, htmljs, htmlurl
 from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -611,3 +611,30 @@ def test_engine_that_cannot_be_trusted_refuses_a_readable_page(monkeypatch, fail
     code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
     # THEN the page is refused under the public name of that failure
     assert (code, receipt["reason"], markdown) == (1, reason, ""), "a failed engine must not pass for a page without scripts"
+
+
+def named_requests(monkeypatch, **options):
+    """Convert a page that sends every kind of request; return the exit code, what the page read and each request's client name."""
+    linked = "<link rel=stylesheet href=/s.css><script src=/app.js></script><script type=module src=/m.js></script>"
+    after = "<main><h1>Fares</h1><p></p></main><script>document.querySelector('p').textContent=navigator.userAgent</script>"
+    leaves = "fetch('%s/d',{headers:{'X-Client':'web'}}).then(()=>fetch('/h',{method:'HEAD'})).then(()=>{location='/next'})" % B
+    html, script, style = b"text/html", b"text/javascript", b"text/css"
+    answers = {A + "/": (hop("/start"), html), A + "/start": (answer(linked.encode()), html), A + "/s.css": (answer(b"p{}"), style),
+               A + "/app.js": (answer(b"1"), script), A + "/m.js": (answer(leaves.encode()), script), ("OPTIONS", B + "/d"): (PERMIT, html),
+               B + "/d": (OPEN, html), A + "/h": (answer(b"", "Content-Length: 5", length=False), html), A + "/next": (answer(after.encode()), html)}
+    server = Server(monkeypatch, {name: reply.replace(b"text/plain", kind) for name, (reply, kind) in answers.items()})
+    code, _, markdown = htmlurl._run_url(A + "/", render_js="always", fetch_css=True, body_only=True, **options)
+    return code, readable_markdown(markdown), sorted((method, url, headers["user-agent"]) for method, url, headers in server.sent)
+
+
+@native_supported
+def test_every_request_and_the_page_itself_name_the_same_client(monkeypatch):
+    # GIVEN the name with the version of the package
+    names = {"default": ({}, "Mozilla/5.0 (compatible; BrewDoc/%s)" % ".".join(__version__.split(".")[:2]))}
+    # WHEN a page redirects, loads a style and scripts, asks another site and opens a second page
+    found = {name: named_requests(monkeypatch, **options) for name, (options, _) in names.items()}
+    # THEN each request carries the name and the script of the second page reads it
+    assert found == {name: (0, "# Fares\n\n%s\n" % agent, sorted((method, url, agent) for method, url in (
+        ("GET", A + "/"), ("GET", A + "/start"), ("GET", A + "/s.css"), ("GET", A + "/app.js"), ("GET", A + "/m.js"),
+        ("OPTIONS", B + "/d"), ("GET", B + "/d"), ("HEAD", A + "/h"), ("GET", A + "/next")))) for name, (_, agent) in names.items()}, \
+        "a server and a page must never see two names in one conversion"
