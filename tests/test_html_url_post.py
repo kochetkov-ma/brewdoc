@@ -48,7 +48,7 @@ for index,asked in enumerate(requests):
           'body_present':body is not None,**({} if body is None else {'body':base64.b64encode(body.encode()).decode()}),
           **asked.get('record',{})}})
     reply=heard()
-    shown+='failed;' if 'error' in reply else ('' if reply['status']==200 else '%s '%reply['status'])+reply['body']+';'
+    shown+='late;' if 'timing' in reply else 'failed;' if 'error' in reply else ('' if reply['status']==200 else '%s '%reply['status'])+reply['body']+';'
 tell({'kind':'result','result':{'html':first['source'].replace('<p id=shown></p>','<p>'+shown+'</p>'),'capture_status':'settled',
       'first_cause':None,'errors':[],'error_count':0,'pending':{'requests':0,'timers':0,'modules':0,'promises':0,'jobs':False},
       'counts':{'promise_jobs':0,'timer_callbacks':0},'engine':htmljs._ENGINE,'dom_bundle':htmljs._DOM_BUNDLE,
@@ -170,6 +170,9 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
         ("ok;ok;", [sent(A + "/d%7C?%7C", b"a=1", **{"x-client": "web"})], tally(1, 0, ("a.test", "/d%7C")))),
     "long-place": ([post("/" + "d" * 300, "a=1"), post("/" + "d" * 301, "a=1")], {}, (
         "ok;ok;", [sent(A + "/" + "d" * 300, b"a=1"), sent(A + "/" + "d" * 301, b"a=1")], tally(2, 0, ("a.test", "/" + "d" * 199)))),
+    "last-request-of-a-call": (
+        [*[{"url": "/%d" % index} for index in range(148)], post("/d", "a=1"), post("/e", "a=1")], {},
+        ("ok;" * 149 + "failed;", [*[("GET", "%s/%d" % (A, index), ANY, b"") for index in range(148)], sent(A + "/d", b"a=1")], tally(1, 1, OWN_D))),
     "several-places": (
         [post(B + "/z", "a=1"), post("/d?key=1", "a=1"), post("/d?key=2", "a=1"), post(C + "/d", "{}", JSON), post(B + "/z", "a=2")],
         {B + "/z": OPEN}, ("ok;ok;ok;failed;ok;", [
@@ -611,3 +614,35 @@ def test_bytes_of_posts_above_the_limit_of_a_call_fail_alone(monkeypatch):
     # THEN the last one fails and the page stays
     assert (code, text.rpartition("\n")[2], receipt["acquisition"]["capture_status"], receipt["acquisition"]["post"]["sent"]) == (
         0, ",".join([str(7 * MIB)] * 4 + ["failed"]), "partial", 5), "only the POST that is too much may fail"
+
+
+STALLED = answer(b"ok").replace(b"Length: 2", b"Length: 3")
+QUIET = "fetch('/d',{method:'POST',body:'a=1'}).then(reply=>reply.text(),()=>{})"
+DOUBTS = {  # name: (scripts of the page, answer to its POST, (capture status, categories of the errors))
+    "good-answer": (QUIET, answer(), ("static", [])),
+    "error-status": (QUIET, answer(b"no", status="500 Internal Server Error"), ("partial", ["content_not_confirmed"])),
+    "no-answer-in-time": (QUIET, STALLED, ("partial", ["ancillary_transport_failed", "content_not_confirmed"])),
+    "repeat": (QUIET + ".then(()=>%s)" % QUIET, answer(), ("partial", ["content_not_confirmed"])),
+}
+
+
+@pytest.mark.parametrize("script,reply,expected", [pytest.param(*row, id=name) for name, row in DOUBTS.items()])
+def test_sparse_page_says_when_its_post_brought_no_answer(monkeypatch, script, reply, expected):
+    # GIVEN a page with few words whose scripts ask by POST and show nothing
+    source = html("<html><body>%s<script>%s</script></body></html>" % (SPARSE, script))
+    # WHEN it is rendered with POST allowed
+    _, code, receipt, text = capture(monkeypatch, "page", {A + "/": source, A + "/app.js": SCRIPT, A + "/d": reply}, render_js="implicit", timeout=2)
+    # THEN its text stays, and it counts as complete only after a good answer
+    entry = receipt["acquisition"]
+    assert (code, text, entry["capture_status"], [error["category"] for error in entry["errors"]]) == (
+        0, "# Contact\n\nRua Augusta 12, Lisbon.", *expected), "missing content must not look complete"
+
+
+def test_post_after_the_time_of_the_page_is_counted(monkeypatch):
+    # GIVEN a page whose first POST gets no answer in time, and a second one that comes after it
+    answers = {A + "/": page(post("/d", "a=1"), post("/e", "a=1"), post("/e#top", "a=1"), text=FARES), A + "/d": STALLED}
+    # WHEN it is rendered with POST allowed
+    server, _, receipt, text = capture(monkeypatch, "host", answers, timeout=1)
+    # THEN the second one never leaves and the receipt says so
+    assert (text.rpartition("\n")[2], requested(server), receipt["acquisition"]["post"]) == (
+        "late;late;late;", [sent(A + "/d", b"a=1")], tally(1, 1, OWN_D)), "a reader must learn of every POST that was not sent"
