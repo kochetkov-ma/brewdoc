@@ -428,6 +428,13 @@
   // A member of `style` writes the attribute itself, with the text from here.
   const styleText = CSSStyleDeclaration$1.prototype.toString;
   setMethod(CSSStyleDeclaration$1.prototype, 'toString', function () { valueChanges++; return applyFunction(styleText, this, []); });
+  // LinkeDOM turns each key of `style` and `dataset` into the name of a style or attribute, which a symbol is not.
+  for (const handler of [handler$1, handler$2]) {
+    const { get, set, deleteProperty } = handler;
+    handler.get = (target, key) => typeof key === 'symbol' ? target[key] : get(target, key);
+    handler.set = (target, key, value) => typeof key === 'symbol' ? (target[key] = value, true) : set(target, key, value);
+    if (deleteProperty) handler.deleteProperty = (target, key) => typeof key === 'symbol' ? delete target[key] : deleteProperty(target, key);
+  }
   const findBelow = (parent, name, fits, byName = false, attribute = '') => {
     for (let index = 0; index < found.length; index++)
       if (found[index].parent === parent && found[index].name === name) return found[index].view;

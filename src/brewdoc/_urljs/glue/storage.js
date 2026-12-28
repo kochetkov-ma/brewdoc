@@ -78,8 +78,12 @@
         touch();
         return typeof name === 'symbol' || reserved[name] || !stored.has(name) ? object[name] : stored.get(name);
       },
-      set(object, name, value) { setItem(name, value); return true; },
-      deleteProperty(object, name) { removeItem(name); return true; },
+      set(object, name, value) {
+        if (typeof name === 'symbol') object[name] = value;
+        else setItem(name, value);
+        return true;
+      },
+      deleteProperty(object, name) { return typeof name === 'symbol' ? delete object[name] : (removeItem(name), true); },
       has(object, name) { touch(); return name in object || stored.has(name); },
       ownKeys() { touch(); return keyList(); },
       getOwnPropertyDescriptor(object, name) {
