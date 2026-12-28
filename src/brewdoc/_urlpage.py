@@ -96,8 +96,9 @@ _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 _ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
+# A comment without an end is no tag, else every one is searched to the end of the page.
 _HEAD_PARTS = 5000
-_HEAD_PART = re.compile(r"\s+|<!--.*?-->|<[!?][^>]*>|<(?:/?html|head|meta|link|base)(?=[\s/>])" + _ATTRIBUTES + "/?>"
+_HEAD_PART = re.compile(r"\s+|<!--.*?-->|<(?:!(?!--)|\?)[^>]*>|<(?:/?html|head|meta|link|base)(?=[\s/>])" + _ATTRIBUTES + "/?>"
                         r"|<(script|style|title|noscript)(?=[\s/>])" + _ATTRIBUTES + r">(?P<text>.*?)</\1\s*>", re.DOTALL | re.I)
 # Such a `<noscript>` stays in the head. Any other content breaks out of it and passes for text of the page.
 _HEAD_NOSCRIPT = re.compile(r"(?:\s+|<!--.*?-->|<(?:link|meta)(?=[\s/>])" + _ATTRIBUTES + "/?>"

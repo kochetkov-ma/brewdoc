@@ -462,8 +462,10 @@ def test_nested_elements_do_not_hold_the_page_check():
              "noscript": "<noscript>" * 20000 + "Fares" + "</noscript>" * 20000,
              "app roots": '<div id="root">' * 10000 + "Fares" + "</div>" * 10000,
              "almost leaving": "<script>%s</script>" % ("window.top.location   " * 50000 + "window." * 50000 + "location" + " " * 500000),
-             "comments after a noscript": "<!--" * 250000, "noscripts without an end": "<noscript><p " * 80000}
-    pages = {name: "<noscript><b>Fares</b></noscript>" * name.startswith("comments") + "<body>" * (name[0] in "ha") + html + APP
+             "noscripts without an end": "<noscript><p " * 80000, "comments after a noscript": "<!--" * 250000,
+             "cut comments after a noscript": "<!-- >" * 4990 + "<p>" + "x" * 1000000,
+             "open elements after a noscript": "<script><style><title><noscript><template>" * 4990 + "x" * 1000000}
+    pages = {name: "<noscript><b>Fares</b></noscript>" * name.endswith("after a noscript") + "<body>" * (name[0] in "ha") + html + APP
              for name, html in pages.items()}
     parsed = {name: (html, htmltext.LexborHTMLParser(html)) for name, html in pages.items()}
     spent = {}
