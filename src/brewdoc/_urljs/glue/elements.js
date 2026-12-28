@@ -165,27 +165,28 @@
   reader(HTMLImageElement, 'complete', () => true);
   reader(HTMLImageElement, 'currentSrc', function () { return this.src; });
   for (const name of ['naturalWidth', 'naturalHeight']) reader(HTMLImageElement, name, () => 0);
-  // Code waits for a test picture made of `data:`. None is ever decoded, so it ends like a damaged one in a browser.
+  // Code waits for a test picture made of `data:`. None is ever loaded, so it ends once like a damaged one in a browser.
   // On the page such a picture is a placeholder. An error there would only bring up its replacement.
   const { get: addressOf, set: setAddress } = ownDescriptor(HTMLImageElement.prototype, 'src');
-  const isDamaged = image => matches(/^\s*data:/i, applyFunction(addressOf, image, [])) && !attached(image);
+  const failedImages = new WeakSet();
+  const isDamaged = image => !wasSeen(failedImages, image) && matches(/^\s*data:/i, applyFunction(addressOf, image, [])) && !attached(image);
   let damaged = hostMap();
   const reportDamaged = () => {
     const images = damaged;
     damaged = hostMap();
-    images.each((address, image) => {
-      if (applyFunction(addressOf, image, []) === address && isDamaged(image)) report(image, 'error');
+    images.each((_, image) => {
+      if (!isDamaged(image)) return;
+      markSeen(failedImages, image);
+      report(image, 'error');
     });
   };
   accessor(HTMLImageElement, 'src', addressOf, function (value) {
     applyFunction(setAddress, this, [value]);
     if (!isDamaged(this)) return;
     if (!damaged.size) setTimer(reportDamaged);  // One timer serves all, because a page may have hundreds.
-    damaged.set(this, applyFunction(addressOf, this, []));
+    damaged.set(this, true);
   });
-  setMethod(HTMLImageElement.prototype, 'decode', function () {
-    return isDamaged(this) ? promiseReject(new DOMException('picture is not decoded', 'EncodingError')) : promiseResolve();
-  });
+  setMethod(HTMLImageElement.prototype, 'decode', () => promiseResolve());  // Pages preload with it and show nothing after a refusal.
   for (const { prototype } of [HTMLVideoElement, HTMLAudioElement]) {
     for (const name of ['addTextTrack', 'fastSeek', 'load', 'pause']) setMethod(prototype, name, () => {});
     setMethod(prototype, 'canPlayType', () => '');

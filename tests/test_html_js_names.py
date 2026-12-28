@@ -530,7 +530,16 @@ DOM_REPAIRS = {
     "image-from-data": ("const seen=[],i=new Image();i.src=%s;i.onload=i.onerror=e=>seen.push(e.type);i.addEventListener('error',()=>seen.push('listener'));"
         "seen.push('set');setTimeout(()=>out(seen),100)" % PICTURE, ["set", "error", "listener"]),
     "image-from-data-to-decode": ("const i=new Image(),end=()=>i.decode().then(()=>'decoded',e=>e.name);i.src=%s;const early=end();"
-        "setTimeout(async()=>out([await early,await end()]),100)" % PICTURE, ["EncodingError"] * 2),
+        "setTimeout(async()=>out([await early,await end()]),100)" % PICTURE, ["decoded"] * 2),
+    "image-from-data-on-the-page": ("const seen=[],i=new Image();i.onerror=()=>seen.push('error');i.src=%s;document.body.append(i);const d=document.createElement('div');"
+        "document.body.append(d);d.innerHTML='<img>';d.firstChild.onerror=()=>seen.push('second');d.firstChild.src=%s;"
+        "setTimeout(()=>{i.remove();d.remove();out(seen)},100)" % (PICTURE, PICTURE), []),
+    "image-that-asks-again-after-its-error": ("let n=0;const [i,j]=[new Image(),new Image()];i.onerror=()=>{n++;i.src=j.src=%s};j.onerror=()=>n+=10;i.src=j.src=%s;"
+        "setTimeout(()=>out(n),100)" % (PICTURE, PICTURE), 11),
+    # Pages stop all their timers by counting through the numbers.
+    "own-work-after-the-page-stopped-every-timer": ("const seen=[],i=new Image(),p=document.createElement('p');document.body.append(p);i.onerror=()=>seen.push('image');i.src=%s;"
+        "p.animate([],{duration:1}).onfinish=()=>seen.push('animation');new IntersectionObserver(()=>seen.push('view')).observe(p);"
+        "for(let n=setTimeout(()=>seen.push('page'),0);n>0;n--)clearTimeout(n);setTimeout(()=>{p.remove();out(seen.sort())},100)" % PICTURE, ["animation", "image", "view"]),
     "image-whose-address-changed": ("const seen=[];for(const next of ['/photo.png','data:,']){const i=new Image();i.onload=i.onerror=e=>seen.push(e.type+' '+next.slice(0,5));"
         "i.src=%s;i.src=next}setTimeout(()=>out(seen),100)" % PICTURE, ["error data:"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),

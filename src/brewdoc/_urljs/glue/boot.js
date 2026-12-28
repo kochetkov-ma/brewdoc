@@ -242,7 +242,11 @@
     globalThis.queueMicrotask = callback => promiseThen(promiseResolve(), callback);
     globalThis.setTimeout = (callback, delay, ...args) => setTimer(callback, delay, false, args);
     globalThis.setInterval = (callback, delay, ...args) => setTimer(callback, delay, true, args);
-    globalThis.clearTimeout = id => timers.delete(id);
+    // Some pages clear every number, and that must not stop a timer of BrewDoc that serves many elements.
+    globalThis.clearTimeout = id => {
+      const callback = timers.get(id)?.callback;
+      if (callback !== reportDamaged && callback !== moveOn && callback !== reportViews) timers.delete(id);
+    };
     globalThis.clearInterval = globalThis.clearTimeout;
     // Frames are due at once so one always runs on the next pump pass, which never waits for them.
     globalThis.requestAnimationFrame = callback => setTimer(callback, 0, false, [clock], true);
