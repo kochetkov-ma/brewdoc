@@ -118,8 +118,8 @@ web pages, only with --url:
   --render-js [{auto,always,never}]
                         page scripts: auto runs them when content looks
                         missing, always forces them, never turns them off; the
-                        flag alone means always; without it, auto without POST
-                        requests
+                        flag alone means always; without it, auto, and POST
+                        only with --allow-post
   --no-render-js        same as --render-js never
   --allow-post          let page scripts send POST requests; they may change
                         something on a server, such as an order or a vote, and

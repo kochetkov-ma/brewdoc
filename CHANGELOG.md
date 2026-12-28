@@ -68,33 +68,40 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 
 **Look at these first, they can change your results**
 
-- `--article` also leaves out link lists, cards below an article, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. It uses the whole page more often and shows text that React sites send hidden. `article_share` in the receipt is the share of text kept. [Rules](docs/formats/html.md#options)
+- `--article` also leaves out link lists, rows of cards below an article, footers, share buttons, cookie notices, form fields, short text before the title and, outside forums, comments. [Rules](docs/formats/html.md#options) and [scores](docs/benchmarks.md#which-tool-finds-the-main-text-of-a-saved-web-page)
+- `--article` uses the whole page when it finds less than half of the text, or when more long paragraphs stand outside the main part. `article_fallback` is then `true`. The new `article_share` is the share of text kept.
+- `--article` shows text that React sites send hidden, in its place.
 - If scripts remove the content of a page, you get it as loaded, an earlier state or its summary for search engines. [Which page wins](docs/web-javascript.md#which-page-wins)
-- If the scripts of an empty page show only an error, a cookie window, share links or a breadcrumb, you get its summary for search engines, or a refusal [with the reason](docs/web.md#when-a-page-is-refused).
-- More pages start their scripts: those without readable text, and those that show only `Loading...`.
-- More pages are `partial`: if they still show `Loading`, or if scripts wait for a worker, a database or a font.
-- Fewer pages are refused as a captcha: its address in page settings does not count.
+- If the scripts of an empty page show only an error message, a named cookie window, share links or a breadcrumb, you get its summary for search engines (JSON-LD or `<noscript>`) from 200 characters on. Otherwise the page is refused [with the reason](docs/web.md#when-a-page-is-refused). Content beside an error message stays.
+- More pages start their scripts: those without readable text that link a script file or import a module, and those that show only `Loading...`, also beside a menu.
+- More pages are `partial`: if they still show `Loading`, also in German, French, Spanish, Portuguese or Russian, or if scripts wait for a worker, a database or a font.
+- `promise_completion_unobservable` appears only if [work may be missing](docs/web-javascript.md#why-a-capture-is-partial).
+- Fewer pages are refused as a captcha: its address in page settings does not count, nor a reCAPTCHA that only rates visits beside 200 characters of text.
+- After scripts ran, the text of closed `<details>` is printed too.
 
 **Web pages with scripts**
 
 - `first_cause` in the receipt names [what stopped a page first](docs/web-javascript.md#the-first-cause).
-- Small test pages built with Angular, Alpine, Lit, Stencil, SvelteKit and htmx show the data that they request if they are empty at first. Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests, and may change built-in ones.
+- Small test pages built with Angular, Alpine, Lit, Stencil, SvelteKit and htmx show the data that they request if they are empty at first. Beside other text it can stay missing: try `--render-js always`. Components can be nested and hold content from the server.
+- Scripts find [many more functions](docs/web-script-reference.md), such as `FormData`, `ReadableStream`, import maps and `HEAD` requests, and may change built-in ones.
 - Scripts may send [their own headers](docs/web-script-reference.md#requests-of-scripts), to other sites only with permission, but never cookies or logins.
-- Scripts format numbers, money, dates and plurals in English. [Other languages and time zones](docs/web-script-reference.md#other-languages) no longer stop a page.
-- Numbers that count up show their last state. Lists that load more at their end show up to five more parts.
-- Pages with core-js keep the class names of their elements. Old SVG links (`xlink:href`) are read.
+- Scripts format numbers, money, dates and plurals in English, such as `$1,234.50`. [Other languages and time zones](docs/web-script-reference.md#other-languages) no longer stop a page: they show `2026-12-27`, `1234.50 EUR` and UTC, marked `partial`.
+- Numbers that count up and parts that fade in show their last state. Lists that load more at their end show up to five more parts.
+- Pages with random numbers always give the same Markdown.
+- Pages with core-js keep the class names of their elements. Old SVG links (`xlink:href`) and data gzipped twice are read.
 
 **Limits**
 
-- A web page may need 150 requests instead of 100. A too large data answer no longer costs the whole page.
-- Scripts may use more work per step, memory and stored text. [All limits](docs/limits.md#scripts)
-- With `--url`, the headers of an answer are [limited too](docs/limits.md#web-addresses).
+- A web page may need 150 requests instead of 100. Broken answers now count against the 32 MiB in total. A too large data answer no longer costs the whole page.
+- Scripts may use 2 seconds of work per step (before 0.25), 128 MiB of memory (64) and 1 MiB of stored text (64 KiB). The engine process may use 448 MiB (256). [All limits](docs/limits.md#scripts)
+- A script that calls itself without end gets an error and no longer refuses the page.
+- With `--url`, the headers of an answer are [limited too](docs/limits.md#web-addresses). Addresses whose path starts with `//` are requested as written.
 
 **Installation**
 
-- Without Python: [`install.sh`](INSTALL.md#containers) or the image `ghcr.io/kochetkov-ma/brewdoc`.
+- Without Python: [`install.sh`](INSTALL.md#containers) installs BrewDoc with one line on Debian, Ubuntu, Alpine, Amazon Linux and AlmaLinux. Or copy it from the image `ghcr.io/kochetkov-ma/brewdoc`.
 - Downloads and npm packages for Linux ARM64 and for Alpine, x64 and ARM64. [Platforms](INSTALL.md#platforms)
-- `brewdoc --self-check` also runs a web script.
+- `brewdoc --self-check` also runs a web script and says if there is no folder for temporary files.
 
 ## [0.12.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.1) (2026-12-25)
 
@@ -109,7 +116,7 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 
 - The Markdown file ends with a short `## Source summary` if there is something to list. The data of the former sections `Links`, `Active content` and `Extracted content` is in a separate file: `--artifact inspection/report=report.json`.
 - `--body-only` writes no source data. Its headings start at `#`, and sheet names are always printed.
-- Workbook cells show units, dates and whole numbers as people do: `12.34%`, `2024-03-15`, `50` instead of `50.0`. The cell address no longer stands in the cell.
+- Workbook cells show units, dates and whole numbers as people do: `12.34%`, `2024-03-15`, `50` instead of `50.0`. The cell address no longer stands in the cell. Empty formatted cells are listed below the table.
 - Word and OpenDocument chapters start only at Title and Heading 1, so `unit_keys` in the receipt changes.
 - A typed `#` or `*` in Word, PowerPoint and OpenDocument files stays text.
 - The receipt lists fewer `artifacts` and gains `artifacts_total` and `hint`. The text of `reason` changed for many refusals.
@@ -120,7 +127,7 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 - PDF text: headings and lists are Markdown, lines of a paragraph are joined, and tables have other rows and headers.
 - `pip install brewdoc` no longer installs pdfplumber, Pillow and pypdfium2. If your code needs one, install it yourself.
 - A PDF with a page that unpacks to more than 64 MiB is refused.
-- 16 of 68 PDF files need 7 to 68% more processor work than in 0.11.1, 48 need 3 to 60% less. [Measured](docs/speed.md#pdf-files)
+- 16 of 68 PDF files need 7 to 68% more processor work than in 0.11.1, mostly for a more complete inspection report. 48 need 3 to 60% less. [Measured](docs/speed.md#pdf-files)
 - A web page that reaches a limit for scripts gives its original content as a partial result, no refusal.
 - A web page opened by `https` no longer loads scripts and data by `http`.
 
@@ -129,21 +136,25 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 - Word: heading levels, automatic numbers, lists, links, notes, emphasis, formulas, text boxes as paragraphs of their own and descriptions of pictures.
 - PowerPoint and OpenDocument: lists, tables with merged cells, links, notes, formulas and descriptions of pictures.
 - HTML and EPUB: formulas, powers, deleted text, inline code, code languages, task lists and lists in table cells.
-- HTML files may have up to 32 MiB, before 8.
-- PDF: columns, side boxes and pages set sideways print in reading order. Repeated headers and footers print once, recognized page numbers are left out.
+- HTML files may have up to 32 MiB, before 8. They may end in `.htm`.
+- EPUB: larger books and fixed page layouts.
+- PDF: columns, side boxes and pages set sideways print in reading order. Headers and footers on three or more pages print once. Recognized page numbers are left out, Roman ones stay.
 - PDF: the values of filled form fields print beside their labels, ticked boxes as `☒` and empty ones as `☐`.
-- PDF: more complete tables. [Known problems](docs/formats/pdf.md#known-problems)
+- PDF: more complete tables. Missing edges are added, and labels of several lines stay with their row. [Known problems](docs/formats/pdf.md#known-problems)
 - PDF: raised and lowered text keeps its position, as in `10⁶` and `H₂O`. Fractions print as `1/2`, Arabic and Hebrew in reading order.
-- Workbooks: raised and lowered text in a cell keeps its position.
-- Mail: damaged, mislabelled and multi-part messages convert.
-- Websites: the type of a document comes from its content, page redirects are followed, and refusals name a cause. The load of your computer no longer decides which timers run.
+- PDF: files with other bytes before the start or a damaged page list convert. An unnamed letter prints as `[font-glyph:FONT:CODE]`.
+- PDF: the report names a picture that is too large and goes on.
+- Workbooks: raised and lowered text in a cell keeps its position. The report lists the comments of `.xlsb` files.
+- Mail: damaged, mislabelled and multi-part messages convert, and the receipt names what could not be read.
+- Websites: the type of a document comes from its content, page redirects are followed, those by scripts reported, and refusals name a cause. Scripts also run on nearly empty pages, but most that need them still fail. The load of your computer no longer decides which timers run.
 
 **Faster, smaller and easier to use**
 
-- A saved web page takes about 30% less processor work than in 0.11.1.
-- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses.
-- Standalone downloads are about half as large.
+- A saved web page takes about 30% less processor work than in 0.11.1, each of 50 real pages at least 23%. Longer scripts can take more, small files less.
+- A Python install needs about 36 instead of 57 MB on an Apple silicon Mac. BrewDoc contains the parts of [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) that it uses. The package grew from 0.87 to 1.05 MB.
+- Standalone downloads are about half as large. On Linux they need glibc 2.28 or newer.
 - Command line: `--version`, `-o`, `--output`, `python -m brewdoc`, help with examples and hints.
+- npm works with Node.js 24.21 to 26, HTML and web pages with Python 3.15.
 
 ## [0.11.1](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.11.1) (2026-12-22)
 
@@ -185,9 +196,13 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 - 0.7.1 (2026-10-19): Pages that need a browser convert at least their built-in summary. `--url` uses the certificates of the operating system.
 - 0.7.0 (2026-10-19): `--render-js auto` runs scripts only where they are needed. Captcha, login and empty script pages are refused by name. `--no-links` drops link addresses. Mislabelled character sets are repaired.
 - 0.6.0 (2026-10-18): Cleaner Markdown with few escapes, and `--body-only`. `--url` also reads PDF, Office and other documents. `--article` keeps the whole page when it finds no article.
-- 0.5.0 (2026-10-14): ODT, ODP, EML, Markdown and text.
-- 0.4.0 and 0.4.1 (2026-10-13): `--article`, limits for Office packages.
-- 0.3.0 to 0.3.3 (2026-10-11 to 2026-10-13): EPUB, `--url`, downloads and npm packages.
+- 0.5.0 (2026-10-14): New formats: ODT, ODP, EML, Markdown and text.
+- 0.4.1 (2026-10-13): limits for Office packages.
+- 0.4.0 (2026-10-13): `--article`.
+- 0.3.3 (2026-10-13): package description only.
+- 0.3.2 (2026-10-12): npm packages, installation guide.
+- 0.3.1 (2026-10-11): downloads for Windows, macOS and Linux.
+- 0.3.0 (2026-10-11): EPUB and `--url`.
 - 0.2.0 (2026-10-11): PDF, Word, PowerPoint, workbooks and HTML.
 
 Up: [BrewDoc](README.md) · Next: [Installation](INSTALL.md)

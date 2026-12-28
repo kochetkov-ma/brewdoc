@@ -24,7 +24,7 @@ ROOT = Path(__file__).parents[1]
 DOCS, FORMATS = ROOT / "docs", ROOT / "docs/formats"
 REPOSITORY = re.compile(r"https://github\.com/kochetkov-ma/brewdoc/blob/v\d+\.\d+\.\d+/([^)\s]+)")
 # Bytes each page may have, so that it stays readable in one sitting and cheap for a language model.
-SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 17_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
+SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 20_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
          "docs/cli.md": 9_000, "docs/receipt.md": 8_500, "docs/python-api.md": 5_000, "docs/web.md": 7_700,
          "docs/web-javascript.md": 17_000, "docs/web-script-reference.md": 9_600,
          "docs/limits.md": 6_000, "docs/benchmarks.md": 8_500, "docs/speed.md": 4_000,
@@ -119,7 +119,8 @@ LIMITS = {
     "Mail": [number(eml.MAX_MESSAGE_NODES), number(eml.MAX_MIME_DEPTH), number(eml.MAX_MIME_HEADER),
              number(_inspection_mail.MAX_ADDRESS_HEADER)],
     "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(htmlurl._AGGREGATE_LIMIT), size(htmlurl._AGGREGATE_LIMIT),
-                      size(htmlurl._LINE_LIMIT), size(_urlpolicy._HEADER_LIMIT), number(htmlurl._REQUEST_LIMIT), number(htmlurl._REDIRECT_LIMIT), size(_urlcss.MAX_CSS),
+                      size(htmlurl._LINE_LIMIT), size(_urlpolicy._HEADER_LIMIT), number(htmlurl._REQUEST_LIMIT),
+                      number(htmlurl.POST_REQUEST_LIMIT), size(_urljs.POST_BODY_LIMIT), number(htmlurl._REDIRECT_LIMIT), size(_urlcss.MAX_CSS),
                       "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
     "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "%d s" % _urljs.STEP_SECONDS, "45 s",

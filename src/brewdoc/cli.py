@@ -154,8 +154,8 @@ def build_parser() -> _Parser:
     scripts = web.add_mutually_exclusive_group()
     scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
                          help="page scripts: auto runs them when content looks missing, always forces them, "
-                              "never turns them off; the flag alone means always; without it, auto "
-                              "without POST requests")
+                              "never turns them off; the flag alone means always; without it, auto, "
+                              "and POST only with --allow-post")
     scripts.add_argument("--no-render-js", action="store_true", help="same as --render-js never")
     web.add_argument("--allow-post", action="store_true",
                      help="let page scripts send POST requests; they may change something on a server, such as "

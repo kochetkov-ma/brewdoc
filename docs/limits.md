@@ -109,12 +109,14 @@ Tables in `.odt` and `.odp`:
 | Headers and chunk sizes of one answer | 256 KiB |
 | Headers of one [request of a script](web-script-reference.md#requests-of-scripts) | 16 KiB |
 | Requests, with [CORS questions](web-script-reference.md#requests-of-scripts) | 150 |
+| Of these, POSTs with [`--allow-post`](web-script-reference.md#post-requests) and the CORS questions before them | 75 |
+| Data of one such POST | 1 MiB |
 | Redirects | 10 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
 
-With [`--allow-post`](web-script-reference.md#post-requests) a body may have 1 MiB. Of the 150 requests, 75 may be POSTs and the CORS questions before them. A POST above these limits fails alone.
+A POST above a limit fails alone, and the page goes on.
 
 ## Scripts
 
