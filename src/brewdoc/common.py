@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from itertools import accumulate, chain, groupby
 from operator import attrgetter
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 from xml.parsers import expat
 
 MARKDOWN_SCHEMA = "brewdoc.markdown/2"
@@ -696,6 +696,21 @@ _URL_SAFE = "/:#?&=@%+;,"
 def _url_target(target: str) -> str:
     """Quote a link or image target; an `&` that would start a character reference becomes `&amp;`."""
     return _ENTITY_RE.sub("&amp;", quote(target, safe=_URL_SAFE))
+
+
+def _joined_url(base: str, address: str) -> str:
+    """Join without an empty query or fragment on every Python: 3.12 and 3.13 drop them, 3.14 keeps both."""
+    if not base or not address:
+        return base or address
+    if address[:2] in ("?", "?#"):
+        # `?` asks for the page without its query, but Python 3.12 and 3.13 keep the one of the base.
+        base, address = base.partition("#")[0].partition("?")[0], "#" + address[2:]
+    url = urljoin(base, address)
+    if urlsplit(url).scheme != urlsplit(base).scheme:
+        return url
+    head, _, fragment = url.partition("#")
+    path, _, query = head.partition("?")
+    return path + "?" * bool(query) + query + "#" * bool(fragment) + fragment
 
 
 def _link_target(source: str | None) -> tuple[str, str | None]:

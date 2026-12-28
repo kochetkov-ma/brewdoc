@@ -9,13 +9,13 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from html import escape
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from brewdoc import htmltext
 from brewdoc._urlcss import apply_display
 from brewdoc._urlpolicy import (_BODY_LIMIT, _CONTENT_TAGS, _WRITES, URLPolicyError, URLResourceError, URLSyntaxError,
                                 _browser_target, _error, _request_key, _script_kind, _stored_writes, _validate_url)
-from brewdoc.common import BrewdocError, new_tally
+from brewdoc.common import BrewdocError, _joined_url, new_tally
 
 _RECEIPT_ERROR_LIMIT = 16
 # Weak challenge markers and shell evidence count only below this visible text length.
@@ -262,7 +262,7 @@ def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: st
     if base is not None:
         try:
             href = base.attributes["href"]
-            target = _validate_url(urljoin(final_url if href else route_url or final_url, href))
+            target = _validate_url(_joined_url(final_url if href else route_url or final_url, href))
             if normalize:
                 base.attrs["href"] = target
             return target
@@ -275,7 +275,7 @@ def _page_base(parser, final_url: str, *, normalize: bool = False, route_url: st
 
 def _sheet_url(base: str, href: str) -> tuple[str, str] | None:
     try:
-        return _request_key(_validate_url(urljoin(base, href)))
+        return _request_key(_validate_url(_joined_url(base, href)))
     except (ValueError, URLPolicyError):
         return None
 
@@ -340,7 +340,7 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
     if _page_check(html, url, headers).kind not in (None, "shell"):
         return None
     try:
-        return urljoin(base, target)
+        return _joined_url(base, target)
     except ValueError:
         return target  # The caller refuses it with every other unusable target.
 
@@ -393,7 +393,7 @@ def _snapshot(html: str, final_url: str, *, sheets=None, scripting=False, route_
         for node in parser.css(selector):
             value = node.attributes.get(attribute)  # `[href]` also finds the `xlink:href` of an SVG link.
             if value is not None and htmltext._target(value)[0] == "relative":
-                node.attrs[attribute] = urljoin(base, value)
+                node.attrs[attribute] = _joined_url(base, value)
     snapshot = parser.html.encode("utf-8")
     if not snapshot or len(snapshot) > _BODY_LIMIT:
         raise URLResourceError("URL snapshot byte limit exceeded")
