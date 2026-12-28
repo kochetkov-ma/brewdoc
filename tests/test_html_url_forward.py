@@ -322,7 +322,9 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
                              ("partial", 1, "Museum closed until spring 2027"), [*both, "https://intranet.test/lost.js"]),
         "empty root, login": (market, SIGN_IN, stays, both), "empty root, empty page": (market, "<div></div>", stays, both),
         "empty root, content": (market, "<p>%s</p>" % long, ("partial", 1, long), both),
-        "empty root, notice about scripts": ("<p>Please enable JavaScript</p><div id=root></div>", SIGN_IN, ("refused", 1, ""), both),
+        "empty root, notice without scripts": (market + "<noscript><p>Please enable JavaScript.</p></noscript>", SIGN_IN,
+                                               ("partial", 0, "# Pear market\n\nPlease enable JavaScript."), both),
+        "empty root, only a notice": ("<p>Please enable JavaScript</p><div id=root></div>", SIGN_IN, ("refused", 1, ""), both),
         "note with a link": ("<main><p>If you are not redirected, <a href=/docs/next>click here</a></p></main>", STORY, ("static", 1, TEXT.strip()), both),
         "only forwards": (wait, STORY, ("static", 1, TEXT.strip()), both)}
 

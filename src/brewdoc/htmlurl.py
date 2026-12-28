@@ -1127,9 +1127,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                     "redirects": (*redirects, final_url), "words": words | words_before})
                             if not followed[0]:
                                 return followed
-                            if (words and check.kind == "shell" and not check.old_browser and check.shell_text is None
-                                    and _script_redirect([static], final_url, target)[1]):
-                                unseen = True  # The page has words of its own, so they stay as well.
+                            own_words = {word.lower() for word in _script_redirect([static], final_url, target)[1]}
+                            if own_words and check.kind == "shell" and not check.old_browser and "javascript" not in own_words:
+                                unseen = True  # Words of the page itself stay as well, but no notice about scripts.
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
                 source, fullest = capture["html"], capture.get("fullest")
