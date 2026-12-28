@@ -314,6 +314,7 @@ def test_table_parts_outside_a_table_cost_one_measurement_however_many_they_are(
         # Only a measurement of the whole page counts elements that do not stay open
         "cells before a large template": ("<p>Text</p>" + cells + "<template>" + "<br>" * 199_996 + "</template>", (large, 1)),
         "cells and open elements before it": ("<td><b>" * 300 + "<template>" + "<br>" * 199_996 + "</template>", (large, 1)),
+        "cells that do not stay open before it": ("<p>x<td>" * 300 + "<template>" + "<br>" * 199_996 + "</template>", (large, 1)),
         # and tables that need no measurement, or are refused by their first one
         "few cells with end tags": ("<td>x</td>" * 300, ("no refusal", 0)),
         "ordinary table": ("<table>" + "<tr><td>x</td><td>y</td></tr>" * 3000 + "</table>", ("no refusal", 0)),

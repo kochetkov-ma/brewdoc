@@ -123,5 +123,6 @@ def _check_depth(html: str) -> None:
             stack, doubted = stack[drawing:drawing + 1], True  # an open drawing goes on
             drawing = 0 if stack else _NOWHERE
             step = min(2 * step, _LARGEST_STEP)
-    if doubted or skipped + len(stack) > _PARSER_DEPTH:
+    # Later checks leave out what a template holds, so a page near the element limit is measured here.
+    if doubted or skipped and (skipped + len(stack) > _PARSER_DEPTH or html.count("<") > _ELEMENT_LIMIT // 2):
         _measure(html)
