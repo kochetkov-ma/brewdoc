@@ -494,7 +494,7 @@ LINKS_AND_IMAGES = {
     "base-and-an-empty-query-or-fragment": (
         '<base href="https://example.com/docs/a?q"><p><a href="#">a</a> <a href="?">b</a> <a href="c?#">c</a> '
         '<a href="https://example.com/d#">d</a> <a href="http://example.com/e#">e</a></p>',
-        '[a](https://example.com/docs/a?q) [b](https://example.com/docs/a?q) [c](https://example.com/docs/c) '
+        '[a](https://example.com/docs/a?q) [b](https://example.com/docs/a) [c](https://example.com/docs/c) '
         '[d](https://example.com/d) [e](http://example.com/e#)', 1, 0),
     "base-over-2048-characters": ('<base href="https://example.com/%s/"><a href="p">p</a>' % ("a" * 2028),
         '[p](p)', 1, 0),

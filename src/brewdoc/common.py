@@ -699,11 +699,12 @@ def _url_target(target: str) -> str:
 
 
 def _joined_url(base: str, address: str) -> str:
-    """Join as Python 3.12 does: some later versions keep an empty query or fragment, so `#` became a link of its own."""
+    """Join without an empty query or fragment on every Python: 3.12 and 3.13 drop them, 3.14 keeps both."""
     if not base or not address:
         return base or address
     if address[:2] in ("?", "?#"):
-        address = "#" + address[2:]                    # an empty query leaves the one of the base
+        # `?` asks for the page without its query, but Python 3.12 and 3.13 keep the one of the base.
+        base, address = base.partition("#")[0].partition("?")[0], "#" + address[2:]
     url = urljoin(base, address)
     if urlsplit(url).scheme != urlsplit(base).scheme:
         return url
