@@ -18,6 +18,7 @@ from urllib.parse import unquote_to_bytes
 
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._html_encoding import _codec, _decode_html
+from brewdoc._htmldepth import _check_depth
 from brewdoc._ole import ZIP_STARTS
 from brewdoc.common import BrewdocError
 
@@ -653,9 +654,16 @@ def _css_targets(value, context, location):
 
 def _dom(parser):
     """Inventory the complete accepted Lexbor DOM before readable cleaning."""
+    reason = None
     if LexborHTMLParser is None:
-        reason = ("HTML DOM unavailable: unsupported runtime" if not _SUPPORTED_RUNTIME else
-                  "HTML DOM unavailable: native parser binding: " + _PARSER_ERROR)
+        reason = "unsupported runtime" if not _SUPPORTED_RUNTIME else "native parser binding: " + _PARSER_ERROR
+    else:
+        try:
+            _check_depth(parser.source)
+        except BrewdocError as exc:                    # only the tree is lost: the source scan and later parts go on
+            reason = str(exc)
+    if reason is not None:
+        reason = "HTML DOM unavailable: " + reason
         location = {**parser.base, "kind": "html", "part": parser.name}
         parser.context.component(parser.document, "html_dom", location,
                                  disposition="unreadable", reason=reason)

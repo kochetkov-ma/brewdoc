@@ -5,7 +5,8 @@ import sys
 
 import pytest
 
-from brewdoc import htmljs, htmltext, htmlurl
+from brewdoc import _htmldepth, htmljs, htmltext, htmlurl
+from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
@@ -271,7 +272,7 @@ def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypat
         (0, CONVERTED, TEXT), (1, JS_SHELL, "")], "a state that cannot be parsed must neither refuse the page nor replace it"
 
 
-def test_only_tags_that_stay_open_count_as_nesting():
+def test_only_tags_that_stay_open_count_as_nesting(monkeypatch):
     # GIVEN flat pages whose tags have no end, or stand in a script, a comment or an attribute
     rows = {name: (htmltext._check_depth, page * 3000, "no refusal") for name, page in {
         "paragraphs": "<p>x", "items": "<li>x", "rows": "<table><tr><td>x<tr><td>y</table>", "spans": "<p><span>x",
@@ -283,6 +284,15 @@ def test_only_tags_that_stay_open_count_as_nesting():
     # and tags that nest only inside a drawing, where each unknown end tag makes the parser walk all of them
     rows |= {tag: (htmltext._check_depth, "<svg>" + tag * 3000 + "</x>" * 3000, "HTML depth limit exceeded: 256")
              for tag in ("<input>", "<option>", "<td>")}
+    # and one whose drawing is still open after a harmless part was measured
+    rows["measured"] = (htmltext._check_depth, "<svg><foreignObject>" + "<i><b></i></b>" * 600 + "</foreignObject>"
+                        + "<input>" * 3000 + "</x>" * 3000, "HTML depth limit exceeded: 256")
+
+    def early(page):
+        assert "</x>" not in page, "the parser must never reach the unknown end tags"
+        return LexborHTMLParser(page)
+
+    monkeypatch.setattr(_htmldepth, "LexborHTMLParser", early)
     # WHEN their depth is checked before the page is parsed
     # THEN only the drawings are refused
     actual, expected = outcomes(rows, lambda *row: refusal(*row, error=BrewdocError))

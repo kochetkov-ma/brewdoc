@@ -112,7 +112,8 @@ def _check_depth(html: str) -> None:
                 blind = end is None or "<" in html[position:end.start()]
         if len(stack) > step:                          # below that the parser is fast
             _measure(html[:position] + "x")
-            stack, doubted = [], True
+            stack, doubted = stack[drawing:drawing + 1], True  # an open drawing goes on
+            drawing = 0 if stack else _NOWHERE
             step = min(2 * step, _LARGEST_STEP)
     if doubted:
         _measure(html)
