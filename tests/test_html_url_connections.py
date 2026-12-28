@@ -84,8 +84,11 @@ class Server:
                 body = reader.read(int(headers.get("Content-Length", 0)))
                 self.unsettled.put(target)
                 self.seen.append((number, method, origin + target, headers["Connection"], len(body)))
-                self.sent.append((method, origin + target, {key.lower(): value for key, value in headers.items()}))
-                reply = self.answers.get((method, origin + target), self.answers.get(origin + target, answer()))
+                sent = {key.lower(): value for key, value in headers.items()}
+                self.sent.append((method, origin + target, sent))
+                # A table names an answer by address and cookie, by method and address, or by address alone.
+                keys = ((origin + target, sent.get("cookie")), (method, origin + target), origin + target)
+                reply = next((self.answers[key] for key in keys if key in self.answers), answer())
                 ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply and method != "HEAD"
                 stream.sendall(held + (reply or b""))
                 held = self.late.get(origin + target, b"")

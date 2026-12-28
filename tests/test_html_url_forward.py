@@ -1,11 +1,12 @@
 """Pages that only forward are followed like HTTP redirects, and a page without text is no result."""
 
+import json
 import subprocess
 import sys
 
 import pytest
 
-from brewdoc import _htmldepth, htmljs, htmltext, htmlurl
+from brewdoc import _htmldepth, cli, htmljs, htmltext, htmlurl
 from brewdoc._html_runtime import LexborHTMLParser
 from brewdoc._urlpolicy import URLQuotaError
 from brewdoc.common import BrewdocError
@@ -13,6 +14,7 @@ from inspection_contract import readable_markdown
 from table_contract import outcomes, refusal
 from test_html_js_content import native_supported
 from test_html_url import JS_SHELL, moved, ok, page_hop, pdf_bytes, played, scripted
+from test_html_url_connections import Server, answer
 
 SITE = "https://site.test"
 START, NEXT = SITE + "/docs/", SITE + "/docs/next"
@@ -440,3 +442,127 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
     found, expected = outcomes(rows, follow)
     # THEN only a few words give way, only to content, and the receipt names the doubt
     assert found == expected, "a login page must not replace what the reader came for"
+
+
+VALUE, COOKIE = "open7", "gate=open7"
+LITERAL = ('<html><body><script>document.cookie="gate=open7"+"; expires=Fri, 31 Dec 2099 23:59:59 GMT; path=/";'
+           'window.location.reload(true);</script></body></html>')
+HELPER = ("<html><head><script>function remember(){var today = new Date();var moment = today.getTime();moment += 86400 * 1000;"
+          "today.setTime(moment);document.cookie='gate=open7'+'; expires='+today.toGMTString()+'; path=/';}"
+          "remember();location.reload();;</script></head><body></body></html>\n")
+ABSENT = "no such field"
+
+
+def markup(html):
+    """Return the raw answer that carries one HTML page."""
+    return answer(html.encode()).replace(b"text/plain", b"text/html")
+
+
+def sent_on(target):
+    """Return the raw answer of an HTTP redirect."""
+    return answer(b"", "Location: " + target, status="302 Found")
+
+
+def printed(monkeypatch, capsys, start, answers, *flags):
+    """Return what one CLI call says about a local server, each request with its cookie, and where the value shows."""
+    with monkeypatch.context() as patch:
+        server = Server(patch, answers)
+        code = cli.main(["--url", start, *flags])
+    out, err = capsys.readouterr()
+    line, _, document = out.partition("\n")
+    receipt = json.loads(line)
+    acquisition = receipt["acquisition"]
+    return (code, receipt["reason"], readable_markdown(document).rpartition('"Untitled"\n\n')[2],
+            acquisition.get("reload_cookie", ABSENT), acquisition["counts"]["requests"],
+            [(method, url, headers.get("cookie")) for method, url, headers in server.sent],
+            [place for place, text in (("receipt", line), ("Markdown", document), ("stderr", err)) if VALUE in text])
+
+
+def read(*requests, cookie="gate", reason=CONVERTED, text=TEXT):
+    """Return the expected result of a page that is read after these (address, cookie) requests."""
+    return 0, reason, text, cookie, len(requests), [("GET", *request) for request in requests], []
+
+
+def unread(*requests, cookie="gate", reason=WAITING):
+    """Return the expected refusal after these (address, cookie) requests."""
+    return 1, reason, "", cookie, len(requests), [("GET", *request) for request in requests], []
+
+
+def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(monkeypatch, capsys):
+    # GIVEN a server that answers with a check page until the cookie of its script arrives
+    story, first, again = markup(STORY), (START, None), (START, COOKIE)
+    away, www, plain = "https://other.test/a", WWW + "/a", "http://site.test/docs/"
+    table = {
+        "helper function": (START, {START: markup(HELPER), again: story}, read(first, again)),
+        "literal": (START, {START: markup(LITERAL), again: story}, read(first, again)),
+        "behind a redirect": (SITE + "/old", {SITE + "/old": sent_on("/docs/"), START: markup(LITERAL), again: story},
+                              read((SITE + "/old", None), first, again)),
+        "redirect inside the origin": (START, {START: markup(HELPER), again: sent_on("next"), (NEXT, COOKIE): story},
+                                       read(first, again, (NEXT, COOKIE))),
+        "forwarding page inside the origin": (
+            START, {START: markup(LITERAL), again: markup('<meta http-equiv=refresh content="0; url=next">'), (NEXT, COOKIE): story},
+            read(first, again, (NEXT, COOKIE))),
+        "redirect to another site": (START, {START: markup(LITERAL), again: sent_on(away), away: story},
+                                     read(first, again, (away, None))),
+        "redirect to the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: story},
+                                     read(first, again, (www, None))),
+        "redirect from http to https": (plain, {plain: markup(LITERAL), (plain, COOKIE): sent_on(START), START: story},
+                                        read((plain, None), (plain, COOKIE), first)),
+        "back from the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: sent_on(NEXT), NEXT: story},
+                                   read(first, again, (www, None), (NEXT, None))),
+        "check page again": (START, {START: markup(LITERAL)}, unread(first, again)),
+        "another check page behind it": (
+            START, {START: markup(LITERAL), again: sent_on("next"), NEXT: markup(LITERAL.replace("gate=", "lane="))},
+            unread(first, again, (NEXT, COOKIE)))}
+    # WHEN plain URL conversion reads each
+    found, expected = outcomes(table, lambda start, answers: printed(monkeypatch, capsys, start, answers))
+    # THEN one reload carries the cookie, only its own origin sees it, and nothing printed shows the value
+    assert found == expected, "a cookie check must cost one more request, never a stored or leaked cookie"
+
+
+def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monkeypatch, capsys):
+    # GIVEN check pages that differ in one point, pages without a check, and switched off scripts
+    captcha = '<div class="g-recaptcha" data-sitekey="k"></div><script src="https://www.google.com/recaptcha/api.js"></script>'
+    waits = unread((START, None), cookie=ABSENT)
+    table = {
+        **{name: (LITERAL.replace(old, new), (), waits) for name, old, new in (
+            ("computed value", '"gate=open7"', '"gate="+(3+4)'),
+            ("literal cut by code", '"gate=open7"', '"gate=open7".slice(0,9)'),
+            ("two cookies", "window.", 'document.cookie="lane=left; path=/";window.'),
+            ("space in the value", VALUE, "open7 now"),
+            ("quote in the value", VALUE, 'open7\\"'),
+            ("line break in the value", VALUE, "open7\\r\\nX-Page: 1"),
+            ("letter outside ASCII", VALUE, "open7\u00e9"),
+            ("value over the 4,096 bytes of a browser", VALUE, VALUE * 1000),
+            ("reload under a condition", "window.", "if(top===self)window."),
+            ("cookie without a reload", "window.location.reload(true);", ""),
+            ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
+        "text beside the script": (LITERAL.replace("</body>", STORY + "</body>"), (), read((START, None), cookie=ABSENT)),
+        "captcha": (LITERAL.replace("<body>", "<body>" + captcha), (), unread(
+            (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: recaptcha (HTTP 200)")),
+        "ordinary page": (STORY, (), read((START, None), cookie=ABSENT)),
+        **{"%s, %s" % (name, " ".join(flags)): (page, flags, waits) for name, page in (("helper function", HELPER), ("literal", LITERAL))
+           for flags in (("--no-render-js",), ("--render-js", "never"))}}
+    pages = [page for page, flags, _expected in table.values() if not flags]
+    assert len({LITERAL, HELPER, *pages}) == len(pages) + 2, "every row needs its own change of the check page"
+    # WHEN URL conversion reads each from a server that would accept the cookie
+    found, expected = outcomes(table, lambda page, flags: printed(
+        monkeypatch, capsys, START, {START: markup(page), (START, COOKIE): markup(STORY)}, *flags))
+    # THEN each is requested once without a cookie, ends as before and its receipt names no cookie
+    assert found == expected, "only the exact check page may cause a second request"
+
+
+@native_supported
+def test_scripts_and_styles_of_a_reloaded_page_are_requested_without_its_cookie(monkeypatch, capsys):
+    # GIVEN a page behind a cookie check that needs its style sheet, its script and the data of that script
+    style, words = SITE + "/page.css", SITE + "/words"
+    shell = "<html><head><link rel=stylesheet href=/page.css></head><body><div id=root></div><script src=/app.js></script></body></html>"
+    code = b"fetch('/words').then(r=>r.text()).then(t=>{document.getElementById('root').innerHTML='<p>'+t+'</p>'})"
+    answers = {START: markup(LITERAL), (START, COOKIE): markup(shell), words: answer(TEXT.strip().encode()),
+               style: answer(b"p{color:red}").replace(b"text/plain", b"text/css"),
+               APP: answer(code).replace(b"text/plain", b"text/javascript")}
+    # WHEN plain URL conversion reads it with its style sheets
+    found = printed(monkeypatch, capsys, START, answers, "--fetch-css")
+    # THEN only the second request for the page carries the cookie
+    assert found == read((START, None), (START, COOKIE), (style, None), (APP, None), (words, None)), \
+        "a cookie of the check must not reach the requests of the page"
