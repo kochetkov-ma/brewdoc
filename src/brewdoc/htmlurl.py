@@ -317,10 +317,10 @@ def _connect(url: str, address: str, deadline: float,
 
 
 class _Connections:
-    """The DNS answers and at most one idle connection per scheme and host of one capture."""
+    """The client name, DNS answers and at most one idle connection per scheme and host of one capture."""
 
-    def __init__(self):
-        self.addresses, self.idle = {}, {}
+    def __init__(self, user_agent: str = _USER_AGENT):
+        self.user_agent, self.addresses, self.idle = user_agent, {}, {}
 
     def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
         """Return the idle connection of `origin`, unless its server ended it or sent something unasked."""
@@ -463,7 +463,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
         watchdog.daemon = True
         watchdog.start()
         target = _request_target(parts)
-        headers = {"Host": parts.netloc, "User-Agent": _USER_AGENT, "Accept": accept,
+        headers = {"Host": parts.netloc, "User-Agent": connections.user_agent if connections else _USER_AGENT, "Accept": accept,
                    "Accept-Encoding": "gzip", "Connection": "keep-alive" if kept else "close"}
         if origin is not None and origin != "%s://%s" % (parts.scheme, parts.netloc):
             headers["Origin"] = origin
@@ -948,7 +948,8 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
 
 def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets=None, fetch_css: bool = False,
              artifact_outputs=None, timeout: int | float = _DEFAULT_TIMEOUT,
-             article: bool = False, body_only: bool = False, links: bool = True, _sent: dict | None = None) -> tuple[int, dict, str]:
+             article: bool = False, body_only: bool = False, links: bool = True, user_agent: str | None = None,
+             _sent: dict | None = None) -> tuple[int, dict, str]:
     """Acquire a frozen URL snapshot, then reuse local conversion and output transactions.
     Implicit Auto restricts requests to GET and delays engine checks. `_sent` is the page whose scripts lead here."""
     mode, implicit = render_js, render_js == "implicit"
@@ -963,7 +964,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     final_url = None
     followed = opened = None
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
-    connections = _sent["budget"]["connections"] if _sent else _Connections()
+    connections = _sent["budget"]["connections"] if _sent else _Connections(_USER_AGENT if user_agent is None else user_agent)
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js)}
@@ -982,6 +983,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             raise BrewdocError('render_js must be None, False, True, "auto" or "always"')
         if type(fetch_css) is not bool:
             raise BrewdocError("fetch_css must be True or False")
+        # Python's HTTP client writes a folded line break and a NUL.
+        if user_agent is not None and not (type(user_agent) is str and re.fullmatch(r"[\x20-\x7e]+", user_agent)):
+            raise BrewdocError("user_agent must be printable ASCII text")
         if sheets is not None or artifact_outputs:
             raise BrewdocError(LOCAL_ONLY)
         stage = "url"
@@ -1140,7 +1144,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if capture is None:
                     try:
                         capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window,
-                                                **({"content_targets": check.targets} if check.targets else {}))
+                                                **({"content_targets": check.targets} if check.targets else {}),
+                                                **({} if user_agent is None else {"user_agent": user_agent}))
                         _bounded(capture["html"])
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
@@ -1166,7 +1171,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if follow:
                             followed = _run_url(
                                 target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
-                                body_only=body_only, links=links, _sent={
+                                body_only=body_only, links=links, user_agent=user_agent, _sent={
                                     "requested": requested, "started": started, "budget": budget,
                                     "redirects": (*redirects, final_url), "words": words | words_before})
                             if not followed[0]:

@@ -538,7 +538,7 @@ def _start_worker():
     return process, parent, None
 
 
-def render(source, final_url, fetch, deadline, *, soft_window, content_targets=()):
+def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT):
     """Acquire child-requested resources and return a bounded frozen DOM."""
     _check_runtime(deadline=deadline)
     if len(source.encode('utf-8')) > BYTE_LIMIT:
@@ -596,7 +596,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     watchdog.start()
     try:
         tell({'source': source, 'url': final_url, 'soft_window': soft_window,
-              'deadline': deadline, 'content_targets': content_targets})
+              'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent})
         while True:
             now = time.monotonic()
             timing_stop = timing_stop or now >= deadline
@@ -855,7 +855,8 @@ def _worker(channel, parent_pid):
                 _send(channel, {'kind': 'ready'})
                 return
         result = _guarded_call(lambda: _capture(record['source'], record['url'], channel,
-                               float(record['soft_window']), float(record['deadline']), record.get('content_targets', ())),
+                               float(record['soft_window']), float(record['deadline']), record.get('content_targets', ()),
+                               record.get('user_agent', _USER_AGENT)),
                                protect=True)
         _send(channel, {'kind': 'result', 'result': result})
     except Exception as exc:
@@ -872,7 +873,7 @@ def _worker(channel, parent_pid):
         channel.close()
 
 
-def _capture(source, url, channel, soft_window, deadline=None, targets=()):
+def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_agent=_USER_AGENT):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
     from ._urljs.native import LONE_SURROGATE, Context, NativeError, process_memory
     started = time.monotonic()
@@ -1058,7 +1059,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         while pending_parse:
             pending_parse = int(call('ParseResume'))
         call('ParseEnd')
-        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern, _USER_AGENT)
+        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern, user_agent)
         booted = True
         native.steps = 0  # Our own start costs the page START_MS, however much work it is.
         if int(call('Policy')):

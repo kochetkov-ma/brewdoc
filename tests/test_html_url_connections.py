@@ -629,8 +629,9 @@ def named_requests(monkeypatch, **options):
 
 @native_supported
 def test_every_request_and_the_page_itself_name_the_same_client(monkeypatch):
-    # GIVEN the name with the version of the package
-    names = {"default": ({}, "Mozilla/5.0 (compatible; BrewDoc/%s)" % ".".join(__version__.split(".")[:2]))}
+    # GIVEN the default name and two of the user, one longer than any browser sends
+    names = {"default": ({}, "Mozilla/5.0 (compatible; BrewDoc/%s)" % ".".join(__version__.split(".")[:2])), "own": ({"user_agent": "Ferry (plan; 1.0)"}, "Ferry (plan; 1.0)"),
+             "long": ({"user_agent": "Ferry/" + "x" * 5000}, "Ferry/" + "x" * 5000)}
     # WHEN a page redirects, loads a style and scripts, asks another site and opens a second page
     found = {name: named_requests(monkeypatch, **options) for name, (options, _) in names.items()}
     # THEN each request carries the name and the script of the second page reads it
@@ -638,3 +639,14 @@ def test_every_request_and_the_page_itself_name_the_same_client(monkeypatch):
         ("GET", A + "/"), ("GET", A + "/start"), ("GET", A + "/s.css"), ("GET", A + "/app.js"), ("GET", A + "/m.js"),
         ("OPTIONS", B + "/d"), ("GET", B + "/d"), ("HEAD", A + "/h"), ("GET", A + "/next")))) for name, (_, agent) in names.items()}, \
         "a server and a page must never see two names in one conversion"
+
+
+def test_client_name_that_could_write_another_header_is_refused_before_any_request(monkeypatch):
+    # GIVEN names with breaks, also a folded one and a NUL that Python's HTTP client writes, or without any letter
+    server, names = Server(monkeypatch, {}), ["", "a\r\nX: 1", "a\nX: 1", "a\r\n X: 1", "a\n\tX: 1", "a\n", "a\0", "\x7f", "\u00e9", b"a"]
+    # WHEN each is given for a page
+    found = [(code, receipt["reason"], receipt["acquisition"]["refusal_stage"]) for code, receipt, _ in (
+        htmlurl._run_url(A + "/", user_agent=name) for name in names)]
+    # THEN nothing is sent
+    assert (found, server.sent) == ([(1, "user_agent must be printable ASCII text", "options")] * len(names), []), \
+        "a client name must never reach the wire with a line break"
