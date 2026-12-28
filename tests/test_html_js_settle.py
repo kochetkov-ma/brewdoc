@@ -251,11 +251,14 @@ def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
         'emptied-by-the-last-callback': ticks % ('if(n===205)p.textContent="x".repeat(100);if(n===595)p.textContent=""', 595, ''),
         'answer-in-the-last-callback': ticks % ('if(n===205)p.textContent="answer"', 205,
                                                 'window.Promise=class extends Promise{};fetch("data")'),
+        'script-that-replaces-the-text': ticks % ('if(n===201){p.textContent="x".repeat(100);const s=document.createElement("script");'
+                                                  's.src="clear.js";document.body.append(s)}', 201, ''),
         'request-in-the-last-callback': ticks % ('if(n===205){p.textContent="before";fetch("data")}', 205,
                                                  'window.Promise=class extends Promise{}'),
     }
     # WHEN each is captured
-    records = capture_pages(pages, answers={SITE + 'data': ('text/plain', 'answer')}, may_sleep=True)
+    records = capture_pages(pages, answers={SITE + 'data': ('text/plain', 'answer'), SITE + 'clear.js': ('text/javascript', 'p.textContent="wait"')},
+                            may_sleep=True)
     # THEN callbacks after the 200th are measured in tens, and the end counts even between two tens
     assert {name: (record['sizes'], record['result'].get('fullest', {}).get('html', '').count('x' * 100), record['text'],
                    record['result']['counts']['timer_callbacks'], [error['category'] for error in record['result']['errors']])
@@ -263,6 +266,7 @@ def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
         'grows': ([*range(201), *range(210, 601, 10)], 0, 'x' * 600, 600, []),
         'emptied-by-the-last-callback': ([0, 100, 0], 1, '', 595, []),
         'answer-in-the-last-callback': ([0, 6], 0, 'answer', 205, []),
+        'script-that-replaces-the-text': ([0, 100, 4], 1, 'wait', 201, []),
         'request-in-the-last-callback': ([0, 6], 0, 'before', 205, ['promise_completion_unobservable'])}, 'fewer looks must not change which state wins'
 
 

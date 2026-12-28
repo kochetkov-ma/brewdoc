@@ -1120,6 +1120,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             found = records('Scripts')
             if not found:
                 return 0
+            if unmeasured:
+                keep()  # A script may replace what the last timers showed.
             # Resolve this entire discovery batch against the same base, even after an inline push.
             current = original_base if initial else call('Base')
             explicit = base if current == original_base else current
