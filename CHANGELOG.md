@@ -20,7 +20,7 @@ What changed for users, newest version first. Numbers from 0.9.1 on link to rele
 
 **Fixes**
 
-- Requests of scripts with the content type of a form or plain text go to another site without a question first, as in browsers.
+- Requests of scripts with the content type of a form or plain text go to another site without asking it for permission first, as in browsers.
 - A script that waits for a test picture with a `data:` address goes on.
 - `FormData` keeps the file name given to `append` and holds an empty file for an empty file field.
 - Scripts can read a `Request` object and build a new request from it.

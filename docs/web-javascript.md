@@ -4,7 +4,7 @@ When BrewDoc runs scripts, which state you get, and why it can be incomplete. Wh
 
 ## The engine
 
-Scripts run in QuickJS-NG, LinkeDOM builds the page. Both come with it, nothing is downloaded. There is no browser, layout or screen.
+Scripts run in QuickJS-NG, LinkeDOM builds the page. BrewDoc has both, nothing is downloaded. There is no browser, layout or screen.
 
 **Many script pages need more than this engine.** On 20 pages that need scripts, recorded on 26 December 2026 and replayed offline with more time than a normal run, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Loaded live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with these pages, so expect less on others.
 
