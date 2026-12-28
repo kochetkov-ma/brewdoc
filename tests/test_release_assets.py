@@ -480,14 +480,17 @@ def test_workflows_use_the_pinned_tools_and_admit_npm_reports_only_from_the_main
     # GIVEN the pins of the release policy and the text of the workflows
     ci, release, homebrew = ((WORKFLOWS / name).read_text(encoding="utf-8") for name in ("ci.yml", "release.yml", "homebrew.yml"))
     node, everything = POLICY["npm"]["node"], ci + release + homebrew
+    newest, pythons = "3.15.3", re.findall(r" --python ([\d.]+) ", everything)
     # WHEN the versions, the npm hosts and the condition of the report upload are read
     rows = re.findall(r'- target: (\S+)\n +os: \S+\n(?: +#.*\n)* +node: "([\d.]+)"', ci)
     upload = re.search(r"if: (.+)\n +uses: actions/upload-artifact@\S+\n(?:(?! +name:| +- ).*\n)* +name: ci-npm-consumer-", ci)
     actual = (set(re.findall(r'node-version: "([\d.]+)"', everything)), set(re.findall(r"npm@([\d.]+)", everything)),
-              set(re.findall(r" --python ([\d.]+) ", everything)), set(re.findall(r' version: "([\d.]+)"', everything)),
+              set(pythons), [version for version in pythons if version != POLICY["python"]],
+              re.findall(r"- name: (.+)\n +run: .+ --python %s pytest " % re.escape(newest), ci), set(re.findall(r' version: "([\d.]+)"', everything)),
               [target for target, version in rows if version == node], [version for _target, version in rows if version != node])
     # THEN a report of the older Node version cannot replace the one that the release admits
-    assert actual == ({node}, {POLICY["npm"]["npm"]}, {POLICY["python"]}, {POLICY["uv"]}, list(RELEASE.NPM_TARGETS), ["24.24.0"]), \
+    assert actual == ({node}, {POLICY["npm"]["npm"]}, {POLICY["python"], newest}, [newest],
+                      ["Run the tests of web pages and books on the newest Python"], {POLICY["uv"]}, list(RELEASE.NPM_TARGETS), ["24.24.0"]), \
         "the workflows must build with the tools that the manifests name"
     assert upload[1] == f"always() && matrix.node == '{node}'", "only the main Node version may upload the admission report"
 
