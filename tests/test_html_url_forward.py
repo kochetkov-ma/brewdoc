@@ -254,6 +254,10 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
     stubs = {"%s/%d" % (SITE, index): leaving("location='/%d'" % (index + 1), note) for index in range(10)}
     table = {
         "at once": ({START: leaving("go()"), NEXT: story}, (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        "inline script alone": ({START: page_hop("<script>location.replace('/docs/next')</script>"), NEXT: story},
+                                (0, None, CONVERTED, 1, [START, NEXT])),
+        "inline script beside a label": ({START: page_hop("<p>Loading...</p><script>location='https://other.test/'</script>")}, (
+            0, None, CONVERTED + PARTIAL, 0, [START])),
         "handler in mixed case": ({START: page_hop("<script src=/app.js></script><body onLoad=go()></body>"), NEXT: story},
                                   (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "stopped at a limit": ({START: leaving("go();(function f(){setTimeout(f)})()"), NEXT: story},

@@ -255,6 +255,7 @@ VH = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"
 BOX = '<div style="position:absolute;%s"><h1>Videos</h1><p>A platform for our videos.</p></div>'
 UNSEEN = "<app-root>%s</app-root>" % (BOX % "width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)")
 STREAMED = "<nav>Home</nav><title>Film 7 - Tickets</title><div hidden><main><div class=pulse></div></main></div>" + APP
+LEAVE = "<script>location='/en/'</script>"
 FOOTER = "<footer><p>%s</p></footer>" % NOTICE + APP
 STARTUP = {
     "complete guide about scripts": auto(None, GUIDE + ANALYTICS), "guide beside data": auto(None, GUIDE + DATA),
@@ -290,6 +291,15 @@ STARTUP = {
     "module imported by an inline script": auto("shell", "<div><script>{import('/start.js').then(run)}</script></div>"),
     "text beside an inline import": auto(None, "<main><p>Lisbon.</p><div class=list></div></main><script>import('/start.js')</script>"),
     "inline script without an import": auto(None, "<nav>Home</nav><script>important('/start.js')</script>"),
+    **{"inline script that leaves: " + code: auto("shell", "<script>%s</script>" % code) for code in (
+        "s='/en/';location=s", "window.location.href = '/en/'", "document.location='/en/'", "self.location.assign('/en/')",
+        "top.location.replace(`${home}/en/`)", "if(a==b)window.top.location.href='/en/'")},
+    **{"inline script that stays: " + code: auto(None, "<script>%s</script>" % code) for code in (
+        "if(location=='/en/')go()", "if(location.href === '/en/')go()", "$location.replace('/en/')", "map.location='/en/'",
+        "location.hash='a'", "const relocation='/en/'", "f=location=>1")},
+    "leaving script beside a label": auto("shell", "<p>Loading\u2026</p>" + LEAVE),
+    "leaving script beside a noscript link": auto("sparse", "<noscript><a href=/en/>Continue</a></noscript>" + LEAVE),
+    "leaving script beside a text": auto(None, "<main><p>Lisbon.</p><div class=list></div></main>" + LEAVE),
     "only a title that arrived in the body": auto("shell", STREAMED),
     "title in the body beside a text": auto(None, "<title>Film 7 - Tickets</title><main><p>Lisbon.</p></main>" + APP),
     "title in the body without scripts": auto(None, "<title>Film 7 - Tickets</title>"),
@@ -423,7 +433,8 @@ def test_nested_elements_do_not_hold_the_page_check():
     # GIVEN thousands of nested elements of each kind whose text the check reads
     pages = {"headings": "<main>%s</main><p>%s</p>" % ("<h1><div>" * 10000 + "Fares" + "</div></h1>" * 10000, LONG),
              "noscript": "<noscript>" * 20000 + "Fares" + "</noscript>" * 20000,
-             "app roots": '<div id="root">' * 10000 + "Fares" + "</div>" * 10000}
+             "app roots": '<div id="root">' * 10000 + "Fares" + "</div>" * 10000,
+             "almost leaving": "<script>%s</script>" % ("window.top.location   " * 50000 + "window." * 50000 + "location" + " " * 500000)}
     parsed = {name: ("<body>" + html + APP, htmltext.LexborHTMLParser("<body>" + html + APP)) for name, html in pages.items()}
     spent = {}
     # WHEN each page is checked, which no deadline can interrupt

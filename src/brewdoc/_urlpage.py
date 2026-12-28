@@ -71,6 +71,9 @@ _LOADING = re.compile(r"\s*(?:loading(?:\s*|\b.{0,100}(?:…|\.\.\.))|%s)\s*" % 
 _PIXEL = frozenset(("0", "0px", "1px"))
 _CUT = re.compile(r"rect\((?:\s*[01](?:px)?\s*,?){4}\)|inset\((?:50|100)%\)")
 _IMPORT = re.compile(r"""\bimport\s*(?:\(\s*|(?:[\w${}*,\s]+?\bfrom\s*)?)["'`](?:https?:/)?\.{0,2}/""")
+# An inline script that opens another address fills an empty page as surely as a linked one.
+_LEAVES = re.compile(r"(?<![\w$.\-])(?:(?:window|document|self|top|parent)\s?\.\s?){0,3}location"
+                     r"(?:(?:\.href)?\s*=(?![=>])|\.(?:replace|assign)\s*\()")
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
 _SOURCE_HOST = re.compile(r"(?:https?:)?//([^/?#:]+)", re.I)
@@ -880,6 +883,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     filler = external and linked
     # SvelteKit links no script file: an inline script imports the modules that fill the page.
     starter = filler or auto and any(_IMPORT.search(script.text()) for script in own_scripts)
+    leaves = auto and not starter and any(
+        "src" not in script.attributes and _LEAVES.search(script.text()) for script in own_scripts)
     busy = filler and "aria-busy" in lowered() and _still_loads(parser.body)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
@@ -964,15 +969,16 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
-    kinds = _text_kinds(body, auto) if starter or not auto else {"text"}
+    kinds = _text_kinds(body, auto) if starter or leaves or not auto else {"text"}
     bare = "text" not in kinds
     # A page that shows only a loading label beside its menus has no text either.
     empty = bare and ("label" in kinds or bool(kinds) and not _names_something(body)
                       or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
-    unseen = empty and "unseen" in kinds
+    # A mere redirect may lead nowhere, so a label that was printed before stays as well.
+    unseen = empty and ("unseen" in kinds or leaves and bool(kinds))
     if empty:
         return decided("shell")
-    sparse = filler and (bare or _sparse_area(_main_area(body) or body, busy))
+    sparse = leaves and bare or filler and (bare or _sparse_area(_main_area(body) or body, busy))
     return decided(None)
 
 
