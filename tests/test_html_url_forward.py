@@ -535,8 +535,7 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
     table = {
         "helper function": (START, {START: markup(HELPER), again: story}, read(first, again)),
         "literal": (START, {START: markup(LITERAL), again: story}, read(first, again)),
-        "comments and words for readers without scripts": (START, {START: markup(LITERAL.replace("<body>", "<!-- v1 --><body><!-- 12 ms -->").replace(
-            "</body>", "<noscript><p>Please enable <b>JavaScript</b>.</p></noscript></body>")), again: story}, read(first, again)),
+        "comments": (START, {START: markup(LITERAL.replace("<body>", "<!-- v1 --><body><!-- 12 ms -->")), again: story}, read(first, again)),
         "behind a redirect": (SITE + "/old", {SITE + "/old": sent_on("/docs/"), START: markup(LITERAL), again: story},
                               read((SITE + "/old", None), first, again)),
         "redirect inside the origin": (START, {START: markup(HELPER), again: sent_on("next"), (NEXT, COOKIE): story},
@@ -585,6 +584,7 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("reload under a condition", "window.", "if(top===self)window."),
             ("cookie without a reload", "window.location.reload(true);", ""),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
+        "text for readers without scripts": (LITERAL.replace("</body>", "<noscript>%s</noscript></body>" % STORY), (), read((START, None), cookie=ABSENT)),
         "text beside the script": (LITERAL.replace("</body>", STORY + "</body>"), (), read((START, None), cookie=ABSENT)),
         "captcha": (LITERAL.replace("<body>", "<body>" + captcha), (), unread(
             (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: recaptcha (HTTP 200)")),
