@@ -134,7 +134,7 @@ def test_native_job_limit_is_cumulative_across_pumps():
                 context.jobs()
             pumps.append((context.call('read'), refused.value.resource))
     # THEN both are hard refusals and the second one runs no job
-    assert pumps == [('2000', True), ('2000', True)], 'a new pump must not renew the allowance'
+    assert pumps == [('5000', True), ('5000', True)], 'a new pump must not renew the allowance'
 
 
 @native_supported

@@ -553,14 +553,14 @@ def test_worker_ends_with_its_parent_even_if_its_channel_stays_open():
 
 def test_exact_promise_job_limit_and_outstanding_timer_limit_are_allowed():
     # GIVEN exactly the inclusive job and outstanding timer budgets.
-    script = 'for(let i=0;i<2000;i++)Promise.resolve().then(()=>{});for(let i=0;i<200;i++)setTimeout(()=>{},10000)'
+    script = 'for(let i=0;i<5000;i++)Promise.resolve().then(()=>{});for(let i=0;i<200;i++)setTimeout(()=>{},10000)'
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     # WHEN capture drains every accepted job and stops before the later timers.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.05)
     # THEN exact inclusive limits are accepted with truthful pending state.
     assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending'], captured['counts']) == (
-        source, 'partial', [], {**IDLE, 'timers': 200}, {'promise_jobs': 2000, 'timer_callbacks': 0},
-    ), 'Exactly 2000 jobs and 200 later timers must stay accepted, with the timers preventing settled status.'
+        source, 'partial', [], {**IDLE, 'timers': 200}, {'promise_jobs': 5000, 'timer_callbacks': 0},
+    ), 'Exactly 5000 jobs and 200 later timers must stay accepted, with the timers preventing settled status.'
 
 
 def test_parent_accepts_only_exact_capture_metadata():
@@ -586,6 +586,8 @@ def test_parent_accepts_only_exact_capture_metadata():
         'unknown-category': ({'errors': [{'category': 'ephemeral_storage_only_forged', 'resource_url': None}], 'error_count': 1}, refused),
         'category-is-a-list': ({'errors': [{'category': [], 'resource_url': None}], 'error_count': 1}, refused),
         'pending-is-a-list': ({'pending': []}, refused),
+        'jobs-at-the-limit': ({'counts': {'promise_jobs': 5000, 'timer_callbacks': 0}}, None),
+        'jobs-above-the-limit': ({'counts': {'promise_jobs': 5001, 'timer_callbacks': 0}}, refused),
         'settled-with-an-error': ({'capture_status': 'settled', 'error_count': 1}, refused),
         'cause': (cause(), None),
         'cause-of-a-member': (cause(name='document.referrer'), None),

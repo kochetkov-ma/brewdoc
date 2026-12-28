@@ -16,6 +16,9 @@ from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIP
                WINDOWS_DLL_SHA256)
 from .importmap import resolve
 
+# Promise jobs of one page. The work limit stops endless loops, this count only bounds many tiny jobs.
+JOB_LIMIT = 5000
+
 
 class NativeError(RuntimeError):
     """Distinguish trusted timing stops, resource refusal, typed fallbacks and script exceptions."""
@@ -773,11 +776,11 @@ class Context:
         return '<!DOCTYPE %s>' % ' '.join(parts)
 
     def jobs(self):
-        """Drain jobs within a cumulative 2,000-job lifetime allowance."""
+        """Drain jobs within the lifetime allowance of `JOB_LIMIT`."""
         self._begin()
         count = 0
         while self.lib.JS_IsJobPending(self.runtime):
-            if self.job_count >= 2000:
+            if self.job_count >= JOB_LIMIT:
                 raise NativeError('native job count exceeded', resource=True, fallback='jobs')
             context = _PTR()
             state = self.lib.JS_ExecutePendingJob(self.runtime, ctypes.byref(context))

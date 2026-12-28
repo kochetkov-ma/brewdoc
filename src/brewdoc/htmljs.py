@@ -759,6 +759,7 @@ def _validate_page(page, document_url):
 
 def _validate_capture(result, soft_window, document_url=None):
     """Refuse malformed child metadata before the receipt consumes it."""
+    from ._urljs.native import JOB_LIMIT
     _validate_page(result, document_url)
     required = {'html', 'capture_status', 'first_cause', 'errors', 'error_count', 'pending', 'counts',
                 'engine', 'dom_bundle', 'soft_window_seconds', 'unsupported', *{'route_url', 'fullest', 'left'} & set(result)}
@@ -789,7 +790,7 @@ def _validate_capture(result, soft_window, document_url=None):
     valid = valid and type(pending['promises']) is int and 0 <= pending['promises'] <= 2000000
     counts = result['counts']
     valid = valid and isinstance(counts, dict) and set(counts) == {'promise_jobs', 'timer_callbacks'}
-    valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= 2000
+    valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= JOB_LIMIT
     valid = valid and type(counts['timer_callbacks']) is int and 0 <= counts['timer_callbacks'] <= 200
     valid = valid and valid_cause(result['first_cause'])
     valid = valid and (result['capture_status'] != 'settled' or result['error_count'] == 0 and result['first_cause'] is None

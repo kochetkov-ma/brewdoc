@@ -13,6 +13,7 @@ from brewdoc import _inspection_common, _inspection_mail, _inspection_workbook
 from brewdoc import _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
 from brewdoc import _urlcss, _urljs, _urlpolicy, common, eml, epub, htmljs, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
+from brewdoc._urljs import native
 from brewdoc._vendor import pdfplumber
 from brewdoc.cli import build_parser
 from brewdoc.inspection import readable_projection
@@ -122,8 +123,8 @@ LIMITS = {
                       "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
     "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "%d s" % _urljs.STEP_SECONDS, "45 s",
-                size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK), "2,000", "200", "200", "200",
-                size(_urljs.STORAGE_LIMIT)],
+                size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK),
+                number(native.JOB_LIMIT), "200", "200", "200", size(_urljs.STORAGE_LIMIT)],
     "Inspection report": [size(REPORT["source_bytes"]), size(REPORT["decoded_bytes"]), number(REPORT["records"]),
                           number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"])],
 }
