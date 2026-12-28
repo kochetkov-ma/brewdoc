@@ -493,7 +493,7 @@ ABSENT = "no such field"
 
 def markup(html):
     """Return the raw answer that carries one HTML page."""
-    return answer(html.encode()).replace(b"text/plain", b"text/html")
+    return answer(html.encode()).replace(b"text/plain", b"text/html", 1)
 
 
 def sent_on(target):
@@ -531,11 +531,12 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
     # GIVEN a server that answers with a check page until the cookie of its script arrives
     story, first, again = markup(STORY), (START, None), (START, COOKIE)
     away, www, plain = "https://other.test/a", WWW + "/a", "http://site.test/docs/"
+    noted = LITERAL.replace("<body>", "<!-- v1 --><body><!-- 12 ms -->")
     longest, hops = "gate=" + VALUE.ljust(4092, "x"), ["%s/%d" % (SITE, index) for index in range(10)]
     table = {
         "helper function": (START, {START: markup(HELPER), again: story}, read(first, again)),
         "literal": (START, {START: markup(LITERAL), again: story}, read(first, again)),
-        "comments": (START, {START: markup(LITERAL.replace("<body>", "<!-- v1 --><body><!-- 12 ms -->")), again: story}, read(first, again)),
+        "comments, 16,384 characters in all": (START, {START: markup(noted.replace("12 ms", "12 ms".ljust(16389 - len(noted)))), again: story}, read(first, again)),
         "behind a redirect": (SITE + "/old", {SITE + "/old": sent_on("/docs/"), START: markup(LITERAL), again: story},
                               read((SITE + "/old", None), first, again)),
         "redirect inside the origin": (START, {START: markup(HELPER), again: sent_on("next"), (NEXT, COOKIE): story},
@@ -582,10 +583,14 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("empty element beside the script", "</body>", "<div></div></body>"),
             ("script for readers without scripts", "</body>", "<noscript><script>1</script></noscript></body>"),
             ("reload under a condition", "window.", "if(top===self)window."),
+            ("address beside the script", "<script>", "<script src>"),
+            ("page of 16,385 characters", "<body>", "<body><!--%s-->" % ("x" * (16378 - len(LITERAL)))),
             ("cookie without a reload", "window.location.reload(true);", ""),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
         "text for readers without scripts": (LITERAL.replace("</body>", "<noscript>%s</noscript></body>" % STORY), (), read((START, None), cookie=ABSENT)),
         "text beside the script": (LITERAL.replace("</body>", STORY + "</body>"), (), read((START, None), cookie=ABSENT)),
+        "script that is only text": (LITERAL.replace("<script>", "<script type=text/plain>"), (), unread(
+            (START, None), cookie=ABSENT, reason="URL page has no readable text")),
         "captcha": (LITERAL.replace("<body>", "<body>" + captcha), (), unread(
             (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: recaptcha (HTTP 200)")),
         "challenge in the title": (LITERAL.replace("<body>", "<title>Checking your browser</title><body>"), (), unread(

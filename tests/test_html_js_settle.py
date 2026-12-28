@@ -221,6 +221,7 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
         'cancelled-at-the-limit': changed % ('let n=0;(function again(){if(++n<600)return setTimeout(again,0);'
                                              'const all=[0,1].map(()=>setTimeout(()=>clearTimeout(all[1]),0))})()'),
+        'one-callback': changed % 'setTimeout(()=>{},0)',
         'cancelled-before-they-ran': changed % 'const all=[];for(let i=0;i<100;i++)all.push(setTimeout(()=>all.forEach(clearTimeout),0))',
         'soft-window-inside-one-batch': {'body': changed % 'for(let i=1;i<11;i++)setTimeout(()=>{document.querySelector("p").textContent=i},0)',
                                          'soft_window': 3, 'timer_cost': 1},
@@ -236,10 +237,10 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'last-allowed-callback': ('changed', 'settled', 600, IDLE),
         'one-callback-too-many': ('changed', 'partial', 600, {**IDLE, 'timers': 1}),
         'cancelled-at-the-limit': ('changed', 'settled', 600, IDLE),
-        'cancelled-before-they-ran': ('changed', 'settled', 1, IDLE),
+        'one-callback': ('changed', 'settled', 1, IDLE), 'cancelled-before-they-ran': ('changed', 'settled', 1, IDLE),
         'soft-window-inside-one-batch': ('3', 'partial', 3, {**IDLE, 'timers': 7}),
         'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
-    assert records['cancelled-before-they-ran']['readings'] == 6, 'only a callback that ran may cost another look at the page'
+    assert records['cancelled-before-they-ran']['readings'] == records['one-callback']['readings'], 'only a callback that ran may cost another look at the page'
 
 
 def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
