@@ -160,7 +160,7 @@ def test_few_other_words_never_replace_text_that_no_browser_shows(monkeypatch):
     table["login button"] = "<h1>Welcome back</h1><button>Log in</button>", table[texts[0]][1]
     # WHEN each is converted in the default mode
     found, expected = outcomes(table, lambda after: shown(
-        monkeypatch, '<div id="root">%s</div>%s' % (BOX, APP), '<div id="root">%s</div>%s' % (after, APP), mode="implicit"))
+        monkeypatch, '<div id="root">%s</div>%s' % (BOX, APP), '<div id="root">%s</div>%s' % (after, APP), mode="auto"))
     # THEN the heading stays, and the receipt names the doubt
     assert found == expected, "a short page may be a barrier in words that no list knows"
 

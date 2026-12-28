@@ -1,6 +1,6 @@
 # Scripts on web pages
 
-When BrewDoc runs the scripts of a web page, which state you get, and why it can be incomplete. The functions that scripts find have [their own page](web-script-reference.md).
+When BrewDoc runs scripts, which state you get, and why it can be incomplete. What scripts can use has [its own page](web-script-reference.md).
 
 ## The engine
 
@@ -46,7 +46,7 @@ A captcha is refused before any script runs:
 
 Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article about enabling JavaScript, or a page with such a notice in its footer, does not count as empty.
 
-BrewDoc can miss a page that looks complete but loads more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
+A page can look complete but load more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
 
 ## When the capture ends
 
@@ -59,13 +59,13 @@ Animation frames and intervals of up to 100 ms run on for up to 3 seconds of pag
 
 If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When idle it jumps to the next timer, so the load of your computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
+**Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
 
 After 12 seconds of real time, or half of a shorter `--timeout`, BrewDoc takes the page as it is, as `partial`, even on a busy computer.
 
 ## Why a capture is partial
 
-`partial` warns that something may be missing, but proves no loss. Once scripts have run, each of these is enough, even with all text:
+`partial` warns of a possible loss, but proves none. Once scripts have run, each of these is enough, even with all text:
 
 - The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
@@ -126,7 +126,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown elsewhere counts from where it was made.
 - If a limit brings back the original page, it is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete without another cause.
-- `null` means that nothing of this kind was seen. The page can still be `partial`, for example by its security policy: see `errors` and `pending`.
+- `null`: nothing of this kind was seen. The page can still be `partial`, for example by its security policy: see `errors` and `pending`.
 
 ## What happens when something fails
 
@@ -167,7 +167,7 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 
 ### Which page wins
 
-This rule holds for a main section of 300 characters or more. BrewDoc compares it with the same section after the scripts. The scripted page wins if every text, link, table cell and number is still there, at any place. These changes are no loss:
+This rule holds for a main section of 300 characters or more. The scripted page wins if its section still has every text, link, table cell and number, at any place. These changes are no loss:
 
 - new numbers, such as prices
 - a new value in place of up to 8 words
@@ -188,7 +188,7 @@ If there is neither, you get what the scripts show. Otherwise:
 - Less, but new text beside an error message: the scripted page wins. Titles, code and lines about the problem or cookies are no new text.
 - Less, and no error message: the scripted page wins if it is `settled` or shows a new number. A mere `Loading…` or up to three buttons never win.
 
-If the page has text for screen readers, a login, error, cookie notice or demand for another browser of up to 400 words never wins. The longer of this text and the summary stays.
+If the page has text for screen readers, the longer of it and the summary stays when the scripts show a login, error, cookie notice or demand for another browser of up to 400 words. This text also stays if they show under 300 characters without its words. A Chinese or Japanese sign counts as two.
 
 If the scripts show only the following, you get the summary, or without one a refusal:
 

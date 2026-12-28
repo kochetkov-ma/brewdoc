@@ -20,7 +20,7 @@ BrewDoc against twelve other local tools, also where BrewDoc loses. Live web pag
 
 200 pages of [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), whose maker also makes a PDF tool. No OCR, no AI models. With its models Docling reaches 0.908, 0.930 and 0.832.
 
-**With the default output of every tool BrewDoc is last in text order (0.575) and tables (0.210), and has 0.257 in headings.** The file then also holds facts about the source, a contents list and a page heading. Beside one page that is half the file, and it counts as wrong text. Use `--body-only` for the text alone, as above.
+**With the default output of every tool BrewDoc is last in text order (0.575) and tables (0.210), and has 0.257 in headings.** The file then also holds facts about the source, a contents list and a page heading: beside one page half the file, counted as wrong text. Use `--body-only` for the text alone, as above.
 
 **We studied these pages while writing BrewDoc's PDF rules, so expect lower scores on new files.** Without the 51 pages we studied most BrewDoc has 0.925, 0.749 and 0.853, but the other pages are easier for it. anydoc and LiteParse are still ahead in tables with 0.824 and 0.817.
 
@@ -38,11 +38,11 @@ Our goal for tables was 0.60. **The 170 pages outside our first test miss it** w
 | Xberg 1.5.5 | 0.903 | 0.018 | 0.009 | 30 of 30 |
 | Docling 2.159.1 | 0.860 | 0.011 | 0.011 | 30 of 30 |
 
-30 public files that nobody at BrewDoc opened before the measurement. **BrewDoc failed on one of them with an internal error.** We fixed this before the release and did not measure again, so the numbers include the failure. BrewDoc 0.11.0 read all 30, with 0.866, 0.052 and 0.071.
+30 public files that nobody at BrewDoc had opened before. **BrewDoc failed on one of them with an internal error.** Fixed before the release but not measured again, so the numbers include it. BrewDoc 0.11.0 read all 30, with 0.866, 0.052 and 0.071.
 
-BrewDoc is also last for added numbers, those that Poppler does not find: 0.121, with the failed file counted as 1. Docling with its AI models hit the memory limit on 19 of the 30 files.
+BrewDoc is also last for added numbers, those that Poppler does not find: 0.121, with the failed file counted as 1. Docling with AI models hit the memory limit on 19 files.
 
-Two files do not count in the averages, by a rule added after the download: Poppler finds no readable text in them. **This is no ranking:** Poppler's text is not the correct answer, and a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
+Two files where Poppler finds no text do not count in the averages, by a rule added after the download. **This is no ranking:** Poppler's text is not the correct answer, a tool that reads columns better can score lower. [How we chose the files](../benchmarks/competitors/sealed/RULES.md)
 
 ## Which files can each tool read?
 
@@ -73,12 +73,12 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 366 of the 511 pages of [WCXB](https://github.com/Murrough-Foley/web-content-extraction-benchmark) (CC BY 4.0) that its author held out. 139 are also in its development part, and 6 have no reference text. The author also wrote rs-trafilatura.
 
-| 0.12.1 → 0.13.0 | F1 | Precision | Recall | Silently lost over half of the text |
+| 0.12.1 → 0.13.0 → 0.14.0 | F1 | Precision | Recall | Pages that silently lost over half |
 |---|---:|---:|---:|---:|
-| The 366 pages | 0.849 → 0.887 | 0.787 → 0.838 | 0.980 → 0.984 | 4 → 0 pages |
-| 414 other pages of WCXB | 0.805 → 0.840 | 0.744 → 0.793 | 0.944 → 0.946 | 6 → **2 pages** |
+| The 366 pages | 0.849 → 0.887 → 0.886 | 0.787 → 0.838 → 0.837 | 0.980 → 0.984 → 0.984 | 4 → 0 → 0 |
+| 414 other pages of WCXB | 0.805 → 0.840 → 0.841 | 0.744 → 0.793 → 0.791 | 0.944 → 0.946 → 0.954 | 6 → **2** → 0 |
 
-Our goal for precision was 0.87. **Both sets miss it.** 2 more of the 414 pages lose as much, marked with `article_fallback`. We measured both sets several times during development: expect less on others.
+**Both sets miss our goal for precision, 0.87.** 2 more of the 414 pages lost as much in 0.13.0, marked with `article_fallback`, none in 0.14.0. We measured both sets often during development and corrected the 0.14.0 rule once between two runs, so this is no blind test: expect less on others.
 
 ## Which tool finds the facts on live web pages?
 
@@ -100,7 +100,7 @@ Our goal for precision was 0.87. **Both sets miss it.** 2 more of the 414 pages 
 | Trafilatura 2.4.0 | 93 | 66 | 2 |
 | Defuddle 0.19.13 | 89 | 66 | 1 |
 
-We chose 60 public pages, 20 of each kind, and loaded them from GitHub's data centre, which some sites treat differently. Facts were read in a browser before the first test. The better of two attempts counts. Crawl4AI with waiting could have up to 6 more facts of each kind: [three pages](../benchmarks/results/0.13.0/competitors/README.md) hit the time limit on a busy computer.
+We loaded 60 public pages, 20 of each kind, from GitHub's data centre, which some sites treat differently. Facts were read in a browser first. The better of two attempts counts. Crawl4AI with waiting could have 6 more facts of each kind at most: [three pages](../benchmarks/results/0.13.0/competitors/README.md) hit the time limit on a busy computer.
 
 ## Can a small language model work with it?
 
@@ -113,7 +113,7 @@ We chose 60 public pages, 20 of each kind, and loaded them from GitHub's data ce
 | Answer from BrewDoc's Markdown, 24 documents | 95.8% | 80 to 99% |
 | Answer from MarkItDown's Markdown, same 120 questions | 78.6% | 59 to 90% |
 
-Without the 17 questions that the model can answer without a document, BrewDoc is 18.2 points ahead (95% range 7 to 33). A part of this is missing output: BrewDoc wrote nothing for 1 document, MarkItDown for 4. On the 20 that both can read it is 100% against 93.1%.
+Without the 17 questions that the model can answer without a document, BrewDoc is 18.2 points ahead (95% range 7 to 33). Partly output is missing: BrewDoc wrote nothing for 1 document, MarkItDown for 4. On the 20 that both can read it is 100% against 93.1%.
 
 **One model only (`claude-haiku-5-5`), one other tool, and our own test files, which favor BrewDoc.** [Method](../benchmarks/models/METHODOLOGY.md)
 

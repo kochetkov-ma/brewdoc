@@ -105,8 +105,8 @@
   "release_features": [
     "TODO: facts found on the new sealed pages and in the live run, against 0.13.0.",
     "More web pages that need scripts are read. On recordings of 30 such pages BrewDoc finds 88 of 150 facts, 0.13.0 finds 66, and 10 of the 30 still give nothing. We developed with these recordings, so expect less on others. On 73 other recorded pages that we know, one page gives 4 facts more and no fact is lost.",
-    "**Changed:** more web pages start their scripts: those that show only a title or text for screen readers, and those with a short main section that has a part marked `aria-busy`. If something may still be missing, the result is `partial`. [When scripts run](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web-javascript.md#when-scripts-run).",
-    "**Changed:** if a script sends an almost empty page to another address of the same host, BrewDoc follows it. If that address shows only a login, an error or a notice, you keep the words of the first page, as `partial`. [Redirects](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web.md#redirects).",
+    "**Changed:** more web pages start their scripts: those that show only a `<title>` in the body or text for screen readers, and those with a short main section that has a part marked `aria-busy`. If something may still be missing, the result is `partial`. [When scripts run](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web-javascript.md#when-scripts-run).",
+    "**Changed:** if a script sends an almost empty page to another address of the same host, BrewDoc follows it. If that address shows only a login, an error, a notice or under 300 characters without the words of the first page, you keep those words, as `partial`. [Redirects](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web.md#redirects).",
     "**Changed:** scripts write numbers, percent and usual money in 26 languages as browsers do, such as `1.234,50 €` in German. Dates and other currencies keep a clear form such as `2026-12-28`, and the page is marked `partial`. [Other languages](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web-script-reference.md#other-languages).",
     "**Changed:** `--article` keeps blocks of linked pictures or headings unless they follow a longer text. On 414 and 366 test pages no page loses over half of its text any more. In 0.13.0 it was 4 of the 414, two of them without a mark. In return precision falls by 0.002 on both sets. Our goal of 0.87 is still missed.",
     "**Limit:** pages that get their content by sending data (POST) and pages that need a whole browser still fail or lose a part. [Tools that read more of them](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/comparison.md).",
@@ -116,8 +116,7 @@
     "On Python 3.14 and 3.15 links that end in an empty `#` or `?` come out as on 3.12. On every version a link to `?` alone leads to the page without its query, as in a browser.",
     "`--url`: an `Authorization` header without a value, such as `Bearer null`, no longer stops the request of a script.",
     "`--url`: if a script of an empty page opens another site, `reason` names that site.",
-    "`--url`: pages that need up to 5,000 promise jobs no longer fail at 2,000.",
-    "`--url`: thousands of nested loading labels no longer cost seconds."
+    "`--url`: pages that need up to 5,000 promise jobs no longer fail at 2,000."
   ],
   "release_examples": [],
   "releases": {
