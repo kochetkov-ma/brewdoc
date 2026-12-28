@@ -1044,13 +1044,14 @@ def _before_title(root, measures: dict, text: int) -> set:
     return found if 5 * size <= text else set()
 
 
-def _furniture(roots: list, measures: dict) -> tuple[set, int]:
-    """Find the outermost blocks of `roots` that are no main text, by `mem_id`, and count the text without them.
+def _furniture(roots: list, landmarks: dict, data: set) -> set:
+    """Find the outermost blocks of `roots` that are no main text, by `mem_id`; `data` names the data tables.
     A block with over half of the text is searched inside; blocks that together hold as much all stay."""
-    text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root in roots) for index in (0, 1))
-    found, is_list, prose, cards, held = {}, 2 * links >= text, 0, 0, 0
+    measured = [(root, _measure(root, landmarks, data)) for root in roots]
+    text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
+    found, cut, is_list, prose, cards, held = set(), 0, 2 * links >= text, 0, 0, 0
     names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
-    for root in roots:
+    for root, measures in measured:
         early, pending = _before_title(root, measures, text), _children(root)[::-1]
         while pending:
             node = pending.pop()
@@ -1072,22 +1073,12 @@ def _furniture(roots: list, measures: dict) -> tuple[set, int]:
                         held += size * cuts
                         continue
             if cuts:
-                found[node.mem_id] = size
+                found.add(node.mem_id)
+                cut += size
             elif node.tag != "blockquote":             # a quote and the line that names its source stay whole
                 prose += size - linked if node.tag == "p" and size - linked >= _PARAGRAPH else 0
                 pending.extend(_children(node)[::-1])
-    if 2 * (sum(found.values()) + held) > text:
-        found = {}
-    return set(found), text - sum(found.values())
-
-
-def _choose_content(body, heading: list, roots: list, measures: dict, page_text: int) -> tuple:
-    """Return heading, roots and cuts of a selection that keeps half of the page text, else those of the whole page."""
-    if roots:
-        cuts, kept = _furniture(roots, measures)
-        if 2 * (sum(measures.get(node.mem_id, _NOTHING)[0] for node in heading) + kept) >= page_text:
-            return heading, roots, cuts
-    return [], [], _furniture([body], measures)[0]
+    return found if 2 * (cut + held) <= text else set()
 
 
 def _misses_prose(body, roots: list, landmarks: dict, page_text: int) -> bool:
@@ -1235,12 +1226,10 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         heading, roots = [], []                        # the main text is not, or not only, in this selection
     layouts = _table_layouts(body, {root.mem_id for root in roots})
     data = {table.mem_id for table, (*_, layout, _reached) in layouts.items() if not layout}
-    if article and visible:
-        measures = _measure(body, landmarks, data)
-        heading, roots, cuts = _choose_content(body, heading, roots, measures, page_text)
-        if cuts := cuts if roots else cuts | landmarks.get("skipped", set()):
-            landmarks.setdefault("skipped", set()).update(cuts)
-            tally["article_cuts"] = len(cuts)
+    menus = set() if roots else landmarks.get("skipped", set())
+    if article and visible and (cuts := _furniture(roots or [body], landmarks, data) | menus):
+        landmarks.setdefault("skipped", set()).update(cuts)
+        tally["article_cuts"] = len(cuts)
     tables = _prepare_tables(layouts, landmarks)
     aside_article = _aside_table_article(body, tables) if visible and tables and not roots else None
     if article and aside_article is not None:

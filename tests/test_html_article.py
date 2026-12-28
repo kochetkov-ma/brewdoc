@@ -297,9 +297,6 @@ PAGES = {
     "comments and links over half": (
         '<main>' + paragraphs(4)[0] + '<div class="comments">' + paragraphs(3, 4)[0] + '</div><div><a href="/n">'
         + LINES + '</a></div></main>', paragraphs(7)[1] + "\n\n[" + LINES + "](/n)", 8, 0, False),
-    "main that keeps less than half of the page after its cuts": (
-        '<main>' + paragraphs(4)[0] + '<div class="sidebar">' + paragraphs(2, 4)[0] + '</div></main><div>'
-        + paragraphs(4, 6)[0] + '</div>', paragraphs(4)[1] + "\n\n" + paragraphs(4, 6)[1], 8, 0, True),
     # Linked headlines that stay count like the blocks that would go.
     "sidebar and linked headlines over half": (
         '<main><p>All the news of the day from the harbour</p><div>' + linked_cards(2)[0] + '</div><div class="sidebar"><p>'
@@ -327,6 +324,9 @@ PAGES = {
         10, 0, False),
     "smaller title above the block of paragraphs": (
         '<main><h2>Harbour</h2><div>' + paragraphs(5)[0] + '</div></main>', "#### Harbour\n\n" + paragraphs(5)[1], 6, 0, False),
+    "articles inside a link": (
+        '<div><a href="/c"><article><p>First course</p><div>Two days</div></article></a><article><p>Second course takes a week</p></article></div>',
+        "First course\n\nTwo days\n\nSecond course takes a week", 3, 0, False),
     "sidebar of a page whose table in an article is small": (
         '<div>' + paragraphs(5)[0] + '</div><aside><article><table><tr><th>Dish</th></tr><tr><td>Tea</td></tr></table></article></aside>'
         '<div class="sidebar">Side text here</div>', paragraphs(5)[1] + "\n\n| Dish |\n| --- |\n| Tea |", 5, 1, True),

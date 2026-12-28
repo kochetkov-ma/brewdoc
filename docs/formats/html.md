@@ -44,7 +44,7 @@ Caption: Florence's weekly lesson timetable
 3. When the articles are only small cards of a larger page, the part of the page around them is kept.
 4. The whole page is printed and the receipt says `"article_fallback": true` when:
    - nothing fits,
-   - the content found holds less than half of the page text, also after the cuts of rule 5, or
+   - the content found holds less than half of the page text, or
    - more text stands in long paragraphs outside it than inside, at least a fifth of the page text.
 5. These blocks in the content are left out, also when the whole page is printed:
    - Blocks that are at least 80% links, except on a page that is a list of links itself. Blocks with code or a data table stay. A block with a picture or heading that links to another page is left out only after a longer text, like the rows below.
@@ -90,7 +90,7 @@ body content outside the selected article or main subtree and navigation inside 
 - A table used for page layout prints as normal text, and the choice between data and layout can be wrong.
 - Repeated buttons and "read more" links can remain.
 - On pages without `<main>` and `<article>`, `--article` only leaves out the blocks of rule 5. Other text around the content stays.
-- `--article` keeps menus, notes about the author, notes at the side and text beside the main block when they stand inside the content, because such places also hold real content.
+- `--article` keeps text beside the main block of the content and blocks named only `menu`, `navigation`, `author` or `drawer`, because such places also hold real content.
 - `--article` still drops a row of products without prices or of articles that belongs to the content when it looks like teasers and stands below a longer text in paragraphs. The receipt then counts it among the blocks left out.
 - `--article` keeps related products with a price and teasers with a longer text of their own below an article.
 - `--article` still drops a block of real content whose whole class is a furniture word, such as `class="social"` on a portfolio entry.
