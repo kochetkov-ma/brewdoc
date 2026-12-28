@@ -1631,7 +1631,6 @@ def test_auto_without_a_started_engine_refuses_a_page_without_text(htmlurl, monk
     placeholder = '<main><p>Loading...</p></main><script src="app.js"></script>'
     absent, missing = lambda: htmljs.JSUnavailableError("JS runtime unavailable"), "URL page needs JavaScript and the engine is unavailable"
     table = {"empty root": (HN_SHELL, absent, ("prerequisites", missing)),
-             "title alone": ('<nav>Home</nav><title>Film 7</title><script src="app.js"></script>', absent, ("prerequisites", missing)),
              "placeholder": (placeholder, absent, ("prerequisites", missing)),
              "placeholder without time": (placeholder, lambda: htmlurl.URLTimeoutError("startup deadline"),
                                           ("javascript_required", JS_SHELL))}

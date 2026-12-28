@@ -1,5 +1,6 @@
 """What one page is, decided from its markup alone: tables of real page shapes without a request or a conversion."""
 
+import sys
 import time
 
 import pytest
@@ -249,6 +250,7 @@ LONG = "Lisbon to Porto costs 25 EUR. " * 12
 SHELF = "<main><h2>Best sellers</h2><p>%s</p>" + '<div aria-hidden="true" %s><span>Cargando...</span></div></main>'
 MENU = '<div class="top">%s</div>' % " ".join("Menu item number %d" % index for index in range(30))
 NOTICE = "Best viewed with JavaScript enabled"
+VH = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"
 BOX = '<div style="position:absolute;%s"><h1>Videos</h1><p>A platform for our videos.</p></div>'
 UNSEEN = "<app-root>%s</app-root>" % (BOX % "width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)")
 STREAMED = "<nav>Home</nav><title>Film 7 - Tickets</title><div hidden><main><div class=pulse></div></main></div>" + APP
@@ -297,6 +299,17 @@ STARTUP = {
     "text for screen readers and a label": auto("shell", UNSEEN + "<p>Loading\u2026</p>" + APP),
     "narrow box that cuts nothing": auto(None, BOX % "width:1px;height:1px" + APP),
     "low box": auto(None, BOX % "height:1px;overflow:hidden" + APP),
+    **{"visible box: " + style: auto(None, "<div style='%s'>Lisbon.</div>" % style + APP) for style in (
+        "position:absolute;width:1px;height:1px;clip:auto", "position:absolute;width:1px;height:1px;clip-path:none",
+        "width:1px;height:1px;clip:rect(0,0,0,0)", VH + ";width:auto;height:auto", VH + ";min-width:100%",
+        VH.replace("1px", "1"), VH + ";display:contents", VH.replace("width:1px", "width:auto!important;width:1px"),
+        VH + ";padding:40px")},
+    "visible inline box": auto(None, "<p><span style=width:1px;height:1px;overflow:hidden>Lisbon.</span></p>" + APP),
+    "box cut by a path": auto("shell", "<h1 style='position:absolute;width:1px;height:1px;clip-path:inset(50%)'>Lisbon</h1>" + APP),
+    "picture title": auto(None, "<a href=/f.pdf><svg><title>Fares</title></svg></a>" + APP),
+    "icon link named for screen readers": auto(None, "<a href=/f.pdf><img src=i.png><span style='%s'>Fares</span></a>" % VH + APP),
+    "heading for screen readers beside a named link": auto(
+        "sparse", "<h1 style='%s'>Contacts</h1><a href=/f.pdf aria-label=Fares><img src=i.png></a>" % VH + APP),
     "only a loading label": auto("shell", "<header>Shop</header><nav>Home</nav><main><div class=spin>Loading...</div></main>" + APP),
     "loading label without scripts": auto(None, "<main><p>Loading...</p></main>"),
     "loading label beside a tracker": auto(None, "<p>Loading...</p><script src=https://www.google-analytics.com/a.js></script>"),
@@ -312,6 +325,10 @@ STARTUP = {
     "shelf that still loads beside a tracker": auto(
         None, SHELF % (LONG, "aria-busy=true") + "<script src=https://www.google-analytics.com/a.js></script>"),
     "spinner that is off": auto(None, SHELF % (LONG, 'aria-busy=true style="display:none"') + APP),
+    **{"busy, but no content: " + part: auto(None, "<main><p>%s</p>%s</main>" % (LONG, part) + APP) for part in (
+        "<div role=button aria-busy=true></div>", "<div role=navigation aria-busy=true></div>", "<input aria-busy=true>",
+        "<header aria-busy=true></header>", "<noscript><div aria-busy=true></div></noscript>",
+        "<div style=visibility:hidden><p aria-busy=true></p></div>")},
     "button that is busy": auto(None, "<main><p>%s</p><button aria-busy=true>Buy</button></main>" % LONG + APP),
     "menu that still loads": auto(None, "<main><nav aria-busy=true></nav><p>%s</p></main><div aria-busy=true></div>" % LONG + APP),
     "heading and button about loading": auto(None, "<main><h1>Loading</h1><p>Lisbon.</p><button>Loading</button></main>" + APP),
@@ -350,7 +367,7 @@ SCRIPTED = {
     "no new characters": after("shell", WAITING + "A" * 200, WAITING + "A" * 200),
     "guide about scripts": after(None, GUIDE + ANALYTICS, GUIDE + ANALYTICS),
     "still only text for screen readers": after("shell", UNSEEN + MODULE, UNSEEN + MODULE),
-    "still only a title in the body": after("shell", STREAMED, STREAMED),
+    "picture beside text for screen readers": after(None, UNSEEN + MODULE, UNSEEN + '<img src=a.png alt="Tram 28">' + MODULE),
     "content beside text for screen readers": after(None, UNSEEN + MODULE, UNSEEN + "<p>Lisbon.</p>" + MODULE),
     "menu beside a filled notice": after(None, "<nav>%s</nav><div id=app>%s</div>" % (MENU, NOTICE) + APP,
                                          "<nav>%s</nav><div id=app><p>Kettle 25 EUR</p></div>" % MENU + APP),
@@ -415,6 +432,38 @@ def test_nested_elements_do_not_hold_the_page_check():
         spent[name] = time.thread_time() - started
     # THEN the time grows with the page, not with its square, which takes over 1.4 s against 0.06 s
     assert [name for name, seconds in spent.items() if seconds > 0.5] == [], "a page must not outlast its deadline in the check"
+
+
+def executed_lines(html):
+    """Count the Python lines that one page check runs."""
+    lines, before = [], sys.gettrace()
+
+    def trace(_frame, event, _argument):
+        """Follow every call and note its lines."""
+        lines.append(event)
+        return trace
+
+    parser = htmltext.LexborHTMLParser("<body>" + html + APP)
+    sys.settrace(trace)
+    try:
+        _page_check("<body>" + html + APP, PAGE, (), render_js="auto", parser=parser)
+    finally:
+        sys.settrace(before)
+    return len(lines)
+
+
+def test_work_of_the_page_check_grows_with_nested_parts_not_with_their_square():
+    # GIVEN three depths of nested texts, unseen texts, icon links and busy parts of a menu
+    pages = {"texts": lambda depth: "<div>word " * depth,
+             "unseen texts": lambda depth: "<div style='%s'>" % VH + "<div>word " * depth,
+             "loading labels": lambda depth: "<div>Loading... " * depth,
+             "titles": lambda depth: "<div>" * depth + "<title>Film</title>" * depth,
+             "busy parts": lambda depth: "<nav>" + "<div aria-busy=true>" * depth + "</div>" * depth + "</nav><p>Lisbon.</p>"}
+    # WHEN the lines that each check runs are counted
+    lines = {name: [executed_lines(page(depth)) for depth in (400, 600, 800)] for name, page in pages.items()}
+    # THEN the same number of new parts costs the same number of lines
+    assert {name: third - second for name, (_first, second, third) in lines.items()} == {
+        name: second - first for name, (first, second, _third) in lines.items()}, "a page must not outlast its deadline in the check"
 
 
 def notes(*paragraphs, title="Notes"):

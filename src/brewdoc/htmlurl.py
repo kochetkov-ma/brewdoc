@@ -37,7 +37,7 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acqui
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
                               _sheet_url, _shows_loading, _snapshot)
-from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for
+from brewdoc._urlchoice import _converts, _scripts_lost_text, _shell_content, _stands_for
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
@@ -979,7 +979,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 scripting=render_js == "always")
             if fetch_css and check.kind in (None, "shell") and re.search("<link", source, re.I):
                 parser = htmltext.LexborHTMLParser(source)
-                scripting = render_js == "always" or (render_js == "auto" and check.kind == "shell")
+                scripting = render_js == "always" or (render_js == "auto" and check.kind == "shell" and not check.unseen)
                 budget["css_cache"] = dict.fromkeys(map(_request_key, (*response["redirects"], final_url)))
                 styles = _stylesheets(parser, final_url, budget, deadline, scripting)
                 if styles:
@@ -996,6 +996,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             route_url = final_url
             # A sparse page is readable. Its scripts run only to be sure, so nothing they do may cost its text.
             run_scripts = render_js == "always" or (render_js == "auto" and (check.kind == "shell" or check.sparse))
+            # Text that no browser shows may start scripts too, but stays when they bring nothing better.
+            unseen = check.unseen
+            kept = check.sparse or unseen
             snapshot_kind = "static_html"
             acquisition["capture_status"] = "static"
             capture = None
@@ -1008,13 +1011,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     capture = htmljs._initial_capture(source, 0.0)
                 except BrewdocError as exc:
                     absent = isinstance(exc, htmljs.JSUnavailableError)
-                    if not absent and not check.sparse:
+                    if not absent and not kept:
                         raise
                     run_scripts = False
                     _record_partial(acquisition, "javascript_unavailable" if absent else stage, acquisition["final_url"])
                     if check.sparse:
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
-                    else:
+                    elif not unseen:
                         check = _page_check(source, final_url, (), sheets=styles, require_content=True)
                         if check.kind not in (None, "shell"):
                             raise _page_refusal(check.kind, acquisition["http_status"])
@@ -1022,7 +1025,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 stage = "javascript"
                 acquisition.update(javascript, first_cause=None)
                 # A page that is readable already waits for its scripts no longer than they may run.
-                stop = min(deadline, started + acquisition["soft_window_seconds"]) if check.sparse else deadline
+                stop = min(deadline, started + acquisition["soft_window_seconds"]) if kept else deadline
                 unanswered = False
                 answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
@@ -1062,7 +1065,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
                             answer, aliases = exc, (address, getattr(exc, "resource_url", address))
-                            if check.sparse and isinstance(exc, URLTimeoutError):
+                            if kept and isinstance(exc, URLTimeoutError):
                                 # Only this request ends: other scripts may have filled the page.
                                 answer = _error("URL transport failed", "timeout")
                         if kind == "api":
@@ -1087,7 +1090,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
                     except (BrewdocError, OSError, ValueError) as exc:
-                        if not check.sparse and not isinstance(exc, URLQuotaError):
+                        if not kept and not isinstance(exc, URLQuotaError):
                             raise
                         label = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
                         capture = htmljs._initial_capture(source, soft_window, label=label) | {
@@ -1113,6 +1116,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if csp:
                     _record_partial(acquisition, "csp_policy_unsupported")
                 del capture
+                if unseen:  # A state that cannot be converted is nothing better.
+                    if not _converts(source, final_url, route_url, styles):
+                        source, route_url = static, final_url
+                    if fullest and not _converts(fullest["html"], final_url, fullest.get("route_url", final_url), styles):
+                        fullest = None
                 rendered_styles = styles.copy() if styles else styles
                 before, check = check, _page_check(
                     source, final_url, (), before=check, sheets=rendered_styles, scripting=True, route_url=route_url,
@@ -1150,6 +1158,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                     elif not gain:
                         acquisition.update(capture_status="static", errors=[], error_count=0, first_cause=None)
+                if unseen and check.kind not in (None, "shell"):
+                    acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):
                     raise _page_refusal(check.kind, acquisition["http_status"], rendered=True)
                 elif (snapshot_kind == "javascript_dom" and route_url == final_url and rendered_styles == styles
@@ -1167,7 +1177,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if before.kind == "shell" and check.kind is None:
                         page = _snapshot(source, final_url, sheets=rendered_styles and rendered_styles.copy(),
                                          scripting=True, route_url=route_url)[0]
-                        notice, content = only_notice(page, route_url), _shell_content(static)
+                        notice, content = only_notice(page, route_url), _shell_content(static, unseen)
                         if content and (notice or not _stands_for(page, route_url, content[0], acquisition["capture_status"] == "settled")):
                             check = before
                         elif notice:
@@ -1176,7 +1186,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         del page
                     styles = rendered_styles
             if check.kind:  # The last capture is still a shell: convert what the page holds without scripts or refuse.
-                if not (content := _shell_content(static)):
+                if not (content := _shell_content(static, unseen)):
                     if implicit and acquisition["engine"] is None:
                         raise _error("URL page needs JavaScript and the engine is unavailable", "prerequisites")
                     raise _page_refusal(check.kind, acquisition["http_status"],
@@ -1184,6 +1194,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 source, snapshot_kind = content
                 if snapshot_kind == "embedded_data":
                     _record_partial(acquisition, "javascript_required", acquisition["final_url"])
+                elif snapshot_kind == "static_html":
+                    _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                 else:
                     _record_partial(acquisition, snapshot_kind)
             del static

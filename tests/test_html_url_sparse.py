@@ -79,6 +79,9 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
         "shelf filled": (SHELF % BUSY, SHELF % "<p>Kettle 25 EUR</p>", {}, ("settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "one of two shelves filled": (SHELF % (BUSY * 2), SHELF % ("<p>Kettle 25 EUR</p>" + BUSY), {}, (
             "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE)),
+        "spinner switched off by a class": (SHELF % BUSY, SHELF % (
+            "<p>Kettle 25 EUR</p><style>.off{display:none}</style>" + BUSY.replace("<section", "<section class=off")), {}, (
+                "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "link lost": (link % ("/a.pdf", ""), link % ("'javascript:void(0)'", "New"), {}, (
             "partial", "static_html", [UNSURE], "See [the fares](https://site.test/a.pdf).")),
         "closed answer": ("<details><summary>How long?</summary><p>30 days.</p></details>" + place,
@@ -94,6 +97,51 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
     found, expected = outcomes(table, run_page)
     # THEN scripts may add text, but every static line stays, and doubt is named
     assert found == {name: ((0, *result), []) for name, result in expected.items()}, "a short page must keep the text it had"
+
+
+VH = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"
+HEADING = "<h1 style='%s'>Contacts</h1>" % VH
+CHART = "<table style='%s'><tr><th>Year</th></tr><tr><td>2027</td></tr></table><canvas></canvas>" % VH
+KEPT_TEXTS = {
+    "named icon link": (HEADING + '<a href="/fares.pdf" aria-label="Fares 2027"><img src=i.png></a>',
+                        "# Contacts\n\n[Fares 2027](https://site.test/fares.pdf)"),
+    "picture title": ("<a href=/f.pdf><svg><title>Fares</title></svg></a>", "[Fares](https://site.test/f.pdf)"),
+    "icon link named for screen readers": ("<a href=/f.pdf><svg></svg><span style='%s'>Fares</span></a>" % VH,
+                                           "[Fares](https://site.test/f.pdf)"),
+    "data of a chart": (CHART, "| Year |\n| --- |\n| 2027 |"),
+    "heading beside a picture without a name": (HEADING + "<img src=i.png>", "# Contacts"),
+    "heading beside a film": (HEADING + "<video src=f.mp4></video>", "# Contacts"),
+    "heading beside a form": (HEADING + "<form><input name=q></form>", "# Contacts"),
+    "title in the body": ("<nav>Home</nav><title>Film 7</title>", "Film 7")}
+SEEN = {"named icon link", "picture title", "icon link named for screen readers"}
+
+
+@pytest.mark.parametrize("ending", ["nothing", "blank", "failed", "captcha", "notice", "too deep", "engine missing", "engine broken", "engine error"])
+def test_text_that_no_browser_shows_never_ends_in_a_refusal(monkeypatch, ending):
+    # GIVEN readable pages whose text is only for screen readers, and scripts or an engine that bring nothing better
+    after = {"blank": "<div></div>", "captcha": "<form action=/checkcaptcha></form>", "notice": "<h1>Something went wrong</h1>",
+             "too deep": "<div>" * 300 + "Fares"}
+    broken = {"engine missing": lambda: htmljs.JSUnavailableError("JS runtime unavailable"),
+              "engine broken": lambda: BrewdocError("engine identity differs")}
+
+    def run_page(body):
+        """Return what Auto publishes."""
+        played(monkeypatch, document(after.get(ending, body + SCRIPT)),
+               **{"errors": ["script_resource_failed"]} if ending == "failed" else {})
+        if ending in broken:
+            monkeypatch.setattr(htmljs, "_check_runtime", failing(broken[ending]))
+        if ending == "engine error":
+            monkeypatch.setattr(htmljs, "render", failing(lambda: BrewdocError("worker failed")))
+        (code, state, kind, errors, text), _calls = read(monkeypatch, body + SCRIPT)
+        return code, kind, text, state, UNSURE in errors
+
+    # WHEN Auto converts each
+    found, texts = outcomes(KEPT_TEXTS, run_page)
+    # THEN the text of 0.13.0 stands, with a doubt unless something else on the page is seen
+    assert {name: row[:3] for name, row in found.items()} == {
+        name: (0, "static_html", text) for name, (_body, text) in KEPT_TEXTS.items()}, "unseen text must not cost the page"
+    assert {name: row[3:] for name, row in found.items() if name not in SEEN} == dict.fromkeys(
+        KEPT_TEXTS.keys() - SEEN, ("partial", True)), "the reader must learn that something may be missing"
 
 
 def test_requests_of_a_short_page_decide_whether_its_text_is_certain(monkeypatch):

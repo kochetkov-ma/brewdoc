@@ -38,7 +38,7 @@ def shown(monkeypatch, body, after, mode="always", **capture):
     ('<div class="page"><app-root></app-root></div><script async src="/boot.js"></script>', "Station 9\n"),
     ('<main><p>Загрузка…</p></main><app-root hidden></app-root><script src="/boot.js"></script>'
      '<script>const d=document;setTimeout(()=>{d.querySelector("p").textContent="Station 9"},2000)</script>', "Station 9\n"),
-    ('<app-root><div style="width:1px;height:1px;overflow:hidden"><h1>Stations</h1></div></app-root><script src="/boot.js"></script>', "Station 9\n"),
+    ('<app-root><div style="position:absolute;width:1px;height:1px;overflow:hidden"><h1>Stations</h1></div></app-root><script src="/boot.js"></script>', "Station 9\n"),
 ], ids=["module-fills-a-mount", "late-write-over-a-label", "page-without-text", "late-text-over-a-russian-label", "text-for-screen-readers"])
 def test_auto_runs_the_scripts_of_a_page_without_its_record(monkeypatch, body, text):
     # GIVEN a page whose only record comes from its script
