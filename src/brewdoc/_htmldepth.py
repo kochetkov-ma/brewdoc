@@ -28,7 +28,7 @@ _CLOSES = {**dict.fromkeys(_BLOCKS, (frozenset({"p"}), frozenset())),
            "tr": (frozenset({"tr"}), _LINES | {"td", "th"}),
            **dict.fromkeys(_ROWS, (_ROWS, _LINES | {"tr", "td", "th"}))}
 # An end tag also closes these if they are still open inside its element.
-_PASSED = {**dict.fromkeys(_BLOCKS | {"select"}, _LINES), **dict.fromkeys(_CELLS | {"table"}, _LINES | _CELLS)}
+_PASSED = {**dict.fromkeys(_BLOCKS - {"p"} | {"select"}, _LINES), **dict.fromkeys(_CELLS | {"table"}, _LINES | _CELLS)}
 _RAW = frozenset("script style textarea title xmp iframe noembed noframes".split())
 _FOREIGN = frozenset({"svg", "math", "select", "frameset"})  # a `<title>` or `<style>` in one may hold elements
 _MARK = re.compile(r"<(?:(!--)|(/?)([A-Za-z][^ \t\n\f\r/>]*+)|[!?/])")
