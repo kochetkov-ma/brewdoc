@@ -199,6 +199,8 @@ ON_A_DAY = "const t=Date.UTC(2026,11,27,14,5,9),d=new Date(t),date=(l,o)=>new In
     pytest.param("language", "Intl.NumberFormat", "out(new Intl.NumberFormat('de').formatRange(3,5))", "3\u20135", id="range"),
     pytest.param("language", "Intl.NumberFormat", "out(new Intl.NumberFormat('ro',{style:'currency',currency:'RON',currencyDisplay:'narrowSymbol'}).format(5))",
         "5,00\u00a0RON", id="narrow-sign"),
+    *(pytest.param("language", "Intl.NumberFormat", "out(new Intl.NumberFormat('%s').format(NaN))" % language, "NaN", id="no-number-" + language)
+      for language in ("ru", "fi-FI", "zh-TW")),
     pytest.param("language", "Intl.RelativeTimeFormat", "out([new Intl.RelativeTimeFormat('de').format(-3000,'day'),new Intl.ListFormat('de').format(['a','b','c']),"
         "new Intl.ListFormat('de',{type:'disjunction'}).format(['a','b']),new Intl.DisplayNames('de',{type:'region'}).of('DE'),"
         "new Intl.PluralRules('ru').select(2),['b','a'].sort(new Intl.Collator('sv').compare)])",

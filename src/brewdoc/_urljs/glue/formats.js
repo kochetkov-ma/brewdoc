@@ -199,6 +199,8 @@
       };
       // Round the shortest decimal text half up, as ICU does; toFixed rounds the binary value.
       const text = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(asString(number).replace(/^-/, ''));
+      // Browsers write a word of these languages here.
+      if (local && Number.isNaN(number) && /^(?:fi|ru|zh-TW)/.test(language)) mark();
       if (!text) return Number.isNaN(number) ? around([['nan', 'NaN']], true) : around([['infinity', '\u221e']]);
       const [, whole, part = '', exponent = 0] = text;
       const digits = BigInt(whole + part), places = part.length - exponent - (percent ? 2 : 0);
