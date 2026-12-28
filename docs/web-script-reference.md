@@ -40,7 +40,7 @@ These fail as if they were switched off in a browser: `indexedDB`, `Worker`, loa
 
 ## Other languages
 
-Numbers, percent and usual money look as in a browser in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Other formats, also British dates, show unmistakable forms:
+Numbers, percent and usual money look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Other formats, also British dates, show clear forms:
 
 | A script formats | You get |
 |---|---|
