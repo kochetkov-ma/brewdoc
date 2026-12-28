@@ -523,6 +523,8 @@ DOM_REPAIRS = {
         "r.setStart(a.firstChild,1);r.setEnd(c.firstChild,1);q.selectNodeContents(b.firstChild);a.remove();seen.push(at(r),String(r));d.innerHTML='4';"
         "r.deleteContents();out([...seen,at(r),at(q),q.collapsed,d.innerHTML])",
         [[True, 0, False, 1], "23", [True, 0, True, 0], [True, 0, True, 0], True, "4"]),
+    "element-without-a-parent": ("const e=document.createElement('p');out([':first-child',':last-child',':only-child',':first-of-type',':only-of-type',"
+        "':nth-last-child(1)','b + p','b ~ p','p:not(b ~ p)'].map(s=>e.matches(s)))", [True] * 6 + [False, False, True]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 
