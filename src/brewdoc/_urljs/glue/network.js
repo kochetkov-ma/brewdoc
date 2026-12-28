@@ -117,6 +117,7 @@
 
   // Bodies of POST, only with the option of the user. A body is a text with one letter per byte, so the engine does the work.
   let allowPost = false;
+  let round = 0;  // Requests of one round wait at the same time, so none of them follows from an answer to another.
   const letterBase64 = btoa, base64Letters = atob, byteBase64 = saved(Uint8Array.prototype.toBase64);
   const wellFormed = saved(String.prototype.toWellFormed), replaceText = saved(String.prototype.replaceAll);
   const queryText = saved(URLSearchParams.prototype.toString);
@@ -206,6 +207,7 @@
           if (sent[0] !== null && sent[0].length <= POST_BODY_LIMIT) request.body = letterBase64(sent[0]);
         }
       }
+      if (allowPost) request.round = round;
       pending.set(id, { resolve, reject, found: here() });
       options.signal?.addEventListener('abort', () => {
         const state = pending.get(id);

@@ -55,6 +55,7 @@
   globalThis.__smallRequests = () => {
     const active = hostList(), count = requests.length;
     let next = 0, size = 0;
+    round++;
     // One answer of the engine holds 8 MiB, so further large bodies wait for the next pass.
     for (; next < count && size < 4 * POST_BODY_LIMIT; next++) if (pending.has(requests[next].id)) {
       active.push(requests[next]);

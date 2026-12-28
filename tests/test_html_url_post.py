@@ -602,10 +602,15 @@ def test_refused_post_costs_little_memory(monkeypatch):
 REPEATED = {"kind": "limit", "name": "repeated_post", "script_host": None, "script_line": None}
 POLL = "const ask=async left=>{const reply=await fetch('/d',%s);show(await reply.text());if(left)ask(left-1)};ask(2)"
 VOTE = "{method:'POST',body:'a=1'}"
+MANY = ("const body='a'.repeat(1048576),send=index=>fetch('/d',{method:'POST',body}).then(()=>{show('ok');%s});"
+        "for(let index=0;index<6;index++)send(index)")
 REPEATS = {  # name: (scripts of the page and of the page it leads to, (text shown, capture status, first cause, POSTs sent))
     "poll": ([POLL % VOTE], ("ok;ok;ok;", "partial", REPEATED, 1)),
     "poll-by-get": ([POLL % "{}"], ("ok;ok;ok;", "settled", None, 0)),
     "at-the-same-time": (["for(const name of ['','#b'])fetch('/d'+name,%s).then(()=>show('ok'))" % VOTE], ("ok;ok;", "settled", None, 1)),
+    # One pass of the worker brings three of these bodies, so the rest and the repeat come with the next one.
+    "many-large-at-the-same-time": ([MANY % ""], ("ok;" * 6, "settled", None, 1)),
+    "many-large-and-a-repeat": ([MANY % "if(index===0)send()"], ("ok;" * 7, "partial", REPEATED, 1)),
     "after-the-page-was-left": (["fetch('/d',%s).then(()=>{location.href='/next'})" % VOTE, "fetch('/d',%s).then(()=>show('ok'))" % VOTE],
                                 ("ok;", "partial", REPEATED, 1)),
 }

@@ -1190,7 +1190,6 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         keep()
         jump, spent, idle = START_MS, 0, 0
         late = set()  # Timers that running frames alone must not reach.
-        rounds = 0  # Requests of one round wait at the same time, so none of them follows from an answer to another.
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise URLTimeoutError('JS loading deadline exceeded')
@@ -1198,7 +1197,6 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             now = float(call('Clock', 1000 * jump + work - spent))
             jump, spent = 0, work
             queue = records('Requests')
-            rounds += 1
             if queue and unmeasured:
                 keep()
             for queued in queue:
@@ -1206,7 +1204,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 if time.monotonic() >= soft_end:
                     return finish(inspect_pending(), stop='time')
                 asked_at = measured if asked_at is None else asked_at
-                response = request({**queued, 'kind': 'api', **({'round': rounds} if allow_post else {})})
+                response = request({**queued, 'kind': 'api'})
                 unanswered = unanswered or bool(response.get('error')) or not 200 <= response['status'] < 300
                 if response.get('error') == 'request_headers_unsupported':
                     call('Refused', queued['id'], 'request_header', refused_header(queued['headers']))
