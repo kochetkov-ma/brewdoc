@@ -3,15 +3,15 @@ import {chromium} from 'playwright';
 import {parse} from 'parse5';
 import robotsParser from 'robots-parser';
 import {createHash} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const HERE = import.meta.dirname, C = JSON.parse(fs.readFileSync(`${HERE}/rules.json`)), L = C.limits;
 const FIRST = `${HERE}/first.jsonl`, SECOND = `${HERE}/second.jsonl`, PAGES = `${HERE}/pages`, PAGE_JS = fs.readFileSync(`${HERE}/page.js`, 'utf8');
-const AGENT = 'Mozilla/5.0 (compatible; page-survey)', WORKERS = 24, BROWSERS = 8;
-const SURPLUS = {sealed: {pages: 39, class: 13, site_type: 5, not_english: 8}, reserve: {pages: 13, class: 5, site_type: 3, not_english: 3}};
+const AGENT = 'Mozilla/5.0 (compatible; page-survey)', WORKERS = 24, BROWSERS = 4;
+const SURPLUS = {sealed: {pages: 78, class: 26, site_type: 10, not_english: 16}, reserve: {pages: 20, class: 8, site_type: 4, not_english: 4}};
 const sha = data => createHash('sha256').update(data).digest('hex'), sleep = ms => new Promise(r => setTimeout(r, ms));
+const paused = () => fs.existsSync(`${HERE}/pause`);  // Create this file to stop after the running pages; the same command continues.
 const say = text => console.log(new Date().toISOString(), text);
 const rows = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 class Reject extends Error { constructor(rule, why) { super(why); this.rule = rule; } }
@@ -22,7 +22,7 @@ const words = t => { const dense = (t.match(DENSE) || []).length; return (t.repl
 const plain = t => t.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 function order() {
-  const csv = execFileSync('unzip', ['-p', `${HERE}/tranco/${C.tranco.id}.zip`, 'top-1m.csv'], {maxBuffer: 1e8});
+  const csv = fs.readFileSync(`${HERE}/tranco/${C.tranco.id}.csv`);
   if (sha(csv) !== C.tranco.csv_sha256) throw new Error('wrong Tranco list');
   const known = fs.readFileSync(`${HERE}/known-hosts.txt`);
   if (sha(known) !== C.known_hosts.sha256) throw new Error('wrong list of known hosts');
@@ -80,7 +80,7 @@ function rawText(html) {
   return plain(entity(loose).replace(/<[^>]*>/g, ' ')) + ' ' + plain(entity(loose));
 }
 
-async function plainPage(url, host, rule) {
+async function plainPage(url, host) {
   let page;
   try { page = await get(url); } catch { throw new Reject('2 no answer', 'page'); }
   if (!sameSite(page.url, host)) throw new Reject('2 other site', 'redirect');
@@ -164,7 +164,7 @@ async function examine(browser, index, host, isKnown) {
   try { rule = await robots(origin); } catch (e) { if (e.rule !== '2 no answer') throw e; origin = `https://www.${host}`; rule = await robots(origin); }
   if (!rule.allows(`${origin}/`)) throw new Reject('2 robots', 'start page');
   await sleep(rule.pause);
-  const start = await plainPage(`${origin}/`, host, rule);
+  const start = await plainPage(`${origin}/`, host);
   const real = new URL(start.url).origin;
   if (real !== origin) { await sleep(rule.pause); rule = await robots(real); if (!rule.allows(start.url)) throw new Reject('2 robots', 'start page'); }
   if (await adult(host)) throw new Reject('2 adult', 'filter');
@@ -183,7 +183,7 @@ async function examine(browser, index, host, isKnown) {
       if (!rule.allows(u.href)) continue;
       try {
         await sleep(rule.pause);
-        const page = await plainPage(u.href, host, rule); await sleep(rule.pause);
+        const page = await plainPage(u.href, host); await sleep(rule.pause);
         const shown = await visit(browser, page.url, host, `${folder}/link.zip`); check(shown, host);
         if (words(shown.text) < L.browser_words) continue;
         raw = page; seen = shown; har = 'link.zip'; break;
@@ -230,13 +230,14 @@ async function firstPass(more = 0) {
   fs.mkdirSync(PAGES, {recursive: true});
   const before = results.filter(r => r.ok).length;
   const full = () => { if (more) return results.filter(r => r.ok).length >= before + more; const p = prefix(results); return !choose(p.filter(r => r.ok), SURPLUS).missing.length; };
+  enough = full();
   const worker = async () => {
-    while (!enough && next < drawn.length) {
+    while (!enough && !paused() && next < drawn.length) {
       const index = next++; if (done.has(index)) continue;
       const host = drawn[index]; let row;
       for (let turn = 0; ; turn++) { try {
         if (!browser.isConnected()) await (renew ||= open().then(b => { browser = b; renew = null; }));
-        row = {index, host, ok: true, ...await Promise.race([examine(browser, index, host, isKnown), sleep(900000).then(() => { throw new Reject('2 browser failed', 'site time'); })])};
+        row = {index, host, ok: true, ...await Promise.race([examine(browser, index, host, isKnown), sleep(1800000).then(() => { throw new Reject('2 browser failed', 'site time'); })])};
       } catch (e) {
         if (!(e instanceof Reject)) say(`internal error at ${index}: ${String(e.stack).split('\n').slice(0, 2).join(' ').replaceAll(host, 'HOST')}`);
         row = {index, host, ok: false, rule: e.rule || '0 internal error', why: e instanceof Reject ? e.message : String(e.message).slice(0, 200)};
@@ -249,28 +250,47 @@ async function firstPass(more = 0) {
     }
   };
   await Promise.all(Array.from({length: WORKERS}, worker));
-  await browser.close(); fs.writeFileSync(`${HERE}/first.done`, new Date().toISOString()); say('first pass complete'); counts();
+  await browser.close();
+  if (!enough && paused()) return say('first pass paused');
+  fs.writeFileSync(`${HERE}/first.done`, new Date().toISOString()); say('first pass complete'); counts();
+}
+
+// The second load: more answers of the server without a browser, then the browser again.
+async function again(browser, r) {
+  const folder = `${PAGES}/${String(r.index).padStart(6, '0')}`, rule = await robots(new URL(r.url).origin);
+  if (!rule.allows(r.url)) throw new Reject('2 robots', 'second load');
+  const sizes = [fs.statSync(`${folder}/raw.html`).size], raws = [];
+  while (sizes.length < L.raw_loads) { await sleep(rule.pause); const page = await plainPage(r.url, r.host); sizes.push(page.body.length); raws.push(rawText(page.html)); }
+  if (Math.max(...sizes) > L.raw_size_ratio * Math.min(...sizes)) throw new Reject('5 raw HTML changes size', sizes.join(' '));
+  await sleep(rule.pause);
+  const seen = await visit(browser, r.url, r.host); check(seen, r.host);
+  const shown = new Set(seen.lines.filter(l => !l.skip).map(l => plain(l.t)));
+  const both = JSON.parse(fs.readFileSync(`${folder}/first-lines.json`)).filter(t => shown.has(plain(t)) && !raws.some(raw => raw.includes(plain(t))));
+  if (both.length < L.facts) throw new Reject('5 few lines in both loads', `${both.length}`);
+  fs.writeFileSync(`${folder}/second.txt`, seen.text);
+  return {both: both.length, sizes, facts: facts(both)};
 }
 
 async function secondPass() {
-  const browser = await open(), {drawn} = order();
+  let browser = await open(); const repeats = new Map();
   for (;;) {
     const done = new Set(rows(SECOND).map(r => r.index)), open_ = rows(FIRST).filter(r => r.ok && !done.has(r.index));
-    const due = open_.filter(r => Date.now() - Date.parse(r.at) >= L.second_load_minutes * 60000);
+    const due = open_.filter(r => Date.now() - Date.parse(r.at) >= L.second_load_minutes * 60000).slice(0, BROWSERS);
+    if (paused()) { await browser.close(); return say('second pass paused'); }
     if (!open_.length && fs.existsSync(`${HERE}/first.done`)) break;
-    await Promise.all(due.slice(0, BROWSERS).map(async r => {
-      const folder = `${PAGES}/${String(r.index).padStart(6, '0')}`; let row = {index: r.index, at: new Date().toISOString()};
-      try {
-        const seen = await visit(browser, r.url, drawn[r.index]); check(seen, drawn[r.index]);
-        const again = new Set(seen.lines.filter(l => !l.skip).map(l => plain(l.t)));
-        const both = JSON.parse(fs.readFileSync(`${folder}/first-lines.json`)).filter(t => again.has(plain(t)));
-        if (both.length < L.facts) throw new Reject('5 few lines in both loads', `${both.length}`);
-        fs.writeFileSync(`${folder}/second.txt`, seen.text);
-        row = {...row, ok: true, both: both.length, facts: facts(both)};
-      } catch (e) { row = {...row, ok: false, rule: e.rule || '0 internal error', why: String(e.message).slice(0, 200)}; }
+    if (!browser.isConnected()) browser = await open();
+    await Promise.all(due.map(async r => {
+      let row = {index: r.index, at: new Date().toISOString()};
+      try { row = {...row, ok: true, ...await again(browser, r)}; }
+      catch (e) {
+        // A crashed browser or a lost network says nothing about the page: it stays due.
+        const turn = repeats.get(r.index) || 0;
+        if (turn < 3 && (!browser.isConnected() || !(await online()))) { repeats.set(r.index, turn + 1); return say('second load has to be repeated'); }
+        row = {...row, ok: false, rule: e.rule || '0 internal error', why: String(e.message).slice(0, 200)};
+      }
       append(SECOND, row);
     }));
-    say(`second load: ${rows(SECOND).length} done, ${open_.length - Math.min(due.length, BROWSERS)} waiting`);
+    say(`second load: ${rows(SECOND).length} done, ${open_.length - due.length} waiting`);
     if (!due.length) await sleep(60000);
   }
   await browser.close(); say('second pass complete'); counts();
@@ -301,7 +321,7 @@ function pack(target, file) {
   const out = prefix(rows(FIRST)).filter(r => !taken.has(r.index)).map(r => ({index: r.index, host: r.host, rule: !r.ok ? r.rule : second.get(r.index)?.ok === false ? second.get(r.index).rule : '6 limits', why: r.why || second.get(r.index)?.why}));
   fs.writeFileSync(`${target}/list.json`, JSON.stringify({round: JSON.parse(fs.readFileSync(`${HERE}/round.json`)), pages}, null, 1));
   fs.writeFileSync(`${target}/left-out.jsonl`, out.map(r => JSON.stringify(r)).join('\n') + '\n');
-  for (const f of ['select.mjs', 'page.js', 'rules.json', 'known-hosts.txt', 'package.json', 'package-lock.json', 'round.json']) fs.copyFileSync(`${HERE}/${f}`, `${target}/${f}`);
+  for (const f of ['select.mjs', 'page.js', 'rules.json', 'known-hosts.txt', 'package.json', 'package-lock.json', 'round.json', ...(file ? ['STRIKES.tsv'] : [])]) fs.copyFileSync(`${HERE}/${f}`, `${target}/${f}`);
   console.log(JSON.stringify({pages: picked.length, by_class: tally(picked, 'class'), left_out: tally(out, 'rule')}, null, 1));
 }
 
