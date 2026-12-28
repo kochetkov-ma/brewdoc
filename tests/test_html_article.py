@@ -57,6 +57,20 @@ def named_blocks(kept, *names):
 LINES = " ".join(["Open daily."] * 30)
 
 
+def paragraphs(number, start=0):
+    """Build long paragraphs of about 100 characters that differ, as HTML and as text."""
+    texts = ["Day %d. " % day + " ".join(["It rained in the north."] * 4) for day in range(start, start + number)]
+    return "".join("<p>%s</p>" % text for text in texts), "\n\n".join(texts)
+
+
+def linked_cards(number):
+    """Build linked headlines with a picture, as HTML and as text."""
+    card, text = '<div><a href="/%d"><img alt="Rain" src="r.png"><h2>More rain in the north %d</h2></a></div>', []
+    for index in range(number):
+        text.append("[![Rain](r.png)](/%d)\n\n#### [More rain in the north %d](/%d)" % (index, index, index))
+    return "".join(card % (index, index) for index in range(number)), "\n\n".join(text)
+
+
 def cards(kept, before, card, shown, after="<div>%s</div>" % LINES):
     """Build a row whose main holds four equal linked cards before other text, which stay or are left out."""
     texts = [text for text in (before, *[shown] * 4 * kept, after.split(">")[1].split("<")[0]) if text]
@@ -253,6 +267,45 @@ PAGES = {
     "main with a long menu and one word": (
         '<main><nav>' + '<a href="/m">Menu</a> ' * 40 + '</nav><p>Hi</p></main><p>The story stands beside it</p>',
         "Hi\n\nThe story stands beside it", 2, 0, True),
+    # A block of linked cards follows a longer text or is the content.
+    "linked headlines as entries of a page": (
+        '<main><p>All news</p><div>' + linked_cards(2)[0] + '</div><div>' + LINES + '</div><div>' + LINES + '</div></main>',
+        "All news\n\n" + linked_cards(2)[1] + "\n\n" + LINES + "\n\n" + LINES, 7, 0, False),
+    "linked products above the text about them": (
+        '<main><div>' + linked_cards(2)[0] + '</div>' + paragraphs(6)[0] + '</main>',
+        linked_cards(2)[1] + "\n\n" + paragraphs(6)[1], 10, 0, False),
+    "linked headline below an article": (
+        '<main>' + paragraphs(6)[0] + '<div>' + linked_cards(1)[0] + '</div></main>', paragraphs(6)[1], 6, 0, False),
+    # The whole page stands in, with the text of the small main that holds nothing but links.
+    "small main with only links": (
+        '<main><div>' + linked_cards(2)[0] + '</div></main><div>' + paragraphs(3)[0] + '</div>',
+        linked_cards(2)[1] + "\n\n" + paragraphs(3)[1], 7, 0, True),
+    "small main with only breadcrumbs": (
+        '<main><ul class="breadcrumbs"><li>Home</li><li>Weather</li></ul></main><div>' + paragraphs(3)[0] + '</div>',
+        "- Home\n- Weather\n\n" + paragraphs(3)[1], 5, 0, True),
+    # Blocks that together hold over half of the content all stay.
+    "sidebar and links over half": (
+        '<main>' + paragraphs(4)[0] + '<div class="sidebar">' + paragraphs(3, 4)[0] + '</div><div><a href="/n">'
+        + LINES + '</a></div></main>', paragraphs(7)[1] + "\n\n[" + LINES + "](/n)", 8, 0, False),
+    "comments and links over half": (
+        '<main>' + paragraphs(4)[0] + '<div class="comments">' + paragraphs(3, 4)[0] + '</div><div><a href="/n">'
+        + LINES + '</a></div></main>', paragraphs(7)[1] + "\n\n[" + LINES + "](/n)", 8, 0, False),
+    "main that keeps less than half of the page after its cuts": (
+        '<main>' + paragraphs(4)[0] + '<div class="sidebar">' + paragraphs(2, 4)[0] + '</div></main><div>'
+        + paragraphs(4, 6)[0] + '</div>', paragraphs(4)[1] + "\n\n" + paragraphs(4, 6)[1], 8, 0, True),
+    # One block inside the selection holds the title and the long paragraphs.
+    "block with the title and the long paragraphs inside main": (
+        '<main><div>Latest prices</div><div><h1>Rain</h1>' + paragraphs(5)[0] + '</div><div>Our shops</div></main>',
+        "### Rain\n\n" + paragraphs(5)[1], 6, 0, False),
+    "block with the long paragraphs on a page without main": (
+        '<div>Latest prices</div><div><div><h1>Rain</h1>' + paragraphs(5)[0] + '</div><div>Our shops</div></div>',
+        "### Rain\n\n" + paragraphs(5)[1], 6, 0, False),
+    "long paragraphs in two blocks inside main": (
+        '<main><div>' + paragraphs(4)[0] + '</div><div>Our shops</div><div>' + paragraphs(2, 4)[0] + '</div></main>',
+        paragraphs(4)[1] + "\n\nOur shops\n\n" + paragraphs(2, 4)[1], 7, 0, False),
+    "long paragraphs beside the block with the title": (
+        '<main><div><h1>Rain</h1></div><div>' + paragraphs(5)[0] + '</div></main>',
+        "### Rain\n\n" + paragraphs(5)[1], 6, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 
