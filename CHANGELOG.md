@@ -8,7 +8,7 @@ Fixes for web pages that need scripts, and `--article` loses less text.
 
 **The gain is not proved.** On 60 new pages that need scripts, drawn by lot and hidden from the developer, a candidate of 0.14.0 finds 128 of 300 facts, 0.13.0 finds 113. 3 pages are better, none is worse, but all 3 run one program that we knew, and our rule asks for 6. On the 60 known pages of our live comparison both find the same: 109 of 109 facts on static, 104 of 112 on mixed and 67 of 112 on script pages. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
-Then we fixed more defects. On recordings of these pages 0.14.0 finds 155 facts, 0.13.0 finds 121. 15 of the 155 need start pages that we added to 7 recordings later. Expect less on others.
+Then we fixed more defects. On recordings of these pages, with extra time, 0.14.0 finds 155 facts, 0.13.0 finds 121. 15 of the 155 need start pages we added later. Expect less on others.
 
 **Look at these first, they can change your results**
 

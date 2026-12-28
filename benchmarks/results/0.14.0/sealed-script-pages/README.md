@@ -130,7 +130,7 @@ recorded, among them such preflights, and then refused the page. 0.13.0 sent 0, 
 equally many unrecorded requests.
 
 **After this result we fixed more defects with these pages.** On the recordings of the 60 pages, which we now know, the fixed code
-(commit `8f0b667`) finds 155 facts, 0.13.0 and the measured candidate 121. In 7 recordings the
+(commit `deae349`) finds 155 facts, 0.13.0 and the measured candidate 121. In 7 recordings the
 start page was empty and we added it later. Without that it is 140. Scripts had up to 120 seconds, a normal run stops them
 after 12. No page has fewer. Page 13 is not among the gains: an experiment found its five facts, the fixed code does not. **This proves nothing for unknown pages** and does not change the result above.
 
