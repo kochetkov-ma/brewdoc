@@ -3,6 +3,7 @@
 import base64
 import gc
 import json
+import pickle
 import re
 import time
 import weakref
@@ -26,7 +27,7 @@ const shown=[],show=(index,text)=>{shown[index]=text+';';document.querySelector(
 Promise.all(requests.map(({url,...options},index)=>fetch(url,options).then(async reply=>show(index,(reply.status===200?'':reply.status+' ')+await reply.text()))
   .catch(()=>show(index,'failed')))).then(()=>{if(next)location.href=next});
 </script></body></html>"""
-# This worker sends the records of the same page without an engine, so the host and network rows need no browser layer.
+# This worker sends the records of the same page without an engine, for rows about checks of the parent alone.
 STAND_IN = """
 import base64,json,re,sys
 from multiprocessing.connection import Connection
@@ -37,25 +38,20 @@ def tell(record):
 def heard():
     return json.loads(channel.recv_bytes())
 first=heard()
-requests,leads=(json.loads(re.search('^const %s=(.*);$'%name,first['source'],re.M)[1]) for name in ('requests','next'))
-shown='' if first.get('allow_post') is True else 'worker not told;'
-for index,asked in enumerate(requests):
+for index,asked in enumerate(json.loads(re.search('^const requests=(.*);$',first['source'],re.M)[1])):
     body,headers=asked.get('body'),{name.lower():value for name,value in asked.get('headers',{}).items()}
     if body is not None:
         headers.setdefault('content-type','text/plain;charset=UTF-8')
     tell({'kind':'request','request':{'id':index+1,'url':asked['url'],'route_url':first['url'],'method':asked.get('method','GET'),
-          'headers':headers,'mode':'cors','credentials':asked.get('credentials','same-origin'),'redirect':'follow','kind':'api',
+          'headers':headers,'mode':'cors','credentials':'same-origin','redirect':'follow','kind':'api',
           'body_present':body is not None,**({} if body is None else {'body':base64.b64encode(body.encode()).decode()}),
           **asked.get('record',{})}})
-    reply=heard()
-    shown+='late;' if 'timing' in reply else 'failed;' if 'error' in reply else ('' if reply['status']==200 else '%s '%reply['status'])+reply['body']+';'
-tell({'kind':'result','result':{'html':first['source'].replace('<p id=shown></p>','<p>'+shown+'</p>'),'capture_status':'settled',
+    heard()
+tell({'kind':'result','result':{'html':first['source'],'capture_status':'settled',
       'first_cause':None,'errors':[],'error_count':0,'pending':{'requests':0,'timers':0,'modules':0,'promises':0,'jobs':False},
       'counts':{'promise_jobs':0,'timer_callbacks':0},'engine':htmljs._ENGINE,'dom_bundle':htmljs._DOM_BUNDLE,
-      'soft_window_seconds':first['soft_window'],'unsupported':list(htmljs.OMISSIONS),**({'left':leads} if leads else {})}})
+      'soft_window_seconds':first['soft_window'],'unsupported':list(htmljs.OMISSIONS)}})
 """
-WORKERS = {"host": lambda monkeypatch: _replace_worker(monkeypatch, STAND_IN), "page": lambda monkeypatch: None}
-both_workers = pytest.mark.parametrize("worker", WORKERS)
 
 
 def html(source):
@@ -74,9 +70,8 @@ def post(url, body=None, kind=None, **options):
             **({"headers": {"Content-Type": kind}} if kind else {}), **options}
 
 
-def capture(monkeypatch, worker, answers, url=A + "/", allowed=True, **options):
+def capture(monkeypatch, answers, url=A + "/", allowed=True, **options):
     """Render one page, by default with POST allowed; return the server, exit code, receipt and the text or the refusal."""
-    WORKERS[worker](monkeypatch)
     server = Server(monkeypatch, answers)
     code, receipt, markdown = htmlurl._run_url(url, **{"render_js": "always", "body_only": True} | ({"allow_post": True} if allowed else {}) | options)
     assert server.finished(), "every connection must end with the capture"
@@ -89,9 +84,9 @@ def requested(server):
             for (method, url, headers), body in list(zip(server.sent, server.bodies, strict=True))[1:]]
 
 
-def outcome(monkeypatch, worker, requests, answers):
+def outcome(monkeypatch, requests, answers):
     """Return the text of a page after its requests, all that left, and what the receipt counts."""
-    server, _, receipt, text = capture(monkeypatch, worker, {A + "/": page(*requests), **answers})
+    server, _, receipt, text = capture(monkeypatch, {A + "/": page(*requests), **answers})
     return text, requested(server), receipt["acquisition"].get("post"), receipt["acquisition"]["counts"]["requests"]
 
 
@@ -181,12 +176,11 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
 }
 
 
-@both_workers
 @pytest.mark.parametrize("requests,answers,expected", [pytest.param(*row, id=name) for name, row in SENT.items()])
-def test_allowed_post_leaves_once_with_exactly_its_own_bytes(monkeypatch, worker, requests, answers, expected):
+def test_allowed_post_leaves_once_with_exactly_its_own_bytes(monkeypatch, requests, answers, expected):
     # GIVEN a page that sends these requests, and servers that permit, refuse or break off
     # WHEN it is rendered with POST allowed
-    text, left, counted, total = outcome(monkeypatch, worker, requests, answers)
+    text, left, counted, total = outcome(monkeypatch, requests, answers)
     # THEN each different POST leaves once, after a question only where a browser asks one, and the receipt counts it
     assert (text, left, counted, total) == (*expected, 1 + len(expected[1])), "a server must see what a browser sends, and never twice"
 
@@ -221,12 +215,11 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
 }
 
 
-@both_workers
 @pytest.mark.parametrize("requests,answers,expected", [pytest.param(*row, id=name) for name, row in FAILS_ALONE.items()])
-def test_post_that_fails_costs_the_page_nothing_else(monkeypatch, worker, requests, answers, expected):
+def test_post_that_fails_costs_the_page_nothing_else(monkeypatch, requests, answers, expected):
     # GIVEN a page that asks for something forbidden, broken or too large and then loads its other content
     # WHEN it is rendered with POST allowed
-    text, left, counted, _ = outcome(monkeypatch, worker, [*requests, AFTER], answers)
+    text, left, counted, _ = outcome(monkeypatch, [*requests, AFTER], answers)
     # THEN the page sees one network error, nothing goes further and its other content arrives
     before, lines, entry = expected
     assert (text, left, counted) == (before + "ok;", [*lines, GOT], entry), "only this request may fail"
@@ -235,56 +228,52 @@ def test_post_that_fails_costs_the_page_nothing_else(monkeypatch, worker, reques
 SPARSE = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class=list></div></main><script src=/app.js></script>"
 
 
-@both_workers
 @pytest.mark.parametrize("text,render_js,expected", [
     (FARES, "always", (1, PRIVATE, "refused")),
     (SPARSE, "implicit",
      (0, "# Contact\n\nRua Augusta 12, Lisbon.", "partial"))], ids=["complete-page", "sparse-page"])
-def test_post_to_a_private_address_ends_as_a_get_does(monkeypatch, worker, text, render_js, expected):
+def test_post_to_a_private_address_ends_as_a_get_does(monkeypatch, text, render_js, expected):
     # GIVEN a page that asks for data at a private address, by GET and by POST
     found = {}
     # WHEN each is rendered with POST allowed
     for method in ("GET", "POST"):
         with monkeypatch.context() as patch:
             asking = page({"url": "https://10.0.0.1/d", "method": method}, text=text)
-            server, code, receipt, shown = capture(patch, worker, {A + "/": asking, A + "/app.js": SCRIPT}, render_js=render_js)
+            server, code, receipt, shown = capture(patch, {A + "/": asking, A + "/app.js": SCRIPT}, render_js=render_js)
             found[method] = (code, shown, receipt["acquisition"]["capture_status"]), [url for _, url, _ in server.sent if A not in url]
     # THEN both end the same way, and nothing goes there
     assert found == dict.fromkeys(("GET", "POST"), (expected, [])), "a body must not open or change the way to a private address"
 
 
-@both_workers
-def test_tracker_of_a_sparse_page_is_answered_here(monkeypatch, worker):
+def test_tracker_of_a_sparse_page_is_answered_here(monkeypatch):
     # GIVEN a page with few words that reports its visitor by POST
     visit = page(post("https://www.google-analytics.com/collect", "a=1"), text=SPARSE)
     # WHEN it is rendered with POST allowed
-    server, code, receipt, _ = capture(monkeypatch, worker, {A + "/": visit, A + "/app.js": SCRIPT}, render_js="implicit")
+    server, code, receipt, _ = capture(monkeypatch, {A + "/": visit, A + "/app.js": SCRIPT}, render_js="implicit")
     # THEN nothing goes there, and the receipt says so
     assert (code, receipt["acquisition"]["engine"]["name"], [url for _, url, _ in server.sent if A not in url],
             receipt["acquisition"]["post"]) == (0, "quickjs-ng", [], tally(0, 1)), "the option must not start to report visitors"
 
 
-@both_workers
-def test_followed_page_of_another_origin_sends_its_own_post(monkeypatch, worker):
+def test_followed_page_of_another_origin_sends_its_own_post(monkeypatch):
     # GIVEN a page that sends one POST and leads to another host of its site, which sends the same one
     vote, other = post(B + "/vote", "a=1"), "https://www.a.test"
     answers = {A + "/": page(vote, leads=other + "/next"), other + "/next": page(vote, text=FARES),
                B + "/vote": answer(b"ok", "Access-Control-Allow-Origin: *")}
     # WHEN it is rendered with POST allowed
-    server, code, receipt, _ = capture(monkeypatch, worker, answers)
+    server, code, receipt, _ = capture(monkeypatch, answers)
     # THEN each page sends it under its own name
     assert (code, [line for line in requested(server) if line[0] == "POST"], receipt["acquisition"]["post"]) == (
         0, [sent(B + "/vote", b"a=1"), sent(B + "/vote", b"a=1", origin=other)], tally(2, 0, ("b.test", "/vote"))), \
         "a server sees two senders"
 
 
-@both_workers
-def test_followed_page_shares_what_was_sent(monkeypatch, worker):
+def test_followed_page_shares_what_was_sent(monkeypatch):
     # GIVEN a page that sends one POST and leads to a page that sends the same one and another
     vote, more = post("/vote", "a=1"), post("/more", "a=1")
     answers = {A + "/": page(vote, leads="/next"), A + "/next": page(vote, more, text=FARES)}
     # WHEN it is rendered with POST allowed
-    server, code, receipt, text = capture(monkeypatch, worker, answers)
+    server, code, receipt, text = capture(monkeypatch, answers)
     # THEN the second page gets the remembered answer, and one receipt names both destinations
     assert (code, text.rpartition("\n")[2], requested(server), receipt["acquisition"]["post"]) == (0, "ok;ok;", [
         sent(A + "/vote", b"a=1"), ("GET", A + "/next", {"accept": htmlurl._ACCEPT["html"]}, b""), sent(A + "/more", b"a=1")],
@@ -309,7 +298,8 @@ def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
     # WHEN each is asked for with POST allowed
     for name, (answers, options, _expected) in ways.items():
         with monkeypatch.context() as patch:
-            _, code, receipt, _ = capture(patch, "host", answers, **options)
+            _replace_worker(patch, STAND_IN)
+            _, code, receipt, _ = capture(patch, answers, **options)
         found[name] = code, receipt["acquisition"]["capture_status"], receipt["acquisition"].get("post")
     # THEN every receipt has the entry, and the option alone starts no scripts
     assert found == {name: expected for name, (_answers, _options, expected) in ways.items()}, "a reader must always learn what was sent"
@@ -332,7 +322,7 @@ def test_other_ways_to_send_data_stay_closed(monkeypatch, script, shown, cause):
     source = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s"
               ";setTimeout(()=>fetch('/after').then(()=>show('after')))</script></body></html>" % script)
     # WHEN it is rendered with POST allowed
-    server, _, receipt, text = capture(monkeypatch, "page", {A + "/": html(source)})
+    server, _, receipt, text = capture(monkeypatch, {A + "/": html(source)})
     # THEN only the other content is loaded, and the cause never blames POST itself
     assert (text, requested(server), receipt["acquisition"]["post"]["sent"], receipt["acquisition"]["first_cause"]) == \
         (shown + "after;", [GOT], 0, cause), \
@@ -453,7 +443,7 @@ def test_every_kind_of_body_reaches_the_server_once_by_both_ways(monkeypatch):
     # GIVEN a page that sends each kind of body to one address by fetch and again by XMLHttpRequest
     source = html(SEND_ALL % MAKERS)
     # WHEN it is rendered with POST allowed
-    server, _, receipt, text = capture(monkeypatch, "page", {A + "/": source})
+    server, _, receipt, text = capture(monkeypatch, {A + "/": source})
     found = [(method, url, neutral(headers.get("content-type"), body), int(headers["content-length"]) - len(body))
              for method, url, headers, body in requested(server)]
     # THEN the server gets the exact bytes, and the second request equals the first, so it needs no sending
@@ -484,33 +474,35 @@ def test_boundary_of_a_form_never_occurs_in_its_parts():
 
 
 RAW = {"no-base64": {"body": "YT0x%"}, "number": {"body": 5}, "body-that-is-denied": {"body_present": False},
+       "body-above-the-limit": {"body": base64.b64encode(b"a" * (MIB + 1)).decode()},
        "no-interface-request": {"kind": "script"}, "header-that-is-no-text": {"headers": {"content-type": 5}}}
 
 
 @pytest.mark.parametrize("record,allowed", [
     *[pytest.param(record, True, id=name) for name, record in RAW.items()], pytest.param({}, False, id="without-the-option")])
 def test_host_sends_no_post_that_only_its_worker_allows(monkeypatch, record, allowed):
-    # GIVEN a worker that was taken over and writes a record that the page layer never makes
-    answers = {A + "/": page(post("/d", "a=1", record=record), text=FARES)}
+    # GIVEN a worker that was taken over and writes, after a GET, a record that the page layer never makes
+    answers = {A + "/": page(AFTER, post("/d", "a=1", record=record), text=FARES)}
+    _replace_worker(monkeypatch, STAND_IN)
     # WHEN the page is rendered
-    server, *_ = capture(monkeypatch, "host", answers, allowed=allowed)
-    # THEN the parent checks the record itself and nothing leaves
-    assert requested(server) == [], "the parent must trust only its own option and its own limit"
+    server, *_ = capture(monkeypatch, answers, allowed=allowed)
+    # THEN the parent checks the record itself, and only the GET leaves
+    assert requested(server) == [GOT], "the parent must trust only its own option and its own limit"
 
 
 def test_post_has_a_connection_of_its_own(monkeypatch):
     # GIVEN a page that sends two POSTs between requests for files of the same host
     files = [{"url": "/1"}, post("/2", "a"), {"url": "/3"}, post("/4", "a"), {"url": "/5"}]
+    _replace_worker(monkeypatch, STAND_IN)
     # WHEN it is rendered with POST allowed
-    server, *_ = capture(monkeypatch, "host", {A + "/": page(*files)})
+    server, *_ = capture(monkeypatch, {A + "/": page(*files)})
     # THEN no POST uses or leaves a kept connection
     assert server.seen == [(1, "GET", A + "/", "keep-alive", 0), (1, "GET", A + "/1", "keep-alive", 0), (2, "POST", A + "/2", "close", 1),
                            (1, "GET", A + "/3", "keep-alive", 0), (3, "POST", A + "/4", "close", 1), (1, "GET", A + "/5", "keep-alive", 0)], \
         "a POST on a connection that the server has just ended would be lost or sent twice"
 
 
-@both_workers
-def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys, worker):
+def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys):
     # GIVEN requests that succeed, are refused, break off or lack permission, each with a secret in every place
     def secret(url, kind=TEXT, **headers):
         """Return one POST with a secret in its query, fragment, body and own header."""
@@ -519,22 +511,21 @@ def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys, w
     requests = [secret("/d"), secret("/broken"), secret("/moved"), secret(B + "/d", JSON), secret("/login", Cookie="secret-5"), secret(A + ":8443/d")]
     answers = {A + "/broken?key=secret-1": None, A + "/moved?key=secret-1": hop("/e?key=secret-6")}
     # WHEN the page is rendered with POST allowed
-    server, _, receipt, text = capture(monkeypatch, worker, {A + "/": page(*requests), **answers})
+    server, _, receipt, text = capture(monkeypatch, {A + "/": page(*requests), **answers})
     # THEN the receipt names the places alone
     assert (text, receipt["acquisition"]["post"]["destinations"], re.findall(r"secret-\d", json.dumps(receipt)), capsys.readouterr()) == (
         "ok;" + "failed;" * 5, tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"))["destinations"], [], ("", "")), \
         "a receipt is shared more freely than a form"
 
 
-@both_workers
-def test_search_page_sends_any_post_like_other_pages(monkeypatch, worker):
+def test_search_page_sends_any_post_like_other_pages(monkeypatch):
     # GIVEN the one page that may search without the option, with a body that is no search and above the limit of one
     site, service = "https://hn.algolia.com", "https://uj5wyc0l7x-dsn.algolia.net/1/indexes/Item_dev/query"
     body = b'{"query":"%s"}' % (b"a" * 20000)
     answers = {site + "/": page(post(service, body.decode(), "application/x-www-form-urlencoded")),
                service: answer(b"ok", "Access-Control-Allow-Origin: *")}
     # WHEN it is rendered with POST allowed
-    server, _, receipt, text = capture(monkeypatch, worker, answers, site + "/")
+    server, _, receipt, text = capture(monkeypatch, answers, site + "/")
     # THEN the body leaves as it is
     assert (text, requested(server), receipt["acquisition"]["post"]) == (
         "ok;", [sent(service, body, "application/x-www-form-urlencoded", origin=site)],
@@ -593,18 +584,24 @@ def test_kept_failure_says_the_same_again():
 
 
 def test_refused_post_costs_little_memory(monkeypatch):
-    # GIVEN a worker that was taken over and writes refused POSTs with a large address or header, and more than may leave
-    big, counted, kept = "a" * 1000000, htmlurl._post_entry, []
-    requests = [post("/d", record={"url": A + ":81/" + big}), post("/d", record={"headers": {"x": big}}),
-                post("/d", record={"headers": [big]}), *[post("/%d" % index) for index in range(80)]]
-    monkeypatch.setattr(htmlurl, "_post_entry", lambda budget: kept.append(
-        [{*map(len, budget["posts"])}, sum("answer" in record for record in budget["posts"].values()),
-         sum(credentials in record for record in budget["posts"].values() for credentials in (True, False))]) or counted(budget))
-    # WHEN the page is rendered with POST allowed
-    _, _, receipt, _ = capture(monkeypatch, "host", {A + "/": page(*requests)})
-    # THEN each keeps 32 bytes, and nothing more is kept for those that never left
-    entry = receipt["acquisition"]["post"]
-    assert (kept, entry["sent"], entry["not_sent"]) == ([[{32}, 75, 0]], 75, 8), "a page may try any number of them"
+    # GIVEN a worker that was taken over and writes POSTs with a large address or header, and five that nobody may send
+    def attempts(size, surplus):
+        """Return three refused POSTs with values of this size, 75 good ones and five to other addresses."""
+        big = "a" * size
+        return [post("/d", record={"url": A + ":81/" + big}), post("/d", record={"headers": {"x": big}}), post("/d", record={"headers": [big]}),
+                *[post("/%d" % index) for index in range(75)], *[post("%s/more/%d" % (surplus, index)) for index in range(5)]]
+
+    pages = {"short": attempts(2000, A), "long": attempts(1000000, A), "refused-port": attempts(2000, A + ":81")}
+    entries, found, count = [], {}, htmlurl._post_entry
+    monkeypatch.setattr(htmlurl, "_post_entry", lambda budget: entries.append(len(pickle.dumps(budget["posts"]))) or count(budget))
+    _replace_worker(monkeypatch, STAND_IN)
+    # WHEN each page is rendered with POST allowed
+    for name, requests in pages.items():
+        with monkeypatch.context() as patch:
+            _, _, receipt, _ = capture(patch, {A + "/": page(*requests)})
+        found[name] = receipt["acquisition"]["post"]["sent"], receipt["acquisition"]["post"]["not_sent"], entries[-1]
+    # THEN what is kept grows neither with a refused value nor with a POST above the limit
+    assert found == dict.fromkeys(pages, (75, 8, entries[0])), "a page may try any number of them"
 
 
 REPEATED = {"kind": "limit", "name": "repeated_post", "script_host": None, "script_line": None}
@@ -633,7 +630,7 @@ def test_repeat_of_an_answered_post_makes_the_capture_partial(monkeypatch, scrip
                                "%s</script></body></html>" % (FARES if index else "", script))
              for index, (address, script) in enumerate(zip(("/", "/next"), scripts))}
     # WHEN it is rendered with POST allowed
-    server, _, receipt, text = capture(monkeypatch, "page", pages)
+    server, _, receipt, text = capture(monkeypatch, pages)
     # THEN the first answer comes back, and the receipt says so if the page could have waited for another one
     entry = receipt["acquisition"]
     assert (text.rpartition("\n")[2], entry["capture_status"], entry["first_cause"], entry["post"]["sent"]) == expected, \
@@ -648,7 +645,7 @@ def test_repeat_before_a_page_that_needs_no_scripts_is_told_too(monkeypatch):
     # WHEN each is rendered with POST allowed
     for name, end in ends.items():
         with monkeypatch.context() as patch:
-            _, code, receipt, _ = capture(patch, "page", {A + "/": lead, A + "/next": end}, render_js="auto")
+            _, code, receipt, _ = capture(patch, {A + "/": lead, A + "/next": end}, render_js="auto")
         entry = receipt["acquisition"]
         found[name] = code, entry["final_url"], entry["capture_status"], entry["first_cause"], entry["post"]["sent"]
     # THEN the receipt of the converted one names the repeat
@@ -663,7 +660,7 @@ def test_posts_end_with_the_bytes_of_a_call_and_fail_alone(monkeypatch):
     answers = {A + "/": html("<html><body>%s<p id=shown></p><script>%s</script></body></html>" % (FARES, script)),
                **{"%s/%d" % (A, index): answer(b"a" * (7 * MIB)) for index in range(6)}}
     # WHEN it is rendered with POST allowed
-    server, code, receipt, text = capture(monkeypatch, "page", answers)
+    server, code, receipt, text = capture(monkeypatch, answers)
     # THEN the one that is too much fails, the others and their CORS question never leave, and the page stays
     entry = receipt["acquisition"]
     assert (code, text.rpartition("\n")[2], entry["capture_status"], [url for _, url, *_ in requested(server)], entry["post"]) == (
@@ -701,7 +698,7 @@ def test_sparse_page_says_when_its_post_brought_no_answer(monkeypatch, script, r
     source = html("<html><body>%s<script>%s</script></body></html>" % (SPARSE, script))
     end_the_time_at_the_late_answer(monkeypatch)
     # WHEN it is rendered with POST allowed
-    _, code, receipt, text = capture(monkeypatch, "page", {A + "/": source, A + "/app.js": SCRIPT, A + "/d": reply}, render_js="implicit")
+    _, code, receipt, text = capture(monkeypatch, {A + "/": source, A + "/app.js": SCRIPT, A + "/d": reply}, render_js="implicit")
     # THEN its text stays, and it counts as complete only after a good answer
     entry = receipt["acquisition"]
     assert (code, text, entry["capture_status"], [error["category"] for error in entry["errors"]]) == (
@@ -712,8 +709,9 @@ def test_post_after_the_time_of_the_page_is_counted(monkeypatch):
     # GIVEN a page whose first POST gets no answer in time, and a second one that comes after it
     answers = {A + "/": page(post("/d", "a=1"), post("/e", "a=1"), post("/e#top", "a=1"), text=FARES), A + "/d": LATE}
     end_the_time_at_the_late_answer(monkeypatch)
+    _replace_worker(monkeypatch, STAND_IN)
     # WHEN it is rendered with POST allowed
-    server, _, receipt, _ = capture(monkeypatch, "host", answers)
+    server, _, receipt, _ = capture(monkeypatch, answers)
     # THEN the second one never leaves and the receipt says so
     assert (requested(server), receipt["acquisition"]["post"]) == (
         [sent(A + "/d", b"a=1")], tally(1, 1, OWN_D)), "a reader must learn of every POST that was not sent"
