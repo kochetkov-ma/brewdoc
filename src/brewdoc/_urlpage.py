@@ -850,6 +850,10 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return PageCheck("yandex-smartcaptcha")
     if blocked and ("captcha-delivery.com" in lowered() or any(key == "x-datadome" for key, _ in fields)):
         return PageCheck("datadome")
+    # The hidden field for the answer and the link of the footer, both only as elements, never as text.
+    if ("bwantibot" in lowered() and parser.css('a[href*="bunkerweb.io/"][href*="utm_source=bwantibot"]')
+            and parser.css('form input[type="hidden"][name="challenge"]')):
+        return PageCheck("bunkerweb")
     if blocked == 439 or (blocked and ("server", "qrator") in fields):
         return PageCheck("qrator")
     if parser.css('form input[type="password"]') and title.strip() in ("login", "log in", "sign in"):

@@ -11,8 +11,8 @@ from brewdoc._urlpage import (_client_redirect, _embedded_snapshot, _lacks_text,
                               _script_gain, _script_redirect, _snapshot)
 from brewdoc.common import BrewdocError
 from test_html import supported_html
-from test_html_url import (AIRBNB_DATA, AIRBNB_SHELL, ARTICLE, AWS_WAF_GOKU, BROWSER_CHECK, CLOUDFLARE, HN_SHELL, LOGIN_FORM,
-                           PAGE, PROSE, SMALL_PAGE, SMARTCAPTCHA, aws_waf)
+from test_html_url import (AIRBNB_DATA, AIRBNB_SHELL, ARTICLE, AWS_WAF_GOKU, BROWSER_CHECK, BUNKERWEB_ARTICLE, CLOUDFLARE,
+                           HN_SHELL, LOGIN_FORM, PAGE, PROSE, SMALL_PAGE, SMARTCAPTCHA, aws_waf)
 
 pytestmark = supported_html
 
@@ -215,6 +215,7 @@ ORDINARY = {
     "aws script on a long article": case(None, AWS_WAF_ARTICLE),
     "small page without a script": case(None, SMALL_PAGE),
     "smartcaptcha in the text": case(None, SMARTCAPTCHA_MENTION),
+    "bunkerweb in an article": case(None, BUNKERWEB_ARTICLE),
     "small page with analytics": case(None, SCRIPTED_NOTE),
     "empty root beside 200 characters": case(None, rooted("x" * 200)),
     "notice beside 1,000 characters": case(None, ENABLE_JS_NOTE.replace("x" * 900, "x" * 1000)),

@@ -1279,6 +1279,17 @@ CLOUDFLARE = (
     "<script>window._cf_chl_opt={cType:'managed'};var s=document.createElement('script');"
     "s.src='/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1';document.head.appendChild(s);</script>"
     "</body></html>")
+# https://www.globovision.com/challenge proof of work of BunkerWeb, reduced
+BUNKERWEB_LINK = '<a href="https://www.bunkerweb.io/?utm_campaign=self&amp;utm_source=bwantibot">BunkerWeb</a>'
+BUNKERWEB = (
+    '<!doctype html><html lang="en"><title>Bot Detection</title><main><article><h3>COMPUTING PROOF OF WORK</h3>'
+    "<p>Your browser is solving a small puzzle. No action needed, you will be redirected."
+    '<form method="post" action="/challenge" id="form"><input type="hidden" name="challenge" id="challenge">'
+    '<input type="hidden" name="next" value="/a"></form></article></main><footer><p>This website is protected with '
+    + BUNKERWEB_LINK + "</footer><script>/* solver */</script></html>")
+BUNKERWEB_ARTICLE = (
+    "<html><head><title>BunkerWeb bot detection</title></head><body><article><p>Your browser is solving a small puzzle, says "
+    + BUNKERWEB_LINK + '</p><pre>&lt;input type="hidden" name="challenge"&gt; bwantibot</pre></article></body></html>')
 # https://techora.ru/ generic browser check
 BROWSER_CHECK = (
     '<!doctype html><html lang="ru"><head><meta name="robots" content="noindex,nofollow">'
@@ -1388,6 +1399,8 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
             except BrewdocError:
                 failed.append({"category": "ancillary_transport_failed", "resource_url": address})
             else:
+                if "error" in answer:
+                    failed.append({"category": answer["error"], "resource_url": htmljs._refused_url(final_url, address)})
                 missing = kind != "api" and answer.get("status", 200) >= 400
                 failed += [{"category": "script_resource_failed", "resource_url": None}] * missing
         return {"html": html, "capture_status": "partial" if failed or running else "settled", "errors": failed,
@@ -1403,9 +1416,8 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
      "https://example.com/showcaptcha?cc=[redacted]", "yandex-smartcaptcha",
      CAPTCHA % ("yandex-smartcaptcha", 200), 1, "meta"),
     ({PAGE: page_hop(LOGIN_FORM % "Sign in")}, PAGE, PAGE, "login", LOGIN, 0, "default"),
-], ids=["captcha-behind-a-redirect", "login"])
-                if "error" in answer:
-                    failed.append({"category": answer["error"], "resource_url": htmljs._refused_url(final_url, address)})
+    ({PAGE: page_hop(BUNKERWEB)}, PAGE, PAGE, "bunkerweb", CAPTCHA % ("bunkerweb", 200), 0, "default"),
+], ids=["captcha-behind-a-redirect", "login", "proof-of-work"])
 def test_static_page_check_refuses_captcha_challenge_and_login_pages_with_a_plain_reason(
         htmlurl, monkeypatch, hops, final, shown, challenge, reason, redirect_count, charset_source):
     # GIVEN a captcha or login page answered with HTTP 200
@@ -1425,6 +1437,7 @@ def test_non_success_html_names_a_recognized_challenge_and_otherwise_keeps_the_s
     marked = ("cf-mitigated", "challenge")
     table = {
         "cloudflare header": (403, (HTML_TYPE, marked), "<p>blocked</p>", ("challenge", "cloudflare", CAPTCHA % ("cloudflare", 403))),
+        "bunkerweb": (403, (HTML_TYPE,), BUNKERWEB, ("challenge", "bunkerweb", CAPTCHA % ("bunkerweb", 403))),
         "qrator status": (439, (HTML_TYPE,), "<p>blocked</p>", ("challenge", "qrator", CAPTCHA % ("qrator", 439))),
         "shell": (404, (HTML_TYPE,), HN_SHELL, ("status", None, "URL HTTP status refused: 404")),
         "undecodable": (403, (("Content-Type", "text/html; charset=iso-2022-kr"), marked), CLOUDFLARE,
