@@ -457,6 +457,8 @@
     do node = childBefore(node); while (node && node.nodeType !== 1);
     return node;
   };
+  // The library asks an element without a parent for its place too. As in browsers, it is then its own only sibling.
+  adapter.getSiblings = node => node.parentNode ? getChildren(node.parentNode) : [node];
   const placeInParent = element => {
     childList(element.parentNode, true);
     const list = element.parentNode[LIVE].elements.state.fresh();
