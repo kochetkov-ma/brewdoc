@@ -408,7 +408,7 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
 
 @pytest.mark.parametrize('script,expected', [
     pytest.param('\nnew RTCPeerConnection()', cause('browser_function', 'RTCPeerConnection', 'cdn.test', 2), id='missing-function'),
-    pytest.param('\nconsole.error(new Error());(1e4).toLocaleString("de")', cause('browser_function', 'Intl.NumberFormat', 'cdn.test', 2), id='language-without-formats'),
+    pytest.param('\nconsole.error(new Error());(1e4).toLocaleString("ar")', cause('browser_function', 'Intl.NumberFormat', 'cdn.test', 2), id='language-without-formats'),
     pytest.param('"use strict";Array.own=1;Object.defineProperty(Array.prototype,"map",{value:1})', None, id='built-ins-changed'),
     pytest.param('\nnew XPathEvaluator().createExpression("//p")', cause('browser_function', 'XPathEvaluator', 'cdn.test', 2), id='path-refused-by-our-code'),
     pytest.param('\nwindow.showOpenFilePicker()', cause('browser_function', 'showOpenFilePicker', 'cdn.test', 2), id='missing-member-of-window'),
