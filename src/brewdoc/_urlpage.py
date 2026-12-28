@@ -57,8 +57,8 @@ _WAITING = re.compile(
 _WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "warten", "chargement", "patienter", "espere",
                   "aguarde", "загр", "подождите")
 _NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript", "script", "style", "template", "textarea"))
-# Scripts may change fewer parts than this if they add so many times more.
-_FEW_PARTS, _GROWTH = 10, 20
+# A page of fewer words and marks than this may be a mere shell.
+_FEW_PARTS = 10
 # So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
@@ -81,6 +81,7 @@ _NOSCRIPT_BLOCKS = ":is({0}):not(:has({0}))".format("h1, h2, h3, h4, p, li, dt, 
 _NOSCRIPT_NOTES = (*_NO_JAVASCRIPT, "javascript is disabled")  # Noscript blocks holding these drop.
 # A page that forwards within 5 seconds and shows less text than this holds nothing but the forwarding.
 _FORWARD_TEXT_LIMIT = 300
+_LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
 _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
                       re.ASCII | re.IGNORECASE | re.DOTALL)
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
@@ -171,10 +172,13 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
         return False, False
     if after == parts(static, before_styles, True)[0]:
         return None, loading
-    rest, had = iter(after), parts(static, before_styles, False)[0]
-    # A page of a few words without a number, such as a breadcrumb that scripts translate, is a shell beside its content.
-    return (all(part in rest for part in had) or len(had) < _FEW_PARTS and len(after) >= _GROWTH * len(had)
-            and not any(map(str.isdigit, "".join(had)))), loading
+    rest = iter(after)
+    return all(part in rest for part in parts(static, before_styles, False)[0]), loading
+
+
+def _says_little(parts: list[str]) -> bool:
+    """Tell a few words without a number or table cell, such as a breadcrumb or a site name, from content."""
+    return len(parts) < _FEW_PARTS and "<cell>" not in parts and not any(map(str.isdigit, "".join(parts)))
 
 
 def _base_node(parser):
@@ -228,10 +232,26 @@ def _only_forwards(parser) -> bool:
     return parser.body is None or len(" ".join(parser.body.text(separator=" ").split())) < _FORWARD_TEXT_LIMIT
 
 
-def _script_redirect(pages: list[str], url: str, target: str) -> bool:
-    """Tell whether scripts sent the reader of a nearly empty page to a checked address of the same site."""
-    return (_request_key(target)[0] == _request_key(url)[0]
-            and all(_only_forwards(htmltext.LexborHTMLParser(html)) for html in pages))
+def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, bool]:
+    """Tell whether to follow scripts to a checked address of the same site, and whether that leaves words behind.
+    Words count unless they say that something loads or that the page leads on."""
+    if _request_key(target)[0] != _request_key(url)[0]:
+        return False, False
+    words = False
+    for html in pages:
+        parser = htmltext.LexborHTMLParser(html)
+        if not _only_forwards(parser):
+            return False, False
+        nodes = list(_page_nodes(parser.body)) if parser.body is not None else []
+        leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
+        said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
+                if node.tag == "img" or node.tag == "-text" and not _is_waiting(node) and not (leads and (
+                    _LEADS_ON.search(node.text()) or any(parent.tag == "a" for parent in htmltext._ancestors(node))))]
+        parts = _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
+        if not _says_little(parts):
+            return False, False
+        words = words or bool(parts)
+    return True, words
 
 
 def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
@@ -324,8 +344,11 @@ def _lacks_text(snapshot: bytes) -> bool:
     return not any(char.isalnum() for _kind, lines, _prefix in blocks for char in str(lines or ""))
 
 
-def _no_text_refusal(html: str, *, rendered: bool) -> BrewdocError:
-    """Refuse a page without text, naming its scripts when they exist and did not run."""
+def _no_text_refusal(html: str, *, rendered: bool, site: str | None = None) -> BrewdocError:
+    """Refuse a page without text, naming the site that its scripts opened, or its scripts when they did not run."""
+    if site:
+        return _error("URL page has no readable text and its script opens another address: %s", "no_readable_text",
+                      BrewdocError, site)
     waiting = not rendered and _runnable_scripts(html)
     return _error("URL page has no readable text without its scripts" if waiting
                   else "URL page has no readable text", "no_readable_text")

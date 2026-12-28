@@ -8,9 +8,10 @@ from collections import Counter
 from collections.abc import Iterator
 
 from brewdoc import htmltext
-from brewdoc._urlnotice import _AMOUNT, _near_cookies, _read_notice, _text_of
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area, _page_body,
-                              _page_nodes, _page_units, _snapshot)
+from brewdoc._urlnotice import (_AGREE, _AMOUNT, _COOKIES, _NOTICE_WORDS, _WORD, _near_cookies, _read_notice,
+                                 _text_of)
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area,
+                              _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
 from brewdoc.common import BrewdocError
 
 _MARK = re.compile(r"<\w+>")
@@ -29,6 +30,8 @@ _SHORT = 8
 _GROWTH = 10
 # A summary with more words than this can be a whole article, which a tenth of its words cannot replace.
 _WHOLE = 100
+# A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
+_OUTGROWN, _BARRIER = 20, 400
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -171,6 +174,28 @@ def _shell_content(static: str) -> tuple[str, str] | None:
             return page, "initial_html_content_fallback"
     summary = _embedded_snapshot(static)
     return (summary, "embedded_data") if summary else None
+
+
+def shows_barrier(page: bytes, url: str) -> bool:
+    """Tell whether a page stands in the way of content: a notice, an error, a login or a demand for another browser."""
+    notice, rest, errors = _read_notice(page, url)
+    if rest is None or notice:
+        return notice is not None
+    texts = [_text_of(node) for node in rest]
+    text = " ".join(texts)
+    size = len(_WORD.findall(text))
+    return not text or size <= _BARRIER and bool(
+        errors or _page_body(page).css_first('input[type="password" i]') or any(map(_SIGN_IN.match, texts))
+        or _OLD_BROWSER.search(text)
+        or size <= _NOTICE_WORDS and _COOKIES.search(text) and _AGREE.search(text) and not _AMOUNT.search(text))
+
+
+def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
+    """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
+    page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
+    had = _page_parts(*_snapshot(static, final_url, sheets=before_styles and before_styles.copy()))[0]
+    return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
+            and not shows_barrier(page, route_url))
 
 
 def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:

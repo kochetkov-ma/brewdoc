@@ -48,7 +48,7 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. An address that repeats, and a step from `https` to `http`, are refused. When a script opens another page of the same site and its own page shows under 300 characters, that also counts as a redirect. In all other cases, or if the new page cannot be converted, the page before it is converted as `partial`.
+BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. An address that repeats, and a step from `https` to `http`, are refused. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` is another host) and the page shows only a loading text, a note that it leads on, or under ten words without a number. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails or shows only a login, an error or a notice. If words of the page give way, the result is `partial` too. If an empty page is not followed, it is refused, and `reason` names the other site.
 
 ## When a page is refused
 
@@ -65,6 +65,7 @@ BrewDoc follows up to 10 redirects, by the server or by a page that only forward
 | `URL document does not match its media type` | The server names the wrong format | Download the file, give it the right ending and convert it |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Empty page, only menus, forms and pictures, or its scripts do not work here | Check the address in a browser |
+| `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 | `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert the file |

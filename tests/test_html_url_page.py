@@ -587,7 +587,7 @@ def test_script_gain_counts_every_part_a_reader_had():
         "sign lost": ("<p>Oslo \u22125 degrees</p>", "<p>Oslo 5 degrees</p>", (False, False)),
         "currency changed": ("<p>Fare 25 \u20ac</p>", "<p>Fare 25 $</p>", (False, False)),
         "dash filled": ("<p>Fare: -</p>", "<p>Fare: 25 \u20ac</p>", (True, False)),
-        "few words translated": ("<p>Shop Home</p>", "<p>Loja</p>" + "<p>Kettle 25 EUR</p>" * 20, (True, False)),
+        "few words translated": ("<p>Shop Home</p>", "<p>Loja</p>" + "<p>Kettle 25 EUR</p>" * 20, (False, False)),
         "number among few words lost": ("<p>Fare 25</p>", "<p>word</p>" * 60, (False, False)),
         "unusable base": (CONTACT, '<base href="ftp://a.test/">' + filled, (False, False))}
     # WHEN each pair is compared

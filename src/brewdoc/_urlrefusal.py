@@ -99,6 +99,8 @@ REASONS = {
     "JavaScript limit or safety rule stopped the page": _NO_SCRIPTS,
     "JavaScript capture failed": _NO_SCRIPTS,
     "URL page has no readable text": "The page is empty, or holds only menus, forms or images without a description.",
+    "URL page has no readable text and its script opens another address: %s":
+        "BrewDoc does not follow that step by itself. Convert the other address if you trust it.",
     "URL page has no readable text without its scripts": "Retry with --render-js always.",
 }
 _STATUSES = {

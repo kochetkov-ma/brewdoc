@@ -60,6 +60,7 @@ def test_short_page_keeps_its_text_whatever_the_engine_reports(monkeypatch, scri
 def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
     # GIVEN short pages, each with what its scripts made of it and how they ended
     place, link = "<div class=list></div>", "<p>See <a href=%s>the fares</a>.</p><div class=list>%s</div>"
+    few = "<main><p>Museum closed until spring</p><div id=more></div></main>"
     table = {
         "filled": (CONTACT, FILLED, {}, ("settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "nothing added": (CONTACT, CONTACT, {}, KEPT), "failed": (CONTACT, CONTACT, {"errors": ["script_execution_failed"]}, (
@@ -73,6 +74,13 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
         "label under a text": (CONTACT, FILLED.replace("</p></div>", "</p><p>Loading...</p></div>"), {}, (
             "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE + "\n\nLoading...")),
         "old browser": (CONTACT, OUTDATED, {}, DOUBT),
+        "few words outgrown": (few, "<main><p>Loja</p>%s</main>" % ("<p>Kettle 25 EUR</p>" * 40), {}, (
+            "partial", "javascript_dom", [UNSURE], "Loja" + PRICE * 40)),
+        **{name: (few, "<main>%s</main>" % text, {}, ("partial", "static_html", [UNSURE], "Museum closed until spring")) for name, text in {
+            "few words for consent": "<p>We use cookies to improve this site. Accept or reject them.</p>" * 12,
+            "few words for a login": "<h1>Login</h1><p>%s</p><input type=password>" % ("word " * 120),
+            "few words for a sign in": "<p>Sign in to go on.</p><p>%s</p>" % ("word " * 120),
+            "few words for an error": "<h1>Something went wrong</h1><p>%s</p>" % ("word " * 120)}.items()},
         "link lost": (link % ("/a.pdf", ""), link % ("'javascript:void(0)'", "New"), {}, (
             "partial", "static_html", [UNSURE], "See [the fares](https://site.test/a.pdf).")),
         "closed answer": ("<details><summary>How long?</summary><p>30 days.</p></details>" + place,

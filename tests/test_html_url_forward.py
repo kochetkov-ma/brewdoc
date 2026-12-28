@@ -234,6 +234,8 @@ def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
 
 
 APP = SITE + "/app.js"
+PARTIAL = ". Partial page capture. Some content may be missing."
+OPENS = EMPTY + " and its script opens another address: "
 NAMELESS = {APP: ok((("Content-Type", "text/javascript"),), b"function go(){location.href='/docs/next'}")}
 
 
@@ -249,6 +251,7 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
     gone = {"status": 404, "headers": (("Content-Type", "text/html"),), "entity": b"gone", "body": b"gone"}
     note = "<main><p>One moment</p><div id=more></div></main>"
     long = "<main><p>%s</p><p>Loading...</p></main>" % ("word " * 60)
+    stubs = {"%s/%d" % (SITE, index): leaving("location='/%d'" % (index + 1), note) for index in range(10)}
     table = {
         "at once": ({START: leaving("go()"), NEXT: story}, (0, None, CONVERTED, 1, [START, APP, NEXT])),
         "handler in mixed case": ({START: page_hop("<script src=/app.js></script><body onLoad=go()></body>"), NEXT: story},
@@ -258,16 +261,65 @@ def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monk
         "twice": ({START: leaving("go()"), NEXT: leaving("location='/docs/third'"), THIRD: story},
                   (0, None, CONVERTED, 2, [START, APP, NEXT, APP, THIRD])),
         "back": ({START: leaving("go()"), NEXT: leaving("location='/docs/'", note.replace("One moment", "The ferry leaves at 9."))},
-                 (0, None, CONVERTED + ". Partial page capture. Some content may be missing.", 1, [START, APP, NEXT, APP])),
+                 (0, None, CONVERTED + PARTIAL, 1, [START, APP, NEXT, APP])),
         "to itself": ({START: leaving("location.reload()")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
-        "to another site": ({START: leaving("location='https://other.test/'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "only its query": ({START: leaving("location.search='?page=2'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "only its path": ({START: leaving("location.pathname='/docs/next'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "to another site": ({START: leaving("location='https://other.test/a?token=secret'")}, (
+            1, "no_readable_text", OPENS + "https://other.test", 0, [START, APP])),
+        "to a private address": ({START: leaving("location='https://intranet.test/'")}, (
+            1, "no_readable_text", OPENS + "https://intranet.test", 0, [START, APP])),
+        "to a private address by HTTP": ({START: leaving("go()", note), NEXT: moved("https://intranet.test/")}, (
+            0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT, "https://intranet.test/"])),
+        "to plain HTTP": ({START: leaving("location='http://site.test/docs/next'")}, (
+            1, "no_readable_text", OPENS + "http://site.test", 0, [START, APP])),
+        "too long": ({START: leaving("onload=()=>{document.body.innerHTML='<p>The ferry leaves at 9.</p>';location='/'+'a'.repeat(2e7)}")}, (
+            0, None, CONVERTED + PARTIAL, 0, [START, APP])),
+        "eleven stubs": (stubs | {START: leaving("location='/0'")}, (
+            0, None, CONVERTED + PARTIAL, 10, [START, APP, *(url for stub in stubs for url in (stub, APP))])),
         "to a missing page": ({START: leaving("go()"), NEXT: gone},
                               (1, "status", "URL HTTP status refused: 404", 1, [START, APP, NEXT])),
         "to a missing page from a note": ({START: leaving("go()", note), NEXT: gone}, (
-            0, None, CONVERTED + ". Partial page capture. Some content may be missing.", 0, [START, APP, NEXT])),
+            0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
         "from a page with text": ({START: leaving("go()", long), NEXT: story}, (
-            0, None, CONVERTED.replace("1 text", "2 text") + ". Partial page capture. Some content may be missing.", 0, [START, APP]))}
+            0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP]))}
     # WHEN plain URL conversion runs their scripts
     found, expected = outcomes(table, lambda pages: followed(monkeypatch, START, NAMELESS | pages))
     # THEN only an empty page leads on, by the rules of a redirect, and a failed step costs nothing
     assert found == expected, "a stub that forwards by script must not pass for the document"
+
+
+HOURS = "<main><table><tr><td>Mon</td><td>9-17</td></tr></table></main>"
+SIGN_IN = "<main><h1>Login</h1><form><p>Your account</p><input type=password></form></main>"
+OLD = "<main><h1>Your browser is not supported</h1><p>Please install another one.</p></main>"
+
+
+@native_supported
+def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_page(monkeypatch):
+    # GIVEN short pages with words of their own whose scripts open a page of the same site
+    museum, closed = "<main><p>Museum opens at 9, tickets 12 EUR, tram 4.</p></main>", "<main><p>Museum closed until spring</p></main>"
+    wait = "<main><p>You will be redirected in 5 seconds</p></main>"
+    kept, both = ("partial", 0, "Museum closed until spring"), [START, APP, NEXT]
+    table = {
+        "numbers": (museum, STORY, ("partial", 0, "Museum opens at 9, tickets 12 EUR, tram 4."), [START, APP]),
+        "numbers beside a note": (museum.replace("</p>", "</p><p>You are being redirected</p>"), STORY,
+                                  ("partial", 0, "Museum opens at 9, tickets 12 EUR, tram 4.\n\nYou are being redirected"), [START, APP]),
+        "table": (HOURS, STORY, ("partial", 0, "| Mon | 9-17 |\n| --- | --- |"), [START, APP]),
+        "login": (closed, SIGN_IN, kept, both), "old browser": (closed, OLD, kept, both),
+        "error": (closed, "<h1>Something went wrong</h1><p>Our team was told about it.</p>", kept, both),
+        "content": (closed, STORY, ("partial", 1, TEXT.strip()), both),
+        "note with a link": ("<main><p>If you are not redirected, <a href=/docs/next>click here</a></p></main>", STORY, ("static", 1, TEXT.strip()), both),
+        "only forwards": (wait, STORY, ("static", 1, TEXT.strip()), both)}
+
+    def follow(body, target):
+        """Return state, hops and text of one start page, and what was requested."""
+        with monkeypatch.context() as patch:
+            seen = wire(patch, NAMELESS | {START: leaving("go()", body.replace("</main>", "<div id=more></div></main>")), NEXT: page_hop(target)})
+            _code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True)
+        acquisition = receipt["acquisition"]
+        return (acquisition["capture_status"], acquisition["redirect_count"], readable_markdown(markdown).strip()), seen
+
+    # WHEN plain URL conversion runs their scripts
+    found, expected = outcomes({name: (body, target, (state, seen)) for name, (body, target, state, seen) in table.items()}, follow)
+    # THEN only a few words give way, only to content, and the receipt names the doubt
+    assert found == expected, "a login page must not replace what the reader came for"

@@ -37,9 +37,8 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acqui
                               _failed_startup, _html_syntax, _lacks_text,
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
-                              _script_redirect,
-                              _sheet_url, _shows_loading, _snapshot)
-from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for
+                              _script_redirect, _sheet_url, _shows_loading, _snapshot)
+from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for, outgrown, shows_barrier
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
@@ -695,6 +694,16 @@ def _next_hop(current: str, location: str, redirects: list[str], status: int) ->
     return target
 
 
+def _site_of(address: str, current: str) -> str | None:
+    """Name another address that a script opened by scheme and host, because the rest may hold a secret."""
+    try:
+        target = _validate_url(address)
+    except (BrewdocError, ValueError):
+        return None
+    parts = urlsplit(target)
+    return None if _request_key(target) == _request_key(current) else "%s://%s" % (parts.scheme, parts.hostname)
+
+
 def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
     """Return the target of a page that only forwards, where the HTML parser is available."""
     if not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None:
@@ -915,7 +924,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     suffix = ".html"
     stage = "timeout"
     final_url = None
-    followed = None
+    followed = opened = None
+    words_before = bool(_sent and _sent["words"])  # Scripts left words behind to come here.
     connections = _sent["budget"]["connections"] if _sent else _Connections()
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections}
     try:
@@ -1100,15 +1110,17 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
                 if (left := capture.get("left") or ""):
+                    opened = _site_of(left, final_url)
                     states = [static, capture["html"], (capture.get("fullest") or capture)["html"]]
                     with contextlib.suppress(URLPolicyError):  # An address that repeats or is not allowed leaves this page.
                         target = _next_hop(final_url, left, [*redirects], acquisition["http_status"])
-                        if _script_redirect(states, final_url, target):
+                        follow, words = _script_redirect(states, final_url, target)
+                        if follow:
                             followed = _run_url(
                                 target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
                                 body_only=body_only, links=links, _sent={
                                     "requested": requested, "started": started, "budget": budget,
-                                    "redirects": (*redirects, final_url)})
+                                    "redirects": (*redirects, final_url), "words": words or words_before})
                     if followed and not followed[0]:
                         return followed
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
@@ -1161,7 +1173,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if check.kind != "shell":
                         acquisition["challenge"] = check.kind
                     doubt = gain is False or loading or unanswered or gain is None and not _quiet(acquisition)
-                    if not gain:
+                    if not gain and not (gain is False and check.kind is None and outgrown(
+                            static, source, final_url, route_url, styles, rendered_styles)):
                         source, check, snapshot_kind = static, PageCheck(), "static_html"
                     if doubt:
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
@@ -1196,6 +1209,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 if not (content := _shell_content(static)):
                     if implicit and acquisition["engine"] is None:
                         raise _error("URL page needs JavaScript and the engine is unavailable", "prerequisites")
+                    if opened:
+                        raise _no_text_refusal(source, rendered=True, site=opened)
                     raise _page_refusal(check.kind, acquisition["http_status"],
                                         rendered=acquisition["engine"] is not None)
                 source, snapshot_kind = content
@@ -1209,7 +1224,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             snapshot, base = _snapshot(source, final_url, sheets=styles, scripting=scripted,
                                        route_url=route_url if scripted else None)
             if _lacks_text(snapshot):
-                raise _no_text_refusal(source, rendered=acquisition["engine"] is not None)
+                raise _no_text_refusal(source, rendered=acquisition["engine"] is not None, site=opened)
+            if words_before and shows_barrier(snapshot, route_url):
+                raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
+                             "a notice or a login")
             if scripted and _shows_loading(snapshot):
                 acquisition["capture_status"] = "partial"
                 acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")
@@ -1221,6 +1239,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             elif styles is not None:
                 _record_partial(acquisition, "stylesheet_unavailable")
             acquisition["effective_base_url"] = _display_url(base)
+        if words_before:
+            _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
         acquisition["snapshot"] = {"kind": snapshot_kind,
                                     "bytes": len(snapshot), "sha256": hashlib.sha256(snapshot).hexdigest()}
         acquisition["counts"]["requests"] = budget["accepted_requests"]

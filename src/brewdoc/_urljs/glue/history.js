@@ -80,7 +80,7 @@
         moveTo(next.hash, push);
       else if (!left) {
         left = true;
-        leftFor = next?.href ?? '';
+        leftFor = next && utf8Bytes(next.href) <= 8192 ? next.href : '';
         errors.push({ category: 'page_redirect_not_followed' });
       }
     };
