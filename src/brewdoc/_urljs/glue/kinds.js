@@ -78,9 +78,10 @@
     constructor(form) {
       if (form !== undefined) for (const field of fieldsOf(form)) {
         const kind = lowerCase(field.type ?? ''), name = field.name;
-        if (!name || field.disabled || field.localName === 'button' || matches(/^(?:button|file|image|reset|submit)$/, kind) ||
+        if (!name || field.disabled || field.localName === 'button' || matches(/^(?:button|image|reset|submit)$/, kind) ||
           matches(/^(?:checkbox|radio)$/, kind) && !field.checked) continue;
-        const values = field.localName === 'select' ? field.selectedOptions.map(option => option.value) : [field.value || (kind === 'checkbox' ? 'on' : '')];
+        const values = field.localName === 'select' ? field.selectedOptions.map(option => option.value)
+          : [kind === 'file' ? new File([], '') : field.value || (kind === 'checkbox' ? 'on' : '')];
         for (const value of values) this.append(name, value);
       }
     }

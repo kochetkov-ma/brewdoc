@@ -347,10 +347,15 @@ BODIES = {  # name: (body, content type that the page sets or null, content type
     "none": ("undefined", "null", None, ""),
     "empty-text": ("''", "null", TEXT, ""),
     "text": ("'Olá=1'", "null", TEXT, "Olá=1"),
+    "text-with-half-a-letter": ("'a\\ud800b\\udc00'", "null", TEXT, "a\ufffdb\ufffd"),
     "json": ("'{\"a\":1}'", "'application/json'", JSON, '{"a":1}'),
     "parameters": ("new URLSearchParams([['a','1 2'],['b','é&']])", "null",
                    "application/x-www-form-urlencoded;charset=UTF-8", "a=1+2&b=%C3%A9%26"),
     "form": (FORM, "null", "multipart/form-data; boundary={0}", FORM_BYTES),
+    "form-with-an-empty-file-field": (
+        "(()=>{const form=document.createElement('form');form.innerHTML='<input name=a value=1><input type=file name=b>';return new FormData(form)})()", "null",
+        "multipart/form-data; boundary={0}", '--{0}\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n--{0}\r\nContent-Disposition: form-data; '
+        'name="b"; filename=""\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--{0}--\r\n'),
     "blob": ("new Blob(['{}'])", "null", None, "{}"),
     "blob-with-type": ("new Blob(['{}'],{type:'application/json'})", "null", JSON, "{}"),
     "file-under-another-type": ("new File(['{}'],'a.txt',{type:'text/plain'})", "'application/json'", JSON, "{}"),
@@ -418,6 +423,23 @@ def test_worker_only_mentions_a_body_above_the_limit():
     # THEN all of them arrive, the larger ones without their bytes
     assert found == [("/%s?%d" % (name, over), True, size) for name in FULL for over, size in ((0, MIB), (1, None))], \
         "large bodies must fail alone and not end the page"
+
+
+RECORDS = {  # name: (script of the page, how the answer may be read, body)
+    "xhr-with-credentials": ("const x=new XMLHttpRequest();x.open('POST','/d');x.withCredentials=true;x.send('a')", "include", "YQ=="),
+    # The parts alone fit, but each of the 4,001 boundaries is longer than the text that it must differ from.
+    "form-grown-by-its-boundary": ("const f=new FormData();f.append('a','----FormBoundary'+'0'.repeat(500000));for(let i=0;i<4000;i++)f.append('a','');"
+                                   "fetch('/d',{method:'POST',body:f})", "same-origin", None),
+}
+
+
+@pytest.mark.parametrize("script,credentials,body", [pytest.param(*row, id=name) for name, row in RECORDS.items()])
+def test_worker_records_how_a_post_was_asked_for(script, credentials, body):
+    # GIVEN a page that sends one POST
+    # WHEN its worker writes the record
+    found = [(record["method"], record["credentials"], record["body_present"], record.get("body")) for record in worker_records("<p>0</p><script>%s</script>" % script)]
+    # THEN the record holds the wish to use a login, and only a body within the limit
+    assert found == [("POST", credentials, True, body)], "the parent must learn exactly what the page asked for"
 
 
 def test_every_kind_of_body_reaches_the_server_once_by_both_ways(monkeypatch):
