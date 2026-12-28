@@ -107,7 +107,8 @@ def test_url_cli_forwards_its_options_and_prints_exact_receipt_then_unicode(monk
         calls.clear()
         found[flags] = (cli.main(["--url", URL, *flags]), calls.copy(), capsys.readouterr().out)
     # THEN it is forwarded once and stdout preserves the exact result
-    options = {"timeout": 30.0, "sheets": None, "artifact_outputs": None, "article": False, "body_only": False, "links": True}
+    options = {"timeout": 30.0, "sheets": None, "artifact_outputs": None, "article": False, "body_only": False, "links": True,
+               "fetch_css": False, "allow_post": False, "user_agent": None}
     printed = json.dumps(RECEIPT, ensure_ascii=True, sort_keys=True) + "\n" + MARKDOWN
     assert found == {flags: (0, [(URL, None, options | changed)], printed) for flags, changed in MODES.items()}, \
         "URL CLI must preserve Unicode and the acquisition receipt"

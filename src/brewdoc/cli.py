@@ -101,10 +101,13 @@ def _timeout_seconds(value: str) -> float:
 
 
 def _user_agent(value: str) -> str:
-    """Refuse only what cannot stand in a request header, whose outer spaces do not count."""
-    if not (value.strip(" ") and value.isascii() and value.isprintable()):
-        raise argparse.ArgumentTypeError("must be printable ASCII text and not empty")
-    return value
+    """Validate an explicit client name as an argparse value."""
+    from brewdoc.htmlurl import _user_agent as validate_name
+
+    try:
+        return validate_name(value)
+    except BrewdocError as exc:
+        raise argparse.ArgumentTypeError("must be printable ASCII text and not empty") from exc
 
 
 def _artifact_assignments(assignments) -> dict[str, str] | None:
@@ -266,13 +269,12 @@ def _run_command(argv) -> int:
         from brewdoc.htmlurl import _DEFAULT_TIMEOUT, _run_url
 
         render_js = args.render_js or "implicit"
-        chosen = {"fetch_css": args.fetch_css, "allow_post": args.allow_post, "user_agent": args.user_agent}
         rc, line, markdown = _run_url(
             args.url, args.out, render_js=None if args.no_render_js or render_js == "never" else render_js,
             timeout=_DEFAULT_TIMEOUT if args.timeout is None else args.timeout,
             sheets=args.sheet, artifact_outputs=args.artifact, article=args.article,
-            body_only=args.body_only, links=args.links,
-            **{name: value for name, value in chosen.items() if value})
+            body_only=args.body_only, links=args.links, fetch_css=args.fetch_css,
+            allow_post=args.allow_post, user_agent=args.user_agent)
     elif not args.document:
         parser.print_usage()
         return EXIT_USAGE

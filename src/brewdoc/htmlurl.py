@@ -128,6 +128,14 @@ _CODINGS = {"": None, "identity": None, "none": None, "utf-8": None, "gzip": "gz
             "deflate": "deflate"}
 
 
+def _user_agent(value: str) -> str:
+    """Validate a client name and drop its outer spaces, as servers do, so that the page sees the same name."""
+    name = value.strip(" ") if type(value) is str else ""
+    if not re.fullmatch(r"[\x20-\x7e]+", name):  # Python's HTTP client writes a folded line break and a NUL.
+        raise BrewdocError("user_agent must be printable ASCII text")
+    return name
+
+
 def _timeout_seconds(value: int | float) -> float:
     """Validate a finite positive duration within the supported clock range."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -320,8 +328,8 @@ def _connect(url: str, address: str, deadline: float,
 class _Connections:
     """The client name, DNS answers and at most one idle connection per scheme and host of one capture."""
 
-    def __init__(self, user_agent: str | None = None):
-        self.user_agent, self.addresses, self.idle = user_agent or _USER_AGENT, {}, {}
+    def __init__(self):
+        self.user_agent, self.addresses, self.idle = _USER_AGENT, {}, {}
 
     def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
         """Return the idle connection of `origin`, unless its server ended it or sent something unasked."""
@@ -1005,9 +1013,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     followed = opened = None
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
     repeated = bool(_sent) and _sent["repeated"]  # A page on the way here asked for an answered POST again.
-    if type(user_agent) is str:
-        user_agent = user_agent.strip(" ")  # As servers read a header, so that the page sees the same name.
-    connections = _sent["budget"]["connections"] if _sent else _Connections(user_agent)
+    connections = _sent["budget"]["connections"] if _sent else _Connections()
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js),
@@ -1031,9 +1037,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             raise BrewdocError("fetch_css must be True or False")
         if type(allow_post) is not bool:
             raise BrewdocError("allow_post must be True or False")
-        # Python's HTTP client writes a folded line break and a NUL.
-        if user_agent is not None and not (type(user_agent) is str and re.fullmatch(r"[\x20-\x7e]+", user_agent)):
-            raise BrewdocError("user_agent must be printable ASCII text")
+        if user_agent is not None:
+            user_agent = connections.user_agent = _user_agent(user_agent)
         if sheets is not None or artifact_outputs:
             raise BrewdocError(LOCAL_ONLY)
         stage = "url"
