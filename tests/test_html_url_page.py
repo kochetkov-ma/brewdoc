@@ -1,5 +1,6 @@
 """What one page is, decided from its markup alone: tables of real page shapes without a request or a conversion."""
 
+import gc
 import sys
 import time
 
@@ -443,11 +444,13 @@ def executed_lines(html, judge):
         lines.append(event)
         return trace if frame.f_globals["__name__"].startswith("brewdoc.") else None
 
+    gc.disable()                    # else it closes generators that earlier tests left, and each adds a call
     sys.settrace(trace)
     try:
         judge("<body>" + html + APP)
     finally:
         sys.settrace(before)
+        gc.enable()
     return len(lines)
 
 
