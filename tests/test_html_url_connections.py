@@ -13,6 +13,7 @@ import threading
 import pytest
 
 from brewdoc import htmljs, htmlurl
+from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
@@ -371,6 +372,8 @@ REQUESTS = {  # name: (script, answers, text shown, what left)
     "own-site-redirect-out-and-back": (ask("/d", OWN), {A + "/d": hop(B + "/e"), B + "/e": hop(A + "/f", GRANT)}, "200 ok;",
                                        [("GET", A + "/d", OWN_SENT), ("GET", B + "/e", ANY | FROM_A), ("GET", A + "/f", ANY)]),
     "other-site-simple-headers": (ask(B + "/d", SIMPLE), {B + "/d": OPEN}, "200 ok;", [("GET", B + "/d", FROM_A | SIMPLE_SENT)]),
+    "other-site-form-content-type": (ask(B + "/d", "'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'"), {B + "/d": OPEN},
+                                     "200 ok;", [("GET", B + "/d", ANY | FROM_A | {"content-type": "application/x-www-form-urlencoded;charset=UTF-8"})]),
     "other-site-permitted": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): PERMIT, B + "/d": OPEN}, "200 ok;", [ASKED, WITH_CLIENT]),
     "other-site-permits-all": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *"),
                                                     B + "/d": OPEN}, "200 ok;", [ASKED, WITH_CLIENT]),
@@ -411,6 +414,23 @@ def test_page_request_leaves_with_exactly_the_headers_that_its_target_may_get(mo
     found = wire(monkeypatch, script, answers)
     # THEN the page gets what a browser would give it, and each question and hop is one counted request
     assert found == (text, sent, 1 + len(sent)), "own headers go to the own site, and elsewhere only after permission"
+
+
+FORM, PARTS = "application/x-www-form-urlencoded", "multipart/form-data"
+
+
+def test_only_plain_content_types_go_to_another_site_without_its_permission():
+    # GIVEN content types that a browser sends unasked, and others that it asks for first
+    unasked = [FORM, PARTS, "text/plain", "Text/PLAIN", "\ttext/plain ;charset=UTF-8", FORM + "; charset=UTF-8", PARTS + "; boundary=a-b_1",
+               "text/plain;", "text/plain;" + "a" * 117]
+    asked = ["", "application/json", "text/html", "text/plain2", "text/plain, text/plain", "text/plain charset=UTF-8", "text /plain",
+             "application/json; a=text/plain", PARTS + '; boundary="a"', "text/plain;a=(b)", "text/plain;a=b:c", "text/plain;a\n",
+             "text/plain;\x7f", "text/plain;" + "a" * 118, "text/pla\u0131n", "multipart/form-data\u00a0"]
+    # WHEN each is judged beside a header that always needs permission
+    found = {value: _needs_permission({"x-client": "web", "content-type": value}) for value in unasked + asked}
+    # THEN only the plain ones need none
+    assert found == {**dict.fromkeys(unasked, ["x-client"]), **dict.fromkeys(asked, ["content-type", "x-client"])}, \
+        "the type counts without its parameters, but unsafe or long values still need permission"
 
 
 NEVER = ["Cookie", "Cookie2", "Authorization", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",

@@ -29,7 +29,10 @@ _NO_CREDENTIAL = re.compile(r"\s*(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undef
 # Values that a browser sends to another site without asking it; every other header needs its permission.
 _LANGUAGE = re.compile(r"[0-9A-Za-z *,.;=-]{0,128}")
 _UNASKED = {"accept": re.compile(r"""[^"():<>?@\[\\\]{}]{0,128}"""), "accept-language": _LANGUAGE,
-            "content-language": _LANGUAGE}
+            "content-language": _LANGUAGE,
+            # Forms and plain text with any parameters, but no unsafe byte.
+            "content-type": re.compile(r"""(?=.{0,128}\Z)[ \t]*(?:application/x-www-form-urlencoded|multipart/form-data|text/plain)"""
+                                       r"""[ \t]*(?:;[^\x00-\x08\n-\x1f\x7f"():<>?@\[\\\]{}]*)?""", re.ASCII | re.I)}
 # WHATWG MIME Sniffing JavaScript MIME type essences.
 _SCRIPT_TYPES = frozenset({"application/ecmascript", "application/javascript", "application/x-ecmascript",
                            "application/x-javascript", "text/ecmascript", "text/javascript", "text/javascript1.0",
