@@ -309,15 +309,13 @@
       }
       send(body = null) {
         if (this.readyState !== 1) throw new TypeError('XHR not opened');
-        const post = String(this.method).toUpperCase() === 'POST';
-        const credentials = this.withCredentials, search = post && !allowPost;
+        const credentials = this.withCredentials, search = String(this.method).toUpperCase() === 'POST' && !allowPost;
         if (search && (typeof body !== 'string' || credentials !== false)) {
           note('request_method', 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           throw new TypeError('request_options_unsupported');
         }
         if (['GET', 'HEAD'].includes(String(this.method).toUpperCase())) body = null;  // As in browsers, none is sent.
-        if (!post && body !== null) throw new TypeError('only opened bodyless XHR supported');
         if (search && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
           note('request_header', '', here());
           errors.push({ category: 'request_headers_unsupported' });
@@ -327,8 +325,7 @@
         const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
-            credentials: !search && credentials ? 'include' : 'same-origin',
-            ...(post ? { body } : {}) }, search ? { with_credentials: credentials,
+            credentials: !search && credentials ? 'include' : 'same-origin', body }, search ? { with_credentials: credentials,
               headers_conflict: this.#headersConflict } : null, this.#base), response => {
             this.status = response.status; this.responseURL = response.url;
             this.responseHeaders = response.headers; this.change(2);
