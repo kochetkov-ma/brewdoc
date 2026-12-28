@@ -40,7 +40,7 @@ These fail as if they were switched off in a browser: `indexedDB`, `Worker`, loa
 
 ## Other languages
 
-Numbers, shares and the usual money look as in a browser in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Other formats, also dates in British English, show forms that nobody can misread:
+Numbers, percent and usual money look as in a browser in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Other formats, also British dates, show unmistakable forms:
 
 | A script formats | You get |
 |---|---|
@@ -70,7 +70,7 @@ A request that asks for cookies goes out without them. As in browsers, the page 
 
 These headers stop a request:
 
-- `Authorization`. An empty one, or one without a real value (`Bearer null`, `Bearer undefined`, `Basic null`, `token`), is only left out
+- `Authorization`. One without a value (empty, `Bearer null`, `Bearer undefined`, `Basic null`, `token`) is only left out
 - `Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
 - Headers for the connection, length, encoding or date, or for another method, such as `X-HTTP-Method-Override`
 - A name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
