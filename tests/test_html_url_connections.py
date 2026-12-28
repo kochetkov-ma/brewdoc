@@ -48,7 +48,7 @@ class Server:
 
     def __init__(self, monkeypatch, answers, addresses=None, late=None, tls=False):
         self.answers, self.addresses, self.late, self.tls = answers, addresses or {}, late or {}, tls
-        self.lookups, self.seen, self.sent, self.threads = [], [], [], []
+        self.lookups, self.seen, self.sent, self.bodies, self.threads = [], [], [], [], []
         self.unsettled = queue.Queue()
         monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
         monkeypatch.setattr(htmlurl, "_connect", self.connect)
@@ -81,12 +81,14 @@ class Server:
         with contextlib.suppress(OSError), stream, stream.makefile("rb") as reader:
             while line := reader.readline():
                 method, target, _ = line.decode().split()
-                headers = dict(http.client.parse_headers(reader).items())
+                lines = http.client.parse_headers(reader)
+                headers = {name: ", ".join(lines.get_all(name)) for name in lines}  # A header sent twice shows both values.
                 body = reader.read(int(headers.get("Content-Length", 0)))
                 self.unsettled.put(target)
                 self.seen.append((number, method, origin + target, headers["Connection"], len(body)))
                 sent = {key.lower(): value for key, value in headers.items()}
                 self.sent.append((method, origin + target, sent))
+                self.bodies.append(body)
                 # A table names an answer by address and cookie, by method and address, or by address alone.
                 keys = ((origin + target, sent.get("cookie")), (method, origin + target), origin + target)
                 reply = next((self.answers[key] for key in keys if key in self.answers), answer())
@@ -465,7 +467,8 @@ fetch('%s/plain')%s""" % (json.dumps(headers), site, site, site, SHOW)
 
 
 CHANGES = ["{method:'%s',body:'x=1'}" % method for method in ("POST", "PUT", "PATCH", "DELETE")] + [
-    "{method:'%s'}" % method for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT")]
+    "{method:'%s'}" % method for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT")] + [
+    "{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}}"]
 
 
 @native_supported
@@ -475,9 +478,13 @@ def test_request_with_a_body_or_a_changing_method_never_leaves(monkeypatch, site
     script = "".join("fetch('%s/%d',%s)%s" % (site, index, options, SHOW) for index, options in enumerate(CHANGES))
     permit = answer(b"ok", GRANT, "Access-Control-Allow-Methods: POST, PUT, PATCH, DELETE, OPTIONS")
     # WHEN the real engine and the real client run it
-    found = wire(monkeypatch, script, {"%s/%d" % (site, index): permit for index in range(len(CHANGES))})
-    # THEN nothing leaves but the request for the page
-    assert found == ("failed;" * len(CHANGES), [], 1), "a conversion must never change data on a server"
+    server, receipt, markdown = visit(monkeypatch, script, {"%s/%d" % (site, index): permit for index in range(len(CHANGES))})
+    acquisition = receipt["acquisition"]
+    # THEN nothing leaves but the request for the page, not even a question, and the receipt names each attempt as before
+    assert (readable_markdown(markdown), server.sent[1:], acquisition["counts"]["requests"], "post" in acquisition,
+            {error["category"] for error in acquisition["errors"]}, acquisition["error_count"]) == (
+        "failed;" * len(CHANGES) + "\n", [], 1, False, {"request_options_unsupported"}, len(CHANGES)), \
+        "a conversion must never change data on a server"
 
 
 @native_supported

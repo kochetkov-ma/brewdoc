@@ -1,0 +1,443 @@
+"""With --allow-post page scripts may send POST: each one once, only as its body and headers say, and named in the receipt."""
+
+import base64
+import json
+import re
+import time
+
+import pytest
+
+from brewdoc import htmljs, htmlurl
+from inspection_contract import readable_markdown
+from test_html_js_content import native_supported
+from test_html_timeout import _replace_worker
+from test_html_url import pdf_bytes
+from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, PRIVATE, Server, answer, hop
+
+pytestmark = native_supported
+MIB = 1048576
+C = "https://c.test"
+PAGE = """<html><body>%s<p id=shown></p><script>
+const requests=%s;
+const next=%s;
+const shown=[],show=(index,text)=>{shown[index]=text+';';document.querySelector('#shown').textContent=shown.join('')};
+Promise.all(requests.map(({url,...options},index)=>fetch(url,options).then(async reply=>show(index,(reply.status===200?'':reply.status+' ')+await reply.text()))
+  .catch(()=>show(index,'failed')))).then(()=>{if(next)location.href=next});
+</script></body></html>"""
+# This worker sends the records of the same page without an engine, so the host and network rows need no browser layer.
+STAND_IN = """
+import base64,json,re,sys
+from multiprocessing.connection import Connection
+from brewdoc import htmljs
+channel=Connection(int(sys.argv[1]))
+def tell(record):
+    channel.send_bytes(json.dumps(record).encode())
+def heard():
+    return json.loads(channel.recv_bytes())
+first=heard()
+requests,leads=(json.loads(re.search('^const %s=(.*);$'%name,first['source'],re.M)[1]) for name in ('requests','next'))
+shown='' if first.get('allow_post') is True else 'worker not told;'
+for index,asked in enumerate(requests):
+    body,headers=asked.get('body'),{name.lower():value for name,value in asked.get('headers',{}).items()}
+    if body is not None:
+        headers.setdefault('content-type','text/plain;charset=UTF-8')
+    tell({'kind':'request','request':{'id':index+1,'url':asked['url'],'route_url':first['url'],'method':asked.get('method','GET'),
+          'headers':headers,'mode':'cors','credentials':asked.get('credentials','same-origin'),'redirect':'follow','kind':'api',
+          'body_present':body is not None,**({} if body is None else {'body':base64.b64encode(body.encode()).decode()}),
+          **asked.get('record',{})}})
+    reply=heard()
+    shown+='failed;' if 'error' in reply else ('' if reply['status']==200 else '%s '%reply['status'])+reply['body']+';'
+tell({'kind':'result','result':{'html':first['source'].replace('<p id=shown></p>','<p>'+shown+'</p>'),'capture_status':'settled',
+      'first_cause':None,'errors':[],'error_count':0,'pending':{'requests':0,'timers':0,'modules':0,'promises':0,'jobs':False},
+      'counts':{'promise_jobs':0,'timer_callbacks':0},'engine':htmljs._ENGINE,'dom_bundle':htmljs._DOM_BUNDLE,
+      'soft_window_seconds':first['soft_window'],'unsupported':list(htmljs.OMISSIONS),**({'left':leads} if leads else {})}})
+"""
+WORKERS = {"host": lambda monkeypatch: _replace_worker(monkeypatch, STAND_IN), "page": lambda monkeypatch: None}
+both_workers = pytest.mark.parametrize("worker", WORKERS)
+
+
+def html(source):
+    """Return the raw answer with one page."""
+    return answer(source.encode()).replace(b"text/plain", b"text/html", 1)
+
+
+def page(*requests, text="", leads=""):
+    """Return the raw answer with a page that sends these requests at once and then may lead on."""
+    return html(PAGE % (text, json.dumps(requests), json.dumps(leads)))
+
+
+def post(url, body=None, kind=None, **options):
+    """Return one POST of a page, with the content type and other options that the page chose."""
+    return {"url": url, "method": "POST", **({} if body is None else {"body": body}),
+            **({"headers": {"Content-Type": kind}} if kind else {}), **options}
+
+
+def capture(monkeypatch, worker, answers, url=A + "/", allowed=True, **options):
+    """Render one page, by default with POST allowed; return the server, exit code, receipt and the text or the refusal."""
+    WORKERS[worker](monkeypatch)
+    server = Server(monkeypatch, answers)
+    code, receipt, markdown = htmlurl._run_url(url, **{"render_js": "always", "body_only": True} | ({"allow_post": True} if allowed else {}) | options)
+    assert server.finished(), "every connection must end with the capture"
+    return server, code, receipt, readable_markdown(markdown).strip() or receipt["reason"]
+
+
+def requested(server):
+    """Return method, address, headers and body of all that left after the first page."""
+    return [(method, url, {name: value for name, value in headers.items() if name not in CLIENT}, body)
+            for (method, url, headers), body in list(zip(server.sent, server.bodies, strict=True))[1:]]
+
+
+def outcome(monkeypatch, worker, requests, answers):
+    """Return the text of a page after its requests, all that left, and what the receipt counts."""
+    server, _, receipt, text = capture(monkeypatch, worker, {A + "/": page(*requests), **answers})
+    return text, requested(server), receipt["acquisition"].get("post"), receipt["acquisition"]["counts"]["requests"]
+
+
+TEXT, JSON = "text/plain;charset=UTF-8", "application/json"
+
+
+def sent(url, body=b"", kind=TEXT, **headers):
+    """Return the exact POST that must reach a server."""
+    return ("POST", url, ANY | FROM_A | {"content-length": str(len(body)), "content-type": kind} | headers, body)
+
+
+def asked(url, names="content-type"):
+    """Return the exact question that comes before a POST to another site."""
+    return ("OPTIONS", url, ANY | FROM_A | {"access-control-request-method": "POST", "access-control-request-headers": names}, b"")
+
+
+def tally(count, unsent, *places):
+    """Return the exact entry of the receipt."""
+    return {"sent": count, "not_sent": unsent, "destinations": [{"host": host, "path": path} for host, path in places]}
+
+
+def allow(names):
+    """Return the raw answer that permits a page of the first site these headers."""
+    return answer(b"", GRANT, "Access-Control-Allow-Headers: " + names, status="204 No Content")
+
+
+OWN_D, OTHER_D = ("a.test", "/d"), ("b.test", "/d")
+NAMED = answer(b"ok", GRANT, "Access-Control-Allow-Credentials: true", "Set-Cookie: session=1; Secure")
+INCLUDE = {"credentials": "include"}
+SENT = {  # name: (requests of the page, answers, (text shown, what left, receipt))
+    "nothing": ([{"url": "/d"}], {}, ("ok;", [("GET", A + "/d", ANY, b"")], tally(0, 0))),
+    "own-site-json": ([post("/d", "{}", JSON)], {}, ("ok;", [sent(A + "/d", b"{}", JSON)], tally(1, 0, OWN_D))),
+    "other-site-text": ([post(B + "/d", "a=1")], {B + "/d": OPEN}, ("ok;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
+    "other-site-json": ([post(B + "/d", "{}", JSON)], {("OPTIONS", B + "/d"): allow("Content-Type"), B + "/d": OPEN},
+                        ("ok;", [asked(B + "/d"), sent(B + "/d", b"{}", JSON)], tally(1, 0, OTHER_D))),
+    "other-site-own-header": ([post(B + "/d", "a=1", headers={"X-Client": "web"})], {
+        ("OPTIONS", B + "/d"): allow("X-Client"), B + "/d": OPEN},
+        ("ok;", [asked(B + "/d", "x-client"), sent(B + "/d", b"a=1", **{"x-client": "web"})], tally(1, 0, OTHER_D))),
+    "other-site-refuses-json": ([post(B + "/d", "{}", JSON)], {("OPTIONS", B + "/d"): allow("X-Client"), B + "/d": OPEN},
+                                ("failed;", [asked(B + "/d")], tally(0, 1))),
+    "other-site-answers-nobody": ([post(B + "/d", "a=1")], {}, ("failed;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
+    "with-credentials": ([post(B + "/d", "a=1", **INCLUDE), post(B + "/d", "a=2", **INCLUDE)], {B + "/d": NAMED},
+                         ("ok;ok;", [sent(B + "/d", b"a=1"), sent(B + "/d", b"a=2")], tally(2, 0, OTHER_D))),
+    "with-credentials-for-everybody": ([post(B + "/d", "a=1", **INCLUDE)], {B + "/d": answer(b"ok", "Access-Control-Allow-Origin: *")},
+                                       ("failed;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
+    "error-status": ([post("/d", "a=1")], {A + "/d": answer(b"no", status="422 Unprocessable Content")},
+                     ("422 no;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
+    "same-one-twice": ([post("/d", "a=1"), post("/d#top", "a=1")], {}, ("ok;ok;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
+    "same-one-after-a-failure": ([post("/d", "a=1"), post("/d", "a=1")], {A + "/d": None},
+                                 ("failed;failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
+    "same-one-after-a-refusal": ([post(B + "/d", "{}", JSON)] * 2, {}, ("failed;failed;", [asked(B + "/d")], tally(0, 1))),
+    "same-one-with-less-right-to-read": (
+        [post(B + "/d", "a=1"), post(B + "/d", "a=1", **INCLUDE)], {B + "/d": answer(b"ok", "Access-Control-Allow-Origin: *")},
+        ("ok;failed;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
+    "other-body-address-header-or-method": (
+        [post("/d", "a=1"), post("/d", "a=2"), post("/d?b", "a=1"), post("/d", "a=1", headers={"X-Client": "web"}), {"url": "/d"}], {},
+        ("ok;" * 5, [sent(A + "/d", b"a=1"), sent(A + "/d", b"a=2"), sent(A + "/d?b", b"a=1"),
+                         sent(A + "/d", b"a=1", **{"x-client": "web"}), ("GET", A + "/d", ANY, b"")], tally(4, 0, OWN_D))),
+    "several-places": (
+        [post(B + "/z", "a=1"), post("/d?key=1", "a=1"), post("/d?key=2", "a=1"), post(C + "/d", "{}", JSON), post(B + "/z", "a=2")],
+        {B + "/z": OPEN}, ("ok;ok;ok;failed;ok;", [
+            sent(B + "/z", b"a=1"), sent(A + "/d?key=1", b"a=1"), sent(A + "/d?key=2", b"a=1"), asked(C + "/d"), sent(B + "/z", b"a=2")],
+            tally(4, 1, ("b.test", "/z"), OWN_D))),
+}
+
+
+@both_workers
+@pytest.mark.parametrize("requests,answers,expected", [pytest.param(*row, id=name) for name, row in SENT.items()])
+def test_allowed_post_leaves_once_with_exactly_its_own_bytes(monkeypatch, worker, requests, answers, expected):
+    # GIVEN a page that sends these requests, and servers that permit, refuse or break off
+    # WHEN it is rendered with POST allowed
+    text, left, counted, total = outcome(monkeypatch, worker, requests, answers)
+    # THEN each different POST leaves once, after a question only where a browser asks one, and the receipt counts it
+    assert (text, left, counted, total) == (*expected, 1 + len(expected[1])), "a server must see what a browser sends, and never twice"
+
+
+SCRIPT = answer(b"window.ready=1").replace(b"text/plain", b"text/javascript")
+AFTER = {"url": "/after"}  # The other content of the page.
+GOT = ("GET", A + "/after", ANY, b"")
+LIMIT = [post("/0", "a"), *[post("%s/%d" % (B, index), "{}", JSON) for index in range(37)]]
+FAILS_ALONE = {  # name: (requests before the other content, answers, (text shown before it, what left before it, sent, destinations))
+    "redirect-inside": ([post("/d", "a=1")], {A + "/d": hop("/e")}, ("failed;", [sent(A + "/d", b"a=1")], 1, [OWN_D])),
+    "redirect-that-keeps-the-body": ([post("/d", "a=1")], {A + "/d": hop(B + "/e").replace(b"302 Found", b"307 Temporary Redirect"), B + "/e": OPEN},
+                                     ("failed;", [sent(A + "/d", b"a=1")], 1, [OWN_D])),
+    "cookie-header": ([post("/d", "a=1", headers={"Cookie": "a=1"})], {}, ("failed;", [], 0, [])),
+    "login-header": ([post("/d", "a=1", headers={"Authorization": "Bearer abc"})], {}, ("failed;", [], 0, [])),
+    "other-port": ([post(A + ":8443/d", "a=1")], {}, ("failed;", [], 0, [])),
+    "connection-closed-early": ([post("/d", "a=1")], {A + "/d": None}, ("failed;", [sent(A + "/d", b"a=1")], 1, [OWN_D])),
+    "body-above-the-limit": ([post("/d", "a" * MIB), post("/d", "a" * (MIB + 1))], {},
+                             ("ok;failed;", [sent(A + "/d", b"a" * MIB)], 1, [OWN_D])),
+    "request-above-the-limit": (
+        [*LIMIT, post("/late", "a")], {address: reply for index in range(37) for address, reply in (
+            (("OPTIONS", "%s/%d" % (B, index)), allow("Content-Type")), ("%s/%d" % (B, index), OPEN))},
+        ("ok;" * 38 + "failed;", [sent(A + "/0", b"a"), *[line for index in range(37) for line in (
+            asked("%s/%d" % (B, index)), sent("%s/%d" % (B, index), b"{}", JSON))]], 38,
+         [("a.test", "/0"), *[("b.test", "/%d" % index) for index in range(37)]])),
+    **{"method-" + method.lower(): ([post("/d", "a=1", method=method)], {}, ("failed;", [], 0, []))
+       for method in ("PUT", "PATCH", "DELETE")},
+}
+
+
+@both_workers
+@pytest.mark.parametrize("requests,answers,expected", [pytest.param(*row, id=name) for name, row in FAILS_ALONE.items()])
+def test_post_that_fails_costs_the_page_nothing_else(monkeypatch, worker, requests, answers, expected):
+    # GIVEN a page that asks for something forbidden, broken or too large and then loads its other content
+    # WHEN it is rendered with POST allowed
+    text, left, counted, _ = outcome(monkeypatch, worker, [*requests, AFTER], answers)
+    # THEN the page sees one network error, nothing goes further and its other content arrives
+    before, lines, count, places = expected
+    assert (text, left, counted["sent"], counted["destinations"]) == (
+        before + "ok;", [*lines, GOT], count, tally(0, 0, *places)["destinations"]), "only this request may fail"
+
+
+@both_workers
+@pytest.mark.parametrize("text,render_js,expected", [
+    (FARES, "always", (1, PRIVATE, "refused")),
+    ("<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class=list></div></main><script src=/app.js></script>", "implicit",
+     (0, "# Contact\n\nRua Augusta 12, Lisbon.", "partial"))], ids=["complete-page", "sparse-page"])
+def test_post_to_a_private_address_ends_as_a_get_does(monkeypatch, worker, text, render_js, expected):
+    # GIVEN a page that asks for data at a private address, by GET and by POST
+    found = {}
+    # WHEN each is rendered with POST allowed
+    for method in ("GET", "POST"):
+        with monkeypatch.context() as patch:
+            asking = page({"url": "https://10.0.0.1/d", "method": method}, text=text)
+            server, code, receipt, shown = capture(patch, worker, {A + "/": asking, A + "/app.js": SCRIPT}, render_js=render_js)
+            found[method] = (code, shown, receipt["acquisition"]["capture_status"]), [url for _, url, _ in server.sent if A not in url]
+    # THEN both end the same way, and nothing goes there
+    assert found == dict.fromkeys(("GET", "POST"), (expected, [])), "a body must not open or change the way to a private address"
+
+
+@both_workers
+def test_followed_page_shares_what_was_sent(monkeypatch, worker):
+    # GIVEN a page that sends one POST and leads to a page that sends the same one and another
+    vote, more = post("/vote", "a=1"), post("/more", "a=1")
+    answers = {A + "/": page(vote, leads="/next"), A + "/next": page(vote, more, text=FARES)}
+    # WHEN it is rendered with POST allowed
+    server, code, receipt, text = capture(monkeypatch, worker, answers)
+    # THEN the second page gets the remembered answer, and one receipt names both destinations
+    assert (code, text.rpartition("\n")[2], requested(server), receipt["acquisition"]["post"]) == (0, "ok;ok;", [
+        sent(A + "/vote", b"a=1"), ("GET", A + "/next", {"accept": htmlurl._ACCEPT["html"]}, b""), sent(A + "/more", b"a=1")],
+        tally(2, 0, ("a.test", "/vote"), ("a.test", "/more"))), "leaving a page must neither repeat a POST nor hide it"
+
+
+def test_every_way_out_reports_what_was_sent(monkeypatch, tmp_path):
+    # GIVEN addresses that end in a document, a refusal before, during or after the scripts, or a page that needs no scripts
+    ready, wrong = page(post("/d", "a=1"), text=FARES), tmp_path / "folder.md"
+    wrong.mkdir()
+    pdf = answer(pdf_bytes(tmp_path)).replace(b"text/plain", b"application/pdf")
+    none, one, always, plain = tally(0, 0), tally(1, 0, OWN_D), {"render_js": "always"}, {"render_js": "implicit"}
+    ways = {  # name: (answers, options, (exit code, how the page was read, receipt entry))
+        "document": ({A + "/": pdf}, always, (0, "not_applied", none)),
+        "missing-page": ({A + "/": answer(b"no", status="404 Not Found")}, always, (1, "refused", none)),
+        "refused-address": ({}, always | {"url": "ftp://a.test/"}, (1, "refused", none)),
+        "refused-output": ({A + "/": ready}, always | {"out": wrong}, (1, "refused", one)),
+        "refused-after-sending": ({A + "/": page(post("/d", "a=1"), {"url": "https://10.0.0.1/"}, text=FARES)}, always, (1, "refused", one)),
+        "page-that-needs-no-scripts": ({A + "/": ready}, plain, (0, "static", none)),
+    }
+    found = {}
+    # WHEN each is asked for with POST allowed
+    for name, (answers, options, _expected) in ways.items():
+        with monkeypatch.context() as patch:
+            _, code, receipt, _ = capture(patch, "host", answers, **options)
+        found[name] = code, receipt["acquisition"]["capture_status"], receipt["acquisition"].get("post")
+    # THEN every receipt has the entry, and the option alone starts no scripts
+    assert found == {name: expected for name, (_answers, _options, expected) in ways.items()}, "a reader must always learn what was sent"
+
+
+NEVER_LEAVES = {  # name: (script of the page that calls `show`, text shown)
+    "beacon": ("show(navigator.sendBeacon('/d','a=1'))", "true;"),
+    "unreadable-to-the-page": ("fetch('%s/d',{method:'POST',body:'a=1',mode:'no-cors'}).then(reply=>show(reply.type))" % B, "opaque;"),
+    "stream": ("fetch('/d',{method:'POST',duplex:'half',body:new Blob(['a=1']).stream()}).catch(error=>show(error.name))", "TypeError;"),
+    "malformed-options": ("fetch('/d',{method:'POST',body:'a=1',redirect:'error'}).catch(error=>show(error.name))", "TypeError;"),
+}
+
+
+@pytest.mark.parametrize("script,shown", [pytest.param(*row, id=name) for name, row in NEVER_LEAVES.items()])
+def test_other_ways_to_send_data_stay_closed(monkeypatch, script, shown):
+    # GIVEN a page that sends data in a way that the option does not open, and then loads its other content
+    source = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s"
+              ";setTimeout(()=>fetch('/after').then(()=>show('after')))</script></body></html>" % script)
+    # WHEN it is rendered with POST allowed
+    server, _, receipt, text = capture(monkeypatch, "page", {A + "/": html(source)})
+    # THEN only the other content is loaded
+    assert (text, requested(server), receipt["acquisition"]["post"]["sent"]) == (shown + "after;", [GOT], 0), \
+        "the option is about POST that the page can read, and nothing else"
+
+
+FORM = """(()=>{const form=new FormData();form.append('na"me\\n','Olá\\nmundo');
+form.append('file',new File(['a\\n\\u0001'],'old.txt',{type:'text/csv'}),'new "1".csv');form.append('blob',new Blob(['x']));return form})()"""
+FORM_BYTES = ('--{0}\r\nContent-Disposition: form-data; name="na%22me%0D%0A"\r\n\r\nOl\u00e1\r\nmundo\r\n'
+              '--{0}\r\nContent-Disposition: form-data; name="file"; filename="new %221%22.csv"\r\nContent-Type: text/csv\r\n\r\na\n\x01\r\n'
+              '--{0}\r\nContent-Disposition: form-data; name="blob"; filename="blob"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n'
+              '--{0}--\r\n')
+BODIES = {  # name: (body, content type that the page sets or null, content type sent, bytes sent), with {0} for the boundary of a form
+    "none": ("undefined", "null", None, ""),
+    "empty-text": ("''", "null", TEXT, ""),
+    "text": ("'Olá=1'", "null", TEXT, "Olá=1"),
+    "json": ("'{\"a\":1}'", "'application/json'", JSON, '{"a":1}'),
+    "parameters": ("new URLSearchParams([['a','1 2'],['b','é&']])", "null",
+                   "application/x-www-form-urlencoded;charset=UTF-8", "a=1+2&b=%C3%A9%26"),
+    "form": (FORM, "null", "multipart/form-data; boundary={0}", FORM_BYTES),
+    "blob": ("new Blob(['{}'])", "null", None, "{}"),
+    "blob-with-type": ("new Blob(['{}'],{type:'application/json'})", "null", JSON, "{}"),
+    "file-under-another-type": ("new File(['{}'],'a.txt',{type:'text/plain'})", "'application/json'", JSON, "{}"),
+    "buffer": ("new Uint8Array([97,0,127]).buffer", "null", None, "a\0\x7f"),
+    "part-of-a-buffer": ("new Uint8Array([97,98,99,100]).subarray(1,3)", "null", None, "bc"),
+    "view": ("new DataView(new Uint8Array([97,98,99,100]).buffer,2)", "null", None, "cd"),
+}
+SEND_ALL = """<html><body><p>0</p><script>
+const bodies={%s};let count=0;
+const seen=()=>{document.querySelector('p').textContent=++count};
+for(const [name,[make,kind]] of Object.entries(bodies)){
+  fetch('/'+name+'?fetch',{method:'POST',body:make(),headers:kind?{'Content-Type':kind}:{}}).then(seen,()=>{});
+  const x=new XMLHttpRequest();x.onload=seen;x.open('POST','/'+name+'?%s');if(kind)x.setRequestHeader('Content-Type',kind);
+  try{x.send(make())}catch{}
+}
+</script></body></html>"""
+MAKERS = ",".join("'%s':[()=>%s,%s]" % (name, body, kind) for name, (body, kind, *_rest) in BODIES.items())
+
+
+def neutral(kind, body):
+    """Return a content type and body with {0} in place of the boundary that the type names."""
+    edge = (kind or "").partition("boundary=")[2] or "no boundary"
+    return kind and kind.replace(edge, "{0}"), body.decode().replace(edge, "{0}")
+
+
+def worker_records(source):
+    """Return every request record that the real worker writes for a page that may send POST."""
+    process, channel, _ = htmljs._start_worker()
+    records = []
+
+    def exchange(message):
+        """Send one message and return the next one of the worker."""
+        channel.send_bytes(json.dumps(message).encode())
+        assert channel.poll(30), "the worker must go on"
+        return json.loads(channel.recv_bytes())
+
+    with channel:  # A closed channel also ends a worker that failed.
+        message = exchange({"source": source, "url": A + "/", "soft_window": 12.0, "deadline": time.monotonic() + 30,
+                            "content_targets": [], "allow_post": True})
+        while message["kind"] == "request":
+            records.append(message["request"])
+            message = exchange({"body": "", "status": 200, "headers": {}, "url": A + "/", "redirected": False})
+    assert (message["kind"], process.wait(10)) == ("result", 0), "the worker must finish the page"
+    return records
+
+
+def test_worker_hands_over_every_kind_of_body_as_one_text():
+    # GIVEN a page that sends each kind of body by fetch and by XMLHttpRequest
+    records = worker_records(SEND_ALL % (MAKERS, "xhr"))
+    assert all(re.fullmatch(r"[0-9A-Za-z+/]*=*", record.get("body", "")) for record in records), "a body must cross as base64"
+    # WHEN its worker writes the records
+    found = {record["url"]: (record["method"], record["body_present"], "body" in record, neutral(
+        record["headers"].get("content-type"), base64.b64decode(record.get("body", ""), validate=True))) for record in records}
+    # THEN both ways give the same method, type and bytes, and a missing body stays missing
+    assert found == {"/%s?%s" % (name, way): ("POST", name != "none", name != "none", (kind, body))
+                     for name, (_make, _kind, kind, body) in BODIES.items() for way in ("fetch", "xhr")}, "the host must get what a browser sends"
+
+
+def test_every_kind_of_body_reaches_the_server_once_by_both_ways(monkeypatch):
+    # GIVEN a page that sends each kind of body to one address by fetch and again by XMLHttpRequest
+    source = html(SEND_ALL % (MAKERS, "fetch"))
+    # WHEN it is rendered with POST allowed
+    server, _, receipt, text = capture(monkeypatch, "page", {A + "/": source})
+    found = [(method, url, neutral(headers.get("content-type"), body), int(headers["content-length"]) - len(body))
+             for method, url, headers, body in requested(server)]
+    # THEN the server gets the exact bytes, and the second request equals the first, so it needs no sending
+    assert (text, found, receipt["acquisition"]["post"]["sent"]) == (str(2 * len(BODIES)), [
+        ("POST", "%s/%s?fetch" % (A, name), (kind, body), 0) for name, (_make, _kind, kind, body) in BODIES.items()], len(BODIES)), \
+        "fetch and XMLHttpRequest must send the same bytes"
+
+
+def test_boundary_of_a_form_never_occurs_in_its_parts():
+    # GIVEN the boundary of a plain form
+    send = "<p>0</p><script>const form=new FormData();for(const text of %s)form.append('a',text);fetch('/d',{method:'POST',body:form})</script>"
+
+    def sent_form(*texts):
+        """Return the boundary and the body of a form with these values."""
+        records = worker_records(send % json.dumps(texts))
+        assert len(records) == 1, "the page must send its form"
+        return records[0]["headers"]["content-type"].partition("boundary=")[2], base64.b64decode(records[0]["body"]).decode()
+
+    edge = sent_form("x")[0]
+    assert re.fullmatch(r"[0-9A-Za-z'+_-]{1,60}", edge), "a boundary needs no quotes"
+    # WHEN a form holds this boundary, also longer and at the start of a line
+    texts = ["x" + edge, "\r\n--" + edge + "--\r\n", edge + edge[-1]]
+    longer, body = sent_form(*texts)
+    # THEN its own boundary is in no part, and equal forms get equal bytes
+    assert ([longer in text for text in texts], body, sent_form(*texts)) == (
+        [False] * 3, "".join('--%s\r\nContent-Disposition: form-data; name="a"\r\n\r\n%s\r\n' % (longer, text) for text in texts)
+        + "--%s--\r\n" % longer, (longer, body)), "a part must not end the form"
+
+
+RAW = {"no-base64": {"body": "a=1%"}, "number": {"body": 5}, "body-that-is-denied": {"body_present": False},
+       "body-that-is-missing": {"body": None}, "bytes-above-the-limit": {"body": base64.b64encode(b"a" * (MIB + 1)).decode()},
+       "no-interface-request": {"kind": "script"}, "header-that-is-no-text": {"headers": {"content-type": 5}}}
+
+
+@pytest.mark.parametrize("record,allowed", [
+    *[pytest.param(record, True, id=name) for name, record in RAW.items()], pytest.param({}, False, id="without-the-option")])
+def test_host_sends_no_post_that_only_its_worker_allows(monkeypatch, record, allowed):
+    # GIVEN a worker that was taken over and writes a record that the page layer never makes
+    answers = {A + "/": page(post("/d", "a=1", record=record), text=FARES)}
+    # WHEN the page is rendered
+    server, *_ = capture(monkeypatch, "host", answers, allowed=allowed)
+    # THEN the parent checks the record itself and nothing leaves
+    assert requested(server) == [], "the parent must trust only its own option and its own limit"
+
+
+def test_post_has_a_connection_of_its_own(monkeypatch):
+    # GIVEN a page that sends two POSTs between requests for files of the same host
+    files = [{"url": "/1"}, post("/2", "a"), {"url": "/3"}, post("/4", "a"), {"url": "/5"}]
+    # WHEN it is rendered with POST allowed
+    server, *_ = capture(monkeypatch, "host", {A + "/": page(*files)})
+    # THEN no POST uses or leaves a kept connection
+    assert server.seen == [(1, "GET", A + "/", "keep-alive", 0), (1, "GET", A + "/1", "keep-alive", 0), (2, "POST", A + "/2", "close", 1),
+                           (1, "GET", A + "/3", "keep-alive", 0), (3, "POST", A + "/4", "close", 1), (1, "GET", A + "/5", "keep-alive", 0)], \
+        "a POST on a connection that the server has just ended would be lost or sent twice"
+
+
+@both_workers
+def test_receipt_and_diagnostics_never_hold_what_was_sent(monkeypatch, capsys, worker):
+    # GIVEN requests that succeed, are refused, break off or lack permission, each with a secret in every place
+    def secret(url, kind=TEXT, **headers):
+        """Return one POST with a secret in its query, fragment, body and own header."""
+        return post(url + "?key=secret-1#secret-2", "secret-3", headers={"Content-Type": kind, "X-Key": "secret-4"} | headers)
+
+    requests = [secret("/d"), secret("/broken"), secret("/moved"), secret(B + "/d", JSON), secret("/login", Cookie="secret-5"), secret(A + ":8443/d")]
+    answers = {A + "/broken?key=secret-1": None, A + "/moved?key=secret-1": hop("/e?key=secret-6")}
+    # WHEN the page is rendered with POST allowed
+    server, _, receipt, text = capture(monkeypatch, worker, {A + "/": page(*requests), **answers})
+    # THEN the receipt names the places alone
+    assert (text, receipt["acquisition"]["post"]["destinations"], re.findall(r"secret-\d", json.dumps(receipt)), capsys.readouterr()) == (
+        "ok;" + "failed;" * 5, tally(0, 0, OWN_D, ("a.test", "/broken"), ("a.test", "/moved"))["destinations"], [], ("", "")), \
+        "a receipt is shared more freely than a form"
+
+
+@both_workers
+def test_search_page_sends_any_post_like_other_pages(monkeypatch, worker):
+    # GIVEN the one page that may search without the option, with a body that is no search and above the limit of one
+    site, service = "https://hn.algolia.com", "https://uj5wyc0l7x-dsn.algolia.net/1/indexes/Item_dev/query"
+    body = b'{"query":"%s"}' % (b"a" * 20000)
+    answers = {site + "/": page(post(service, body.decode(), "application/x-www-form-urlencoded")),
+               service: answer(b"ok", "Access-Control-Allow-Origin: *")}
+    # WHEN it is rendered with POST allowed
+    server, _, receipt, text = capture(monkeypatch, worker, answers, site + "/")
+    # THEN the body leaves as it is
+    assert (text, requested(server), receipt["acquisition"]["post"]) == (
+        "ok;", [sent(service, body, "application/x-www-form-urlencoded", origin=site)],
+        tally(1, 0, ("uj5wyc0l7x-dsn.algolia.net", "/1/indexes/Item_dev/query"))), "the option replaces the search rules"
