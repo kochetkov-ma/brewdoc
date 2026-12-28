@@ -147,7 +147,7 @@ def test_original_html_without_article_or_main_falls_back_to_the_default_documen
 
 @supported_html
 def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(tmp_path):
-    from test_html_article import article_document, article_receipt
+    from test_html_article import ARTICLE_OMISSION, article_document, article_receipt
 
     # GIVEN the original licensed structure example: header, navigation, main with article and aside, footer
     path, out = FIXTURES / "html/mdn-document-structure.html", tmp_path / "article.md"
@@ -169,14 +169,15 @@ def test_original_mdn_structure_article_keeps_sections_and_excludes_page_chrome(
         "ultricied. Curabitur ornare, ligula semper consectetur sagittis, nisi diam iaculis "
         "velit, is fringille sem nunc vet mi.\n"
     )
+    cut = "link lists and page furniture left out by --article: 1"
     expected = article_document(path, content, 9, title="My page title").replace(
-        "sample.html", "mdn-document-structure.html")
+        "sample.html", "mdn-document-structure.html").replace(ARTICLE_OMISSION, ARTICLE_OMISSION + "\n- " + cut)
     receipt = article_receipt(path, out, 9, 0.9)
     # WHEN article mode renders the main, which holds the article and an aside of links
     result = rendering_result(service.run(path, out, article=True), out)
     # THEN the article keeps source order below the page title, without the aside, navigation, search or footer
     assert (result, rendering_bytes(out.read_bytes())) == (
-        (0, receipt, expected), expected.encode("utf-8")
+        (0, dict(receipt, not_carried=[*receipt["not_carried"], cut]), expected), expected.encode("utf-8")
     ), "licensed article evidence must render the main in source order and drop only links and page chrome"
 
 

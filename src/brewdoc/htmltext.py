@@ -25,7 +25,7 @@ ARTICLE_OMISSION = (
 LINKS_OMISSION = "link destinations: omitted by --no-links"
 _TITLE, _LINK, _LABEL, _DATA = 1, 2, 4, 8              # an `h1`; an `a`; a picture or any heading; code or a data table
 _CARD, _LIST = 16, 32                                  # a picture or a heading that links to another page; a list
-_NOTHING = (0, 0, 0, 0, 0)
+_NOTHING = (0, 0, 0, 0)
 _CUTS = "link lists and page furniture left out by --article: %d"
 _EMPHASIS = {"em": "*", "i": "*", "strong": "**", "b": "**", "del": "~~", "s": "~~", "strike": "~~"}
 _SCRIPTS = {"sup": "super", "sub": "sub"}
@@ -37,22 +37,18 @@ _BUTTON_SCOPES = _HEADINGS | {"article", "main", "section", "li", "p", "figure",
 _LAYOUT_BLOCKS = _HEADINGS | {"p", "div", "ul", "ol", "table", "blockquote", "pre"}
 _NOT_DATA = _HEADINGS | _PREFORMATTED | {"table", "blockquote"}
 _SECTIONS = _BLOCKS | {"ul", "ol", "li", "blockquote", "table"}
-_FRAMES = frozenset({"article", "center", "div", "form", "main", "section"})  # these can hold the whole content
 # A link that fills one of these is still a part of the text around it.
 _TEXT_PARTS = frozenset({"p", "li", "dt", "dd", "td", "th"})
 # Names in the `id` or `class` of blocks that sites put around their text.
 _FURNITURE_NAMES = frozenset("""
-    addtoany breadcrumb breadcrumbs byline consent cookie cookiebot cookies copyright drawer flyout footer gdpr lightbox
-    modal nav navbar navigation newsletter offcanvas onetrust pagination popup recommendations related share sharedaddy
-    sharing sidebar similar social submenu tags toc upsell upsells""".split())
-_AUTHOR_NAMES = frozenset({"author", "authors"})
-_MENU_NAMES = frozenset({"dropdown", "menu"})
+    addtoany breadcrumb breadcrumbs byline consent cookie cookiebot cookies copyright footer gdpr lightbox modal
+    newsletter onetrust pagination popup recommendations related share sharedaddy sharing sidebar similar
+    social tags toc upsell upsells""".split())
 # Words that may stand before and after such a name. With any other word it names a topic: `share-price`, `tag-cookies`.
-_NAME_STARTS = frozenset("about article blog comment entry global more news page post single site story widget".split())
+_NAME_STARTS = frozenset("article blog comment entry global news page post single site story widget".split())
 _NAME_ENDS = frozenset("""
-    area articles banner bar bio block body box button buttons card container content details dialog form heading icons
-    info inner items links list name notice outer pages panel posts products section signup stories text title topics
-    widget widgets wrap wrapper""".split())
+    area articles banner bar block box button buttons container dialog form heading icons inner items links list notice
+    outer pages panel posts products section signup stories title widget widgets wrap wrapper""".split())
 _CONTENT_TAGS = frozenset({"article", "dt", "dd", "li", "table", "td", "th"})  # a name on these tells the topic
 _WHOLE_NAMES = frozenset({"author-byline", "newsletter-subscribe"})  # the words alone may name a topic
 _CONSENT_IDS = frozenset({"CybotCookiebotDialog", "onetrust-banner-sdk", "onetrust-consent-sdk", "onetrust-pc-sdk"})
@@ -70,7 +66,6 @@ _PRICE = re.compile("[$\xa2-\xa5\u20a0-\u20cf]|\\b(?:CHF|CZK|DKK|EUR|GBP|NOK|PLN
 _CUT_SHORT = re.compile(r"(?:\.\.\.|\u2026)\]?[ \t]*$", re.M)
 _HEADLINE = 20                                         # fewer characters name a person or a product
 _PARAGRAPH = 80                                        # fewer characters are a label or a note
-_LONG_TEXT = 400                                       # fewer characters in long paragraphs do not locate the content
 _INPUT_BYTE_LIMIT = 32 * 1048576
 _DEPTH_LIMIT = 256
 _ELEMENT_LIMIT = 200_000
@@ -980,7 +975,7 @@ def _leads_on(link) -> bool:
 
 def _measure(root, landmarks: dict, data: set) -> dict:
     """Give each shown element of a subtree, by `mem_id`, its characters of text, those inside links,
-    flags of what it is or holds (`_TITLE` to `_LIST`), its number of form fields and its text in long paragraphs."""
+    flags of what it is or holds (`_TITLE` to `_LIST`) and its number of form fields."""
     measures, pending = {}, [(root, False, None)]
     while pending:
         node, linked, children = pending.pop()
@@ -996,15 +991,11 @@ def _measure(root, landmarks: dict, data: set) -> dict:
         marks = (_TITLE * (node.tag == "h1") | _LINK * (node.tag == "a" and _leads_on(node))
                  | _LABEL * (node.tag == "img" or node.tag in _HEADINGS)
                  | _DATA * (node.tag == "pre" or node.mem_id in data) | _LIST * (node.tag in ("ul", "ol")))
-        prose = 0
-        for size, inner_links, inner_marks, inner_fields, inner_prose in inner:
+        for size, inner_links, inner_marks, inner_fields in inner:
             text, links, marks, fields = text + size, links + inner_links, marks | inner_marks, fields + inner_fields
-            prose += inner_prose
-        if node.tag == "p":
-            prose = text - links if text - links >= _PARAGRAPH else 0
         if node.tag == "a" and marks & _LABEL and marks & _LINK or node.tag in _HEADINGS and marks & _LINK:
             marks |= _CARD
-        measures[node.mem_id] = text, links, marks, fields, prose
+        measures[node.mem_id] = text, links, marks, fields
     return measures
 
 
@@ -1021,7 +1012,7 @@ def _is_card_row(node, measures: dict) -> bool:
              if measures.get(child.mem_id, _NOTHING)[0]]
     return (len(cards) >= 3 and len({tag for tag, *_ in cards}) == 1
             and cards[0][0] in ("a", "article", "div", "li", "section")
-            and all(size <= 600 and marks & _CARD for _tag, size, _links, marks, *_ in cards)
+            and all(size <= 600 and marks & _CARD for _tag, size, _links, marks, _fields in cards)
             and not all(_describes(child) for child in _children(node) if measures.get(child.mem_id, _NOTHING)[0]))
 
 
@@ -1030,7 +1021,7 @@ def _is_teaser_row(node, measures: dict) -> bool:
     A price, a list or code belongs to an entry of the page itself."""
     cards = [(child, *measures[child.mem_id]) for child in _children(node) if measures.get(child.mem_id, _NOTHING)[0]]
     return (sum(linked for _card, _size, linked, *_ in cards) >= _HEADLINE * len(cards)
-            and not any(marks & (_LIST | _DATA) or _PRICE.search(card.text()) for card, _size, _links, marks, *_ in cards)
+            and not any(marks & (_LIST | _DATA) or _PRICE.search(card.text()) for card, *_, marks, _fields in cards)
             and 2 * sum(2 * linked >= size or _CUT_SHORT.search(card.text(separator="\n")) is not None
                         for card, size, linked, *_ in cards) > len(cards))
 
@@ -1053,39 +1044,22 @@ def _before_title(root, measures: dict, text: int) -> set:
     return found if 5 * size <= text else set()
 
 
-def _narrow(root, measures: dict) -> list:
-    """Find the innermost block of `root` with its title, half of its text and 90% of its long paragraphs, if any."""
-    text, _links, marks, _fields, prose = measures.get(root.mem_id, _NOTHING)
-    found, node = [], root if prose >= _LONG_TEXT else None
-    while node is not None:
-        node = next((child for child in _children(node) if child.tag in _FRAMES
-                     and (inner := measures.get(child.mem_id, _NOTHING))[2] & _TITLE == marks & _TITLE
-                     and 2 * inner[0] >= text and 10 * inner[4] >= 9 * prose), None)
-        found = [node] if node is not None else found
-    return found
-
-
-def _furniture(roots: list, measures: dict, refused=()) -> tuple[set, int]:
+def _furniture(roots: list, measures: dict) -> tuple[set, int]:
     """Find the outermost blocks of `roots` that are no main text, by `mem_id`, and count the text without them.
-    A block with over half of the text is searched inside. Cuts over half of all or of a `refused` root come back."""
+    A block with over half of the text is searched inside; blocks that together hold as much all stay."""
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root in roots) for index in (0, 1))
-    found, is_list, prose, cards = {}, 2 * links >= text, 0, 0
-    forum = _is_forum(roots)
-    names = _FURNITURE_NAMES | ({"signature"} if forum else _COMMENT_NAMES)
+    found, is_list, prose, cards, held = {}, 2 * links >= text, 0, 0, 0
+    names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
     for root in roots:
         early, pending = _before_title(root, measures, text), _children(root)[::-1]
         while pending:
             node = pending.pop()
-            size, linked, marks, fields, _prose = measures.get(node.mem_id, _NOTHING)
+            size, linked, marks, fields = measures.get(node.mem_id, _NOTHING)
             if not size:
                 continue
             small, is_block = 2 * size <= text, node.tag in _SECTIONS
-            # Dishes and folded answers hold few links, and a page about an author starts with a longer text.
-            extra = (_MENU_NAMES if 2 * linked >= size else frozenset()) | (
-                _AUTHOR_NAMES if not forum and size <= max(prose, _PARAGRAPH) else frozenset())
             cuts = small and (node.mem_id in early or is_block and (
-                node.tag == "footer" or not marks & _TITLE and (
-                    _is_named(node, names | extra) or node.tag != "aside" and _role(node) == "complementary")
+                node.tag == "footer" or not marks & _TITLE and _is_named(node, names)
                 or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
                     and node.tag not in ("table", "td", "th"))))
             if not cuts and is_block and not is_list:
@@ -1095,32 +1069,25 @@ def _furniture(roots: list, measures: dict, refused=()) -> tuple[set, int]:
                 if is_row or cuts and marks & _CARD:   # teasers follow a longer text; other cards are the content
                     cards += size * cuts
                     if not cuts or cards > prose:
+                        held += size * cuts
                         continue
             if cuts:
                 found[node.mem_id] = size
             elif node.tag != "blockquote":             # a quote and the line that names its source stay whole
                 prose += size - linked if node.tag == "p" and size - linked >= _PARAGRAPH else 0
                 pending.extend(_children(node)[::-1])
-    if 2 * sum(found.values()) > text:
+    if 2 * (sum(found.values()) + held) > text:
         found = {}
-    for root in refused if found else ():
-        inside = found.keys() & {node.mem_id for node in root.traverse(include_text=False)}
-        if 2 * sum(found[number] for number in inside) > measures.get(root.mem_id, _NOTHING)[0]:
-            for number in inside:
-                del found[number]
     return set(found), text - sum(found.values())
 
 
-def _choose_content(body, heading: list, roots: list, refused: list, measures: dict, page_text: int) -> tuple:
-    """Return heading, roots and cuts of the first choice that keeps half of the page text: the block that holds
-    the text, the selection, else no roots and the cuts of the whole page."""
-    title = sum(measures.get(node.mem_id, _NOTHING)[0] for node in heading)
-    can_narrow = len(roots) < 2 and not _is_forum(roots or [body])
-    for choice in filter(None, (can_narrow and _narrow((roots or [body])[0], measures), roots)):
-        cuts, kept = _furniture(choice, measures)
-        if 2 * (title + kept) >= page_text:
-            return heading, choice, cuts
-    return [], [], _furniture([body], measures, roots or refused)[0]
+def _choose_content(body, heading: list, roots: list, measures: dict, page_text: int) -> tuple:
+    """Return heading, roots and cuts of a selection that keeps half of the page text, else those of the whole page."""
+    if roots:
+        cuts, kept = _furniture(roots, measures)
+        if 2 * (sum(measures.get(node.mem_id, _NOTHING)[0] for node in heading) + kept) >= page_text:
+            return heading, roots, cuts
+    return [], [], _furniture([body], measures)[0]
 
 
 def _misses_prose(body, roots: list, landmarks: dict, page_text: int) -> bool:
@@ -1262,21 +1229,20 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
     heading, roots = _article_roots(body, landmarks) if article and visible else ([], [])
     for root in roots:
         _skip_navigation(root, landmarks)
-    page_text, refused = _text_size(body, landmarks) if article and visible else 0, []
+    page_text = _text_size(body, landmarks) if article and visible else 0
     if (2 * sum(_text_size(root, landmarks) for root in heading + roots) < page_text
             or roots and _misses_prose(body, roots, landmarks, page_text)):
-        heading, roots, refused = [], [], roots        # the main text is not, or not only, in this selection
+        heading, roots = [], []                        # the main text is not, or not only, in this selection
     layouts = _table_layouts(body, {root.mem_id for root in roots})
     data = {table.mem_id for table, (*_, layout, _reached) in layouts.items() if not layout}
-    is_selected = bool(roots)
     if article and visible:
         measures = _measure(body, landmarks, data)
-        heading, roots, cuts = _choose_content(body, heading, roots, refused, measures, page_text)
+        heading, roots, cuts = _choose_content(body, heading, roots, measures, page_text)
         if cuts := cuts if roots else cuts | landmarks.get("skipped", set()):
             landmarks.setdefault("skipped", set()).update(cuts)
             tally["article_cuts"] = len(cuts)
     tables = _prepare_tables(layouts, landmarks)
-    aside_article = _aside_table_article(body, tables) if visible and tables and not is_selected else None
+    aside_article = _aside_table_article(body, tables) if visible and tables and not roots else None
     if article and aside_article is not None:
         page_text += (aside_text := _text_size(aside_article, landmarks))
         roots = [aside_article] if 2 * aside_text >= page_text else []

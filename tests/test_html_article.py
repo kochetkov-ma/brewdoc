@@ -170,25 +170,20 @@ PAGES = {
         'id="sidebar" class="admonition"', 'class="content right-sidebar"', 'class="service social-media"',
         'class="backend"', 'class="weekend"', 'class="start-guide"', 'class="more-info"', 'class="about-text"',
         'class="comp-social-club"', 'class="menu"', 'class="menu-card"', 'class="dropdown-content"', 'class="signature"',
-        'class="navigation-lesson"', 'class="author-guidelines"'),
+        'class="navigation-lesson"', 'class="author-guidelines"', 'class="navigation"', 'class="drawer"', 'class="drawer-content"',
+        'class="modal-content"', 'class="cookie-details"', 'class="share-info"', 'class="share-name"', 'class="authors"',
+        'class="author-bio"', 'class="author"', 'class="author"', 'class="author-card"', 'class="author-card"',
+        'class="more-related"', 'role="complementary"'),
     "furniture with a compound name": named_blocks(
         False, 'class="share-buttons"', 'class="block post__related-posts"', 'class="sharedaddy sd-sharing-enabled"',
         'class="cookie-banner"', 'id="footerWidgets"', 'id="sidebar-1"', 'class="social_links"', 'class="entry-footer"',
         'class="comments-area"', 'class="gdpr-cookie-consent"', 'class="newsletter-signup"', 'class="newsletter-subscribe"',
         'class="author-byline"', 'id="onetrust-consent-sdk"', 'id="onetrust-banner-sdk" class="otFlat bottom"',
-        'id="CybotCookiebotDialog"', 'id="sidebar" class="col-3"', 'id="right-sidebar"', 'class="col-md-4 right-sidebar"',
-        'class="author-bio"', 'class="more-related"', 'class="about-author"', 'class="footer-text"', 'class="modal-body"',
-        'class="site-navigation"', 'class="cart-notes" role="complementary"'),
-    "menus with half of their text in links": (
-        '<main><p>' + STORY + '</p><div class="menu"><p>Choose <a href="/a">Weather</a></p></div>'
-        '<div class="dropdown-list"><p>Choose <a href="/b">Reports</a></p></div></main>', STORY, 1, 0, False),
-    "page about an author": (
-        '<main><h1>Ann</h1><div class="author-bio">' + paragraphs(1)[0] + '</div><h2>Books</h2><p>' + STORY + '</p></main>',
-        "### Ann\n\n" + paragraphs(1)[1] + "\n\n#### Books\n\n" + STORY, 4, 0, False),
-    "page that holds only an author": (
-        '<main><div class="author"><p>Ann writes</p></div></main>', "Ann writes", 1, 0, False),
-    "page that holds only a menu of linked dishes": (
-        '<main><div class="menu"><p>Soup <a href="/s">Tomato</a></p></div></main>', "Soup [Tomato](/s)", 1, 0, False),
+        'id="CybotCookiebotDialog"', 'id="sidebar" class="col-3"', 'id="right-sidebar"', 'class="col-md-4 right-sidebar"'),
+    "menu with prices of linked dishes": (
+        '<main><p>' + STORY + '</p><div class="menu"><table><tr><th>Dish</th><th>Price</th></tr><tr><td><a href="/s">Tomato soup'
+        '</a></td><td>5</td></tr></table></div></main>',
+        STORY + "\n\n| Dish | Price |\n| --- | --- |\n| [Tomato soup](/s) | 5 |", 1, 1, False),
     "parts of text, tables and headings with a furniture name": (
         '<main><p>' + STORY + '</p><article class="tags"><p>Post</p></article><dl><dt id="http.cookies">Class</dt>'
         '<dd class="share">Meaning</dd></dl><ul><li id="tags">Entry</li></ul><h2 id="cookies">Cookies</h2>'
@@ -206,9 +201,6 @@ PAGES = {
     "comments of a forum": (
         '<div class="page-topic"><main><p>Question</p><div class="comments"><p>Answer</p></div></main></div>',
         "Question\n\nAnswer", 2, 0, False),
-    "authors and signatures of a forum": (
-        '<div class="page-topic"><main><p>Question</p><div class="author">Ann</div><div class="signature">Bye</div></main></div>',
-        "Question\n\nAnn", 2, 0, False),
     "content that React streams in later": (
         '<main><p>Load</p><template id="B:0"></template></main><div hidden id="S:0"><p>The story</p></div>'
         '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, False),
@@ -298,9 +290,6 @@ PAGES = {
     "small main with only links": (
         '<main><div>' + linked_cards(2)[0] + '</div></main><div>' + paragraphs(3)[0] + '</div>',
         linked_cards(2)[1] + "\n\n" + paragraphs(3)[1], 7, 0, True),
-    "small main with only breadcrumbs": (
-        '<main><ul class="breadcrumbs"><li>Home</li><li>Weather</li></ul></main><div>' + paragraphs(3)[0] + '</div>',
-        "- Home\n- Weather\n\n" + paragraphs(3)[1], 5, 0, True),
     # Blocks that together hold over half of the content all stay.
     "sidebar and links over half": (
         '<main>' + paragraphs(4)[0] + '<div class="sidebar">' + paragraphs(3, 4)[0] + '</div><div><a href="/n">'
@@ -311,22 +300,36 @@ PAGES = {
     "main that keeps less than half of the page after its cuts": (
         '<main>' + paragraphs(4)[0] + '<div class="sidebar">' + paragraphs(2, 4)[0] + '</div></main><div>'
         + paragraphs(4, 6)[0] + '</div>', paragraphs(4)[1] + "\n\n" + paragraphs(4, 6)[1], 8, 0, True),
-    # One block inside the selection holds the title and the long paragraphs.
-    "block with the title and the long paragraphs inside main": (
-        '<main><div>Latest prices</div><div><h1>Rain</h1>' + paragraphs(5)[0] + '</div><div>Our shops</div></main>',
-        "### Rain\n\n" + paragraphs(5)[1], 6, 0, False),
-    "block with the long paragraphs on a page without main": (
-        '<div>Latest prices</div><div><div><h1>Rain</h1>' + paragraphs(5)[0] + '</div><div>Our shops</div></div>',
-        "### Rain\n\n" + paragraphs(5)[1], 6, 0, False),
-    "long paragraphs beside most of the text": (
-        '<main><div>Latest prices</div><div><div>' + paragraphs(4)[0] + '</div><div>' + LINES * 2 + '</div></div></main>',
-        paragraphs(4)[1] + "\n\n" + LINES * 2, 5, 0, False),
-    "long paragraphs in two blocks inside main": (
-        '<main><div>' + paragraphs(4)[0] + '</div><div>Our shops</div><div>' + paragraphs(2, 4)[0] + '</div></main>',
-        paragraphs(4)[1] + "\n\nOur shops\n\n" + paragraphs(2, 4)[1], 7, 0, False),
-    "long paragraphs beside the block with the title": (
-        '<main><div><h1>Rain</h1></div><div>' + paragraphs(5)[0] + '</div></main>',
-        "### Rain\n\n" + paragraphs(5)[1], 6, 0, False),
+    # Linked headlines that stay count like the blocks that would go.
+    "sidebar and linked headlines over half": (
+        '<main><p>All the news of the day from the harbour</p><div>' + linked_cards(2)[0] + '</div><div class="sidebar"><p>'
+        'The harbour is open from May to October</p></div></main>', "All the news of the day from the harbour\n\n"
+        + linked_cards(2)[1] + "\n\nThe harbour is open from May to October", 6, 0, False),
+    # Text beside one large block stays, whatever it is made of.
+    **{name + " beside the block with the title": (
+        '<main><div><h1>Soup</h1>' + paragraphs(5)[0] + '</div>' + source + '</main>',
+        "### Soup\n\n" + paragraphs(5)[1] + "\n\n" + shown, 6 + regions, tables, False)
+       for name, source, shown, regions, tables in (
+        ("lists", '<div><h2>Ingredients</h2><ul><li>Leek</li></ul><h2>Steps</h2><ol><li>Stir</li></ol></div>',
+         "#### Ingredients\n\n- Leek\n\n#### Steps\n\n1. Stir", 4, 0),
+        ("a command", '<div><pre>brew install soup</pre></div>', "```\nbrew install soup\n```", 1, 0),
+        ("a table", '<table><tr><th>Dish</th></tr><tr><td>Tea</td></tr></table>', "| Dish |\n| --- |\n| Tea |", 0, 1),
+        ("a folded answer", '<details><summary>Why?</summary><p>It rains</p></details>', "Why?\n\nIt rains", 2, 0),
+        ("lines", '<div>Open daily<br>Closed in May</div>', "Open daily\nClosed in May", 1, 0),
+        ("Arabic", '<div><p>\u0646\u0635 \u0642\u0635\u064a\u0631</p></div>', "\u0646\u0635 \u0642\u0635\u064a\u0631", 1, 0),
+        ("Chinese", '<div><p>\u52a0\u6c34\u716e\u6c64\u3002</p></div>', "\u52a0\u6c34\u716e\u6c64\u3002", 1, 0),
+        ("a correction", '<p>Correction: it rained in May.</p>', "Correction: it rained in May.", 1, 0),
+        ("facts", '<dl><dt>Height</dt><dd>3 m</dd></dl>', "Height\n\n3 m", 2, 0),
+        ("a small article", '<article><p>Second note</p></article>', "Second note", 1, 0))},
+    "title above a block of chapters": (
+        '<main><h1>Handbook</h1><div>' + ''.join('<section><h1>Chapter</h1>%s</section>' % paragraphs(2, day)[0] for day in (0, 2, 4))
+        + '</div></main>', "### Handbook\n\n" + "\n\n".join("### Chapter\n\n" + paragraphs(2, day)[1] for day in (0, 2, 4)),
+        10, 0, False),
+    "smaller title above the block of paragraphs": (
+        '<main><h2>Harbour</h2><div>' + paragraphs(5)[0] + '</div></main>', "#### Harbour\n\n" + paragraphs(5)[1], 6, 0, False),
+    "sidebar of a page whose table in an article is small": (
+        '<div>' + paragraphs(5)[0] + '</div><aside><article><table><tr><th>Dish</th></tr><tr><td>Tea</td></tr></table></article></aside>'
+        '<div class="sidebar">Side text here</div>', paragraphs(5)[1] + "\n\n| Dish |\n| --- |\n| Tea |", 5, 1, True),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 

@@ -42,21 +42,19 @@ Caption: Florence's weekly lesson timetable
 1. It takes every visible `<main>`. If there is none, it takes the outer `<article>` elements.
 2. A single `<h1>` before the content stays as the title. Menus with links inside the content are left out.
 3. When the articles are only small cards of a larger page, the part of the page around them is kept.
-4. This content is not used when it holds less than half of the page text, or when more text stands in long paragraphs (80 characters or more) outside it than inside, at least a fifth of the page text.
-5. Inside the content, or inside the page when nothing fits, the innermost block is taken that holds the title, at least half of the text and 90% of the long paragraphs. This needs 400 characters in long paragraphs. Pages with several contents and forums are not narrowed.
-6. The block of rule 5 must keep at least half of the page text after rule 7. If it does not, the content of rules 1 to 3 is tried in the same way. If that fails too, the whole page is printed and the receipt says `"article_fallback": true`.
-7. These blocks in the content are left out, also when the whole page is printed:
+4. The whole page is printed and the receipt says `"article_fallback": true` when:
+   - nothing fits,
+   - the content found holds less than half of the page text, also after the cuts of rule 5, or
+   - more text stands in long paragraphs outside it than inside, at least a fifth of the page text.
+5. These blocks in the content are left out, also when the whole page is printed:
    - Blocks that are at least 80% links, except on a page that is a list of links itself. Blocks with code or a data table stay. A block with a picture or heading that links to another page is left out only after a longer text, like the rows below.
-   - Rows of three or more short teasers of other pages, with the same exception. Each has a picture or heading that links to another page, the links have 20 characters or more on average, and in most teasers they are half of the text or the text ends in `...`. They are left out only when the long paragraphs before them hold at least as much text as all such rows and blocks so far, as below an article. Rows with a price, a list or code, links to a place in a page or to a picture file, short names such as those of people, and entries without a picture that all end in a full sentence stay.
-   - `<footer>`, and blocks with a `class` or `id` that names page furniture: footer, sidebar, navigation, related, share, newsletter, cookie and similar words. The whole name must fit: `share-buttons`, `post-footer`, `footer-text` and `cookie-banner` do, `share-price`, `with-sidebar` and the WordPress class `tag-cookies` do not. An `id` counts only on a block without a class and without a heading, because document tools use it as a link target. The cookie windows of OneTrust and Cookiebot and a sidebar in a grid column (`class="col-3"`) always count. Names of articles, list entries, tables and their cells do not count. A named block with an `<h1>` stays. Quotes stay whole.
-   - Blocks named `menu` or `dropdown`, such as `menu-items`, when at least half of their text is links. A menu of dishes and folded answers stay.
-   - Blocks named `author` or `authors`, such as `author-bio`, with at most 80 characters or after long paragraphs with at least as much text. A longer text at the start of a page about an author stays.
-   - Blocks with `role="complementary"`, except `<aside>`.
-   - Reader comments. On a forum or a page of questions and answers, comments and authors stay and signatures are left out.
+   - Rows of three or more short teasers of other pages, with the same exception. Each has a picture or heading that links to another page, the links have 20 characters or more on average, and in most teasers they are half of the text or the text ends in `...`. They are left out only when the longer paragraphs before them (80 characters or more) hold at least as much text as all such rows and blocks so far, as below an article. Rows with a price, a list or code, links to a place in a page or to a picture file, short names such as those of people, and entries without a picture that all end in a full sentence stay.
+   - `<footer>`, and blocks with a `class` or `id` that names page furniture: footer, sidebar, related, share, newsletter, cookie and similar words. The whole name must fit: `share-buttons`, `post-footer` and `cookie-banner` do, `share-price`, `with-sidebar` and the WordPress class `tag-cookies` do not. An `id` counts only on a block without a class and without a heading, because document tools use it as a link target. The cookie windows of OneTrust and Cookiebot and a sidebar in a grid column (`class="col-3"`) always count. Names of articles, list entries, tables and their cells do not count. A named block with an `<h1>` stays. Quotes stay whole.
+   - Reader comments, except on a forum or a page of questions and answers.
    - Blocks with two or more form fields and at most 80 characters of text per field. Tick boxes and radio buttons do not count as fields.
    - Text before the only `<h1>`, such as a date or a category, when it is at most a fifth of the content.
 
-   They all stay when they hold more than half of the content. When the whole page is printed, blocks inside the content that was not used also stay if they hold more than half of it. Otherwise the receipt adds `link lists and page furniture left out by --article: 3` to `not_carried`.
+   They all stay when they hold more than half of the content, together with the linked pictures and headings that stay only because no longer text stands before them. Otherwise the receipt adds `link lists and page furniture left out by --article: 3` to `not_carried`.
 
 Some sites built with React send their text hidden and let a script show it. `--article` shows this text without the script, at its real place. Without `--article` it stays hidden.
 
@@ -67,8 +65,6 @@ There is no scoring of text. The receipt adds this line to `not_carried`:
 ```text
 body content outside the selected article or main subtree and navigation inside it; complete page coverage is not claimed
 ```
-
-This wording is fixed. The "subtree" can also be a smaller block inside them or a `<div>` (rules 3 and 5).
 
 **`--no-links`** keeps the text of links and drops their addresses. The receipt adds `link destinations: omitted by --no-links`. The [source summary](../receipt.md#source-summary) at the end gives only their number.
 
@@ -93,11 +89,11 @@ This wording is fixed. The "subtree" can also be a smaller block inside them or 
 - A page that builds its content with scripts is almost empty when it was downloaded without a browser. Open it in your browser, wait until it has loaded and save it there. `--url` often fails on [such pages](../web.md#pages-that-need-scripts).
 - A table used for page layout prints as normal text, and the choice between data and layout can be wrong.
 - Repeated buttons and "read more" links can remain.
-- On pages without `<main>` and `<article>`, `--article` leaves out the blocks of rule 7. Other text around the content stays unless rule 5 finds one block with the title and the long paragraphs.
-- `--article` can drop text of a page that stands beside the block of rule 5, such as a list of facts, when that block holds at least half of the text.
+- On pages without `<main>` and `<article>`, `--article` only leaves out the blocks of rule 5. Other text around the content stays.
+- `--article` keeps menus, notes about the author, notes at the side and text beside the main block when they stand inside the content, because such places also hold real content.
 - `--article` still drops a row of products without prices or of articles that belongs to the content when it looks like teasers and stands below a longer text in paragraphs. The receipt then counts it among the blocks left out.
 - `--article` keeps related products with a price and teasers with a longer text of their own below an article.
-- `--article` still drops a block of real content whose whole class is a furniture word, such as `class="social"` on a portfolio entry, or fits by its other words, such as `class="share-info"` on facts about a stock.
+- `--article` still drops a block of real content whose whole class is a furniture word, such as `class="social"` on a portfolio entry.
 - `--article` can still drop text that stands outside a large `<main>` or `<article>`. Look at `article_share` and convert the page without `--article` when text is missing.
 
 ## Exact rules
