@@ -126,8 +126,8 @@ Tables in `.odt` and `.odp`:
 | Memory of the engine process | 448 MiB |
 | Stack for nested calls, enough for several thousand. A deeper call gets a `RangeError`, as in a browser | 8 MiB |
 | Promise jobs | 5,000 |
-| Timers that ran | 200 |
-| Timers waiting at the same time | 200 |
+| Timers that ran | 600 |
+| Timers waiting at the same time | 400 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 

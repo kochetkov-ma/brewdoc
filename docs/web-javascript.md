@@ -134,8 +134,8 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 |---|---|
 | One script has an error | The other scripts run on. `partial` |
 | A script file or data request fails, or a data answer is above 8 MiB | The page continues without it. `partial` |
-| A page limit is reached: script size, timers, promise jobs, storage, memory | Scripts stop and the original page is converted. `partial`, see the kinds below |
-| The time is over | The page as it is, or the original page if the engine does not answer. `partial` |
+| A page limit is reached: script size, waiting timers, promise jobs, storage, memory | The original page. `partial`, see the kinds below |
+| Time is over, or 600 timers ran | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
 | With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
 | Scripts fill an empty page, but at the end it shows less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
@@ -158,7 +158,7 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 - `embedded_data`: The [summary for search engines](#pages-that-start-empty)
 - `initial_html_timeout_fallback`: The original page, because the engine did not answer in time
 - `initial_html_heap_fallback`: The original page, because scripts used up their memory
-- `initial_html_timer_fallback`: The original page, because of too many timers
+- `initial_html_timer_fallback`: The original page, because of too many waiting timers
 - `initial_html_job_fallback`: The original page, because of too many promise jobs
 - `initial_html_storage_fallback`: The original page, because scripts stored too much
 - `initial_html_script_size_fallback`: The original page, because its scripts are too large

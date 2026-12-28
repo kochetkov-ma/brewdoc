@@ -22,7 +22,7 @@ from ._html_encoding import _decode_bytes
 from .common import BrewdocError, _joined_url
 from ._standalone import child_command
 from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE,
-                     THREAD_STACK, glue_source)
+                     THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
 from ._urlpolicy import (_SEARCH_CONTENT_TYPE, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
@@ -804,7 +804,7 @@ def _validate_capture(result, soft_window, document_url=None):
     counts = result['counts']
     valid = valid and isinstance(counts, dict) and set(counts) == {'promise_jobs', 'timer_callbacks'}
     valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= JOB_LIMIT
-    valid = valid and type(counts['timer_callbacks']) is int and 0 <= counts['timer_callbacks'] <= 200
+    valid = valid and type(counts['timer_callbacks']) is int and 0 <= counts['timer_callbacks'] <= TIMER_CALLBACK_LIMIT
     valid = valid and valid_cause(result['first_cause'])
     valid = valid and (result['capture_status'] != 'settled' or result['error_count'] == 0 and result['first_cause'] is None
                       and not errors and all(value == 0 for value in pending.values()))
@@ -1174,11 +1174,18 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             for timer in sorted(json.loads(call('Timers')), key=lambda item: (item['due'], item['id'])):
                 if timer['due'] > now:
                     continue
+                if time.monotonic() >= soft_end:
+                    break
                 # Animation frames stay bounded by the soft window, not the callback cap.
-                counts['timer_callbacks'] += not timer['frame']
-                if counts['timer_callbacks'] > 200:
-                    raise NativeError('timer callback limit exceeded', resource=True, fallback='timers')
-                call('RunTimer', timer['id'])
+                counted = not timer['frame']
+                if counted and counts['timer_callbacks'] == TIMER_CALLBACK_LIMIT:
+                    waiting = json.loads(call('Timers'))
+                    if any(item['id'] == timer['id'] for item in waiting):
+                        return finish(inspect_pending(waiting), stop='timers')
+                    continue
+                counts['timer_callbacks'] += counted
+                if not int(call('RunTimer', timer['id'])):
+                    counts['timer_callbacks'] -= counted
                 drain()
                 keep()
             timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))

@@ -5,7 +5,7 @@
       const code = asString(callback);  // As in browsers, where a missing callback is the harmless text `undefined`.
       callback = () => evaluate(code);
     }
-    if (timers.size >= 200) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
+    if (timers.size >= WAITING_TIMER_LIMIT) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
     const id = nextId++;
     const milliseconds = least(greatest(asNumber(delay) || 0, 0), 2147483647);
     const targets = hostList();
@@ -125,7 +125,7 @@
     return copy(value);
   }
 
-  // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up the 200 of a page, and
+  // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up those of a page, and
   // fakestoreapi.com then waits in an endless chain of promises and loses its text.
   class MessagePort extends DOMEventTarget {
     #peer = null; #waiting = []; #handler = null;

@@ -145,15 +145,17 @@
     });
     return controlJSON(found);
   };
+  // Tells whether the callback ran, because an earlier one may have cancelled it.
   globalThis.__smallRunTimer = id => {
     const timer = timers.get(id);
-    if (!timer) return;
+    if (!timer) return 0;
     // RxJS makes a delay with an interval that it clears after one tick, so only later ticks count as repeated.
     if (timer.repeat) { timer.due = clock + greatest(1, timer.delay); timer.ticked = true; }
     else timers.delete(id);
     // One pump pass is one frame: its frames share the earliest request time, keeping output deterministic.
     const args = timer.frame ? [frameTime ??= timer.args[0]] : timer.args;
     try { applyFunction(timer.callback, undefined, args); } catch (reason) { fail(reason); }
+    return 1;
   };
   globalThis.__smallLeft = () => leftFor;
   globalThis.__smallTask = () => { looks = 0; };
