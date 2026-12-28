@@ -59,6 +59,11 @@ def _offline(event: str, args: tuple) -> None:
         raise RuntimeError("DNS attempt in frozen capture")
 
 
+def _method(options: dict) -> str:
+    """Name the method of one request; 0.14.0 passes the body of its search POST as `search_body`."""
+    return "POST" if options.get("search_body") is not None else options.get("method", "GET")
+
+
 def _response(responses: dict, url: str, method: str) -> dict:
     entry = responses.get(url.partition("#")[0])
     if not entry or method != entry.get("method", "GET"):
@@ -87,7 +92,7 @@ def _worker(live: bool) -> int:
 
     def request(url: str, *args, **kwargs) -> dict:
         """Record response evidence without storing request values or changing the live transport."""
-        method = "POST" if kwargs.get("method") == "POST" else "GET"
+        method = _method(kwargs)
         row = {"method": method, "url_sha256": _hash(url.encode())}
         requests.append(row)
         start = time.perf_counter()

@@ -58,13 +58,15 @@ python3 benchmarks/websites/replay.py compare before.json after.json
   with 1 if complete recordings give different Markdown.
 - `compare` lists every lost and won fact and exits with 1 if one was lost.
 
-A request matches by method, address and body. Clock values in addresses and
-bodies are ignored. A POST first looks for its exact address and body. The store
-keeps only a hash of each body, so a missing answer names the address and that
-hash. Two different bodies never share an answer. Several answers of one
-address are given in recorded order, and the last one repeats. Pages see the date of their recording in UTC. The tool
-raises the two limits in real time (`--soft-window`, `--timeout`), so that a busy
-computer changes less. The processor limits of BrewDoc stay as they are.
+A request matches by method, address and body. Clock values in addresses are
+ignored, those in a body only if the store hashed the body with `T` in place of
+each. A POST first looks for its exact address and body. The store keeps only a
+hash of each body, so a missing answer names the address and that hash. Two
+different bodies never share an answer. Several answers of one address are given
+in recorded order, and the last one repeats. Pages see the date of their
+recording in UTC. The tool raises the two limits in real time (`--soft-window`,
+`--timeout`), so that a busy computer changes less. The processor limits of
+BrewDoc stay as they are.
 
 The operating system blocks the network for BrewDoc and its child processes.
 The tool first tries to connect and stops if that is possible.

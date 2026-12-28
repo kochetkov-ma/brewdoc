@@ -15,13 +15,30 @@ SITE = "https://shop.example"
 PLAIN = {"accept": "*/*"}
 
 
-@pytest.fixture(scope="module")
-def tool():
-    """Load the replay tool from its file."""
-    spec = importlib.util.spec_from_file_location("website_replay", SCRIPT)
+def load(script):
+    """Load a tool from its file."""
+    spec = importlib.util.spec_from_file_location("website_" + script.stem, script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture(scope="module")
+def tool():
+    """Load the replay tool."""
+    return load(SCRIPT)
+
+
+def test_capture_names_the_method_of_every_request():
+    # GIVEN the options with which 0.14.0 and later versions send each kind of request
+    options = {"page": {}, "file": {"method": "GET", "page_headers": None}, "question": {"method": "OPTIONS"}, "check": {"method": "HEAD"},
+               "search-of-0.14.0": {"search_body": b"{}"}, "post": {"method": "POST", "body": b"{}"}, "post-without-body": {"method": "POST", "body": None}}
+    # WHEN the capture tool names them
+    capture = load(SCRIPT.with_name("capture.py"))
+    found = {name: capture._method(chosen) for name, chosen in options.items()}
+    # THEN each gets the method that leaves
+    assert found == {"page": "GET", "file": "GET", "question": "OPTIONS", "check": "HEAD", "search-of-0.14.0": "POST",
+                     "post": "POST", "post-without-body": "POST"}, "a POST must not pass as a GET in the evidence"
 
 
 def gap(method, url, body=b"", sent=PLAIN):
