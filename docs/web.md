@@ -44,7 +44,7 @@ If a page stays empty but holds a summary for search engines, BrewDoc converts t
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. When a label is missing, old or general, the bytes decide. A PDF or Office file that a server labels as a web page or text still converts. When the server names one document format and sends another, the address is refused.
+The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. When a label is missing, old or general, the bytes decide. As in browsers, `/../` in an address is resolved and an unknown character set does not count. A PDF or Office file labeled as a web page or text still converts. One labeled as another document format is refused.
 
 ## Redirects
 
@@ -58,13 +58,13 @@ BrewDoc follows up to 10 redirects by the server or a page that only forwards wi
 | `URL DNS resolution failed` | No such host | Check the spelling |
 | `URL private or special-use destination refused` | An address inside your network | Save the page as `.html` and convert the file |
 | `URL deadline exceeded` | Too slow | Raise `--timeout` |
-| `URL TLS certificate refused` | Expired or unknown certificate | Check the address |
+| `URL TLS certificate refused` | Expired or unknown | Check the address |
 | `URL HTTP status refused: 404` | The server has no such page | Check the address |
 | `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save the page in your browser and convert the file |
-| `URL captcha or bot challenge refused` | The site blocks programs, or a short page only looks like that | Same |
+| `URL captcha or bot challenge refused` | The site blocks programs, or a short page looks like it | Same |
 | `URL document does not match its media type` | The server names the wrong format | Download the file, give it the right ending and convert it |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
-| `URL page has no readable text`, nothing after it | Empty page, only menus, forms and pictures, or its scripts do not work here | Check the address in a browser |
+| `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts do not work here | Check the address in a browser |
 | `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
 | `URL request count limit exceeded`, `URL aggregate byte limit exceeded` | The scripts load too much | Add `--render-js never` |
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
@@ -75,8 +75,8 @@ BrewDoc never solves a captcha and never logs in. It knows captcha pages only by
 ## What it sends and to whom
 
 - Only public addresses on the ports 80 and 443. Every name lookup, connection and redirect is checked.
-- No cookies, no passwords, no proxy settings from your system.
-- Certificates are checked with the trust store of your operating system. macOS and Windows may fetch a missing intermediate certificate themselves, outside BrewDoc's address checks.
+- No cookies, no passwords, no proxy settings of your system.
+- Certificates are checked with the trust store of your operating system. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
 - A failed request is not repeated.
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, and only from the same site.
 - Scripts have no access to your files or programs. The engine runs in its own process with limits for time and memory. This is no full sandbox against a flaw in the engine itself.

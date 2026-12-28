@@ -290,10 +290,15 @@ def test_valid_url_keeps_its_resource_and_normalizes_only_host_and_default_port(
             "http://example.com:80": "http://example.com/", "https://example.com/a%2Fb?q=a%26b": "https://example.com/a%2Fb?q=a%26b",
             "https://b\u00fccher.example/\u6771\u4eac": "https://xn--bcher-kva.example/\u6771\u4eac",
             "https://[2606:4700:4700::1111]:443/": "https://[2606:4700:4700::1111]/",
-            "https://example.com/" + "a" * 8172: "https://example.com/" + "a" * 8172}
+            "https://example.com/" + "a" * 8172: "https://example.com/" + "a" * 8172,
+            "https://example.com/a/b/../c/./d.js?p=/../x#/./y": "https://example.com/a/c/d.js?p=/../x#/./y",
+            "https://example.com/a/%2E%2e/.%2E/b/%2e": "https://example.com/b/", "https://example.com/a/b/..": "https://example.com/a/",
+            "https://example.com/../..//a//../b/": "https://example.com//a/b/", "https://example.com/.a/..b/...": "https://example.com/.a/..b/...",
+            "https://example.com/%252e%252e/a%2F..%2Fb": "https://example.com/%252e%252e/a%2F..%2Fb",
+            "https://example.com" + "/a" * 1500 + "/.." * 1499: "https://example.com/a/"}
     # WHEN each is validated
     found = {url: htmlurl._validate_url(url) for url in urls}
-    # THEN path, query and fragment stay exact, up to 8,192 bytes
+    # THEN only dot segments go, as in browsers, and all else stays exact, up to 8,192 bytes
     assert found == urls, "normalization must not reinterpret what the reader asked for"
 
 
@@ -309,6 +314,7 @@ def test_unsafe_or_ambiguous_url_is_refused(htmlurl):
             "https://example.com/\nsecret": SYNTAX, "https://example.com/\x00secret": SYNTAX,
             "https://example.com\\@evil.example/": SYNTAX, "https://127.1/": HOST_REFUSED, "https://2130706433/": HOST_REFUSED,
             "https://0177.0.0.1/": HOST_REFUSED, "https://0x7f000001/": HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
+            "https://example.com:444/a/../b": "URL port refused", "https://u:p@example.com/%2e%2e/": "URL credentials refused",
             "https://example.com/" + "a" * 8173: SYNTAX, "https://example.com/" + "\u00e9" * 4087: SYNTAX}
     found = {}
     # WHEN each is validated
