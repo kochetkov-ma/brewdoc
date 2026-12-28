@@ -535,6 +535,8 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
     table = {
         "helper function": (START, {START: markup(HELPER), again: story}, read(first, again)),
         "literal": (START, {START: markup(LITERAL), again: story}, read(first, again)),
+        "comments and words for readers without scripts": (START, {START: markup(LITERAL.replace("<body>", "<!-- v1 --><body><!-- 12 ms -->").replace(
+            "</body>", "<noscript><p>Please enable <b>JavaScript</b>.</p></noscript></body>")), again: story}, read(first, again)),
         "behind a redirect": (SITE + "/old", {SITE + "/old": sent_on("/docs/"), START: markup(LITERAL), again: story},
                               read((SITE + "/old", None), first, again)),
         "redirect inside the origin": (START, {START: markup(HELPER), again: sent_on("next"), (NEXT, COOKIE): story},
@@ -578,6 +580,8 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("name and value of 4,097 bytes", VALUE, VALUE.ljust(4093, "x")),
             ("date that deletes the cookie", "2099", "1999"),
             ("frame beside the script", "</body>", "<iframe src=/a></iframe></body>"),
+            ("empty element beside the script", "</body>", "<div></div></body>"),
+            ("script for readers without scripts", "</body>", "<noscript><script>1</script></noscript></body>"),
             ("reload under a condition", "window.", "if(top===self)window."),
             ("cookie without a reload", "window.location.reload(true);", ""),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},

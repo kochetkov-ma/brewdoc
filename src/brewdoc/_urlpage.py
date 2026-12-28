@@ -108,7 +108,7 @@ _COOKIE_HELPER = re.compile(
     r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
     r"""\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
     r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
-_BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script"))
+_BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script", "noscript", "-comment"))
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 _ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
@@ -409,7 +409,8 @@ def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
         return None
     for node in parser.root.traverse(include_text=True):
         if node.tag not in _BLANK_PAGE and (
-                node.tag != "-text" or node.parent.tag not in ("script", "title") and node.text().strip()):
+                node.tag != "-text" or node.parent.tag not in ("script", "title") and node.text().strip()) and not any(
+                parent.tag == "noscript" for parent in htmltext._ancestors(node)):
             return None
     return (match["name"], match["value"]) if _page_check(html, url, headers).kind in (None, "shell") else None
 
