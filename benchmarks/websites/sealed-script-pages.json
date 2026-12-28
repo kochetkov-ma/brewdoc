@@ -3,8 +3,7 @@
   "id": "49PKX",
   "date": "2026-12-26",
   "ranks": 100000,
-  "csv_sha256": "49e64da4cc20c6e6fd1948a5ea55e4689e3cfa80fce937e98121e00d71945013",
-  "zip_sha256": "6808f4a78da159bda429d76d2aafbcf18a227f78a64eefd4c73faab4c06a3237"
+  "csv_sha256": "49e64da4cc20c6e6fd1948a5ea55e4689e3cfa80fce937e98121e00d71945013"
  },
  "drand": {
   "chain": "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
@@ -12,8 +11,8 @@
   "period": 3
  },
  "known_hosts": {
-  "count": 6452,
-  "sha256": "9c30edc6b3d07be2eee66d4d29a4e2fa102fc91a6541c45e792b74988baf2b33"
+  "count": 17691,
+  "sha256": "d619ef570e80d379dafbb991c77734fc332b83ba271b54986b6522403ac6d279"
  },
  "browser": {
   "playwright": "1.66.1",
@@ -25,14 +24,16 @@
  "limits": {
   "html_bytes": 3000000,
   "raw_words": 60,
+  "raw_loads": 4,
+  "raw_size_ratio": 1.5,
   "browser_words": 150,
   "links": 5,
   "line_words": [5, 30],
   "facts": 5,
   "positions": [0.1, 0.3, 0.5, 0.7, 0.9],
   "second_load_minutes": 60,
-  "sealed": {"pages": 30, "class": 10, "site_type": 4, "not_english": 6},
-  "reserve": {"pages": 10, "class": 4, "site_type": 2, "not_english": 2}
+  "sealed": {"pages": 60, "class": 20, "site_type": 8, "not_english": 12},
+  "reserve": {"pages": 15, "class": 6, "site_type": 3, "not_english": 3}
  },
  "robots_refusal_statuses": [401, 402, 403, 418, 429],
  "login_path": "(^|[/._-])(log-?in|sign-?in|sso|oauth2?|auth)([/._?-]|$)",
