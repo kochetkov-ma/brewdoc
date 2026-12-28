@@ -552,6 +552,14 @@ DOM_REPAIRS = {
     "image-whose-address-changed": ("const seen=[];for(const next of ['/photo.png','data:,']){const i=new Image();i.onload=i.onerror=e=>seen.push(e.type+' '+next.slice(0,5));"
         "i.src=%s;i.src=next}setTimeout(()=>out(seen),100)" % PICTURE, ["error data:"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
+    # Frameworks rebuild a request from its bytes, and a type in small letters must still name the boundary.
+    "request-gives-its-body": ("(async()=>{const f=new FormData();f.append('a','\u00e9');const make=(body,headers)=>new Request('/d',{method:'POST',body,headers}),"
+        "form=await make(f).blob(),text=await form.text(),edge=form.type.split('boundary=')[1];"
+        "out([await make('\u00e9').text(),await make('{\"a\":1}').json(),(await make(new Uint8Array([1,2])).arrayBuffer()).byteLength,"
+        "await make(new Blob(['x']).stream()).text(),await new Request('/d').text(),text.startsWith('--'+edge+'\\r\\n'),text.endsWith('\\r\\n\\r\\n\u00e9\\r\\n--'+edge+'--\\r\\n'),"
+        "...[make('x'),make(new URLSearchParams('a=1')),make(new Blob(['x'],{type:'t/x'})),make(new Uint8Array(1)),make(new Blob(['x']).stream()),make('x',{'Content-Type':'t/y'}),"
+        "new Request('/d')].map(r=>r.headers.get('content-type')),(await make('x',{'Content-Type':'t/y'}).blob()).type])})()",
+        ["\u00e9", {"a": 1}, 2, "x", "", True, True, "text/plain;charset=UTF-8", "application/x-www-form-urlencoded;charset=UTF-8", "t/x", None, None, "t/y", None, "t/y"]),
 }
 
 

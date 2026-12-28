@@ -72,10 +72,28 @@
       this.headers = new Headers(options.headers ?? from.headers);
       this.#signal = options.signal ?? from.signal ?? new AbortSignal();
       this.body = options.body ?? from.body ?? null;
+      if ((options.body ?? null) !== null && !(options.body instanceof ReadableStream) && !this.headers.has('content-type')) {
+        const kind = readBody(options.body)[1];
+        if (kind) this.headers.set('content-type', kind);
+      }
       this.mode = options.mode ?? from.mode ?? 'cors';
       this.credentials = options.credentials ?? from.credentials ?? 'same-origin';
       this.redirect = options.redirect ?? from.redirect ?? 'follow';
     }
+    // Frameworks rebuild a request from its bytes before they send it.
+    #read(kind) {
+      const form = this.body instanceof FormData, letters = form ? readBody(this.body)[0] : '';
+      if (letters === null) {  // Such a form is never sent, and an empty one in its place would be.
+        note('request_method', '', here());
+        errors.push({ category: 'request_options_unsupported' });
+        return promiseReject(error('TypeError', 'request_options_unsupported'));
+      }
+      return new Response(form ? bytesFromBase64(letterBase64(letters)) : this.body, { headers: this.headers })[kind]();
+    }
+    text() { return this.#read('text'); }
+    json() { return this.#read('json'); }
+    arrayBuffer() { return this.#read('arrayBuffer'); }
+    blob() { return this.#read('blob'); }
     clone() { return new Request(this); }
   }
 
@@ -119,6 +137,7 @@
   let allowPost = false;
   let round = 0;  // Requests of one round wait at the same time, so none of them follows from an answer to another.
   const letterBase64 = btoa, base64Letters = atob, byteBase64 = saved(Uint8Array.prototype.toBase64);
+  const bytesFromBase64 = Uint8Array.fromBase64.bind(Uint8Array);
   const wellFormed = saved(String.prototype.toWellFormed), replaceText = saved(String.prototype.replaceAll);
   const queryText = saved(URLSearchParams.prototype.toString);
   // Null stands for a body above the limit. A text never has more letters than bytes.
@@ -126,7 +145,7 @@
     : typeof part === 'string' ? unescape(encodeURL(wellFormed(part))) : base64Letters(byteBase64(part));
   const wireLines = text => replaceText(replaceText(replaceText(text, '\r\n', '\n'), '\r', '\n'), '\n', '\r\n');
   const quoted = text => replaceText(replaceText(replaceText(text, '\n', '%0A'), '\r', '%0D'), '"', '%22');
-  const EDGE = '----FormBoundary';
+  const EDGE = '----formboundary';  // In small letters, because the type of a `Blob` has no others.
   function formBody(form) {
     const items = formItems(form), parts = hostList(), usual = 'multipart/form-data; boundary=';
     let edge = EDGE, size = 0;

@@ -321,6 +321,8 @@ NEVER_LEAVES = {  # name: (script of the page that calls `show`, text shown, fir
     "unreadable-to-the-page": ("fetch('%s/d',{method:'POST',body:'a=1',mode:'no-cors'}).then(reply=>show(reply.type))" % B, "opaque;", None),
     "stream": ("fetch('/d',{method:'POST',duplex:'half',body:new Blob(['a=1']).stream()}).catch(error=>show(error.name))", "TypeError;", OPTION),
     "malformed-options": ("fetch('/d',{method:'POST',body:'a=1',redirect:'error'}).catch(error=>show(error.name))", "TypeError;", OPTION),
+    "request-rebuilt-from-a-large-form": ("const f=new FormData();f.append('a','a'.repeat(1048576));new Request('/d',{method:'POST',body:f}).blob()"
+                                          ".then(body=>fetch('/d',{method:'POST',body})).catch(error=>show(error.name))", "TypeError;", OPTION),
 }
 
 
@@ -409,7 +411,7 @@ FULL = {  # name: (body with room for `size` bytes, bytes that a form needs arou
     "file": ("new File([new Uint8Array(size)],'a.txt')", 0),
     "parameters": ("new URLSearchParams([['a','b'.repeat(size-2)]])", 0),
     "form": ("(()=>{const form=new FormData();form.append('a','b'.repeat(size));return form})()",
-             len('--{0}\r\nContent-Disposition: form-data; name="a"\r\n\r\n\r\n--{0}--\r\n'.replace("{0}", "----FormBoundary"))),
+             len('--{0}\r\nContent-Disposition: form-data; name="a"\r\n\r\n\r\n--{0}--\r\n'.replace("{0}", "----formboundary"))),
 }
 
 
@@ -428,10 +430,11 @@ def test_worker_only_mentions_a_body_above_the_limit():
 RECORDS = {  # name: (script of the page, how the answer may be read, body)
     "xhr-with-credentials": ("const x=new XMLHttpRequest();x.open('POST','/d');x.withCredentials=true;x.send('a')", "include", "YQ=="),
     # The parts alone fit, but each of the 4,001 boundaries is longer than the text that it must differ from.
-    "form-grown-by-its-boundary": ("const f=new FormData();f.append('a','----FormBoundary'+'0'.repeat(500000));for(let i=0;i<4000;i++)f.append('a','');"
+    "form-grown-by-its-boundary": ("const f=new FormData();f.append('a','----formboundary'+'0'.repeat(500000));for(let i=0;i<4000;i++)f.append('a','');"
                                    "fetch('/d',{method:'POST',body:f})", "same-origin", None),
     "form-that-would-fill-the-memory": ("const f=new FormData(),b='a'.repeat(1000000);for(let i=0;i<300;i++)f.append('a',b);"
                                         "fetch('/d',{method:'POST',body:f})", "same-origin", None),
+    "request-rebuilt-from-its-bytes": ("new Request('/d',{method:'POST',body:'a'}).blob().then(body=>fetch('/d',{method:'POST',body}))", "same-origin", "YQ=="),
 }
 
 
