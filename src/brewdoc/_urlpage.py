@@ -61,9 +61,15 @@ _NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript
 _FEW_PARTS = 10
 # So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
+# A busy control, menu, header or footer says nothing about the content.
+_BESIDE = htmltext._CONTROLS | {"aside", "footer", "header", "nav", "noscript"}
+_BESIDE_ROLES = frozenset(("banner", "button", "complementary", "contentinfo", "navigation"))
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
 # A text that only stands for content on its way.
 _LOADING = re.compile(r"\s*(?:loading(?:\s*|\b.{0,100}(?:…|\.\.\.))|%s)\s*" % _WAITING.pattern, re.I)
+# The usual box for screen readers: at most one pixel, out of the text flow and cut off.
+_PIXEL = frozenset(("0", "0px", "1px"))
+_CUT = re.compile(r"rect\((?:\s*[01](?:px)?\s*,?){4}\)|inset\((?:50|100)%\)")
 _IMPORT = re.compile(r"""\bimport\s*(?:\(\s*|(?:[\w${}*,\s]+?\bfrom\s*)?)["'`](?:https?:/)?\.{0,2}/""")
 _TRACKERS = re.compile(r"google-analytics|googletagmanager|googlesyndication|doubleclick|cloudflareinsights|"
                        r"connect\.facebook|hotjar|mc\.yandex|matomo|plausible\.io", re.I)
@@ -104,6 +110,7 @@ class PageCheck:
     sparse: bool = False  # A readable short page that an outside script may still fill.
     empty: bool = False  # Nothing to read without the linked scripts.
     old_browser: bool = False  # A short page that tells the reader to change the browser.
+    unseen: bool = False  # A shell whose text no browser shows. It may start scripts, but never cost the text.
 
 
 def _page_nodes(area) -> Iterator:
@@ -116,6 +123,68 @@ def _page_nodes(area) -> Iterator:
         elif node.tag != "-comment" and not htmltext._dropped(node) and not htmltext._page_landmark(node, landmarks):
             yield node
             pending.extend(reversed(htmltext._children(node)))
+
+
+def _inherited(node, memo: dict, judge) -> bool:
+    """Return the first answer other than None from the root down to a node; `memo` keeps one answer per element."""
+    path, answer = [], None
+    while node is not None and node.mem_id not in memo:
+        path.append(node)
+        node = node.parent
+    if node is not None:
+        answer = memo[node.mem_id]
+    for node in reversed(path):
+        answer = judge(node) if answer is None else answer
+        memo[node.mem_id] = answer
+    return bool(answer)
+
+
+def _pixel_box(node) -> bool:
+    """Recognize the inline style that hides text from everyone but screen readers. Any doubt means a visible box."""
+    style = (node.attributes.get("style") or "").lower()
+    if "width" not in style:
+        return False
+    rules = {}
+    for declaration in style.split(";"):
+        name, _colon, value = declaration.partition(":")
+        name, value = name.strip(), re.sub(r"\s*!\s*important$", "", value.strip())
+        if rules.setdefault(name, value) != value:
+            return False
+    return (rules.get("position") in ("absolute", "fixed") and {rules.get("width"), rules.get("height")} <= _PIXEL
+            and rules.get("padding", "0") in ("0", "0px") and rules.get("display") != "contents"
+            and not any(name.startswith(("min-", "padding-")) for name in rules)
+            and (rules.get("overflow") in ("hidden", "clip")
+                 or any(_CUT.fullmatch(rules.get(name, "")) for name in ("clip", "clip-path"))))
+
+
+def _unseen(node) -> bool | None:
+    """Tell whether no browser shows the text of an element: a page title in the body, or a box of one pixel.
+    The name of a picture or link is content."""
+    if _pixel_box(node):
+        return True
+    if node.tag == "svg" or node.tag == "a" and "href" in node.attributes:
+        return False
+    return True if node.tag == "title" else None
+
+
+def _text_kinds(body, boxes: bool) -> set[str]:
+    """Return "text" as soon as something readable stands in a page, else which of "label" and "unseen" do.
+    Without `boxes` every text counts as shown. "waiting" is a loading label that no browser shows."""
+    kinds, memo, labels = set(), {}, {}
+    for node in _page_nodes(body):
+        if node.tag != "-text" or not node.text().strip():
+            continue
+        hidden, waiting = boxes and _inherited(node.parent, memo, _unseen), _is_waiting(node, labels)
+        if not hidden and not waiting:
+            return {"text"}
+        kinds.add(("waiting" if waiting else "unseen") if hidden else "label")
+    return kinds
+
+
+def _names_something(body) -> bool:
+    """Tell whether a page has a picture or a link with a name of its own."""
+    return any((node.attributes.get("alt" if node.tag == "img" else "aria-label") or "").strip()
+               for node in _page_nodes(body) if node.tag == "img" or node.tag == "a" and "href" in node.attributes)
 
 
 def _has_page_text(body) -> bool:
@@ -153,9 +222,10 @@ def _page_units(area, base: str = "") -> tuple[list[tuple[str, ...]], bool]:
 
 
 def _page_parts(snapshot: bytes, base: str = "") -> tuple[list[str], bool]:
-    """Return the words and marks of a whole snapshot in order, and whether a loading label stands in it."""
-    units, loading = _page_units(_page_body(snapshot), base.partition("#")[0])
-    return [part for unit in units for part in unit], loading
+    """Return the words and marks of a whole snapshot in order, and whether a part of it still loads."""
+    body = _page_body(snapshot)
+    units, loading = _page_units(body, base.partition("#")[0])
+    return [part for unit in units for part in unit], loading or b"aria-busy" in snapshot and _still_loads(body)
 
 
 def _script_gain(static: str, scripted: str, final_url: str, route_url: str, before_styles,
@@ -239,13 +309,13 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, boo
         return False, False
     words = False
     for html in pages:
-        parser = htmltext.LexborHTMLParser(html)
+        parser, labels = htmltext.LexborHTMLParser(html), {}
         if not _only_forwards(parser):
             return False, False
         nodes = list(_page_nodes(parser.body)) if parser.body is not None else []
         leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
         said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
-                if node.tag == "img" or node.tag == "-text" and not _is_waiting(node) and not (leads and (
+                if node.tag == "img" or node.tag == "-text" and not _is_waiting(node, labels) and not (leads and (
                     _LEADS_ON.search(node.text()) or any(parent.tag == "a" for parent in htmltext._ancestors(node))))]
         parts = _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
         if not _says_little(parts):
@@ -391,11 +461,16 @@ def _runnable_scripts(html: str) -> bool:
                for node in htmltext.LexborHTMLParser(html).css("script"))
 
 
-def _is_waiting(node) -> bool:
-    """Tell whether a node is a visible text that says only that something still loads."""
+def _no_label(node) -> bool | None:
+    """Tell whether a text in this element is no loading label, because it is hidden, a heading or a control."""
+    return node.tag in _NO_WAITING or node.tag == "svg" or htmltext._hidden(node) or None
+
+
+def _is_waiting(node, memo: dict) -> bool:
+    """Tell whether a node is a visible text that says only that something still loads. `memo` serves one page."""
     if node.tag != "-text" or not _WAITING.fullmatch(node.text().strip()):
         return False
-    return not any(parent.tag in _NO_WAITING or parent.tag == "svg" or htmltext._hidden(parent) for parent in htmltext._ancestors(node))
+    return not _inherited(node.parent, memo, _no_label)
 
 
 def _shows_loading(snapshot: bytes, *, short: bool = False) -> bool:
@@ -405,8 +480,8 @@ def _shows_loading(snapshot: bytes, *, short: bool = False) -> bool:
     if not any(part in page for part in _WAITING_PARTS):
         return False
     body = htmltext.LexborHTMLParser(snapshot).body
-    area = body and short and _main_area(body) or body
-    if area is None or not any(map(_is_waiting, area.traverse(include_text=True))):
+    area, labels = body and short and _main_area(body) or body, {}
+    if area is None or not any(_is_waiting(node, labels) for node in area.traverse(include_text=True)):
         return False
     return not short or sum(len(" ".join(node.text().split())) for node in _page_nodes(area)
                             if node.tag == "-text") < _PAGE_TEXT_LIMIT
@@ -496,15 +571,31 @@ def _empty_container(node) -> bool:
             and any(owner.attributes.get(name) for owner in (node, node.parent) for name in ("id", "class")))
 
 
-def _sparse_area(area) -> bool:
-    """Report a main area with little text and an empty named container, or with a loading label beside a short text."""
-    size, empty, waiting = 0, False, False
+def _beside(node) -> bool | None:
+    """Tell whether an element and all in it say nothing about the content, because it is no content or not shown."""
+    return (node.tag in _BESIDE or htmltext._role(node) in _BESIDE_ROLES or htmltext._display_state(node)[0] == "removed"
+            or re.search(r"visibility\s*:\s*(?:hidden|collapse)", node.attributes.get("style") or "", re.I) is not None) or None
+
+
+def _still_loads(body) -> bool:
+    """Tell whether a part of the main section, or of a page without one, says by `aria-busy` that it still loads.
+    Such a placeholder is often hidden from screen readers, but a switched off spinner loads nothing."""
+    area, memo = body and (_main_area(body) or body), {}
+    return area is not None and any(
+        (node.attributes["aria-busy"] or "").strip().lower() == "true" and not _inherited(node, memo, _beside)
+        for node in area.css("[aria-busy]"))
+
+
+def _sparse_area(area, waiting: bool) -> bool:
+    """Report a main area with little text and an empty named container, or a short one that still loads (`waiting`,
+    or a loading label)."""
+    size, empty, labels = 0, False, {}
     for node in _page_nodes(area):
         if node.tag == "-text":
             size += len(" ".join(node.text().split()))
             if size >= _PAGE_TEXT_LIMIT:
                 return False
-            waiting = waiting or _is_waiting(node)
+            waiting = waiting or _is_waiting(node, labels)
         else:
             empty = empty or _empty_container(node)
     return waiting or empty and size < _SPARSE_TEXT_LIMIT
@@ -770,11 +861,11 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
                    if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
-    sparse = empty = old_browser = False
+    sparse = empty = old_browser = unseen = False
 
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
-        return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser)
+        return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
@@ -785,6 +876,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     filler = external and linked
     # SvelteKit links no script file: an inline script imports the modules that fill the page.
     starter = filler or auto and any(_IMPORT.search(script.text()) for script in own_scripts)
+    busy = filler and "aria-busy" in lowered() and _still_loads(parser.body)
     parser.strip_tags(["script", "style", "template"])
     if noise or sheets or "hidden" in lowered() or "style" in lowered():
         for node in reversed(parser.css("[hidden], [aria-hidden], [style]")):
@@ -843,6 +935,8 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
     if require_content and (not primary_text or _loading_only(primary_text)
                             or _loading_section(primary or body, primary_text) or not _has_page_text(body)):
         return decided("shell")
+    if before is not None and before.unseen and shown and "text" not in _text_kinds(body, True) and not _names_something(body):
+        return decided("shell")  # The scripts brought nothing that a browser shows.
     if before is not None and old_browser and not before.old_browser:
         return decided("shell")  # The scripts put a notice in place of the content.
     if not scripts:
@@ -866,13 +960,15 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, bl
         return decided("shell")
     if loading and primary is not None and _loading_section(primary, primary_text):
         return decided("shell")
-    texts = [node for node in _page_nodes(body) if node.tag == "-text" and node.text().strip()] if starter or not auto else []
-    bare = (starter or not auto) and all(map(_is_waiting, texts))
+    kinds = _text_kinds(body, auto) if starter or not auto else {"text"}
+    bare = "text" not in kinds
     # A page that shows only a loading label beside its menus has no text either.
-    empty = bare and (bool(texts) or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
+    empty = bare and ("label" in kinds or bool(kinds) and not _names_something(body)
+                      or _lacks_text(_snapshot(html, url, sheets=sheets and sheets.copy())[0]))
+    unseen = empty and "unseen" in kinds
     if empty:
         return decided("shell")
-    sparse = filler and (bare or _sparse_area(_main_area(body) or body))
+    sparse = filler and (bare or _sparse_area(_main_area(body) or body, busy))
     return decided(None)
 
 

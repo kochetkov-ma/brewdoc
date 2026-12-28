@@ -10,9 +10,9 @@ from collections.abc import Iterator
 from brewdoc import htmltext
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _COOKIES, _NOTICE_WORDS, _WORD, _near_cookies, _read_notice,
                                  _text_of)
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area,
-                              _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
-from brewdoc.common import BrewdocError
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _lacks_text,
+                              _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
+from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
 _LETTER = re.compile(r"[^\W\d_]")
@@ -163,9 +163,19 @@ def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: st
     return _lost(before, _page_units(area and section or body, base)[0])
 
 
-def _shell_content(static: str) -> tuple[str, str] | None:
-    """Return what a shell offers without its scripts, and the snapshot kind of that.
-    React may send the content hidden, for a script that only shows it. Else this is the embedded data."""
+def _converts(html: str, final_url: str, route_url: str, sheets) -> bool:
+    """Tell whether conversion of a page after its scripts succeeds and finds something to read."""
+    try:
+        page = _snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route_url)[0]
+        htmltext._html_content(page.decode("utf-8"), new_tally())
+    except BrewdocError:
+        return False
+    return not _lacks_text(page)
+
+
+def _shell_content(static: str, unseen: bool = False) -> tuple[str, str] | None:
+    """Return what a shell offers without its scripts, and the snapshot kind of that: content that React sends hidden,
+    or the embedded data. The page itself stands if it has `unseen` text and the data has fewer words."""
     parser = htmltext.LexborHTMLParser(static)
     if parser.body is not None and "<template" in static:
         htmltext._show_streamed(parser.body)
@@ -173,6 +183,9 @@ def _shell_content(static: str) -> tuple[str, str] | None:
         if sum(len(word) for unit in _page_units(_page_body(page))[0] for word in unit) >= _EMBEDDED_TEXT_LIMIT:
             return page, "initial_html_content_fallback"
     summary = _embedded_snapshot(static)
+    if unseen and (not summary or len(_words(_page_units(_page_body(summary))[0])) < len(
+            _words(_page_units(_page_body(static))[0]))):
+        return static, "static_html"
     return (summary, "embedded_data") if summary else None
 
 

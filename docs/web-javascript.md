@@ -1,12 +1,12 @@
 # Scripts on web pages
 
-When BrewDoc runs the scripts of a web page, which state of the page you get, and why it can be incomplete. The functions that scripts find are on a [page of their own](web-script-reference.md).
+When BrewDoc runs the scripts of a web page, which state you get, and why it can be incomplete. The functions that scripts find have [their own page](web-script-reference.md).
 
 ## The engine
 
-BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both come with it, and nothing is downloaded later. There is no browser, no layout and no screen.
+Scripts run in QuickJS-NG, LinkeDOM builds the page. Both come with it, nothing is downloaded later. There is no browser, layout or screen.
 
-**Many pages that build their content with scripts need more than this engine.** We recorded 60 live pages on 26 December 2026 and replayed them without a network, with more time for the scripts than a normal run has:
+**Many script pages need more than this engine.** We recorded 60 live pages on 26 December 2026 and replayed them offline, with more time for the scripts than a normal run has:
 
 | 20 pages each | 0.12.1 | 0.13.0 |
 |---|---:|---:|
@@ -14,7 +14,7 @@ BrewDoc runs scripts with QuickJS-NG and builds the page with LinkeDOM. Both com
 | Mixed pages | 102 of 112 | 102 of 112 |
 | Static pages | 101 of 109 | 101 of 109 |
 
-We developed with these pages, so expect less on others. The pages that need scripts [cost 4.6 times the processor work](speed.md#web-pages). Loaded live, the same 20 pages gave [67 of 112 facts](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
+We developed with them, so expect less on others. The pages that need scripts [cost 4.6 times the processor work](speed.md#web-pages). Loaded live, the same 20 pages gave [67 of 112 facts](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
 
 | Installation | Scripts |
 |---|---|
@@ -22,7 +22,7 @@ We developed with these pages, so expect less on others. The pages that need scr
 | Standalone, npm and Homebrew | Yes |
 | Intel Mac, 32-bit or free-threaded Python | Not supported. Without the engine, pages convert without scripts |
 
-If the engine is missing, the default mode converts what the page holds without scripts, marks it as partial and adds `javascript_unavailable` to the errors. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
+If the engine is missing, the default mode converts what the page holds without scripts, as `partial` with the error `javascript_unavailable`. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
 
 ## When scripts run
 
@@ -34,46 +34,47 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The main section holds only a loading message, and a script file is linked.
 - The main section is empty, and a module or a deferred script is linked.
 - A short page writes its content with `document.write`.
-- The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker or imports a module.
-- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. Or it has under 1,000 characters and a loading text.
+- The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker or imports a module. A `<title>` in the body does not count, nor text that its inline style cuts to at most 1 by 1 pixel for screen readers. If the scripts bring nothing better, this text is converted, as `partial`.
+- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`.
 
-On the short pages of the last point scripts can only add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept, unless it had under ten, no number, and gets 20 times as many. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
+On the short pages of the last point scripts can only add text. If its words, links, table cells or numbers disappear, the page as loaded is kept, unless it had under ten, no number, and gets 20 times as many: `partial`. If they change nothing and nothing still loads, the result is `static`. Known trackers are not requested, except on their own site.
 
 A captcha is refused before any script runs:
 
 - The address of a captcha service counts only if a script or frame loads it, not in settings or links. Beside a box such as `.g-recaptcha`, any address of the service counts.
 - A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, shows at least 200 characters and does not ask whether you are a robot.
 
-Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article that only explains how to enable JavaScript, or a page with such a notice in its footer, is not mistaken for an empty page.
+Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article about enabling JavaScript, or a page with such a notice in its footer, does not count as empty.
 
-BrewDoc can miss a page that looks complete but loads more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause). `--render-js always` can help with such a page.
+BrewDoc can miss a page that looks complete but loads more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
 
 ## When the capture ends
 
-Scripts are done when no request is open, no script is waiting and no timer is due within 500 ms. BrewDoc waits for a later timer in two cases:
+Scripts are done when no request is open, no script is waiting and no timer is due within 500 ms. It waits for a later timer in two cases:
 
 - It can see that the timer fills an empty or `Loading…` container. The limit is 12 seconds of page time.
 - The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`. The limit is 3 seconds of page time, or 100 timers.
 
-Animation frames and intervals of up to 100 ms run on for up to 3 seconds of page time or 100 timers, but not into a timer that is due in more than 500 ms.
+Animation frames and intervals of up to 100 ms run on for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
 
-When nothing is left over and nothing failed, the capture is `settled`, otherwise `partial`.
+If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
-**Page time** is a clock of its own. It counts 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When nothing else is left to do, it jumps to the next timer. So the load of your computer does not decide which timers run. `Date` starts at the real date in the time zone of your computer, so a page that prints today's date changes every day.
+**Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When idle it jumps to the next timer, so the load of your computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with today's date changes daily.
 
-In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes the page as it is and marks it `partial`, also on a busy computer.
+After 12 seconds of real time, or half of a shorter `--timeout`, BrewDoc takes the page as it is, as `partial`, even on a busy computer.
 
 ## Why a capture is partial
 
-`partial` warns that something may be missing, but proves no loss. Once scripts have run, each of these is enough, even when all text is there:
+`partial` warns that something may be missing, but proves no loss. Once scripts have run, each of these is enough, even with all text:
 
 - The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
-- A script waits for the answer of a worker or a database, or loads a font. A mere test for these functions does not count.
-- A module imports another file. BrewDoc cannot see when the import is done. Then `pending.modules` is `null`.
+- A script waits for the answer of a worker or a database, or loads a font. A mere test does not count.
+- A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started, it counts in a main section under 1,000 characters.
-- Something is left over: a timer due in more than 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. Then `errors` can be empty, and `pending` shows the rest.
+- On a short page a part of the main section is still marked `aria-busy="true"`.
+- Something is left: a timer due in more than 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
 
@@ -89,12 +90,12 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
-- `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail here. `first_cause` names the function if nothing else went wrong
+- `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail. `first_cause` names the function if nothing else went wrong
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
 - `page_redirect_not_followed`: A script opened another address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page the scripts removed their own text again, so an earlier state was converted
+- `content_not_confirmed`: On a short page the scripts failed or removed text, so it was converted as loaded, or a part is still marked `aria-busy`. Or the page has only text for screen readers. Or scripts of an empty page removed their text again: an earlier state was converted
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
@@ -121,11 +122,11 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` if you switched scripts off | `other` |
 | `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
 
-- Names come only from lists in BrewDoc, never from the page. Any other name is `other`.
-- `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown in another function counts from where it was made.
-- When a limit brings back the original page, that limit is the cause.
-- An error that the page catches and prints with `console.error` counts only if the capture is incomplete and nothing else is known.
-- `null` means that nothing of this kind was seen. The page can still be `partial`, for example because of its security policy: see `errors` and `pending`.
+- Names come only from lists in BrewDoc. Any other name is `other`.
+- `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown elsewhere counts from where it was made.
+- If a limit brings back the original page, it is the cause.
+- An error that the page catches and prints with `console.error` counts only if the capture is incomplete without another cause.
+- `null` means that nothing of this kind was seen. The page can still be `partial`, for example by its security policy: see `errors` and `pending`.
 
 ## What happens when something fails
 
@@ -145,9 +146,9 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
 | The engine crashes or cannot be stopped | Refused |
 
-A short page that was readable before its scripts ran is not refused for these reasons. It stays as loaded, as `partial`.
+A short page that was readable before its scripts ran, or has text for screen readers, is not refused for these reasons. It stays as loaded, as `partial`.
 
-A limit, or an error that the page does not catch, gives `partial` or a refusal. An error that the page catches itself does not change the status.
+A limit, or an error that the page does not catch, gives `partial` or a refusal. A caught error does not change the status.
 
 `acquisition.snapshot.kind` in the [receipt](receipt.md#web-addresses) names what was converted:
 
