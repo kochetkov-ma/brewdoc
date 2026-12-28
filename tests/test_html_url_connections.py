@@ -335,7 +335,7 @@ def hop(target, *headers):
 def visit(monkeypatch, script, answers):
     """Run one page script in the real engine and client; return the server, the receipt and the Markdown."""
     page = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s</script></body></html>" % script)
-    server = Server(monkeypatch, {A + "/": answer(page.encode()).replace(b"text/plain", b"text/html"), **answers})
+    server = Server(monkeypatch, {A + "/": answer(page.encode()).replace(b"text/plain", b"text/html", 1), **answers})
     _, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
     assert server.finished(), "every connection must end with the capture"
     return server, receipt, markdown
@@ -361,6 +361,8 @@ OPEN = answer(b"ok", GRANT)
 PERMIT = answer(b"", GRANT, "Access-Control-Allow-Headers: X-Client", status="204 No Content")
 ASKED = ("OPTIONS", B + "/d", ANY | FROM_A | ASK)
 WITH_CLIENT = ("GET", B + "/d", ANY | FROM_A | {"x-client": "web"})
+PLAIN = ["text/plain;charset=UTF-8", "Application/X-WWW-Form-Urlencoded", "multipart/form-data; boundary=x"]
+ASKING = ["application/json", "text/plain;a=\"b\"", "text/plain;a=" + "b" * 116, "text/plainer"]
 REQUESTS = {  # name: (script, answers, text shown, what left)
     "own-site": (ask("/d", OWN), {}, "200 ok;", [("GET", A + "/d", OWN_SENT)]),
     "own-site-other-marker": (ask("/d", "'X-Requested-With':'app'"), {}, "200 ok;", [("GET", A + "/d", ANY | {"x-requested-with": "app"})]),
@@ -399,6 +401,13 @@ REQUESTS = {  # name: (script, answers, text shown, what left)
                                    ("HEAD", B + "/d", ANY | FROM_A | {"x-client": "web"})]),
     "other-site-long-simple-value": (ask(B + "/d", "'Accept':'%s'" % ("a" * 129)), {B + "/d": OPEN}, "failed;",
                                      [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "accept"})]),
+    "other-site-plain-content-types": (
+        "".join(ask("%s/%d" % (B, index), "'Content-Type':'%s'" % kind) for index, kind in enumerate(PLAIN)),
+        {"%s/%d" % (B, index): OPEN for index in range(len(PLAIN))}, "200 ok;" * len(PLAIN),
+        [("GET", "%s/%d" % (B, index), ANY | FROM_A | {"content-type": kind}) for index, kind in enumerate(PLAIN)]),
+    "other-site-content-types-with-a-question": (
+        "".join(ask("%s/%d" % (B, index), "'Content-Type':'%s'" % kind) for index, kind in enumerate(ASKING)), {}, "failed;" * len(ASKING),
+        [("OPTIONS", "%s/%d" % (B, index), ANY | FROM_A | ASK | {"access-control-request-headers": "content-type"}) for index in range(len(ASKING))]),
     "xhr-as-in-a-browser": ("const x=new XMLHttpRequest();x.open('GET','/d');x.setRequestHeader('X-Old','1');x.open('GET','/d');"
                                     "x.setRequestHeader('X-Client','web');x.setRequestHeader('X-Client','2');"
                                     "x.onload=()=>show(x.status+' '+x.responseText);x.send('a=1')", {}, "200 ok;",
