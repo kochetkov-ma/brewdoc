@@ -17,7 +17,6 @@ What changed for users, newest version first. Numbers from 0.9.1 on link to rele
 - BrewDoc now calls itself `Mozilla/5.0 (compatible; BrewDoc/0.15)`, before `brewdoc URL acquisition`, and `brewdoc QuickJS-ng` in scripts. A site can answer the new name differently.
 - An empty page that only sets a cookie and loads itself again is loaded once more with this cookie, before it was refused. The cookie goes only to that site and is not stored. The receipt names it in `reload_cookie`. `--no-render-js` switches this off. [Details](docs/web-script-reference.md#a-page-that-only-sets-a-cookie)
 - A page may run 600 timers instead of 200, and 400 may wait instead of 200. After 600 you get the page as it is, before the page as loaded, both `partial`. After 200, text shown only briefly can be missed. [When the capture ends](docs/web-javascript.md#when-the-capture-ends)
-- `--article` leaves out the boxes with facts about members, such as date of joining and reputation, beside the posts of some forum programs. The names stay. [Rules](docs/formats/html.md#options)
 
 **Fixes**
 

@@ -82,21 +82,6 @@ def cards(kept, before, card, shown, after="<div>%s</div>" % LINES):
     return "<main>%s</main>" % "".join(parts), "\n\n".join(texts), "\n\n".join(texts).count("\n\n") + 1, 0, False
 
 
-FACTS = ('<div class="message-userExtras"><dl><dt>Joined</dt><dd>May 1, 2012</dd></dl>'
-         '<dl><dt>Posts</dt><dd>25</dd></dl>%s</div>')
-MEMBER = ["Joined", "May 1, 2012", "Posts", "25"]
-REGISTER = ('<div class="body"><dl><dt>Registered</dt><dd>12 May 2012</dd><dt>Address</dt><dd>Rua Augusta 12</dd>'
-            '<dt>Owner</dt><dd>Ann Smith</dd></dl></div>')
-
-
-def posts(kept, *members, name="thread", text=LINES, tables=0):
-    """Build a row whose main holds a name, facts about the member and a post each, of which the facts stay or go."""
-    source = "".join("<div><b>Ann</b>%s<p>%s</p></div>" % (facts, text) for facts, _shown in members)
-    shown = [part for _facts, lines in members for part in ("**Ann**", *lines * kept, text) if part]
-    source = '<div class="%s"><main>%s</main></div>' % (name, source)
-    return source, "\n\n".join(shown), len(shown) - tables, tables, False
-
-
 # name: (source, body, text regions, tables, whether the whole page stands in for a missing or small article).
 PAGES = {
     "main beats an article outside it": ('<article><p>Out</p></article><main><h1>Title</h1><p>Prose</p></main><p>Out</p>',
@@ -216,35 +201,6 @@ PAGES = {
     "comments of a forum": (
         '<div class="page-topic"><main><p>Question</p><div class="comments"><p>Answer</p></div></main></div>',
         "Question\n\nAnswer", 2, 0, False),
-    "facts about members beside the posts of a forum": posts(
-        False, *[(FACTS % "", [])] * 2, *[('<ul class="-flair"><li>1,204</li><li>3 gold badges</li></ul>', [])] * 2),
-    "a fact and another field about members of a forum": posts(
-        False, *[(FACTS.replace("Posts", "Place").replace("25", "Oslo") % "", [])] * 2),
-    "facts about members beside posts that are no forum": posts(True, *[(FACTS % "", MEMBER)] * 2, name="story"),
-    "facts about one member of a forum": posts(True, (FACTS % "", MEMBER)),
-    "facts about members of a forum with other words": posts(
-        True, *[(FACTS % "<p>Rain fell</p>", [*MEMBER, "Rain fell"])] * 2),
-    "register entries that forum posts hold": posts(
-        True, *[(REGISTER, ["Registered", "12 May 2012", "Address", "Rua Augusta 12", "Owner", "Ann Smith"])] * 2),
-    "forum posts that read like facts about members": posts(
-        True, *[('<div class="body">Joined May 2010<br>Karma: 0</div>', ["Joined May 2010\nKarma: 0"])] * 2),
-    "quotes in forum posts that read like facts about members": posts(
-        True, *[("<blockquote>Reputation: 5<br>Posts: 3</blockquote>", ["> Reputation: 5\n> Posts: 3"])] * 2),
-    "facts on the page of one member of a forum": posts(
-        True, *[('<div class="stats">Joined May 1, 2012<br>Karma: 25</div>', ["Joined May 1, 2012\nKarma: 25"])] * 2,
-        name="topic"),
-    "counts or one fact beside the posts of a forum": posts(
-        True, *[(FACTS.replace("Joined", "Likes").replace("May 1, 2012", "7") % "", ["Likes", "7", "Posts", "25"])] * 2,
-        *[('<div class="author_statistics">Joined: 2012</div>', ["Joined: 2012"])] * 2),
-    "facts about members of a forum with a title": posts(
-        True, *[(FACTS % "<h1>Karma: 5</h1>", [*MEMBER, "### Karma: 5"])] * 2),
-    "facts about members of a forum with a data table": posts(
-        True, *[(FACTS % "<table>%s</table>" % ("<tr><td>Likes: 1</td><td>Karma: 5</td></tr>" * 2),
-                 [*MEMBER, "| Likes: 1 | Karma: 5 |\n| --- | --- |\n| Likes: 1 | Karma: 5 |"])] * 2, tables=2),
-    "facts about members of a forum with a long field": posts(
-        True, *[(FACTS % ("<dl><dt>Place</dt><dd>%s</dd></dl>" % ("far " * 80).strip()),
-                 [*MEMBER, "Place", ("far " * 80).strip()])] * 2, text=" ".join([LINES] * 9)),
-    "list of the members of a forum": posts(True, *[(FACTS % "", MEMBER)] * 3, text=""),
     "content that React streams in later": (
         '<main><p>Load</p><template id="B:0"></template></main><div hidden id="S:0"><p>The story</p></div>'
         '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, False),
