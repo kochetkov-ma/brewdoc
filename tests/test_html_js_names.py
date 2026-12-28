@@ -422,8 +422,11 @@ DOM_REPAIRS = {
         "e.getAll('a').map(x=>x.name),e.get('a').type,e.get('a').lastModified,e.getAll('a')[1]===v])",
         ["c=on&s=1&x=2&q=lamp", ["2"], False, 5, "rope", ["new", "old", "blob"], "t/x", 5, True]),
     "form-data-of-a-file-field": ("const f=document.createElement('form');f.innerHTML='<input type=file name=a><input type=file><input type=file name=b disabled>';"
-        "const d=new FormData(f),v=d.get('a');out([[...d.keys()],v instanceof File,v.name,v.size,v.type,[...d.entries()][0][1]===v,String(new URLSearchParams(d))])",
-        [["a"], True, "", 0, "", True, "a=%5Bobject+File%5D"]),
+        "const d=new FormData(f),v=d.get('a');out([[...d.keys()],v instanceof File,v.name,v.size,v.type,[...d.entries()][0][1]===v,String(new URLSearchParams(d)),"
+        "JSON.stringify(Object.fromEntries(d))])", [["a"], True, "", 0, "", True, "a=%5Bobject+File%5D", '{"a":{}}']),
+    "file-copy": ("const f=new File(['ab'],'a.txt',{type:'t/x',lastModified:5}),[c,b]=structuredClone([f,new Blob(['cd'],{type:'t/y'})]);"
+        "Promise.all([c.text(),b.text()]).then(texts=>out([c!==f,c instanceof File,c.name,c.lastModified,c.type,b instanceof File,b.type,texts]))",
+        [True, True, "a.txt", 5, "t/x", False, "t/y", ["ab", "cd"]]),
     "css-functions": ("out([CSS.supports('display','grid'),CSS.escape('1a b#'),CSS.escape('-'),document.querySelector('.'+CSS.escape('w-1/2'))])",
         [True, "\\31 a\\ b\\#", "\\-", None]),
     "file-reader": ("const r=new FileReader();r.onload=e=>out([r.result,r.readyState,e.type]);r.readAsDataURL(new File(['ab'],'a.txt',{type:'text/plain'}))",

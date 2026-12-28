@@ -38,10 +38,14 @@
   class DOMPoint { constructor(x = 0, y = 0, z = 0, w = 1) { Object.assign(this, { x, y, z, w }); } }
 
   class File extends Blob {
+    #name; #lastModified;  // As own properties they would put the clock into the JSON of a form.
     constructor(parts, name, options = {}) {
       super(parts, options);
-      Object.assign(this, { name: asString(name), lastModified: options.lastModified ?? truncate(born + readClock()) });
+      this.#name = asString(name);
+      this.#lastModified = options.lastModified ?? truncate(born + readClock());
     }
+    get name() { return this.#name; }
+    get lastModified() { return this.#lastModified; }
   }
   const toBase64 = btoa;
   class FileReader extends DOMEventTarget {

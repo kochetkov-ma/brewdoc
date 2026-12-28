@@ -106,6 +106,7 @@
       if (item instanceof ArrayBuffer) return keep(item.slice(0));
       if (ArrayBuffer.isView(item))
         return keep(new item.constructor(copy(item.buffer), item.byteOffset, item.length ?? item.byteLength));
+      if (item instanceof Blob) return keep(item instanceof File ? new File([item], item.name, item) : new Blob([item], item));
       if (item instanceof Error) return keep(error(item.name, item.message));
       if (item instanceof Map) {
         const result = keep(new Map());
