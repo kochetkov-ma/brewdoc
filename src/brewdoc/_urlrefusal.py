@@ -25,6 +25,7 @@ REASONS = {
                                                        "disk.",
     'render_js must be None, False, True, "auto" or "always"': _OPTION,
     "fetch_css must be True or False": _OPTION,
+    "allow_post must be True or False": _OPTION,
     "user_agent must be printable ASCII text": _OPTION,
     "URL timeout must be a finite positive number": "Give --timeout a number of seconds, such as 30.",
     "URL timeout exceeds supported clock range (maximum %s seconds)": "Give --timeout a smaller number of seconds.",

@@ -203,15 +203,18 @@ def _needs_permission(headers: dict[str, str]) -> list[str]:
                   if name not in _UNASKED or not _UNASKED[name].fullmatch(value))
 
 
-def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, names: list[str]) -> bool:
-    """Read the answer to a CORS preflight for a request without credentials."""
+def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, names: list[str],
+             credentials: bool = False) -> bool:
+    """Read the answer to a CORS preflight. For a request with credentials it must name all, and `*` permits nothing."""
     try:
         allowed = _header(headers, "access-control-allow-origin")
+        if credentials and (allowed == "*" or _header(headers, "access-control-allow-credentials") != "true"):
+            return False
     except URLPolicyError:
         return False
     listed = {item.strip().lower() for key, value in headers if key.lower() == "access-control-allow-headers"
               for item in value.split(",")}
-    return 200 <= status < 300 and allowed in ("*", origin) and ("*" in listed or listed.issuperset(names))
+    return 200 <= status < 300 and allowed in ("*", origin) and ("*" in listed and not credentials or listed.issuperset(names))
 
 
 def _search_body(url: str, origin: str | None, body: str, content_type: str) -> bytes | None:

@@ -281,7 +281,7 @@ def test_search_request_never_shares_a_connection(monkeypatch):
     connections = htmlurl._Connections()
     deadline = htmlurl.time.monotonic() + 10
     bodies = [htmlurl._request(A + "/1", deadline, "*/*", connections=connections, **options)["body"]
-              for options in ({}, {"search_body": b"{}"}, {})]
+              for options in ({}, {"method": "POST", "body": b"{}"}, {})]
     assert bodies == [b"ok"] * 3, "all three requests must succeed"
     # WHEN the capture ends
     connections.close()

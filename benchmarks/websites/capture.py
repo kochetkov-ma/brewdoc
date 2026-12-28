@@ -87,7 +87,7 @@ def _worker(live: bool) -> int:
 
     def request(url: str, *args, **kwargs) -> dict:
         """Record response evidence without storing request values or changing the live transport."""
-        method = "POST" if kwargs.get("search_body") is not None else "GET"
+        method = "POST" if kwargs.get("method") == "POST" else "GET"
         row = {"method": method, "url_sha256": _hash(url.encode())}
         requests.append(row)
         start = time.perf_counter()
