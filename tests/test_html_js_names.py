@@ -525,9 +525,6 @@ DOM_REPAIRS = {
         [[True, 0, False, 1], "23", [True, 0, True, 0], [True, 0, True, 0], True, "4"]),
     "element-without-a-parent": ("const e=document.createElement('p');out([':first-child',':last-child',':only-child',':first-of-type',':only-of-type',"
         "':nth-last-child(1)','b + p','b ~ p','p:not(b ~ p)'].map(s=>e.matches(s)))", [True] * 6 + [False, False, True]),
-    "observer-names-the-parent": (ITEMS + "const o=new MutationObserver(all=>out(all.map(r=>[r.target===a?'a':r.target===b?'b':r.target===d,r.addedNodes.length])));"
-        "const x=document.createElement('b'),far=document.createElement('p');o.observe(d,{childList:true,subtree:true});"
-        "a.append(x);b.append(x);far.append(x);x.remove();d.append(x)", [["a", 1], ["a", 0], ["b", 1], ["b", 0], [True, 1]]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 

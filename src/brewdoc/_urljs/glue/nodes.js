@@ -504,18 +504,6 @@
   };
   // All moves and removals pass here. They call no method of a node, because a page can replace each of them.
   const iterators = hostList();
-  // LinkeDOM names the observed element as the target of a report, browsers the parent that got or lost the node.
-  const toldRecords = new WeakSet();
-  const tellObservers = (node, left) => {
-    moCallback(node, left);
-    const { active, observers } = node.ownerDocument[MUTATION_OBSERVER];
-    if (active) for (const { records } of observers) {
-      const last = records[records.length - 1];
-      if (last?.type !== 'childList' || (left ? last.removedNodes : last.addedNodes)[0] !== node || wasSeen(toldRecords, last)) continue;
-      markSeen(toldRecords, last);
-      last.target = left ?? node.parentNode;
-    }
-  };
   const unlink = node => {
     const parent = node.parentNode, last = getEnd(node);
     if (!parent) return;
@@ -526,7 +514,7 @@
     noteChange(node, -1);
     setAdjacent(node[PREV], last[NEXT]);
     node[PREV] = last[NEXT] = node.parentNode = null;
-    tellObservers(node, parent);
+    moCallback(node, parent);
   };
   const link = (parent, node, before) => {
     unlink(node);
@@ -535,7 +523,7 @@
     node.parentNode = parent;
     knownBoundaries(next[PREV], node, next);
     noteChange(node, 1);
-    tellObservers(node, null);
+    moCallback(node, null);
   };
   const detach = node => {
     unlink(node);
