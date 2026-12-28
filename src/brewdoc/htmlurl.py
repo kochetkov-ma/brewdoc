@@ -44,7 +44,7 @@ from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_target,
-                                _error, _header, _needs_permission, _permits, _refused_header, _remaining,
+                                _error, _failed_again, _failure, _header, _needs_permission, _permits, _refused_header, _remaining,
                                 _request_key, _request_target, _search_body, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, media_name
 from brewdoc import htmltext
@@ -1159,10 +1159,10 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                             **({"body": request["body"], "credentials": request["credentials"]} if post else {}))
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
-                            answer, aliases = exc, (address, getattr(exc, "resource_url", address))
-                            if kept and isinstance(exc, URLTimeoutError):
-                                # Only this request ends: other scripts may have filled the page.
-                                answer = _error("URL transport failed", "timeout")
+                            aliases = address, getattr(exc, "resource_url", address)
+                            # After a timeout only this request ends: other scripts may have filled the page.
+                            answer = _failure(_error("URL transport failed", "timeout")
+                                              if kept and isinstance(exc, URLTimeoutError) else exc)
                         if post:  # Also a failure, so it never leaves again.
                             known[key] = answer
                         elif kind != "api":
@@ -1171,8 +1171,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             if isinstance(answer, dict):  # A redirect's own fragment belongs to the redirect alone.
                                 target = answer["final_url"].partition("#")[0]
                                 answers[kind, target] = answer | {"final_url": target}
-                    if isinstance(answer, BrewdocError):
-                        raise answer
+                    if isinstance(answer, tuple):
+                        raise _failed_again(*answer)
                     unanswered |= kind == "api" and answer["status"] >= 400
                     # Every tag sees its own fragment, unless the redirect set one.
                     final = answer["final_url"]

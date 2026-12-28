@@ -1,9 +1,11 @@
 """With --allow-post page scripts may send POST: each one once, only as its body and headers say, and named in the receipt."""
 
 import base64
+import gc
 import json
 import re
 import time
+import weakref
 
 import pytest
 
@@ -489,3 +491,54 @@ def test_search_page_sends_any_post_like_other_pages(monkeypatch, worker):
     assert (text, requested(server), receipt["acquisition"]["post"]) == (
         "ok;", [sent(service, body, "application/x-www-form-urlencoded", origin=site)],
         tally(1, 0, ("uj5wyc0l7x-dsn.algolia.net", "/1/indexes/Item_dev/query"))), "the option replaces the search rules"
+
+
+class Body(bytearray):
+    """A body whose lifetime can be watched."""
+
+
+FAILING = {"scripts": "<script src=/a.js></script><script src=/b.js></script>",
+           "posts": "<script>for(const name of ['/a.js','/b.js'])fetch(name,{method:'POST'}).catch(()=>{})</script>"}
+
+
+@pytest.mark.parametrize("markup", [pytest.param(markup, id=name) for name, markup in FAILING.items()])
+def test_kept_failure_holds_no_body(monkeypatch, markup):
+    # GIVEN a page with two requests that fail while their bodies are read
+    bodies, alive, render = [], [], htmljs.render
+
+    def broken(*_args, **_options):
+        """Fail as a body above the limit of its request does."""
+        body = Body(b"a")
+        bodies.append(weakref.ref(body))
+        raise htmlurl._error("URL transport failed", "bytes")
+
+    def rendered(source, final_url, fetch, *args, **options):
+        """Look at the bodies while the page may still ask again."""
+        found = render(source, final_url, fetch, *args, **options)
+        gc.collect()
+        alive.append([body() for body in bodies])
+        return found
+
+    server_reads = htmlurl._read_response
+    monkeypatch.setattr(htmljs, "render", rendered)
+    monkeypatch.setattr(htmlurl, "_read_response", lambda response, *args, **options: (
+        broken if bodies or server.sent[-1][1] != A + "/" else server_reads)(response, *args, **options))
+    server = Server(monkeypatch, {A + "/": html("<html><body>%s%s</body></html>" % (FARES, markup))})
+    # WHEN it is rendered with POST allowed
+    code, *_ = htmlurl._run_url(A + "/", render_js="always", allow_post=True)
+    # THEN no failure keeps its body for the rest of the call
+    assert (code, alive) == (0, [[None, None]]), "75 failures of 8 MiB each would fill the memory"
+
+
+def test_kept_failure_says_the_same_again():
+    # GIVEN every kind of refusal with all that a caller reads from it
+    refusals = [htmlurl._error("URL %s", "bytes", kind, "x") for kind in (
+        htmlurl.BrewdocError, htmlurl.URLPolicyError, htmlurl.URLResourceError, htmlurl.URLPermissionError, htmlurl.URLTimeoutError)]
+    refusals.append(htmlurl.URLQuotaError("URL quota", "script_size"))
+    for refusal in refusals:
+        refusal.resource_url = A
+    # WHEN each is kept and raised again
+    again = [htmlurl._failed_again(*htmlurl._failure(refusal)) for refusal in refusals]
+    # THEN it reads the same
+    assert [(type(one), str(one), vars(one)) for one in again] == [(type(one), str(one), vars(one)) for one in refusals], \
+        "a repeated request must fail in the same words"
