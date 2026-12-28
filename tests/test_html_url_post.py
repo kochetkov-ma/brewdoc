@@ -616,6 +616,8 @@ REPEATS = {  # name: (scripts of the page and of the page it leads to, (text sho
     "many-large-and-a-repeat": ([MANY % "if(index===0)send()"], ("ok;" * 7, "partial", REPEATED, 1)),
     "after-the-page-was-left": (["fetch('/d',%s).then(()=>{location.href='/next'})" % VOTE, "fetch('/d',%s).then(()=>show('ok'))" % VOTE],
                                 ("ok;", "partial", REPEATED, 1)),
+    "before-the-page-leads-on": (["(async()=>{await fetch('/d',%s);await fetch('/d',%s);location.href='/next'})()" % (VOTE, VOTE), "show('ok')"],
+                                 ("ok;", "partial", REPEATED, 1)),
 }
 
 
@@ -631,6 +633,21 @@ def test_repeat_of_an_answered_post_makes_the_capture_partial(monkeypatch, scrip
     entry = receipt["acquisition"]
     assert (text.rpartition("\n")[2], entry["capture_status"], entry["first_cause"], entry["post"]["sent"]) == expected, \
         "nobody can know whether a repeat would have brought something new"
+
+
+def test_repeat_before_a_page_that_needs_no_scripts_is_told_too(monkeypatch):
+    # GIVEN a page that repeats an answered POST and then leads to a complete page or to a document
+    lead = html("<html><body><script>(async()=>{await fetch('/d',%s);await fetch('/d',%s);location.href='/next'})()</script></body></html>" % (VOTE, VOTE))
+    ends = {"page": html(FARES + "<script>1</script>"), "text": answer(b"Fares: 2 euros")}
+    found = {}
+    # WHEN each is rendered with POST allowed
+    for name, end in ends.items():
+        with monkeypatch.context() as patch:
+            _, code, receipt, _ = capture(patch, "page", {A + "/": lead, A + "/next": end}, render_js="auto")
+        entry = receipt["acquisition"]
+        found[name] = code, entry["final_url"], entry["capture_status"], entry["first_cause"], entry["post"]["sent"]
+    # THEN the receipt of the converted one names the repeat
+    assert found == dict.fromkeys(ends, (0, A + "/next", "partial", REPEATED, 1)), "the way to a page is a part of its capture"
 
 
 def test_posts_end_with_the_bytes_of_a_call_and_fail_alone(monkeypatch):

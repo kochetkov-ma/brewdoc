@@ -1004,6 +1004,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     final_url = None
     followed = opened = None
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
+    repeated = bool(_sent) and _sent["repeated"]  # A page on the way here asked for an answered POST again.
     if type(user_agent) is str:
         user_agent = user_agent.strip(" ")  # As servers read a header, so that the page sees the same name.
     connections = _sent["budget"]["connections"] if _sent else _Connections(user_agent)
@@ -1131,7 +1132,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 acquisition.update(javascript, first_cause=None)
                 # A page that is readable already waits for its scripts no longer than they may run.
                 stop = min(deadline, started + acquisition["soft_window_seconds"]) if kept else deadline
-                unanswered = repeated = False
+                unanswered = False
                 answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
                 def fetch(request: dict) -> dict:
@@ -1237,7 +1238,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
                                 body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, _sent={
                                     "requested": requested, "started": started, "budget": budget,
-                                    "redirects": (*redirects, final_url), "words": words | words_before})
+                                    "redirects": (*redirects, final_url), "words": words | words_before, "repeated": repeated})
                             if not followed[0]:
                                 return followed
                             own_words = {word.lower() for word in _script_redirect([static], final_url, target)[1]}
@@ -1374,6 +1375,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             elif styles is not None:
                 _record_partial(acquisition, "stylesheet_unavailable")
             acquisition["effective_base_url"] = _display_url(base)
+        if repeated and acquisition["first_cause"] in (None, cause("scripts_not_started")):
+            acquisition.update(capture_status="partial", first_cause=cause("limit", "repeated_post"))
         if words_before:
             _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
         acquisition["snapshot"] = {"kind": snapshot_kind,
