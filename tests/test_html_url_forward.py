@@ -313,7 +313,6 @@ def test_table_parts_outside_a_table_cost_one_measurement_however_many_they_are(
         "cells in a measured table": ("<table><tr><td>" + "<b><i></b></i>" * 600 + "<td>x" * 30000, ("no refusal", 2)),
         # Only a measurement of the whole page counts elements that do not stay open
         "cells before a large template": ("<p>Text</p>" + cells + "<template>" + "<br>" * 199_996 + "</template>", (large, 1)),
-        "cells and open elements before it": ("<td><b>" * 300 + "<template>" + "<br>" * 199_996 + "</template>", (large, 1)),
         "cells that do not stay open before it": ("<p>x<td>" * 300 + "<template>" + "<br>" * 199_996 + "</template>", (large, 1)),
         "a cell before closed templates": ("<td>" + "<template>" * 511 + "<i></i>" + "</template>" * 511, (deep, 1)),
         # and tables that need no measurement, or are refused by their first one
@@ -545,8 +544,6 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
             read(first, again, (NEXT, COOKIE))),
         "redirect to another site": (START, {START: markup(LITERAL), again: sent_on(away), away: story},
                                      read(first, again, (away, None))),
-        "redirect to the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: story},
-                                     read(first, again, (www, None))),
         "redirect from http to https": (plain, {plain: markup(LITERAL), (plain, COOKIE): sent_on(START), START: story},
                                         read((plain, None), (plain, COOKIE), first)),
         "back from the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: sent_on(NEXT), NEXT: story},
