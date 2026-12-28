@@ -38,7 +38,8 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acqui
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
                               _script_redirect, _sheet_url, _shows_loading, _snapshot)
-from brewdoc._urlchoice import _converts, _scripts_lost_text, _shell_content, _stands_for, outgrown, shows_barrier
+from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, may_replace, outgrown,
+                                readable_words)
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, QUOTA_LABELS, URLPolicyError,
@@ -925,7 +926,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     stage = "timeout"
     final_url = None
     followed = opened = None
-    words_before = bool(_sent and _sent["words"])  # Scripts left words behind to come here.
+    words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
     connections = _sent["budget"]["connections"] if _sent else _Connections()
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections}
     try:
@@ -1123,9 +1124,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
                                 body_only=body_only, links=links, _sent={
                                     "requested": requested, "started": started, "budget": budget,
-                                    "redirects": (*redirects, final_url), "words": words or words_before})
-                    if followed and not followed[0]:
-                        return followed
+                                    "redirects": (*redirects, final_url), "words": words | words_before})
+                            if not followed[0]:
+                                return followed
+                            if (words and check.kind == "shell" and not check.old_browser and check.shell_text is None
+                                    and _script_redirect([static], final_url, target)[1]):
+                                unseen = True  # The page has words of its own, so they stay as well.
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
                 source, fullest = capture["html"], capture.get("fullest")
@@ -1208,8 +1212,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         page = _snapshot(source, final_url, sheets=rendered_styles and rendered_styles.copy(),
                                          scripting=True, route_url=route_url)[0]
                         notice, content = only_notice(page, route_url), _shell_content(static, unseen)
-                        # Text that no browser shows is readable without scripts, so no login or error takes its place.
-                        if content and (notice or unseen and shows_barrier(page, route_url)
+                        # Such text is readable without scripts, so no login, error or few other words take its place.
+                        old = readable_words(content[0]) if content and content[1] == "static_html" else ()
+                        if content and (notice or unseen and not may_replace(page, route_url, old)
                                         or not _stands_for(page, route_url, content[0], acquisition["capture_status"] == "settled")):
                             check = before
                         elif notice:
@@ -1239,9 +1244,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                        route_url=route_url if scripted else None)
             if _lacks_text(snapshot):
                 raise _no_text_refusal(source, rendered=acquisition["engine"] is not None, site=opened)
-            if words_before and shows_barrier(snapshot, route_url):
+            if words_before and not may_replace(snapshot, route_url, words_before):
                 raise _error("URL page shows only %s after its scripts", "no_readable_text", BrewdocError,
-                             "a notice or a login")
+                             "a notice, a login or a few words")
             if scripted and _shows_loading(snapshot):
                 acquisition["capture_status"] = "partial"
                 acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")

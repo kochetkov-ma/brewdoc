@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from brewdoc import htmltext
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _COOKIES, _NOTICE_WORDS, _WORD, _near_cookies, _read_notice,
@@ -203,6 +203,18 @@ def shows_barrier(page: bytes, url: str) -> bool:
             for field in _page_body(page).css('input[type="password" i]'))
         or _OLD_BROWSER.search(text)
         or size <= _NOTICE_WORDS and _COOKIES.search(text) and _AGREE.search(text) and not _AMOUNT.search(text))
+
+
+def readable_words(page: str | bytes) -> list[str]:
+    """Return the words of a page in lower case, without the marks of links, pictures and cells."""
+    return [word.lower() for word in _words(_page_units(_page_body(page))[0]) if not _MARK.fullmatch(word)]
+
+
+def may_replace(page: bytes, url: str, old: Iterable[str]) -> bool:
+    """Tell whether a page may take the place of these words: it holds them all or is no short page, and no barrier."""
+    words = readable_words(page)
+    return ((sum(len(word) + 1 for word in words) >= _SPARSE_TEXT_LIMIT
+             or {word.lower() for word in _words([tuple(old)])} <= set(words)) and not shows_barrier(page, url))
 
 
 def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:

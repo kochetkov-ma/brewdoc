@@ -467,7 +467,7 @@ def test_work_of_the_page_check_grows_with_nested_parts_not_with_their_square():
 
     def leave(html):
         """Judge a page whose scripts open another address."""
-        assert _script_redirect([html], PAGE, PAGE + "next") == (True, False), "the whole page must be read"
+        assert _script_redirect([html], PAGE, PAGE + "next") == (True, frozenset()), "the whole page must be read"
 
     # WHEN the lines that each judgment runs are counted, after a first one has filled the caches
     lines = {name: [executed_lines(page(depth), judge) for depth in (400, 400, 600, 800)][1:]

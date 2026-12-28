@@ -306,6 +306,8 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
     museum, closed = "<main><p>Museum opens at 9, tickets 12 EUR, tram 4.</p></main>", "<main><p>Museum closed until spring</p></main>"
     wait = "<main><p>You will be redirected in 5 seconds</p></main>"
     kept, both = ("partial", 0, "Museum closed until spring"), [START, APP, NEXT]
+    long, signs = ("The ferry leaves at 9 from the old pier. " * 9).strip(), "\u6e21\u8239\u4e5d\u70b9\u51fa\u53d1\u3002" * 26
+    market, stays = "<h1>Pear market</h1><div id=root></div>", ("partial", 0, "# Pear market")
     table = {
         "numbers": (museum, STORY, ("partial", 0, "Museum opens at 9, tickets 12 EUR, tram 4."), [START, APP]),
         "numbers beside a note": (museum.replace("</p>", "</p><p>You are being redirected</p>"), STORY,
@@ -313,8 +315,14 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
         "table": (HOURS, STORY, ("partial", 0, "| Mon | 9-17 |\n| --- | --- |"), [START, APP]),
         "login": (closed, SIGN_IN, kept, both), "old browser": (closed, OLD, kept, both),
         "error": (closed, "<h1>Something went wrong</h1><p>Our team was told about it.</p>", kept, both),
-        "content": (closed, STORY, ("partial", 1, TEXT.strip()), both),
-        "content in doubt": (closed, "<p>The ferry leaves at 9.</p><div id=list></div><script src=https://intranet.test/lost.js></script>", ("partial", 1, TEXT.strip()), [*both, "https://intranet.test/lost.js"]),
+        "few other words": (closed, STORY, kept, both), "unknown barrier": (closed, "<p>Access denied</p>", kept, both),
+        "its words and more": (closed, "<p>Museum closed until spring 2027</p>", ("partial", 1, "Museum closed until spring 2027"), both),
+        "content": (closed, "<p>%s</p>" % long, ("partial", 1, long), both), "Chinese content": (closed, "<p>%s</p>" % signs, ("partial", 1, signs), both),
+        "content in doubt": (closed, "<p>Museum closed until spring 2027</p><div id=list></div><script src=https://intranet.test/lost.js></script>",
+                             ("partial", 1, "Museum closed until spring 2027"), [*both, "https://intranet.test/lost.js"]),
+        "empty root, login": (market, SIGN_IN, stays, both), "empty root, empty page": (market, "<div></div>", stays, both),
+        "empty root, content": (market, "<p>%s</p>" % long, ("partial", 1, long), both),
+        "empty root, notice about scripts": ("<p>Please enable JavaScript</p><div id=root></div>", SIGN_IN, ("refused", 1, ""), both),
         "note with a link": ("<main><p>If you are not redirected, <a href=/docs/next>click here</a></p></main>", STORY, ("static", 1, TEXT.strip()), both),
         "only forwards": (wait, STORY, ("static", 1, TEXT.strip()), both)}
 

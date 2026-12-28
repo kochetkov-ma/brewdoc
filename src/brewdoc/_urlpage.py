@@ -302,16 +302,16 @@ def _only_forwards(parser) -> bool:
     return parser.body is None or len(" ".join(parser.body.text(separator=" ").split())) < _FORWARD_TEXT_LIMIT
 
 
-def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, bool]:
-    """Tell whether to follow scripts to a checked address of the same site, and whether that leaves words behind.
+def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, frozenset[str]]:
+    """Tell whether to follow scripts to a checked address of the same site, and which words that leaves behind.
     Words count unless they say that something loads or that the page leads on."""
     if _request_key(target)[0] != _request_key(url)[0]:
-        return False, False
-    words = False
+        return False, frozenset()
+    words = set()
     for html in pages:
         parser, labels, links = htmltext.LexborHTMLParser(html), {}, {}
         if not _only_forwards(parser):
-            return False, False
+            return False, frozenset()
         nodes = list(_page_nodes(parser.body)) if parser.body is not None else []
         leads = any(node.tag == "-text" and _LEADS_ON.search(node.text()) for node in nodes)
         said = [node.attributes.get("alt") or "" if node.tag == "img" else node.text() for node in nodes
@@ -320,9 +320,9 @@ def _script_redirect(pages: list[str], url: str, target: str) -> tuple[bool, boo
                     node.parent, links, lambda parent: parent.tag == "a" or None)))]
         parts = _WORDS.findall(" ".join(said)) + ["<cell>"] * any(node.tag in ("td", "th") for node in nodes)
         if not _says_little(parts):
-            return False, False
-        words = words or bool(parts)
-    return True, words
+            return False, frozenset()
+        words.update(parts)
+    return True, frozenset(words)
 
 
 def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
