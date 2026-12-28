@@ -100,6 +100,8 @@ _TEXT = (".html", ".txt", ".md")
 # Manual pages, chat logs and slide text have many control characters, but no NUL.
 _BINARY = re.compile(rb"(?!\xef\xbb\xbf|\xfe\xff|\xff\xfe|[\0\t\n\f\r ]*+<)(?=[^\0]*+\0)"
                      rb"(?:[^\0-\x08\x0b\x0e-\x1a\x1c-\x1f]*+[\0-\x08\x0b\x0e-\x1a\x1c-\x1f]){5}")
+# JavaScript may open with the line comment `<!--`, but any other `<` in front of all code is a page.
+_MARKUP = re.compile(rb"(?:\xef\xbb\xbf|\s|<!--[^\r\n]*+)*+<")
 _TYPED = (".docx", ".pptx", ".xlsx", ".xlsm", ".xlsb")  # Office packages, which carry a list of part types
 # The words for one format in a refusal that names two.
 _FORMATS = {".html": "a web page (.html)", ".pdf": "a PDF (.pdf)", ".docx": "a Word document (.docx)",
@@ -640,6 +642,14 @@ def _page_source(body: bytes, headers: tuple[tuple[str, str], ...], label: str |
     return _html_syntax(source) if _media_type(headers) == _XHTML else source, charset, charset_source
 
 
+def _blocked_script(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
+    """Tell whether a browser blocks a classic script without a JavaScript type, or the answer is a page and no script."""
+    options = ",".join(value for name, value in headers if name.lower() == "x-content-type-options")
+    return (options.partition(",")[0].strip().lower() == "nosniff"
+            or re.match(r"(?:image|audio|video)/|text/csv$", _media_type(headers)) is not None
+            or _MARKUP.match(body) is not None)
+
+
 def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str, url: str) -> str | None:
     """Validate document and script media, not API data; return the decoded text of an HTML page."""
     if kind == "api":
@@ -647,7 +657,8 @@ def _validate_media(body: bytes, headers: tuple[tuple[str, str], ...], kind: str
     if kind == "html":
         suffix, label = _media_suffix(body, headers, url)
     else:
-        if _media_type(headers) not in (("text/css",) if kind == "css" else _SCRIPT_TYPES):
+        if _media_type(headers) not in (("text/css",) if kind == "css" else _SCRIPT_TYPES) and (
+                kind != "script" or _blocked_script(body, headers)):
             raise _error("URL %s content type refused", "media", BrewdocError, kind)
         suffix, label = None, _charset(headers)
     try:
