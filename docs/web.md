@@ -48,7 +48,7 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. An address that repeats, and a step from `https` to `http`, are refused. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` is another host) and the page shows only a loading text, a note that it leads on, or under ten words without a number. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails or shows only a login, an error or a notice. If words of the page give way, the result is `partial` too. If an empty page is not followed, it is refused, and `reason` names the other site.
+BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. A repeated address and a step from `https` to `http` are refused. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` is another host) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails or shows only a login, error or notice. If words give way, the result is `partial` too. If an empty page is not followed, it is refused, and `reason` names another site.
 
 ## When a page is refused
 
