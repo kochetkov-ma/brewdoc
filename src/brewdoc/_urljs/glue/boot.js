@@ -102,10 +102,11 @@
     installBrowser();
   }
 
-  globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern, userAgent) => {
+  globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern, userAgent, mayPost) => {
     if (parseState !== 'ready') failParsing(new Error('initial parser view is not ready'));
     const view = parsedView;
     parsedView = undefined;
+    allowPost = !!mayPost;
     const storageQuota = { bytes: 0, keys: 0, used: false };
     installStorage('localStorage', storageQuota);
     installStorage('sessionStorage', storageQuota);
@@ -309,15 +310,15 @@
       send(body = null) {
         if (this.readyState !== 1) throw new TypeError('XHR not opened');
         const post = String(this.method).toUpperCase() === 'POST';
-        const credentials = this.withCredentials;
-        if (post && (typeof body !== 'string' || credentials !== false)) {
+        const credentials = this.withCredentials, search = post && !allowPost;
+        if (search && (typeof body !== 'string' || credentials !== false)) {
           note('request_method', 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           throw new TypeError('request_options_unsupported');
         }
         if (['GET', 'HEAD'].includes(String(this.method).toUpperCase())) body = null;  // As in browsers, none is sent.
         if (!post && body !== null) throw new TypeError('only opened bodyless XHR supported');
-        if (post && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
+        if (search && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
           note('request_header', '', here());
           errors.push({ category: 'request_headers_unsupported' });
           throw new TypeError('request_headers_unsupported');
@@ -326,8 +327,8 @@
         const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
-            credentials: !post && credentials ? 'include' : 'same-origin',
-            ...(post ? { body } : {}) }, post ? { with_credentials: credentials,
+            credentials: !search && credentials ? 'include' : 'same-origin',
+            ...(post ? { body } : {}) }, search ? { with_credentials: credentials,
               headers_conflict: this.#headersConflict } : null, this.#base), response => {
             this.status = response.status; this.responseURL = response.url;
             this.responseHeaders = response.headers; this.change(2);

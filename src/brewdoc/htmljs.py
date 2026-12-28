@@ -538,7 +538,7 @@ def _start_worker():
     return process, parent, None
 
 
-def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT):
+def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT, allow_post=False):
     """Acquire child-requested resources and return a bounded frozen DOM."""
     _check_runtime(deadline=deadline)
     if len(source.encode('utf-8')) > BYTE_LIMIT:
@@ -596,7 +596,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     watchdog.start()
     try:
         tell({'source': source, 'url': final_url, 'soft_window': soft_window,
-              'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent})
+              'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent,
+              **({'allow_post': True} if allow_post else {})})
         while True:
             now = time.monotonic()
             timing_stop = timing_stop or now >= deadline
@@ -856,7 +857,7 @@ def _worker(channel, parent_pid):
                 return
         result = _guarded_call(lambda: _capture(record['source'], record['url'], channel,
                                float(record['soft_window']), float(record['deadline']), record.get('content_targets', ()),
-                               record.get('user_agent', _USER_AGENT)),
+                               record.get('user_agent', _USER_AGENT), record.get('allow_post') is True),
                                protect=True)
         _send(channel, {'kind': 'result', 'result': result})
     except Exception as exc:
@@ -873,7 +874,7 @@ def _worker(channel, parent_pid):
         channel.close()
 
 
-def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_agent=_USER_AGENT):
+def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_agent=_USER_AGENT, allow_post=False):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
     from ._urljs.native import LONE_SURROGATE, Context, NativeError, process_memory
     started = time.monotonic()
@@ -1059,7 +1060,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         while pending_parse:
             pending_parse = int(call('ParseResume'))
         call('ParseEnd')
-        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern, user_agent)
+        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern, user_agent, int(allow_post))
         booted = True
         native.steps = 0  # Our own start costs the page START_MS, however much work it is.
         if int(call('Policy')):

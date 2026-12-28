@@ -417,7 +417,10 @@ DOM_REPAIRS = {
         ["a", False, "keydown", True, True, True, "m", 0, 0, None]),
     "form-data": ("const f=document.createElement('form');f.innerHTML='<input name=q value=rope><input type=checkbox name=c checked><input type=checkbox name=n>"
         "<select name=s><option value=1>A</select><button name=b>go</button>';const d=new FormData(f);d.append('x',2);d.set('q','lamp');"
-        "out([String(new URLSearchParams(d)),d.getAll('x'),d.has('n'),f.elements.length,f.elements.q.value])", ["c=on&s=1&x=2&q=lamp", ["2"], False, 5, "rope"]),
+        "const e=new FormData(),v=new File(['a'],'old',{type:'t/x',lastModified:5});e.append('a',v,'new');e.append('a',v);e.append('a',new Blob(['b']));"
+        "out([String(new URLSearchParams(d)),d.getAll('x'),d.has('n'),f.elements.length,f.elements.q.value,"
+        "e.getAll('a').map(x=>x.name),e.get('a').type,e.get('a').lastModified,e.getAll('a')[1]===v])",
+        ["c=on&s=1&x=2&q=lamp", ["2"], False, 5, "rope", ["new", "old", "blob"], "t/x", 5, True]),
     "css-functions": ("out([CSS.supports('display','grid'),CSS.escape('1a b#'),CSS.escape('-'),document.querySelector('.'+CSS.escape('w-1/2'))])",
         [True, "\\31 a\\ b\\#", "\\-", None]),
     "file-reader": ("const r=new FileReader();r.onload=e=>out([r.result,r.readyState,e.type]);r.readAsDataURL(new File(['ab'],'a.txt',{type:'text/plain'}))",

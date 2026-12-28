@@ -131,12 +131,15 @@
     terminate() {}
   }
 
+  let bytesOf;  // The bytes of a file, a buffer or a view, else null.
   class Blob {
     #bytes; #type;
+    static {
+      bytesOf = part => part instanceof Blob ? part.#bytes : part instanceof ArrayBuffer ? new Uint8Array(part)
+        : ArrayBuffer.isView(part) ? new Uint8Array(part.buffer, part.byteOffset, part.byteLength) : null;
+    }
     constructor(parts = [], { type = '' } = {}) {
-      const read = part => part instanceof Blob ? part.#bytes : part instanceof ArrayBuffer ? new Uint8Array(part)
-        : ArrayBuffer.isView(part) ? new Uint8Array(part.buffer, part.byteOffset, part.byteLength) : new TextEncoder().encode(asString(part));
-      const all = [...parts].map(read);
+      const all = [...parts].map(part => bytesOf(part) ?? new TextEncoder().encode(asString(part)));
       this.#bytes = new Uint8Array(all.reduce((size, bytes) => size + bytes.length, 0));
       let at = 0;
       for (const bytes of all) { this.#bytes.set(bytes, at); at += bytes.length; }

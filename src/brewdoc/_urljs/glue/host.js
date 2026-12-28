@@ -53,9 +53,15 @@
     report(node, success ? 'load' : 'error');
   };
   globalThis.__smallRequests = () => {
-    const active = hostList();
-    for (let index = 0; index < requests.length; index++) if (pending.has(requests[index].id)) active.push(requests[index]);
-    requests.length = 0;
+    const active = hostList(), count = requests.length;
+    let next = 0, size = 0;
+    // One answer of the engine holds 8 MiB, so further large bodies wait for the next pass.
+    for (; next < count && size < 4 * POST_BODY_LIMIT; next++) if (pending.has(requests[next].id)) {
+      active.push(requests[next]);
+      size += requests[next].body?.length ?? 0;
+    }
+    for (let index = next; index < count; index++) requests[index - next] = requests[index];
+    requests.length = count - next;
     return controlJSON(active);
   };
   globalThis.__smallComplete = serialized => {

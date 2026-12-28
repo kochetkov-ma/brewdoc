@@ -71,8 +71,10 @@
     abort() {}
   }
 
+  let formItems;
   class FormData {
     #items = [];
+    static { formItems = form => form.#items; }
     constructor(form) {
       if (form !== undefined) for (const field of fieldsOf(form)) {
         const kind = lowerCase(field.type ?? ''), name = field.name;
@@ -83,8 +85,8 @@
       }
     }
     append(name, value, file) {
-      this.#items.push([asString(name), value instanceof File || !(value instanceof Blob) ? value instanceof Blob ? value : asString(value)
-        : new File([value], file ?? 'blob', { type: value.type })]);
+      this.#items.push([asString(name), !(value instanceof Blob) ? asString(value) : value instanceof File && file === undefined ? value
+        : new File([value], file ?? 'blob', { type: value.type, lastModified: value.lastModified })]);
     }
     delete(name) { this.#items = this.#items.filter(([key]) => key !== asString(name)); }
     get(name) { return this.#items.find(([key]) => key === asString(name))?.[1] ?? null; }

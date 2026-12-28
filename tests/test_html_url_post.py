@@ -350,6 +350,29 @@ def test_worker_hands_over_every_kind_of_body_as_one_text():
                      for name, (_make, _kind, kind, body) in BODIES.items() for way in ("fetch", "xhr")}, "the host must get what a browser sends"
 
 
+FULL = {  # name: (body with room for `size` bytes, bytes that a form needs around it)
+    "text": ("'a'.repeat(size)", 0),
+    "two-byte-letters": ("'é'.repeat(size>>1)+'a'.repeat(size&1)", 0),
+    "buffer": ("new Uint8Array(size)", 0),
+    "file": ("new File([new Uint8Array(size)],'a.txt')", 0),
+    "parameters": ("new URLSearchParams([['a','b'.repeat(size-2)]])", 0),
+    "form": ("(()=>{const form=new FormData();form.append('a','b'.repeat(size));return form})()",
+             len('--{0}\r\nContent-Disposition: form-data; name="a"\r\n\r\n\r\n--{0}--\r\n'.replace("{0}", "----FormBoundary"))),
+}
+
+
+def test_worker_only_mentions_a_body_above_the_limit():
+    # GIVEN a page that sends each kind of body at once, exactly as large as the limit and one byte larger
+    sends = ["fetch('/%s?%d',{method:'POST',body:(size=>%s)(%d)})" % (name, over, body, MIB - around + over)
+             for name, (body, around) in FULL.items() for over in (0, 1)]
+    # WHEN its worker writes the records
+    records = worker_records("<p>0</p><script>%s</script>" % ";".join(sends))
+    found = [(record["url"], record["body_present"], len(base64.b64decode(record["body"])) if "body" in record else None) for record in records]
+    # THEN all of them arrive, the larger ones without their bytes
+    assert found == [("/%s?%d" % (name, over), True, size) for name in FULL for over, size in ((0, MIB), (1, None))], \
+        "large bodies must fail alone and not end the page"
+
+
 def test_every_kind_of_body_reaches_the_server_once_by_both_ways(monkeypatch):
     # GIVEN a page that sends each kind of body to one address by fetch and again by XMLHttpRequest
     source = html(SEND_ALL % (MAKERS, "fetch"))
