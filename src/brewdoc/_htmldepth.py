@@ -38,12 +38,12 @@ _ATTRIBUTES = re.compile(r"""(?:[ \t\n\f\r/]++|[^ \t\n\f\r/>][^ \t\n\f\r/>=]*+(?
     (?:"[^"]*+(?:"|\Z)|'[^']*+(?:'|\Z)|[^ \t\n\f\r>"'][^ \t\n\f\r>]*+|(?=>|\Z)))?+)*+>""", re.X)
 
 
-def _measure(html: str) -> int:
-    """Return the depth of the parsed tree, template contents included, or refuse a tree beyond the limits."""
-    elements, deepest, pending = 0, 0, [(LexborHTMLParser(html).root, 0)]
+def _measure(html: str) -> None:
+    """Refuse a parsed tree beyond the limits, template contents included."""
+    elements, pending = 0, [(LexborHTMLParser(html).root, 0)]
     while pending:
         node, depth = pending.pop()
-        deepest, elements = max(deepest, depth), elements + 1
+        elements += 1
         if depth > _PARSER_DEPTH:
             raise BrewdocError("HTML depth limit exceeded: %d" % _DEPTH_LIMIT)
         if elements > _ELEMENT_LIMIT:
@@ -51,7 +51,6 @@ def _measure(html: str) -> int:
         roots = [node, *(node.template_fragments() if node.tag == "template" else ())]
         pending.extend((child, depth + 1) for root in roots for child in _children(root)
                        if child.tag and not child.tag.startswith("-"))
-    return deepest
 
 
 def _unwind(stack: list[str], targets, inner) -> None:
@@ -65,10 +64,10 @@ def _unwind(stack: list[str], targets, inner) -> None:
 
 def _check_depth(html: str) -> None:
     """Refuse excessive nesting before the page is parsed as a whole.
-    The count never falls below the real depth. Where it is high, parsing the part up to there decides."""
+    The count misses only a `tbody` or `tr` that the parser adds. Where it is high, parsing up to there decides."""
     if html.count("<") <= _PARSER_DEPTH:
         return
-    stack, base, step, position, doubted, blind = [], 0, _PARSER_DEPTH, 0, False, False
+    stack, step, position, doubted, blind = [], _PARSER_DEPTH, 0, False, False
     while mark := _MARK.search(html, position):
         comment, closing, name = mark.groups()
         blind = blind or html.startswith("<![CDATA[", mark.start())
@@ -102,8 +101,9 @@ def _check_depth(html: str) -> None:
                 position = end.start()
             else:
                 blind = end is None or "<" in html[position:end.start()]
-        if base + len(stack) > _PARSER_DEPTH + step:   # below that the parser is fast
-            stack, base, doubted = [], _measure(html[:position] + "x"), True
+        if len(stack) > step:                          # below that the parser is fast
+            _measure(html[:position] + "x")
+            stack, doubted = [], True
             step = min(2 * step, _LARGEST_STEP)
     if doubted:
         _measure(html)
