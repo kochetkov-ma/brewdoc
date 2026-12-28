@@ -1,12 +1,12 @@
 # What page scripts can use
 
-The functions, requests and languages that the scripts of a web page find in BrewDoc. When scripts run and which page you get is on [Scripts on web pages](web-javascript.md).
+What the scripts of a web page find in BrewDoc. When they run and which page you get: [Scripts on web pages](web-javascript.md).
 
 ## Functions
 
 | Area | Supported |
 |---|---|
-| Scripts | Classic scripts, modules, static and dynamic imports, import maps |
+| Scripts | Classic scripts, modules, static and dynamic imports, import maps. Modules need a JavaScript media type. Classic scripts run with others too, but not as image, audio, video, CSV, HTML page or with `nosniff` |
 | Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those that the server sends (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, handlers written as attributes, such as `onload` |
 | Forms and tables | Fields, rows and their events. Form checks know `required` and messages of the page |
 | Built-ins | Scripts may change built-in functions, as polyfills do. That changes only what they see themselves, not what BrewDoc reads, reports or requests. `window` is the global object |
@@ -16,13 +16,13 @@ The functions, requests and languages that the scripts of a web page find in Bre
 | Address | `location.hash`, `history.pushState`, `history.replaceState`, steps back and forward inside the page, `URL` as in browsers, `<base>` |
 | Data | `TextEncoder`, `TextDecoder` for UTF-8, `structuredClone`, `MessageChannel` and `postMessage` (a message arrives in turn with promise callbacks, so earlier than in a browser), `Blob`, `File`, `FileReader`, `FormData`, streams, also of an answer, SHA-1, SHA-256, SHA-384 and SHA-512 in `crypto.subtle`. `Math.random`, `crypto.getRandomValues` and `randomUUID` with a fixed sequence |
 | Language | `Intl` and `toLocaleString` for English and UTC, with short numbers such as `1.2K`, money, percent, units, ranges, plurals, lists, `2 days ago` and common names of countries and languages. [Other languages](#other-languages) get neutral forms. `Intl.Locale` splits valid names as browsers do, but `maximize` knows the region only for English. Without a time zone `toLocaleString` prints dates in that of your computer |
-| Storage | `localStorage` and `sessionStorage`, empty at the start and gone at the end |
+| Storage | `localStorage` and `sessionStorage`, empty at the start, gone at the end |
 | Screen | A fixed size of 1,024 × 768 pixels, `matchMedia` for screen and width |
 | Cookies | Reads as empty, writes are ignored |
 
-Of 60 test files that we chose from [web-platform-tests](https://github.com/web-platform-tests/wpt), 50 report a result (43 in 0.12.1), and 295 of their 575 checks pass (195 of 474). That is a small selection, no score for how well BrewDoc follows the standards.
+Of 60 test files we chose from [web-platform-tests](https://github.com/web-platform-tests/wpt), 50 report a result (43 in 0.12.1), and 295 of their 575 checks pass (195 of 474). The selection is small.
 
-`XPathEvaluator` answers only the one question that htmx asks.
+`XPathEvaluator` answers only the question that htmx asks.
 
 ## Functions without effect
 
@@ -53,7 +53,7 @@ For these, and for a range of numbers in another language, the capture is `parti
 
 ## Requests of scripts
 
-Scripts may only read. Redirects and CORS questions, by which BrewDoc asks another site for permission, count as requests.
+Scripts may only read. Redirects and CORS questions, which ask another site for permission, count as requests.
 
 | Request | Sent |
 |---|---|
@@ -62,9 +62,9 @@ Scripts may only read. Redirects and CORS questions, by which BrewDoc asks anoth
 | A redirect to another site | Without the headers of the script |
 | With a body or another method | No, with one exception |
 
-The exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without any user data.
+The exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without user data.
 
-As in a browser, a page opened by `https` gets no scripts or data from `http`, and the capture is `partial`. A redirect from `https` to `http` refuses the page.
+As in a browser, an `https` page gets no scripts or data from `http`, and the capture is `partial`. A redirect from `https` to `http` refuses the page.
 
 A request that asks for cookies goes out without them. As in browsers, the page then reads the answer of another site only if that site names it and sends `Access-Control-Allow-Credentials: true`.
 

@@ -148,29 +148,46 @@ JAVASCRIPT_ESSENCES = [
 ]
 SCRIPT_URL = 'https://fixture.test/app.js'
 SCRIPT_BODY = b'window.loaded=1'
+NOSNIFF = (('X-Content-Type-Options', 'NoSniff'),)
 
 
 OTHER_TYPES = ['text/plain', 'application/json', 'text/html', 'application/octet-stream', 'text/template', 'text/javascript1.6',
                'text/vbscript', 'application/x-javascript-module']
 
 
-def test_script_fetch_accepts_exactly_the_javascript_mime_types(monkeypatch):
-    # GIVEN a script served with every JavaScript type and with other types
-    accepted = {
-        'status': 200, 'entity': SCRIPT_BODY, 'body': SCRIPT_BODY, 'requested_url': SCRIPT_URL, 'final_url': SCRIPT_URL,
-        'entity_sha256': hashlib.sha256(SCRIPT_BODY).hexdigest(), 'body_sha256': hashlib.sha256(SCRIPT_BODY).hexdigest(), 'redirects': ()}
+def test_script_fetch_accepts_the_types_that_a_browser_runs(monkeypatch):
+    # GIVEN a script served with every JavaScript type, with other types and with none, and pages served in its place
+    def typed(media):
+        """Return the one header that names a type."""
+        return (('Content-Type', media),)
+
+    def allowed(headers, body=SCRIPT_BODY):
+        """Return the whole accepted response."""
+        checksum = hashlib.sha256(body).hexdigest()
+        return {'status': 200, 'entity': body, 'body': body, 'requested_url': SCRIPT_URL, 'final_url': SCRIPT_URL, 'entity_sha256': checksum,
+                'body_sha256': checksum, 'redirects': (), 'headers': (*headers, ('Content-Length', str(len(body))))}
+
     cases = {}
     for kind in ('script', 'module'):
         for media in JAVASCRIPT_ESSENCES:
-            media += '; charset=utf-8'
-            cases[kind + ' ' + media] = kind, media, accepted | {'headers': (('Content-Type', media), ('Content-Length', '15'))}
-        for media in OTHER_TYPES:
-            cases[kind + ' ' + media] = kind, media, (BrewdocError, 'URL %s content type refused' % kind, 'media', SCRIPT_URL)
+            for headers in (typed(media + '; charset=utf-8'), typed(media) + NOSNIFF):
+                cases['%s %s' % (kind, headers)] = kind, headers, SCRIPT_BODY, allowed(headers)
+        refused = BrewdocError, 'URL %s content type refused' % kind, 'media', SCRIPT_URL
+        for media in ['image/svg+xml', 'audio/mpeg', 'video/mp4', 'text/csv; charset=utf-8']:
+            cases[kind + ' ' + media] = kind, typed(media), SCRIPT_BODY, refused
+        for headers in [(), *map(typed, OTHER_TYPES)]:
+            cases['%s %s' % (kind, headers)] = kind, headers, SCRIPT_BODY, allowed(headers) if kind == 'script' else refused
+            cases['%s %s nosniff' % (kind, headers)] = kind, headers + NOSNIFF * 2, SCRIPT_BODY, refused
+        for body in (b'\xef\xbb\xbf\r\n<!DOCTYPE html><p>Not found', b'<!-- a > b -->\n<html></html>'):
+            cases['%s %s' % (kind, body)] = kind, typed('text/html'), body, refused
+    late, comment = typed('text/plain') + (('X-Content-Type-Options', 'none, nosniff'),), b'<!-- hide <b>\nx=1'
+    cases['late nosniff'] = 'script', late, SCRIPT_BODY, allowed(late)
+    cases['comment'] = 'script', typed('text/html'), comment, allowed(typed('text/html'), comment)
 
-    def fetch(kind, media):
+    def fetch(kind, headers, body):
         """Return the accepted response, or the type, text, stage and address of the refusal."""
         monkeypatch.setattr(htmlurl, '_request', lambda *args: {
-            'status': 200, 'headers': (('Content-Type', media),), 'entity': SCRIPT_BODY, 'body': SCRIPT_BODY})
+            'status': 200, 'headers': headers, 'entity': body, 'body': body})
         try:
             return htmlurl._fetch(SCRIPT_URL, kind=kind)
         except BrewdocError as error:
@@ -178,8 +195,8 @@ def test_script_fetch_accepts_exactly_the_javascript_mime_types(monkeypatch):
 
     # WHEN each response passes media validation
     found, expected = outcomes(cases, fetch)
-    # THEN only the types that a browser runs are accepted, with unchanged bytes
-    assert found == expected, 'a script must be accepted by exactly the JavaScript types'
+    # THEN a module needs a JavaScript type, a classic script only no forbidden type, no `nosniff` and no markup
+    assert found == expected, 'a script must be accepted by the types that a browser runs, with unchanged bytes'
 
 
 @native_supported
