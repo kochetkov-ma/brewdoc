@@ -243,6 +243,7 @@ SUMMARY_SHELL = ('<html><head><title>Ferry trips</title><script type="applicatio
 
 
 FAILED_PART = "<p>Something went wrong</p>"
+LOGIN = "<form><p>Your account</p><input type=password></form>"
 PORTS = ("Porto", "Braga", "Faro", "Evora", "Sines", "Lagos", "Tavira")
 
 
@@ -271,9 +272,17 @@ def linked(names) -> str:
         0, "settled", "javascript_dom", [], "Something went wrong\n\n%s\n" % "\n\n".join(
             "[%s](https://fixture.test/%s)" % (name, name) for name in PORTS[:3])), id="list-of-links-beside-an-error"),
     pytest.param(FAILED_PART + "<p>Our team was told about it.</p>", (
-        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="error-with-a-sentence"),
-    pytest.param("<h1>Login</h1><form><p>Your account</p><input type=password></form>", (
-        0, "partial", "embedded_data", ["javascript_required"], "# Ferry trips\n\n%s\n" % SUMMARY.strip()), id="login"),
+        0, "settled", "javascript_dom", [], "Something went wrong\n\nOur team was told about it.\n"), id="error-with-a-sentence"),
+    pytest.param("<h1>Login</h1>" + LOGIN, (
+        0, "settled", "javascript_dom", [], "# Login\n\nYour account\n"), id="login"),
+    pytest.param("<h1>Pear</h1><p>12 EUR</p><div style='display:none'>%s</div>" % LOGIN, (
+        0, "settled", "javascript_dom", [], "# Pear\n\n12 EUR\n"), id="price-beside-a-hidden-login"),
+    pytest.param("<h1>Pear</h1><p>12 EUR</p><p>We use cookies. Accept or decline them.</p>", (
+        0, "settled", "javascript_dom", [], "# Pear\n\n12 EUR\n\nWe use cookies. Accept or decline them.\n"), id="price-beside-a-cookie-line"),
+    pytest.param(FAILED_PART + "<p>500 \u0440\u0443\u0431.</p>", (
+        0, "settled", "javascript_dom", [], "Something went wrong\n\n500 \u0440\u0443\u0431.\n"), id="price-in-roubles-beside-an-error"),
+    pytest.param(FAILED_PART + "<p>50\u5143</p>", (
+        0, "settled", "javascript_dom", [], "Something went wrong\n\n50\u5143\n"), id="price-in-yuan-beside-an-error"),
     pytest.param("".join("<button>%s</button>" % name for name in PORTS[:4]).join(("<main>", "</main>")), (
         0, "settled", "javascript_dom", [], " ".join(PORTS[:4]) + "\n"), id="answers-as-buttons"),
 ])

@@ -180,18 +180,20 @@ Otherwise the page as loaded wins, also if a tab, filter or page number brought 
 
 Such a page has no content of its own that scripts could remove. It may hold a **summary for search engines**: title, description, JSON-LD and `<noscript>` text, if the last two have at least 200 characters. If React sent the text of the page hidden, that text takes the place of the summary.
 
-If there is neither, you get what the scripts show. Otherwise it depends on how much they show:
+If there is neither, you get what the scripts show. Otherwise:
 
-- Half of the words of the summary, or twice as many words and at least 60: the scripted page wins.
+- Half of the words of the summary, or twice as many words: the scripted page wins.
 - Less than a tenth of a summary with more than 100 words: the summary wins. It can be the whole article.
-- Less, and it asks to sign in, for a password or for another browser: the summary wins.
-- Less, but a new price, time or link beside an error message: the scripted page wins.
-- Less, and no error message: the scripted page wins if it is `settled`, twice as long or shows a new number. A mere `Loading…` or up to three buttons never win.
+- Less, and a text starts with a request to sign in: the summary wins.
+- Less, but new text beside an error message: the scripted page wins. Titles, code and lines about the problem or cookies are no new text.
+- Less, and no error message: the scripted page wins if it is `settled` or shows a new number. A mere `Loading…` or up to three buttons never win.
 
-If the scripts show nothing but the following, you get the summary. Without one the page is refused:
+If the page has text for screen readers, a login, error, cookie notice or demand for another browser of up to 400 words never wins. The longer of this text and the summary stays.
+
+If the scripts show only the following, you get the summary, or without one a refusal:
 
 - an error message, also with a menu or footer beside it
-- a cookie notice of up to 200 words. It is a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each of its titles. Without any button or field it has no title and no other text. A longer one is a policy, which is content
+- a cookie notice of up to 200 words. It is a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each of its titles. Without button or field it has no title and no other text. A longer one is a policy: content
 - share links: one or two words each that lead to other sites, in an element named `share` or `social`
 - navigation: up to six short names in a `<nav>` or an element named `breadcrumb` or `pagination`. More than two names without page numbers in `pagination` are content
 
@@ -208,10 +210,10 @@ See the [limits page](limits.md#scripts).
 
 ## Known problems
 
-- A script that breaks a safety rule and then blocks the engine ends as `partial`, and the broken rule is not named.
-- A page can be refused as a bot check although it only needs its scripts. This happens to short pages that ask to enable cookies or that load a captcha service. Open such a page in your browser.
-- The order of `async` and `defer` scripts is close to a browser's, not equal.
-- On a very busy or slow computer a large page may hit the time limit and come out `partial`.
-- A script that waits in a loop instead of using a timer is stopped after 2 seconds of work. The result is `partial`.
+- A script that breaks a safety rule and then blocks the engine ends as `partial`, without the name of the rule.
+- A short page that asks to enable cookies or loads a captcha service can be refused as a bot check by mistake.
+- The order of `async` and `defer` scripts is only close to a browser's.
+- On a busy or slow computer a large page may hit the time limit: `partial`.
+- A script that waits in a loop instead of using a timer is stopped after 2 seconds of work: `partial`.
 
 Up: [Websites](web.md) · Next: [What page scripts can use](web-script-reference.md) · [Limits](limits.md) · [Receipt](receipt.md)

@@ -7,7 +7,7 @@ from brewdoc._urljs.causes import cause
 from table_contract import outcomes
 from test_html import supported_html
 from test_html_url import because, page_hop, serve
-from test_html_url_primary import URL, shown
+from test_html_url_primary import LOGIN, URL, shown
 
 pytestmark = supported_html
 
@@ -127,10 +127,12 @@ def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(mon
     ('<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % ("Trams run daily. " * 20)
      + SHELL, BANNER.replace("<p>", "<p>%s" % ("You may accept or decline each of our cookies. " * 20)), (0, "partial", "embedded_data")),
     (UNSEEN + APP, "<h1>Trams</h1><p>Closed today.</p>", (0, "settled", "javascript_dom")),
+    (UNSEEN + APP, "<h1>Trams</h1><p>Closed today.</p><div hidden>%s</div>" % LOGIN, (0, "settled", "javascript_dom")),
     *((UNSEEN + APP, after, (0, "partial", "static_html")) for after in (
-        '<h1>Login</h1><form><p>Your account</p><input type="password"></form>', "<h1>Something went wrong</h1><p>Our team was told about it.</p>",
+        "<h1>Login</h1>" + LOGIN, "<p>%s</p>" % ("Enter the name and the password of your account. " * 8) + LOGIN, "<h1>Something went wrong</h1><p>Our team was told about it.</p>",
         "<h1>Your privacy</h1><p>We use cookies to remember your choice. You can accept or decline them.</p>"))
-], ids=["readable page", "shell with a summary", "unseen text, content", "unseen text, login", "unseen text, error", "unseen text, cookie page"])
+], ids=["readable page", "shell with a summary", "unseen text, content", "unseen text, content and hidden login",
+        "unseen text, login", "unseen text, long login", "unseen text, error", "unseen text, cookie page"])
 def test_notice_never_replaces_what_the_page_held(monkeypatch, before, after, result):
     # GIVEN a page that held text before its scripts showed a notice alone
     body = before if "/app.js" in before else '<div id="list"></div>%s<script src="/app.js"></script>' % before
