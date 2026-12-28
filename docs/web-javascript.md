@@ -65,14 +65,15 @@ After 12 seconds of real time, or half of a shorter `--timeout`, BrewDoc takes t
 
 ## Why a capture is partial
 
-`partial` warns that something may be missing, but proves no loss. Once scripts have run, each of these is enough, even with all text there:
+`partial` warns that something may be missing, but proves no loss. Once scripts have run, each of these is enough, even with all text:
 
 - The page has a content security policy, as the header `Content-Security-Policy` or in its HTML. BrewDoc does not apply its rules.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A script waits for the answer of a worker or a database, or loads a font. A mere test does not count.
 - A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
-- A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. On a short page, a part of the main section is still marked `aria-busy="true"`. If scripts never started, it counts in a main section under 1,000 characters.
+- A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started, it counts in a main section under 1,000 characters.
+- On a short page a part of the main section is still marked `aria-busy="true"`.
 - Something is left: a timer due in more than 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
