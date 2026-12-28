@@ -82,6 +82,17 @@ def cards(kept, before, card, shown, after="<div>%s</div>" % LINES):
     return "<main>%s</main>" % "".join(parts), "\n\n".join(texts), "\n\n".join(texts).count("\n\n") + 1, 0, False
 
 
+FACTS = '<div class="extras"><dl><dt>Joined</dt><dd>May 1, 2012</dd></dl><dl><dt>Posts</dt><dd>25</dd></dl>%s</div>'
+MEMBER = ["Joined", "May 1, 2012", "Posts", "25"]
+
+
+def posts(kept, *members, name="thread", text=LINES):
+    """Build a row whose main holds a name, facts about the member and a post each, of which the facts stay or go."""
+    source = "".join("<div><b>Ann</b>%s<p>%s</p></div>" % (facts, text) for facts, _shown in members)
+    shown = [part for _facts, lines in members for part in ("**Ann**", *lines * kept, text) if part]
+    return '<div class="%s"><main>%s</main></div>' % (name, source), "\n\n".join(shown), len(shown), 0, False
+
+
 # name: (source, body, text regions, tables, whether the whole page stands in for a missing or small article).
 PAGES = {
     "main beats an article outside it": ('<article><p>Out</p></article><main><h1>Title</h1><p>Prose</p></main><p>Out</p>',
@@ -201,6 +212,13 @@ PAGES = {
     "comments of a forum": (
         '<div class="page-topic"><main><p>Question</p><div class="comments"><p>Answer</p></div></main></div>',
         "Question\n\nAnswer", 2, 0, False),
+    "facts about members beside the posts of a forum": posts(
+        False, *[(FACTS % "", [])] * 2, *[('<ul class="flair"><li>1,204</li><li>3 gold badges</li></ul>', [])] * 2),
+    "facts about members beside posts that are no forum": posts(True, *[(FACTS % "", MEMBER)] * 2, name="story"),
+    "facts about one member of a forum": posts(True, (FACTS % "", MEMBER)),
+    "facts about members of a forum with other words": posts(
+        True, *[(FACTS % "<p>Rain fell</p>", [*MEMBER, "Rain fell"])] * 2),
+    "list of the members of a forum": posts(True, *[(FACTS % "", MEMBER)] * 3, text=""),
     "content that React streams in later": (
         '<main><p>Load</p><template id="B:0"></template></main><div hidden id="S:0"><p>The story</p></div>'
         '<div hidden id="S:1"><p>Never shown</p></div>', "Load\n\nThe story", 2, 0, False),

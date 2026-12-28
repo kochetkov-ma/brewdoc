@@ -60,6 +60,15 @@ _COMMENT_NAMES = frozenset({"commentlist", "comments", "disqus", "respond", "wpd
 _FORUM_NAMES = frozenset({"answers", "discussion", "discussionforumposting", "forum", "qapage", "question", "thread",
                           "topic"})
 _FORUM_TYPE = re.compile(r"schema\.org/(?:Question|QAPage|DiscussionForumPosting)")
+# Facts about a member that forums print beside each post. Counts and a bare score also stand beside topics.
+_MEMBER_FACT = re.compile(r"""^(?:
+    (?P<joined>(?:join(?:ed|[ ]date)|registered|member[ ]since)\b:?\s+[^\n]*\d{4})
+    |(?P<reputation>(?:reputation|reaction[ ]score|karma):?\s+-?[\d.,]+[km]?)
+    |(?P<badges>\d+[ ](?:gold|silver|bronze)[ ]badges?)
+    |(?P<count>(?:posts|messages|threads|topics|points|likes):?\s+-?[\d.,]+[km]?|[\d.,]+[km]?[ ](?:posts|messages))
+    |(?P<score>[\d.,]+k?(?=\n\d+[ ](?:gold|silver|bronze)[ ]badges?$))
+    )$""", re.I | re.M | re.X)
+_MEMBER_BOX = 300                                      # a longer block holds more than the facts about a member
 _NO_FIELDS = frozenset({"button", "checkbox", "hidden", "image", "radio", "reset", "submit"})
 # A bare anchor, a place in a page, a picture or an address of another kind is no page to go on to.
 _NO_PAGE = re.compile(r"$|(?!https?:)[a-z][a-z0-9+.-]*:|[^#]*#|[^?#]*\.(?:avif|gif|jpe?g|png|svg|webp)(?:\?|$)", re.I)
@@ -1043,13 +1052,42 @@ def _before_title(root, measures: dict, text: int) -> set:
     return found if 5 * size <= text else set()
 
 
+def _member_boxes(measured: list) -> set:
+    """Find the smallest blocks, two or more of a kind, with two facts about a member and no text but these and a `dl`.
+    Each block passes its text up once: a `dl` only its facts, a found block a word that no larger one may hold."""
+    kinds, read = {}, {}
+    pending = [(root, measures, None) for root, measures in measured]
+    while pending:
+        node, measures, children = pending.pop()
+        size, _linked, marks, _fields = measures.get(node.mem_id, _NOTHING)
+        if size and children is None:
+            children = _children(node)
+            pending.append((node, measures, children))
+            pending.extend((child, measures, None) for child in children)
+        elif 0 < size <= _MEMBER_BOX:
+            parts = [(_SPACE.sub(" ", child.text()).strip(), 0) if child.tag == "-text"
+                     else read.pop(child.mem_id, ("", 0)) for child in children]
+            text, terms = "\n".join(part for part, _ in parts if part), sum(number for _, number in parts)
+            facts = list(_MEMBER_FACT.finditer(text))
+            if node.tag == "dl":
+                text = "\n".join(fact.group() for fact in facts)
+            names = {fact.lastgroup for fact in facts}
+            if (names - {"count", "score"} and (len(names) > 1 or terms > 1) and node.tag in _SECTIONS - _TEXT_PARTS
+                    and not marks & (_TITLE | _DATA) and not re.search(r"\w", _MEMBER_FACT.sub("", text))):
+                kinds.setdefault((node.tag, node.attributes.get("class")), []).append(node.mem_id)
+                text = "found"
+            read[node.mem_id] = text, terms + (node.tag == "dt")
+    return {number for found in kinds.values() if len(found) > 1 for number in found}
+
+
 def _furniture(roots: list, landmarks: dict, data: set) -> set:
     """Find the outermost blocks of `roots` that are no main text, by `mem_id`; `data` names the data tables.
     A block with over half of the text is searched inside; blocks that together hold as much all stay."""
     measured = [(root, _measure(root, landmarks, data)) for root in roots]
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
     found, cut, is_list, prose, cards, blocks, held = set(), 0, 2 * links >= text, 0, 0, 0, 0
-    names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
+    names, members = ((_FURNITURE_NAMES, _member_boxes(measured)) if _is_forum(roots)
+                      else (_FURNITURE_NAMES | _COMMENT_NAMES, set()))
     for root, measures in measured:
         early, pending = _before_title(root, measures, text), _children(root)[::-1]
         while pending:
@@ -1058,7 +1096,7 @@ def _furniture(roots: list, landmarks: dict, data: set) -> set:
             if not size:
                 continue
             small, is_block = 2 * size <= text, node.tag in _SECTIONS
-            cuts = small and (node.mem_id in early or is_block and (
+            cuts = small and (node.mem_id in early or node.mem_id in members or is_block and (
                 node.tag == "footer" or not marks & _TITLE and _is_named(node, names)
                 or (fields > 1 and size <= _PARAGRAPH * fields and not marks & _TITLE
                     and node.tag not in ("table", "td", "th"))))
