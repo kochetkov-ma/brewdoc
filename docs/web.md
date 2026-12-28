@@ -12,7 +12,7 @@ This is the only time BrewDoc uses the network. How the content prints is on the
 
 ## Pages that need scripts
 
-**Pages that build their content with scripts often fail.** In our [live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages) BrewDoc found 67 of 112 facts on 20 such pages that we know, and nothing on 6 of them. [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle` found all 112.
+**Pages that build their content with scripts often fail.** In our [live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages) BrewDoc 0.14.0 found 67 of 112 facts on 20 such pages that we know, nothing on 6. [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle` found all 112.
 
 BrewDoc runs the scripts of a page only when content seems to be missing. An empty page whose only script is inline is refused by default, unless [a sign](web-javascript.md#when-scripts-run) starts it; `--render-js always` runs it.
 

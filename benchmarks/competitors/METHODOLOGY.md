@@ -93,7 +93,7 @@ those pages again with `--inputs` into a new result folder.
 
 | Part | Computer |
 |---|---|
-| `documents`, `saved`, `live`, also the live run of 0.13.0 | GitHub's hosted `macos-15` runners: virtual machines with 3 cores of an Apple M1 and 7 GB of memory |
+| `documents`, `saved`, `live`, also the live runs of 0.13.0 and 0.14.0 | GitHub's hosted `macos-15` runners: virtual machines with 3 cores of an Apple M1 and 7 GB of memory |
 | `sealed` | One Mac with an M4 Max, 16 cores and 48 GB of memory |
 | Speed of BrewDoc against 0.11.1 | The same Mac, in instructions and peak memory |
 
@@ -143,6 +143,25 @@ before: `run.py live "$work" "$out/live" --brewdoc 0.13.0 --baseline 0.12.1`.
   decided to publish the run on GitHub.
 
 [Results](../results/0.13.0/competitors/README.md)
+
+### Live run of 0.14.0
+
+Only the live pages were measured again, with the public BrewDoc 0.13.0 beside 0.14.0 and all other tools in the same versions and
+with the same commands as before. BrewDoc 0.14.0 and 0.13.0 took the places of `--brewdoc` and `--baseline`.
+
+- It ran on 2026-12-28 from 11:18 to 14:21 UTC in one job on GitHub, and measured commit `cec22ee`. **Later fixes in the code for
+  web pages are in the release but not in this run.**
+- **We knew all 60 pages and had developed BrewDoc with them.** Pages and facts are unchanged since 2026-12-22.
+- **The load was above the 3 cores before or after 272 of the 1,080 captures**, on 42 of the 60 pages. Before every page it was
+  below 3. These captures count.
+- **Crawl4AI, waiting for a quiet network, reached the time limit in 12 captures.** 7 of them had a load above 3 before or after:
+  both attempts on `mixed-088-goodreads.com`, `mixed-094-ted.com` and `mixed-129-uniqlo.com`, and the second on
+  `script-045-uniprot.org`. The scorer asks to repeat only the first one on `mixed-094-ted.com`, because its load was above 3
+  before and after. No live page is loaded a third time. The four pages have 5, 6, 5 and 6 facts, so this row could have at most
+  106 mixed and 106 script facts instead of 90 and 100.
+- Trafilatura reached the limit once, on `mixed-129-uniqlo.com` at a load below 2.
+
+[Results](../results/0.14.0/competitors/README.md)
 
 ## Live pages
 
@@ -234,8 +253,8 @@ sealed file is refused. `pdftotext` has to be installed.
 `captures` and `context` hold local paths. Copy tables from `rows.md`, never retype a number.
 
 `results.json` and `rows.md` of each release are in `benchmarks/results/<version>/competitors/<part>/`, for example
-[0.12.0](../results/0.12.0/competitors/README.md). For 0.13.0 there are only the
-[live pages](../results/0.13.0/competitors/README.md). They hold no text of a page or document.
+[0.12.0](../results/0.12.0/competitors/README.md). For 0.13.0 and 0.14.0 there are only the
+live pages: [0.13.0](../results/0.13.0/competitors/README.md), [0.14.0](../results/0.14.0/competitors/README.md). They hold no text of a page or document.
 
 ## Limits
 
@@ -255,7 +274,7 @@ sealed file is refused. `pdftotext` has to be installed.
   its F1 by up to 0.008 on one page.
 - The PDF scorer finds headings but not their level. A missed table also lowers the text order.
 - WCXB counts words. It does not see lost links, code marks or tables.
-- **We developed 0.13.0 with the 60 live pages**, so expect less on others.
+- **We developed 0.13.0 and 0.14.0 with the 60 live pages**, so expect less on others.
 - We chose the live pages. An independent reader checked all facts and replaced 17 of them.
 - webclaw's release binary says that it has no browser support, so it runs no scripts on live pages.
 - Memory of Crawl4AI is a sum over browser processes that share memory, so it is an upper bound.

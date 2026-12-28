@@ -129,6 +129,11 @@ BrewDoc sends before it asks these data servers. On the three pages 0.14.0 sent 
 recorded, among them such preflights, and then refused the page. 0.13.0 sent 0, 27 and 18. On each other page both versions sent
 equally many unrecorded requests.
 
+**After this result we fixed more defects with these pages.** On the recordings of the 60 pages, which we now know, the fixed code
+(commit `8f0b667`) finds 155 facts, 0.13.0 and the measured candidate 121. Scripts had up
+to 120 seconds, a normal run stops them after 12. No page has fewer. Page 13 is not among the gains: an experiment found its
+five facts, the fixed code does not. **This proves nothing for unknown pages** and does not change the result above.
+
 ## Limits
 
 - 60 pages are few. They are pages of the 100,000 most visited sites whose `robots.txt` permits programs, need no login

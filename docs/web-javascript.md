@@ -14,7 +14,7 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. Both come with it, nothing 
 | Mixed pages | 102 of 112 | 102 of 112 |
 | Static pages | 101 of 109 | 101 of 109 |
 
-We developed with them, so expect less on others. The pages that need scripts [cost 4.6 times the processor work](speed.md#web-pages). Loaded live, the same 20 pages gave [67 of 112 facts](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
+We developed with them, so expect less on others. The pages that need scripts [cost 4.6 times the processor work](speed.md#web-pages). Loaded live, 0.13.0 and 0.14.0 gave [67 of 112 facts](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
 
 | Installation | Scripts |
 |---|---|

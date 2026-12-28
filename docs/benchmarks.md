@@ -1,6 +1,6 @@
 # Results
 
-BrewDoc against twelve other local tools, also where BrewDoc loses. Live web pages ran 0.13.0, all other comparisons with other tools 0.12.0.
+BrewDoc against twelve other local tools, also where BrewDoc loses. Live web pages ran 0.14.0, all other comparisons with other tools 0.12.0.
 
 **Bold** marks the best value, and 1.000 is perfect.
 
@@ -84,23 +84,23 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 **On pages that need scripts Lightpanda and Crawl4AI, both with waiting, are clearly better:** they find 112 and 100 of 112 facts, BrewDoc 67.
 
-**We know these 60 pages and developed 0.13.0 with them, so expect less on others.** BrewDoc refuses 6 of 20 script pages and passes one as complete with 1 of 6 facts. That run came before the last fixes.
+**0.14.0 finds the same as 0.13.0 on these 60 pages. We know them and developed with them, so expect less on others.** It refuses 6 of 20 script pages. The run came before the last fixes.
 
 **On 60 script pages drawn by lot and hidden from the developer, 0.14.0 finds 128 of 300 facts, 0.13.0 113.** [No proof](../benchmarks/results/0.14.0/sealed-script-pages/README.md) of a gain: 3 pages better, 0 worse, our rule needs 6 to 0. All three are one platform that we knew.
 
 | Facts found | Static, of 109 | Mixed, of 112 | Script, of 112 |
 |---|---:|---:|---:|
+| BrewDoc 0.14.0 | **109** | 104 | 67 |
 | BrewDoc 0.13.0 | **109** | 104 | 67 |
-| BrewDoc 0.12.1 | **109** | 104 | 4 |
-| Lightpanda 1.0.10 | **109** | 103 | 35 |
+| Lightpanda 1.0.10 | **109** | 103 | 20 |
 | Lightpanda, `--wait-until networkidle` | **109** | **109** | **112** |
-| Crawl4AI 0.9.6 | 103 | 106 | 38 |
-| Crawl4AI, `wait_until=networkidle` | 97 | 85 | 100 |
+| Crawl4AI 0.9.6 | 103 | 106 | 53 |
+| Crawl4AI, `wait_until=networkidle` | 97 | 90 | 100 |
 | webclaw 0.7.11 | 89 | 105 | 1 |
 | Trafilatura 2.4.0 | 93 | 66 | 2 |
 | Defuddle 0.19.13 | 89 | 66 | 1 |
 
-We loaded 20 public pages of each kind from GitHub's data centre, which some sites treat differently. Facts were read in a browser first. The better of two loads counts. Crawl4AI with waiting could have 6 more facts of each kind at most: [three pages](../benchmarks/results/0.13.0/competitors/README.md) hit the time limit on a busy computer.
+We loaded 20 public pages of each kind from GitHub's data centre, which some sites treat differently. Facts were read in a browser first. The better of two loads counts. Crawl4AI with waiting could have up to 16 more mixed and 6 more script facts: [four pages](../benchmarks/results/0.14.0/competitors/README.md) hit the time limit on a busy computer.
 
 ## Can a small language model work with it?
 
@@ -126,7 +126,7 @@ Without the 17 questions that the model can answer without a document, BrewDoc i
 - All tools of a table get the same files, kind of computer and limits: 60 seconds and 2,000 MB. Docling with models and Crawl4AI with its browser get 4,000 MB.
 - The tables use equal settings, live pages each tool's default. A file that a tool does not convert gets the worst score.
 - The scorers of the test sets are unmodified. No number comes from a tool's own maker.
-- [Method and computer of each table](../benchmarks/competitors/METHODOLOGY.md#two-computers). Raw results: [live](../benchmarks/results/0.13.0/competitors/README.md), [others](../benchmarks/results/0.12.0/competitors/README.md)
+- [Method and computer of each table](../benchmarks/competitors/METHODOLOGY.md#two-computers). Raw results: [live](../benchmarks/results/0.14.0/competitors/README.md), [others](../benchmarks/results/0.12.0/competitors/README.md)
 
 [Earlier results](../benchmarks/results/README.md)
 

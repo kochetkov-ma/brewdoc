@@ -4,7 +4,7 @@ What BrewDoc costs against its earlier versions and other tools, also where it g
 
 ## Web pages
 
-**In 0.13.0 pages that need scripts cost much more than in 0.12.1**, because more scripts start and run further:
+**In 0.13.0 pages that need scripts cost much more than in 0.12.1**, because more scripts start and run further. We did not measure 0.14.0:
 
 | 20 recorded pages each | Processor work in total | Median change of a page | Median peak memory | Facts found |
 |---|---:|---:|---:|---:|
