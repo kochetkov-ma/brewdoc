@@ -964,6 +964,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     final_url = None
     followed = opened = None
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
+    if type(user_agent) is str:
+        user_agent = user_agent.strip(" ")  # As servers read a header, so that the page sees the same name.
     connections = _sent["budget"]["connections"] if _sent else _Connections(user_agent)
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
