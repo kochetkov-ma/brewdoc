@@ -105,8 +105,8 @@ def _check_depth(html: str) -> None:
                 if name in _VOID:
                     blind = name == "col" and "template" in stack  # after it the parser may ignore a `<noframes>`
                     continue
-                if name in _CELLS and not (stack and stack[-1] in _ROWS | {"table", "tr", "template"}):
-                    name = ""                          # outside a table the parser ignores it, so it closes nothing
+                if name in _CELLS and stack[-1] not in _ROWS | {"table", "tr", "template"}:
+                    name = ""                          # the parser ignores it here, so it closes nothing
         if name in ("table", "template"):
             grid = min(grid, len(stack))
         stack.append(name)

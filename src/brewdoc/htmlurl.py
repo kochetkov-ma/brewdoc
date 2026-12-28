@@ -319,8 +319,8 @@ def _connect(url: str, address: str, deadline: float,
 class _Connections:
     """The client name, DNS answers and at most one idle connection per scheme and host of one capture."""
 
-    def __init__(self, user_agent: str = _USER_AGENT):
-        self.user_agent, self.addresses, self.idle = user_agent, {}, {}
+    def __init__(self, user_agent: str | None = None):
+        self.user_agent, self.addresses, self.idle = user_agent or _USER_AGENT, {}, {}
 
     def take(self, origin: tuple[str, str]) -> http.client.HTTPConnection | None:
         """Return the idle connection of `origin`, unless its server ended it or sent something unasked."""
@@ -964,7 +964,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     final_url = None
     followed = opened = None
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
-    connections = _sent["budget"]["connections"] if _sent else _Connections(_USER_AGENT if user_agent is None else user_agent)
+    connections = _sent["budget"]["connections"] if _sent else _Connections(user_agent)
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js)}
