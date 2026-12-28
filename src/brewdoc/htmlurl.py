@@ -44,7 +44,7 @@ from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _SEARCH_CONTENT_TYPE, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
                                 URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_target,
-                                _error, _failed_again, _failure, _header, _needs_permission, _permits, _refused_header, _remaining,
+                                _error, _failed_again, _header, _needs_permission, _permits, _refused_header, _remaining,
                                 _request_key, _request_target, _search_body, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, media_name
 from brewdoc import htmltext
@@ -949,7 +949,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             exc = spent
         if post and getattr(exc, "acquisition_stage", None) in ("bytes", "media", "resource"):
             # An answer that is too large or has unusable headers fails only its POST.
-            exc = _failed_again(BrewdocError, *_failure(exc)[1:])
+            exc = _failed_again(exc, BrewdocError)
         exc.resource_url = current
         exc.http_status = None if response is None else response["status"]
         exc.redirect_count = len(redirects)
@@ -1010,11 +1010,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     # Where scripts may run, one page of the call may set a cookie and load again.
     budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
                                             "reload": bool(render_js),
-                                            # Each POST by its key with its answer or failure, None if it never left.
-                                            "posts": {}, "post_places": [], "post_requests": 0,
-                                            # Failures of those that never left, because each credentials mode asks for itself.
-                                            "post_refusals": {},
-                                            "post_rounds": {}}  # Page and round of its requests in which each POST left.
+                                            # Each POST by its key: "answer" (or failure) and "left_in" (page and round of its
+                                            # requests) once it left, before that the refusal of each credentials mode.
+                                            "posts": {}, "post_places": [], "post_requests": 0}
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
         javascript = {key: value for key, value in _acquisition(True).items()
@@ -1157,9 +1155,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         raise URLPolicyError("URL child request policy refused")
                     kind = request["kind"]
                     address, mark, fragment = request["url"].partition("#")
-                    known, key = (budget["posts"], _post_key(request)) if post else (answers, (kind, address))
                     if post:
-                        known.setdefault(key, None)
+                        record = budget["posts"].setdefault(_post_key(request), {})
                         if request.get("refused"):
                             return {}
                     host = urlsplit(address).hostname
@@ -1168,13 +1165,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                 "final_url": address}
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
                         raise _error("URL HTTPS downgrade refused", "url")
-                    answer = known.get(key)
                     if post:
-                        left_in = len(redirects), request.get("round")
-                        repeated |= answer is not None and budget["post_rounds"][key] != left_in
-                    if post and answer is None:
-                        unsent, places = (key, request["credentials"]), len(budget["post_places"])
-                        answer = budget["post_refusals"].get(unsent)
+                        left_in, places = (len(redirects), request.get("round")), len(budget["post_places"])
+                        repeated |= record.get("left_in", left_in) != left_in
+                        answer = record.get("answer", record.get(request["credentials"]))
+                    else:
+                        answer = answers.get((kind, address))
                     if answer is None:
                         if post:
                             _check_post_count(budget)  # Without a trace, because a page may try any number of them.
@@ -1188,20 +1184,20 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         except BrewdocError as exc:
                             aliases = address, getattr(exc, "resource_url", address)
                             # After a timeout only this request ends: other scripts may have filled the page.
-                            answer = _failure(_error("URL transport failed", "timeout")
-                                              if kept and isinstance(exc, URLTimeoutError) else exc)
+                            answer = (_error("URL transport failed", "timeout")
+                                      if kept and isinstance(exc, URLTimeoutError) else _failed_again(exc))
                         if post and len(budget["post_places"]) == places:
-                            budget["post_refusals"][unsent] = answer
+                            record[request["credentials"]] = answer
                         elif post:  # Also a failure, so it never leaves again.
-                            known[key], budget["post_rounds"][key] = answer, left_in
+                            record.update(answer=answer, left_in=left_in)
                         elif kind != "api":
                             for alias in aliases:
                                 answers[kind, alias.partition("#")[0]] = answer
                             if isinstance(answer, dict):  # A redirect's own fragment belongs to the redirect alone.
                                 target = answer["final_url"].partition("#")[0]
                                 answers[kind, target] = answer | {"final_url": target}
-                    if isinstance(answer, tuple):
-                        raise _failed_again(*answer)
+                    if isinstance(answer, BrewdocError):
+                        raise _failed_again(answer)
                     unanswered |= kind == "api" and answer["status"] >= 400
                     # Every tag sees its own fragment, unless the redirect set one.
                     final = answer["final_url"]

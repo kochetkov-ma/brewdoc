@@ -579,7 +579,7 @@ def test_kept_failure_says_the_same_again():
     for refusal in refusals:
         refusal.resource_url = A
     # WHEN each is kept and raised again
-    again = [htmlurl._failed_again(*htmlurl._failure(refusal)) for refusal in refusals]
+    again = [htmlurl._failed_again(refusal) for refusal in refusals]
     # THEN it reads the same
     assert [(type(one), str(one), vars(one)) for one in again] == [(type(one), str(one), vars(one)) for one in refusals], \
         "a repeated request must fail in the same words"
@@ -591,7 +591,8 @@ def test_refused_post_costs_little_memory(monkeypatch):
     requests = [post("/d", record={"url": A + ":81/" + big}), post("/d", record={"headers": {"x": big}}),
                 post("/d", record={"headers": [big]}), *[post("/%d" % index) for index in range(80)]]
     monkeypatch.setattr(htmlurl, "_post_entry", lambda budget: kept.append(
-        [{*map(len, budget["posts"])}, sum(answer is not None for answer in budget["posts"].values()), len(budget["post_refusals"])]) or counted(budget))
+        [{*map(len, budget["posts"])}, sum("answer" in record for record in budget["posts"].values()),
+         sum(credentials in record for record in budget["posts"].values() for credentials in (True, False))]) or counted(budget))
     # WHEN the page is rendered with POST allowed
     _, _, receipt, _ = capture(monkeypatch, "host", {A + "/": page(*requests)})
     # THEN each keeps 32 bytes, and nothing more is kept for those that never left

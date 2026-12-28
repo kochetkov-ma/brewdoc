@@ -137,7 +137,6 @@
       const part = 'Content-Disposition: form-data; name="' + quoted(wireLines(name)) + '"' + (file ? '; filename="' + quoted(title) +
         '"\r\nContent-Type: ' + (value.type || 'application/octet-stream') : '') + '\r\n\r\n' + (file ? content : wireLines(content));
       size += part.length;
-      if (size > POST_BODY_LIMIT) return [null, usual + EDGE];
       parts.push(part);
       // The boundary gets one zero more than any copy of it in a part.
       for (let at = indexOfText(part, EDGE), end; at >= 0; at = indexOfText(part, EDGE, end)) {
@@ -145,12 +144,12 @@
         while (charCodeAt(part, end) === 48) end++;
         if (end - at >= edge.length) edge = sliceText(part, at, end) + '0';
       }
+      // Here and not at the end, because one file may stand in a form many times.
+      if (size + (parts.length + 1) * (edge.length + 6) > POST_BODY_LIMIT) return [null, usual + EDGE];
     }
-    const kind = usual + edge;
-    if (size + (parts.length + 1) * (edge.length + 6) > POST_BODY_LIMIT) return [null, kind];
     let text = '';
     for (let index = 0; index < parts.length; index++) text += '--' + edge + '\r\n' + parts[index] + '\r\n';
-    return [text + '--' + edge + '--\r\n', kind];
+    return [text + '--' + edge + '--\r\n', usual + edge];
   }
   // The bytes of a body and its usual type.
   function readBody(body) {

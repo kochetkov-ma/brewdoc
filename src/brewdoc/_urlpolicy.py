@@ -102,16 +102,13 @@ def _error(message: str, stage: str, kind: type[BrewdocError] = BrewdocError, *v
     return error
 
 
-def _failure(error: BrewdocError) -> tuple[type[BrewdocError], str, dict]:
-    """Keep what a refusal says, without the frames and bodies that the exception itself holds."""
-    return type(error), str(error), vars(error).copy()
-
-
-def _failed_again(kind: type[BrewdocError], text: str, details: dict) -> BrewdocError:
-    """Return a new exception for a kept refusal; `__init__` stays out, because its arguments differ by class."""
-    error = kind.__new__(kind, text)
-    vars(error).update(details)
-    return error
+def _failed_again(error: BrewdocError, kind: type[BrewdocError] | None = None) -> BrewdocError:
+    """Return a new exception that says the same, without the frames and bodies that a raised one holds.
+    `__init__` stays out, because its arguments differ by class."""
+    kind = kind or type(error)
+    again = kind.__new__(kind, str(error))
+    vars(again).update(vars(error))
+    return again
 
 
 def _remaining(deadline: float) -> float:
