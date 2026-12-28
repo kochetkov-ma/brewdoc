@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import http.client
 import importlib.util
+import inspect
 import io
 import ipaddress
 import json
@@ -64,27 +65,42 @@ class Recording:
     def __init__(self, answers: list[dict], bodies: Path):
         self.answers, self.bodies, self.asked = {}, bodies, {}
         self.missing, self.differences, self.unknown = [], [], 0
+        self.loosened, self.empty_scripts, self.given = [], [], {}
         self.lock = threading.Lock()
         for answer in answers:
             name = key(answer["method"], answer["url"], b"")[:2] + (answer["request_body_sha256"],)
             self.answers.setdefault(name, []).append(answer)
 
+    def known(self, method: str, url: str, body: bytes, exact: str) -> list[dict]:
+        """Return the recorded answers of a request; for a POST its exact address and body come first."""
+        name = key(method, url, body)
+        if method != "POST":
+            return self.answers.get(name, [])
+        same = self.answers.get((*name[:2], exact), [])
+        return ([item for item in same if item["url"].partition("#")[0] == url] or same  # Another body never shares an answer.
+                or [item for item in self.answers.get(name, []) if self.given.get(id(item), exact) == exact])
+
     def answer(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
         """Return the next answer of this request, the last one again when all were used, or None."""
-        name = key(method, url, body)
+        exact = digest(body) if body else ""
         with self.lock:
-            known = self.answers.get(name)
-            if known is None:
-                self.missing.append({"method": method, "url": url, "sent": sent, "request_body_sha256": name[2]})
+            known = self.known(method, url, body, exact)
+            if not known:
+                self.missing.append({"method": method, "url": url, "sent": sent, "request_body_sha256": exact})
                 return None
             same = [item for item in known if item["sent"] == sent] or known
-            slot = (name, json.dumps(same[0]["sent"], sort_keys=True))
-            position = self.asked[slot] = self.asked.get(slot, -1) + 1
+            position = self.asked[id(same[0])] = self.asked.get(id(same[0]), -1) + 1
             chosen = same[min(position, len(same) - 1)]
+            self.given[id(chosen)] = exact
             if chosen["sent"] is None:
                 self.unknown += 1
             elif chosen["sent"] != sent:
                 self.differences.append({"request": f"{method} {url}", "recorded": chosen["sent"], "sent": sent})
+            if (chosen["url"].partition("#")[0], chosen["request_body_sha256"]) != (url, exact):
+                self.loosened.append({"method": method, "url": url, "request_body_sha256": exact,
+                                      "recorded_url": chosen["url"], "recorded_body_sha256": chosen["request_body_sha256"]})
+            if "javascript" in sent.get("accept", "") and (chosen.get("status"), chosen.get("body_sha256")) == (200, digest(b"")):
+                self.empty_scripts.append(url)
             return chosen
 
 
@@ -122,7 +138,7 @@ class RecordedSocket:
         first, *lines = head.decode("latin-1").split("\r\n")
         method, target, _ = first.split(" ")
         sent = {name.lower(): value for name, _, value in (line.partition(": ") for line in lines)}
-        sent = {name: value for name, value in sent.items() if name not in FIXED}
+        sent = {name: "hidden" if name == "cookie" else value for name, value in sent.items() if name not in FIXED}
         answer = self.recording.answer(method, self.base + target, sent, body)
         if answer is None:
             raise self.refuse("URL transport failed", "connect")
@@ -142,7 +158,7 @@ class RecordedSocket:
             end.close()
 
 
-def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: float) -> None:
+def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: float, post: bool = False) -> None:
     """Convert one recorded page inside the candidate's interpreter and save Markdown, receipt and requests."""
     import brewdoc
     from brewdoc import _urlpolicy, htmljs, htmlurl
@@ -151,6 +167,8 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
                          (htmljs, "child_command")):
         if not hasattr(module, name):
             raise SystemExit(f"{module.__name__}.{name} is gone: adapt replay.py to this candidate")
+    if post and "allow_post" not in inspect.signature(htmlurl._run_url).parameters:
+        raise SystemExit(f"BrewDoc {brewdoc.__version__} cannot send POST: run it without --allow-post")
     page = json.loads((store / "pages" / f"{page_id}.json").read_text(encoding="utf-8"))
     recording = Recording(page["answers"], store / "bodies")
 
@@ -176,10 +194,14 @@ def replay_page(store: Path, page_id: str, out: Path, soft: float, timeout: floa
 
     htmlurl._connect, htmlurl._dns_lookup = connect, lambda *_args: ("93.184.216.34",)
     htmlurl._SOFT_WINDOW, htmljs.child_command = soft, child
-    code, receipt, _ = htmlurl._run_url(page["url"], str(out / "page.md"), render_js="implicit", timeout=timeout)
+    code, receipt, _ = htmlurl._run_url(page["url"], str(out / "page.md"), render_js="implicit", timeout=timeout,
+                                        **{"allow_post": True} if post else {})
     ran = {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": code,
            "missing": sorted(recording.missing, key=lambda item: json.dumps(item, sort_keys=True)), "headers_unknown": recording.unknown,
            "header_differences": sorted(recording.differences, key=lambda item: json.dumps(item, sort_keys=True))}
+    if post:
+        ran |= {"loosened": sorted(recording.loosened, key=lambda item: json.dumps(item, sort_keys=True)),
+                "empty_scripts": sorted(recording.empty_scripts)}
     (out / "receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
     (out / "ran.json").write_text(json.dumps(ran), encoding="utf-8")
 
@@ -344,6 +366,9 @@ def record(store: Path, result: dict, retry: bool, timeout: float) -> tuple[list
             label = f"{gap['method']} {gap['url']}"
             if name in known:
                 continue
+            if "cookie" in gap["sent"]:
+                reasons.append(f"  {label} | not sent: it carries a cookie")
+                continue
             if gap["request_body_sha256"] or gap["method"] not in SAFE:
                 reasons.append(f"  {label} | not sent: it has a body or changes data")
                 continue
@@ -396,7 +421,8 @@ def judge(folder: Path, page: dict, facts) -> dict:
             "cause": first_cause(ran["exit"], receipt), "found": sum(hit for _, hit in hits), "expected": len(hits),
             "facts": hits, "missing": ran["missing"], "headers_unknown": ran["headers_unknown"],
             "header_differences": ran["header_differences"], "markdown_sha256": digest(markdown) if markdown else None,
-            "version": ran["version"], "folder": ran["folder"]}
+            "version": ran["version"], "folder": ran["folder"],
+            **{name: ran[name] for name in ("loosened", "empty_scripts") if name in ran}}
 
 
 def totals(pages: dict[str, dict]) -> dict:
@@ -450,7 +476,8 @@ def replay(options) -> int:
         folder.mkdir(parents=True)
         with (folder / "stderr").open("wb") as errors:
             subprocess.run(offline([str(python), "-I", str(SCRIPT), "_page", str(options.store), name, str(folder),
-                                    str(options.soft_window), str(options.timeout)]), env=environment | {"TZ": "UTC"},
+                                    str(options.soft_window), str(options.timeout),
+                                    *["allow-post"] * options.allow_post]), env=environment | {"TZ": "UTC"},
                            stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, check=False)
         return judge(folder, listed.get(name, {"class": "extra", "facts": []}), facts)
 
@@ -468,7 +495,8 @@ def replay(options) -> int:
             stable.append(name)
     folders = {(page.pop("version"), page.pop("folder")) for page in pages.values() if "version" in page}
     if len(folders) != 1:
-        raise SystemExit(f"no page ran, or more than one candidate ran: {sorted(folders)}")
+        causes = sorted({page["cause"].strip() for page in pages.values() if page["state"] == "crashed"})
+        raise SystemExit(f"no page ran, or more than one candidate ran: {sorted(folders)} {' | '.join(causes[:3])}")
     (version, folder), = folders
     ran = tree(Path(folder))
     if wanted not in (None, ran):
@@ -476,10 +504,14 @@ def replay(options) -> int:
     result = {"format": FORMAT, "candidate": {"version": version, "source_sha256": ran, "revision": options.revision},
               "store_sha256": digest((options.store / "manifest.json").read_bytes()), "repeat": options.repeat,
               "stable": stable, "unstable": unstable, "totals": totals(pages), "pages": pages}
+    if options.allow_post:
+        result["allow_post"] = True
     options.json.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"BrewDoc {version}, source {ran}")
     for name, page in pages.items():
         verdict = f"recording incomplete ({len(page['missing'])})" if page["missing"] else "complete"
+        if "loosened" in page:
+            verdict += f", {len(page['loosened'])} loosened, {len(page['empty_scripts'])} empty scripts"
         print(f"{page['found']}/{page['expected']} {page['class']} {name} exit={page['exit']} {page['state']} "
               f"{verdict} | {page['cause'] or '-'}")
     for kind, row in result["totals"].items():
@@ -505,6 +537,7 @@ def main() -> int:
     run.add_argument("--page", action="append", help="part of a page ID, may repeat")
     run.add_argument("--jobs", type=int, default=2)
     run.add_argument("--repeat", type=int, default=1)
+    run.add_argument("--allow-post", action="store_true", help="let the candidate send POST requests of page scripts")
     run.add_argument("--soft-window", type=float, default=120)
     run.add_argument("--timeout", type=float, default=300)
     gaps = commands.add_parser("record", help="fetch requests that a run missed, exit 1 when nothing was added")
@@ -531,7 +564,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["_page"]:
-        replay_page(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]))
+        replay_page(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]),
+                    sys.argv[7:] == ["allow-post"])
     elif sys.argv[1:2] == ["_worker"]:
         run_worker(*sys.argv[2:])
     else:

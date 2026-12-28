@@ -47,13 +47,22 @@ python3 benchmarks/websites/replay.py compare before.json after.json
 - `recording incomplete` means that BrewDoc sent a request without a recorded
   answer. Do not judge the page by its facts then. The JSON file lists the requests.
 - The JSON file also lists requests whose headers differ from the recording.
+- `--allow-post` lets BrewDoc send the POST requests of page scripts, as its own
+  option of that name does. Run the same environment with and without it to see
+  what POST changes. A version that cannot send POST stops with an error.
+- With `--allow-post` each page line also counts `loosened` answers and empty
+  scripts, and the JSON file lists them. A loosened answer was found only after
+  ignoring a clock value. An empty script is a recorded script of 0 bytes. The
+  recorder may have lost it, so facts missing on that page need not be a defect.
 - `--page TEXT` selects pages. `--repeat 3` runs each page three times and exits
   with 1 if complete recordings give different Markdown.
 - `compare` lists every lost and won fact and exits with 1 if one was lost.
 
 A request matches by method, address and body. Clock values in addresses and
-bodies are ignored. Several answers of one address are given in recorded order,
-and the last one repeats. Pages see the date of their recording in UTC. The tool
+bodies are ignored. A POST first looks for its exact address and body. The store
+keeps only a hash of each body, so a missing answer names the address and that
+hash. Two different bodies never share an answer. Several answers of one
+address are given in recorded order, and the last one repeats. Pages see the date of their recording in UTC. The tool
 raises the two limits in real time (`--soft-window`, `--timeout`), so that a busy
 computer changes less. The processor limits of BrewDoc stay as they are.
 
@@ -77,7 +86,9 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
 - It never replaces a recorded answer. New answers carry their time and headers.
 - The output lists each page with missing requests. `REPLAY AGAIN` means that new
   answers were added. `INCOMPLETE` lists what cannot be recorded, with the reason:
-  a request with a body, another method, or a failed connection.
+  a request with a body, a cookie or another method, or a failed connection.
+- A request with a cookie is never recorded. All files and lines of the replay
+  show `hidden` instead of the value.
 - A failed request is not sent again. `--retry` sends it again.
 
 ## How the sealed pages were chosen
