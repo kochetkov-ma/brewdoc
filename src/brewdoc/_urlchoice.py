@@ -10,8 +10,8 @@ from collections.abc import Iterable, Iterator
 from brewdoc import htmltext
 from brewdoc._urlnotice import (_AGREE, _AMOUNT, _COOKIES, _NOTICE_WORDS, _WORD, _near_cookies, _read_notice,
                                  _text_of)
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _inherited,
-                              _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
+                              _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
 from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
@@ -220,7 +220,7 @@ def may_replace(page: bytes, url: str, old: Iterable[str]) -> bool:
 def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
     """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
     page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
-    had = _page_parts(*_snapshot(static, final_url, sheets=before_styles and before_styles.copy()))[0]
+    had = _page_parts(*_snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy()))[0]
     return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
             and not shows_barrier(page, route_url))
 

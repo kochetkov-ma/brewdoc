@@ -34,7 +34,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The main section holds only a loading message, and a script file is linked.
 - The main section is empty, and a module or a deferred script is linked.
 - A short page writes its content with `document.write`.
-- The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body does not count, nor text that its inline style cuts to at most 1 by 1 pixel for screen readers. If the scripts bring nothing better, it is converted as `partial`.
+- The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body does not count, nor `<noscript>` in the head, nor text for screen readers cut to 1 by 1 pixel by its style. If the scripts bring nothing better, it is converted as `partial`.
 - The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`.
 
 On the short pages of the last point scripts can only add text. If its words, links, table cells or numbers disappear, the page as loaded is kept, unless it had under ten, no number, and gets 20 times as many: `partial`. If they change nothing and nothing still loads, the result is `static`. Known trackers are not requested, except on their own site.

@@ -173,6 +173,16 @@ def auto(starts, body):
     return starts, check
 
 
+def beside(starts, content, body, head="<title>Cup</title>", mode="auto"):
+    """Pair whether Auto starts scripts, and whether it keeps the text without them, with a page that has `<noscript>` in its head."""
+    def check():
+        """Judge the page before its scripts."""
+        found = _page_check("<html><head>%s<noscript>%s</noscript></head><body>%s</body></html>" % (head, content, body), PAGE, (),
+                            render_js=mode)
+        return found.kind or ("sparse" if found.sparse else None), found.unseen
+    return starts, check
+
+
 def after(kind, source, rendered):
     """Pair the expected decision with the check of a page whose scripts turned `source` into `rendered`."""
     return kind, lambda: _page_check(rendered, PAGE, (), scripting=True, before=_page_check(
@@ -367,6 +377,22 @@ STARTUP = {
     "footer notice, waiting picture": auto("shell", "<main>%s<div><img src=wait.gif></div></main>" % LONG + FOOTER),
 }
 
+COOKIES = "<a href=https://consent.test/>Cookie Consent by Example</a>"
+HEAD_NOSCRIPT = {
+    "link": beside(("shell", True), COOKIES, "<app-root></app-root>" + APP),
+    "link without a mount": beside(("sparse", False), COOKIES, "<div class=page></div>" + APP),
+    "link behind comments, scripts and styles": beside(("shell", True), COOKIES, "<app-root></app-root>" + APP,
+                                                       "<!-- <body> --><script>'<p>'</script><style>p>b{}</style><meta name=a content='>'/>"),
+    "link alone in forced mode": beside((None, True), COOKIES, "<app-root></app-root>" + APP, mode="always"),
+    "link beside a text in forced mode": beside((None, False), COOKIES, "<p>Lisbon.</p>" + APP, mode="always"),
+    "link beside a text": beside((None, False), COOKIES, "<main><p>Lisbon.</p></main>" + APP),
+    "notice": beside(("shell", False), "Please enable JavaScript", "<app-root></app-root>" + APP),
+    "long text beside an empty root": beside(("shell", True), "<p>%s</p>" % LONG, "<div id=app></div>" + APP),
+    "long text beside a captcha": beside((None, False), "<p>%s</p>" % (LONG * 3),
+                                         "<p>Fares</p><script src=https://js.hcaptcha.com/1/api.js></script>"),
+    "nothing but a style sheet": beside(("shell", False), "<link rel=stylesheet href=a.css>", "<app-root></app-root>" + APP),
+}
+
 SCORE = '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>'
 BOXED = '<p>Verify.</p><div class="%s" data-sitekey="k"></div><script>tag.src="https://%s"</script>'
 WAITING = '<script src="/app.js"></script><p>Enable JavaScript</p>'
@@ -399,8 +425,8 @@ SCRIPTED = {
 }
 
 
-@pytest.mark.parametrize("cases", [CHALLENGES, ORDINARY, SHELLS, STARTUP, SCRIPTED],
-                         ids=["challenges", "ordinary", "shells", "startup", "scripted"])
+@pytest.mark.parametrize("cases", [CHALLENGES, ORDINARY, SHELLS, STARTUP, HEAD_NOSCRIPT, SCRIPTED],
+                         ids=["challenges", "ordinary", "shells", "startup", "head-noscript", "scripted"])
 def test_page_check_decides_each_page_by_its_evidence(cases):
     # GIVEN pages that differ in one piece of evidence, each with its decision
     expected = {name: kind for name, (kind, _check) in cases.items()}
@@ -434,8 +460,11 @@ def test_nested_elements_do_not_hold_the_page_check():
     pages = {"headings": "<main>%s</main><p>%s</p>" % ("<h1><div>" * 10000 + "Fares" + "</div></h1>" * 10000, LONG),
              "noscript": "<noscript>" * 20000 + "Fares" + "</noscript>" * 20000,
              "app roots": '<div id="root">' * 10000 + "Fares" + "</div>" * 10000,
-             "almost leaving": "<script>%s</script>" % ("window.top.location   " * 50000 + "window." * 50000 + "location" + " " * 500000)}
-    parsed = {name: ("<body>" + html + APP, htmltext.LexborHTMLParser("<body>" + html + APP)) for name, html in pages.items()}
+             "almost leaving": "<script>%s</script>" % ("window.top.location   " * 50000 + "window." * 50000 + "location" + " " * 500000),
+             "comments after a noscript": "<!--" * 250000, "noscripts without an end": "<noscript><p " * 80000}
+    pages = {name: "<noscript><b>Fares</b></noscript>" * name.startswith("comments") + "<body>" * (name[0] in "ha") + html + APP
+             for name, html in pages.items()}
+    parsed = {name: (html, htmltext.LexborHTMLParser(html)) for name, html in pages.items()}
     spent = {}
     # WHEN each page is checked, which no deadline can interrupt
     for name, (html, parser) in parsed.items():
