@@ -1008,7 +1008,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                             # Each POST by its key with its answer or failure, None if it never left.
                                             "posts": {}, "post_places": [], "post_requests": 0,
                                             # Failures of those that never left, because each credentials mode asks for itself.
-                                            "post_refusals": {}}
+                                            "post_refusals": {},
+                                            "post_rounds": {}}  # Page and round of its requests in which each POST left.
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
         javascript = {key: value for key, value in _acquisition(True).items()
@@ -1127,12 +1128,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 acquisition.update(javascript, first_cause=None)
                 # A page that is readable already waits for its scripts no longer than they may run.
                 stop = min(deadline, started + acquisition["soft_window_seconds"]) if kept else deadline
-                unanswered = False
+                unanswered = repeated = False
                 answers = {}  # (kind, address without fragment) -> answer or failure, so several tags cost one request
 
                 def fetch(request: dict) -> dict:
                     """Revalidate the finite parent request before guarded acquisition."""
-                    nonlocal unanswered
+                    nonlocal unanswered, repeated
                     post = isinstance(request, dict) and request.get("method") == "POST"
                     if post and not allow_post:
                         if (request.get("kind") != "api" or type(request.get("body")) is not str
@@ -1163,6 +1164,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
                         raise _error("URL HTTPS downgrade refused", "url")
                     answer = known.get(key)
+                    if post:
+                        left_in = len(redirects), request.get("round")
+                        repeated |= answer is not None and budget["post_rounds"][key] != left_in
                     if post and answer is None:
                         unsent, places = (key, request["credentials"]), len(budget["post_places"])
                         answer = budget["post_refusals"].get(unsent)
@@ -1184,7 +1188,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         if post and len(budget["post_places"]) == places:
                             budget["post_refusals"][unsent] = answer
                         elif post:  # Also a failure, so it never leaves again.
-                            known[key] = answer
+                            known[key], budget["post_rounds"][key] = answer, left_in
                         elif kind != "api":
                             for alias in aliases:
                                 answers[kind, alias.partition("#")[0]] = answer
@@ -1242,11 +1246,13 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
                 source, fullest = capture["html"], capture.get("fullest")
-                acquisition["capture_status"] = ("settled" if capture.get("capture_status") == "settled"
+                # The page may have waited for another answer than the first one that it got again.
+                acquisition["capture_status"] = ("settled" if capture.get("capture_status") == "settled" and not repeated
                                                   else "partial")
                 version = htmljs.QUICKJS_ENGINE if os.name == "nt" else htmljs.QUICKJS_PACKAGE
                 acquisition["engine"].update({"version": version, "dom_version": htmljs.LINKEDOM_VERSION})
-                acquisition["first_cause"] = capture.get("first_cause")
+                acquisition["first_cause"] = capture.get("first_cause") or (
+                    cause("limit", "repeated_post") if repeated else None)
                 errors = capture.get("errors", [])
                 acquisition["error_count"] = capture.get("error_count", len(errors))
                 acquisition["errors"] = [{"category": error.get("category", "script"),
@@ -1293,7 +1299,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         gain, loading = _script_gain(static, source, final_url, route_url, styles, rendered_styles)
                     if check.kind != "shell":
                         acquisition["challenge"] = check.kind
-                    doubt = gain is False or loading or unanswered or gain is None and not _quiet(acquisition)
+                    doubt = gain is False or loading or unanswered or repeated or gain is None and not _quiet(acquisition)
                     if not gain and not (gain is False and check.kind is None and outgrown(
                             static, source, final_url, route_url, styles, rendered_styles)):
                         source, check, snapshot_kind = static, PageCheck(), "static_html"

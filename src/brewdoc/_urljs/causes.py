@@ -108,7 +108,8 @@ HEADERS = frozenset("""
     x-http-method x-http-method-override x-method-override x-real-ip x-request-id x-requested-with x-xsrf-token
 """.split())
 METHODS = frozenset(("CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"))
-LIMITS = frozenset(("bytes", "cpu_step", "dom", "heap", "jobs", "requests", "script_size", "storage", "time", "timers"))
+LIMITS = frozenset(("bytes", "cpu_step", "dom", "heap", "jobs", "repeated_post", "requests", "script_size", "storage", "time",
+                    "timers"))
 NAMES = {"browser_function": FUNCTIONS | MEMBERS, "request_header": HEADERS, "request_method": METHODS, "limit": LIMITS}
 _BUDGETS = {"URL request count limit exceeded: %d": "requests", "URL aggregate byte limit exceeded: %d": "bytes",
             "URL response byte limit exceeded: %d": "bytes"}

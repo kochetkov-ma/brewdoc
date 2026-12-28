@@ -565,3 +565,29 @@ def test_refused_post_costs_little_memory(monkeypatch):
     # THEN each keeps 32 bytes, and nothing more is kept for those that never left
     entry = receipt["acquisition"]["post"]
     assert (kept, entry["sent"], entry["not_sent"]) == ([[{32}, 75]], 75, 8), "a page may try any number of them"
+
+
+REPEATED = {"kind": "limit", "name": "repeated_post", "script_host": None, "script_line": None}
+POLL = "const ask=async left=>{const reply=await fetch('/d',%s);show(await reply.text());if(left)ask(left-1)};ask(2)"
+VOTE = "{method:'POST',body:'a=1'}"
+REPEATS = {  # name: (scripts of the page and of the page it leads to, (text shown, capture status, first cause, POSTs sent))
+    "poll": ([POLL % VOTE], ("ok;ok;ok;", "partial", REPEATED, 1)),
+    "poll-by-get": ([POLL % "{}"], ("ok;ok;ok;", "settled", None, 0)),
+    "at-the-same-time": (["for(const name of ['','#b'])fetch('/d'+name,%s).then(()=>show('ok'))" % VOTE], ("ok;ok;", "settled", None, 1)),
+    "after-the-page-was-left": (["fetch('/d',%s).then(()=>{location.href='/next'})" % VOTE, "fetch('/d',%s).then(()=>show('ok'))" % VOTE],
+                                ("ok;", "partial", REPEATED, 1)),
+}
+
+
+@pytest.mark.parametrize("scripts,expected", [pytest.param(*row, id=name) for name, row in REPEATS.items()])
+def test_repeat_of_an_answered_post_makes_the_capture_partial(monkeypatch, scripts, expected):
+    # GIVEN a page, or two in a row, whose scripts ask for the same thing more than once
+    pages = {A + address: html("<html><body>%s<p id=shown></p><script>const show=text=>{document.querySelector('#shown').textContent+=text+';'};"
+                               "%s</script></body></html>" % (FARES if index else "", script))
+             for index, (address, script) in enumerate(zip(("/", "/next"), scripts))}
+    # WHEN it is rendered with POST allowed
+    server, _, receipt, text = capture(monkeypatch, "page", pages)
+    # THEN the first answer comes back, and the receipt says so if the page could have waited for another one
+    entry = receipt["acquisition"]
+    assert (text.rpartition("\n")[2], entry["capture_status"], entry["first_cause"], entry["post"]["sent"]) == expected, \
+        "nobody can know whether a repeat would have brought something new"
