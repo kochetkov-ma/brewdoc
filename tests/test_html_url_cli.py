@@ -36,6 +36,7 @@ def _record_url_results(monkeypatch):
 
 
 NOT_BOTH = "--url cannot be combined with a local document or --self-check"
+NO_NAME = "argument --user-agent: must be printable ASCII text and not empty"
 WRONG_MODES = {
     "address-and-file": (["page.html", "--url", URL], NOT_BOTH),
     "address-and-check": (["--self-check", "--url", URL], NOT_BOTH),
@@ -51,6 +52,16 @@ WRONG_MODES = {
     "post-with-a-file": (["page.html", "--allow-post"], "--allow-post requires --url"),
     "post-with-scripts-never": (["--url", URL, "--render-js", "never", "--allow-post"], "--allow-post needs page scripts"),
     "post-without-scripts": (["--url", URL, "--allow-post", "--no-render-js"], "--allow-post needs page scripts"),
+    "name-without-address": (["--user-agent", "Ferry/1.0"], "--user-agent requires --url"),
+    "name-with-a-file": (["page.html", "--user-agent", "Ferry/1.0"], "--user-agent requires --url"),
+    "name-with-check": (["--self-check", "--user-agent", "Ferry/1.0"], "--user-agent requires --url"),
+    "name-empty": (["--url", URL, "--user-agent", ""], NO_NAME),
+    "name-empty-after-sign": (["--url", URL, "--user-agent="], NO_NAME),
+    "name-line-break": (["--url", URL, "--user-agent", "Ferry\r\nCookie: a=b"], NO_NAME),
+    "name-last-line-break": (["--url", URL, "--user-agent", "Ferry\n"], NO_NAME),
+    "name-control-code": (["--url", URL, "--user-agent", "Ferry\x7f"], NO_NAME),
+    "name-tab": (["--url", URL, "--user-agent", "Ferry\t1"], NO_NAME),
+    "name-other-letters": (["--url", URL, "--user-agent", "Паром/1.0"], NO_NAME),
     "unknown-mode": (["--url", URL, "--render-js", "bogus"],
                      "argument --render-js: invalid choice: bogus (choose from auto, always, never)"),
 }
@@ -83,6 +94,10 @@ MODES = {
     ("--render-js", "never"): {"render_js": None},
     ("--allow-post",): {"render_js": "implicit", "allow_post": True},
     ("--render-js", "auto", "--allow-post"): {"render_js": "auto", "allow_post": True},
+    ("--user-agent", "Ferry/1.0 (plan; +https://example.com/)"): {
+        "render_js": "implicit", "user_agent": "Ferry/1.0 (plan; +https://example.com/)"},
+    ("--user-agent=-", "--render-js", "never"): {"render_js": None, "user_agent": "-"},
+    ("--user-agent", "x" * 5000, "--allow-post"): {"render_js": "implicit", "user_agent": "x" * 5000, "allow_post": True},
     ("--no-links",): {"render_js": "implicit", "links": False},
     ("--article",): {"render_js": "implicit", "article": True},
     ("--body-only", "--fetch-css"): {"render_js": "implicit", "body_only": True, "fetch_css": True},

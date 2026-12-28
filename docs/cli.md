@@ -117,10 +117,16 @@ web pages, only with --url:
                         flag alone means always; without it, auto without POST
                         requests
   --no-render-js        same as --render-js never
+  --allow-post          let page scripts send POST requests; they may change
+                        something on a server, such as an order or a vote, and
+                        send data to any public site; starts no scripts by
+                        itself
   --fetch-css           load the page's own stylesheets to leave out text they
                         hide
   --timeout SECONDS     longest total wait for the network and scripts,
                         default 30
+  --user-agent TEXT     name that servers and page scripts see, any printable
+                        ASCII text; default is the name and version of BrewDoc
 
 other:
   --self-check          test this installation offline; exit code 0 means it
