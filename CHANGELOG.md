@@ -4,6 +4,31 @@ What changed for users, newest version first.
 
 Version numbers from 0.9.1 on link to full release notes and downloads.
 
+## [0.14.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.14.0) (2026-12-28)
+
+More web pages that need scripts are read, and `--article` loses less text. On recordings of 30 such pages BrewDoc finds 88 of 150 facts, 0.13.0 finds 66. 6 pages are better, none is worse, 10 still give nothing. We developed 0.14.0 with these recordings, so expect less on others. On 73 other recorded pages that we know, one page gives 4 facts more and no fact is lost.
+
+TODO: facts found on the new sealed pages and in the live run, against 0.13.0
+
+**Look at these first, they can change your results**
+
+- More web pages start their scripts: those that show only a title or text for screen readers, and those with a short main section that has a part marked `aria-busy="true"`. If the scripts bring nothing better or the part stays marked, the result is `partial`. [When scripts run](docs/web-javascript.md#when-scripts-run)
+- If a script sends an almost empty page to another address of the same host, BrewDoc follows it. If that address fails or shows only a login, an error or a notice, you keep the words of the first page, as `partial`. [Redirects](docs/web.md#redirects)
+- Scripts write numbers, percent and usual money in 26 languages as browsers do: `1.234,50 €` in German, before `1234.50 EUR`. Pages that use nothing else are no longer `partial` for it. Dates, other currencies and other regions such as Swiss German keep the clear form and the mark. [Other languages](docs/web-script-reference.md#other-languages)
+- `--article` keeps blocks of linked pictures or headings unless they follow a longer text. On our two test sets of 414 and 366 pages no page loses over half of its text any more. In 0.13.0 it was 4 of the 414, two of them without a mark. In return a little more side text stays: precision falls by 0.002 on both sets, recall rises by 0.008 and 0.000. Our goal for precision, 0.87, is still missed. [Rules](docs/formats/html.md#options)
+- On Python 3.14 and 3.15 links that end in an empty `#` or `?` now come out without it, as on 3.12. On every version a link to `?` alone leads to the page without its query, as in a browser.
+
+**Web pages with scripts**
+
+- An `Authorization` header without a value, such as `Bearer null`, is left out. One with a value still stops the request.
+- A request that sends data is reported as `request_options_unsupported`, also if its headers are not allowed either.
+- If a script of an empty page opens another site, the page is refused and `reason` names that site.
+- A page may run 5,000 promise jobs instead of 2,000.
+- Attribute names in capital letters, such as `onLoad`, work.
+- Many nested loading labels no longer cost time that grows with the square of their number: 4,000 took about 2 seconds.
+
+**Still not possible:** pages that get their content by sending data (POST), and pages that need a whole browser. [Tools that read more of them](docs/comparison.md)
+
 ## [0.13.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.13.0) (2026-12-27)
 
 Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, before 4. On 30 drawn by lot it finds 68 of 150, before 32, and nothing on 15 of them: by our rule no proof of a gain. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)

@@ -103,24 +103,21 @@
   "release_notes_version": "0.13.0",
   "release_pr": 110,
   "release_features": [
-    "**Changed:** `--article` also leaves out link lists, rows of teasers below an article, footers, share buttons, cookie notices, form fields and, outside forums, reader comments.",
-    "**Changed:** `--article` prints the whole page when the part that it found holds less than half of the text. 0.12.1 printed only that part. `article_fallback` in the receipt is then `true`, and the new `article_share` is the share of the text that was kept. A page can still lose text without a warning: 2 of 414 test pages kept less than half.",
-    "**Changed:** when the scripts of an empty page show only an error message, a cookie notice or share links, BrewDoc no longer converts that as the page. You get the summary that the page holds for search engines if it has at least 200 characters. A description alone is not enough: then the page is refused with the reason.",
-    "**Changed:** more web pages are marked `partial`, for example when they still show `Loading...` or when a script waits for a worker or a database.",
-    "**Limit:** many pages that build their content with scripts still fail or lose a part. [Tools with a whole browser](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/comparison.md) read more of them.",
-    "**Cost:** the 20 recorded pages that need scripts take 4.6 times the processor work of 0.12.1 in total, and 91 instead of 53 MiB of memory (median). Pages that run no scripts take about 5% more, local files about the same. [Measured](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/speed.md#web-pages).",
-    "Web pages that need scripts: on 20 live pages BrewDoc found 67 of 112 facts, 0.12.1 found 4. We developed with these pages, so expect less on others. On 30 pages drawn by lot and hidden from the developer it found 68 of 150, 0.12.1 found 32, and nothing on 15 of the 30. 9 pages are better, 2 worse: by our own rule no proof of a gain. Both were measured before the last fixes. [Results](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).",
-    "A web page may make 150 requests instead of 100, and its scripts may send headers of their own. Cookies and logins are never sent.",
-    "Scripts can format numbers, money and dates in English. For other languages the page shows plain values such as `1234.50 EUR` and is marked `partial`.",
-    "`first_cause` in the receipt names what stopped a web page first, for example a browser function that BrewDoc lacks.",
-    "Containers without Python: `install.sh` installs BrewDoc with one line on Debian, Ubuntu, Alpine, Amazon Linux and AlmaLinux. [The line for each system](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/INSTALL.md#containers).",
-    "New downloads and npm packages for Linux ARM64 and for Alpine, x64 and ARM64.",
-    "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/CHANGELOG.md)."
+    "TODO: facts found on the new sealed pages and in the live run, against 0.13.0.",
+    "More web pages that need scripts are read. On recordings of 30 such pages BrewDoc finds 88 of 150 facts, 0.13.0 finds 66, and 10 of the 30 still give nothing. We developed with these recordings, so expect less on others. On 73 other recorded pages that we know, one page gives 4 facts more and no fact is lost.",
+    "**Changed:** more web pages start their scripts: those that show only a title or text for screen readers, and those with a short main section that has a part marked `aria-busy`. If something may still be missing, the result is `partial`. [When scripts run](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web-javascript.md#when-scripts-run).",
+    "**Changed:** if a script sends an almost empty page to another address of the same host, BrewDoc follows it. If that address shows only a login, an error or a notice, you keep the words of the first page, as `partial`. [Redirects](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web.md#redirects).",
+    "**Changed:** scripts write numbers, percent and usual money in 26 languages as browsers do, such as `1.234,50 €` in German. Dates and other currencies keep a clear form such as `2026-12-28`, and the page is marked `partial`. [Other languages](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web-script-reference.md#other-languages).",
+    "**Changed:** `--article` keeps blocks of linked pictures or headings unless they follow a longer text. On 414 and 366 test pages no page loses over half of its text any more. In 0.13.0 it was 4 of the 414, two of them without a mark. In return precision falls by 0.002 on both sets. Our goal of 0.87 is still missed.",
+    "**Limit:** pages that get their content by sending data (POST) and pages that need a whole browser still fail or lose a part. [Tools that read more of them](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/comparison.md).",
+    "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/CHANGELOG.md)."
   ],
   "release_fixes": [
-    "`--url`: one data answer above 8 MiB or a script that calls itself without end no longer costs the whole page.",
-    "`--url`: fewer pages are refused as a captcha by mistake, for example when the address of a captcha service stands only in their settings.",
-    "`--url`: a page that shows random numbers gives the same Markdown each time."
+    "On Python 3.14 and 3.15 links that end in an empty `#` or `?` come out as on 3.12. On every version a link to `?` alone leads to the page without its query, as in a browser.",
+    "`--url`: an `Authorization` header without a value, such as `Bearer null`, no longer stops the request of a script.",
+    "`--url`: if a script of an empty page opens another site, `reason` names that site.",
+    "`--url`: pages that need up to 5,000 promise jobs no longer fail at 2,000.",
+    "`--url`: thousands of nested loading labels no longer cost seconds."
   ],
   "release_examples": [],
   "releases": {
