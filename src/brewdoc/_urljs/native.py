@@ -78,8 +78,8 @@ _EMPTY_ATTRIBUTES = frozenset('''allowfullscreen allowpaymentrequest async autof
     controls default defer disabled draggable formnovalidate hidden id ismap itemscope loop multiple muted nomodule novalidate
     open playsinline readonly required reversed selected style truespeed'''.split())
 _PLAIN_TEXT = {'script': True, 'style': True, 'title': False, 'textarea': False}  # True: no character has an escape.
-# Text that would end its own script, style or comment would become a part of the page. `<!--` and `<script` would keep the
-# script open to the end of the page. In scripts and JSON, `<\/` is `</` and `\u003c` is `<`.
+# Text that ends its own script, style or comment would join the page, and `<!--` or `<script` keeps a script open.
+# In scripts and JSON, `<\/` is `</` and `\u003c` is `<`.
 _ENDS_CODE = re.compile('<(?=/(?:script|style))', re.IGNORECASE)
 _OPENS_CODE = re.compile('<(?=script)', re.IGNORECASE)
 _ENDS_COMMENT = re.compile('((?:^-?|--!?))>')

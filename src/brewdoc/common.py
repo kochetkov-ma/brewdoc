@@ -1267,6 +1267,11 @@ def _note_blocks(number: int, blocks: list[tuple]) -> list[tuple]:
     return [opening, *((kind, payload, pad + "".join(prefix)) for kind, payload, *prefix in blocks)]
 
 
+def _common_start(one: str, other: str) -> str:
+    """Return the characters with which both texts start."""
+    return one[:next((index for index, pair in enumerate(zip(one, other)) if pair[0] != pair[1]), min(len(one), len(other)))]
+
+
 # A heading line of `_source_lines`, also behind a list marker; escaped source text never starts this way.
 _HEADING_LINE = re.compile(r"( *(?:(?:[-*]|[0-9]+[.)]) )?)(#{1,9}) ")
 
@@ -1309,7 +1314,7 @@ def _render_units(kind: str, units: list[tuple[int, str, list[tuple]]],
             prefix = rest[0] if rest else ""
             indent = _markdown_bytes(prefix) if bounded else 0
             if block_kind == "end":
-                shared = posixpath.commonprefix([shared, prefix])
+                shared = _common_start(shared, prefix)
                 continue
             if block_kind == "anchor":
                 if (not isinstance(payload, str)
@@ -1349,7 +1354,7 @@ def _render_units(kind: str, units: list[tuple[int, str, list[tuple]]],
                 out.append("")
                 size += 1 if bounded else 0
             if blank is not None:
-                out[blank] = posixpath.commonprefix([shared, prefix]).rstrip()
+                out[blank] = _common_start(shared, prefix).rstrip()
                 size += len(out[blank]) if bounded else 0
             for line in chain.from_iterable(entry.split("\n") for entry in rendered):
                 if generated and (match := _HEADING_LINE.match(line)):
