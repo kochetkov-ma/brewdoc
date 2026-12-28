@@ -52,17 +52,22 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 PAGES_WORKER = SIMULATED_CLOCK.rpartition("htmljs._worker_fd")[0] + """
 import json
 htmljs._CHILD_ONLY=True
-invoke=Context._invoke
+invoke,ask=Context._invoke,Context.call
 def capture(page):
     def step(self,name,arguments,**options):
         clock[0]+=page['timer_cost']*(name=='__smallRunTimer')
         return invoke(self,name,arguments,**options)
-    Context._invoke=step
+    def answer(self,name,*arguments):
+        value=ask(self,name,*arguments)
+        if name=='__smallShown' and sizes[-1:]!=[int(value)]:
+            sizes.append(int(value))
+        return value
+    Context._invoke,Context.call=step,answer
     def boot(self,*args,**options):
         start(self,*args,**options)
         self.allocated_bytes+=page['heap_used']
     Context.__init__=boot
-    asked,failed=[],[]
+    asked,failed,sizes=[],[],[]
     def fetch(request):
         asked.append(request['url'])
         media,body=page['answers'][request['url']]
@@ -91,7 +96,7 @@ def capture(page):
         result=htmljs._guarded_call(run,protect=True)
     except native.NativeError as stopped:
         return {'stopped':stopped.fallback or str(stopped)}
-    return {'result':result,'asked':asked,'failed':failed}
+    return {'result':result,'asked':asked,'failed':failed,'sizes':sizes}
 print(json.dumps({name:capture(page) for name,page in json.load(sys.stdin).items()}))
 """
 
@@ -229,6 +234,30 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'cancelled-before-they-ran': ('changed', 'settled', 1, IDLE),
         'soft-window-inside-one-batch': ('3', 'partial', 3, {**IDLE, 'timers': 7}),
         'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
+
+
+def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
+    # GIVEN pages whose timers add text, empty the page at the end, or show an answer in the last callback
+    ticks = ('<p></p><script>const p=document.querySelector("p");let n=0;'
+             '(function again(){setTimeout(()=>{n++;%s;if(n<%d)again()},0)})();%s</script>')
+    pages = {
+        'grows': ticks % ('p.textContent="x".repeat(n)', 600, ''),
+        'emptied-by-the-last-callback': ticks % ('if(n===205)p.textContent="x".repeat(100);if(n===595)p.textContent=""', 595, ''),
+        'answer-in-the-last-callback': ticks % ('if(n===205)p.textContent="answer"', 205,
+                                                'window.Promise=class extends Promise{};fetch("data")'),
+        'request-in-the-last-callback': ticks % ('if(n===205){p.textContent="before";fetch("data")}', 205,
+                                                 'window.Promise=class extends Promise{}'),
+    }
+    # WHEN each is captured
+    records = capture_pages(pages, answers={SITE + 'data': ('text/plain', 'answer')}, may_sleep=True)
+    # THEN callbacks after the 200th are measured in tens, and the end counts even between two tens
+    assert {name: (record['sizes'], record['result'].get('fullest', {}).get('html', '').count('x' * 100), record['text'],
+                   record['result']['counts']['timer_callbacks'], [error['category'] for error in record['result']['errors']])
+            for name, record in records.items()} == {
+        'grows': ([*range(201), *range(210, 601, 10)], 0, 'x' * 600, 600, []),
+        'emptied-by-the-last-callback': ([0, 100, 0], 1, '', 595, []),
+        'answer-in-the-last-callback': ([0, 6], 0, 'answer', 205, []),
+        'request-in-the-last-callback': ([0, 6], 0, 'before', 205, ['promise_completion_unobservable'])}, 'fewer looks must not change which state wins'
 
 
 def test_receipt_names_the_cause_of_the_fallback_to_the_original_page(monkeypatch, tmp_path):

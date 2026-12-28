@@ -44,6 +44,8 @@ STEP_US = 20
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer'))
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
+# Reading the text of a large page costs more than most callbacks: after this many, only every tenth is followed by it.
+ALWAYS_KEPT = 200
 # Formats of numbers and dates that the browser layer has no data for.
 _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'format_option_unsupported')
 # What the browser layer may report by name; anything else counts as a failed callback.
@@ -908,6 +910,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
     measured, asked_at, unanswered = 0, None, False  # Text size now and before the first request; one had no good answer.
+    unmeasured = False  # Callbacks ran since the text was measured.
     fullest, most = None, 0  # The state of the page that showed the most text so far, and its size.
     try:
         worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
@@ -989,7 +992,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 native.steps = steps
         def keep():
             """Save the page whenever it shows more text than before, because later scripts may empty it."""
-            nonlocal fullest, most, measured
+            nonlocal fullest, most, measured, unmeasured
+            unmeasured = False
             try:
                 size = measured = shown()
             except NativeError as exc:
@@ -1015,6 +1019,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def finish(pending, *, timed=False, stop=None):
             """Serialize once through protected controls and retain sanitized observations."""
             if native.recovery_deadline is None:
+                if unmeasured:
+                    keep()
                 call('Shadow')
             observed = json.loads(call('Errors'))
             recorded = errors + [
@@ -1156,6 +1162,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             now = float(call('Clock', 1000 * jump + work - spent))
             jump, spent = 0, work
             queue = records('Requests')
+            if queue and unmeasured:
+                keep()
             for queued in queue:
                 # Unserved requests and their promises stay pending in the receipt.
                 if time.monotonic() >= soft_end:
@@ -1169,7 +1177,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     call('Refused', queued['id'], *_refused_option(queued))
                 call('Complete', json.dumps({**response, 'id': queued['id']}))
             drain()
-            keep()
+            if not unmeasured:
+                keep()
             added = discover()
             for timer in sorted(json.loads(call('Timers')), key=lambda item: (item['due'], item['id'])):
                 if timer['due'] > now:
@@ -1187,7 +1196,9 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 if not int(call('RunTimer', timer['id'])):
                     counts['timer_callbacks'] -= counted
                 drain()
-                keep()
+                unmeasured = counted and counts['timer_callbacks'] > ALWAYS_KEPT and counts['timer_callbacks'] % 10 > 0
+                if not unmeasured:
+                    keep()
             timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))
             pending = inspect_pending(timers)
             if time.monotonic() >= soft_end:
