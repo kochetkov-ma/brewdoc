@@ -473,25 +473,27 @@ def printed(monkeypatch, capsys, start, answers, *flags):
     receipt = json.loads(line)
     acquisition = receipt["acquisition"]
     return (code, receipt["reason"], readable_markdown(document).rpartition('"Untitled"\n\n')[2],
-            acquisition.get("reload_cookie", ABSENT), acquisition["counts"]["requests"],
+            acquisition.get("reload_cookie", ABSENT), acquisition["counts"]["requests"], acquisition["redirect_count"],
             [(method, url, headers.get("cookie")) for method, url, headers in server.sent],
             [place for place, text in (("receipt", line), ("Markdown", document), ("stderr", err)) if VALUE in text])
 
 
-def read(*requests, cookie="gate", reason=CONVERTED, text=TEXT):
-    """Return the expected result of a page that is read after these (address, cookie) requests."""
-    return 0, reason, text, cookie, len(requests), [("GET", *request) for request in requests], []
+def read(*requests, cookie="gate", reason=CONVERTED, text=TEXT, hops=None):
+    """Return the expected result of a page that is read after these (address, cookie) requests, a reload being one hop."""
+    return (0, reason, text, cookie, len(requests), len(requests) - 1 if hops is None else hops,
+            [("GET", *request) for request in requests], [])
 
 
 def unread(*requests, cookie="gate", reason=WAITING):
     """Return the expected refusal after these (address, cookie) requests."""
-    return 1, reason, "", cookie, len(requests), [("GET", *request) for request in requests], []
+    return 1, reason, "", cookie, len(requests), len(requests) - 1, [("GET", *request) for request in requests], []
 
 
 def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(monkeypatch, capsys):
     # GIVEN a server that answers with a check page until the cookie of its script arrives
     story, first, again = markup(STORY), (START, None), (START, COOKIE)
     away, www, plain = "https://other.test/a", WWW + "/a", "http://site.test/docs/"
+    longest, hops = "gate=" + VALUE.ljust(4092, "x"), ["%s/%d" % (SITE, index) for index in range(10)]
     table = {
         "helper function": (START, {START: markup(HELPER), again: story}, read(first, again)),
         "literal": (START, {START: markup(LITERAL), again: story}, read(first, again)),
@@ -510,6 +512,10 @@ def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(m
                                         read((plain, None), (plain, COOKIE), first)),
         "back from the www host": (START, {START: markup(LITERAL), again: sent_on(www), www: sent_on(NEXT), NEXT: story},
                                    read(first, again, (www, None), (NEXT, None))),
+        "name and value of 4,096 bytes": (START, {START: markup(LITERAL.replace(COOKIE, longest)), (START, longest): story},
+                                          read(first, (START, longest))),
+        "after ten redirects": (hops[0], dict(zip(hops, map(sent_on, [*hops[1:], START]))) | {START: markup(LITERAL), again: story},
+                                unread(*((url, None) for url in hops), first, cookie=ABSENT)),
         "check page again": (START, {START: markup(LITERAL)}, unread(first, again)),
         "another check page behind it": (
             START, {START: markup(LITERAL), again: sent_on("next"), NEXT: markup(LITERAL.replace("gate=", "lane="))},
@@ -533,13 +539,17 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
             ("quote in the value", VALUE, 'open7\\"'),
             ("line break in the value", VALUE, "open7\\r\\nX-Page: 1"),
             ("letter outside ASCII", VALUE, "open7\u00e9"),
-            ("value over the 4,096 bytes of a browser", VALUE, VALUE * 1000),
+            ("name and value of 4,097 bytes", VALUE, VALUE.ljust(4093, "x")),
+            ("date that deletes the cookie", "2099", "1999"),
+            ("frame beside the script", "</body>", "<iframe src=/a></iframe></body>"),
             ("reload under a condition", "window.", "if(top===self)window."),
             ("cookie without a reload", "window.location.reload(true);", ""),
             ("reload without a cookie", LITERAL[LITERAL.index("document."):LITERAL.index("window.")], ""))},
         "text beside the script": (LITERAL.replace("</body>", STORY + "</body>"), (), read((START, None), cookie=ABSENT)),
         "captcha": (LITERAL.replace("<body>", "<body>" + captcha), (), unread(
             (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: recaptcha (HTTP 200)")),
+        "challenge in the title": (LITERAL.replace("<body>", "<title>Checking your browser</title><body>"), (), unread(
+            (START, None), cookie=ABSENT, reason="URL captcha or bot challenge refused: generic (HTTP 200)")),
         "ordinary page": (STORY, (), read((START, None), cookie=ABSENT)),
         **{"%s, %s" % (name, " ".join(flags)): (page, flags, waits) for name, page in (("helper function", HELPER), ("literal", LITERAL))
            for flags in (("--no-render-js",), ("--render-js", "never"))}}
@@ -553,7 +563,8 @@ def test_page_is_not_fetched_again_without_one_literal_cookie_and_a_reload(monke
 
 
 @native_supported
-def test_scripts_and_styles_of_a_reloaded_page_are_requested_without_its_cookie(monkeypatch, capsys):
+@pytest.mark.parametrize("mode", [(), ("--render-js", "auto"), ("--render-js", "always")], ids=["plain", "auto", "always"])
+def test_scripts_and_styles_of_a_reloaded_page_are_requested_without_its_cookie(monkeypatch, capsys, mode):
     # GIVEN a page behind a cookie check that needs its style sheet, its script and the data of that script
     style, words = SITE + "/page.css", SITE + "/words"
     shell = "<html><head><link rel=stylesheet href=/page.css></head><body><div id=root></div><script src=/app.js></script></body></html>"
@@ -561,8 +572,8 @@ def test_scripts_and_styles_of_a_reloaded_page_are_requested_without_its_cookie(
     answers = {START: markup(LITERAL), (START, COOKIE): markup(shell), words: answer(TEXT.strip().encode()),
                style: answer(b"p{color:red}").replace(b"text/plain", b"text/css"),
                APP: answer(code).replace(b"text/plain", b"text/javascript")}
-    # WHEN plain URL conversion reads it with its style sheets
-    found = printed(monkeypatch, capsys, START, answers, "--fetch-css")
+    # WHEN URL conversion reads it with its style sheets
+    found = printed(monkeypatch, capsys, START, answers, "--fetch-css", *mode)
     # THEN only the second request for the page carries the cookie
-    assert found == read((START, None), (START, COOKIE), (style, None), (APP, None), (words, None)), \
+    assert found == read((START, None), (START, COOKIE), (style, None), (APP, None), (words, None), hops=1), \
         "a cookie of the check must not reach the requests of the page"

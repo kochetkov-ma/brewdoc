@@ -36,8 +36,8 @@ from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
                               _failed_startup, _html_syntax, _lacks_text,
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
-                              _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
-                              _script_redirect, _sheet_url, _shows_loading, _snapshot)
+                              _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts,
+                              _script_gain, _script_redirect, _sheet_url, _shows_loading, _snapshot)
 from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, may_replace, outgrown,
                                 readable_words)
 from brewdoc._urlnotice import holds_content, only_notice
@@ -804,7 +804,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     budget = budget if budget is not None else {"accepted_requests": 0, "decoded_bytes": 0}
     connections = budget.get("connections")
     redirects = [*earlier]
-    response = None
+    response = site = None
     try:
         while True:
             if kind == "css":
@@ -822,7 +822,9 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 cache[key] = None
             if outgoing is None:
                 _remaining(deadline)
-            site = "%s://%s" % urlsplit(current)[:2]
+            left, site = site, "%s://%s" % urlsplit(current)[:2]
+            if own and left not in (None, site):
+                page_headers = own["page_headers"] = None  # For good: own headers and the cookie are for the first site.
             if page_headers and origin != site and (names := _needs_permission(page_headers)):
                 _ask_permission(current, deadline, origin, method, names, budget)
             _check_request_count(budget)
@@ -854,8 +856,6 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 if not location:
                     raise _error("URL redirect target refused", "redirect", URLPolicyError)
                 target = _next_hop(current, location, redirects, response["status"])
-                if own and site != "%s://%s" % urlsplit(target)[:2]:
-                    page_headers = own["page_headers"] = None  # For good: the page chose them for this site.
                 redirects.append(current)
                 current = target
                 continue
@@ -879,6 +879,12 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                     target = _next_hop(current, location, redirects, response["status"])
                     redirects.append(current)
                     current = target
+                    continue
+                if (page and budget.get("reload") and len(redirects) < _REDIRECT_LIMIT
+                        and (cookie := _reload_cookie(page, current, response["headers"]))):
+                    budget.update(reload=False, reload_cookie=cookie[0])
+                    own = {"page_headers": {"Cookie": "=".join(cookie)}}
+                    redirects.append(current)
                     continue
             excluded = {"connection", "transfer-encoding", "content-encoding", "content-length",
                         "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"}
@@ -959,7 +965,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     followed = opened = None
     words_before = _sent["words"] if _sent else frozenset()  # Scripts left these words behind to come here.
     connections = _sent["budget"]["connections"] if _sent else _Connections()
-    budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections}
+    # Where scripts may run, one page of the call may set a cookie and load again.
+    budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections,
+                                            "reload": bool(render_js)}
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
         javascript = {key: value for key, value in _acquisition(True).items()
@@ -1343,6 +1351,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         connections.close()
     if code and followed:
         return followed  # Neither page can be converted, and a reader would see the second one.
+    if "reload_cookie" in budget:
+        acquisition["reload_cookie"] = budget["reload_cookie"]  # The name alone
     receipt.update({"source": _display_url(requested), "receipt_schema": "brewdoc.receipt/2",
                     "acquisition": acquisition})
     return code, receipt, markdown

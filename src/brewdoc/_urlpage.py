@@ -93,6 +93,22 @@ _FORWARD_TEXT_LIMIT = 300
 _LEADS_ON = re.compile(r"\b(?:redirect|weiterleit|weitergeleitet|redirig|redirecion|redireccion|перенаправ)", re.I)
 _FORWARD = re.compile(r"""\s*0*[0-5](?:\.[\d.]*)?(?:\s*[;,]\s*|\s+)(?:url\s*=\s*)?(?:"([^"]*)|'([^']*)|(.*))""",
                       re.ASCII | re.IGNORECASE | re.DOTALL)
+# The two whole scripts that set one literal cookie for the whole site and load the page again. Longer pages do more.
+_RELOAD_PAGE_LIMIT = 16384
+_COOKIE_LIMIT = 4096  # Bytes of name and value together, as in browsers.
+_COOKIE = r"""(?P<quote>["'])(?P<name>[\w!#-&*+.^`|~-]+)=(?P<value>[!#-&(-+\--:<-\[\]-~]+)(?P=quote)"""
+_RELOAD = r"(?:window\.)?location\.reload\((?:true)?\)[\s;]*"
+# A year that is over or near would delete the cookie, so the date must lie far ahead whatever the clock says.
+_COOKIE_LITERAL = re.compile(
+    r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""\s*\+\s*(?P<rest>["']);\s*expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -]"""
+    r"(?:20[3-9]|2[1-9]\d)\d \d\d:\d\d:\d\d GMT;\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
+_COOKIE_HELPER = re.compile(
+    r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
+    r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
+    r"\s*(?P=date)\.setTime\((?P=time)\)\s*;\s*document\.cookie\s*=\s*" + _COOKIE +
+    r"""\s*\+\s*(?P<lead>["']);\s*expires=(?P=lead)\s*\+\s*(?P=date)\.to(?:GMT|UTC)String\(\)\s*\+"""
+    r"""\s*(?P<rest>["']);\s*path=/(?P=rest)\s*;\s*\}\s*(?P=helper)\(\)\s*;\s*""" + _RELOAD, re.ASCII)
+_BLANK_PAGE = frozenset(("html", "head", "body", "meta", "title", "script"))
 _VOID_ELEMENTS = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 _ATTRIBUTES = r"""(?:[^<>"'/]|"[^"]*"|'[^']*'|/(?!>))*+"""
 # What may stand in a head. The first anything else starts the body, and so many parts are read at most.
@@ -375,6 +391,27 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
         return _joined_url(base, target)
     except ValueError:
         return target  # The caller refuses it with every other unusable target.
+
+
+def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> tuple[str, str] | None:
+    """Return name and value of the one literal cookie that an empty page sets before it loads itself again."""
+    if (len(html) > _RELOAD_PAGE_LIMIT or "location.reload(" not in html
+            or not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None):
+        return None
+    parser = htmltext.LexborHTMLParser(html)
+    scripts = parser.css("script")
+    if len(scripts) != 1 or "src" in scripts[0].attributes or _script_kind(
+            scripts[0].attributes.get("type"), "nomodule" in scripts[0].attributes) != "script":
+        return None
+    code = scripts[0].text()
+    match = _COOKIE_LITERAL.fullmatch(code) or _COOKIE_HELPER.fullmatch(code)
+    if match is None or len(match["name"]) + len(match["value"]) > _COOKIE_LIMIT:
+        return None
+    for node in parser.root.traverse(include_text=True):
+        if node.tag not in _BLANK_PAGE and (
+                node.tag != "-text" or node.parent.tag not in ("script", "title") and node.text().strip()):
+            return None
+    return (match["name"], match["value"]) if _page_check(html, url, headers).kind in (None, "shell") else None
 
 
 def _url_visibility(parser, html: str, *, checking: bool = False, sheets=None, base=None, scripting=False) -> bool:
