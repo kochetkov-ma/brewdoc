@@ -671,22 +671,37 @@ def test_posts_end_with_the_bytes_of_a_call_and_fail_alone(monkeypatch):
         tally(5, 2, *[("a.test", "/%d" % index) for index in range(5)])), "a call may get 32 MiB and one answer, not one per POST"
 
 
-STALLED = answer(b"ok").replace(b"Length: 2", b"Length: 3")
+LATE = answer(b"ok", "X-Test: late")
+
+
+def end_the_time_at_the_late_answer(monkeypatch):
+    """Let the time of the page end while the marked answer is read, however fast the computer is."""
+    read = htmlurl._read_response
+
+    def expire(*_args, **_options):
+        """Fail as a read at the deadline does."""
+        raise htmlurl._error("URL deadline exceeded", "timeout", htmlurl.URLTimeoutError)
+
+    monkeypatch.setattr(htmlurl, "_read_response", lambda response, *args, **options: (
+        expire if response.getheader("X-Test") == "late" else read)(response, *args, **options))
+
+
 QUIET = "fetch('/d',{method:'POST',body:'a=1'}).then(reply=>reply.text(),()=>{})"
-DOUBTS = {  # name: (scripts of the page, answer to its POST, time limit, (capture status, categories of the errors))
-    "good-answer": (QUIET, answer(), 30, ("static", [])),
-    "error-status": (QUIET, answer(b"no", status="500 Internal Server Error"), 30, ("partial", ["content_not_confirmed"])),
-    "no-answer-in-time": (QUIET, STALLED, 4, ("partial", ["ancillary_transport_failed", "content_not_confirmed"])),
-    "repeat": (QUIET + ".then(()=>%s)" % QUIET, answer(), 30, ("partial", ["content_not_confirmed"])),
+DOUBTS = {  # name: (scripts of the page, answer to its POST, (capture status, categories of the errors))
+    "good-answer": (QUIET, answer(), ("static", [])),
+    "error-status": (QUIET, answer(b"no", status="500 Internal Server Error"), ("partial", ["content_not_confirmed"])),
+    "no-answer-in-time": (QUIET, LATE, ("partial", ["ancillary_transport_failed", "content_not_confirmed"])),
+    "repeat": (QUIET + ".then(()=>%s)" % QUIET, answer(), ("partial", ["content_not_confirmed"])),
 }
 
 
-@pytest.mark.parametrize("script,reply,timeout,expected", [pytest.param(*row, id=name) for name, row in DOUBTS.items()])
-def test_sparse_page_says_when_its_post_brought_no_answer(monkeypatch, script, reply, timeout, expected):
+@pytest.mark.parametrize("script,reply,expected", [pytest.param(*row, id=name) for name, row in DOUBTS.items()])
+def test_sparse_page_says_when_its_post_brought_no_answer(monkeypatch, script, reply, expected):
     # GIVEN a page with few words whose scripts ask by POST and show nothing
     source = html("<html><body>%s<script>%s</script></body></html>" % (SPARSE, script))
+    end_the_time_at_the_late_answer(monkeypatch)
     # WHEN it is rendered with POST allowed
-    _, code, receipt, text = capture(monkeypatch, "page", {A + "/": source, A + "/app.js": SCRIPT, A + "/d": reply}, render_js="implicit", timeout=timeout)
+    _, code, receipt, text = capture(monkeypatch, "page", {A + "/": source, A + "/app.js": SCRIPT, A + "/d": reply}, render_js="implicit")
     # THEN its text stays, and it counts as complete only after a good answer
     entry = receipt["acquisition"]
     assert (code, text, entry["capture_status"], [error["category"] for error in entry["errors"]]) == (
@@ -695,9 +710,10 @@ def test_sparse_page_says_when_its_post_brought_no_answer(monkeypatch, script, r
 
 def test_post_after_the_time_of_the_page_is_counted(monkeypatch):
     # GIVEN a page whose first POST gets no answer in time, and a second one that comes after it
-    answers = {A + "/": page(post("/d", "a=1"), post("/e", "a=1"), post("/e#top", "a=1"), text=FARES), A + "/d": STALLED}
+    answers = {A + "/": page(post("/d", "a=1"), post("/e", "a=1"), post("/e#top", "a=1"), text=FARES), A + "/d": LATE}
+    end_the_time_at_the_late_answer(monkeypatch)
     # WHEN it is rendered with POST allowed
-    server, _, receipt, _ = capture(monkeypatch, "host", answers, timeout=1)
+    server, _, receipt, _ = capture(monkeypatch, "host", answers)
     # THEN the second one never leaves and the receipt says so
     assert (requested(server), receipt["acquisition"]["post"]) == (
         [sent(A + "/d", b"a=1")], tally(1, 1, OWN_D)), "a reader must learn of every POST that was not sent"
