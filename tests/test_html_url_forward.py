@@ -308,6 +308,8 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
     kept, both = ("partial", 0, "Museum closed until spring"), [START, APP, NEXT]
     long, signs = ("The ferry leaves at 9 from the old pier. " * 9).strip(), "\u6e21\u8239\u4e5d\u70b9\u51fa\u53d1\u3002" * 26
     market, stays = "<h1>Pear market</h1><div id=root></div>", ("partial", 0, "# Pear market")
+    splash = ("<div id=splash>Pear market</div><div id=root></div><script>document.getElementById('splash').remove();"
+              "document.getElementById('root').textContent='Fresh pears and plums'</script>")
     table = {
         "numbers": (museum, STORY, ("partial", 0, "Museum opens at 9, tickets 12 EUR, tram 4."), [START, APP]),
         "numbers beside a note": (museum.replace("</p>", "</p><p>You are being redirected</p>"), STORY,
@@ -337,7 +339,10 @@ def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_p
         doubts = [error["category"] for error in acquisition["errors"]].count("content_not_confirmed")
         return (acquisition["capture_status"], acquisition["redirect_count"], readable_markdown(markdown).strip()), doubts, seen
 
+    rows = {name: (body, target, (state, int(state[0] == "partial"), seen)) for name, (body, target, state, seen) in table.items()}
+    # Words that the script wrote are the last state of the page itself: only its redirect is in doubt.
+    rows["empty root, words of the script"] = splash, SIGN_IN, (("partial", 0, "Fresh pears and plums"), 0, both)
     # WHEN plain URL conversion runs their scripts
-    found, expected = outcomes({name: (body, target, (state, int(state[0] == "partial"), seen)) for name, (body, target, state, seen) in table.items()}, follow)
+    found, expected = outcomes(rows, follow)
     # THEN only a few words give way, only to content, and the receipt names the doubt
     assert found == expected, "a login page must not replace what the reader came for"

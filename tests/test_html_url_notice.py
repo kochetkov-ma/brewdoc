@@ -158,10 +158,13 @@ def test_few_other_words_never_replace_text_that_no_browser_shows(monkeypatch):
              "Bitte melden Sie sich an.", "We are down for maintenance.", "We value your privacy. We and our partners store data on your device.")
     table = {text: ("<p>%s</p>" % text, (0, "partial", "static_html", ["content_not_confirmed"], heading)) for text in texts}
     table["login button"] = "<h1>Welcome back</h1><button>Log in</button>", table[texts[0]][1]
+    text = ("Trams run daily. " * 20).strip()
+    table["summary"] = ("<h1>Page not found</h1>", '<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % text,
+                        (0, "partial", "embedded_data", ["javascript_required"], text + "\n"))
     # WHEN each is converted in the default mode
-    found, expected = outcomes(table, lambda after: shown(
-        monkeypatch, '<div id="root">%s</div>%s' % (BOX, APP), '<div id="root">%s</div>%s' % (after, APP), mode="auto"))
-    # THEN the heading stays, and the receipt names the doubt
+    found, expected = outcomes(table, lambda after, head="": shown(
+        monkeypatch, '%s<div id="root">%s</div>%s' % (head, BOX, APP), '<div id="root">%s</div>%s' % (after, APP), mode="auto"))
+    # THEN the heading or the longer summary of the page stays, and the receipt names the doubt
     assert found == expected, "a short page may be a barrier in words that no list knows"
 
 

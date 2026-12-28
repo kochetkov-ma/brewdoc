@@ -1128,7 +1128,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             if not followed[0]:
                                 return followed
                             own_words = {word.lower() for word in _script_redirect([static], final_url, target)[1]}
-                            if own_words and check.kind == "shell" and not check.old_browser and "javascript" not in own_words:
+                            if (own_words and check.kind == "shell" and not check.old_browser and "javascript" not in own_words
+                                    and own_words >= {word.lower() for word in words}):
                                 unseen = True  # Words of the page itself stay as well, but no notice about scripts.
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
@@ -1213,7 +1214,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                          scripting=True, route_url=route_url)[0]
                         notice, content = only_notice(page, route_url), _shell_content(static, unseen)
                         # Such text is readable without scripts, so no login, error or few other words take its place.
-                        old = readable_words(content[0]) if content and content[1] == "static_html" else ()
+                        old = readable_words(static) if unseen else ()
                         if content and (notice or unseen and not may_replace(page, route_url, old)
                                         or not _stands_for(page, route_url, content[0], acquisition["capture_status"] == "settled")):
                             check = before
