@@ -1,3 +1,4 @@
+  let leftFor = '';  // Where a script sent the reader first. The host decides whether to go there.
   const baseWithAddress = () => elementsNamed(/^base$/i, node => rawAttribute(node, 'href') !== null)[0];
   function readBase() {
     if (!hasBase) return '';
@@ -59,7 +60,7 @@
         if (old.hash !== route.hash && withoutHash(old.href) === withoutHash(route.href)) hashChanged(old.href, route.href);
       });
     };
-    // A page that leaves for another document keeps running here, because redirects by script are not followed.
+    // A page that leaves for another document keeps running here: only the host can tell whether it held something to read.
     let left = false;
     const withoutHash = address => {
       const at = indexOfText(address, '#');
@@ -79,6 +80,7 @@
         moveTo(next.hash, push);
       else if (!left) {
         left = true;
+        leftFor = next && utf8Bytes(next.href) <= 8192 ? next.href : '';
         errors.push({ category: 'page_redirect_not_followed' });
       }
     };

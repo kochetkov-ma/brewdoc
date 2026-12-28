@@ -400,7 +400,7 @@
       const field = ownDescriptor(owner, name), key = field?.set ? 'set' : 'value', act = field?.[key];
       if (act) defineProperty(owner, name, { ...field, [key](...given) {
         valueChanges++;
-        const named = nameOf(this, given[0]), changed = typeof named === 'string' ? named : '', known = asked[changed];
+        const named = nameOf(this, given[0], given), changed = typeof named === 'string' ? named : '', known = asked[changed];
         const element = known ? elementOf(this) : null;
         if (element) return attributeChange(element, changed, () => applyFunction(act, this, given));
         try { return applyFunction(act, this, given); } finally {
@@ -410,8 +410,16 @@
       } });
     }
   };
+  // HTML writes attribute names in small letters, however the page spells them. Drawings keep theirs.
+  const attributeName = (element, name) => !ignoreCase(element) || element instanceof SVGElement$1 ? asString(name) : lowerCase(asString(name));
+  setMethod(Element$1.prototype, 'getAttributeNode', function (name) {
+    for (let next = this[NEXT]; next.nodeType === 2; next = next[NEXT]) if (next.name === name) return next;
+    const small = attributeName(this, name);
+    if (small !== name) for (let next = this[NEXT]; next.nodeType === 2; next = next[NEXT]) if (next.name === small) return next;
+    return null;
+  });
   for (const { prototype } of [Element$1, SVGElement$1]) {
-    watchAttribute(prototype, ['setAttribute', 'removeAttribute'], (element, name) => asString(name));
+    watchAttribute(prototype, ['setAttribute', 'removeAttribute'], (element, name, given) => given[0] = attributeName(element, name));
     watchAttribute(prototype, ['setAttributeNode', 'removeAttributeNode'], (element, attribute) => attribute?.name);
     watchAttribute(prototype, ['className'], () => 'class');
   }
@@ -420,6 +428,13 @@
   // A member of `style` writes the attribute itself, with the text from here.
   const styleText = CSSStyleDeclaration$1.prototype.toString;
   setMethod(CSSStyleDeclaration$1.prototype, 'toString', function () { valueChanges++; return applyFunction(styleText, this, []); });
+  // LinkeDOM turns each key of `style` and `dataset` into the name of a style or attribute, which a symbol is not.
+  for (const handler of [handler$1, handler$2]) {
+    const { get, set, deleteProperty } = handler;
+    handler.get = (target, key) => typeof key === 'symbol' ? target[key] : get(target, key);
+    handler.set = (target, key, value) => typeof key === 'symbol' ? (target[key] = value, true) : set(target, key, value);
+    if (deleteProperty) handler.deleteProperty = (target, key) => typeof key === 'symbol' ? delete target[key] : deleteProperty(target, key);
+  }
   const findBelow = (parent, name, fits, byName = false, attribute = '') => {
     for (let index = 0; index < found.length; index++)
       if (found[index].parent === parent && found[index].name === name) return found[index].view;
@@ -449,6 +464,8 @@
     do node = childBefore(node); while (node && node.nodeType !== 1);
     return node;
   };
+  // The library asks an element without a parent for its place too. As in browsers, it is then its own only sibling.
+  adapter.getSiblings = node => node.parentNode ? getChildren(node.parentNode) : [node];
   const placeInParent = element => {
     childList(element.parentNode, true);
     const list = element.parentNode[LIVE].elements.state.fresh();
@@ -744,7 +761,7 @@
       };
     joined.ontext = text => { words += text; };
   };
-  const { onprocessinginstruction, ondeclaration, endOpenTag, oncdata } = Parser$1.prototype;
+  const { onprocessinginstruction, ondeclaration, endOpenTag, oncdata, onattribname } = Parser$1.prototype;
   for (const name of ['ontext', 'ontextentity']) {
     const act = Parser$1.prototype[name];
     setMethod(Parser$1.prototype, name, function (from, end) {
@@ -752,6 +769,11 @@
       applyFunction(act, this, [from, end]);
     });
   }
+  // Attribute names keep their case only in drawings, so `onLoad` is the handler `onload`.
+  setMethod(Parser$1.prototype, 'onattribname', function (start, end) {
+    applyFunction(onattribname, this, [start, end]);
+    if (this.htmlMode && !this.foreignContext[0]) this.attribname = lowerCase(this.attribname);
+  });
   // A marked section inside a drawing is text. Elsewhere in HTML it is a comment.
   setMethod(Parser$1.prototype, 'oncdata', function (start, end, offset) {
     if (this.htmlMode && this.foreignContext[0]) { this.ontext(start, end - offset); this.startIndex = end + 1; }

@@ -5,16 +5,17 @@ from __future__ import annotations
 import re
 from itertools import count, islice
 from pathlib import Path
-from urllib.parse import unquote, urljoin
+from urllib.parse import unquote
 
 from brewdoc._formula import formula_tex, linear_formula
 from brewdoc._html_encoding import _decode_html
+from brewdoc._htmldepth import _DEPTH_LIMIT, _ELEMENT_LIMIT, _check_depth
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _HEADINGS, _LANDMARK_ROLES,
                                _PREFORMATTED, _SPACE, _ancestors, _children, _code_language, _code_script,
                                _display_state, _dropped, _hidden, _holds, _page_landmark, _role, _visibility)
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble, _close_list_item,
-                            _emphasis, _escape_markdown_text, _last_character, _link_target as _target,
+                            _emphasis, _escape_markdown_text, _joined_url, _last_character, _link_target as _target,
                             _link_tokens, _merge_list, _ordered_marker, _script_text, _source_lines, _url_target,
                             new_tally, reading)
 
@@ -67,8 +68,6 @@ _CUT_SHORT = re.compile(r"(?:\.\.\.|\u2026)\]?[ \t]*$", re.M)
 _HEADLINE = 20                                         # fewer characters name a person or a product
 _PARAGRAPH = 80                                        # fewer characters are a label or a note
 _INPUT_BYTE_LIMIT = 32 * 1048576
-_DEPTH_LIMIT = 256
-_ELEMENT_LIMIT = 200_000
 _ATTRIBUTE_BYTE_LIMIT = 1048576
 _VISIBLE_TEXT_BYTE_LIMIT = 32 * 1048576
 _TABLE_CELL_LIMIT = 100_000
@@ -1049,7 +1048,7 @@ def _furniture(roots: list, landmarks: dict, data: set) -> set:
     A block with over half of the text is searched inside; blocks that together hold as much all stay."""
     measured = [(root, _measure(root, landmarks, data)) for root in roots]
     text, links = (sum(measures.get(root.mem_id, _NOTHING)[index] for root, measures in measured) for index in (0, 1))
-    found, cut, is_list, prose, cards = set(), 0, 2 * links >= text, 0, 0
+    found, cut, is_list, prose, cards, blocks, held = set(), 0, 2 * links >= text, 0, 0, 0, 0
     names = _FURNITURE_NAMES if _is_forum(roots) else _FURNITURE_NAMES | _COMMENT_NAMES
     for root, measures in measured:
         early, pending = _before_title(root, measures, text), _children(root)[::-1]
@@ -1072,13 +1071,18 @@ def _furniture(roots: list, landmarks: dict, data: set) -> set:
                     cuts = True
                 else:
                     cuts = small and node.tag not in _TEXT_PARTS and not marks & _DATA and 5 * linked >= 4 * size
+                    if cuts and marks & _CARD:
+                        blocks += size
+                        if cards + blocks > prose:
+                            held += size
+                            continue
             if cuts:
                 found.add(node.mem_id)
                 cut += size
             elif node.tag != "blockquote":             # a quote and the line that names its source stay whole
                 prose += size - linked if node.tag == "p" and size - linked >= _PARAGRAPH else 0
                 pending.extend(_children(node)[::-1])
-    return found if 2 * cut <= text else set()
+    return found if 2 * (cut + held) <= text else set()
 
 
 def _misses_prose(body, roots: list, landmarks: dict, page_text: int) -> bool:
@@ -1177,7 +1181,7 @@ def _prepare_destinations(parser, links: bool) -> None:
             source = next(iter((attributes.get("srcset") or "").split()), "").rstrip(",")
         if base and source:
             try:
-                source = urljoin(base, source)
+                source = _joined_url(base, source)
             except ValueError:
                 pass                                   # the malformed address stays as written
         size = _repeated(size, source)
@@ -1208,6 +1212,7 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         raise BrewdocError("HTML parser unavailable: selectolax 1.0.2: %s" % _PARSER_ERROR)
     if len(decoded_text.encode("utf-8")) > _INPUT_BYTE_LIMIT:
         raise BrewdocError("HTML input byte limit exceeded: %d" % _INPUT_BYTE_LIMIT)
+    _check_depth(decoded_text)
     parser = LexborHTMLParser(decoded_text)
     _validate_html(parser)
     _bracket_readings(parser)

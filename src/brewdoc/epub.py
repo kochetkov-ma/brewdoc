@@ -13,13 +13,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from html.entities import name2codepoint
 from pathlib import Path
-from urllib.parse import unquote, unquote_to_bytes, urljoin, urlsplit
+from urllib.parse import unquote, unquote_to_bytes, urlsplit
 from xml.parsers import expat
 
 from brewdoc._formula import formula_tex, linear_formula
 from brewdoc._htmltree import _code_language, _code_script
 from brewdoc.common import (BrewdocError, Rendered, Route, _ascii_integer, _assemble,
-                            _close_list_item, _emphasis, _escape_markdown_text, _join_escaped,
+                            _close_list_item, _emphasis, _escape_markdown_text, _join_escaped, _joined_url,
                             _last_character, _link_target, _local_name, _merge_list, _ordered_marker,
                             _script_text, _source_lines, _url_target, new_tally, reading)
 
@@ -715,7 +715,7 @@ class _ChapterIndex:
         try:
             base, parts = urlsplit(self.base), urlsplit(target)
             if base.scheme or base.netloc or parts.scheme or parts.netloc or not parts.path:
-                return urljoin(self.base, target)
+                return _joined_url(self.base, target)
         except ValueError:
             return target
         # `urljoin` would drop a leading `..` of a base inside the book.

@@ -314,6 +314,13 @@ DOM_REPAIRS = {
     "svg-names": ("const d=document.createElement('div');d.innerHTML='<svg><linearGradient></linearGradient></svg>';const s=d.firstChild;"
         "out([document.createElementNS('http://www.w3.org/2000/svg','path').tagName,s.tagName,s.nodeName,s.firstChild.tagName,d.tagName])",
         ["path", "svg", "svg", "linearGradient", "DIV"]),
+    "attribute-names-in-any-case": ("const d=document.createElement('div');d.innerHTML='<a HREF=/x dataId=5 onClick=1></a><svg viewBox=1></svg>';const [a,s]=d.children;"
+        "a.setAttribute('Data-Row','2');a.setAttribute('TITLE','t');a.removeAttribute('Title');s.setAttribute('preserveAspectRatio','none');"
+        "out([a.getAttributeNames().sort(),s.getAttributeNames().sort(),a.pathname,a.getAttribute('dataId'),a.dataset.row,a.hasAttribute('HREF'),typeof a.onclick,s.getAttribute('viewbox')])",
+        [["data-row", "dataid", "href", "onclick"], ["preserveAspectRatio", "viewBox"], "/x", "5", "2", True, "function", None]),
+    "script-for-old-browsers": ("const made=()=>document.createElement('script'),[a,b,c]=[made(),made(),made()];a.noModule=true;b.setAttribute('noModule','');"
+        "out(['noModule' in HTMLScriptElement.prototype,a.hasAttribute('nomodule'),b.getAttributeNames(),b.noModule,c.noModule])",
+        [True, True, ["nomodule"], True, False]),
     "node-iterator": ("const d=document.createElement('div'),seen=[];d.innerHTML='<b>1</b><!--c--><u>x</u><i>2</i>';"
         "const it=document.createNodeIterator(d,133,null);let n;"
         "while(n=it.nextNode()){seen.push(n.nodeName);if(['U','#comment'].includes(n.nodeName))n.remove()}out([seen,d.innerHTML])",
@@ -516,6 +523,8 @@ DOM_REPAIRS = {
         "r.setStart(a.firstChild,1);r.setEnd(c.firstChild,1);q.selectNodeContents(b.firstChild);a.remove();seen.push(at(r),String(r));d.innerHTML='4';"
         "r.deleteContents();out([...seen,at(r),at(q),q.collapsed,d.innerHTML])",
         [[True, 0, False, 1], "23", [True, 0, True, 0], [True, 0, True, 0], True, "4"]),
+    "element-without-a-parent": ("const e=document.createElement('p');out([':first-child',':last-child',':only-child',':first-of-type',':only-of-type',"
+        "':nth-last-child(1)','b + p','b ~ p','p:not(b ~ p)'].map(s=>e.matches(s)))", [True] * 6 + [False, False, True]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 

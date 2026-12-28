@@ -1,16 +1,18 @@
 """What one page is, decided from its markup alone: tables of real page shapes without a request or a conversion."""
 
+import gc
+import sys
 import time
 
 import pytest
 
 from brewdoc import _urlpage, htmltext
 from brewdoc._urlpage import (_client_redirect, _embedded_snapshot, _lacks_text, _no_text_refusal, _page_check, _page_parts,
-                              _script_gain, _snapshot)
+                              _script_gain, _script_redirect, _snapshot)
 from brewdoc.common import BrewdocError
 from test_html import supported_html
-from test_html_url import (AIRBNB_DATA, AIRBNB_SHELL, ARTICLE, AWS_WAF_GOKU, BROWSER_CHECK, CLOUDFLARE, HN_SHELL, LOGIN_FORM,
-                           PAGE, PROSE, SMALL_PAGE, SMARTCAPTCHA, aws_waf)
+from test_html_url import (AIRBNB_DATA, AIRBNB_SHELL, ARTICLE, AWS_WAF_GOKU, BROWSER_CHECK, BUNKERWEB_ARTICLE, BUNKERWEB_LINK, CLOUDFLARE,
+                           HN_SHELL, LOGIN_FORM, PAGE, PROSE, SMALL_PAGE, SMARTCAPTCHA, aws_waf)
 
 pytestmark = supported_html
 
@@ -171,6 +173,16 @@ def auto(starts, body):
     return starts, check
 
 
+def beside(starts, content, body, head="<title>Cup</title>", mode="auto"):
+    """Pair whether Auto starts scripts, and whether it keeps the text without them, with a page that has `<noscript>` in its head."""
+    def check():
+        """Judge the page before its scripts."""
+        found = _page_check("<html><head>%s<noscript>%s</noscript></head><body>%s</body></html>" % (head, content, body), PAGE, (),
+                            render_js=mode)
+        return found.kind or ("sparse" if found.sparse else None), found.unseen
+    return starts, check
+
+
 def after(kind, source, rendered):
     """Pair the expected decision with the check of a page whose scripts turned `source` into `rendered`."""
     return kind, lambda: _page_check(rendered, PAGE, (), scripting=True, before=_page_check(
@@ -213,6 +225,9 @@ ORDINARY = {
     "aws script on a long article": case(None, AWS_WAF_ARTICLE),
     "small page without a script": case(None, SMALL_PAGE),
     "smartcaptcha in the text": case(None, SMARTCAPTCHA_MENTION),
+    "bunkerweb in an article": case(None, BUNKERWEB_ARTICLE),
+    "bunkerweb link beside another form": case(None, ARTICLE.replace("</body>", BUNKERWEB_LINK + (
+        '<form action="/login"><input type="hidden" name="challenge" value="1"></form></body>'))),
     "small page with analytics": case(None, SCRIPTED_NOTE),
     "empty root beside 200 characters": case(None, rooted("x" * 200)),
     "notice beside 1,000 characters": case(None, ENABLE_JS_NOTE.replace("x" * 900, "x" * 1000)),
@@ -246,8 +261,14 @@ OTHER_LABELS = ("Wird geladen", "Daten werden geladen\u2026", "Lade Daten...", "
 PRELOAD = "<app-root></app-root>" + '<link rel="modulepreload" href="/chunk.js">' * 3
 CONTACT = '<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class="list"></div></main>'
 LONG = "Lisbon to Porto costs 25 EUR. " * 12
+SHELF = "<main><h2>Best sellers</h2><p>%s</p>" + '<div aria-hidden="true" %s><span>Cargando...</span></div></main>'
 MENU = '<div class="top">%s</div>' % " ".join("Menu item number %d" % index for index in range(30))
 NOTICE = "Best viewed with JavaScript enabled"
+VH = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"
+BOX = '<div style="position:absolute;%s"><h1>Videos</h1><p>A platform for our videos.</p></div>'
+UNSEEN = "<app-root>%s</app-root>" % (BOX % "width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)")
+STREAMED = "<nav>Home</nav><title>Film 7 - Tickets</title><div hidden><main><div class=pulse></div></main></div>" + APP
+LEAVE = "<script>location='/en/'</script>"
 FOOTER = "<footer><p>%s</p></footer>" % NOTICE + APP
 STARTUP = {
     "complete guide about scripts": auto(None, GUIDE + ANALYTICS), "guide beside data": auto(None, GUIDE + DATA),
@@ -283,6 +304,36 @@ STARTUP = {
     "module imported by an inline script": auto("shell", "<div><script>{import('/start.js').then(run)}</script></div>"),
     "text beside an inline import": auto(None, "<main><p>Lisbon.</p><div class=list></div></main><script>import('/start.js')</script>"),
     "inline script without an import": auto(None, "<nav>Home</nav><script>important('/start.js')</script>"),
+    **{"inline script that leaves: " + code: auto("shell", "<script>%s</script>" % code) for code in (
+        "s='/en/';location=s", "window.location.href = '/en/'", "document.location='/en/'", "self.location.assign('/en/')",
+        "top.location.replace(`${home}/en/`)", "if(a==b)window.top.location.href='/en/'")},
+    **{"inline script that stays: " + code: auto(None, "<script>%s</script>" % code) for code in (
+        "if(location=='/en/')go()", "if(location.href === '/en/')go()", "$location.replace('/en/')", "map.location='/en/'",
+        "location.hash='a'", "const relocation='/en/'", "f=location=>1")},
+    "leaving script beside a label": auto("shell", "<p>Loading\u2026</p>" + LEAVE),
+    "leaving script beside a noscript link": auto("sparse", "<noscript><a href=/en/>Continue</a></noscript>" + LEAVE),
+    "leaving script beside a text": auto(None, "<main><p>Lisbon.</p><div class=list></div></main>" + LEAVE),
+    "only a title that arrived in the body": auto("shell", STREAMED),
+    "title in the body beside a text": auto(None, "<title>Film 7 - Tickets</title><main><p>Lisbon.</p></main>" + APP),
+    "title in the body without scripts": auto(None, "<title>Film 7 - Tickets</title>"),
+    "only text for screen readers": auto("shell", UNSEEN + MODULE),
+    "text for screen readers beside a tracker": auto(None, UNSEEN + "<script src=https://www.google-analytics.com/a.js></script>"),
+    "text for screen readers beside a text": auto(None, UNSEEN + "<p>Lisbon.</p>" + APP),
+    "text for screen readers beside a picture": auto("sparse", UNSEEN + '<img src=a.png alt="Tram 28">' + APP),
+    "text for screen readers and a label": auto("shell", UNSEEN + "<p>Loading\u2026</p>" + APP),
+    "narrow box that cuts nothing": auto(None, BOX % "width:1px;height:1px" + APP),
+    "low box": auto(None, BOX % "height:1px;overflow:hidden" + APP),
+    **{"visible box: " + style: auto(None, "<div style='%s'>Lisbon.</div>" % style + APP) for style in (
+        "position:absolute;width:1px;height:1px;clip:auto", "position:absolute;width:1px;height:1px;clip-path:none",
+        "width:1px;height:1px;clip:rect(0,0,0,0)", VH + ";width:auto;height:auto", VH + ";min-width:100%",
+        VH.replace("1px", "1"), VH + ";display:contents", VH.replace("width:1px", "width:auto!important;width:1px"),
+        VH + ";padding:40px")},
+    "visible inline box": auto(None, "<p><span style=width:1px;height:1px;overflow:hidden>Lisbon.</span></p>" + APP),
+    "box cut by a path": auto("shell", "<h1 style='position:absolute;width:1px;height:1px;clip-path:inset(50%)'>Lisbon</h1>" + APP),
+    "picture title": auto(None, "<a href=/f.pdf><svg><title>Fares</title></svg></a>" + APP),
+    "icon link named for screen readers": auto(None, "<a href=/f.pdf><img src=i.png><span style='%s'>Fares</span></a>" % VH + APP),
+    "heading for screen readers beside a named link": auto(
+        "sparse", "<h1 style='%s'>Contacts</h1><a href=/f.pdf aria-label=Fares><img src=i.png></a>" % VH + APP),
     "only a loading label": auto("shell", "<header>Shop</header><nav>Home</nav><main><div class=spin>Loading...</div></main>" + APP),
     "loading label without scripts": auto(None, "<main><p>Loading...</p></main>"),
     "loading label beside a tracker": auto(None, "<p>Loading...</p><script src=https://www.google-analytics.com/a.js></script>"),
@@ -292,6 +343,18 @@ STARTUP = {
     "foreign label below a heading": auto("shell", "<main><h1>Preise</h1><p>Lade Preise\u2026</p></main>" + APP),
     "loading label beside 400 characters": auto("sparse", "<main><p>%s</p><span>Loading</span></main>" % LONG + APP),
     "loading label beside 1,000 characters": auto(None, "<main><p>%s</p><span>Loading</span></main>" % (LONG * 3) + APP),
+    "shelf that still loads": auto("sparse", SHELF % (LONG, "aria-busy=true") + APP),
+    "shelf that has loaded": auto(None, SHELF % (LONG, "aria-busy=false") + APP),
+    "shelf that still loads beside 1,000 characters": auto(None, SHELF % (LONG * 3, "aria-busy=true") + APP),
+    "shelf that still loads beside a tracker": auto(
+        None, SHELF % (LONG, "aria-busy=true") + "<script src=https://www.google-analytics.com/a.js></script>"),
+    "spinner that is off": auto(None, SHELF % (LONG, 'aria-busy=true style="display:none"') + APP),
+    **{"busy, but no content: " + part: auto(None, "<main><p>%s</p>%s</main>" % (LONG, part) + APP) for part in (
+        "<div role=button aria-busy=true></div>", "<div role=navigation aria-busy=true></div>", "<input aria-busy=true>",
+        "<header aria-busy=true></header>", "<noscript><div aria-busy=true></div></noscript>",
+        "<div style=visibility:hidden><p aria-busy=true></p></div>")},
+    "button that is busy": auto(None, "<main><p>%s</p><button aria-busy=true>Buy</button></main>" % LONG + APP),
+    "menu that still loads": auto(None, "<main><nav aria-busy=true></nav><p>%s</p></main><div aria-busy=true></div>" % LONG + APP),
     "heading and button about loading": auto(None, "<main><h1>Loading</h1><p>Lisbon.</p><button>Loading</button></main>" + APP),
     "place beside 300 characters": auto(None, "<main><p>%s</p><div class=list></div></main>" % LONG + APP),
     **{"ordinary text: " + text: auto(None, "<main><p>%s</p></main>" % text + APP) for text in (
@@ -317,6 +380,22 @@ STARTUP = {
     "footer notice, waiting picture": auto("shell", "<main>%s<div><img src=wait.gif></div></main>" % LONG + FOOTER),
 }
 
+COOKIES = "<a href=https://consent.test/>Cookie Consent by Example</a>"
+HEAD_NOSCRIPT = {
+    "link": beside(("shell", True), COOKIES, "<app-root></app-root>" + APP),
+    "link without a mount": beside(("sparse", False), COOKIES, "<div class=page></div>" + APP),
+    "link behind comments, scripts and styles": beside(("shell", True), COOKIES, "<app-root></app-root>" + APP,
+                                                       "<!-- <body> --><script>'<p>'</script><style>p>b{}</style><meta name=a content='>'/>"),
+    "link alone in forced mode": beside((None, True), COOKIES, "<app-root></app-root>" + APP, mode="always"),
+    "link beside a text in forced mode": beside((None, False), COOKIES, "<p>Lisbon.</p>" + APP, mode="always"),
+    "link beside a text": beside((None, False), COOKIES, "<main><p>Lisbon.</p></main>" + APP),
+    "notice": beside(("shell", False), "Please enable JavaScript", "<app-root></app-root>" + APP),
+    "long text beside an empty root": beside(("shell", True), "<p>%s</p>" % LONG, "<div id=app></div>" + APP),
+    "long text beside a captcha": beside((None, False), "<p>%s</p>" % (LONG * 3),
+                                         "<p>Fares</p><script src=https://js.hcaptcha.com/1/api.js></script>"),
+    "nothing but a style sheet": beside(("shell", False), "<link rel=stylesheet href=a.css>", "<app-root></app-root>" + APP),
+}
+
 SCORE = '<script src="https://www.google.com/recaptcha/api.js?render=6LcA"></script>'
 BOXED = '<p>Verify.</p><div class="%s" data-sitekey="k"></div><script>tag.src="https://%s"</script>'
 WAITING = '<script src="/app.js"></script><p>Enable JavaScript</p>'
@@ -327,6 +406,9 @@ SCRIPTED = {
     "199 new characters": after("shell", WAITING, WAITING + "A" * 199),
     "no new characters": after("shell", WAITING + "A" * 200, WAITING + "A" * 200),
     "guide about scripts": after(None, GUIDE + ANALYTICS, GUIDE + ANALYTICS),
+    "still only text for screen readers": after("shell", UNSEEN + MODULE, UNSEEN + MODULE),
+    "picture beside text for screen readers": after(None, UNSEEN + MODULE, UNSEEN + '<img src=a.png alt="Tram 28">' + MODULE),
+    "content beside text for screen readers": after(None, UNSEEN + MODULE, UNSEEN + "<p>Lisbon.</p>" + MODULE),
     "menu beside a filled notice": after(None, "<nav>%s</nav><div id=app>%s</div>" % (MENU, NOTICE) + APP,
                                          "<nav>%s</nav><div id=app><p>Kettle 25 EUR</p></div>" % MENU + APP),
     "captcha path": case("yandex-smartcaptcha", CATALOG, route_url="https://example.com/showcaptcha"),
@@ -346,8 +428,8 @@ SCRIPTED = {
 }
 
 
-@pytest.mark.parametrize("cases", [CHALLENGES, ORDINARY, SHELLS, STARTUP, SCRIPTED],
-                         ids=["challenges", "ordinary", "shells", "startup", "scripted"])
+@pytest.mark.parametrize("cases", [CHALLENGES, ORDINARY, SHELLS, STARTUP, HEAD_NOSCRIPT, SCRIPTED],
+                         ids=["challenges", "ordinary", "shells", "startup", "head-noscript", "scripted"])
 def test_page_check_decides_each_page_by_its_evidence(cases):
     # GIVEN pages that differ in one piece of evidence, each with its decision
     expected = {name: kind for name, (kind, _check) in cases.items()}
@@ -380,8 +462,14 @@ def test_nested_elements_do_not_hold_the_page_check():
     # GIVEN thousands of nested elements of each kind whose text the check reads
     pages = {"headings": "<main>%s</main><p>%s</p>" % ("<h1><div>" * 10000 + "Fares" + "</div></h1>" * 10000, LONG),
              "noscript": "<noscript>" * 20000 + "Fares" + "</noscript>" * 20000,
-             "app roots": '<div id="root">' * 10000 + "Fares" + "</div>" * 10000}
-    parsed = {name: ("<body>" + html + APP, htmltext.LexborHTMLParser("<body>" + html + APP)) for name, html in pages.items()}
+             "app roots": '<div id="root">' * 10000 + "Fares" + "</div>" * 10000,
+             "almost leaving": "<script>%s</script>" % ("window.top.location   " * 50000 + "window." * 50000 + "location" + " " * 500000),
+             "noscripts without an end": "<noscript><p " * 80000, "comments after a noscript": "<!--" * 250000,
+             "cut comments after a noscript": "<!-- >" * 4990 + "<p>" + "x" * 1000000,
+             "open elements after a noscript": "<script><style><title><noscript><template>" * 4990 + "x" * 1000000}
+    pages = {name: "<noscript><b>Fares</b></noscript>" * name.endswith("after a noscript") + "<body>" * (name[0] in "ha") + html + APP
+             for name, html in pages.items()}
+    parsed = {name: (html, htmltext.LexborHTMLParser(html)) for name, html in pages.items()}
     spent = {}
     # WHEN each page is checked, which no deadline can interrupt
     for name, (html, parser) in parsed.items():
@@ -390,6 +478,51 @@ def test_nested_elements_do_not_hold_the_page_check():
         spent[name] = time.thread_time() - started
     # THEN the time grows with the page, not with its square, which takes over 1.4 s against 0.06 s
     assert [name for name, seconds in spent.items() if seconds > 0.5] == [], "a page must not outlast its deadline in the check"
+
+
+def executed_lines(html, judge):
+    """Count the lines of BrewDoc that one judgment of a page runs, without those of a pattern compiled on first use."""
+    lines, before = [], sys.gettrace()
+
+    def trace(frame, event, _argument):
+        """Follow every call within BrewDoc and note its lines."""
+        lines.append(event)
+        return trace if frame.f_globals["__name__"].startswith("brewdoc.") else None
+
+    gc.disable()                    # else it closes generators that earlier tests left, and each adds a call
+    sys.settrace(trace)
+    try:
+        judge("<body>" + html + APP)
+    finally:
+        sys.settrace(before)
+        gc.enable()
+    return len(lines)
+
+
+def test_work_of_the_page_check_grows_with_nested_parts_not_with_their_square():
+    # GIVEN three depths of nested texts, unseen texts, icon links and busy parts of a menu
+    pages = {"texts": lambda depth: "<div>word " * depth,
+             "unseen texts": lambda depth: "<div style='%s'>" % VH + "<div>word " * depth,
+             "loading labels": lambda depth: "<div>Loading... " * depth,
+             "titles": lambda depth: "<div>" * depth + "<title>Film</title>" * depth,
+             "busy parts": lambda depth: "<nav>" + "<div aria-busy=true>" * depth + "</div>" * depth + "</nav><p>Lisbon.</p>"}
+    leading = {"blank texts": lambda depth: "<p>You are being redirected</p>" + "<div> " * depth,
+               "texts beside a note": lambda depth: "<p>You are being redirected</p>" + "<div>" * depth + "<b>-</b>" * (depth // 10)}
+
+    def check(html):
+        """Judge a page before its scripts."""
+        _page_check(html, PAGE, (), render_js="auto", parser=htmltext.LexborHTMLParser(html))
+
+    def leave(html):
+        """Judge a page whose scripts open another address."""
+        assert _script_redirect([html], PAGE, PAGE + "next") == (True, frozenset()), "the whole page must be read"
+
+    # WHEN the lines that each judgment runs are counted, after a first one has filled the caches
+    lines = {name: [executed_lines(page(depth), judge) for depth in (400, 400, 600, 800)][1:]
+             for table, judge in ((pages, check), (leading, leave)) for name, page in table.items()}
+    # THEN the same number of new parts costs the same number of lines
+    assert {name: third - second for name, (_first, second, third) in lines.items()} == {
+        name: second - first for name, (first, second, _third) in lines.items()}, "a page must not outlast its deadline in the check"
 
 
 def notes(*paragraphs, title="Notes"):
@@ -587,6 +720,8 @@ def test_script_gain_counts_every_part_a_reader_had():
         "sign lost": ("<p>Oslo \u22125 degrees</p>", "<p>Oslo 5 degrees</p>", (False, False)),
         "currency changed": ("<p>Fare 25 \u20ac</p>", "<p>Fare 25 $</p>", (False, False)),
         "dash filled": ("<p>Fare: -</p>", "<p>Fare: 25 \u20ac</p>", (True, False)),
+        "few words translated": ("<p>Shop Home</p>", "<p>Loja</p>" + "<p>Kettle 25 EUR</p>" * 20, (False, False)),
+        "number among few words lost": ("<p>Fare 25</p>", "<p>word</p>" * 60, (False, False)),
         "unusable base": (CONTACT, '<base href="ftp://a.test/">' + filled, (False, False))}
     # WHEN each pair is compared
     found = {name: gain(static, scripted) for name, (static, scripted, _result) in pages.items()}

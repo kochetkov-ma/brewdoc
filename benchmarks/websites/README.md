@@ -82,22 +82,26 @@ while python3 benchmarks/websites/replay.py run --store "$store" --source . --js
 
 ## How the sealed pages were chosen
 
-[select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) drew the 40
-[sealed script pages](sealed-script-pages.md) and picked their facts. The [result](../results/0.13.0/sealed-script-pages/README.md)
-of 0.13.0 is public. Both files are byte for byte those of the sealed archive, like `round.json`, the
-drand round, and `STRIKES.tsv`, the six facts that the reviewer struck, as place in the draw and number of the fact.
-Only the license in `package.json` and `package-lock.json` was changed, from the default of npm to that of BrewDoc.
+[select.mjs](sealed-script-pages/select.mjs) and [page.js](sealed-script-pages/page.js) draw the
+[sealed script pages](sealed-script-pages.md) and pick their facts. They belong to the second set, whose
+[result](../results/0.14.0/sealed-script-pages/README.md) is public, and are byte for byte those of its archive.
+The files of the first set are in
+[v0.13.0](https://github.com/kochetkov-ma/brewdoc/tree/v0.13.0/benchmarks/websites/sealed-script-pages),
+its [result](../results/0.13.0/sealed-script-pages/README.md) is public.
 
-The program expects three more files in its folder:
+The program expects four more files in its folder:
 
 - `rules.json`: a copy of [sealed-script-pages.json](sealed-script-pages.json).
-- `tranco/49PKX.zip`: the Tranco list named in the rules.
-- `known-hosts.txt`: the 6,452 hosts that we knew. We do not publish this list. It is checked against its SHA-256, so
-  the program stops without it. [left-out.json](../results/0.13.0/sealed-script-pages/left-out.json) names the
-  190 hosts left out because of it.
+- `round.json`: the answer of drand for the round that the rules name.
+- `tranco/49PKX.csv`: the Tranco list named in the rules.
+- `known-hosts.txt`: the hosts that we knew. We do not publish this list. It is checked against its SHA-256, so the
+  program stops without it. [left-out.json](../results/0.14.0/sealed-script-pages/left-out.json) names the 971 hosts left
+  out because of it.
 
-`node select.mjs` makes the first load, `--second-pass` the second one and `--pack FOLDER STRIKES.tsv` writes the set.
-It loads thousands of sites, and they have changed since: a new run gives other pages.
+`npm ci` installs its three packages. `node select.mjs` makes the first load, `--second-pass` the second one and
+`--pack FOLDER STRIKES.tsv` writes the set. Run the two passes one after the other: each opens up to four browser pages.
+A file named `pause` stops a pass after the running pages, and the same command continues it. The program loads thousands
+of sites, and they change: a new run gives other pages.
 
 ## Score with independent references
 

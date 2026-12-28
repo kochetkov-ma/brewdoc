@@ -32,7 +32,7 @@
       const same = [locale, limited, ...entries(given).flat()].join('|');
       if (!built[same]) {
         const own = { resolvedOptions: () => ({ locale, ...usual, ...given }) };
-        build(own, given, { language, foreign, mark: () => {
+        build(own, given, { language, foreign, limited, mark: () => {
           if (foreign) markFormat('language', name);
           if (limited) markFormat('option', name);
         } });
@@ -114,6 +114,33 @@
   };
   // Languages that write a whole number below 1,000 as English does.
   const sameDigits = /^(?:bg|ca|cs|da|de|el|en|es|et|fi|fr|hr|hu|id|it|ja|ko|lt|lv|nb|nl|nn|no|pl|pt|ro|ru|sk|sl|sr|sv|th|tr|uk|vi|zh)(?:-|$)/;
+  // How a language writes numbers and its usual money: `[names, group, point, digits from which groups count, money,
+  // percent, signs, minus]`. In the patterns `n` is the number and `c` the sign. Checked against Unicode CLDR 48.
+  const numberData = create(null), thin = '\u202f', wide = '\u00a0', minus = '\u2212';
+  for (const [names, group, point, from, money, percent, signs, less = '-'] of [
+    ['de de-DE', '.', ',', 4, '-n c', 'n %', 'EUR=\u20ac USD=$'], ['el el-GR', '.', ',', 4, '-n c', 'n%', 'EUR=\u20ac USD=$'],
+    ['da da-DK', '.', ',', 4, '-n c', 'n %', 'DKK=kr. EUR=\u20ac USD=US$'], ['ro ro-RO', '.', ',', 4, '-n c', 'n %', 'RON=RON EUR=EUR USD=USD'],
+    ['vi vi-VN', '.', ',', 4, '-n c', 'n%', 'VND=\u20ab EUR=\u20ac USD=US$'], ['hr hr-HR', '.', ',', 4, '-n c', 'n %', 'EUR=\u20ac USD=USD', minus],
+    ['es es-ES', '.', ',', 5, '-n c', 'n %', 'EUR=\u20ac USD=US$'], ['it it-IT', '.', ',', 5, '-n c', 'n%', 'EUR=\u20ac USD=USD'],
+    ['fr fr-FR fr-BE', thin, ',', 4, '-n c', 'n %', 'EUR=\u20ac USD=$US'], ['fr-CA', wide, ',', 4, '-n c', 'n %', 'CAD=$ EUR=\u20ac'],
+    ['pt-PT', wide, ',', 5, '-n c', 'n%', 'EUR=\u20ac USD=US$'], ['pl pl-PL', wide, ',', 5, '-n c', 'n%', 'PLN=z\u0142 EUR=\u20ac USD=USD'],
+    ['hu hu-HU', wide, ',', 5, '-n c', 'n%', 'HUF=Ft EUR=EUR USD=USD'], ['ru ru-RU', wide, ',', 4, '-n c', 'n %', 'RUB=\u20bd EUR=\u20ac USD=$'],
+    ['uk uk-UA', wide, ',', 4, '-n c', 'n%', 'UAH=\u20b4 EUR=EUR USD=USD'], ['cs cs-CZ', wide, ',', 4, '-n c', 'n %', 'CZK=K\u010d EUR=\u20ac USD=US$'],
+    ['sk sk-SK', wide, ',', 4, '-n c', 'n %', 'EUR=\u20ac USD=USD'], ['sv sv-SE', wide, ',', 4, '-n c', 'n %', 'SEK=kr EUR=\u20ac USD=US$', minus],
+    ['fi fi-FI', wide, ',', 4, '-n c', 'n %', 'EUR=\u20ac USD=$', minus], ['nb nb-NO no no-NO', wide, ',', 4, '-n c', 'n %', 'NOK=kr EUR=\u20ac USD=USD', minus],
+    ['pt pt-BR', '.', ',', 4, '-c n', 'n%', 'BRL=R$ EUR=\u20ac USD=US$'],
+    ['es-AR', '.', ',', 4, '-c n', 'n%', 'ARS=$ USD=US$'], ['es-CO', '.', ',', 4, '-c n', 'n%', 'COP=$ USD=US$'],
+    ['nl nl-NL nl-BE', '.', ',', 4, 'c -n', 'n%', 'EUR=\u20ac USD=US$'], ['es-CL', '.', ',', 4, 'c-n', 'n%', 'CLP=$ USD=US$'],
+    ['tr tr-TR', '.', ',', 4, '-cn', '%n', 'TRY=\u20ba EUR=\u20ac USD=$'], ['id id-ID', '.', ',', 4, '-cn', 'n%', 'IDR=Rp EUR=\u20ac USD=US$'],
+    ['es-MX', ',', '.', 4, '-cn', 'n%', 'MXN=$'], ['ja ja-JP', ',', '.', 4, '-cn', 'n%', 'JPY=\uffe5 EUR=\u20ac USD=$'],
+    ['ko ko-KR', ',', '.', 4, '-cn', 'n%', 'KRW=\u20a9 EUR=\u20ac USD=US$'], ['zh zh-CN', ',', '.', 4, '-cn', 'n%', 'CNY=\u00a5 EUR=\u20ac USD=US$'],
+    ['zh-TW', ',', '.', 4, '-cn', 'n%', 'TWD=$ EUR=\u20ac USD=US$'], ['en-GB en-IE', ',', '.', 4, '-cn', 'n%', 'GBP=\u00a3 EUR=\u20ac USD=US$'],
+    ['en-AU', ',', '.', 4, '-cn', 'n%', 'AUD=$'], ['en-NZ', ',', '.', 4, '-cn', 'n%', 'NZD=$ EUR=\u20ac USD=US$'],
+    ['en-CA', ',', '.', 4, '-cn', 'n%', 'CAD=$ EUR=\u20ac USD=US$']]) {
+    const known = create(null);
+    for (const sign of signs.split(' ')) known[sign.slice(0, 3)] = sign.slice(4);
+    for (const name of names.split(' ')) numberData[name] = { group, point, from, money, percent, less, signs: known };
+  }
   const NumberFormat = formatKind('NumberFormat', { style: ['decimal', 'percent', 'currency', 'unit'], notation: ['standard', 'compact'],
     compactDisplay: ['short', 'long'], currency: code => /^[a-z]{3}$/i.test(code), currencyDisplay: ['symbol', 'narrowSymbol', 'code'],
     currencySign: ['standard'], signDisplay: ['auto', 'always', 'never', 'exceptZero'], useGrouping: [true, false, 'auto', 'always'],
@@ -121,9 +148,12 @@
     maximumSignificantDigits: positive, minimumSignificantDigits: [], roundingIncrement: ['', 1], roundingMode: ['halfExpand'],
     roundingPriority: ['auto'], trailingZeroDisplay: ['auto'],
     unit: name => matches(/^[a-z]+(?:-[a-z]+)*$/, asString(name)), unitDisplay: ['short', 'narrow', 'long'] }, { numberingSystem: 'latn', style: 'decimal', minimumIntegerDigits: 1, notation: 'standard', signDisplay: 'auto',
-    roundingIncrement: 1, roundingMode: 'halfExpand', roundingPriority: 'auto', trailingZeroDisplay: 'auto' }, (own, given, { language, foreign, mark }) => {
+    roundingIncrement: 1, roundingMode: 'halfExpand', roundingPriority: 'auto', trailingZeroDisplay: 'auto' }, (own, given, { language, foreign, limited, mark }) => {
     const asked = own.resolvedOptions;
     // Separators, short words and signs of money differ by language. Plain digits and the code of a currency do not.
+    const plain = !limited && given.style !== 'unit' && given.notation !== 'compact' && given.currencyDisplay !== 'code' && numberData[language];
+    const local = foreign && plain && (given.style !== 'currency' || plain.signs[given.currency?.toUpperCase()]) ? plain : null;
+    if (local) foreign = false;
     if (foreign) given = { ...given, notation: undefined, useGrouping: false, currencyDisplay: 'code' };
     const compact = given.notation === 'compact', chosen = given.minimumFractionDigits ?? given.maximumFractionDigits;
     const code = given.style === 'currency' && given.currency?.toUpperCase(), percent = given.style === 'percent';
@@ -152,14 +182,26 @@
       const around = (parts, zero) => {
         const sign = below ? shownSign === 'never' || zero && shownSign === 'exceptZero' ? null : ['minusSign', '-']
           : shownSign === 'always' || shownSign === 'exceptZero' && !zero ? ['plusSign', '+'] : null;
+        if (local) {
+          const kinds = { n: parts, '-': sign ? [[sign[0], below ? local.less : '+']] : [], '%': [['percentSign', '%']], ' ': [['literal', wide]] };
+          const usual = code && local.signs[code], narrow = usual && given.currencyDisplay === 'narrowSymbol' && code !== 'BRL';
+          const short = narrow && (usual.includes('$') || signs[code]?.endsWith('$')) ? '$' : narrow && usual === code ? signs[code] ?? code : usual;
+          if (narrow && short === code) mark();
+          kinds.c = [['currency', short]];
+          return Array.from(code ? local.money : percent ? '-' + local.percent : '-n').flatMap((name, at, all) =>
+            // A sign that ends in a letter never touches a digit.
+            name === 'c' && all[at + 1] === 'n' && parts[0][0] === 'integer' && /[a-z]$/i.test(short) ? [...kinds.c, ...kinds[' ']] : kinds[name]);
+        }
         const money = code ? /^(.*?)(\u00a0?)$/.exec(currencySign(code, given.currencyDisplay)) : null;
         if (foreign && money) return [...sign ? [sign] : [], ...parts, ['literal', '\u00a0'], ['currency', code]];
-        return [...sign ? [sign] : [], ...money ? [['currency', money[1]], ...money[2] ? [['literal', money[2]]] : []] : [], ...parts,
+        return [...sign ? [sign] : [], ...money ? [['currency', money[1]], ...money[2] && parts[0][0] === 'integer' ? [['literal', money[2]]] : []] : [], ...parts,
           ...percent ? [['percentSign', '%']] : [], ...unit ? unitParts(textOfParts(parts) === '1') : []];
       };
       // Round the shortest decimal text half up, as ICU does; toFixed rounds the binary value.
       const text = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(asString(number).replace(/^-/, ''));
-      if (!text) return Number.isNaN(number) ? [['nan', 'NaN']] : around([['infinity', '\u221e']]);
+      // Browsers write a word of these languages here.
+      if (local && Number.isNaN(number) && /^(?:fi|ru|zh-TW)/.test(language)) mark();
+      if (!text) return Number.isNaN(number) ? around([['nan', 'NaN']], true) : around([['infinity', '\u221e']]);
       const [, whole, part = '', exponent = 0] = text;
       const digits = BigInt(whole + part), places = part.length - exponent - (percent ? 2 : 0);
       const round = (scale, kept) => {
@@ -184,9 +226,10 @@
       const shown = fraction.slice(0, least) + fraction.slice(least).replace(/0+$/, '');
       const grouped = given.useGrouping === undefined || given.useGrouping === 'auto' ? !(compact && integer.length < 5) : !!given.useGrouping;
       const parts = [];
-      for (const group of grouped ? integer.replace(/\B(?=(\d{3})+$)/g, ',').split(',') : [integer])
-        parts.push(...parts.length ? [['group', ',']] : [], ['integer', group]);
-      if (shown) parts.push(['decimal', '.'], ['fraction', shown]);
+      const groups = grouped && (!local || integer.length >= local.from || given.useGrouping === 'always' || given.useGrouping === true);
+      for (const group of groups ? integer.replace(/\B(?=(\d{3})+$)/g, ',').split(',') : [integer])
+        parts.push(...parts.length ? [['group', local?.group ?? ',']] : [], ['integer', group]);
+      if (shown) parts.push(['decimal', local?.point ?? '.'], ['fraction', shown]);
       const word = compactSteps[given.compactDisplay ?? 'short'][step];
       if (word) parts.push(...word[0] === ' ' ? [['literal', ' ']] : [], ['compact', word.trim()]);
       return around(parts, !/[1-9]/.test(integer + shown));
@@ -194,7 +237,7 @@
     const shownParts = value => {
       const parts = partsOf(value);
       if (unit && !units[unit]) markFormat('option', 'NumberFormat');
-      if (!foreign || !sameDigits.test(language) || !/^\d{1,3}$/.test(textOfParts(parts))) mark();
+      if (!local && (!foreign || !sameDigits.test(language) || !/^\d{1,3}$/.test(textOfParts(parts)))) mark();
       return parts;
     };
     own.format = value => textOfParts(shownParts(value));
@@ -202,7 +245,8 @@
     own.formatRangeToParts = (start, end) => {
       let from = shownParts(start);
       const to = shownParts(end), [first, last] = [textOfParts(from), textOfParts(to)];
-      if (first === 'NaN' || last === 'NaN') throw new RangeError('range needs numbers');
+      mark();  // Each language joins a range in its own way.
+      if (first.includes('NaN') || last.includes('NaN')) throw new RangeError('range needs numbers');
       if (first === last) return listed([['approximatelySign', '~'], ...to]).map(part => ({ ...part, source: 'shared' }));
       if (unit) from = from.filter(([type, text]) => type !== 'unit' && text !== ' ');
       return rangeParts(from, matches(/^[\d.,]+$/, textOfParts(from)) && (unit || matches(/^[\d.,]+$/, last)) ? '\u2013' : ' \u2013 ', to);

@@ -16,6 +16,9 @@ from . import (HEAP_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, SCRIP
                WINDOWS_DLL_SHA256)
 from .importmap import resolve
 
+# Promise jobs of one page: a live page used 2,960. An endless loop also ends without it, by work or memory.
+JOB_LIMIT = 5000
+
 
 class NativeError(RuntimeError):
     """Distinguish trusted timing stops, resource refusal, typed fallbacks and script exceptions."""
@@ -75,8 +78,7 @@ _EMPTY_ATTRIBUTES = frozenset('''allowfullscreen allowpaymentrequest async autof
     controls default defer disabled draggable formnovalidate hidden id ismap itemscope loop multiple muted nomodule novalidate
     open playsinline readonly required reversed selected style truespeed'''.split())
 _PLAIN_TEXT = {'script': True, 'style': True, 'title': False, 'textarea': False}  # True: no character has an escape.
-# Text that would end its own script, style or comment would become a part of the page. `<!--` and `<script` would keep the
-# script open to the end of the page. In scripts and JSON, `<\/` is `</` and `\u003c` is `<`.
+# `</script` or `-->` in text would join the page, `<!--` or `<script` keep a script open: `<\/` and `\u003c` do not.
 _ENDS_CODE = re.compile('<(?=/(?:script|style))', re.IGNORECASE)
 _OPENS_CODE = re.compile('<(?=script)', re.IGNORECASE)
 _ENDS_COMMENT = re.compile('((?:^-?|--!?))>')
@@ -773,11 +775,11 @@ class Context:
         return '<!DOCTYPE %s>' % ' '.join(parts)
 
     def jobs(self):
-        """Drain jobs within a cumulative 2,000-job lifetime allowance."""
+        """Drain jobs within the lifetime allowance of `JOB_LIMIT`."""
         self._begin()
         count = 0
         while self.lib.JS_IsJobPending(self.runtime):
-            if self.job_count >= 2000:
+            if self.job_count >= JOB_LIMIT:
                 raise NativeError('native job count exceeded', resource=True, fallback='jobs')
             context = _PTR()
             state = self.lib.JS_ExecutePendingJob(self.runtime, ctypes.byref(context))

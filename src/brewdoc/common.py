@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from itertools import accumulate, chain, groupby
 from operator import attrgetter
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 from xml.parsers import expat
 
 MARKDOWN_SCHEMA = "brewdoc.markdown/2"
@@ -698,6 +698,21 @@ def _url_target(target: str) -> str:
     return _ENTITY_RE.sub("&amp;", quote(target, safe=_URL_SAFE))
 
 
+def _joined_url(base: str, address: str) -> str:
+    """Join without an empty query or fragment on every Python: 3.12 and 3.13 drop them, 3.14 keeps both."""
+    if not base or not address:
+        return base or address
+    if address[:2] in ("?", "?#"):
+        # `?` asks for the page without its query, but Python 3.12 and 3.13 keep the one of the base.
+        base, address = base.partition("#")[0].partition("?")[0], "#" + address[2:]
+    url = urljoin(base, address)
+    if urlsplit(url).scheme != urlsplit(base).scheme:
+        return url
+    head, _, fragment = url.partition("#")
+    path, _, query = head.partition("?")
+    return path + "?" * bool(query) + query + "#" * bool(fragment) + fragment
+
+
 def _link_target(source: str | None) -> tuple[str, str | None]:
     """Classify a decoded destination without fetching or activating it."""
     if not source:
@@ -1252,6 +1267,11 @@ def _note_blocks(number: int, blocks: list[tuple]) -> list[tuple]:
     return [opening, *((kind, payload, pad + "".join(prefix)) for kind, payload, *prefix in blocks)]
 
 
+def _common_start(one: str, other: str) -> str:
+    """Return the characters with which both texts start."""
+    return one[:next((index for index, pair in enumerate(zip(one, other)) if pair[0] != pair[1]), min(len(one), len(other)))]
+
+
 # A heading line of `_source_lines`, also behind a list marker; escaped source text never starts this way.
 _HEADING_LINE = re.compile(r"( *(?:(?:[-*]|[0-9]+[.)]) )?)(#{1,9}) ")
 
@@ -1294,7 +1314,7 @@ def _render_units(kind: str, units: list[tuple[int, str, list[tuple]]],
             prefix = rest[0] if rest else ""
             indent = _markdown_bytes(prefix) if bounded else 0
             if block_kind == "end":
-                shared = posixpath.commonprefix([shared, prefix])
+                shared = _common_start(shared, prefix)
                 continue
             if block_kind == "anchor":
                 if (not isinstance(payload, str)
@@ -1334,7 +1354,7 @@ def _render_units(kind: str, units: list[tuple[int, str, list[tuple]]],
                 out.append("")
                 size += 1 if bounded else 0
             if blank is not None:
-                out[blank] = posixpath.commonprefix([shared, prefix]).rstrip()
+                out[blank] = _common_start(shared, prefix).rstrip()
                 size += len(out[blank]) if bounded else 0
             for line in chain.from_iterable(entry.split("\n") for entry in rendered):
                 if generated and (match := _HEADING_LINE.match(line)):

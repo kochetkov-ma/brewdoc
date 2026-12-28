@@ -22,13 +22,19 @@ FILLED = CONTACT.replace("></div>", "><p>Kettle 25 EUR</p></div>")
 FILL = "document.querySelector('div').innerHTML='<p>Kettle 25 EUR</p>';"
 SCRIPT = "<script src=/app.js></script>"
 UNSURE = "content_not_confirmed"
+SHELF = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p>%s</main>"
+BUSY = "<section aria-busy=true aria-hidden=true>Cargando</section>"
 OUTDATED = "<h1>Your browser is unsupported, sorry.</h1><p>Use a recent version of Firefox.</p>"
 KEPT, DOUBT = ("static", "static_html", [], CONTACT_TEXT), ("partial", "static_html", [UNSURE], CONTACT_TEXT)
 
 
 def document(body):
-    """Return a whole page around one body."""
-    return "<!doctype html><html><head><title>T</title></head><body>%s</body></html>" % body
+    """Return a whole page around one body. What stands before a `</head>` in it belongs to the head."""
+    head, _end, body = body.rpartition("</head>")
+    return "<!doctype html><html><head><title>T</title>%s</head><body>%s</body></html>" % (head, body)
+
+
+HEAD_LINK = "<noscript><a href=https://consent.test/>Cookie Consent by Example</a></noscript></head><app-root>%s</app-root>"
 
 
 def read(monkeypatch, body, answers=None, mode="implicit", **options):
@@ -60,8 +66,11 @@ def test_short_page_keeps_its_text_whatever_the_engine_reports(monkeypatch, scri
 def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
     # GIVEN short pages, each with what its scripts made of it and how they ended
     place, link = "<div class=list></div>", "<p>See <a href=%s>the fares</a>.</p><div class=list>%s</div>"
+    few = "<main><p>Museum closed until spring</p><div id=more></div></main>"
     table = {
         "filled": (CONTACT, FILLED, {}, ("settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
+        "filled beside a noscript in the head": (HEAD_LINK % "", HEAD_LINK % "<p>Kettle 25 EUR</p>", {}, (
+            "settled", "javascript_dom", [], PRICE.strip())),
         "nothing added": (CONTACT, CONTACT, {}, KEPT), "failed": (CONTACT, CONTACT, {"errors": ["script_execution_failed"]}, (
             "partial", "static_html", ["script_execution_failed", UNSURE], CONTACT_TEXT)),
         "failed after filling": (CONTACT, FILLED, {"errors": ["script_execution_failed"]}, (
@@ -73,6 +82,20 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
         "label under a text": (CONTACT, FILLED.replace("</p></div>", "</p><p>Loading...</p></div>"), {}, (
             "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE + "\n\nLoading...")),
         "old browser": (CONTACT, OUTDATED, {}, DOUBT),
+        "few words outgrown": (few, "<main><p>Loja</p>%s</main>" % ("<p>Kettle 25 EUR</p>" * 40), {}, (
+            "partial", "javascript_dom", [UNSURE], "Loja" + PRICE * 40)),
+        **{name: (few, "<main>%s</main>" % text, {}, ("partial", "static_html", [UNSURE], "Museum closed until spring")) for name, text in {
+            "few words for consent": "<p>We use cookies to improve this site. Accept or reject them.</p>" * 12,
+            "few words for a login": "<h1>Login</h1><p>%s</p><input type=password>" % ("word " * 120),
+            "few words for a sign in": "<p>Sign in to go on.</p><p>%s</p>" % ("word " * 120),
+            "few words for an error": "<h1>Something went wrong</h1><p>%s</p>" % ("word " * 120)}.items()},
+        "shelf that still loads": (SHELF % BUSY, SHELF % BUSY, {}, DOUBT),
+        "shelf filled": (SHELF % BUSY, SHELF % "<p>Kettle 25 EUR</p>", {}, ("settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
+        "one of two shelves filled": (SHELF % (BUSY * 2), SHELF % ("<p>Kettle 25 EUR</p>" + BUSY), {}, (
+            "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE)),
+        "spinner switched off by a class": (SHELF % BUSY, SHELF % (
+            "<p>Kettle 25 EUR</p><style>.off{display:none}</style>" + BUSY.replace("<section", "<section class=off")), {}, (
+                "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "link lost": (link % ("/a.pdf", ""), link % ("'javascript:void(0)'", "New"), {}, (
             "partial", "static_html", [UNSURE], "See [the fares](https://site.test/a.pdf).")),
         "closed answer": ("<details><summary>How long?</summary><p>30 days.</p></details>" + place,
@@ -88,6 +111,53 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
     found, expected = outcomes(table, run_page)
     # THEN scripts may add text, but every static line stays, and doubt is named
     assert found == {name: ((0, *result), []) for name, result in expected.items()}, "a short page must keep the text it had"
+
+
+VH = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"
+HEADING = "<h1 style='%s'>Contacts</h1>" % VH
+CHART = "<table style='%s'><tr><th>Year</th></tr><tr><td>2027</td></tr></table><canvas></canvas>" % VH
+KEPT_TEXTS = {
+    "named icon link": (HEADING + '<a href="/fares.pdf" aria-label="Fares 2027"><img src=i.png></a>',
+                        "# Contacts\n\n[Fares 2027](https://site.test/fares.pdf)"),
+    "picture title": ("<a href=/f.pdf><svg><title>Fares</title></svg></a>", "[Fares](https://site.test/f.pdf)"),
+    "icon link named for screen readers": ("<a href=/f.pdf><svg></svg><span style='%s'>Fares</span></a>" % VH,
+                                           "[Fares](https://site.test/f.pdf)"),
+    "data of a chart": (CHART, "| Year |\n| --- |\n| 2027 |"),
+    "heading beside a picture without a name": (HEADING + "<img src=i.png>", "# Contacts"),
+    "heading beside a film": (HEADING + "<video src=f.mp4></video>", "# Contacts"),
+    "heading beside a form": (HEADING + "<form><input name=q></form>", "# Contacts"),
+    "box that a style sheet widens": ("<style>.v{width:auto!important}</style><div class=v style='%s'>Lisbon</div>" % VH, "Lisbon"),
+    "link of a noscript in the head": (HEAD_LINK % "", "[Cookie Consent by Example](https://consent.test/)"),
+    "title in the body": ("<nav>Home</nav><title>Film 7</title>", "Film 7")}
+SEEN = {"named icon link", "picture title", "icon link named for screen readers"}
+
+
+@pytest.mark.parametrize("ending", ["nothing", "blank", "failed", "captcha", "notice", "too deep", "engine missing", "engine broken", "engine error"])
+def test_text_that_no_browser_shows_never_ends_in_a_refusal(monkeypatch, ending):
+    # GIVEN readable pages whose text is only for screen readers, and scripts or an engine that bring nothing better
+    after = {"blank": "<div></div>", "captcha": "<form action=/checkcaptcha></form>", "notice": "<h1>Something went wrong</h1>",
+             "too deep": "<div>" * 300 + "Fares"}
+    broken = {"engine missing": lambda: htmljs.JSUnavailableError("JS runtime unavailable"),
+              "engine broken": lambda: BrewdocError("engine identity differs")}
+
+    def run_page(body):
+        """Return what Auto publishes."""
+        played(monkeypatch, document(after.get(ending, body + SCRIPT)),
+               **{"errors": ["script_resource_failed"]} if ending == "failed" else {})
+        if ending in broken:
+            monkeypatch.setattr(htmljs, "_check_runtime", failing(broken[ending]))
+        if ending == "engine error":
+            monkeypatch.setattr(htmljs, "render", failing(lambda: BrewdocError("worker failed")))
+        (code, state, kind, errors, text), _calls = read(monkeypatch, body + SCRIPT)
+        return code, kind, text, state, UNSURE in errors
+
+    # WHEN Auto converts each
+    found, texts = outcomes(KEPT_TEXTS, run_page)
+    # THEN the text of 0.13.0 stands, with a doubt unless something else on the page is seen
+    assert {name: row[:3] for name, row in found.items()} == {
+        name: (0, "static_html", text) for name, (_body, text) in KEPT_TEXTS.items()}, "unseen text must not cost the page"
+    assert {name: row[3:] for name, row in found.items() if name not in SEEN} == dict.fromkeys(
+        KEPT_TEXTS.keys() - SEEN, ("partial", True)), "the reader must learn that something may be missing"
 
 
 def test_requests_of_a_short_page_decide_whether_its_text_is_certain(monkeypatch):
@@ -256,8 +326,8 @@ def test_insecure_page_may_use_insecure_scripts(monkeypatch):
 REFUSED_TARGETS = {
     "https://127.0.0.1/x": ("dns", "https://127.0.0.1/x", True),
     "https://169.254.169.254/latest/": ("dns", "https://169.254.169.254/latest/", True),
-    "https://site.test:8080/x": ("url", "https://site.test:8080/x", False),
-    "https://user:secret@site.test/x": ("url", "https://site.test/x", False)}
+    "https://site.test:8080/x": ("ancillary_transport_failed", "https://site.test:8080/x", False),
+    "https://user:secret@site.test/x": ("ancillary_transport_failed", "https://site.test/x", False)}
 
 
 def refused_target(monkeypatch, target, **answers):

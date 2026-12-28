@@ -319,6 +319,12 @@ REFUSED = {
     "malformed disposition": ("/a", (OCTET, ("Content-Disposition", MALFORMED_DISPOSITION)), pdf_bytes, "media",
         "URL content disposition refused", "html"),
     "xml": ("/a", (typed("application/xml"),), lambda path: HTML, "media", "URL content type refused: application/xml", "html"),
+    "polish under an unknown charset": ("/a", (typed("text/html; charset=windows1250"),),
+        lambda path: "<p>Koszt: 5 zł, cześć</p>".encode("cp1250"), "encoding", "URL html encoding refused", "html"),
+    "greek under an unknown charset": ("/a", (typed("text/html; charset=windows1253"),),
+        lambda path: "<p>Καλημέρα κόσμε</p>".encode("cp1253"), "encoding", "URL html encoding refused", "html"),
+    "utf-16 under an unknown charset": ("/a", (typed("text/html; charset=utf16"),),
+        lambda path: "<p>Fares</p>".encode("utf-16-le"), "encoding", "URL html encoding refused", "html"),
     "broken shift jis": ("/a", (typed("text/html; charset=shift_jis"),), lambda path: b"<p>\x81</p>", "encoding",
         "URL html encoding refused", "html"),
 }

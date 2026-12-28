@@ -99,6 +99,8 @@ REASONS = {
     "JavaScript limit or safety rule stopped the page": _NO_SCRIPTS,
     "JavaScript capture failed": _NO_SCRIPTS,
     "URL page has no readable text": "The page is empty, or holds only menus, forms or images without a description.",
+    "URL page has no readable text and its script opens another address: %s":
+        "BrewDoc does not follow that step by itself. Convert the other address if you trust it.",
     "URL page has no readable text without its scripts": "Retry with --render-js always.",
 }
 _STATUSES = {
@@ -164,6 +166,8 @@ def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) 
     """Name a listed cause and its next step; any other text, such as a system message, shows only its stage.
     `scripts` tells that the page's own scripts caused the refusal."""
     cause = getattr(error, "cause", str(error)) if isinstance(error, BrewdocError) else ""
+    if stage == "conversion" and cause and cause not in REASONS:
+        return conversion_refusal(cause)
     reason = str(error)
     if cause and cause not in REASONS and stage in _ENGINE:
         reason = cause = _ENGINE[stage].get(cause, _ENGINE[stage][""])

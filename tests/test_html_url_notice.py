@@ -7,7 +7,7 @@ from brewdoc._urljs.causes import cause
 from table_contract import outcomes
 from test_html import supported_html
 from test_html_url import because, page_hop, serve
-from test_html_url_primary import URL, shown
+from test_html_url_primary import LOGIN, URL, shown
 
 pytestmark = supported_html
 
@@ -29,6 +29,11 @@ CHOICES = "".join("<h3>%s cookies</h3><p>These cookies are set by our site and b
                   for name in ("Necessary", "Statistics", "Marketing", "Preference", "Media", "Chat"))
 LINKS = "".join('<p><a href="/%s">%s</a></p>' % (name, name)
                 for name in ("Install", "Usage", "Files", "Options", "Limits", "Errors", "Changes"))
+
+UNSEEN = '<div style="position:absolute;width:1px;height:1px;overflow:hidden"><h1>Videos</h1><p>A platform for our videos</p></div>'
+APP = '<script src="/app.js"></script>'
+TRAMS = "<h1>Trams</h1><p>%s</p>" % ("The tram to the harbour is closed today. " * 9)
+BOX = UNSEEN[:UNSEEN.index("<h1>")] + "<h1>Station nine opens daily at eight for all pear boats</h1></div>"
 
 NOTICES = {
     "error, footer and consent line": (ALERT + '<a href="/">Go back to Home Page</a>' + FOOTER
@@ -122,14 +127,45 @@ def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(mon
 @pytest.mark.parametrize("before,after,result", [
     ("<h1>Fares</h1><p>One day costs 7 EUR.</p>", ALERT, (0, "partial", "static_html")),
     ('<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % ("Trams run daily. " * 20)
-     + SHELL, BANNER.replace("<p>", "<p>%s" % ("You may accept or decline each of our cookies. " * 20)), (0, "partial", "embedded_data"))], ids=["readable page", "shell with a summary"])
+     + SHELL, BANNER.replace("<p>", "<p>%s" % ("You may accept or decline each of our cookies. " * 20)), (0, "partial", "embedded_data")),
+    (UNSEEN + APP, "<h1>Trams</h1><p>Closed today.</p>", (0, "partial", "static_html")),
+    (UNSEEN + APP, "<h1>Videos</h1><p>A platform for our videos</p><p>Closed today.</p>", (0, "settled", "javascript_dom")),
+    (UNSEEN + APP, TRAMS, (0, "settled", "javascript_dom")),
+    (UNSEEN + APP, TRAMS + "<div hidden>%s</div>" % LOGIN, (0, "settled", "javascript_dom")),
+    (UNSEEN + APP, "<p>%s</p>" % ("\u6e21\u8239\u4e5d\u70b9\u51fa\u53d1\u3002" * 26), (0, "settled", "javascript_dom")),
+    *((UNSEEN + APP, after, (0, "partial", "static_html")) for after in (
+        "<h1>Login</h1>" + LOGIN, "<p>%s</p>" % ("Enter the name and the password of your account. " * 8) + LOGIN, "<h1>Something went wrong</h1><p>Our team was told about it.</p>",
+        "<h1>Your privacy</h1><p>We use cookies to remember your choice. You can accept or decline them.</p>")),
+    ('<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % ("Trams run daily. " * 20)
+     + UNSEEN + APP, "<h1>Login</h1>" + LOGIN, (0, "partial", "embedded_data"))
+], ids=["readable page", "shell with a summary", "unseen text, other words", "unseen text, its words and more", "unseen text, content",
+        "unseen text, content and hidden login", "unseen text, Chinese content",
+        "unseen text, login", "unseen text, long login", "unseen text, error", "unseen text, cookie page",
+        "unseen text and a summary, login"])
 def test_notice_never_replaces_what_the_page_held(monkeypatch, before, after, result):
     # GIVEN a page that held text before its scripts showed a notice alone
-    body = before if "root" in before else '<div id="list"></div>%s<script src="/app.js"></script>' % before
+    body = before if "/app.js" in before else '<div id="list"></div>%s<script src="/app.js"></script>' % before
     # WHEN it is converted with its scripts
     found = shown(monkeypatch, body, after, mode="auto")[:3]
     # THEN the text that the page held is the result
     assert found == result, "a notice after scripts may not cost the text from before"
+
+
+def test_few_other_words_never_replace_text_that_no_browser_shows(monkeypatch):
+    # GIVEN an application root whose heading only screen readers get, and scripts that put a short text in its place
+    heading = "# Station nine opens daily at eight for all pear boats\n"
+    texts = ("Page not found", "Access denied", "This content is not available in your region.", "Please verify you are a human.",
+             "Bitte melden Sie sich an.", "We are down for maintenance.", "We value your privacy. We and our partners store data on your device.")
+    table = {text: ("<p>%s</p>" % text, (0, "partial", "static_html", ["content_not_confirmed"], heading)) for text in texts}
+    table["login button"] = "<h1>Welcome back</h1><button>Log in</button>", table[texts[0]][1]
+    text = ("Trams run daily. " * 20).strip()
+    table["summary"] = ("<h1>Page not found</h1>", '<script type="application/ld+json">{"@type": "Article", "articleBody": "%s"}</script>' % text,
+                        (0, "partial", "embedded_data", ["javascript_required"], text + "\n"))
+    # WHEN each is converted in the default mode
+    found, expected = outcomes(table, lambda after, head="": shown(
+        monkeypatch, '%s<div id="root">%s</div>%s' % (head, BOX, APP), '<div id="root">%s</div>%s' % (after, APP), mode="auto"))
+    # THEN the heading or the longer summary of the page stays, and the receipt names the doubt
+    assert found == expected, "a short page may be a barrier in words that no list knows"
 
 
 def test_loading_text_makes_a_page_partial_if_its_scripts_never_started(monkeypatch):

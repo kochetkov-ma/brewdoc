@@ -76,6 +76,35 @@ def test_base_node_members_act_as_the_members_of_the_node():
     assert (found, captured["capture_status"]) == (expected, "settled"), "a base member must not answer empty or drop a change"
 
 
+SYMBOL_KEYS = """'use strict';const el=document.createElement('p');el.style.color='red';el.dataset.a='1';el.title='t';
+const own=%s,key=Symbol('mark'),seen=[own[key],key in own];own[key]=7;seen.push(own[key],key in own);
+seen.push(delete own[key],own[key],key in own);out([seen,%s])"""
+KEPT = {
+    "style": ("el.style", "[`${own}`,[].concat(own).length,el.outerHTML]",
+              ["color:red", 1, '<p title="t" data-a="1" style="color:red"></p>']),
+    "computed": ("getComputedStyle(el)", "own.color", "red"),
+    "dataset": ("el.dataset", "[{...own},el.getAttributeNames()]", [{"a": "1"}, ["title", "data-a", "style"]]),
+    "attributes": ("el.attributes", "own.length", 3),
+    "class-list": ("el.classList", "[...own]", []),
+    "svg-class": ("document.createElementNS('http://www.w3.org/2000/svg','g').className", "own.baseVal", ""),
+    "node-list": ("el.childNodes", "own.length", 0),
+    "storage": ("localStorage", "[own.length,Object.keys(own)]", [0, []]),
+    "window": ("document.defaultView", "own===window", True),
+}
+
+
+def test_symbol_keys_act_as_on_a_plain_object():
+    # GIVEN objects that turn text keys into styles, attributes or stored data
+    table = {name: (SYMBOL_KEYS % (own, rest), [[None, False, 7, True, True, None, False], kept])
+             for name, (own, rest, kept) in KEPT.items()}
+    # WHEN page code reads, tests, writes and deletes a symbol key, as Vue does with each object that it watches
+    captured, found, expected = answers(table)
+    # THEN the key belongs to that object alone and no style, attribute or stored text changes
+    assert (found, captured["errors"]) == (
+        expected, [{"category": name, "resource_url": None} for name in ("inline_style_only", "ephemeral_storage_only")]), \
+        "a symbol key must neither throw nor reach the page tree"
+
+
 def test_page_that_never_stops_inserting_styles_does_not_look_complete():
     # GIVEN a page that answers each loaded style with one more
     source = ("<html><body><p>Porto 25</p><script>const add=()=>{const l=document.createElement('link');l.rel='stylesheet';"

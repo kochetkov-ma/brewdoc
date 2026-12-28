@@ -16,17 +16,17 @@ import time
 import zlib
 from pathlib import Path
 from multiprocessing.connection import Connection
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from ._html_encoding import _decode_bytes
-from .common import BrewdocError
+from .common import BrewdocError, _joined_url
 from ._standalone import child_command
 from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE,
                      THREAD_STACK, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
-from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
-                         URLSyntaxError, URLTimeoutError, _header, _refused_header, _remaining, _script_kind,
+from ._urlpolicy import (_SEARCH_CONTENT_TYPE, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+                         URLSyntaxError, URLTimeoutError, _header, _names_nobody, _refused_header, _remaining, _script_kind,
                          _search_body, _stored_writes, _validate_url)
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
@@ -372,13 +372,21 @@ def _guarded_call(function, *, protect=False, probe=False):
 def _page_url(base_url, value):
     """Resolve one page-controlled URL; None when unparseable or non-HTTP(S), like a browser network error."""
     try:
-        url = urljoin(base_url, value)
+        url = _joined_url(base_url, value)
         return _validate_url(url) if urlsplit(url).scheme in ('http', 'https') else None
     except (ValueError, URLSyntaxError):
         return None
     except URLPolicyError as exc:
         exc.acquisition_stage, exc.resource_url = 'url', url
         raise
+
+
+def _refused_url(base_url, value):
+    """Resolve the address of a failed request for the receipt, also when its host or port was refused."""
+    try:
+        return _page_url(base_url, value)
+    except URLPolicyError as exc:
+        return exc.resource_url
 
 
 def _validated_route(value: str, document_url: str) -> str:
@@ -411,7 +419,12 @@ def _host_response(request, fetch, document_url, base_url):
                         ('body_present', 'xhr', 'with_credentials', 'headers_conflict'))
                  or request['body_present'] is not True or type(request.get('url')) is not str):
         raise URLPolicyError('JS search request IPC invalid')
-    url = _page_url(base_url, str(request.get('url', '')))
+    try:
+        url = _page_url(base_url, str(request.get('url', '')))
+    except URLPolicyError:
+        if post:
+            raise
+        url = None  # A refused port or host fails only this request, like a network error.
     kind = request.get('kind', 'api')
     if kind not in ('script', 'module', 'api'):
         raise URLPolicyError('JS unknown host request kind refused')
@@ -429,6 +442,7 @@ def _host_response(request, fetch, document_url, base_url):
         if post:
             raise URLPolicyError('JS search header IPC invalid')
         return {'error': 'request_headers_unsupported'}
+    headers = {key: value for key, value in headers.items() if not _names_nobody(key, value)}
     cross = _origin(url) != _origin(document_url)
     normalized = {key.lower(): value for key, value in headers.items()}
     if post:
@@ -436,13 +450,14 @@ def _host_response(request, fetch, document_url, base_url):
             return {'error': 'request_options_unsupported'}
         if any(type(value) is not str for value in headers.values()):
             raise URLPolicyError('JS search header IPC invalid')
+        # Any other POST is refused for its body, whatever its headers are.
+        if _search_body(url, _origin(document_url), request['body'], _SEARCH_CONTENT_TYPE) is None:
+            return {'error': 'request_options_unsupported'}
         if (request['headers_conflict'] or len(normalized) != len(headers)
                 or set(normalized) - {'accept', 'content-type'}
-                or normalized.get('content-type') != 'application/x-www-form-urlencoded'
+                or normalized.get('content-type') != _SEARCH_CONTENT_TYPE
                 or ('accept' in normalized and normalized['accept'] not in ('*/*', 'application/json, text/plain, */*'))):
             return {'error': 'request_headers_unsupported'}
-        if _search_body(url, _origin(document_url), request['body'], normalized['content-type']) is None:
-            return {'error': 'request_options_unsupported'}
     elif len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:
         return {'error': 'request_headers_unsupported'}
     if cross and request.get('mode') == 'same-origin':
@@ -637,7 +652,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     parent_error_count += 1
                     if len(parent_errors) < 20:
                         parent_errors.append({'category': response['error'], 'resource_url':
-                                              _page_url(request_base, str(request.get('url', '')))})
+                                              _refused_url(request_base, str(request.get('url', '')))})
                 if timing_stop:
                     response = {'timing': True}
                 tell(response)
@@ -670,7 +685,9 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                                   error_count=parent_error_count + result['error_count'])
                 return result
             elif message.get('kind') == 'error':
-                fullest = message.pop('fullest', None)
+                fullest, left = message.pop('fullest', None), message.pop('left', None)
+                if not isinstance(left, str | None):
+                    raise BrewdocError('JS resource capture invalid')
                 if fullest is not None:
                     _validate_page(fullest, final_url)
                 stop = next((name for wire, name in _FALLBACKS.items() if message == {'kind': 'error', 'cause': wire}), None)
@@ -679,10 +696,10 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     raise BrewdocError('JS resource execution refused')
                 reported = fallback = True
                 if asked:
-                    quota.fullest = fullest
+                    quota.fullest, quota.left = fullest, left
                     raise quota
                 return _initial_capture(source, soft_window, parent_errors, parent_error_count, stop) | (
-                    {'fullest': fullest} if fullest else {})
+                    {'fullest': fullest} if fullest else {}) | ({'left': left} if left else {})
             else:
                 raise BrewdocError('JS resource IPC kind invalid')
     finally:
@@ -755,12 +772,13 @@ def _validate_page(page, document_url):
 
 def _validate_capture(result, soft_window, document_url=None):
     """Refuse malformed child metadata before the receipt consumes it."""
+    from ._urljs.native import JOB_LIMIT
     _validate_page(result, document_url)
     required = {'html', 'capture_status', 'first_cause', 'errors', 'error_count', 'pending', 'counts',
-                'engine', 'dom_bundle', 'soft_window_seconds', 'unsupported', *{'route_url', 'fullest'} & set(result)}
+                'engine', 'dom_bundle', 'soft_window_seconds', 'unsupported', *{'route_url', 'fullest', 'left'} & set(result)}
     if 'fullest' in result:
         _validate_page(result['fullest'], document_url)
-    if set(result) != required:
+    if set(result) != required or not isinstance(result.get('left', ''), str):
         raise BrewdocError('JS resource capture metadata invalid')
     valid = type(result['capture_status']) is str and result['capture_status'] in ('settled', 'partial')
     valid = valid and result['engine'] == _ENGINE and result['dom_bundle'] == _DOM_BUNDLE
@@ -785,7 +803,7 @@ def _validate_capture(result, soft_window, document_url=None):
     valid = valid and type(pending['promises']) is int and 0 <= pending['promises'] <= 2000000
     counts = result['counts']
     valid = valid and isinstance(counts, dict) and set(counts) == {'promise_jobs', 'timer_callbacks'}
-    valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= 2000
+    valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= JOB_LIMIT
     valid = valid and type(counts['timer_callbacks']) is int and 0 <= counts['timer_callbacks'] <= 200
     valid = valid and valid_cause(result['first_cause'])
     valid = valid and (result['capture_status'] != 'settled' or result['error_count'] == 0 and result['first_cause'] is None
@@ -843,9 +861,9 @@ def _worker(channel, parent_pid):
         try:
             timing = isinstance(exc, URLTimeoutError) or isinstance(exc, NativeError) and exc.timing
             fallback = isinstance(exc, NativeError) and exc.fallback
-            fullest = getattr(exc, 'fullest', None) if fallback else None
+            fullest, left = (getattr(exc, name, None) if fallback else None for name in ('fullest', 'left'))
             _send(channel, {'kind': 'error', 'cause': fallback or ('timing' if timing else 'hard'),
-                            **({'fullest': fullest} if fullest else {})})
+                            **({'fullest': fullest} if fullest else {}), **({'left': left} if left else {})})
         except (OSError, BrewdocError):
             pass
     finally:
@@ -903,7 +921,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise')
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def reached_limit():
@@ -916,7 +934,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
                     ('AbortScript', 'Shown', 'Errors', 'Pending', 'Timers', 'Snapshot', 'Route', 'BoundBase', 'Cause',
-                     'Lacks')):
+                     'Lacks', 'Left')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
                 native.call('__smallTask')
@@ -1018,7 +1036,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 size = 0  # Too late or too large to measure, so the reader of the capture decides.
             if 3 * size < most and len(final['html']) + len(fullest['html']) < BYTE_LIMIT:
                 final['fullest'] = fullest  # The page was nearly emptied after it had shown its content.
-            return {**final,
+            left = call('Left')
+            return {**final, **({'left': left} if left else {}),
                     'capture_status': 'partial' if timed or recorded or first or any(pending.values()) or unknown_modules else 'settled',
                     'first_cause': first,
                     'errors': _capture_errors(recorded, _LISTED), 'error_count': len(recorded) + uncounted, 'pending': pending, 'counts': counts,
@@ -1084,7 +1103,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                     response = request({'url': script['src'], 'kind': script['kind'], **binding})
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
-                        failed = _page_url(script_base, script['src']) or ''
+                        failed = _refused_url(script_base, script['src']) or ''
                         ran.setdefault(failed, zlib.compress(b''))
                         call('Note', 'script_error', '', failed)
                         call('ScriptDone', script['index'], 0)
@@ -1196,6 +1215,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 native.recovery_deadline = math.inf
                 try:
                     reached_limit()
+                    exc.left = native.call('__smallLeft')
                 except (NativeError, URLTimeoutError) as unread:
                     raise BrewdocError('JS page limit check failed') from unread
                 exc.fullest = fullest

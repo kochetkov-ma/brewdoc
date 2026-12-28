@@ -69,7 +69,7 @@ ANSWERS = {
     "shell": (page_hop(SHELL), "URL page needs JavaScript; retry with --render-js auto", "--no-render-js"),
     "challenge": (page_hop("<p>Please enable cookies</p>"),
                   "URL captcha or bot challenge refused: generic (HTTP 200)", "save it as .html"),
-    "charset": (ok((("Content-Type", "text/html; charset=x-bogus"),), b"<p>x</p>"), "URL html encoding refused",
+    "charset": (ok((("Content-Type", "text/html; charset=iso-2022-kr"),), b"<p>x</p>"), "URL html encoding refused",
                 "character set"),
     "empty": (page_hop("<body></body>"), "URL page has no readable text", "empty"),
     "base-port": (page_hop('<base href="https://example.com:8080/"><p>Fares</p>'), "URL page base refused",

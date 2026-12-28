@@ -1,11 +1,18 @@
 """Pages that only forward are followed like HTTP redirects, and a page without text is no result."""
 
+import subprocess
+import sys
+
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import _htmldepth, htmljs, htmltext, htmlurl
+from brewdoc._html_runtime import LexborHTMLParser
+from brewdoc._urlpolicy import URLQuotaError
+from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
-from table_contract import outcomes
-from test_html_url import moved, ok, page_hop, pdf_bytes, scripted
+from table_contract import outcomes, refusal
+from test_html_js_content import native_supported
+from test_html_url import JS_SHELL, moved, ok, page_hop, pdf_bytes, played, scripted
 
 SITE = "https://site.test"
 START, NEXT = SITE + "/docs/", SITE + "/docs/next"
@@ -220,6 +227,78 @@ def test_page_nested_too_deeply_refuses_with_the_reason_of_the_converter(monkeyp
                         "conversion")] * 2, "trying again later cannot help"
 
 
+DEEP_PAGES = """
+import pathlib, sys, tempfile
+from brewdoc import htmlurl, service
+
+out = pathlib.Path(tempfile.mkdtemp(dir=sys.argv[1])) / "page.html"
+for unit in sys.argv[2:]:
+    page = "<!doctype html><p>Fares</p>" + unit * 100000
+    htmlurl._request = lambda url, *_args, **_options: {
+        "status": 200, "headers": (("Content-Type", "text/html"),), "body": page.encode(), "entity": page.encode()}
+    out.write_text(page)
+    print(unit, htmlurl._run_url("https://site.test/", render_js=None)[1]["reason"],
+          service.run(out, out.with_suffix(".md"))[1]["reason"].rpartition(": HTML ")[2], sep="|", flush=True)
+"""
+
+
+def test_pages_of_endless_nesting_refuse_at_once_instead_of_ending_the_process(tmp_path):
+    # GIVEN pages of 100,000 open elements: some made the native parser take minutes, templates broke its stack
+    units = ["<template>", "<div>", "<span>", "<b>", "<table><tr><td>", "<svg><g>", "<noscript>", "<ul><li>", "<dl><dd>",
+             "<div><blockquote><ol><li><details>", "<svg><title><template>", "<!--><template>",
+             "<template><col><noframes>"]
+    # WHEN one process of its own converts each as online page and as local file
+    done = subprocess.run([sys.executable, "-c", DEEP_PAGES, str(tmp_path), *units], capture_output=True, text=True,
+                          timeout=60)
+    # THEN the process survives, and every page is refused by the limit of the converter
+    assert (done.returncode, done.stdout.splitlines()) == (
+        0, ["%s|HTML depth limit exceeded: 256|HTML depth limit exceeded: 256" % unit for unit in units]), done.stderr
+
+
+def test_too_deep_state_of_a_page_before_its_last_one_is_only_left_out(monkeypatch):
+    from test_html_url_quotas import raising  # that module imports this one
+
+    # GIVEN an empty page whose scripts showed text inside 600 open elements first
+    wire(monkeypatch, {START: page_hop("<html><body><div id=app></div><script>go()</script></body></html>")})
+    deep, stopped = {"html": STORY + "<template>" * 600}, URLQuotaError("synthetic quota", "storage")
+    stopped.fullest = deep
+    # WHEN they end with a good page, or reach a quota
+    played(monkeypatch, STORY, fullest=deep)
+    ended = htmlurl._run_url(START, render_js="auto", body_only=True)
+    monkeypatch.setattr(htmljs, "render", raising(stopped))
+    limited = htmlurl._run_url(START, render_js="auto", body_only=True)
+    # THEN the good page is converted, and the quota leaves only the empty page
+    assert [(code, receipt["reason"], markdown) for code, receipt, markdown in (ended, limited)] == [
+        (0, CONVERTED, TEXT), (1, JS_SHELL, "")], "a state that cannot be parsed must neither refuse the page nor replace it"
+
+
+def test_only_tags_that_stay_open_count_as_nesting(monkeypatch):
+    # GIVEN flat pages whose tags have no end, or stand in a script, a comment or an attribute
+    rows = {name: (htmltext._check_depth, page * 3000, "no refusal") for name, page in {
+        "paragraphs": "<p>x", "items": "<li>x", "rows": "<table><tr><td>x<tr><td>y</table>", "spans": "<p><span>x",
+        "bold": "<p><b>x", "script": "<script>'<div><template>'</script>", "comment": "<!--<div><template>-->",
+        "attribute": "<a title='<div><template>'>x</a>", "icon": "<svg><title>x</title><path/><style>a<b</style></svg>",
+        "templates": "<template><i>x</i></template>",
+        "drawn": "<p><span>x<svg>" + "<template><desc><template><i></i></template></desc>" * 8 + "</template>" * 8 + "</svg>",
+    }.items()}
+    # and tags that nest only inside a drawing, where each unknown end tag makes the parser walk all of them
+    rows |= {tag: (htmltext._check_depth, "<svg>" + tag * 3000 + "</x>" * 3000, "HTML depth limit exceeded: 256")
+             for tag in ("<input>", "<option>", "<td>")}
+    # and one whose drawing is still open after a harmless part was measured
+    rows["measured"] = (htmltext._check_depth, "<svg><foreignObject>" + "<i><b></i></b>" * 600 + "</foreignObject>"
+                        + "<input>" * 3000 + "</x>" * 3000, "HTML depth limit exceeded: 256")
+
+    def early(page):
+        assert "</x>" not in page, "the parser must never reach the unknown end tags"
+        return LexborHTMLParser(page)
+
+    monkeypatch.setattr(_htmldepth, "LexborHTMLParser", early)
+    # WHEN their depth is checked before the page is parsed
+    # THEN only the drawings are refused
+    actual, expected = outcomes(rows, lambda *row: refusal(*row, error=BrewdocError))
+    assert actual == expected, "only real nesting counts"
+
+
 def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
     # GIVEN an empty page whose script adds nothing
     page = "<html><head></head><body><div></div><script>window.ready=1</script></body></html>"
@@ -230,3 +309,134 @@ def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
     # THEN the settled empty page still refuses, without a hint at scripts
     assert (code, receipt["reason"], markdown, events) == (1, EMPTY, "", ["runtime", START, ("render", page, START)]), \
         "a script run must not hide emptiness"
+
+
+APP = SITE + "/app.js"
+WWW = "https://www.site.test"
+PARTIAL = ". Partial page capture. Some content may be missing."
+OPENS = EMPTY + " and its script opens another address: "
+NAMELESS = {APP: ok((("Content-Type", "text/javascript"),), b"function go(){location.href='/docs/next'}")}
+
+
+def leaving(code, body=""):
+    """Return a page with one linked script whose own script sends the reader elsewhere."""
+    return page_hop("<html><head><script src=/app.js></script><script>%s</script></head><body>%s</body></html>" % (code, body))
+
+
+@native_supported
+def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monkeypatch):
+    # GIVEN pages whose scripts open another address, with and without something to read of their own
+    story = page_hop(STORY)
+    gone = {"status": 404, "headers": (("Content-Type", "text/html"),), "entity": b"gone", "body": b"gone"}
+    note = "<main><p>One moment</p><div id=more></div></main>"
+    long = "<main><p>%s</p><p>Loading...</p></main>" % ("word " * 60)
+    stubs = {"%s/%d" % (SITE, index): leaving("location='/%d'" % (index + 1), note) for index in range(10)}
+    table = {
+        "at once": ({START: leaving("go()"), NEXT: story}, (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        "inline script alone": ({START: page_hop("<script>location.replace('/docs/next')</script>"), NEXT: story},
+                                (0, None, CONVERTED, 1, [START, NEXT])),
+        "inline script beside a label": ({START: page_hop("<p>Loading...</p><script>location='https://other.test/'</script>")}, (
+            0, None, CONVERTED + PARTIAL, 0, [START])),
+        "handler in mixed case": ({START: page_hop("<script src=/app.js></script><body onLoad=go()></body>"), NEXT: story},
+                                  (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        "stopped at a limit": ({START: leaving("go();(function f(){setTimeout(f)})()"), NEXT: story},
+                               (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        "twice": ({START: leaving("go()"), NEXT: leaving("location='/docs/third'"), THIRD: story},
+                  (0, None, CONVERTED, 2, [START, APP, NEXT, APP, THIRD])),
+        "back": ({START: leaving("go()"), NEXT: leaving("location='/docs/'", note.replace("One moment", "The ferry leaves at 9."))},
+                 (0, None, CONVERTED + PARTIAL, 1, [START, APP, NEXT, APP])),
+        "back to an empty page": ({START: leaving("go()"), NEXT: leaving("location='/docs/'")},
+                                  (1, "no_readable_text", EMPTY, 1, [START, APP, NEXT, APP])),
+        "to itself": ({START: leaving("location.reload()")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "only its query": ({START: leaving("location.search='?page=2'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "only its path": ({START: leaving("location.pathname='/docs/next'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "to another site": ({START: leaving("location='https://other.test/a?token=secret'")}, (
+            1, "no_readable_text", OPENS + "https://other.test", 0, [START, APP])),
+        "to a private address": ({START: leaving("location='https://intranet.test/'")}, (
+            1, "no_readable_text", OPENS + "https://intranet.test", 0, [START, APP])),
+        "to a private address by HTTP": ({START: leaving("go()", note), NEXT: moved("https://intranet.test/")}, (
+            0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT, "https://intranet.test/"])),
+        "to its www host and on": ({START: leaving("location='https://www.site.test/a'"), WWW + "/a": leaving("location='https://site.test/docs/next'"),
+                                    WWW + "/app.js": NAMELESS[APP], NEXT: story}, (
+            0, None, CONVERTED, 2, [START, APP, WWW + "/a", WWW + "/app.js", NEXT])),
+        "to its www host and back": ({START: leaving("location='https://www.site.test/a'"), WWW + "/a": leaving("location='%s'" % START),
+                                      WWW + "/app.js": NAMELESS[APP]}, (
+            1, "no_readable_text", OPENS + SITE, 1, [START, APP, WWW + "/a", WWW + "/app.js"])),
+        **{"to " + other: ({START: leaving("location='%s/a?token=secret'" % other)}, (
+            1, "no_readable_text", OPENS + other, 0, [START, APP])) for other in (
+                "https://m.site.test", "https://www.m.site.test", "http://www.site.test")},
+        "to another port of its www host": ({START: leaving("location='https://www.site.test:8443/'")}, (
+            1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "to another site by HTTP": ({START: leaving("go()"), NEXT: moved("https://other.test/story"), "https://other.test/story": story}, (
+            0, None, CONVERTED, 2, [START, APP, NEXT, "https://other.test/story"])),
+        "to a private address by HTTP from an empty page": ({START: leaving("go()"), NEXT: moved("https://intranet.test/")}, (
+            1, "dns", PRIVATE, 2, [START, APP, NEXT, "https://intranet.test/"])),
+        "to plain HTTP": ({START: leaving("location='http://site.test/docs/next'")}, (
+            1, "no_readable_text", OPENS + "http://site.test", 0, [START, APP])),
+        "too long": ({START: leaving("onload=()=>{document.body.innerHTML='<p>The ferry leaves at 9.</p>';location='/'+'a'.repeat(2e7)}")}, (
+            0, None, CONVERTED + PARTIAL, 0, [START, APP])),
+        "eleven stubs": (stubs | {START: leaving("location='/0'")}, (
+            0, None, CONVERTED + PARTIAL, 10, [START, APP, *(url for stub in stubs for url in (stub, APP))])),
+        "to a missing page": ({START: leaving("go()"), NEXT: gone},
+                              (1, "status", "URL HTTP status refused: 404", 1, [START, APP, NEXT])),
+        "to a missing page from a note": ({START: leaving("go()", note), NEXT: gone}, (
+            0, None, CONVERTED + PARTIAL, 0, [START, APP, NEXT])),
+        "from a page with text": ({START: leaving("go()", long), NEXT: story}, (
+            0, None, CONVERTED.replace("1 text", "2 text") + PARTIAL, 0, [START, APP]))}
+    # WHEN plain URL conversion runs their scripts
+    found, expected = outcomes(table, lambda pages: followed(monkeypatch, START, NAMELESS | pages))
+    # THEN only an empty page leads on, by the rules of a redirect, and a failed step costs nothing
+    assert found == expected, "a stub that forwards by script must not pass for the document"
+
+
+HOURS = "<main><table><tr><td>Mon</td><td>9-17</td></tr></table></main>"
+SIGN_IN = "<main><h1>Login</h1><form><p>Your account</p><input type=password></form></main>"
+OLD = "<main><h1>Your browser is not supported</h1><p>Please install another one.</p></main>"
+
+
+@native_supported
+def test_script_never_trades_the_words_of_a_page_for_a_login_or_an_old_browser_page(monkeypatch):
+    # GIVEN short pages with words of their own whose scripts open a page of the same site
+    museum, closed = "<main><p>Museum opens at 9, tickets 12 EUR, tram 4.</p></main>", "<main><p>Museum closed until spring</p></main>"
+    wait = "<main><p>You will be redirected in 5 seconds</p></main>"
+    kept, both = ("partial", 0, "Museum closed until spring"), [START, APP, NEXT]
+    long, signs = ("The ferry leaves at 9 from the old pier. " * 9).strip(), "\u6e21\u8239\u4e5d\u70b9\u51fa\u53d1\u3002" * 26
+    market, stays = "<h1>Pear market</h1><div id=root></div>", ("partial", 0, "# Pear market")
+    splash = ("<div id=splash>Pear market</div><div id=root></div><script>document.getElementById('splash').remove();"
+              "document.getElementById('root').textContent='Fresh pears and plums'</script>")
+    table = {
+        "numbers": (museum, STORY, ("partial", 0, "Museum opens at 9, tickets 12 EUR, tram 4."), [START, APP]),
+        "numbers beside a note": (museum.replace("</p>", "</p><p>You are being redirected</p>"), STORY,
+                                  ("partial", 0, "Museum opens at 9, tickets 12 EUR, tram 4.\n\nYou are being redirected"), [START, APP]),
+        "table": (HOURS, STORY, ("partial", 0, "| Mon | 9-17 |\n| --- | --- |"), [START, APP]),
+        "login": (closed, SIGN_IN, kept, both), "old browser": (closed, OLD, kept, both),
+        "error": (closed, "<h1>Something went wrong</h1><p>Our team was told about it.</p>", kept, both),
+        "few other words": (closed, STORY, kept, both), "unknown barrier": (closed, "<p>Access denied</p>", kept, both),
+        "its words and more": (closed, "<p>Museum closed until spring 2027</p>", ("partial", 1, "Museum closed until spring 2027"), both),
+        "content": (closed, "<p>%s</p>" % long, ("partial", 1, long), both), "Chinese content": (closed, "<p>%s</p>" % signs, ("partial", 1, signs), both),
+        "content in doubt": (closed, "<p>Museum closed until spring 2027</p><div id=list></div><script src=https://intranet.test/lost.js></script>",
+                             ("partial", 1, "Museum closed until spring 2027"), [*both, "https://intranet.test/lost.js"]),
+        "empty root, login": (market, SIGN_IN, stays, both), "empty root, empty page": (market, "<div></div>", stays, both),
+        "empty root, content": (market, "<p>%s</p>" % long, ("partial", 1, long), both),
+        "empty root, notice without scripts": (market + "<noscript><p>Please enable JavaScript.</p></noscript>", SIGN_IN,
+                                               ("partial", 0, "# Pear market\n\nPlease enable JavaScript."), both),
+        "empty root, only a notice": ("<p>Please enable JavaScript</p><div id=root></div>", SIGN_IN, ("refused", 1, ""), both),
+        "note with a link": ("<main><p>If you are not redirected, <a href=/docs/next>click here</a></p></main>", STORY, ("static", 1, TEXT.strip()), both),
+        "only forwards": (wait, STORY, ("static", 1, TEXT.strip()), both)}
+
+    def follow(body, target):
+        """Return state, hops and text of one start page, and what was requested."""
+        with monkeypatch.context() as patch:
+            seen = wire(patch, NAMELESS | {START: leaving("go()", body.replace("</main>", "<div id=more></div></main>")), NEXT: page_hop(target)})
+            _code, receipt, markdown = htmlurl._run_url(START, render_js="implicit", body_only=True)
+        acquisition = receipt["acquisition"]
+        doubts = [error["category"] for error in acquisition["errors"]].count("content_not_confirmed")
+        return (acquisition["capture_status"], acquisition["redirect_count"], readable_markdown(markdown).strip()), doubts, seen
+
+    rows = {name: (body, target, (state, int(state[0] == "partial"), seen)) for name, (body, target, state, seen) in table.items()}
+    # Words that the script wrote are the last state of the page itself: only its redirect is in doubt.
+    rows["empty root, words of the script"] = splash, SIGN_IN, (("partial", 0, "Fresh pears and plums"), 0, both)
+    # WHEN plain URL conversion runs their scripts
+    found, expected = outcomes(rows, follow)
+    # THEN only a few words give way, only to content, and the receipt names the doubt
+    assert found == expected, "a login page must not replace what the reader came for"

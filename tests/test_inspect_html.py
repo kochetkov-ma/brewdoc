@@ -153,6 +153,7 @@ def data_url(media, payload):
 NESTED_FRAMES = "<p>end</p>"
 for _level in range(3):
     NESTED_FRAMES = '<iframe srcdoc="%s"></iframe>' % html.escape(NESTED_FRAMES, quote=True)
+DEEP_DRAWING = "<svg>" + "<input>" * 3000 + "</x>" * 3000
 IMAGE = b'<img src="data:image/png;base64,AQID">'
 # name: (source, reader, limits, capability, (exhausted limits, coverage of the capability)).
 INTERRUPTED = {
@@ -161,12 +162,15 @@ INTERRUPTED = {
     "frames in frames": (NESTED_FRAMES.encode(), inspect_html, {"nesting": 2}, "actions", (["nesting"], "partial")),
     "data URL": (IMAGE, inspect_html, {"decoded_bytes": len(IMAGE) * 12 + 5}, "attachments",
                  (["decoded_bytes"], "unavailable")),
+    "deep drawing": (DEEP_DRAWING.encode(), inspect_html, {}, "forms", ([], "partial")),
+    "deep drawing in a frame": (b'<iframe srcdoc="%s"></iframe><script>go()</script>' % html.escape(DEEP_DRAWING).encode(),
+                                inspect_html, {}, "scripts", ([], "partial")),
     "open Markdown brackets": (b"[" * 200, inspect_text, {"records": 100}, "links", (["records"], "unavailable")),
 }
 
 
 def test_an_interrupted_inspection_keeps_the_source_and_never_claims_completeness():
-    # GIVEN sources that cannot be decoded or exceed one shared limit
+    # GIVEN sources that cannot be decoded, exceed one shared limit or nest too deeply for a tree
     outcomes = {}
     # WHEN each is inspected
     for name, (source, reader, limits, capability, _expected) in INTERRUPTED.items():

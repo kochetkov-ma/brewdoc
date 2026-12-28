@@ -5,13 +5,14 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from brewdoc import htmltext
-from brewdoc._urlnotice import _AMOUNT, _near_cookies, _read_notice, _text_of
-from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _SPARSE_TEXT_LIMIT, _embedded_snapshot, _main_area, _page_body,
-                              _page_nodes, _page_units, _snapshot)
-from brewdoc.common import BrewdocError
+from brewdoc._urlnotice import (_AGREE, _AMOUNT, _COOKIES, _NOTICE_WORDS, _WORD, _near_cookies, _read_notice,
+                                 _text_of)
+from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
+                              _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
+from brewdoc.common import BrewdocError, new_tally
 
 _MARK = re.compile(r"<\w+>")
 _LETTER = re.compile(r"[^\W\d_]")
@@ -29,6 +30,8 @@ _SHORT = 8
 _GROWTH = 10
 # A summary with more words than this can be a whole article, which a tenth of its words cannot replace.
 _WHOLE = 100
+# A page of a few words is a shell beside one with so many times more. A longer page than this is more than a barrier.
+_OUTGROWN, _BARRIER = 20, 400
 _CODE = frozenset({"code", "pre"})
 # Beside an error message, a title or a part of the program is no content.
 _ASIDE = _CODE | {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -160,9 +163,19 @@ def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: st
     return _lost(before, _page_units(area and section or body, base)[0])
 
 
-def _shell_content(static: str) -> tuple[str, str] | None:
-    """Return what a shell offers without its scripts, and the snapshot kind of that.
-    React may send the content hidden, for a script that only shows it. Else this is the embedded data."""
+def _converts(html: str, final_url: str, route_url: str, sheets) -> bool:
+    """Tell whether conversion of a page after its scripts succeeds and finds something to read."""
+    try:
+        page = _snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route_url)[0]
+        htmltext._html_content(page.decode("utf-8"), new_tally())
+    except BrewdocError:
+        return False
+    return not _lacks_text(page)
+
+
+def _shell_content(static: str, unseen: bool = False) -> tuple[str, str] | None:
+    """Return what a shell offers without its scripts, and the snapshot kind of that: content that React sends hidden,
+    or the embedded data. The page itself stands if it has `unseen` text and the data has fewer words."""
     parser = htmltext.LexborHTMLParser(static)
     if parser.body is not None and "<template" in static:
         htmltext._show_streamed(parser.body)
@@ -170,7 +183,46 @@ def _shell_content(static: str) -> tuple[str, str] | None:
         if sum(len(word) for unit in _page_units(_page_body(page))[0] for word in unit) >= _EMBEDDED_TEXT_LIMIT:
             return page, "initial_html_content_fallback"
     summary = _embedded_snapshot(static)
+    if unseen and (not summary or len(_words(_page_units(_page_body(summary))[0])) < len(
+            _words(_page_units(_page_body(static))[0]))):
+        return static, "static_html"
     return (summary, "embedded_data") if summary else None
+
+
+def shows_barrier(page: bytes, url: str) -> bool:
+    """Tell whether a page stands in the way of content: a notice, an error, a login or a demand for another browser."""
+    notice, rest, errors = _read_notice(page, url)
+    if rest is None or notice:
+        return notice is not None
+    texts = [_text_of(node) for node in rest]
+    text = " ".join(texts)
+    size, hidden = len(_WORD.findall(text)), {}
+    return not text or size <= _BARRIER and bool(
+        errors or any(map(_SIGN_IN.match, texts)) or any(
+            not _inherited(field, hidden, lambda node: htmltext._hidden(node) or None)
+            for field in _page_body(page).css('input[type="password" i]'))
+        or _OLD_BROWSER.search(text)
+        or size <= _NOTICE_WORDS and _COOKIES.search(text) and _AGREE.search(text) and not _AMOUNT.search(text))
+
+
+def readable_words(page: str | bytes) -> list[str]:
+    """Return the words of a page in lower case, without the marks of links, pictures and cells."""
+    return [word.lower() for word in _words(_page_units(_page_body(page))[0]) if not _MARK.fullmatch(word)]
+
+
+def may_replace(page: bytes, url: str, old: Iterable[str]) -> bool:
+    """Tell whether a page may take the place of these words: it holds them all or is no short page, and no barrier."""
+    words = readable_words(page)
+    return ((sum(len(word) + 1 for word in words) >= _SPARSE_TEXT_LIMIT
+             or {word.lower() for word in _words([tuple(old)])} <= set(words)) and not shows_barrier(page, url))
+
+
+def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
+    """Tell whether scripts put content in place of a page of a few words, such as a breadcrumb that they translate."""
+    page, base = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)
+    had = _page_parts(*_snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy()))[0]
+    return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
+            and not shows_barrier(page, route_url))
 
 
 def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:

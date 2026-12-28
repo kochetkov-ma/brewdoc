@@ -57,6 +57,24 @@ def named_blocks(kept, *names):
 LINES = " ".join(["Open daily."] * 30)
 
 
+LONG = "More rain falls in the north of the land"
+EDGES = '<div class="sidebar">Open from May to October</div><footer>The harbour office</footer>'
+
+
+def paragraphs(number, start=0):
+    """Build long paragraphs of about 100 characters that differ, as HTML and as text."""
+    texts = ["Day %d. " % day + " ".join(["It rained in the north."] * 4) for day in range(start, start + number)]
+    return "".join("<p>%s</p>" % text for text in texts), "\n\n".join(texts)
+
+
+def linked_cards(number, headline="More rain in the north"):
+    """Build linked headlines with a picture, as HTML and as text."""
+    card, text = '<div><a href="/%d"><img alt="Rain" src="r.png"><h2>%s %d</h2></a></div>', []
+    for index in range(number):
+        text.append("[![Rain](r.png)](/%d)\n\n#### [%s %d](/%d)" % (index, headline, index, index))
+    return "".join(card % (index, headline, index) for index in range(number)), "\n\n".join(text)
+
+
 def cards(kept, before, card, shown, after="<div>%s</div>" % LINES):
     """Build a row whose main holds four equal linked cards before other text, which stay or are left out."""
     texts = [text for text in (before, *[shown] * 4 * kept, after.split(">")[1].split("<")[0]) if text]
@@ -153,7 +171,13 @@ PAGES = {
         True, 'class="card-footer"', 'class="modal-example"', 'class="lg:pr-[var(--sidebar)] group/sidebar"',
         'class="bg-footer"', 'class="content with-sidebar"', 'class="share-price"', 'class="plan recommended"',
         'class="cookie-recipe"', 'id="social-security" class="chapter"', 'id="related-work"', 'class="informed-consent"', 'id="consent-sdk"',
-        'id="sidebar" class="admonition"', 'class="content right-sidebar"', 'class="service social-media"'),
+        'id="sidebar" class="admonition"', 'class="content right-sidebar"', 'class="service social-media"',
+        'class="backend"', 'class="weekend"', 'class="start-guide"', 'class="more-info"', 'class="about-text"',
+        'class="comp-social-club"', 'class="menu"', 'class="menu-card"', 'class="dropdown-content"', 'class="signature"',
+        'class="navigation-lesson"', 'class="author-guidelines"', 'class="navigation"', 'class="drawer"', 'class="drawer-content"',
+        'class="modal-content"', 'class="cookie-details"', 'class="share-info"', 'class="share-name"', 'class="authors"',
+        'class="author-bio"', 'class="author"', 'class="author-card"',
+        'class="more-related"', 'role="complementary"'),
     "furniture with a compound name": named_blocks(
         False, 'class="share-buttons"', 'class="block post__related-posts"', 'class="sharedaddy sd-sharing-enabled"',
         'class="cookie-banner"', 'id="footerWidgets"', 'id="sidebar-1"', 'class="social_links"', 'class="entry-footer"',
@@ -253,6 +277,46 @@ PAGES = {
     "main with a long menu and one word": (
         '<main><nav>' + '<a href="/m">Menu</a> ' * 40 + '</nav><p>Hi</p></main><p>The story stands beside it</p>',
         "Hi\n\nThe story stands beside it", 2, 0, True),
+    # A block of linked cards follows a longer text or is the content.
+    "linked headlines as entries of a page": (
+        '<main><p>All news</p><div>' + linked_cards(2)[0] + '</div><div>' + LINES + '</div><div>' + LINES + '</div></main>',
+        "All news\n\n" + linked_cards(2)[1] + "\n\n" + LINES + "\n\n" + LINES, 7, 0, False),
+    "linked products above the text about them": (
+        '<main><div>' + linked_cards(2)[0] + '</div>' + paragraphs(6)[0] + '</main>',
+        linked_cards(2)[1] + "\n\n" + paragraphs(6)[1], 10, 0, False),
+    "linked headline below an article": (
+        '<main>' + paragraphs(6)[0] + '<div>' + linked_cards(1)[0] + '</div></main>', paragraphs(6)[1], 6, 0, False),
+    # Teaser rows that stay take no part in the rule that all blocks stay.
+    "furniture below more cards than text": (
+        '<main><h1>Harbour</h1>' + paragraphs(3)[0] + '<div>' + linked_cards(8, LONG)[0] + '</div>' + EDGES + '</main>',
+        "### Harbour\n\n" + paragraphs(3)[1] + "\n\n" + linked_cards(8, LONG)[1], 20, 0, False),
+    "furniture and cards below an article with cards above": (
+        '<main><div>' + linked_cards(6, LONG)[0] + '</div>' + paragraphs(5)[0] + '<div>' + linked_cards(6, LONG)[0] + '</div>'
+        + EDGES + '</main>', linked_cards(6, LONG)[1] + "\n\n" + paragraphs(5)[1], 17, 0, False),
+    # The whole page stands in, with the text of the small main that holds nothing but links.
+    "small main with only links": (
+        '<main><div>' + linked_cards(2)[0] + '</div></main><div>' + paragraphs(3)[0] + '</div>',
+        linked_cards(2)[1] + "\n\n" + paragraphs(3)[1], 7, 0, True),
+    # Blocks that together hold over half of the content all stay.
+    "sidebar and links over half": (
+        '<main>' + paragraphs(4)[0] + '<div class="sidebar">' + paragraphs(3, 4)[0] + '</div><div><a href="/n">'
+        + LINES + '</a></div></main>', paragraphs(7)[1] + "\n\n[" + LINES + "](/n)", 8, 0, False),
+    "comments and links over half": (
+        '<main>' + paragraphs(4)[0] + '<div class="comments">' + paragraphs(3, 4)[0] + '</div><div><a href="/n">'
+        + LINES + '</a></div></main>', paragraphs(7)[1] + "\n\n[" + LINES + "](/n)", 8, 0, False),
+    # Linked headlines that stay count like the blocks that would go.
+    "sidebar and linked headlines over half": (
+        '<main><p>All the news of the day from the harbour</p><div>' + linked_cards(2)[0] + '</div><div class="sidebar"><p>'
+        'The harbour is open from May to October</p></div></main>', "All the news of the day from the harbour\n\n"
+        + linked_cards(2)[1] + "\n\nThe harbour is open from May to October", 6, 0, False),
+    "lists beside the block with the title": (
+        '<main><div><h1>Soup</h1>' + paragraphs(5)[0] + '</div><div><h2>Ingredients</h2><ul><li>Leek</li></ul><h2>Steps</h2>'
+        '<ol><li>Stir</li></ol></div></main>',
+        "### Soup\n\n" + paragraphs(5)[1] + "\n\n#### Ingredients\n\n- Leek\n\n#### Steps\n\n1. Stir", 10, 0, False),
+    "title above a block of chapters": (
+        '<main><h1>Handbook</h1><div>' + ''.join('<section><h1>Chapter</h1>%s</section>' % paragraphs(2, day)[0] for day in (0, 2, 4))
+        + '</div></main>', "### Handbook\n\n" + "\n\n".join("### Chapter\n\n" + paragraphs(2, day)[1] for day in (0, 2, 4)),
+        10, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 

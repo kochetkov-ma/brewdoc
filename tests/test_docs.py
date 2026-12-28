@@ -13,6 +13,7 @@ from brewdoc import _inspection_common, _inspection_mail, _inspection_workbook
 from brewdoc import _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
 from brewdoc import _urlcss, _urljs, _urlpolicy, common, eml, epub, htmljs, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
+from brewdoc._urljs import native
 from brewdoc._vendor import pdfplumber
 from brewdoc.cli import build_parser
 from brewdoc.inspection import readable_projection
@@ -23,9 +24,9 @@ ROOT = Path(__file__).parents[1]
 DOCS, FORMATS = ROOT / "docs", ROOT / "docs/formats"
 REPOSITORY = re.compile(r"https://github\.com/kochetkov-ma/brewdoc/blob/v\d+\.\d+\.\d+/([^)\s]+)")
 # Bytes each page may have, so that it stays readable in one sitting and cheap for a language model.
-SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 14_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
-         "docs/cli.md": 9_000, "docs/receipt.md": 8_500, "docs/python-api.md": 5_000, "docs/web.md": 7_300,
-         "docs/web-javascript.md": 17_000, "docs/web-script-reference.md": 6_000,
+SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 17_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
+         "docs/cli.md": 9_000, "docs/receipt.md": 8_500, "docs/python-api.md": 5_000, "docs/web.md": 7_700,
+         "docs/web-javascript.md": 17_000, "docs/web-script-reference.md": 6_300,
          "docs/limits.md": 6_000, "docs/benchmarks.md": 8_500, "docs/speed.md": 4_000,
          "docs/comparison.md": 6_000, "docs/formats/README.md": 3_000, "docs/formats/html.md": 12_000,
          "docs/formats/pdf.md": 5_900,
@@ -122,8 +123,8 @@ LIMITS = {
                       "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
     "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "%d s" % _urljs.STEP_SECONDS, "45 s",
-                size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK), "2,000", "200", "200", "200",
-                size(_urljs.STORAGE_LIMIT)],
+                size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK),
+                number(native.JOB_LIMIT), "200", "200", "200", size(_urljs.STORAGE_LIMIT)],
     "Inspection report": [size(REPORT["source_bytes"]), size(REPORT["decoded_bytes"]), number(REPORT["records"]),
                           number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"])],
 }

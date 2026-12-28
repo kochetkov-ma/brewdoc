@@ -25,6 +25,7 @@ _NEVER = re.compile(
     r"(?:set-)?cookie2?|authorization|proxy-.*|sec-.*|access-control-.*|host|origin|referer|user-agent|forwarded|"
     r"x-forwarded-.*|x-real-ip|via|connection|keep-alive|content-length|transfer-encoding|upgrade|te|trailer|expect|"
     r"date|dnt|accept-(?:charset|encoding)|x-http-method(?:-override)?|x-method-override")
+_NO_CREDENTIAL = re.compile(r"\s*(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undefined)?\s*", re.I)
 # Values that a browser sends to another site without asking it; every other header needs its permission.
 _LANGUAGE = re.compile(r"[0-9A-Za-z *,.;=-]{0,128}")
 _UNASKED = {"accept": re.compile(r"""[^"():<>?@\[\\\]{}]{0,128}"""), "accept-language": _LANGUAGE,
@@ -103,6 +104,21 @@ def _remaining(deadline: float) -> float:
     return remaining
 
 
+def _plain_path(path: str) -> str:
+    """Remove dot segments, also percent-encoded ones, as the WHATWG URL Standard does for `http`."""
+    if "/." not in path and "/%2" not in path:
+        return path or "/"
+    kept = []
+    for segment in path.split("/")[1:]:
+        name = re.sub("%2e", ".", segment, flags=re.I) if len(segment) <= 6 else segment
+        if name == ".." and kept:
+            kept.pop()
+        if name not in (".", ".."):
+            kept.append(segment)
+    # A dot segment at the end names a folder, so its slash stays.
+    return "/" + "/".join(kept + [""] * (name in (".", "..")))
+
+
 def _validate_url(url: str) -> str:
     """Canonicalize one unambiguous HTTP(S) URL without changing its query values."""
     if (not isinstance(url, str) or not url or len(url.encode("utf-8", "surrogatepass")) > 8192
@@ -135,7 +151,7 @@ def _validate_url(url: str) -> str:
         explicit_port = parts.netloc.rsplit(":", 1)[-1]
         if port is not None and explicit_port != str(expected):
             raise URLPolicyError("URL port refused")
-        return urlunsplit((parts.scheme, host, parts.path or "/", parts.query, parts.fragment))
+        return urlunsplit((parts.scheme, host, _plain_path(parts.path), parts.query, parts.fragment))
     except (ValueError, UnicodeError) as exc:
         raise URLSyntaxError("URL host refused") from exc
 
@@ -157,6 +173,11 @@ def _header(headers: tuple[tuple[str, str], ...], name: str) -> str | None:
                  else "redirect" if name == "location" else "bytes")
         raise _error("URL duplicate %s header refused", stage, URLPolicyError, name)
     return values[0] if values else None
+
+
+def _names_nobody(name: str, value: object) -> bool:
+    """Tell whether a page without a signed-in user sends this: an `Authorization` that is empty or says only `Bearer null`."""
+    return name.lower() == "authorization" and type(value) is str and _NO_CREDENTIAL.fullmatch(value) is not None
 
 
 def _refused_header(headers: dict[str, object]) -> str | None:

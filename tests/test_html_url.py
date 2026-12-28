@@ -290,10 +290,15 @@ def test_valid_url_keeps_its_resource_and_normalizes_only_host_and_default_port(
             "http://example.com:80": "http://example.com/", "https://example.com/a%2Fb?q=a%26b": "https://example.com/a%2Fb?q=a%26b",
             "https://b\u00fccher.example/\u6771\u4eac": "https://xn--bcher-kva.example/\u6771\u4eac",
             "https://[2606:4700:4700::1111]:443/": "https://[2606:4700:4700::1111]/",
-            "https://example.com/" + "a" * 8172: "https://example.com/" + "a" * 8172}
+            "https://example.com/" + "a" * 8172: "https://example.com/" + "a" * 8172,
+            "https://example.com/a/b/../c/./d.js?p=/../x#/./y": "https://example.com/a/c/d.js?p=/../x#/./y",
+            "https://example.com/a/%2E%2e/.%2E/b/%2e": "https://example.com/b/", "https://example.com/a/b/..": "https://example.com/a/",
+            "https://example.com/../..//a//../b/": "https://example.com//a/b/", "https://example.com/.a/..b/...": "https://example.com/.a/..b/...",
+            "https://example.com/%252e%252e/a%2F..%2Fb": "https://example.com/%252e%252e/a%2F..%2Fb",
+            "https://example.com" + "/a" * 1500 + "/.." * 1499: "https://example.com/a/"}
     # WHEN each is validated
     found = {url: htmlurl._validate_url(url) for url in urls}
-    # THEN path, query and fragment stay exact, up to 8,192 bytes
+    # THEN only dot segments go, as in browsers, and all else stays exact, up to 8,192 bytes
     assert found == urls, "normalization must not reinterpret what the reader asked for"
 
 
@@ -309,6 +314,7 @@ def test_unsafe_or_ambiguous_url_is_refused(htmlurl):
             "https://example.com/\nsecret": SYNTAX, "https://example.com/\x00secret": SYNTAX,
             "https://example.com\\@evil.example/": SYNTAX, "https://127.1/": HOST_REFUSED, "https://2130706433/": HOST_REFUSED,
             "https://0177.0.0.1/": HOST_REFUSED, "https://0x7f000001/": HOST_REFUSED, "https://[fe80::1%25en0]/": HOST_REFUSED,
+            "https://example.com:444/a/../b": "URL port refused", "https://u:p@example.com/%2e%2e/": "URL credentials refused",
             "https://example.com/" + "a" * 8173: SYNTAX, "https://example.com/" + "\u00e9" * 4087: SYNTAX}
     found = {}
     # WHEN each is validated
@@ -923,10 +929,11 @@ def test_url_refusal_reports_its_real_stage_and_redacted_failing_url(htmlurl, mo
         "two file names": ({SECRET_URL: ok((OCTET, ("Content-Disposition", 'attachment; filename="a.pdf"'),
                                             ("Content-Disposition", 'attachment; filename="b.pdf"')), b"%PDF-")},
                            ("media", "URL duplicate content-disposition header refused", SECRET_SHOWN, 1, 200, 0)),
-        "unknown charset": (page_as("text/html; charset=x-bogus"), ("encoding", encoding, SECRET_SHOWN, 1, 200, 0)),
         "replacement charset": (page_as("text/html; charset=iso-2022-kr"), ("encoding", encoding, SECRET_SHOWN, 1, 200, 0)),
         "two charsets": (page_as("text/html; charset=utf-8; charset=koi8-r"),
                          ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
+        "two types with charsets": (page_as("text/html; charset=utf-8, text/html; charset=koi8-r"),
+                                    ("encoding", "URL charset declared more than once", SECRET_SHOWN, 1, 200, 0)),
         "eleven hops": (redirect_chain(302), ("redirect", limit % 302, site + "hop10", 11, 302, 10)),
         "eleven hops, last 307": (redirect_chain(307), ("redirect", limit % 307, site + "hop10", 11, 307, 10))}
 
@@ -1217,6 +1224,10 @@ def test_url_receipt_names_the_decoding_charset_and_its_source(htmlurl, monkeypa
     table = {
         "header": ("text/html; charset=koi8-r", word.encode("koi8_r"), ("KOI8-R", "header", PRIVET_HTML)),
         "quoted label": ('text/html; charset="Windows-1251"', word.encode("cp1251"), ("windows-1251", "header", PRIVET_HTML)),
+        "list after the label": ("text/html; charset=windows-1251,utf-8", word.encode("cp1251"), ("windows-1251", "header", PRIVET_HTML)),
+        "unknown label, meta": ("text/html; charset=x-bogus", ('<meta charset="windows-1251">' + word).encode("cp1251"),
+                                ("windows-1251", "meta", PRIVET_META_HTML)),
+        "unknown quoted list": ('text/html; charset="koi8-r,gbk"', word.encode(), ("UTF-8", "default", PRIVET_HTML)),
         "header over meta": ("text/html; charset=windows-1251", ('<meta charset="koi8-r">' + word).encode("cp1251"),
                              ("windows-1251", "header", PRIVET_META_HTML)),
         "meta": ("text/html", ('<meta charset="windows-1251">' + word).encode("cp1251"),
@@ -1268,6 +1279,17 @@ CLOUDFLARE = (
     "<script>window._cf_chl_opt={cType:'managed'};var s=document.createElement('script');"
     "s.src='/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1';document.head.appendChild(s);</script>"
     "</body></html>")
+# https://www.globovision.com/challenge proof of work of BunkerWeb, reduced
+BUNKERWEB_LINK = '<a href="https://www.bunkerweb.io/?utm_campaign=self&amp;utm_source=bwantibot">BunkerWeb</a>'
+BUNKERWEB = (
+    '<!doctype html><html lang="en"><title>Bot Detection</title><main><article><h3>COMPUTING PROOF OF WORK</h3>'
+    "<p>Your browser is solving a small puzzle. No action needed, you will be redirected."
+    '<form method="post" action="/challenge" id="form"><input type="hidden" name="challenge" id="challenge">'
+    '<input type="hidden" name="next" value="/a"></form></article></main><footer><p>This website is protected with '
+    + BUNKERWEB_LINK + "</footer><script>/* solver */</script></html>")
+BUNKERWEB_ARTICLE = (
+    "<html><head><title>BunkerWeb bot detection</title></head><body><article><p>Your browser is solving a small puzzle, says "
+    + BUNKERWEB_LINK + '</p><pre>&lt;input type="hidden" name="challenge"&gt; bwantibot</pre></article></body></html>')
 # https://techora.ru/ generic browser check
 BROWSER_CHECK = (
     '<!doctype html><html lang="ru"><head><meta name="robots" content="noindex,nofollow">'
@@ -1377,6 +1399,8 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
             except BrewdocError:
                 failed.append({"category": "ancillary_transport_failed", "resource_url": address})
             else:
+                if "error" in answer:
+                    failed.append({"category": answer["error"], "resource_url": htmljs._refused_url(final_url, address)})
                 missing = kind != "api" and answer.get("status", 200) >= 400
                 failed += [{"category": "script_resource_failed", "resource_url": None}] * missing
         return {"html": html, "capture_status": "partial" if failed or running else "settled", "errors": failed,
@@ -1392,7 +1416,8 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
      "https://example.com/showcaptcha?cc=[redacted]", "yandex-smartcaptcha",
      CAPTCHA % ("yandex-smartcaptcha", 200), 1, "meta"),
     ({PAGE: page_hop(LOGIN_FORM % "Sign in")}, PAGE, PAGE, "login", LOGIN, 0, "default"),
-], ids=["captcha-behind-a-redirect", "login"])
+    ({PAGE: page_hop(BUNKERWEB)}, PAGE, PAGE, "bunkerweb", CAPTCHA % ("bunkerweb", 200), 0, "default"),
+], ids=["captcha-behind-a-redirect", "login", "proof-of-work"])
 def test_static_page_check_refuses_captcha_challenge_and_login_pages_with_a_plain_reason(
         htmlurl, monkeypatch, hops, final, shown, challenge, reason, redirect_count, charset_source):
     # GIVEN a captcha or login page answered with HTTP 200
@@ -1412,9 +1437,10 @@ def test_non_success_html_names_a_recognized_challenge_and_otherwise_keeps_the_s
     marked = ("cf-mitigated", "challenge")
     table = {
         "cloudflare header": (403, (HTML_TYPE, marked), "<p>blocked</p>", ("challenge", "cloudflare", CAPTCHA % ("cloudflare", 403))),
+        "bunkerweb": (403, (HTML_TYPE,), BUNKERWEB, ("challenge", "bunkerweb", CAPTCHA % ("bunkerweb", 403))),
         "qrator status": (439, (HTML_TYPE,), "<p>blocked</p>", ("challenge", "qrator", CAPTCHA % ("qrator", 439))),
         "shell": (404, (HTML_TYPE,), HN_SHELL, ("status", None, "URL HTTP status refused: 404")),
-        "undecodable": (403, (("Content-Type", "text/html; charset=x-bogus"), marked), CLOUDFLARE,
+        "undecodable": (403, (("Content-Type", "text/html; charset=iso-2022-kr"), marked), CLOUDFLARE,
                         ("status", None, "URL HTTP status refused: 403"))}
 
     def answered(status, headers, html):

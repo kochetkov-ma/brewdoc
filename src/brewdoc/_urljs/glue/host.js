@@ -155,6 +155,7 @@
     const args = timer.frame ? [frameTime ??= timer.args[0]] : timer.args;
     try { applyFunction(timer.callback, undefined, args); } catch (reason) { fail(reason); }
   };
+  globalThis.__smallLeft = () => leftFor;
   globalThis.__smallTask = () => { looks = 0; };
   globalThis.__smallClock = microseconds => { frameTime = undefined; return clock += microseconds / 1000; };
   globalThis.__smallErrors = () => controlJSON(errors);
