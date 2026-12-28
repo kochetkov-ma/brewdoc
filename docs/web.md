@@ -6,41 +6,41 @@
 brewdoc --url https://example.com/ --out page.md
 brewdoc --url https://example.com/post --article --out post.md        # main article only
 brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md         # an online PDF
+brewdoc --url https://example.com/ --user-agent "My reader/1.0" --out page.md
 ```
 
-This is the only time BrewDoc uses the network. How the content prints is on the [HTML page](formats/html.md) or the page of its [format](formats/README.md).
+Only here BrewDoc uses the network. How content prints is on the page of its [format](formats/README.md), such as [HTML](formats/html.md).
 
 ## Pages that need scripts
 
-**Pages that build their content with scripts often fail.** In our [live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages) BrewDoc 0.14.0 found 67 of 112 facts on 20 such pages that we know, nothing on 6. [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle` found all 112.
+**Pages that build their content with scripts often fail.** On 20 that we know BrewDoc 0.14.0 found 67 of 112 facts, nothing on 6, [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle` all 112. [Live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
-BrewDoc runs the scripts of a page only when content seems to be missing. An empty page whose only script is inline is refused by default, unless [a sign](web-javascript.md#when-scripts-run) starts it; `--render-js always` runs it.
+BrewDoc runs the scripts of a page only when [content seems to be missing](web-javascript.md#when-scripts-run).
 
 | Option | What happens |
 |---|---|
 | none | Runs scripts when needed. They may [only read](web-script-reference.md#requests-of-scripts) |
 | `--render-js auto` | The same, and also allows the search request of Hacker News Search |
-| `--render-js always` | Runs the scripts of every page. A heavy page can hit a limit and give less than without scripts |
+| `--render-js always`, or `--render-js` alone | Runs the scripts of every page. A heavy page can hit a limit and give less than without scripts |
 | `--no-render-js` | Never runs scripts |
+| `--allow-post` | Scripts that run may also send data by POST. **They can change something on a server, such as an order or a vote**, and send data to any public site. It can help if `first_cause` in the receipt names `POST`. [Read this first](web-script-reference.md#post-requests) |
 
-`--render-js` alone means `always`. Scripts run in a small built-in engine, no browser: [how it works](web-javascript.md), [what scripts can use](web-script-reference.md).
+Scripts run in a small built-in engine: [how it works](web-javascript.md), [what they can use](web-script-reference.md).
 
-`--timeout SECONDS` limits the total wait for the network and scripts, 30 by default. Scripts get at most 12 seconds of it. More time helps with a slow server, not with a page that needs a browser.
+`--timeout SECONDS` limits the total wait, 30 by default. Scripts get at most 12 seconds of it. More time helps with a slow server.
 
 ## Did I get everything?
 
-Read the first line of the output, the [receipt](receipt.md#web-addresses).
+See line 1 of the output, the [receipt](receipt.md#web-addresses).
 
 | Receipt | Meaning |
 |---|---|
-| `"file_ok": true`, `capture_status` is `static` | Converted as loaded. No script ran, or they changed nothing. Text that the page loads later can be missing without a warning |
-| `"file_ok": true`, `capture_status` is `settled` | Scripts ran and came to rest |
-| `"file_ok": true`, `capture_status` is `partial` | Converted, but something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
+| `capture_status` is `static` | Converted as loaded. No script ran, or they changed nothing. Text that the page loads later can be missing without a warning |
+| `capture_status` is `settled` | Scripts ran and came to rest |
+| `capture_status` is `partial` | Converted, but something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
 | `"file_ok": false` | Nothing was written. `reason` names the cause, `hint` the next step |
 
-`partial` is a warning, not proof of a loss. Once scripts have run, a security policy sent by the page, a script that uses `localStorage`, a timer of 900 ms or a redirect by a script is enough, even when all text is there. [All causes](web-javascript.md#why-a-capture-is-partial)
-
-If a page stays empty but holds a summary for search engines, BrewDoc converts that: `partial`, `snapshot.kind` is `embedded_data`.
+`partial` is a warning, not proof of a loss: [all causes](web-javascript.md#why-a-capture-is-partial).
 
 ## Online documents
 
@@ -62,7 +62,7 @@ BrewDoc follows up to 10 redirects by the server or a page that only forwards wi
 | `URL HTTP status refused: 404` | The server has no such page | Check the address |
 | `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save the page in your browser and convert the file |
 | `URL captcha or bot challenge refused` | The site blocks programs, or a short page looks like it | Same |
-| `URL document does not match its media type` | The server names the wrong format | Download the file, give it the right ending and convert it |
+| `URL document does not match its media type` | The server names the wrong format | Download the file and give it the right ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts do not work here | Check the address in a browser |
 | `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
@@ -70,26 +70,26 @@ BrewDoc follows up to 10 redirects by the server or a page that only forwards wi
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 | `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert the file |
 
-BrewDoc never solves a captcha and never logs in. It knows captcha pages only by fixed marks, so an unknown kind can come through as a page, like login pages with another title.
+BrewDoc never solves a captcha and never logs in. It knows captcha pages only by fixed marks, so an unknown kind can convert as a page, like login pages with another title.
 
 ## What it sends and to whom
 
 - Only public addresses on the ports 80 and 443. Every name lookup, connection and redirect is checked.
-- No cookies, no passwords, no proxy settings of your system.
+- No passwords and no proxy settings of your system. No cookies, except when an empty page only [sets one and loads itself again](web-script-reference.md#a-page-that-only-sets-a-cookie).
 - Certificates are checked with the trust store of your operating system. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
-- A failed request is not repeated.
-- Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, and only from the same site.
+- A failed request is not repeated. At most 150 requests and 32 MiB in total: [all limits](limits.md#web-addresses).
+- Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css` and only from the same site.
 - Scripts have no access to your files or programs. The engine runs in its own process with limits for time and memory. This is no full sandbox against a flaw in the engine itself.
 
-## Limits
+### The name that sites see
 
-8 MiB per web page, 32 MiB per document, 150 requests and 32 MiB in total. All numbers: [Web limits](limits.md#web-addresses).
+Requests carry `User-Agent: Mozilla/5.0 (compatible; BrewDoc/<version>)` with the first two numbers of the version. Page scripts read the same name. `--user-agent TEXT` sets another, any printable ASCII text.
 
 ## Known problems
 
 - Pages that need layout, a login or a video player stay incomplete or are refused.
-- Text loaded only after a click is missing. An endless list loads at most five more parts.
-- The same address can give another result later, as pages change. A saved page always gives the same result.
+- Text loaded after a click is missing. An endless list loads at most five more parts.
+- Pages change, so the same address can give another result later. A saved page does not.
 - A file with a wrong label can print as unreadable text if its first bytes do not give it away.
 - `--sheet` and `--artifact` do not work with `--url`. Download the file first.
 

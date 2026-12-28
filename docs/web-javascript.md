@@ -6,15 +6,7 @@ When BrewDoc runs scripts, which state you get, and why it can be incomplete. Wh
 
 Scripts run in QuickJS-NG, LinkeDOM builds the page. Both come with it, nothing is downloaded later. There is no browser, layout or screen.
 
-**Many script pages need more than this engine.** We recorded 60 live pages on 26 December 2026 and replayed them offline, with more time for the scripts than a normal run has:
-
-| 20 pages each | 0.12.1 | 0.13.0 |
-|---|---:|---:|
-| Pages that need scripts | 4 of 112 facts | 64 of 112 |
-| Mixed pages | 102 of 112 | 102 of 112 |
-| Static pages | 101 of 109 | 101 of 109 |
-
-We developed with them, so expect less on others. The pages that need scripts [cost 4.6 times the processor work](speed.md#web-pages). Loaded live, 0.13.0 and 0.14.0 gave [67 of 112 facts](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).
+**Many script pages need more than this engine.** On 20 recorded pages that need scripts, 0.13.0 found 64 of 112 facts, 0.12.1 found 4, at [4.6 times the processor work](speed.md#web-pages). Loaded live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with these pages, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
@@ -57,6 +49,8 @@ Scripts are done when no request is open, no script is waiting and no timer is d
 
 Animation frames and intervals of up to 100 ms run on for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
 
+After 200 timers, BrewDoc looks for an earlier state with more text only after every tenth timer and before requests, so text shown only briefly can be missed.
+
 If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
@@ -85,7 +79,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, BrewDoc takes t
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site does not allow the request
-- `request_options_unsupported`: A request with a body, or a method other than GET and HEAD
+- `request_options_unsupported`: A request with a method, body or option that is [not allowed](web-script-reference.md#requests-of-scripts), such as POST without `--allow-post`
 - `request_headers_unsupported`: A request with a [refused header](web-script-reference.md#requests-of-scripts)
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: The page has a content security policy
@@ -118,12 +112,13 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | `script_error` | A script failed for another reason, or its file did not load | `other` |
 | `request_header` | A request with a [refused header](web-script-reference.md#requests-of-scripts) | The header |
 | `request_method` | A request with a method or an option that BrewDoc does not send | The method |
-| `limit` | A [limit](limits.md#scripts) stopped the scripts | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes` or `dom` |
+| `limit` | A [limit](limits.md#scripts) stopped the scripts | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` if you switched scripts off | `other` |
 | `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
 
-- Names come only from lists in BrewDoc. Any other name is `other`.
+- A name that is not in BrewDoc's lists is `other`.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown elsewhere counts from where it was made.
+- `repeated_post`: with `--allow-post` the page sent the same POST again after its answer, for example to ask whether a job is done. It [got the first answer again](web-script-reference.md#post-requests).
 - If a limit brings back the original page, it is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete without another cause.
 - `null`: nothing of this kind was seen. The page can still be `partial`, for example by its security policy: see `errors` and `pending`.
@@ -178,7 +173,7 @@ Otherwise the page as loaded wins, also if a tab, filter or page number brought 
 
 ### Pages that start empty
 
-Such a page has no content of its own that scripts could remove. It may hold a **summary for search engines**: title, description, JSON-LD and `<noscript>` text, if the last two have at least 200 characters. If React sent the text of the page hidden, that text takes the place of the summary.
+Such a page may hold a **summary for search engines**: title, description, JSON-LD and `<noscript>` text, if the last two have at least 200 characters. If React sent the text of the page hidden, that text takes the place of the summary.
 
 If there is neither, you get what the scripts show. Otherwise:
 
@@ -204,16 +199,11 @@ If the scripts show only the following, you get the summary, or without one a re
 - `--fetch-css` also loads up to four linked style sheets from the same site, 64 KiB together. If they cannot be used as a whole, the capture is `partial`.
 - `<noscript>` is left out after scripts ran. Closed `<details>` are printed.
 
-## Limits
-
-See the [limits page](limits.md#scripts).
-
 ## Known problems
 
 - A script that breaks a safety rule and then blocks the engine ends as `partial`, without the name of the rule.
 - A short page that asks to enable cookies or loads a captcha service can be refused as a bot check by mistake.
 - The order of `async` and `defer` scripts is only close to a browser's.
-- On a busy or slow computer a large page may hit the time limit: `partial`.
 - A script that waits in a loop instead of using a timer is stopped after 2 seconds of work: `partial`.
 
 Up: [Websites](web.md) · Next: [What page scripts can use](web-script-reference.md) · [Limits](limits.md) · [Receipt](receipt.md)
