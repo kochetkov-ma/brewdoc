@@ -161,6 +161,11 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
         [post("/d", "a=1"), post("/d", "a=2"), post("/d?b", "a=1"), post("/d", "a=1", headers={"X-Client": "web"}), {"url": "/d"}], {},
         ("ok;" * 5, [sent(A + "/d", b"a=1"), sent(A + "/d", b"a=2"), sent(A + "/d?b", b"a=1"),
                          sent(A + "/d", b"a=1", **{"x-client": "web"}), ("GET", A + "/d", ANY, b"")], tally(4, 0, OWN_D))),
+    "same-one-in-another-spelling": (
+        [post("/d|?|", "a=1", headers={"X-Client": "web"}), post("/d%7C?%7C", "a=1", headers={"X-Client": " web "})], {},
+        ("ok;ok;", [sent(A + "/d%7C?%7C", b"a=1", **{"x-client": "web"})], tally(1, 0, ("a.test", "/d%7C")))),
+    "long-place": ([post("/" + "d" * 300, "a=1"), post("/" + "d" * 301, "a=1")], {}, (
+        "ok;ok;", [sent(A + "/" + "d" * 300, b"a=1"), sent(A + "/" + "d" * 301, b"a=1")], tally(2, 0, ("a.test", "/" + "d" * 199)))),
     "several-places": (
         [post(B + "/z", "a=1"), post("/d?key=1", "a=1"), post("/d?key=2", "a=1"), post(C + "/d", "{}", JSON), post(B + "/z", "a=2")],
         {B + "/z": OPEN}, ("ok;ok;ok;failed;ok;", [
@@ -542,3 +547,17 @@ def test_kept_failure_says_the_same_again():
     # THEN it reads the same
     assert [(type(one), str(one), vars(one)) for one in again] == [(type(one), str(one), vars(one)) for one in refusals], \
         "a repeated request must fail in the same words"
+
+
+def test_refused_post_costs_little_memory(monkeypatch):
+    # GIVEN a worker that was taken over and writes refused POSTs with a large address or header, and more than may leave
+    big, counted, kept = "a" * 1000000, htmlurl._post_entry, []
+    requests = [post("/d", record={"url": A + ":81/" + big}), post("/d", record={"headers": {"x": big}}),
+                post("/d", record={"headers": [big]}), *[post("/%d" % index) for index in range(80)]]
+    monkeypatch.setattr(htmlurl, "_post_entry", lambda budget: kept.append(
+        [{*map(len, budget["posts"])}, sum(answer is not None for answer in budget["posts"].values())]) or counted(budget))
+    # WHEN the page is rendered with POST allowed
+    _, _, receipt, _ = capture(monkeypatch, "host", {A + "/": page(*requests)})
+    # THEN each keeps 32 bytes, and nothing more is kept for those that never left
+    entry = receipt["acquisition"]["post"]
+    assert (kept, entry["sent"], entry["not_sent"]) == ([[{32}, 75]], 75, 8), "a page may try any number of them"

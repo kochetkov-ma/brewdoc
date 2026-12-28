@@ -472,7 +472,7 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
             headers["X-Requested-With"] = "XMLHttpRequest"
         headers |= {"Accept" if name == "accept" else name: value for name, value in (page_headers or {}).items()}
         if places is not None:
-            places.append((parts.hostname, parts.path))
+            places.append((parts.hostname, target.partition("?")[0][:200]))
         connection.request(method, target, body=body, headers=headers)
         response = connection.getresponse()
         stage = "bytes"
@@ -741,11 +741,16 @@ def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...]) -> str |
     return _client_redirect(page, url, headers)
 
 
+def _check_post_count(budget: dict) -> None:
+    """Refuse one POST, or the question before one, too many. It fails alone and leaves the page the rest."""
+    if budget["post_requests"] >= POST_REQUEST_LIMIT or budget["accepted_requests"] >= _REQUEST_LIMIT:
+        raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, POST_REQUEST_LIMIT)
+
+
 def _check_request_count(budget: dict, post: bool = False) -> None:
-    """Refuse one request too many. A POST or the question before it then fails alone and leaves the page the rest."""
+    """Refuse one request too many."""
     if post:
-        if budget["post_requests"] >= POST_REQUEST_LIMIT or budget["accepted_requests"] >= _REQUEST_LIMIT:
-            raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, POST_REQUEST_LIMIT)
+        _check_post_count(budget)
         budget["post_requests"] += 1
     if budget["accepted_requests"] >= _REQUEST_LIMIT:
         raise _error("URL request count limit exceeded: %d", "resource", URLResourceError, _REQUEST_LIMIT)
@@ -763,12 +768,18 @@ def _charge(budget: dict, size: int) -> None:
         raise _error("URL aggregate byte limit exceeded: %d", "resource", URLResourceError, _AGGREGATE_LIMIT)
 
 
-def _post_key(request: dict) -> str:
-    """Name one POST of a page by all that a server sees of it. An unusable body is False."""
-    body = request["body"]
-    seen = [request["url"].partition("#")[0], body is not False and hashlib.sha256(body or b"").hexdigest(),
-            request.get("headers") or {}, bool(request.get("requested_with")), request["origin"]]
-    return json.dumps(seen, sort_keys=True)
+def _post_key(request: dict) -> bytes:
+    """Name one POST of a page in 32 bytes by all that a server sees of it, because a refused one can be of any size.
+    An unusable body is False."""
+    address, headers, body = request["url"].partition("#")[0], request.get("headers") or {}, request["body"]
+    if len(address) <= 8192:
+        with contextlib.suppress(ValueError):  # An address that nobody can ask for stays as the page wrote it.
+            address = _request_key(address)
+    if isinstance(headers, dict):
+        headers = {name: value.strip(" \t") if type(value) is str else value for name, value in headers.items()}
+    seen = [address, body is not False and hashlib.sha256(body or b"").hexdigest(),
+            headers, bool(request.get("requested_with")), request["origin"]]
+    return hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).digest()
 
 
 def _post_entry(budget: dict) -> dict:
@@ -1151,6 +1162,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         raise _error("URL HTTPS downgrade refused", "url")
                     answer = known.get(key)
                     if answer is None:
+                        if post:
+                            _check_post_count(budget)  # Without a trace, because a page may try any number of them.
                         try:
                             answer = _fetch(address, deadline=stop, kind=kind, budget=budget,
                                             origin=request.get("origin"),
