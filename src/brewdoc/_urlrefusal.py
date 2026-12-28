@@ -165,6 +165,8 @@ def media_name(media: str) -> str:
 def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) -> BrewdocError:
     """Name a listed cause and its next step; any other text, such as a system message, shows only its stage.
     `scripts` tells that the page's own scripts caused the refusal."""
+    if stage == "conversion" and isinstance(error, BrewdocError):
+        return conversion_refusal(str(error))
     cause = getattr(error, "cause", str(error)) if isinstance(error, BrewdocError) else ""
     reason = str(error)
     if cause and cause not in REASONS and stage in _ENGINE:

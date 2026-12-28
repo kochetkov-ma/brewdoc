@@ -1,8 +1,11 @@
 """Pages that only forward are followed like HTTP redirects, and a page without text is no result."""
 
+import subprocess
+import sys
+
 import pytest
 
-from brewdoc import htmlurl
+from brewdoc import htmltext, htmlurl
 from inspection_contract import readable_markdown
 from table_contract import outcomes
 from test_html_js_content import native_supported
@@ -219,6 +222,46 @@ def test_page_nested_too_deeply_refuses_with_the_reason_of_the_converter(monkeyp
     # THEN the limit is named, whether or not there is text
     assert results == [(1, "HTML depth limit exceeded: 256", "The page or document is too large to convert completely.",
                         "conversion")] * 2, "trying again later cannot help"
+
+
+DEEP_PAGES = """
+import pathlib, sys, tempfile
+from brewdoc import htmlurl, service
+
+out = pathlib.Path(tempfile.mkdtemp(dir=sys.argv[1])) / "page.html"
+for unit in sys.argv[2:]:
+    page = "<!doctype html><p>Fares</p>" + unit * 100000
+    htmlurl._request = lambda url, *_args, **_options: {
+        "status": 200, "headers": (("Content-Type", "text/html"),), "body": page.encode(), "entity": page.encode()}
+    out.write_text(page)
+    print(unit, htmlurl._run_url("https://site.test/", render_js=None)[1]["reason"],
+          service.run(out, out.with_suffix(".md"))[1]["reason"].rpartition(": HTML ")[2], sep="|", flush=True)
+"""
+
+
+def test_pages_of_endless_nesting_refuse_at_once_instead_of_ending_the_process(tmp_path):
+    # GIVEN pages of 100,000 open elements: some made the native parser take minutes, templates broke its stack
+    units = ["<template>", "<div>", "<span>", "<b>", "<table><tr><td>", "<svg><g>", "<noscript>", "<ul><li>", "<dl><dd>",
+             "<div><blockquote><ol><li><details>", "<svg><title><template>", "<!--><template>"]
+    # WHEN one process of its own converts each as online page and as local file
+    done = subprocess.run([sys.executable, "-c", DEEP_PAGES, str(tmp_path), *units], capture_output=True, text=True,
+                          timeout=60)
+    # THEN the process survives, and every page is refused by the limit of the converter
+    assert (done.returncode, done.stdout.splitlines()) == (
+        0, ["%s|HTML depth limit exceeded: 256|HTML depth limit exceeded: 256" % unit for unit in units]), done.stderr
+
+
+def test_pages_with_many_open_tags_that_the_parser_closes_itself_stay_readable():
+    # GIVEN flat pages whose tags have no end, or stand in a script, a comment or an attribute
+    rows = {name: (page * 3000, None) for name, page in {
+        "paragraphs": "<p>x", "items": "<li>x", "rows": "<table><tr><td>x<tr><td>y</table>", "spans": "<p><span>x",
+        "bold": "<p><b>x", "script": "<script>'<div><template>'</script>", "comment": "<!--<div><template>-->",
+        "attribute": "<a title='<div><template>'>x</a>", "icon": "<svg><title>x</title><path/><style>a<b</style></svg>",
+        "templates": "<template><i>x</i></template>"}.items()}
+    # WHEN their depth is checked before the page is parsed
+    # THEN none is refused
+    actual, expected = outcomes(rows, htmltext._check_depth)
+    assert actual == expected, "only real nesting counts"
 
 
 def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):

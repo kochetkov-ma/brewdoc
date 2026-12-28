@@ -1035,6 +1035,7 @@ def _page_check(html: str, url: str, headers: tuple[tuple[str, str], ...], *, pa
 
 def _plain(text: str) -> str:
     """Return the visible text of an HTML fragment on one line."""
+    htmltext._check_depth(text)
     return " ".join(htmltext.LexborHTMLParser(text).text(separator=" ").split())
 
 

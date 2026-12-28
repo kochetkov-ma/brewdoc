@@ -642,6 +642,16 @@ def _page_source(body: bytes, headers: tuple[tuple[str, str], ...], label: str |
     return _html_syntax(source) if _media_type(headers) == _XHTML else source, charset, charset_source
 
 
+def _bounded(html: str) -> str:
+    """Return a page that is safe to parse, or refuse one that conversion would refuse for its depth."""
+    try:
+        htmltext._check_depth(html)
+    except BrewdocError as exc:
+        exc.acquisition_stage = "conversion"
+        raise
+    return html
+
+
 def _blocked_script(body: bytes, headers: tuple[tuple[str, str], ...]) -> bool:
     """Tell whether a browser blocks a classic script without a JavaScript type, or the answer is a page and no script."""
     options = ",".join(value for name, value in headers if name.lower() == "x-content-type-options")
@@ -853,7 +863,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 check = None
                 if htmltext._SUPPORTED_RUNTIME and htmltext.LexborHTMLParser is not None:
                     try:
-                        source = _page_source(response["body"], response["headers"], _charset(response["headers"]))[0]
+                        source = _bounded(_page_source(response["body"], response["headers"],
+                                                       _charset(response["headers"]))[0])
                         check = _page_check(source, current, response["headers"],
                                             blocked=response["status"]).kind
                     except BrewdocError:
@@ -863,7 +874,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                 raise _page_refusal(check, response["status"])
             if 200 <= response["status"] < 300:
                 page = _validate_media(response["body"], response["headers"], kind, current)
-                location = page and _forward(page, current, response["headers"])
+                location = page and _forward(_bounded(page), current, response["headers"])
                 if location:
                     target = _next_hop(current, location, redirects, response["status"])
                     redirects.append(current)
@@ -1123,6 +1134,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     try:
                         capture = htmljs.render(source, final_url, fetch, deadline, soft_window=soft_window,
                                                 **({"content_targets": check.targets} if check.targets else {}))
+                        for state in filter(None, (capture, capture.get("fullest"))):
+                            _bounded(state["html"])
                     except URLTimeoutError:
                         capture = htmljs._initial_capture(source, soft_window)
                     except (BrewdocError, OSError, ValueError) as exc:

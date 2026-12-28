@@ -9,6 +9,7 @@ from urllib.parse import unquote
 
 from brewdoc._formula import formula_tex, linear_formula
 from brewdoc._html_encoding import _decode_html
+from brewdoc._htmldepth import _DEPTH_LIMIT, _ELEMENT_LIMIT, _check_depth
 from brewdoc._html_runtime import LexborHTMLParser, _PARSER_ERROR, _SUPPORTED_RUNTIME
 from brewdoc._htmltree import (_BLOCK_DISPLAYS, _BLOCKS, _BREAKS, _CONTROLS, _HEADINGS, _LANDMARK_ROLES,
                                _PREFORMATTED, _SPACE, _ancestors, _children, _code_language, _code_script,
@@ -67,8 +68,6 @@ _CUT_SHORT = re.compile(r"(?:\.\.\.|\u2026)\]?[ \t]*$", re.M)
 _HEADLINE = 20                                         # fewer characters name a person or a product
 _PARAGRAPH = 80                                        # fewer characters are a label or a note
 _INPUT_BYTE_LIMIT = 32 * 1048576
-_DEPTH_LIMIT = 256
-_ELEMENT_LIMIT = 200_000
 _ATTRIBUTE_BYTE_LIMIT = 1048576
 _VISIBLE_TEXT_BYTE_LIMIT = 32 * 1048576
 _TABLE_CELL_LIMIT = 100_000
@@ -1213,6 +1212,7 @@ def _html_content(decoded_text: str, tally: dict, *, article: bool = False,
         raise BrewdocError("HTML parser unavailable: selectolax 1.0.2: %s" % _PARSER_ERROR)
     if len(decoded_text.encode("utf-8")) > _INPUT_BYTE_LIMIT:
         raise BrewdocError("HTML input byte limit exceeded: %d" % _INPUT_BYTE_LIMIT)
+    _check_depth(decoded_text)
     parser = LexborHTMLParser(decoded_text)
     _validate_html(parser)
     _bracket_readings(parser)
