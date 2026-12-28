@@ -37,7 +37,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker or imports a module.
 - The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script from a file that is no known tracker. Or it has under 1,000 characters and a loading text.
 
-On the short pages of the last point scripts can only add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
+On the short pages of the last point scripts can only add text. If words, links, table cells or numbers of the main section disappear, the page as loaded is kept, unless it had fewer than ten of them and no number, and the scripts bring 20 times as many. If they change nothing, the result is `static`. Known trackers are not requested, except on their own site.
 
 A captcha is refused before any script runs:
 

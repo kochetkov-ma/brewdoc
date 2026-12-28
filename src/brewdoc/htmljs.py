@@ -25,8 +25,8 @@ from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QU
                      THREAD_STACK, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
-from ._urlpolicy import (_WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
-                         URLSyntaxError, URLTimeoutError, _header, _refused_header, _remaining, _script_kind,
+from ._urlpolicy import (_SEARCH_CONTENT_TYPE, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+                         URLSyntaxError, URLTimeoutError, _header, _names_nobody, _refused_header, _remaining, _script_kind,
                          _search_body, _stored_writes, _validate_url)
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
@@ -429,6 +429,7 @@ def _host_response(request, fetch, document_url, base_url):
         if post:
             raise URLPolicyError('JS search header IPC invalid')
         return {'error': 'request_headers_unsupported'}
+    headers = {key: value for key, value in headers.items() if not _names_nobody(key, value)}
     cross = _origin(url) != _origin(document_url)
     normalized = {key.lower(): value for key, value in headers.items()}
     if post:
@@ -436,13 +437,14 @@ def _host_response(request, fetch, document_url, base_url):
             return {'error': 'request_options_unsupported'}
         if any(type(value) is not str for value in headers.values()):
             raise URLPolicyError('JS search header IPC invalid')
+        # Any other POST is refused for its body, whatever its headers are.
+        if _search_body(url, _origin(document_url), request['body'], _SEARCH_CONTENT_TYPE) is None:
+            return {'error': 'request_options_unsupported'}
         if (request['headers_conflict'] or len(normalized) != len(headers)
                 or set(normalized) - {'accept', 'content-type'}
-                or normalized.get('content-type') != 'application/x-www-form-urlencoded'
+                or normalized.get('content-type') != _SEARCH_CONTENT_TYPE
                 or ('accept' in normalized and normalized['accept'] not in ('*/*', 'application/json, text/plain, */*'))):
             return {'error': 'request_headers_unsupported'}
-        if _search_body(url, _origin(document_url), request['body'], normalized['content-type']) is None:
-            return {'error': 'request_options_unsupported'}
     elif len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:
         return {'error': 'request_headers_unsupported'}
     if cross and request.get('mode') == 'same-origin':

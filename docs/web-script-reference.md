@@ -70,7 +70,8 @@ A request that asks for cookies goes out without them. As in browsers, the page 
 
 These headers stop a request:
 
-- `Cookie`, `Authorization`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
+- `Authorization`, unless it names nobody, as an empty one or `Bearer null` does. Then only this header is left out
+- `Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `Proxy-*`, `Sec-*`, `Access-Control-*`
 - Headers for the connection, length, encoding or date, or for another method, such as `X-HTTP-Method-Override`
 - A name over 64 or a value over 1,024 characters, over 16 KiB together, or characters outside ASCII
 

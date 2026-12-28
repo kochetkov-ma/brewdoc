@@ -57,6 +57,8 @@ _WAITING = re.compile(
 _WAITING_PARTS = ("loading", "wait", "cargando", "carrega", "lade", "lädt", "warten", "chargement", "patienter", "espere",
                   "aguarde", "загр", "подождите")
 _NO_WAITING = frozenset(("button", "h1", "h2", "h3", "h4", "h5", "h6", "noscript", "script", "style", "template", "textarea"))
+# Scripts may change fewer parts than this if they add so many times more.
+_FEW_PARTS, _GROWTH = 10, 20
 # So many headings or application roots are read, because nested ones hold the same text again and again.
 _NODE_LIMIT = 20
 _CONTAINERS = frozenset(("div", "ul", "ol", "section", "table", "tbody"))
@@ -169,8 +171,10 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
         return False, False
     if after == parts(static, before_styles, True)[0]:
         return None, loading
-    rest = iter(after)
-    return all(part in rest for part in parts(static, before_styles, False)[0]), loading
+    rest, had = iter(after), parts(static, before_styles, False)[0]
+    # A page of a few words without a number, such as a breadcrumb that scripts translate, is a shell beside its content.
+    return (all(part in rest for part in had) or len(had) < _FEW_PARTS and len(after) >= _GROWTH * len(had)
+            and not any(map(str.isdigit, "".join(had)))), loading
 
 
 def _base_node(parser):

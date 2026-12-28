@@ -25,6 +25,7 @@ _NEVER = re.compile(
     r"(?:set-)?cookie2?|authorization|proxy-.*|sec-.*|access-control-.*|host|origin|referer|user-agent|forwarded|"
     r"x-forwarded-.*|x-real-ip|via|connection|keep-alive|content-length|transfer-encoding|upgrade|te|trailer|expect|"
     r"date|dnt|accept-(?:charset|encoding)|x-http-method(?:-override)?|x-method-override")
+_NO_CREDENTIAL = re.compile(r"\s*(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undefined)?\s*", re.I)
 # Values that a browser sends to another site without asking it; every other header needs its permission.
 _LANGUAGE = re.compile(r"[0-9A-Za-z *,.;=-]{0,128}")
 _UNASKED = {"accept": re.compile(r"""[^"():<>?@\[\\\]{}]{0,128}"""), "accept-language": _LANGUAGE,
@@ -157,6 +158,11 @@ def _header(headers: tuple[tuple[str, str], ...], name: str) -> str | None:
                  else "redirect" if name == "location" else "bytes")
         raise _error("URL duplicate %s header refused", stage, URLPolicyError, name)
     return values[0] if values else None
+
+
+def _names_nobody(name: str, value: object) -> bool:
+    """Tell whether a page without a signed-in user sends this: an `Authorization` that is empty or says only `Bearer null`."""
+    return name.lower() == "authorization" and type(value) is str and _NO_CREDENTIAL.fullmatch(value) is not None
 
 
 def _refused_header(headers: dict[str, object]) -> str | None:
