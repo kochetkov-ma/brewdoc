@@ -1,7 +1,7 @@
 # BrewDoc 0.13.0 on 30 sealed script pages
 
 **A gain is not proved.** On 30 pages that scripts build, BrewDoc 0.13.0 finds 68 of 150 facts, 0.12.1 finds 32. 9 pages are
-better, 2 are worse, 19 are equal. [Our rules](../../../websites/sealed-script-pages.md) ask for at most 5% in a sign test. 9 to 2
+better, 2 are worse, 19 are equal. [Our rules](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/benchmarks/websites/sealed-script-pages.md) ask for at most 5% in a sign test. 9 to 2
 gives 6.5%. With 2 worse pages, 10 better ones were needed.
 
 **Many such pages still fail.** 0.13.0 finds no fact on 15 of the 30 pages, a part on 4 and all five on 11. A browser
@@ -114,6 +114,6 @@ requests on 12 pages that nobody had recorded.
 - [left-out.json](left-out.json): the 7,066 hosts that were left out, by rule. A filter and a list of words decided about adult
   content, and both can be wrong. One host, `performax.cz`, stands under its real reason: the reviewer had struck its
   cookie lines. The table in the rules counts it among the 65 of the limits.
-- [The program that chose the pages](../../../websites/README.md#how-the-sealed-pages-were-chosen)
+- [The program that chose the pages](https://github.com/kochetkov-ma/brewdoc/blob/v0.13.0/benchmarks/websites/README.md#how-the-sealed-pages-were-chosen)
 
 The files hold no text of a page except the facts.

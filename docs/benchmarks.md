@@ -84,9 +84,9 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 **On pages that need scripts Lightpanda and Crawl4AI, both with waiting, are clearly better:** they find 112 and 100 of 112 facts, BrewDoc 67.
 
-**We know these 60 pages and developed 0.13.0 with them, so expect less on others.** BrewDoc refuses 6 of the 20 script pages and passes one as complete with 1 of 6 facts.
+**We know these 60 pages and developed 0.13.0 with them, so expect less on others.** BrewDoc refuses 6 of 20 script pages and passes one as complete with 1 of 6 facts. That run came before the last fixes.
 
-**On 30 script pages drawn by lot and hidden from the developer, 0.13.0 finds 68 of 150 facts, 0.12.1 32.** 9 pages are better, 2 worse. By our own rule [this is no proof](../benchmarks/results/0.13.0/sealed-script-pages/README.md) of a gain: it needs 10 to 2. Both runs came before the last fixes.
+**On 60 script pages drawn by lot and hidden from the developer, 0.14.0 finds 128 of 300 facts, 0.13.0 113.** [No proof](../benchmarks/results/0.14.0/sealed-script-pages/README.md) of a gain: 3 pages better, 0 worse, our rule needs 6 to 0. All three are one platform that we knew.
 
 | Facts found | Static, of 109 | Mixed, of 112 | Script, of 112 |
 |---|---:|---:|---:|
@@ -100,7 +100,7 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 | Trafilatura 2.4.0 | 93 | 66 | 2 |
 | Defuddle 0.19.13 | 89 | 66 | 1 |
 
-We loaded 60 public pages, 20 of each kind, from GitHub's data centre, which some sites treat differently. Facts were read in a browser first. The better of two attempts counts. Crawl4AI with waiting could have 6 more facts of each kind at most: [three pages](../benchmarks/results/0.13.0/competitors/README.md) hit the time limit on a busy computer.
+We loaded 20 public pages of each kind from GitHub's data centre, which some sites treat differently. Facts were read in a browser first. The better of two loads counts. Crawl4AI with waiting could have 6 more facts of each kind at most: [three pages](../benchmarks/results/0.13.0/competitors/README.md) hit the time limit on a busy computer.
 
 ## Can a small language model work with it?
 
@@ -126,7 +126,7 @@ Without the 17 questions that the model can answer without a document, BrewDoc i
 - All tools of a table get the same files, kind of computer and limits: 60 seconds and 2,000 MB. Docling with models and Crawl4AI with its browser get 4,000 MB.
 - The tables use equal settings, live pages each tool's default. A file that a tool does not convert gets the worst score.
 - The scorers of the test sets are unmodified. No number comes from a tool's own maker.
-- [Method, and which computer ran which table](../benchmarks/competitors/METHODOLOGY.md#two-computers). Raw results: [live](../benchmarks/results/0.13.0/competitors/README.md), [others](../benchmarks/results/0.12.0/competitors/README.md)
+- [Method and computer of each table](../benchmarks/competitors/METHODOLOGY.md#two-computers). Raw results: [live](../benchmarks/results/0.13.0/competitors/README.md), [others](../benchmarks/results/0.12.0/competitors/README.md)
 
 [Earlier results](../benchmarks/results/README.md)
 
