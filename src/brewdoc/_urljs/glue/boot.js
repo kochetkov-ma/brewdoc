@@ -241,16 +241,12 @@
     globalThis.Headers = Headers;
     globalThis.Response = Response;
     globalThis.queueMicrotask = callback => promiseThen(promiseResolve(), callback);
-    globalThis.setTimeout = (callback, delay, ...args) => setTimer(callback, delay, false, args);
-    globalThis.setInterval = (callback, delay, ...args) => setTimer(callback, delay, true, args);
-    // Some pages clear every number, and that must not stop a timer of BrewDoc that serves many elements.
-    globalThis.clearTimeout = id => {
-      const callback = timers.get(id)?.callback;
-      if (callback !== reportDamaged && callback !== moveOn && callback !== reportViews) timers.delete(id);
-    };
+    globalThis.setTimeout = (callback, delay, ...args) => pageTimer(callback, delay, false, args);
+    globalThis.setInterval = (callback, delay, ...args) => pageTimer(callback, delay, true, args);
+    globalThis.clearTimeout = id => { if (timers.get(id)?.page) timers.delete(id); };
     globalThis.clearInterval = globalThis.clearTimeout;
     // Frames are due at once so one always runs on the next pump pass, which never waits for them.
-    globalThis.requestAnimationFrame = callback => setTimer(callback, 0, false, [clock], true);
+    globalThis.requestAnimationFrame = callback => pageTimer(callback, 0, false, [clock], true);
     globalThis.cancelAnimationFrame = globalThis.clearTimeout;
     const pageDate = function Date(...args) {
       const given = args.length ? args : [born + readClock()];
@@ -264,7 +260,7 @@
     defineProperty(hostGlobal, 'performance', { configurable: true, writable: true, value: { now: readClock, timeOrigin: born } });
     globalThis.requestIdleCallback = callback => {
       if (typeof callback !== 'function') throw new NativeTypeError('idle callback required');
-      return setTimer(() => {
+      return pageTimer(() => {
         const end = clock + 50;
         callback({ didTimeout: false, timeRemaining: () => Math.max(0, end - readClock()) });
       });
@@ -322,7 +318,7 @@
           throw new TypeError('request_headers_unsupported');
         }
         this.controller = new AbortController();
-        const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
+        const timeout = this.timeout > 0 ? setTimer(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
             credentials: !search && credentials ? 'include' : 'same-origin', body }, search ? { with_credentials: credentials,
@@ -350,7 +346,7 @@
             this.status = 0; this.change(4);
             this.emit(this.timedOut ? 'timeout' : reason.name === 'AbortError' ? 'abort' : 'error');
             this.emit('loadend');
-          }), () => clearTimeout(timeout));
+          }), () => timers.delete(timeout));
       }
       abort() { this.controller?.abort(); }
     };

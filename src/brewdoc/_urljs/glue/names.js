@@ -23,9 +23,15 @@
         if (!known) targets.push(selector);
       }
     }
-    timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame, targets });
+    timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame, targets, page: false });
     return id;
   }
+  // Some pages clear every number, and that must stop only their own timers.
+  const pageTimer = (callback, delay, repeat, args, frame) => {
+    const id = setTimer(callback, delay, repeat, args, frame);
+    timers.get(id).page = true;
+    return id;
+  };
 
   // Text and bytes. Only UTF-8 is known, as every response reaches the page as UTF-8 text.
   class TextEncoder {
