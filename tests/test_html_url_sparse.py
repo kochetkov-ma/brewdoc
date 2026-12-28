@@ -112,6 +112,7 @@ KEPT_TEXTS = {
     "heading beside a picture without a name": (HEADING + "<img src=i.png>", "# Contacts"),
     "heading beside a film": (HEADING + "<video src=f.mp4></video>", "# Contacts"),
     "heading beside a form": (HEADING + "<form><input name=q></form>", "# Contacts"),
+    "box that a style sheet widens": ("<style>.v{width:auto!important}</style><div class=v style='%s'>Lisbon</div>" % VH, "Lisbon"),
     "title in the body": ("<nav>Home</nav><title>Film 7</title>", "Film 7")}
 SEEN = {"named icon link", "picture title", "icon link named for screen readers"}
 
