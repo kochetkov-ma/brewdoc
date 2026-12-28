@@ -165,7 +165,7 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
     ('for(const key of Object.getOwnPropertySymbols(document.body))if(key.description==="next")document.body[key]=new Proxy({},{})', 'dom'),
     ('try{new Uint8Array(160*1024*1024)}catch(e){}', 'heap'),
     ('try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
-    ('for(let i=0;i<2001;i++)Promise.resolve().then(()=>{})', 'job'),
+    ('for(let i=0;i<5001;i++)Promise.resolve().then(()=>{})', 'job'),
     ('try{localStorage.setItem("","x".repeat(1048577))}catch(e){}localStorage.clear()', 'storage'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'heap', id='arguments-heap',
                  marks=pytest.mark.skipif(sys.platform == 'darwin', reason='Native fault probes run in Linux isolation.')),
