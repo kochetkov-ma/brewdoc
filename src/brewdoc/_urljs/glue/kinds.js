@@ -47,7 +47,6 @@
     get name() { return this.#name; }
     get lastModified() { return this.#lastModified; }
   }
-  const toBase64 = btoa;
   class FileReader extends DOMEventTarget {
     readyState = 0; result = null; error = null;
     onloadstart = null; onprogress = null; onload = null; onabort = null; onerror = null; onloadend = null;  // zone.js looks for them.
@@ -70,7 +69,7 @@
     readAsArrayBuffer(blob) { this.#read(blob, buffer => buffer); }
     readAsDataURL(blob) {
       this.#read(blob, buffer => 'data:' + (blob.type || 'application/octet-stream') + ';base64,' +
-        toBase64(Array.from(new Uint8Array(buffer), byte => String.fromCharCode(byte)).join('')));
+        byteBase64(new Uint8Array(buffer)));
     }
     abort() {}
   }
@@ -223,8 +222,8 @@
     defineProperty(hostGlobal, 'visualViewport', { configurable: true, value: Object.assign(new DOMEventTarget(), { width: 1024, height: 768,
       scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0 }) });
     Object.assign(hostGlobal.navigator, { languages: Object.freeze(['en-US', 'en']), hardwareConcurrency: 4, maxTouchPoints: 0, vendor: '',
-      vendorSub: '', product: 'Gecko', productSub: '20030107', appName: 'Netscape', appCodeName: 'Mozilla', appVersion: '5.0', webdriver: false,
-      doNotTrack: null, plugins: [], mimeTypes: [],
+      vendorSub: '', product: 'Gecko', productSub: '20030107', appName: 'Netscape', appCodeName: 'Mozilla',
+      appVersion: asString(hostGlobal.navigator.userAgent ?? '').replace(/^Mozilla\//, ''), webdriver: false, doNotTrack: null, plugins: [], mimeTypes: [],
       permissions: { query: options => promiseResolve(Object.assign(new DOMEventTarget(), { name: options?.name, state: 'denied', onchange: null })) } });
     const member = (name, field) => defineProperty(Document$1.prototype, name, { configurable: true, enumerable: true, ...field });
     for (const [name, tag] of entries({ forms: 'form', images: 'img', scripts: 'script', embeds: 'embed', plugins: 'embed' }))

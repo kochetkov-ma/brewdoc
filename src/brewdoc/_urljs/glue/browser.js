@@ -139,10 +139,14 @@
         : ArrayBuffer.isView(part) ? new Uint8Array(part.buffer, part.byteOffset, part.byteLength) : null;
     }
     constructor(parts = [], { type = '' } = {}) {
-      const all = [...parts].map(part => bytesOf(part) ?? new TextEncoder().encode(asString(part)));
-      this.#bytes = new Uint8Array(all.reduce((size, bytes) => size + bytes.length, 0));
-      let at = 0;
-      for (const bytes of all) { this.#bytes.set(bytes, at); at += bytes.length; }
+      const given = [...parts];
+      if (given.length === 1 && given[0] instanceof Blob) this.#bytes = given[0].#bytes;  // Every reader gives a copy, so nobody can change them.
+      else {
+        const all = given.map(part => bytesOf(part) ?? new TextEncoder().encode(asString(part)));
+        this.#bytes = new Uint8Array(all.reduce((size, bytes) => size + bytes.length, 0));
+        let at = 0;
+        for (const bytes of all) { this.#bytes.set(bytes, at); at += bytes.length; }
+      }
       this.#type = /^[\x20-\x7e]*$/.test(type) ? asString(type).toLowerCase() : '';
     }
     get size() { return this.#bytes.length; }

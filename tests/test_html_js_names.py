@@ -431,9 +431,9 @@ DOM_REPAIRS = {
         [True, "\\31 a\\ b\\#", "\\-", None]),
     "file-reader": ("const r=new FileReader();r.onload=e=>out([r.result,r.readyState,e.type]);r.readAsDataURL(new File(['ab'],'a.txt',{type:'text/plain'}))",
         ["data:text/plain;base64,YWI=", 2, "load"]),
-    "window-and-navigator": ("out([navigator.languages,innerHeight,devicePixelRatio,isSecureContext,origin,document.characterSet,document.compatMode,"
+    "window-and-navigator": ("out([navigator.appVersion==='5.0 '+navigator.userAgent.slice(12),navigator.languages,innerHeight,devicePixelRatio,isSecureContext,origin,document.characterSet,document.compatMode,"
         "document.activeElement===document.body,document.scripts.length,String(getSelection()),confirm('?'),open('/x')])",
-        [["en-US", "en"], 768, 1, True, "https://site.test", "UTF-8", "BackCompat", True, 2, "", False, None]),
+        [True, ["en-US", "en"], 768, 1, True, "https://site.test", "UTF-8", "BackCompat", True, 2, "", False, None]),
     "table-members": ("const t=document.createElement('table'),b=t.createTBody(),r=b.insertRow();r.insertCell().textContent='Rope';r.insertCell(0).textContent='1';"
         "t.createTHead().insertRow().insertCell().textContent='No';t.createCaption().textContent='Stock';t.insertRow().insertCell().textContent='2';t.deleteRow(1);"
         "out([t.outerHTML,t.rows.length,t.rows[1].rowIndex,t.tBodies.length,t.rows[1].cells[0].cellIndex])",
