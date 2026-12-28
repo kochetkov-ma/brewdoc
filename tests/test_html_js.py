@@ -164,7 +164,7 @@ htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 @pytest.mark.parametrize('script,cause', [
     ('for(const key of Object.getOwnPropertySymbols(document.body))if(key.description==="next")document.body[key]=new Proxy({},{})', 'dom'),
     ('try{new Uint8Array(160*1024*1024)}catch(e){}', 'heap'),
-    ('try{for(let i=0;i<201;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
+    ('try{for(let i=0;i<401;i++)setTimeout(()=>{},10000)}catch(e){}', 'timer'),
     ('for(let i=0;i<5001;i++)Promise.resolve().then(()=>{})', 'job'),
     ('try{localStorage.setItem("","x".repeat(1048577))}catch(e){}localStorage.clear()', 'storage'),
     pytest.param('try{function f(){f.apply(null,Array(10000).fill(1))}f()}catch(e){}', 'heap', id='arguments-heap',
@@ -553,14 +553,14 @@ def test_worker_ends_with_its_parent_even_if_its_channel_stays_open():
 
 def test_exact_promise_job_limit_and_outstanding_timer_limit_are_allowed():
     # GIVEN exactly the inclusive job and outstanding timer budgets.
-    script = 'for(let i=0;i<5000;i++)Promise.resolve().then(()=>{});for(let i=0;i<200;i++)setTimeout(()=>{},10000)'
+    script = 'for(let i=0;i<5000;i++)Promise.resolve().then(()=>{});for(let i=0;i<400;i++)setTimeout(()=>{},10000)'
     source = '<html><body><p>article</p><script>' + script + '</script></body></html>'
     # WHEN capture drains every accepted job and stops before the later timers.
     captured = render(source, 'https://fixture.test/', lambda request: None, time.monotonic() + 10, soft_window=0.05)
     # THEN exact inclusive limits are accepted with truthful pending state.
     assert (captured['html'], captured['capture_status'], captured['errors'], captured['pending'], captured['counts']) == (
-        source, 'partial', [], {**IDLE, 'timers': 200}, {'promise_jobs': 5000, 'timer_callbacks': 0},
-    ), 'Exactly 5000 jobs and 200 later timers must stay accepted, with the timers preventing settled status.'
+        source, 'partial', [], {**IDLE, 'timers': 400}, {'promise_jobs': 5000, 'timer_callbacks': 0},
+    ), 'Exactly 5000 jobs and 400 later timers must stay accepted, with the timers preventing settled status.'
 
 
 def test_parent_accepts_only_exact_capture_metadata():
@@ -588,6 +588,8 @@ def test_parent_accepts_only_exact_capture_metadata():
         'pending-is-a-list': ({'pending': []}, refused),
         'jobs-at-the-limit': ({'counts': {'promise_jobs': 5000, 'timer_callbacks': 0}}, None),
         'jobs-above-the-limit': ({'counts': {'promise_jobs': 5001, 'timer_callbacks': 0}}, refused),
+        'callbacks-at-the-limit': ({'counts': {'promise_jobs': 0, 'timer_callbacks': 600}}, None),
+        'callbacks-above-the-limit': ({'counts': {'promise_jobs': 0, 'timer_callbacks': 601}}, refused),
         'settled-with-an-error': ({'capture_status': 'settled', 'error_count': 1}, refused),
         'cause': (cause(), None),
         'cause-of-a-member': (cause(name='document.referrer'), None),

@@ -233,6 +233,7 @@ COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extend
              "disconnectedCallback(){seen.push('-'+this.id)}});")
 ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
          "seen=[],see=()=>seen.push(d.textContent);")
+PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
 DOM_REPAIRS = {
     # LinkeDOM reports no added text. A report of one led this callback into a loop without end.
     "observer-that-writes-text": (ITEMS + "let n=0;const o=new MutationObserver(()=>{n++;d.append('w');o.takeRecords()});o.observe(d,{childList:true});"
@@ -525,6 +526,13 @@ DOM_REPAIRS = {
         [[True, 0, False, 1], "23", [True, 0, True, 0], [True, 0, True, 0], True, "4"]),
     "element-without-a-parent": ("const e=document.createElement('p');out([':first-child',':last-child',':only-child',':first-of-type',':only-of-type',"
         "':nth-last-child(1)','b + p','b ~ p','p:not(b ~ p)'].map(s=>e.matches(s)))", [True] * 6 + [False, False, True]),
+    # No picture is ever decoded, so one that needs no request ends like a damaged one in a browser.
+    "image-from-data": ("const seen=[],i=new Image();i.src=%s;i.onload=i.onerror=e=>seen.push(e.type);i.addEventListener('error',()=>seen.push('listener'));"
+        "seen.push('set');setTimeout(()=>out(seen),100)" % PICTURE, ["set", "error", "listener"]),
+    "image-from-data-to-decode": ("const i=new Image(),end=()=>i.decode().then(()=>'decoded',e=>e.name);i.src=%s;const early=end();"
+        "setTimeout(async()=>out([await early,await end()]),100)" % PICTURE, ["EncodingError"] * 2),
+    "image-whose-address-changed": ("const seen=[];for(const next of ['/photo.png','data:,']){const i=new Image();i.onload=i.onerror=e=>seen.push(e.type+' '+next.slice(0,5));"
+        "i.src=%s;i.src=next}setTimeout(()=>out(seen),100)" % PICTURE, ["error data:"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
 }
 

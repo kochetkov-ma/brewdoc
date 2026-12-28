@@ -93,7 +93,7 @@ def test_native_worker_renders_a_delayed_price_after_routing(
 
 @pytest.mark.parametrize("fault,expected", [
     ('document.write("x".repeat(8*1024*1024+1))', (1, "refused", "javascript", None, "", True)),
-    ("for(let n=0;n<201;n++)setTimeout(()=>{},10000)",
+    ("for(let n=0;n<401;n++)setTimeout(()=>{},10000)",
      (0, "partial", None, "initial_html_timer_fallback", "Loading...\n", False)),
 ], ids=["hard-violation", "page-limit"])
 def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, tmp_path, fault, expected):

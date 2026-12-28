@@ -47,12 +47,17 @@ htmljs.time=SimpleNamespace(monotonic=lambda:clock[0],sleep=sleep)
 native.time=SimpleNamespace(monotonic=lambda:clock[-1],thread_time=lambda:0.0)
 htmljs._worker_fd(int(sys.argv[1]),os.getppid())
 """
-# Capture many pages in one process on that clock. The host answers from a table, each time after `delay` seconds.
-# `busy` seconds pass with every look at the clock. Only a page that `may_sleep` waits, for work of its own timers.
+# Capture many pages in one process on that clock. An answer takes `delay` seconds, a look at the clock `busy` and a timer
+# callback `timer_cost`. Only a page that `may_sleep` waits, for work of its own timers.
 PAGES_WORKER = SIMULATED_CLOCK.rpartition("htmljs._worker_fd")[0] + """
 import json
 htmljs._CHILD_ONLY=True
+invoke=Context._invoke
 def capture(page):
+    def step(self,name,arguments,**options):
+        clock[0]+=page['timer_cost']*(name=='__smallRunTimer')
+        return invoke(self,name,arguments,**options)
+    Context._invoke=step
     def boot(self,*args,**options):
         start(self,*args,**options)
         self.allocated_bytes+=page['heap_used']
@@ -93,7 +98,7 @@ print(json.dumps({name:capture(page) for name,page in json.load(sys.stdin).items
 
 def capture_pages(pages, **shared):
     """Return the visible text and the raw record of every page; a page is its HTML body or a dictionary of options."""
-    defaults = {"url": "https://site.test/", "answers": {}, "delay": 0, "busy": 0, "soft_window": 12.0, "heap_used": 0, "targets": (),
+    defaults = {"url": "https://site.test/", "answers": {}, "delay": 0, "busy": 0, "timer_cost": 0, "soft_window": 12.0, "heap_used": 0, "targets": (),
                 "may_sleep": False}
     ready = {}
     for name, page in pages.items():
@@ -205,8 +210,11 @@ def test_page_limits_stop_a_page_under_their_own_name():
     # GIVEN pages at a limit, beyond it, with a tree that cannot be read, or with a replaced function
     changed = '<p>article</p><script>document.querySelector("p").textContent="changed";%s</script>'
     pages = {
-        'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<201)setTimeout(again,0)})()',
-        'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<202)setTimeout(again,0)})()',
+        'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<601)setTimeout(again,0)})()',
+        'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
+        'cancelled-before-they-ran': changed % 'const all=[];for(let i=0;i<100;i++)all.push(setTimeout(()=>all.forEach(clearTimeout),0))',
+        'soft-window-inside-one-batch': {'body': changed % 'for(let i=1;i<11;i++)setTimeout(()=>{document.querySelector("p").textContent=i},0)',
+                                         'soft_window': 3, 'timer_cost': 1},
         'heap-while-parsing': {'body': '<p>x</p>' * 20000, 'heap_used': 108 * 1048576},
         'replaced-create-element': changed % ('const create=document.createElement;document.createElement=function(name){'
                                               'return create.call(document,name)}'),
@@ -214,9 +222,12 @@ def test_page_limits_stop_a_page_under_their_own_name():
     }
     # WHEN each is captured
     records = capture_pages(pages)
-    # THEN the limit is exact, and every other page falls back under its own cause
+    # THEN the limit is exact, counts only what ran and keeps the page, and every other page falls back under its own cause
     assert {name: record.get('stopped') or _state(record) for name, record in records.items()} == {
-        'last-allowed-callback': ('changed', 'settled', 200, IDLE), 'one-callback-too-many': 'timers',
+        'last-allowed-callback': ('changed', 'settled', 600, IDLE),
+        'one-callback-too-many': ('changed', 'partial', 600, {**IDLE, 'timers': 1}),
+        'cancelled-before-they-ran': ('changed', 'settled', 1, IDLE),
+        'soft-window-inside-one-batch': ('3', 'partial', 3, {**IDLE, 'timers': 7}),
         'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
 
 
@@ -339,7 +350,7 @@ htmljs._worker_fd""")
 @pytest.mark.parametrize(('script', 'expected'), [
     pytest.param('try{document.write("x".repeat(8*1024*1024+1))}catch(e){}while(true){}',
                  (1, 'refused', 'javascript', None, ''), id='hard-violation-refuses'),
-    pytest.param('try{for(let n=0;n<201;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
+    pytest.param('try{for(let n=0;n<401;n++)setTimeout(()=>{},10000)}catch(e){}while(true){}',
                  (0, 'partial', None, 'initial_html_timer_fallback', 'Catalog\n'), id='page-limit-names-itself'),
     pytest.param('while(true){}', (0, 'partial', None, 'initial_html_timeout_fallback', 'Catalog\n'),
                  id='plain-timing-falls-back'),
@@ -483,8 +494,10 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
 
 
 @pytest.mark.parametrize('script,expected', [
-    pytest.param('let n=0;(function again(){if(++n<202)setTimeout(again,0)})()',
-                 ('initial_html_timer_fallback', cause('limit', 'timers')), id='timers'),
+    pytest.param('let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
+                 ('javascript_dom', cause('limit', 'timers')), id='timers-that-ran'),
+    pytest.param('try{for(let n=0;n<401;n++)setTimeout(()=>{},10000)}catch(e){}',
+                 ('initial_html_timer_fallback', cause('limit', 'timers')), id='timers-that-wait'),
     pytest.param('(function again(){Promise.resolve().then(again)})()',
                  ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs'),
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
