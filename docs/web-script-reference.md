@@ -91,12 +91,12 @@ brewdoc --url https://example.com/ --allow-post --out page.md
 - A POST can change something on a server, such as place an order or cast a vote. BrewDoc does not check what a POST does.
 - Scripts may send data to any public site, trackers included. Only on [some short pages](web-javascript.md#when-scripts-run) known trackers get nothing.
 - Two runs send everything twice.
-- BrewDoc adds no login and no cookie. A POST with a login in the header `Authorization` is not sent.
+- BrewDoc adds no login and no cookie. A POST with a login in the header `Authorization` is not sent. Keys that the page itself puts into the data or other headers are.
 
 **How it works:**
 
 - The option starts no scripts by itself. If they do not run, add `--render-js always`. With `--no-render-js` it is a wrong command.
-- Each POST goes out once. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if nothing failed before. Two POSTs are the same if address, body, headers and the site of the page are equal.
+- Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if nothing failed before. Two POSTs are the same if address, body, headers and the site of the page are equal.
 - To another site, BrewDoc first asks by OPTIONS where browsers do, for example for JSON.
 - A body may have 1 MiB. Up to 75 of the 150 requests may be POSTs and the questions before them.
 - A POST above a limit, with a refused header, to a refused port or without permission fails alone. So does one that the server redirects: BrewDoc does not follow with the data.

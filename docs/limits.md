@@ -114,6 +114,8 @@ Tables in `.odt` and `.odp`:
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
 
+With [`--allow-post`](web-script-reference.md#post-requests) a body may have 1 MiB. Of the 150 requests, 75 may be POSTs and the CORS questions before them. A POST above these limits fails alone.
+
 ## Scripts
 
 | Limit | Value |

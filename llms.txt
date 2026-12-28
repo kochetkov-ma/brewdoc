@@ -4,27 +4,27 @@
 
 Install: `python -m pip install "brewdoc==0.14.0"`
 
-In containers: pip or `uvx`. Without Python: `install.sh`
+Container: pip or `uvx`. Without Python: `install.sh`
 
 Reads: .pdf .docx .pptx .odt .odp .xlsx .xlsm .xlsb .xls .ods .html .htm .epub .eml .md .txt
 
 ## Commands
 
 - `brewdoc report.pdf --out report.md` converts one file
-- `brewdoc report.pdf --body-only --out report.md` writes only the text of the document
+- `brewdoc report.pdf --body-only --out report.md` writes only its text
 - `brewdoc book.xlsx --sheet Q1 --sheet Q2 --out q.md` converts chosen sheets
 - `brewdoc --url https://example.com/ --out page.md` converts a web page or online file
 - `brewdoc page.html --article --out page.md` keeps the main article
 
 Always use `--out`. Line 1 of the output is JSON: `file_ok` true or false, `reason`, after a refusal `hint` with the next step, `not_carried` with the losses.
 
-If the source holds more, such as macros, comments or hidden sheets, the Markdown ends with `## Source summary`. `--body-only` leaves it out.
+If the source holds more, such as macros, the Markdown ends with `## Source summary`, unless you add `--body-only`.
 
 Exit codes: 0 converted, 1 refused (read `reason` and `hint`), 2 wrong command (read standard error).
 
-Web pages: `acquisition.capture_status` is `partial` when something may be missing. Pages that build their content with scripts often fail: use a browser tool.
+Web pages: `acquisition.capture_status` is `partial` when something may be missing. Pages that build their content with scripts often fail: use a browser tool. `--allow-post` lets scripts send data and so change something on a server.
 
-One input per run. No folders or standard input.
+One input per run, no folders or standard input.
 
 ## Pages
 

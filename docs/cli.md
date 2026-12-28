@@ -48,7 +48,10 @@ An exit code of 0 says that the conversion worked. What the Markdown leaves out 
 | `brewdoc letter.docx --out a.docx` | 2 | Use --out a.md |
 | `brewdoc letter.docx --artifact report.json` | 2 | Give a key and a file, for example --artifact inspection/report=report.json |
 | `brewdoc book.xlsx --sheet -Q1` | 2 | If the value starts with -, write --sheet=-value |
+| `brewdoc --url https://example.com/ --user-agent -x` | 2 | If the value starts with -, write --user-agent=-value |
 | `brewdoc a.pdf b.pdf` | 2 | One file per run. Quote names with spaces, repeat --sheet for each sheet, save with --out FILE.md. |
+
+`--allow-post` and `--user-agent` must be written in full, and both need `--url`. `--allow-post` lets the scripts of a page [change something on a server](web-script-reference.md#post-requests), so read about it first. It starts no scripts by itself and does not work with `--no-render-js`.
 
 To convert many files, run BrewDoc once for each:
 
