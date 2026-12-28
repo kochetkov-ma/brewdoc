@@ -44,11 +44,11 @@ When a page stays empty but holds a summary for search engines, BrewDoc converts
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The type comes from the server's label and from the first bytes of the content. When a label is missing, old or general, the bytes decide. A PDF or Office file that a server labels as a web page or as text still converts as what it is. When the server names one document format and sends another, the address is refused.
+The address may point to any [supported format](formats/README.md). The type comes from the server's label and from the first bytes of the content. When a label is missing, old or general, the bytes decide. A PDF or Office file that a server labels as a web page or text still converts. When the server names one document format and sends another, the address is refused.
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects, by the server or by a page that only forwards within 5 seconds. A repeated address and a step from `https` to `http` are refused. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` is another host) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails or shows only a login, error or notice. If words give way, the result is `partial` too. If an empty page is not followed, it is refused, and `reason` names another site.
+BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A repeated address and a step from `https` to `http` are refused. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` is another host) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails or shows only a login, error or notice. If words give way, the result is `partial` too. An empty page that is not followed is refused, and `reason` names another site.
 
 ## When a page is refused
 

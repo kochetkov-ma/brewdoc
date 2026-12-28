@@ -186,7 +186,7 @@ If there is neither, you get what the scripts show. Otherwise it depends on how 
 - Less than a tenth of a summary with more than 100 words: the summary wins. It can be the whole article.
 - Less, and it asks to sign in, for a password or for another browser: the summary wins.
 - Less, but a new price, time or link beside an error message: the scripted page wins.
-- Less, and no error message: the scripted page wins if it is `settled`, has twice as many words or shows a new number. A mere `Loading…` or up to three buttons never win.
+- Less, and no error message: the scripted page wins if it is `settled`, twice as long or shows a new number. A mere `Loading…` or up to three buttons never win.
 
 If the scripts show nothing but the following, you get the summary. Without one the page is refused:
 
