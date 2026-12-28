@@ -493,6 +493,8 @@ LONG_SHOP = '<h1>Shop</h1><p>%s</p>' % ('Open daily from nine to six. ' * 50)
                  cause('request_method', 'DELETE', 'cdn.test', 2), id='refused-method'),
     pytest.param('const x=new XMLHttpRequest();x.open("PUT","/data");\ntry{x.send("{}")}catch{}',
                  cause('request_method', 'PUT', 'cdn.test', 2), id='refused-method-with-a-body'),
+    pytest.param('const x=new XMLHttpRequest();x.open("POST","/data");x.withCredentials=true;\ntry{x.send("{}")}catch{}',
+                 cause('request_method', 'POST', 'cdn.test', 2), id='post-with-a-login'),
     pytest.param('\nfetch("/data",{method:"IGNORE"}).catch(()=>{})',
                  cause('request_method', 'other', 'cdn.test', 2), id='method-named-by-the-page'),
     pytest.param('\nfetch("/data",{method:"DELETE"}).catch(()=>{});\nnew RTCPeerConnection()',

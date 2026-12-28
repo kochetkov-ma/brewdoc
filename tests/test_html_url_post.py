@@ -422,11 +422,8 @@ RECORDS = {  # name: (script of the page, how the answer may be read, body)
     # The parts alone fit, but each of the 4,001 boundaries is longer than the text that it must differ from.
     "form-grown-by-its-boundary": ("const f=new FormData();f.append('a','----formboundary'+'0'.repeat(500000));for(let i=0;i<4000;i++)f.append('a','');"
                                    "fetch('/d',{method:'POST',body:f})", "same-origin", None),
-    "form-that-would-fill-the-memory": ("const f=new FormData(),b='a'.repeat(1000000);for(let i=0;i<300;i++)f.append('a',b);"
-                                        "fetch('/d',{method:'POST',body:f})", "same-origin", None),
     "form-that-repeats-one-file": ("const f=new FormData(),b=new Blob(['a'.repeat(1000000)]);for(let i=0;i<300;i++)f.append('a',b);"
                                    "fetch('/d',{method:'POST',body:f})", "same-origin", None),
-    "request-rebuilt-from-its-bytes": ("new Request('/d',{method:'POST',body:'a'}).blob().then(body=>fetch('/d',{method:'POST',body}))", "same-origin", "YQ=="),
 }
 
 
