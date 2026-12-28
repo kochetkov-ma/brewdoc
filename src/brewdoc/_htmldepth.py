@@ -71,7 +71,7 @@ def _check_depth(html: str) -> None:
         return
     stack, step, position, doubted, blind = [], _PARSER_DEPTH, 0, False, False
     drawing = _NOWHERE                                 # index of the outermost open `<svg>` or `<math>`
-    grid, skipped = _NOWHERE, 0                        # the same for `<table>` and `<template>`; ignored cells
+    grid, skipped, deepest = _NOWHERE, 0, 0            # the same for `<table>` and `<template>`; ignored cells
     while mark := _MARK.search(html, position):
         comment, closing, name = mark.groups()
         blind = blind or html.startswith("<![CDATA[", mark.start())
@@ -110,6 +110,7 @@ def _check_depth(html: str) -> None:
         if name in ("table", "template"):
             grid = min(grid, len(stack))
         stack.append(name)
+        deepest = max(deepest, len(stack))
         if name in _RAW and not blind:
             end = re.compile("</%s(?=[ \t\n\f\r/>])" % name, re.I).search(html, position)
             if not doubted and _FOREIGN.isdisjoint(stack):
@@ -124,5 +125,5 @@ def _check_depth(html: str) -> None:
             drawing = 0 if stack else _NOWHERE
             step = min(2 * step, _LARGEST_STEP)
     # Later checks leave out what a template holds, so a page near the element limit is measured here.
-    if doubted or skipped and (skipped + len(stack) > _PARSER_DEPTH or html.count("<") > _ELEMENT_LIMIT // 2):
+    if doubted or skipped and (skipped + deepest > _PARSER_DEPTH or html.count("<") > _ELEMENT_LIMIT // 2):
         _measure(html)
