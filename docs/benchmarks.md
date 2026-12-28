@@ -84,9 +84,9 @@ In 20 whole PDF documents of [AgentDocBench](https://github.com/SylphxAI/anymd/t
 
 **On pages that need scripts Lightpanda and Crawl4AI, both with waiting, are clearly better:** they find 112 and 100 of 112 facts, BrewDoc 67.
 
-**0.14.0 finds the same as 0.13.0 on these 60 pages. We know them and developed with them, so expect less on others.** It refuses 6 of 20 script pages. The run came before the last fixes.
+**0.14.0 finds the same as 0.13.0 on these 60 pages. We know them and developed with them, so expect less on others.** It refuses 6 of 20 script pages. Both runs came before the last fixes.
 
-**On 60 script pages drawn by lot and hidden from the developer, 0.14.0 finds 128 of 300 facts, 0.13.0 113.** [No proof](../benchmarks/results/0.14.0/sealed-script-pages/README.md) of a gain: 3 pages better, 0 worse, our rule needs 6 to 0. All three are one platform that we knew.
+**On 60 script pages drawn by lot and hidden from the developer, a candidate of 0.14.0 finds 128 of 300 facts, 0.13.0 113.** [No proof](../benchmarks/results/0.14.0/sealed-script-pages/README.md) of a gain: 3 pages better, 0 worse, our rule needs 6 to 0. All are one platform that we knew.
 
 | Facts found | Static, of 109 | Mixed, of 112 | Script, of 112 |
 |---|---:|---:|---:|

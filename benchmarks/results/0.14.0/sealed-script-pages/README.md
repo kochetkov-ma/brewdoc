@@ -1,8 +1,8 @@
 # BrewDoc 0.14.0 on 60 sealed script pages
 
-**A gain is not proved.** On 60 pages that scripts build, BrewDoc 0.14.0 finds 128 of 300 facts, 0.13.0 finds 113. 3 pages are
-better, none is worse, 57 are equal. [Our rules](../../../websites/sealed-script-pages.md) ask for at most 5% in a sign test. 3 to 0
-gives 25%. With no worse page, 6 better ones were needed.
+**A gain is not proved.** On 60 pages that scripts build, a candidate of BrewDoc 0.14.0 finds 128 of 300 facts, 0.13.0 finds 113.
+3 pages are better, none is worse, 57 are equal. [Our rules](../../../websites/sealed-script-pages.md) ask for at most 5% in a
+sign test. 3 to 0 gives 25%. With no worse page, 6 better ones were needed.
 
 **The three better pages are one platform.** They are gambling sites with the same program under different names. On the
 other 57 pages both versions find the same number of facts, 113 of 285. [More about it](#the-three-better-pages)
@@ -95,9 +95,9 @@ The set has no page with Svelte or web components.
 
 We looked at them after the result was fixed. **What we found does not change it.**
 
-- **Pages 02, 07 and 19 run the same program.** All three load the script `polyfills-legacy-r2-Cc4dxDxl.js` from their own host. 07 and
-  19 also share the main script and the four servers that send their data. All three look like the page of an app store,
-  in Portuguese. So they show one improvement three times, not three independent ones.
+- **Pages 02, 07 and 19 run the same program.** All three name the script `polyfills-legacy-r2-Cc4dxDxl.js` in
+  their HTML and load the same `svg-shared-r2-CtbKGSdK.js`. 07 and 19 also share the main script and the four servers that
+  send their data. All three look like the page of an app store, in Portuguese. So they show one improvement three times, not three independent ones.
 - **We knew this platform.** Two pages of the first set, `tkj6sx6se.com` and `f389vv388.com`, run it too. 0.13.0 stopped on them at
   its limit for promise jobs, and we had [listed them as open](https://github.com/kochetkov-ma/brewdoc/issues/111). Rule 1 leaves out host names that we
   know. It does not notice a known platform under a new name.
@@ -130,9 +130,9 @@ recorded, among them such preflights, and then refused the page. 0.13.0 sent 0, 
 equally many unrecorded requests.
 
 **After this result we fixed more defects with these pages.** On the recordings of the 60 pages, which we now know, the fixed code
-(commit `8f0b667`) finds 155 facts, 0.13.0 and the measured candidate 121. Scripts had up
-to 120 seconds, a normal run stops them after 12. No page has fewer. Page 13 is not among the gains: an experiment found its
-five facts, the fixed code does not. **This proves nothing for unknown pages** and does not change the result above.
+(commit `8f0b667`) finds 155 facts, 0.13.0 and the measured candidate 121. In 7 recordings the
+start page was empty and we added it later. Without that it is 140. Scripts had up to 120 seconds, a normal run stops them
+after 12. No page has fewer. Page 13 is not among the gains: an experiment found its five facts, the fixed code does not. **This proves nothing for unknown pages** and does not change the result above.
 
 ## Limits
 
@@ -151,6 +151,7 @@ five facts, the fixed code does not. **This proves nothing for unknown pages** a
 - [results.json](results.json): all 75 drawn pages with address, class, type of site, language and facts, every load with
   the facts found, and the replay. `first_cause` is the one of the receipt, or else the first error that the receipt lists.
   For a refused page it is the reason of the refusal. The 15 reserves were never loaded.
+  Three facts of page 40 are left out because they are posts of private people.
 - [left-out.json](left-out.json): the 9,350 hosts that were left out, by rule. A filter and a list of words decided about adult
   content, and both can be wrong.
 - [The program that chose the pages](../../../websites/README.md#how-the-sealed-pages-were-chosen)

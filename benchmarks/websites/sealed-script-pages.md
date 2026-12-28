@@ -8,8 +8,8 @@ candidate was opened. [sealed-script-pages.json](sealed-script-pages.json) holds
 ## Result
 
 **Sealed on 2026-12-28 at 12:12 UTC and opened the same day for 0.14.0: a gain is not proved.** 3 pages are better than with
-0.13.0 and none is worse, but without worse pages the rules ask for 6 better ones. 0.14.0 finds 128 of 300 facts, 0.13.0
-finds 113. The three better pages belong to one platform, which the first set also held.
+0.13.0 and none is worse, but without worse pages the rules ask for 6 better ones. A candidate of 0.14.0 finds 128 of 300
+facts, 0.13.0 finds 113. The three better pages belong to one platform, which the first set also held.
 [Every page, the hosts left out and what we found about the three better pages](../results/0.14.0/sealed-script-pages/README.md)
 
 This set is used up. The rules below are unchanged.

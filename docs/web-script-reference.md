@@ -40,7 +40,7 @@ These fail as if they were switched off in a browser: `indexedDB`, `Worker`, loa
 
 ## Other languages
 
-Numbers, percent and usual money look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Other formats, also British dates, show clear forms:
+Numbers, percent and common currencies look as in browsers in 26 languages: Chinese, Croatian, Czech, Danish, Dutch, English, Finnish, French, German, Greek, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. Other formats, also British dates, show clear forms:
 
 | A script formats | You get |
 |---|---|
@@ -64,7 +64,7 @@ Scripts may only read. Redirects and CORS questions, which ask another site for 
 
 The exception: on `hn.algolia.com`, with `--render-js auto` or `always`, the page may send its own search by POST, without user data.
 
-A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, and the capture is `partial`. One with a user name also fails, but only for a script or module is it `partial`. A redirect to any of these refuses the page.
+A request from an `https` page to `http`, or to a port except 80 and 443, fails alone, and the capture is `partial`. An address with a user name fails too, but is `partial` only for a script or module. A redirect to any of these refuses the page.
 
 Requests go out without cookies, even if asked. As in browsers, the page then reads the answer of another site only if that site names it and sends `Access-Control-Allow-Credentials: true`.
 

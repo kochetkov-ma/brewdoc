@@ -44,7 +44,7 @@ If a page stays empty but holds a summary for search engines, BrewDoc converts t
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. When a label is missing, old or general, the bytes decide. `/../` in an address is resolved. An unknown charset is refused unless a page free of NUL names a known one or is valid UTF-8. A PDF or Office file labeled as a web page or text still converts. A PDF or Office label on another format is refused.
+The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. When a label is missing, old or general, the bytes decide. `/../` in an address is resolved. An unknown charset is refused, unless the page has no NUL bytes and names a known one or is valid UTF-8. A PDF or Office file labeled as a web page or text converts. A PDF or Office label on another format is refused.
 
 ## Redirects
 

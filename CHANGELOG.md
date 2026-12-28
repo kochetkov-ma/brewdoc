@@ -4,17 +4,17 @@ What changed for users, newest version first. Numbers from 0.9.1 on link to rele
 
 ## [0.14.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.14.0) (2026-12-28)
 
-More web pages that need scripts are read, and `--article` loses less text.
+Fixes for web pages that need scripts, and `--article` loses less text.
 
-**The gain is not proved.** On 60 new pages that need scripts, drawn by lot and hidden from the developer, 0.14.0 finds 128 of 300 facts, 0.13.0 finds 113. 3 pages are better, none is worse, but all 3 run one program that we knew, and our rule asks for 6. On the 60 known pages of our live comparison both find the same: 109 of 109 facts on static, 104 of 112 on mixed and 67 of 112 on script pages. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
+**The gain is not proved.** On 60 new pages that need scripts, drawn by lot and hidden from the developer, a candidate of 0.14.0 finds 128 of 300 facts, 0.13.0 finds 113. 3 pages are better, none is worse, but all 3 run one program that we knew, and our rule asks for 6. On the 60 known pages of our live comparison both find the same: 109 of 109 facts on static, 104 of 112 on mixed and 67 of 112 on script pages. [Results](docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
-Then we fixed more defects seen on the new pages. On their recordings, 7 of them completed later, 0.14.0 now finds 155 facts, 0.13.0 finds 121. We know these pages now, so expect less on others.
+Then we fixed more defects. On recordings of these pages 0.14.0 finds 155 facts, 0.13.0 finds 121. 15 of the 155 need start pages that we added to 7 recordings later. Expect less on others.
 
 **Look at these first, they can change your results**
 
 - More web pages start their scripts: those that show only a `<title>` in the body, text for screen readers or a `<noscript>` text of the head, and those with a short main section that has a part marked `aria-busy="true"`. If they bring nothing better or the part stays marked, the result is `partial`. Such text gives way only to a page with the same words or at least 300 characters that is no login, error or notice. [When scripts run](docs/web-javascript.md#when-scripts-run)
-- If a script sends an almost empty page to another address of the same site, BrewDoc follows it, also if the page has only this script, and from `example.org` to `www.example.org` or back. If that address fails or shows only a login, an error, a notice or under 300 characters without the words of the first page, you keep those: `partial`. [Redirects](docs/web.md#redirects)
-- Scripts write numbers, percent and usual money in 26 languages as browsers do: `1.234,50 €` in German, before `1234.50 EUR`. Such pages are no longer `partial` for it. Dates, other currencies and other regions such as Swiss German keep the clear form and the mark. [Other languages](docs/web-script-reference.md#other-languages)
+- If a script sends an almost empty page to another address of the same site, BrewDoc follows it, also if the page has only this script, and from `example.org` to `www.example.org` or back. If that address fails or shows only a login, an error, a notice or under 300 characters without the words of the first page, you get the first page: `partial`. [Redirects](docs/web.md#redirects)
+- Scripts write numbers, percent and common currencies in 26 languages as browsers do: `1.234,50 €` in German, before `1234.50 EUR`. Such pages are no longer `partial`. Dates, other currencies and regions such as Swiss German stay as they were, `partial`. [Other languages](docs/web-script-reference.md#other-languages)
 - `--article` keeps blocks of linked pictures or headings unless they follow a longer text. On our 414 and 366 test pages none loses over half of its text any more, in 0.13.0 4 of the 414, two without a mark. More side text stays in return: precision falls by 0.001 to 0.002 and still misses our goal of 0.87. [Rules](docs/formats/html.md#options)
 - Pages nested far too deeply are refused at once. Before, some ended BrewDoc without a message or ran far past `--timeout`.
 - The bot check of BunkerWeb is refused by name, no longer converted.
@@ -83,7 +83,7 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 
 ## [0.12.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.12.0) (2026-12-22)
 
-**Security:** with `--url`, a hostile server could go around the size limit of a page and fill your computer's memory. All earlier versions with `--url` have this problem, so please update.
+**Security:** with `--url`, a hostile server could go around the size limit of a page and fill your computer's memory. 0.12.0 fixes this. Please update all earlier versions.
 
 **Look at these first, they can change your results**
 
@@ -165,7 +165,7 @@ Web pages that need scripts: on 20 that we know BrewDoc finds 67 of 112 facts, b
 ## [0.9.0 and earlier](https://github.com/kochetkov-ma/brewdoc/releases)
 
 - 0.9.0 (2026-12-15): `--fetch-css` leaves out text that a page's style sheets hide. PDF: all characters are kept, and tables keep empty fields, merged labels and header rows.
-- 0.8.0 (2026-10-27): A source report for all 15 formats lists links, scripts, macros and attachments to save. Workbook cells keep their real position.
+- 0.8.0 (2026-10-27): A source report for all 15 formats lists links, scripts, macros and attachments and can save them. Workbook cells keep their real position.
 - 0.7.1 (2026-10-19): Pages that need a browser convert at least their built-in summary. `--url` uses the certificates of the operating system.
 - 0.7.0 (2026-10-19): `--render-js auto` runs scripts only where they are needed. Captcha, login and empty script pages are refused by name. `--no-links` drops link addresses. Mislabelled character sets are repaired.
 - 0.6.0 (2026-10-18): Cleaner Markdown with few escapes, and `--body-only`. `--url` also reads PDF, Office and other documents. `--article` keeps the whole page when it finds no article.
