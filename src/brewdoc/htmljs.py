@@ -1196,6 +1196,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 counts['timer_callbacks'] += counted
                 if not int(call('RunTimer', timer['id'])):
                     counts['timer_callbacks'] -= counted
+                    continue
                 drain()
                 unmeasured = counted and counts['timer_callbacks'] > ALWAYS_KEPT and counts['timer_callbacks'] % 10 > 0
                 if not unmeasured:

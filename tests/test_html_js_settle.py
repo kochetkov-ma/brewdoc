@@ -59,15 +59,17 @@ def capture(page):
         return invoke(self,name,arguments,**options)
     def answer(self,name,*arguments):
         value=ask(self,name,*arguments)
-        if name=='__smallShown' and sizes[-1:]!=[int(value)]:
-            sizes.append(int(value))
+        if name=='__smallShown':
+            readings[0]+=1
+            if sizes[-1:]!=[int(value)]:
+                sizes.append(int(value))
         return value
     Context._invoke,Context.call=step,answer
     def boot(self,*args,**options):
         start(self,*args,**options)
         self.allocated_bytes+=page['heap_used']
     Context.__init__=boot
-    asked,failed,sizes=[],[],[]
+    asked,failed,sizes,readings=[],[],[],[0]
     def fetch(request):
         asked.append(request['url'])
         media,body=page['answers'][request['url']]
@@ -96,7 +98,7 @@ def capture(page):
         result=htmljs._guarded_call(run,protect=True)
     except native.NativeError as stopped:
         return {'stopped':stopped.fallback or str(stopped)}
-    return {'result':result,'asked':asked,'failed':failed,'sizes':sizes}
+    return {'result':result,'asked':asked,'failed':failed,'sizes':sizes,'readings':readings[0]}
 print(json.dumps({name:capture(page) for name,page in json.load(sys.stdin).items()}))
 """
 
@@ -217,6 +219,8 @@ def test_page_limits_stop_a_page_under_their_own_name():
     pages = {
         'last-allowed-callback': changed % 'let n=0;(function again(){if(++n<601)setTimeout(again,0)})()',
         'one-callback-too-many': changed % 'let n=0;(function again(){if(++n<602)setTimeout(again,0)})()',
+        'cancelled-at-the-limit': changed % ('let n=0;(function again(){if(++n<600)return setTimeout(again,0);'
+                                             'const all=[0,1].map(()=>setTimeout(()=>clearTimeout(all[1]),0))})()'),
         'cancelled-before-they-ran': changed % 'const all=[];for(let i=0;i<100;i++)all.push(setTimeout(()=>all.forEach(clearTimeout),0))',
         'soft-window-inside-one-batch': {'body': changed % 'for(let i=1;i<11;i++)setTimeout(()=>{document.querySelector("p").textContent=i},0)',
                                          'soft_window': 3, 'timer_cost': 1},
@@ -231,9 +235,11 @@ def test_page_limits_stop_a_page_under_their_own_name():
     assert {name: record.get('stopped') or _state(record) for name, record in records.items()} == {
         'last-allowed-callback': ('changed', 'settled', 600, IDLE),
         'one-callback-too-many': ('changed', 'partial', 600, {**IDLE, 'timers': 1}),
+        'cancelled-at-the-limit': ('changed', 'settled', 600, IDLE),
         'cancelled-before-they-ran': ('changed', 'settled', 1, IDLE),
         'soft-window-inside-one-batch': ('3', 'partial', 3, {**IDLE, 'timers': 7}),
         'heap-while-parsing': 'heap', 'replaced-create-element': ('changed', 'settled', 0, IDLE), 'broken-tree': 'dom'}, 'a page limit must name itself'
+    assert records['cancelled-before-they-ran']['readings'] == 6, 'only a callback that ran may cost another look at the page'
 
 
 def test_text_is_measured_after_every_tenth_late_callback_and_at_the_end():
