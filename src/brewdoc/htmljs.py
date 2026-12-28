@@ -457,7 +457,7 @@ def _host_response(request, fetch, document_url, base_url, allow_post=False):
         raise URLPolicyError('JS unknown host request kind refused')
     if url is None or body is False:
         return refuse('ancillary_transport_failed')
-    if post and kind != 'api' or method != 'POST' and (method not in ('GET', 'HEAD') or request.get('body_present')):
+    if method != 'POST' and (method not in ('GET', 'HEAD') or request.get('body_present')):
         return refuse('request_options_unsupported')
     if request.get('credentials', 'omit') not in ('same-origin', 'omit', *(() if search else ('include',))):
         return refuse('request_options_unsupported')

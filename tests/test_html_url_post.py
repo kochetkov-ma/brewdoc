@@ -447,7 +447,7 @@ def test_boundary_of_a_form_never_occurs_in_its_parts():
         + "--%s--\r\n" % longer, (longer, body)), "a part must not end the form"
 
 
-RAW = {"no-base64": {"body": "a=1%"}, "number": {"body": 5}, "body-that-is-denied": {"body_present": False},
+RAW = {"no-base64": {"body": "YT0x%"}, "number": {"body": 5}, "body-that-is-denied": {"body_present": False},
        "body-that-is-missing": {"body": None}, "bytes-above-the-limit": {"body": base64.b64encode(b"a" * (MIB + 1)).decode()},
        "no-interface-request": {"kind": "script"}, "header-that-is-no-text": {"headers": {"content-type": 5}}}
 
