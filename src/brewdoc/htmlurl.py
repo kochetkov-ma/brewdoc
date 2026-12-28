@@ -945,6 +945,9 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             _charge(budget, getattr(exc, "received_bytes", 0))
         except URLResourceError as spent:
             exc = spent
+        if post and getattr(exc, "acquisition_stage", None) in ("bytes", "media", "resource"):
+            # An answer that is too large or has unusable headers fails only its POST.
+            exc = _failed_again(BrewdocError, *_failure(exc)[1:])
         exc.resource_url = current
         exc.http_status = None if response is None else response["status"]
         exc.redirect_count = len(redirects)

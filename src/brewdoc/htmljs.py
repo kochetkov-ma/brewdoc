@@ -537,6 +537,8 @@ def _host_response(request, fetch, document_url, base_url, allow_post=False):
             except BrewdocError:
                 return {'error': 'resource_encoding_unsupported'}
     if not isinstance(body, str) or len(body.encode('utf-8')) > BYTE_LIMIT:
+        if post:
+            return {'error': 'ancillary_transport_failed'}
         raise URLResourceError('JS resource response byte limit exceeded')
     exposed = {'cache-control', 'content-language', 'content-length', 'content-type',
                'expires', 'last-modified', 'pragma'}

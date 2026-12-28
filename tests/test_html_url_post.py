@@ -195,6 +195,13 @@ LIMIT = [post("/0", "a"), *[post("%s/%d" % (B, index), "{}", JSON) for index in 
 FAILS_ALONE = {  # name: (requests before the other content, answers, (text shown before it, what left before it, receipt))
     "redirect-that-keeps-the-body": ([post("/d", "a=1")], {A + "/d": hop(B + "/e").replace(b"302 Found", b"307 Temporary Redirect"), B + "/e": OPEN},
                                      ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
+    "answer-with-two-encodings": (
+        [post("/d", "a=1"), post(B + "/d", "{}", JSON)],
+        {address: answer(b"ok", "Content-Encoding: gzip", "Content-Encoding: br") for address in (A + "/d", ("OPTIONS", B + "/d"))},
+        ("failed;failed;", [sent(A + "/d", b"a=1"), asked(B + "/d")], tally(1, 1, OWN_D))),
+    "answer-that-grows-in-utf-8": (
+        [post("/d", "a=1")], {A + "/d": answer(b"\xe9" * (5 * MIB)).replace(b"text/plain", b"text/plain; charset=iso-8859-1", 1)},
+        ("failed;", [sent(A + "/d", b"a=1")], tally(1, 0, OWN_D))),
     "cookie-header": ([post("/d", "a=1", headers={"Cookie": "a=1"})], {}, ("failed;", [], tally(0, 1))),
     "boundary-grown-by-a-part": ([post("/d", "a=1", "multipart/form-data; boundary=" + "0" * 99999)], {}, ("failed;", [], tally(0, 1))),
     "other-port": ([post(A + ":8443/d", "a=1"), post(A + ":8443/d#top", "a=1"), post(A + ":8443/e", "a=1")], {}, ("failed;" * 3, [], tally(0, 2))),
@@ -591,3 +598,16 @@ def test_repeat_of_an_answered_post_makes_the_capture_partial(monkeypatch, scrip
     entry = receipt["acquisition"]
     assert (text.rpartition("\n")[2], entry["capture_status"], entry["first_cause"], entry["post"]["sent"]) == expected, \
         "nobody can know whether a repeat would have brought something new"
+
+
+def test_bytes_of_posts_above_the_limit_of_a_call_fail_alone(monkeypatch):
+    # GIVEN a page with text that gets 35 MiB by five POSTs, where all answers of a call may have 32 MiB
+    script = ("(async()=>{const got=[];for(let index=0;index<5;index++)await fetch('/'+index,{method:'POST'}).then(async reply=>got.push("
+              "(await reply.text()).length),()=>got.push('failed'));document.querySelector('#shown').textContent=got.join()})()")
+    answers = {A + "/": html("<html><body>%s<p id=shown></p><script>%s</script></body></html>" % (FARES, script)),
+               **{"%s/%d" % (A, index): answer(b"a" * (7 * MIB)) for index in range(5)}}
+    # WHEN it is rendered with POST allowed
+    _, code, receipt, text = capture(monkeypatch, "page", answers)
+    # THEN the last one fails and the page stays
+    assert (code, text.rpartition("\n")[2], receipt["acquisition"]["capture_status"], receipt["acquisition"]["post"]["sent"]) == (
+        0, ",".join([str(7 * MIB)] * 4 + ["failed"]), "partial", 5), "only the POST that is too much may fail"
