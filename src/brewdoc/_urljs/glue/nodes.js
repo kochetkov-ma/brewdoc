@@ -400,7 +400,7 @@
       const field = ownDescriptor(owner, name), key = field?.set ? 'set' : 'value', act = field?.[key];
       if (act) defineProperty(owner, name, { ...field, [key](...given) {
         valueChanges++;
-        const named = nameOf(this, given[0]), changed = typeof named === 'string' ? named : '', known = asked[changed];
+        const named = nameOf(this, given[0], given), changed = typeof named === 'string' ? named : '', known = asked[changed];
         const element = known ? elementOf(this) : null;
         if (element) return attributeChange(element, changed, () => applyFunction(act, this, given));
         try { return applyFunction(act, this, given); } finally {
@@ -410,8 +410,16 @@
       } });
     }
   };
+  // HTML writes attribute names in small letters, however the page spells them. Drawings keep theirs.
+  const attributeName = (element, name) => !ignoreCase(element) || element instanceof SVGElement$1 ? asString(name) : lowerCase(asString(name));
+  setMethod(Element$1.prototype, 'getAttributeNode', function (name) {
+    for (let next = this[NEXT]; next.nodeType === 2; next = next[NEXT]) if (next.name === name) return next;
+    const small = attributeName(this, name);
+    if (small !== name) for (let next = this[NEXT]; next.nodeType === 2; next = next[NEXT]) if (next.name === small) return next;
+    return null;
+  });
   for (const { prototype } of [Element$1, SVGElement$1]) {
-    watchAttribute(prototype, ['setAttribute', 'removeAttribute'], (element, name) => asString(name));
+    watchAttribute(prototype, ['setAttribute', 'removeAttribute'], (element, name, given) => given[0] = attributeName(element, name));
     watchAttribute(prototype, ['setAttributeNode', 'removeAttributeNode'], (element, attribute) => attribute?.name);
     watchAttribute(prototype, ['className'], () => 'class');
   }
@@ -744,7 +752,7 @@
       };
     joined.ontext = text => { words += text; };
   };
-  const { onprocessinginstruction, ondeclaration, endOpenTag, oncdata } = Parser$1.prototype;
+  const { onprocessinginstruction, ondeclaration, endOpenTag, oncdata, onattribname } = Parser$1.prototype;
   for (const name of ['ontext', 'ontextentity']) {
     const act = Parser$1.prototype[name];
     setMethod(Parser$1.prototype, name, function (from, end) {
@@ -752,6 +760,11 @@
       applyFunction(act, this, [from, end]);
     });
   }
+  // Attribute names keep their case only in drawings, so `onLoad` is the handler `onload`.
+  setMethod(Parser$1.prototype, 'onattribname', function (start, end) {
+    applyFunction(onattribname, this, [start, end]);
+    if (this.htmlMode && !this.foreignContext[0]) this.attribname = lowerCase(this.attribname);
+  });
   // A marked section inside a drawing is text. Elsewhere in HTML it is a comment.
   setMethod(Parser$1.prototype, 'oncdata', function (start, end, offset) {
     if (this.htmlMode && this.foreignContext[0]) { this.ontext(start, end - offset); this.startIndex = end + 1; }

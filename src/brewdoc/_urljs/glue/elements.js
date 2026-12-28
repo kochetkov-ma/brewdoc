@@ -13,6 +13,9 @@
   const { HTMLTableElement, HTMLTableRowElement, HTMLTableSectionElement: Section, HTMLFormElement, HTMLLabelElement, HTMLDetailsElement,
     HTMLDialogElement, HTMLVideoElement, HTMLAudioElement, HTMLFieldSetElement } = { ...HTMLClasses, ...globalExports };
 
+  // Loaders for old browsers look for this name before they add a script.
+  reflect(HTMLClasses.HTMLScriptElement, { noModule: 'nomodule' }, true);
+
   // Rows and cells. A table counts the rows of its head first and those of its foot last.
   const rowsOf = table => [...childrenNamed(table, /^thead$/).flatMap(part => childrenNamed(part, /^tr$/)),
     ...childrenNamed(table, /^(?:tbody|tr)$/).flatMap(part => part.localName === 'tr' ? [part] : childrenNamed(part, /^tr$/)),

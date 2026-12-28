@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import codecs
+import contextlib
 import hashlib
 import http.client
 import io
@@ -36,6 +37,7 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acqui
                               _failed_startup, _html_syntax, _lacks_text,
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _runnable_scripts, _script_gain,
+                              _script_redirect,
                               _sheet_url, _shows_loading, _snapshot)
 from brewdoc._urlchoice import _scripts_lost_text, _shell_content, _stands_for
 from brewdoc._urlnotice import holds_content, only_notice
@@ -734,7 +736,7 @@ def _ask_permission(url: str, deadline: float, origin: str, method: str, names: 
 def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
            budget: dict | None = None, origin: str | None = None,
            requested_with: bool = False, search_body: str | None = None,
-           method: str = "GET", page_headers: dict[str, str] | None = None) -> dict:
+           method: str = "GET", page_headers: dict[str, str] | None = None, earlier: tuple[str, ...] = ()) -> dict:
     """Acquire one bounded resource, revalidating every redirect and shared budget."""
     requested = current = _validate_url(url)
     if kind not in _ACCEPT:
@@ -761,7 +763,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     deadline = deadline if deadline is not None else time.monotonic() + _DEFAULT_TIMEOUT
     budget = budget if budget is not None else {"accepted_requests": 0, "decoded_bytes": 0}
     connections = budget.get("connections")
-    redirects = []
+    redirects = [*earlier]
     response = None
     try:
         while True:
@@ -900,10 +902,10 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
 
 def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets=None, fetch_css: bool = False,
              artifact_outputs=None, timeout: int | float = _DEFAULT_TIMEOUT,
-             article: bool = False, body_only: bool = False, links: bool = True) -> tuple[int, dict, str]:
+             article: bool = False, body_only: bool = False, links: bool = True, _sent: dict | None = None) -> tuple[int, dict, str]:
     """Acquire a frozen URL snapshot, then reuse local conversion and output transactions.
-    Implicit Auto restricts requests to GET and delays engine checks until a shell needs scripts."""
-    implicit = render_js == "implicit"
+    Implicit Auto restricts requests to GET and delays engine checks. `_sent` is the page whose scripts lead here."""
+    mode, implicit = render_js, render_js == "implicit"
     if implicit:
         render_js = "auto"
     known = type(render_js) is bool or render_js in (None, "auto", "always")
@@ -913,8 +915,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
     suffix = ".html"
     stage = "timeout"
     final_url = None
-    connections = _Connections()
-    budget = {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections}
+    followed = None
+    connections = _sent["budget"]["connections"] if _sent else _Connections()
+    budget = _sent["budget"] if _sent else {"accepted_requests": 0, "decoded_bytes": 0, "connections": connections}
     try:
         acquisition["timeout_seconds"] = _timeout_seconds(timeout)
         javascript = {key: value for key, value in _acquisition(True).items()
@@ -923,7 +926,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             "soft_window_origin": "request"}
         if render_js == "always":
             acquisition.update(javascript)
-        started = time.monotonic()
+        started = _sent["started"] if _sent else time.monotonic()
         deadline = started + acquisition["timeout_seconds"]
         stage = "options"
         if not known:
@@ -933,7 +936,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         if sheets is not None or artifact_outputs:
             raise BrewdocError(LOCAL_ONLY)
         stage = "url"
-        requested = _validate_url(url)
+        requested = _validate_url(_sent["requested"] if _sent else url)
         if not render_js:
             requested = urlunsplit(urlsplit(requested)._replace(fragment=""))
         url_hash = hashlib.sha256(requested.encode("utf-8")).hexdigest()
@@ -943,7 +946,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             from brewdoc import htmljs
             htmljs._check_runtime(deadline=deadline)
         stage = "connect"
-        response = _fetch(requested, deadline=deadline, budget=budget)
+        response = (_fetch(url, deadline=deadline, budget=budget, earlier=_sent["redirects"]) if _sent
+                    else _fetch(requested, deadline=deadline, budget=budget))
         final_url = response["final_url"]
         acquisition.update({"final_url": _display_url(final_url), "http_status": response["status"],
                             "redirect_count": len(response["redirects"])})
@@ -987,6 +991,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                         parser=parser, scripting=scripting, own=own)
                 del parser
             csp = any(key.lower() == "content-security-policy" for key, _ in response["headers"])
+            redirects = response["redirects"]
             del response
             if render_js and _runnable_scripts(source):
                 acquisition["first_cause"] = cause("scripts_not_started")
@@ -1091,9 +1096,21 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                             raise
                         label = getattr(exc, "label", None) or getattr(exc, "acquisition_stage", stage)
                         capture = htmljs._initial_capture(source, soft_window, label=label) | {
-                            "fullest": getattr(exc, "fullest", None)}
+                            "fullest": getattr(exc, "fullest", None), "left": getattr(exc, "left", None)}
                         capture["first_cause"] = capture["first_cause"] or spent_budget(exc)
                         capture["errors"][-1]["resource_url"] = getattr(exc, "resource_url", None)
+                if (left := capture.get("left") or ""):
+                    states = [static, capture["html"], (capture.get("fullest") or capture)["html"]]
+                    with contextlib.suppress(URLPolicyError):  # An address that repeats or is not allowed leaves this page.
+                        target = _next_hop(final_url, left, [*redirects], acquisition["http_status"])
+                        if _script_redirect(states, final_url, target):
+                            followed = _run_url(
+                                target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
+                                body_only=body_only, links=links, _sent={
+                                    "requested": requested, "started": started, "budget": budget,
+                                    "redirects": (*redirects, final_url)})
+                    if followed and not followed[0]:
+                        return followed
                 snapshot_kind = capture.get("snapshot_kind", "javascript_dom")
                 route_url = capture.get("route_url", final_url)
                 source, fullest = capture["html"], capture.get("fullest")
@@ -1247,6 +1264,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
         code, receipt, markdown = EXIT_FAIL, _line(route, False, str(refusal), "url" + suffix, hint=refusal.hint), ""
     finally:
         connections.close()
+    if code and followed:
+        return followed  # Neither page can be converted, and a reader would see the second one.
     receipt.update({"source": _display_url(requested), "receipt_schema": "brewdoc.receipt/2",
                     "acquisition": acquisition})
     return code, receipt, markdown

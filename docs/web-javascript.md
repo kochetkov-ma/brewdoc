@@ -91,7 +91,7 @@ In real time, after 12 seconds, or half of a shorter `--timeout`, BrewDoc takes 
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
 - `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail here. `first_cause` names the function if nothing else went wrong
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
-- `page_redirect_not_followed`: A script opened another address (`location.href = …`). The page before it was converted
+- `page_redirect_not_followed`: A script opened another address (`location.href = …`), and BrewDoc [did not go there](web.md#redirects). The page before it was converted
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
 - `content_not_confirmed`: On a short page the scripts failed or removed text, so the page as loaded was converted. On an empty page the scripts removed their own text again, so an earlier state was converted

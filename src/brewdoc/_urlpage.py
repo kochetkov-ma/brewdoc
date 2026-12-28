@@ -215,6 +215,21 @@ def _html_syntax(source: str) -> str:
     return _XHTML.sub(rewrite, source)
 
 
+def _only_forwards(parser) -> bool:
+    """Tell whether a page that sends its reader on shows next to nothing itself; this drops its hidden parts."""
+    parser.strip_tags(["script", "style", "template", "noscript"])
+    for node in reversed(parser.css("body [hidden], body [aria-hidden], body [style]")):
+        if htmltext._hidden(node):
+            node.decompose()
+    return parser.body is None or len(" ".join(parser.body.text(separator=" ").split())) < _FORWARD_TEXT_LIMIT
+
+
+def _script_redirect(pages: list[str], url: str, target: str) -> bool:
+    """Tell whether scripts sent the reader of a nearly empty page to a checked address of the same site."""
+    return (_request_key(target)[0] == _request_key(url)[0]
+            and all(_only_forwards(htmltext.LexborHTMLParser(html)) for html in pages))
+
+
 def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) -> str | None:
     """Return where a page that only forwards sends its reader; reloads and challenge pages stay as they are."""
     if not re.search("refresh", html, re.I):
@@ -226,11 +241,7 @@ def _client_redirect(html: str, url: str, headers: tuple[tuple[str, str], ...]) 
     target = _browser_target(next((next(filter(None, match.groups()), "") for match in forwards if match), ""))
     if not target or _sheet_url(base := _page_base(parser, url), target) == _request_key(url):
         return None
-    parser.strip_tags(["script", "style", "template", "noscript"])
-    for node in reversed(parser.css("body [hidden], body [aria-hidden], body [style]")):
-        if htmltext._hidden(node):
-            node.decompose()
-    if parser.body is not None and len(" ".join(parser.body.text(separator=" ").split())) >= _FORWARD_TEXT_LIMIT:
+    if not _only_forwards(parser):
         return None
     if _page_check(html, url, headers).kind not in (None, "shell"):
         return None

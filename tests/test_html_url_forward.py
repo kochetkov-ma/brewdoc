@@ -5,6 +5,7 @@ import pytest
 from brewdoc import htmlurl
 from inspection_contract import readable_markdown
 from table_contract import outcomes
+from test_html_js_content import native_supported
 from test_html_url import moved, ok, page_hop, pdf_bytes, scripted
 
 SITE = "https://site.test"
@@ -230,3 +231,43 @@ def test_page_that_stays_empty_after_its_scripts_refuses(monkeypatch):
     # THEN the settled empty page still refuses, without a hint at scripts
     assert (code, receipt["reason"], markdown, events) == (1, EMPTY, "", ["runtime", START, ("render", page, START)]), \
         "a script run must not hide emptiness"
+
+
+APP = SITE + "/app.js"
+NAMELESS = {APP: ok((("Content-Type", "text/javascript"),), b"function go(){location.href='/docs/next'}")}
+
+
+def leaving(code, body=""):
+    """Return a page with one linked script whose own script sends the reader elsewhere."""
+    return page_hop("<html><head><script src=/app.js></script><script>%s</script></head><body>%s</body></html>" % (code, body))
+
+
+@native_supported
+def test_script_that_leaves_a_nearly_empty_page_is_followed_inside_its_site(monkeypatch):
+    # GIVEN pages whose scripts open another address, with and without something to read of their own
+    story = page_hop(STORY)
+    gone = {"status": 404, "headers": (("Content-Type", "text/html"),), "entity": b"gone", "body": b"gone"}
+    note = "<main><p>One moment</p><div id=more></div></main>"
+    long = "<main><p>%s</p><p>Loading...</p></main>" % ("word " * 60)
+    table = {
+        "at once": ({START: leaving("go()"), NEXT: story}, (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        "handler in mixed case": ({START: page_hop("<script src=/app.js></script><body onLoad=go()></body>"), NEXT: story},
+                                  (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        "stopped at a limit": ({START: leaving("go();(function f(){setTimeout(f)})()"), NEXT: story},
+                               (0, None, CONVERTED, 1, [START, APP, NEXT])),
+        "twice": ({START: leaving("go()"), NEXT: leaving("location='/docs/third'"), THIRD: story},
+                  (0, None, CONVERTED, 2, [START, APP, NEXT, APP, THIRD])),
+        "back": ({START: leaving("go()"), NEXT: leaving("location='/docs/'", note.replace("One moment", "The ferry leaves at 9."))},
+                 (0, None, CONVERTED + ". Partial page capture. Some content may be missing.", 1, [START, APP, NEXT, APP])),
+        "to itself": ({START: leaving("location.reload()")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "to another site": ({START: leaving("location='https://other.test/'")}, (1, "no_readable_text", EMPTY, 0, [START, APP])),
+        "to a missing page": ({START: leaving("go()"), NEXT: gone},
+                              (1, "status", "URL HTTP status refused: 404", 1, [START, APP, NEXT])),
+        "to a missing page from a note": ({START: leaving("go()", note), NEXT: gone}, (
+            0, None, CONVERTED + ". Partial page capture. Some content may be missing.", 0, [START, APP, NEXT])),
+        "from a page with text": ({START: leaving("go()", long), NEXT: story}, (
+            0, None, CONVERTED.replace("1 text", "2 text") + ". Partial page capture. Some content may be missing.", 0, [START, APP]))}
+    # WHEN plain URL conversion runs their scripts
+    found, expected = outcomes(table, lambda pages: followed(monkeypatch, START, NAMELESS | pages))
+    # THEN only an empty page leads on, by the rules of a redirect, and a failed step costs nothing
+    assert found == expected, "a stub that forwards by script must not pass for the document"

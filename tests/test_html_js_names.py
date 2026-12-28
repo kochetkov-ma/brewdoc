@@ -314,6 +314,13 @@ DOM_REPAIRS = {
     "svg-names": ("const d=document.createElement('div');d.innerHTML='<svg><linearGradient></linearGradient></svg>';const s=d.firstChild;"
         "out([document.createElementNS('http://www.w3.org/2000/svg','path').tagName,s.tagName,s.nodeName,s.firstChild.tagName,d.tagName])",
         ["path", "svg", "svg", "linearGradient", "DIV"]),
+    "attribute-names-in-any-case": ("const d=document.createElement('div');d.innerHTML='<a HREF=/x dataId=5 onClick=1></a><svg viewBox=1></svg>';const [a,s]=d.children;"
+        "a.setAttribute('Data-Row','2');a.setAttribute('TITLE','t');a.removeAttribute('Title');s.setAttribute('preserveAspectRatio','none');"
+        "out([a.getAttributeNames().sort(),s.getAttributeNames().sort(),a.pathname,a.getAttribute('dataId'),a.dataset.row,a.hasAttribute('HREF'),typeof a.onclick,s.getAttribute('viewbox')])",
+        [["data-row", "dataid", "href", "onclick"], ["preserveAspectRatio", "viewBox"], "/x", "5", "2", True, "function", None]),
+    "script-for-old-browsers": ("const made=()=>document.createElement('script'),[a,b,c]=[made(),made(),made()];a.noModule=true;b.setAttribute('noModule','');"
+        "out(['noModule' in HTMLScriptElement.prototype,a.hasAttribute('nomodule'),b.getAttributeNames(),b.noModule,c.noModule])",
+        [True, True, ["nomodule"], True, False]),
     "node-iterator": ("const d=document.createElement('div'),seen=[];d.innerHTML='<b>1</b><!--c--><u>x</u><i>2</i>';"
         "const it=document.createNodeIterator(d,133,null);let n;"
         "while(n=it.nextNode()){seen.push(n.nodeName);if(['U','#comment'].includes(n.nodeName))n.remove()}out([seen,d.innerHTML])",
