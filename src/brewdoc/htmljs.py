@@ -26,7 +26,6 @@ from ._urljs import (COOKIE_WRITE_BYTES, COOKIE_WRITES, GLUE_FILES, HEAP_LIMIT, 
                      PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE, THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
-from ._urlcookie import CookieJar
 from ._urlpolicy import (_USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _browser_headers, _header, _refused_header, _remaining, _script_kind,
                          _stored_writes, _validate_url)
@@ -581,7 +580,9 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     parent_errors = []
     parent_error_count = 0
     recovery_deadline = deadline + 1
-    cookies = cookies or CookieJar(final_url)
+    if cookies is None:
+        from ._urlcookie import CookieJar  # Only here, because the worker imports this module too.
+        cookies = CookieJar(final_url)
     told = cookies.shown()
     def terminate():
         """Cancel the still-owned child group; macOS EPERM means an exited, unreaped leader."""
