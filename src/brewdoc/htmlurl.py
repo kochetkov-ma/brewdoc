@@ -452,6 +452,7 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
             if len(entity) > limit:
                 raise _too_large(limit)
         if length is not None and int(length) != len(entity):
+            _remaining(deadline)  # A stream that the time limit cut also ends early.
             raise _error("URL response length mismatch", "bytes")
         entity = bytes(entity)
         coding = _CODINGS[encoding]
@@ -535,11 +536,12 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
             connection = None
         return {"status": response.status, "headers": headers, "entity": entity, "body": content}
     except (OSError, http.client.HTTPException, zlib.error) as exc:
-        if isinstance(exc, ssl.SSLError):
-            error = _error("URL TLS certificate refused" if isinstance(exc, ssl.SSLCertVerificationError)
-                           else "URL TLS failed", "tls")
+        if isinstance(exc, ssl.SSLCertVerificationError):
+            error = _error("URL TLS certificate refused", "tls")
         elif time.monotonic() >= deadline:
             error = _error("URL deadline exceeded", "timeout", URLTimeoutError)
+        elif isinstance(exc, ssl.SSLError):
+            error = _error("URL TLS failed", "tls")
         else:
             error = _error("URL transport failed", stage)
         error.received_bytes = getattr(exc, "received_bytes", 0)

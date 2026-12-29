@@ -287,6 +287,35 @@ def test_time_limit_of_a_request_is_over_before_its_connection_is_free(monkeypat
         "a free connection must have no time limit of its last request"
 
 
+@pytest.mark.parametrize("phase", ["answer", "handshake"])
+def test_an_answer_that_the_time_limit_cuts_is_late_and_not_damaged(monkeypatch, phase):
+    # GIVEN a request whose stream the time limit ends, which looks as if the server had hung up
+    server, clock = Server(monkeypatch, {A + "/1": sized("3")}), [100.0]
+    read, connect = htmlurl._Response.read1, htmlurl._connect
+
+    def cut(response, size):
+        """Return the next bytes. The time is over with the last ones."""
+        chunk = read(response, size)
+        clock[0] += 0 if chunk else 20
+        return chunk
+
+    def shake(*args):
+        """Connect, or fail like TLS on a stream that was cut."""
+        clock[0] += 20
+        connect(*args[:2], 200.0).close()
+        raise ssl.SSLEOFError("EOF occurred in violation of protocol")
+
+    monkeypatch.setattr(htmlurl.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(htmlurl._Response, "read1", cut)
+    monkeypatch.setattr(htmlurl, "_connect", {"answer": connect, "handshake": shake}[phase])
+    # WHEN it fails
+    with pytest.raises(BrewdocError) as failure:
+        htmlurl._request(A + "/1", 110.0, "*/*")
+    # THEN the reason is the time
+    assert (type(failure.value), str(failure.value), server.finished()) == (
+        htmlurl.URLTimeoutError, "URL deadline exceeded", True), "a cut answer must not blame the server"
+
+
 def test_idle_connections_of_a_host_are_used_newest_first_and_all_end_with_the_capture():
     # GIVEN eight connections to one host
     connections, origin, ends = htmlurl._Connections(), ("https", "a.test"), []
