@@ -44,6 +44,7 @@ def test_only_fixed_request_headers_reach_the_host():
         'authorization-without-a-token': ({'authorization': 'Bearer null'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
         'authorization-with-a-short-token': ({'authorization': 'Bearer nullable'}, 'api', data, (UNSUPPORTED, [])),
         'authorization-with-value': ({'Host': 'a', 'Authorization': 'Bearer x'}, 'api', data, (UNSUPPORTED, [])),
+        'authorization-with-a-long-value': ({'authorization': 'Bearer' + ' ' * 64000 + 'x'}, 'api', data, (UNSUPPORTED, [])),
         'cookie': ({'Cookie': 'secret'}, 'api', data, ({**ANSWERED, 'url': data}, sent(False))),
         'host-among-own': ({'Host': 'a.test', 'X-Client': 'web', 'Sec-Fetch-Site': 'none'}, 'api', data, (
             {**ANSWERED, 'url': data}, sent(False, headers={'x-client': 'web'}))),

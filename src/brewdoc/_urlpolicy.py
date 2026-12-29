@@ -27,7 +27,7 @@ _DROPPED = re.compile(
 _NEVER = re.compile(
     _DROPPED.pattern + r"|set-cookie2|authorization|access-control-.*|forwarded|x-forwarded-.*|x-real-ip|"
     r"x-http-method(?:-override)?|x-method-override")
-_NO_CREDENTIAL = re.compile(r"\s*(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undefined)?\s*", re.I)
+_NO_CREDENTIAL = re.compile(r"(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undefined)?", re.I)
 # Values that a browser sends to another site without asking it; every other header needs its permission.
 _LANGUAGE = re.compile(r"[0-9A-Za-z *,.;=-]{0,128}")
 _UNASKED = {"accept": re.compile(r"""[^"():<>?@\[\\\]{}]{0,128}"""), "accept-language": _LANGUAGE,
@@ -191,7 +191,7 @@ def _header(headers: tuple[tuple[str, str], ...], name: str) -> str | None:
 
 def _names_nobody(name: str, value: object) -> bool:
     """Tell whether a page without a signed-in user sends this: an `Authorization` that is empty or says only `Bearer null`."""
-    return name.lower() == "authorization" and type(value) is str and _NO_CREDENTIAL.fullmatch(value) is not None
+    return name.lower() == "authorization" and type(value) is str and _NO_CREDENTIAL.fullmatch(value.strip()) is not None
 
 
 def _browser_headers(headers: dict[str, object]) -> dict[str, object]:
