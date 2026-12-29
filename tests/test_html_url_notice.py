@@ -67,7 +67,10 @@ NOTICES = {
     "share links": (SHARE, "share links"),
     "page numbers alone": ('<ul class="pagination"><li><a href="/1">First</a></li><li>1</li><li><a href="/2">2</a></li>'
                            '<li><a href="/2">Next</a></li><li><a href="/9">Last</a></li></ul>', "navigation"),
-    "path and download picture": (CRUMBS + '<a href="/file"><img src="/pdf.svg?1" alt="Download PDF"></a>', "navigation")}
+    "path and download picture": (CRUMBS + '<a href="/file"><img src="/pdf.svg?1" alt="Download PDF"></a>', "navigation"),
+    "path with hidden names": ('<div class="breadcrumb"><a href="/pears">Pears</a><div hidden>%s</div></div>' % LINKS, "navigation"),
+    "menu in a link": ('<main><a href="/pears"><nav><b>Pears</b> <b>Plums</b></nav></a></main>', "navigation"),
+    "path in a social block": ('<div class="social">%s</div>' % CRUMBS, "navigation")}
 CONTENT = {
     "one price": "<p>12 EUR</p>", "one sentence": "<p>The museum is closed today.</p>",
     "sentence about an accident": "<p>Something went wrong at the reactor in 1986, and 31 people died.</p>",
@@ -105,6 +108,7 @@ CONTENT = {
     "card below page numbers": '<div class="pagination"><a href="/"><h2>Pears</h2><p>In season</p></a></div>',
     "shop for cookies": '<div class="cookie-list"><p>Oat cookies cost 4 EUR. We accept cards.</p></div>',
     "page in the frame of an open banner": '<div class="cookie-banner-open"><h2>Garden</h2><p>The garden is open.</p>%s</div>' % BANNER,
+    "sentence in the frame of an open banner": '<div class="cookie-banner-open"><p>The garden is open.</p>%s</div>' % BANNER,
     "news in a social block": '<div class="social"><a href="https://a.example.org/1">Festival opens on Friday</a></div>',
     "own posts in a social block": '<div class="social"><a href="/post">Festival</a></div>',
     "long cookie policy": '<div class="cookie-policy"><h2>Cookie policy</h2>%s<button>Cookie settings</button></div>' % POLICY,
@@ -134,17 +138,33 @@ def test_page_with_nothing_but_a_notice_after_its_scripts_is_refused_by_name(mon
     assert found == expected, "a notice is no content, and a short honest page is no notice"
 
 
+def nested(tag, inside, times):
+    """Return a part of a page in 12 nested elements of one kind, and with `times` all of that so many times."""
+    return "<%s>" % tag * 12 * times + inside * 500 * times + "</%s>" % tag.split()[0] * 12 * times
+
+
+GROWING = {
+    "names and blank lines in wrappers of page numbers": lambda times: wrapped_names(500 * times),
+    "page number in its wrappers": lambda times: nested('div class="pagination"', "<p></p>", times).replace("<p>", '<a href="/2">2</a><p>', 1),
+    "menus": lambda times: "<main>%s</main>" % nested("nav", "<p></p>", times).replace("<p>", '<a href="/2">Pears</a><p>', 1),
+    "cookie notices": lambda times: nested('div class="cookie"', '<p class="x"></p>', times).replace("<p", BANNER + "<p", 1),
+    "pictures": lambda times: nested("div", '<img alt="Pears">', times),
+    "names in one link": lambda times: '<a href="/pears">%s</a>' % ("a<b></b>" * 500 * times)}
+
+
 def test_time_of_the_notice_check_grows_with_the_page_and_not_with_its_square():
-    # GIVEN one page with 500 blank lines and one with 10,000
-    pages, spent = [wrapped_names(blanks).encode() for blanks in (500, 10000)], ([], [])
-    # WHEN each is checked three times in turn, so that a slow computer slows both
-    for page, seconds in [*zip(pages, spent)] * 3:
-        started = time.thread_time()
-        _urlnotice.only_notice(page, URL)
-        seconds.append(time.thread_time() - started)
+    # GIVEN pages and the same pages with 20 times as many elements, nested up to 240 deep
+    growth = {}
+    for name, page in GROWING.items():
+        pages, spent = [page(times).encode() for times in (1, 20)], ([], [])
+        # WHEN each is checked three times in turn, so that a slow computer slows both
+        for html, seconds in [*zip(pages, spent)] * 3:
+            started = time.thread_time()
+            _urlnotice.only_notice(html, URL)
+            seconds.append(time.thread_time() - started)
+        growth[name] = min(spent[1]) / min(spent[0])
     # THEN 20 times the page takes about 20 times as long, where its square takes over 300 times
-    small, large = map(min, spent)
-    assert large < 90 * small, "a page must not outlast its deadline in the check"
+    assert {name: times for name, times in growth.items() if times >= 90} == {}, "a page must not outlast its deadline in the check"
 
 
 @pytest.mark.parametrize("before,after,result", [

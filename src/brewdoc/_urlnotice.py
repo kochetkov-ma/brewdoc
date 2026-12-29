@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
+from functools import cache
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
@@ -54,6 +56,7 @@ _CONSENT_NAMES = ("cookie", "consent", "gdpr", "onetrust")
 _SHARE_NAMES = frozenset({"addtoany", "share", "sharedaddy", "sharing", "social"})
 _PATH_NAMES = frozenset({"breadcrumb", "breadcrumbs", "pagination"})
 _DIALOGS = frozenset({"dialog", "alertdialog"})
+_CONTROLS, _HEADINGS = "button, [role=button], input", "h1, h2, h3, h4, h5, h6"
 _SENTENCE_END = re.compile(r"[\n.!?\u2026:]+")
 # A page with more text than this is more than a notice, which also bounds the work.
 _TEXT_LIMIT = 20_000
@@ -65,10 +68,89 @@ def _says_failure(text: str) -> bool:
     return any(sentences) and all(map(_FAILURE.fullmatch, filter(None, sentences)))
 
 
-def _is_wrapper(node) -> bool:
+class _Page:
+    """The places of all nodes of a page. A question about one of many nested parts then needs no walk through it."""
+
+    def __init__(self, root):
+        self.root, self.lists, self.told, self.answers = root, {}, {}, {}
+        self.places = {node.mem_id: place for place, node in enumerate(root.traverse(include_text=True))}
+
+    def inside(self, node, kind) -> list:
+        """Return the entries in one element from a list of the page: the places of the matches of a selector,
+        or what the function `kind` returns, tuples that start with a place."""
+        if kind not in self.lists:
+            self.lists[kind] = kind(self) if callable(kind) else [(self.places[match.mem_id],) for match in self.root.css(kind)]
+        entries, last = self.lists[kind], node
+        while last.last_child is not None:
+            last = last.last_child
+        return entries[bisect_left(entries, (self.places[node.mem_id],)):bisect_left(entries, (self.places[last.mem_id] + 1,))]
+
+    def text(self, node) -> str:
+        """Return what `node.text(separator=" ")` does and keep it."""
+        if node.mem_id not in self.told:
+            self.told[node.mem_id] = " ".join(text for _place, text in self.inside(node, _texts))
+        return self.told[node.mem_id]
+
+    def once(self, judge, node, *rest):
+        """Return `judge(node, *rest)` and keep the answer."""
+        key = judge, node.mem_id, *rest
+        if key not in self.answers:
+            self.answers[key] = judge(node, *rest)
+        return self.answers[key]
+
+
+def _texts(page) -> list:
+    """List the texts of a page."""
+    return [(page.places[node.mem_id], node.text()) for node in page.root.traverse(include_text=True) if node.tag == "-text"]
+
+
+def _page_numbers(page) -> list:
+    """List the texts with a line that is only a number."""
+    return [entry for entry in _texts(page) if any(line.strip().isdecimal() for line in entry[1].split("\n"))]
+
+
+def _cards(page) -> list:
+    """List the links that are cards."""
+    return [(page.places[link.mem_id],) for link in page.root.css("a[href]") if page.once(_is_card, link)]
+
+
+def _fields(page) -> list:
+    """List the controls that a reader fills in."""
+    return [(page.places[node.mem_id],) for node in page.root.css("input, select, textarea") if htmltext._is_field(node)]
+
+
+def _short_names(page) -> list:
+    """List each text with a word: its place, the place of the nearest hidden part or page chrome around it,
+    whether it stands in a link and whether it is a label."""
+    pending, landmarks, names = [(page.root, -1, False)], {}, []
+    while pending:
+        node, hidden, linked = pending.pop()
+        if node.tag == "-text":
+            if re.search(r"[^\W\d_]{2}", text := node.text()):
+                names.append((page.places[node.mem_id], hidden, linked, _is_label(text)))
+        elif node.tag != "-comment":
+            if htmltext._dropped(node) or htmltext._page_landmark(node, landmarks):
+                hidden = page.places[node.mem_id]
+            pending.extend((child, hidden, linked or node.tag == "a") for child in reversed(htmltext._children(node)))
+    return names
+
+
+def _from_root(node, memo: dict, judge):
+    """Return the answer for the parent of a node. `judge` gets each element once, with the answer for its parent."""
+    path, parent, answer = [], node.parent, None
+    while parent is not None and parent.mem_id not in memo:
+        path.append(parent)
+        parent = parent.parent
+    if parent is not None:
+        answer = memo[parent.mem_id]
+    for parent in reversed(path):
+        answer = memo[parent.mem_id] = judge(parent, answer)
+    return answer
+
+
+def _is_wrapper(page, node) -> bool:
     """Tell a frame of the page, whose class may only note that a banner is open, from the banner itself."""
-    return node.tag in ("html", "body", "main", "article") or node.css_first(
-        "main, article, table, h1, " + _APP_ROOTS) is not None
+    return node.tag in ("html", "body", "main", "article") or bool(page.inside(node, "main, article, table, h1, " + _APP_ROOTS))
 
 
 def _is_label(text: str) -> bool:
@@ -78,53 +160,57 @@ def _is_label(text: str) -> bool:
 
 def _is_card(link) -> bool:
     """Tell a card with a heading and more text from a logo or a button, wherever it leads."""
-    heading = link.css_first("h1, h2, h3, h4, h5, h6")
+    heading = link.css_first(_HEADINGS)
     return heading is not None and len(_WORD.findall(link.text(separator=" "))) > len(_WORD.findall(heading.text(separator=" ")))
 
 
-def _is_path(node) -> bool:
+def _is_path(page, node) -> bool:
     """Tell a path or a row of page numbers from a list of entries: few short names, at most one without a link."""
-    named = [part for part in _page_nodes(node) if part.tag == "-text" and re.search(r"[^\W\d_]{2}", part.text())]
-    links = [any(parent.tag == "a" for parent in htmltext._ancestors(part)) for part in named]
-    if len(node.css("img[alt]")) > _LABELS or any(map(_is_card, node.css("a[href]"))):
+    place = page.places[node.mem_id]
+    named = [(linked, label) for _place, hidden, linked, label in page.inside(node, _short_names) if hidden < place]
+    if len(page.inside(node, "img[alt]")) > _LABELS or page.inside(node, _cards):
         return False
-    if "pagination" in htmltext._names(node) and len(named) > 2 and not any(
-            line.strip().isdecimal() for line in node.text(separator="\n").split("\n")):
+    if "pagination" in htmltext._names(node) and len(named) > 2 and not page.inside(node, _page_numbers):
         return False  # Page numbers are missing, so this wraps a list.
-    return len(named) <= _LABEL_WORDS and links.count(False) <= 1 and all(_is_label(part.text()) for part in named)
+    return (len(named) <= _LABEL_WORDS and sum(not linked for linked, _label in named) <= 1
+            and all(label for _linked, label in named))
 
 
-def _asks_consent(node) -> bool:
+def _asks_consent(page, node) -> bool:
     """Recognize a cookie notice by its name or role and by the question whether the site may use cookies.
     Each title needs a button or field to answer. Without any of these, no sentence may say anything else."""
     if not (any(name.startswith(_CONSENT_NAMES) for name in htmltext._names(node)) or htmltext._role(node) in _DIALOGS):
         return False
-    text = node.text(separator=" ")
+    text = page.text(node)
     if len(_WORD.findall(text)) > _NOTICE_WORDS:
         return False
     sentences = [part for part in _SENTENCE_END.split(text) if part.strip()]
-    controls = len(node.css("button, [role=button], input"))
+    controls = len(page.inside(node, _CONTROLS))
     return (any(_COOKIES.search(part) and _USES.search(part) for part in sentences) and bool(_AGREE.search(text))
-            and not _AMOUNT.search(text) and len(node.css("h1, h2, h3, h4, h5, h6")) <= controls
+            and not _AMOUNT.search(text) and len(page.inside(node, _HEADINGS)) <= controls
             and (controls > 0 or all(_COOKIES.search(part) or _AGREE.search(part) for part in sentences)))
 
 
-def _holds_banner(node) -> bool:
+def _banners(page) -> list:
+    """List the whole cookie notices with a button."""
+    return [(page.places[node.mem_id],) for node in page.root.css("[class], [id], [role]")
+            if page.inside(node, _CONTROLS) and _asks_consent(page, node)]
+
+
+def _holds_banner(page, node) -> bool:
     """Tell whether a whole cookie notice with a button stands inside, so that the rest may be the page."""
-    return any(inner.mem_id != node.mem_id and inner.css_first("button, [role=button], input") is not None
-               and _asks_consent(inner)
-               for inner in node.css("[class], [id], [role]"))
+    return any(place != page.places[node.mem_id] for place, in page.inside(node, _banners)[-1:])
 
 
-def _named_kind(node) -> str | None:
+def _named_kind(page, node) -> str | None:
     """Name the furniture that one element is by its role, its names and, for a cookie notice, its text."""
     names = htmltext._names(node)
     menu = node.tag == "nav" or htmltext._role(node) == "navigation"
-    if menu or names & _PATH_NAMES and node.css_first("a[href]") is not None and _is_path(node):
-        return None if _is_wrapper(node) or menu and not _is_path(node) else _NAVIGATION
-    if _asks_consent(node) and not _is_wrapper(node) and not _holds_banner(node):
+    if menu or names & _PATH_NAMES and page.inside(node, "a[href]") and _is_path(page, node):
+        return None if _is_wrapper(page, node) or menu and not _is_path(page, node) else _NAVIGATION
+    if _asks_consent(page, node) and not _is_wrapper(page, node) and not _holds_banner(page, node):
         return _CONSENT
-    return _SHARE if names & _SHARE_NAMES and not _is_wrapper(node) else None
+    return _SHARE if names & _SHARE_NAMES and not _is_wrapper(page, node) else None
 
 
 def _leads(link, url, places=frozenset()) -> str:
@@ -162,13 +248,15 @@ def _is_footer(branch, url) -> bool:
 def _beside_error(nodes: list, errors: set, url) -> list:
     """Return the texts beside an error that stand in no menu of a header and in no footer.
     A footer is the largest part without the error."""
-    footers, kept = {}, []
+    footers, kept, memo = {}, [], {}
+
+    def part(parent, outer):
+        """Return the largest part around an element that holds no error, and the tags around it."""
+        branch, tags = outer or (None, frozenset())
+        return branch if branch is not None or parent.mem_id in errors else parent, tags | {parent.tag}
+
     for node in nodes:
-        branch, tags = None, set()
-        for parent in htmltext._ancestors(node):
-            tags.add(parent.tag)
-            if parent.mem_id not in errors:
-                branch = parent
+        branch, tags = _from_root(node, memo, part)
         if branch is not None and branch.mem_id not in footers:
             footers[branch.mem_id] = _is_footer(branch, url)
         if not (branch is not None and footers[branch.mem_id] or "nav" in tags and tags & {"header", "footer", "aside"}):
@@ -200,38 +288,44 @@ def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, se
     parser.strip_tags(["script", "style", "template", "noscript"])
     if parser.body is None or len(parser.body.text()) > _TEXT_LIMIT:
         return None, None, set()
-    contexts = {}
+    page, is_label, contexts, unseen, around = _Page(parser.root), cache(_is_label), {}, {}, {}
     buttons = [node for node in parser.body.css("button") if htmltext._contextual_button(node, contexts)
-               and not any(map(htmltext._hidden, htmltext._ancestors(node)))]
+               and not _from_root(node, unseen, lambda parent, hidden: hidden or htmltext._hidden(parent))]
     places = {node.attributes.get("id") for node in parser.body.css("[id]")} | {"top"}
-    address, kinds, found, errors, forms, rest, labels = urlsplit(url), {}, set(), set(), False, [], {}
+    address, found, errors, forms, rest, labels = urlsplit(url), set(), set(), False, [], {}
+
+    def surroundings(parent, outer):
+        """Return the depth of an element, the nearest furniture, link and button around, and whether a form is."""
+        depth, kind, link, button, form = outer or (0, None, None, None, False)
+        role = htmltext._role(parent)
+        return (depth + 1, _named_kind(page, parent) or kind, parent if parent.tag == "a" and parent.attributes.get("href") else link,
+                parent if parent.tag == "button" or role == "button" else button,
+                form or role in _DIALOGS and bool(page.inside(parent, _fields)))
+
     for node in (*_page_nodes(parser.body), *buttons):
         text = _text_of(node)
         if not any(map(str.isalnum, text)) or _WAITING.fullmatch(text):
             continue
-        around = list(htmltext._ancestors(node))
-        if len(around) > htmltext._DEPTH_LIMIT:
+        depth, kind, link, button, form = _from_root(node, around, surroundings)
+        if depth > htmltext._DEPTH_LIMIT:
             return None, None, errors
-        for parent in around:
-            if parent.mem_id not in kinds:
-                kinds[parent.mem_id] = _named_kind(parent), htmltext._role(parent) in _DIALOGS and any(
-                    map(htmltext._is_field, parent.css("input, select, textarea")))
-        kind = next((kinds[parent.mem_id][0] for parent in around if kinds[parent.mem_id][0]), None)
-        link = next((parent for parent in around if parent.tag == "a" and parent.attributes.get("href")), None)
-        button = next((parent for parent in (node, *around) if parent.tag == "button" or htmltext._role(parent) == "button"), None)
+        button = node if node.tag == "button" or htmltext._role(node) == "button" else button
         owner = button or link
-        label = text if node.tag == "img" or owner is None else owner.text(separator=" ")
-        card = link is not None and _is_card(link)
-        if kind == _SHARE and (card or not (_shares(link, label, address) if link is not None else _SHARING.fullmatch(text))):
+        label = text if node.tag == "img" or owner is None else page.text(owner)
+        card = link is not None and page.once(_is_card, link)
+        if kind == _SHARE and (card or not (page.once(_shares, link, label, address) if link is not None else _SHARING.fullmatch(text))):
             kind = None  # Such as the price of a share, or a list of posts.
         if kind is None and _says_failure(text):
             kind = _ERROR
-            errors.update(parent.mem_id for parent in around)
+            for parent in htmltext._ancestors(node):
+                if parent.mem_id in errors:
+                    break
+                errors.add(parent.mem_id)
         if kind:
             found.add(kind)
-        elif any(kinds[parent.mem_id][1] for parent in around):
+        elif form:
             forms = True  # A question to the reader, such as how satisfied he is.
-        elif not card and _is_label(label) and (button is not None or link is not None and (
+        elif not card and is_label(label) and (button is not None or link is not None and (
                 _leads(link, address, places) == "home" or node.tag == "img" and urlsplit(
                     node.attributes.get("src") or "").path.lower().endswith(".svg"))):
             labels[owner.mem_id] = node
