@@ -317,6 +317,41 @@ PAGES = {
         '<main><h1>Handbook</h1><div>' + ''.join('<section><h1>Chapter</h1>%s</section>' % paragraphs(2, day)[0] for day in (0, 2, 4))
         + '</div></main>', "### Handbook\n\n" + "\n\n".join("### Chapter\n\n" + paragraphs(2, day)[1] for day in (0, 2, 4)),
         10, 0, False),
+    # Links and buttons here hold what people wrote, not menus.
+    "songs, chapters and years as lists of links that are the page": (
+        '<main><h1>Harbour songs</h1><ul><li><a href="/s1">Rain on the Pier</a></li><li><a href="/s2">Low Tide</a></li>'
+        '<li><a href="/s3">Songs of the Old Ferry</a></li><li><a href="/s4">Harbour Lights</a></li></ul>'
+        '<h2>Chapters</h2><ol><li><a href="#c1">The pier</a></li><li><a href="#c2">The storm</a></li></ol>'
+        '<h2>Years</h2><ul><li><a href="/2018">2018</a></li><li><a href="/2019">2019</a></li></ul></main>',
+        "### Harbour songs\n\n- [Rain on the Pier](/s1)\n- [Low Tide](/s2)\n- [Songs of the Old Ferry](/s3)\n- [Harbour Lights](/s4)\n\n"
+        "#### Chapters\n\n1. [The pier](#c1)\n2. [The storm](#c2)\n\n#### Years\n\n- [2018](/2018)\n- [2019](/2019)", 11, 0, False),
+    "linked terms, meanings, steps, people and cells inside the article": (
+        '<article><p>' + STORY + '</p><dl><dt><a href="/e">Ebb</a></dt><dd>Falling water</dd><dt>Flood</dt>'
+        '<dd><a href="/f">Rising water</a></dd></dl><ol><li><a href="/w">Wash the leeks</a></li><li>Stir for ten minutes</li></ol>'
+        '<p><a href="/a">Ann Lee</a>, <a href="/b">Ben Roe</a></p>'
+        '<table><tr><th>Year</th><th>Rain</th></tr><tr><td><a href="/2019">2019</a></td><td>90 mm</td></tr></table></article>',
+        STORY + "\n\n[Ebb](/e)\n\nFalling water\n\nFlood\n\n[Rising water](/f)\n\n1. [Wash the leeks](/w)\n"
+        "2. Stir for ten minutes\n\n[Ann Lee](/a), [Ben Roe](/b)\n\n| Year | Rain |\n| --- | --- |\n| [2019](/2019) | 90 mm |",
+        8, 1, False),
+    "linked code and a linked quote with its source inside the article": (
+        '<article><p>' + STORY + '</p><p><code><a href="/t">tide()</a></code></p><blockquote><p><a href="/q">It rained all day.'
+        '</a></p><p>Ann Lee, keeper</p></blockquote></article>',
+        STORY + "\n\n[`tide()`](/t)\n\n> [It rained all day.](/q)\n>\n> Ann Lee, keeper", 4, 0, False),
+    "answer of a forum that is one link": (
+        '<div class="thread"><main><p>' + STORY + '</p><div class="comments"><div><p><a href="/a">Ann Lee</a></p>'
+        '<p>Joined May 2010</p><p><a href="/r">Rain table of 2019</a></p></div></div></main></div>',
+        STORY + "\n\n[Ann Lee](/a)\n\nJoined May 2010\n\n[Rain table of 2019](/r)", 4, 0, False),
+    "profile with linked facts and a linked address": (
+        '<main><h1>Ann Lee</h1><p>' + STORY + '</p><dl><dt>Joined</dt><dd><a href="/d">May 2010</a></dd><dt>Posts</dt>'
+        '<dd><a href="/p">25</a></dd></dl><ul><li>Harbour office</li><li><a href="mailto:ann@example.com">ann@example.com</a></li>'
+        '</ul></main>',
+        "### Ann Lee\n\n" + STORY + "\n\nJoined\n\n[May 2010](/d)\n\nPosts\n\n[25](/p)\n\n- Harbour office\n"
+        "- [ann@example.com](mailto:ann@example.com)", 8, 0, False),
+    "questions and choices on buttons inside the article": (
+        '<article><p>' + STORY + '</p><div><div><button>Why does it rain?</button></div><div>Wet wind rises.</div></div>'
+        '<details><summary>When?</summary><p>At night.</p></details>'
+        '<ul><li><button>Ebb</button></li><li><button>Flood</button></li></ul></article>',
+        STORY + "\n\nWhy does it rain?\n\nWet wind rises.\n\nWhen?\n\nAt night.\n\n- Ebb\n- Flood", 7, 0, False),
     "main with empty blocks": ('<main><blockquote> </blockquote><ul><li></li></ul></main><p>Out</p>', "Out", 1, 0, True),
 }
 
