@@ -93,6 +93,7 @@ _OLD_BROWSER = re.compile(r"browser (?:is |version is )?(?:unsupported|not suppo
                           r"(?:not|n't) support your browser|браузер (?:не поддерживается|устарел)|обновите браузер", re.I)
 # A shell converts its JSON-LD and noscript text only from this many characters.
 _EMBEDDED_TEXT_LIMIT = 200
+_OFF_SCREEN = re.compile(r"\b(?:left|top)\s*:\s*-\d{3}", re.I)
 _SITE_TYPES = frozenset({"WebSite", "Organization", "BreadcrumbList", "ListItem", "SearchAction"})
 _TEXT_FIELDS = ("headline", "name", "description", "articleBody", "text", "reviewBody")
 # Innermost text blocks only, so nested blocks never repeat their text.
@@ -287,9 +288,21 @@ def _page_parts(snapshot: bytes, base: str = "") -> tuple[list[str], bool]:
     return [part for unit in units for part in unit], loading or b"aria-busy" in snapshot and _still_loads(body)
 
 
+def _counts_visits(image) -> bool:
+    """Recognize a picture of one pixel or far outside the screen. Its name is no text of the page."""
+    return bool({image.attributes.get("width"), image.attributes.get("height")} & {"0", "1"}
+                or _OFF_SCREEN.search(image.attributes.get("style") or ""))
+
+
 def _unscripted(page: bytes) -> list[str]:
     """Return the words and marks that only readers without scripts get, from each `<noscript>` but no demand for scripts."""
     parser = htmltext.LexborHTMLParser(page)
+    for image in filter(_counts_visits, parser.css("noscript img")):
+        image.decompose()
+    for link in parser.css('noscript a[href*="enable-javascript" i]'):
+        link.unwrap()
+    parser.unwrap_tags(["b", "strong", "i", "em", "u", "span", "font"])  # One sentence may ask for scripts in marked words.
+    parser.merge_text_nodes()
     inner = {node.mem_id for node in parser.css("noscript noscript")}  # The outer element holds their text.
     units = (unit for node in parser.css("noscript") if node.mem_id not in inner for unit in _page_units(node)[0])
     return [part for unit in units if "javascript" not in (text := " ".join(unit).lower()) or any(map(str.isdigit, text))

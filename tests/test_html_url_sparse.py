@@ -84,6 +84,13 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
             *DOUBT[:3], CONTACT_TEXT + "\n\nTickets at gate four")),
         "noscript that asks for scripts": (CONTACT + "<noscript>You need to enable JavaScript to run this app.</noscript>", FILLED, {}, (
             "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
+        "noscript that asks for scripts in marked words": (
+            CONTACT + "<noscript>Please <a href=https://enable-javascript.com>turn on</a> <b>JavaScript</b> to go on.</noscript>", FILLED, {}, (
+                "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
+        "noscript picture that counts visits": (
+            CONTACT + "<noscript><img src=//top.test/c style='position:absolute;left:-9999px' alt=Top.Test></noscript>"
+            "<noscript><img src=//top.test/c width=1 height=1 alt=Top.Test></noscript>", FILLED, {}, (
+                "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
         "few words outgrown beside a noscript": (few + "<noscript>Call 555 0100</noscript>", "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 40), {}, (
             *DOUBT[:3], "Museum closed until spring\n\nCall 555 0100")),
         "label under a text": (CONTACT, FILLED.replace("</p></div>", "</p><p>Loading...</p></div>"), {}, (
