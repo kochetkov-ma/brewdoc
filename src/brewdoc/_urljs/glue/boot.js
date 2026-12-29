@@ -244,7 +244,7 @@
     globalThis.setTimeout = (callback, delay, ...args) => pageTimer(callback, delay, false, args);
     globalThis.setInterval = (callback, delay, ...args) => pageTimer(callback, delay, true, args);
     globalThis.clearTimeout = given => {
-      const id = truncate(asNumber(given));  // Pages keep numbers of timers as text.
+      const id = truncate(given);  // Pages keep numbers of timers as text.
       if (timers.get(id)?.page) timers.delete(id);
     };
     globalThis.clearInterval = globalThis.clearTimeout;

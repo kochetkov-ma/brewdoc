@@ -583,8 +583,10 @@ DOM_REPAIRS = {
         "for(const change of ['pushState','replaceState'])try{history[change](state,'','/other');seen.push('accepted')}"
         "catch(e){seen.push([e.name,e instanceof DOMException,history.length,history.state.kept,location.pathname].join(' '))}out([...seen,structuredClone('b'.repeat(1048577)).length])",
         [*[1048570] * 6, *["DataCloneError true 2 1 /kept"] * 16, *["RangeError false 2 1 /kept"] * 4, 1048577]),
+    "clone-while-a-getter-deletes": ("const o={get a(){delete o.b;return 1},b:2,c:3},list=[0,1];Object.defineProperty(list,0,{enumerable:true,get(){delete list[1];return 5}});"
+        "const copy=structuredClone(list);out([Object.entries(structuredClone(o)),copy[0],1 in copy,copy.length])", [[["a", 1], ["c", 3]], 5, False, 2]),
     "clear-timer-by-text": ("const seen=[],late=()=>seen.push('late');clearTimeout(String(setTimeout(late)));clearInterval(setInterval(late,1)+.5);cancelAnimationFrame(String(requestAnimationFrame(late)));"
-        "cancelIdleCallback(String(requestIdleCallback(late)));setTimeout(()=>seen.push('kept'));for(const id of [undefined,null,{},'','x',NaN,-1])clearTimeout(id);setTimeout(()=>out(seen),50)", ["kept"]),
+        "cancelIdleCallback(String(requestIdleCallback(late)));setTimeout(()=>seen.push('kept'));for(const id of [undefined,null,{},'','x',NaN,-1])clearTimeout(id);try{clearTimeout(1n)}catch(e){seen.push(e.name)}setTimeout(()=>out(seen),50)", ["TypeError", "kept"]),
 }
 
 

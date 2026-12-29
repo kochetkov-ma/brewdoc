@@ -141,6 +141,7 @@
       take(keys.length);
       const result = keep(array ? new Array(item.length) : {});
       for (let index = 0; index < keys.length; index++) {
+        if (!hasOwn(item, keys[index])) continue;  // A getter may delete later keys.
         if (!array) takeText(keys[index]);
         setOwn(result, keys[index], copy(item[keys[index]]));
       }

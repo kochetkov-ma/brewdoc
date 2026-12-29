@@ -24,7 +24,7 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
     "cause.js",    # first cause of an incomplete page, with positions from the engine
     "parser.js",   # first parse in steps, missing head and body
     "storage.js",  # UTF-8 size, localStorage and sessionStorage
-    "address.js",  # strict HTTP address parser, copy of history state
+    "address.js",  # strict HTTP address parser
     "nodes.js",    # live child lists, markup, walkers, choice of a select
     "components.js",  # callbacks of custom elements, slots
     "dom.js",      # missing classes and members of LinkeDOM
