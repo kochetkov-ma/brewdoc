@@ -54,7 +54,7 @@ not supported:
 Formats and limits:
   https://github.com/kochetkov-ma/brewdoc/blob/v%s/FORMATS.md""" % __version__
 
-FULL_ONLY = ("--allow-post", "--user-agent")  # Never abbreviated, so that --u stays --url.
+FULL_ONLY = ("--allow-post", "--no-allow-post", "--user-agent")  # Never abbreviated, so that --u stays --url.
 
 
 def _printable(text: str) -> str:
@@ -157,12 +157,14 @@ def build_parser() -> _Parser:
     scripts = web.add_mutually_exclusive_group()
     scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
                          help="page scripts: auto runs them when content looks missing, always forces them, "
-                              "never turns them off; the flag alone means always; without it, auto, "
-                              "and POST only with --allow-post")
+                              "never turns them off; the flag alone means always; without it, auto")
     scripts.add_argument("--no-render-js", action="store_true", help="same as --render-js never")
-    web.add_argument("--allow-post", action="store_true",
-                     help="let page scripts send POST requests; they may change something on a server, such as "
-                          "an order or a vote, and send data to any public site; starts no scripts by itself")
+    post = web.add_mutually_exclusive_group()
+    post.add_argument("--no-allow-post", action="store_true",
+                      help="stop page scripts from sending POST requests; by default they may send them, which can "
+                           "change something on a server, such as an order or a vote, and they can send data to any "
+                           "public site")
+    post.add_argument("--allow-post", action="store_true", help="the default, kept for older commands")
     web.add_argument("--fetch-css", action="store_true",
                      help="load the page's own stylesheets to leave out text they hide")
     web.add_argument("--timeout", type=_timeout_seconds, metavar="SECONDS",
@@ -197,8 +199,8 @@ def _parse_arguments(parser: _Parser, argv) -> argparse.Namespace:
     if args.url is not None and (args.document is not None or args.self_check):
         parser.error("--url cannot be combined with a local document or --self-check")
     url_only = {"--render-js": args.render_js, "--no-render-js": args.no_render_js,
-                "--allow-post": args.allow_post, "--fetch-css": args.fetch_css, "--timeout": args.timeout,
-                "--user-agent": args.user_agent}
+                "--allow-post": args.allow_post, "--no-allow-post": args.no_allow_post,
+                "--fetch-css": args.fetch_css, "--timeout": args.timeout, "--user-agent": args.user_agent}
     for name, value in url_only.items():
         if value and args.url is None:
             parser.error("%s requires --url" % name)
@@ -274,7 +276,7 @@ def _run_command(argv) -> int:
             timeout=_DEFAULT_TIMEOUT if args.timeout is None else args.timeout,
             sheets=args.sheet, artifact_outputs=args.artifact, article=args.article,
             body_only=args.body_only, links=args.links, fetch_css=args.fetch_css,
-            allow_post=args.allow_post, user_agent=args.user_agent)
+            allow_post=not args.no_allow_post, user_agent=args.user_agent)
     elif not args.document:
         parser.print_usage()
         return EXIT_USAGE

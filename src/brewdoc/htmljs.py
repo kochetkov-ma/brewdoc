@@ -26,9 +26,9 @@ from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT, 
                      THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
-from ._urlpolicy import (_SEARCH_CONTENT_TYPE, _USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+from ._urlpolicy import (_USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _header, _names_nobody, _refused_header, _remaining, _script_kind,
-                         _search_body, _stored_writes, _validate_url)
+                         _stored_writes, _validate_url)
 
 _ENGINE = f'QuickJS-ng {QUICKJS_ENGINE}'
 _DOM_BUNDLE = f'LinkeDOM {LINKEDOM_VERSION}'
@@ -428,11 +428,10 @@ def _post_body(request):
     return body if len(body) <= POST_BODY_LIMIT else False
 
 
-def _host_response(request, fetch, document_url, base_url, allow_post=False):
-    """Validate finite request permissions and enforce document-origin CORS.
-    With `allow_post` a POST takes the way of a GET, otherwise only the search of one site may pass."""
+def _host_response(request, fetch, document_url, base_url, allow_post=True):
+    """Validate finite request permissions and enforce document-origin CORS. With `allow_post` a POST takes the way of a GET."""
     method = request.get('method', 'GET')
-    post, search = method == 'POST' and allow_post, method == 'POST' and not allow_post
+    post = method == 'POST' and allow_post
     body = _post_body(request) if post else None
     def refuse(category):
         """Fail this request alone; the caller also counts a POST that never leaves."""
@@ -441,50 +440,28 @@ def _host_response(request, fetch, document_url, base_url, allow_post=False):
             fetch({'url': _refused_url(base_url, written) or written, 'kind': 'api', 'origin': _origin(document_url),
                    'method': 'POST', 'headers': request.get('headers'), 'body': body, 'refused': True})
         return {'error': category}
-    if search and (type(request.get('body')) is not str
-                 or any(type(request.get(name)) is not bool for name in
-                        ('body_present', 'xhr', 'with_credentials', 'headers_conflict'))
-                 or request['body_present'] is not True or type(request.get('url')) is not str):
-        raise URLPolicyError('JS search request IPC invalid')
     try:
         url = _page_url(base_url, str(request.get('url', '')))
     except URLPolicyError:
-        if search:
-            raise
         url = None  # A refused port or host fails only this request, like a network error.
     kind = request.get('kind', 'api')
     if kind not in ('script', 'module', 'api'):
         raise URLPolicyError('JS unknown host request kind refused')
     if url is None or body is False:
         return refuse('ancillary_transport_failed')
-    if method != 'POST' and (method not in ('GET', 'HEAD') or request.get('body_present')):
+    if not post and (method not in ('GET', 'HEAD') or request.get('body_present')):
         return refuse('request_options_unsupported')
-    if request.get('credentials', 'omit') not in ('same-origin', 'omit', *(() if search else ('include',))):
+    if request.get('credentials', 'omit') not in ('same-origin', 'omit', 'include'):
         return refuse('request_options_unsupported')
     if request.get('mode', 'cors') not in ('cors', 'same-origin') or request.get('redirect', 'follow') != 'follow':
         return refuse('request_options_unsupported')
     headers = request.get('headers', {})
     if not isinstance(headers, dict) or any(not isinstance(key, str) for key in headers):
-        if search:
-            raise URLPolicyError('JS search header IPC invalid')
         return refuse('request_headers_unsupported')
     headers = {key: value for key, value in headers.items() if not _names_nobody(key, value)}
     cross = _origin(url) != _origin(document_url)
     normalized = {key.lower(): value for key, value in headers.items()}
-    if search:
-        if not request['xhr'] or request['with_credentials'] or kind != 'api':
-            return {'error': 'request_options_unsupported'}
-        if any(type(value) is not str for value in headers.values()):
-            raise URLPolicyError('JS search header IPC invalid')
-        # Any other POST is refused for its body, whatever its headers are.
-        if _search_body(url, _origin(document_url), request['body'], _SEARCH_CONTENT_TYPE) is None:
-            return {'error': 'request_options_unsupported'}
-        if (request['headers_conflict'] or len(normalized) != len(headers)
-                or set(normalized) - {'accept', 'content-type'}
-                or normalized.get('content-type') != _SEARCH_CONTENT_TYPE
-                or ('accept' in normalized and normalized['accept'] not in ('*/*', 'application/json, text/plain, */*'))):
-            return {'error': 'request_headers_unsupported'}
-    elif len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:
+    if len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:
         return refuse('request_headers_unsupported')
     if cross and request.get('mode') == 'same-origin':
         return refuse('cors_denied')
@@ -495,10 +472,8 @@ def _host_response(request, fetch, document_url, base_url, allow_post=False):
     admitted = {'url': url, 'kind': kind,
                 'origin': _origin(document_url) if kind != 'script' else None,
                 'requested_with': marked,
-                **({'headers': own} if own and not search else {}), **({'method': 'HEAD'} if method == 'HEAD' else {})}
-    if search:
-        admitted.update(method='POST', body=request['body'], content_type=normalized['content-type'])
-    elif post:
+                **({'headers': own} if own else {}), **({'method': 'HEAD'} if method == 'HEAD' else {})}
+    if post:
         waited = request.get('round')
         admitted.update(method='POST', body=body, credentials=request.get('credentials') == 'include',
                         round=waited if type(waited) is int else None)
@@ -568,8 +543,9 @@ def _start_worker():
     return process, parent, None
 
 
-def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT, allow_post=False):
-    """Acquire child-requested resources and return a bounded frozen DOM."""
+def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT, allow_post=True,
+           post_seconds=lambda: 0.0):
+    """Acquire child-requested resources and return a bounded frozen DOM. `post_seconds` tells how long POSTs waited so far."""
     _check_runtime(deadline=deadline)
     if len(source.encode('utf-8')) > BYTE_LIMIT:
         raise BrewdocError('JS resource main source byte limit exceeded')
@@ -626,8 +602,7 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     watchdog.start()
     try:
         tell({'source': source, 'url': final_url, 'soft_window': soft_window,
-              'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent,
-              **({'allow_post': True} if allow_post else {})})
+              'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent, 'allow_post': allow_post})
         while True:
             now = time.monotonic()
             timing_stop = timing_stop or now >= deadline
@@ -661,11 +636,12 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 if not isinstance(request, dict):
                     raise BrewdocError('JS resource request invalid')
                 request_base = _request_base(request, final_url)
+                charged = post_seconds()
                 try:
                     def acquire(record):
                         """Preserve option validation while refusing acquisition after timing stop."""
                         if timing_stop or time.monotonic() >= deadline:
-                            if allow_post and record.get('method') == 'POST':
+                            if record.get('method') == 'POST':
                                 fetch({**record, 'refused': True})  # Only counted
                             raise URLTimeoutError('JS loading deadline exceeded')
                         return fetch(record)
@@ -688,6 +664,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     if len(parent_errors) < 20:
                         parent_errors.append({'category': response['error'], 'resource_url':
                                               _refused_url(request_base, str(request.get('url', '')))})
+                if waited := post_seconds() - charged:
+                    response['waited'] = waited
                 if timing_stop:
                     response = {'timing': True}
                 tell(response)
@@ -847,9 +825,9 @@ def _validate_capture(result, soft_window, document_url=None):
         raise BrewdocError('JS resource capture metadata invalid')
 
 
-def _refused_option(request, allow_post):
+def _refused_option(request):
     """Name why the host refused a request without looking at its headers: its method or another option."""
-    allowed = request['method'] == 'GET' and not request['body_present'] or allow_post and request['method'] == 'POST'
+    allowed = request['method'] == 'GET' and not request['body_present'] or request['method'] == 'POST'
     return 'request_method', '' if allowed else request['method']
 
 
@@ -890,7 +868,7 @@ def _worker(channel, parent_pid):
                 return
         result = _guarded_call(lambda: _capture(record['source'], record['url'], channel,
                                float(record['soft_window']), float(record['deadline']), record.get('content_targets', ()),
-                               record.get('user_agent', _USER_AGENT), record.get('allow_post') is True),
+                               record.get('user_agent', _USER_AGENT), record.get('allow_post', True)),
                                protect=True)
         _send(channel, {'kind': 'result', 'result': result})
     except Exception as exc:
@@ -907,7 +885,7 @@ def _worker(channel, parent_pid):
         channel.close()
 
 
-def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_agent=_USER_AGENT, allow_post=False):
+def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_agent=_USER_AGENT, allow_post=True):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
     from ._urljs.native import LONE_SURROGATE, Context, NativeError, process_memory
     started = time.monotonic()
@@ -920,10 +898,11 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     ran = {}  # Address -> packed text of each script that ran. Only these addresses can appear in the first cause.
     def request(record):
         """Ask the authoritative parent for one bounded resource."""
-        nonlocal requested
+        nonlocal requested, soft_end
         requested += 1
         _send(channel, {'kind': 'request', 'request': record})
         response = _receive(channel)
+        soft_end += response.pop('waited', 0)  # Only what the parent charged for a POST, which it bounds.
         if response.get('timing') is True:
             raise URLTimeoutError('JS loading deadline exceeded')
         if 'quota' in response:
@@ -1211,7 +1190,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 if response.get('error') == 'request_headers_unsupported':
                     call('Refused', queued['id'], 'request_header', refused_header(queued['headers']))
                 elif response.get('error') == 'request_options_unsupported':
-                    call('Refused', queued['id'], *_refused_option(queued, allow_post))
+                    call('Refused', queued['id'], *_refused_option(queued))
                 call('Complete', json.dumps({**response, 'id': queued['id']}))
             drain()
             if not unmeasured:

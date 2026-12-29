@@ -99,41 +99,7 @@
 
   let answerOf;  // Makes the answer to a request, see response.js.
 
-  // Only the search page may send a body, so only there is an oversized one a violation; elsewhere it just stays here.
-  function overBound(message) {
-    if (initialOrigin !== 'https://hn.algolia.com') return false;
-    violation = true;
-    throw new RangeError(message);
-  }
-
-  function searchBodyAllowed(body) {
-    for (let index = 0; index < body.length; index++) {
-      const code = charCodeAt(body, index);
-      if (code >= 0xd800 && code <= 0xdbff) {
-        const next = charCodeAt(body, ++index);
-        if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
-      } else if (code >= 0xdc00 && code <= 0xdfff) return false;
-    }
-    if (utf8Bytes(body) > 16384) return overBound('search body byte bound');
-    let value;
-    try { value = parse(body); } catch { return true; }
-    const pending = [[value, 0]];
-    let count = 0;
-    while (pending.length) {
-      const [item, depth] = pending.pop();
-      if (depth > 4) return overBound('search body depth bound');
-      if (isArray(item)) {
-        count += item.length;
-        if (count > 256) return overBound('search array entry bound');
-        for (const child of item) pending.push([child, depth + 1]);
-      } else if (item !== null && typeof item === 'object') {
-        for (const [, child] of entries(item)) pending.push([child, depth + 1]);
-      }
-    }
-    return true;
-  }
-
-  // Bodies of POST, only with the option of the user. A body is a text with one letter per byte, so the engine does the work.
+  // Bodies of POST, unless the user forbids it. A body is a text with one letter per byte, so the engine does the work.
   let allowPost = false;
   let round = 0;  // Requests of one round wait at the same time, so none of them follows from an answer to another.
   const letterBase64 = btoa, base64Letters = atob, byteBase64 = saved(Uint8Array.prototype.toBase64);
@@ -179,7 +145,7 @@
       : [lettersOf(asString(body)), 'text/plain;charset=UTF-8'];
   }
 
-  function fetch(input, options, xhr = null, base = requestBase()) {
+  function fetch(input, options, base = requestBase()) {
     options ??= {};
     if (input instanceof Request) { options = new Request(input, options); input = options.url; }
     const written = asString(input);
@@ -199,23 +165,17 @@
         resolve(answerOf({ status: 0, url: '', headers: {}, body: null, type: 'opaque' })); return;
       }
       const { body } = options, headers = new Headers(options.headers);
-      const request = { __proto__: null, id, ...base, url: address, method: upperCase(asString(options.method || 'GET')),
+      const request = { __proto__: null, id, round, ...base, url: address, method: upperCase(asString(options.method || 'GET')),
         headers: plainHeaders(headers), mode: hidden ? 'same-origin' : asString(options.mode || 'cors'),
         credentials: asString(options.credentials || 'same-origin'), redirect: asString(options.redirect || 'follow') };
       request.body_present = body !== undefined && body !== null;
       if (request.method === 'POST') {
-        if (allowPost ? body instanceof ReadableStream
-          : xhr === null || !request.body_present || typeof body !== 'string' || !searchBodyAllowed(body)) {
+        if (!allowPost || body instanceof ReadableStream) {
           note('request_method', allowPost ? '' : 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           reject(error('TypeError', 'request_options_unsupported')); return;
         }
-        if (!allowPost) {
-          request.body = body;
-          request.xhr = true;
-          request.with_credentials = xhr.with_credentials;
-          request.headers_conflict = xhr.headers_conflict;
-        } else if (request.body_present) {
+        if (request.body_present) {
           const sent = readBody(body), values = headerValues(headers);
           if (sent[1] && !mapHas(values, 'content-type')) {
             mapSet(values, 'content-type', sent[1]);
@@ -225,7 +185,6 @@
           if (sent[0] !== null && sent[0].length <= POST_BODY_LIMIT) request.body = letterBase64(sent[0]);
         }
       }
-      if (allowPost) request.round = round;
       pending.set(id, { resolve, reject, found: here() });
       options.signal?.addEventListener('abort', () => {
         const state = pending.get(id);

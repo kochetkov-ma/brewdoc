@@ -1388,7 +1388,7 @@ def played(monkeypatch, html, *asks, errors=(), running=0, **capture):
     from brewdoc import htmljs
     from brewdoc._urlpolicy import URLPolicyError, URLTimeoutError
 
-    def render(source, final_url, fetch, deadline, *, soft_window, content_targets=()):
+    def render(source, final_url, fetch, deadline, **_options):
         """Ask for the addresses in order."""
         failed = [{"category": name, "resource_url": None} for name in errors]
         for kind, address in asks:

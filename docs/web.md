@@ -15,19 +15,19 @@ Only here BrewDoc uses the network. How content prints is on the page of its [fo
 
 **Pages that build their content with scripts often fail.** On 20 that we know BrewDoc 0.14.0 found 67 of 112 facts, nothing on 6, [Lightpanda](https://github.com/lightpanda-io/browser) with `--wait-until networkidle` all 112. [Live test](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages)
 
-BrewDoc runs the scripts of a page only when [content seems to be missing](web-javascript.md#when-scripts-run).
-
 | Option | What happens |
 |---|---|
-| none | Runs scripts when needed. They may [only read](web-script-reference.md#requests-of-scripts) |
-| `--render-js auto` | The same, and also allows the search request of Hacker News Search |
-| `--render-js always`, or `--render-js` alone | Runs the scripts of every page. A heavy page can hit a limit and give less than without scripts |
+| none | Runs scripts only when [content seems to be missing](web-javascript.md#when-scripts-run) |
+| `--render-js auto` | The same, but refuses at once if the engine is missing |
+| `--render-js always`, or `--render-js` alone | Runs the scripts of every page. A heavy page can then give less than without |
 | `--no-render-js` | Never runs scripts |
-| `--allow-post` | Scripts that run may also send data by POST, to any public site. **They can change something on a server, such as an order or a vote.** It can help if `first_cause` in the receipt names `POST`. [Read this first](web-script-reference.md#post-requests) |
+| `--no-allow-post` | Scripts send no POST. Content can be missing |
 
-Scripts run in a small built-in engine: [how it works](web-javascript.md), [what they can use](web-script-reference.md).
+**Scripts may send data by POST, as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or cookies. Two runs send twice. `--no-allow-post` stops this. [Details](web-script-reference.md#post-requests)
 
-`--timeout SECONDS` limits the total wait, 30 by default. Scripts get at most 12 seconds of it. More time helps with a slow server.
+They run in a built-in engine: [how it works](web-javascript.md), [its functions](web-script-reference.md).
+
+`--timeout SECONDS` limits the total wait, 30 by default. Scripts get at most 12 seconds, plus up to a third of the total for their POSTs. More helps with slow servers.
 
 ## Did I get everything?
 
@@ -76,9 +76,9 @@ BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed 
 
 - Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
 - No passwords or proxy settings of your system. No cookies, except for two known forms of [an empty page that sets one](web-script-reference.md#a-page-that-only-sets-a-cookie).
-- With `--allow-post` scripts can send data to any public site.
+- Scripts can send data to any public site. `--no-allow-post` stops that.
 - Certificates are checked with your system's trust store. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
-- A failed request is not repeated. At most 150 requests and 32 MiB in total: [all limits](limits.md#web-addresses).
+- A failed request is not repeated. At most 150 requests and 32 MiB, and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine runs in its own process with time and memory limits, but is no full sandbox against a flaw in it.
 

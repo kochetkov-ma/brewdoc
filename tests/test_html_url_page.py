@@ -82,6 +82,11 @@ CLOUDFLARE_SCRIPT_ARTICLE = ('<html><head><title>News</title></head><body><artic
                              % PROSE)
 MOMENT_ARTICLE = ('<html><head><title>Just a moment...</title></head><body><article><p>%s</p></article>'
                   "</body></html>" % PROSE)
+# https://www.khanacademy.org/ Fastly check, shortened
+FASTLY = ('<html lang="en"><head><link href="/_fs-ch-1T1wmsGaOgGaSxcX/assets/styles.css" rel="stylesheet"><title>Client Challenge</title>'
+          '</head><body><noscript><p>Please enable JavaScript to proceed.</p></noscript><div id="loading-error" role="alert">'
+          "A required part of this site couldn\u2019t load.</div><script>loadScript('/_fs-ch-1T1wmsGaOgGaSxcX/errors.js')</script></body></html>")
+FASTLY_ARTICLE = ('<html><head><title>%s</title></head><body><article><p>' + PROSE + '</p><p>%s</p></article>%s</body></html>')
 SIGN_IN_LINKS = ('<html><head><title>Sign in</title></head><body><p>Continue with your '
                  '<a href="https://id.example/">identity provider</a>.</p></body></html>')
 GENERIC_SHELL = ('<html><head><title>App</title></head><body><div id="root"></div><p>Checking your browser before '
@@ -210,12 +215,16 @@ CHALLENGES = {
     "datadome script host": case("datadome", DATADOME, blocked=403),
     "qrator status": case("qrator", "<p>blocked</p>", blocked=439),
     "qrator server": case("qrator", QRATOR_POW, ("Server", "QRATOR"), blocked=429),
+    "fastly client challenge": case("fastly", FASTLY),
     "login": case("login", LOGIN_FORM % "Login"), "log in": case("login", LOGIN_FORM % "Log in"),
     "padded sign in": case("login", LOGIN_FORM % " Sign In "),
 }
 ORDINARY = {
     "cloudflare script without its title": case(None, CLOUDFLARE_SCRIPT_ARTICLE),
     "cloudflare title without its script": case(None, MOMENT_ARTICLE),
+    "fastly title and path in an article": case(None, FASTLY_ARTICLE % ("Client Challenge", "It loads /_fs-ch-1/script.js.", "")),
+    "fastly script under a similar title": case(None, FASTLY_ARTICLE % (
+        "Five client challenges", "", '<script src="/_fs-ch-1/script.js"></script>')),
     "password form under another title": case(None, (LOGIN_FORM % "Account settings").replace("<form", "<p>Change</p><form")),
     "login title without a password": case(None, SIGN_IN_LINKS),
     "ddos-guard server on a long article": case(None, DDOS_GUARD_ARTICLE, ("Server", "ddos-guard")),

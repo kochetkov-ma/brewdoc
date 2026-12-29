@@ -334,11 +334,11 @@ def hop(target, *headers):
     return answer(b"", "Location: " + target, *headers, status="302 Found")
 
 
-def visit(monkeypatch, script, answers):
+def visit(monkeypatch, script, answers, **options):
     """Run one page script in the real engine and client; return the server, the receipt and the Markdown."""
     page = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s</script></body></html>" % script)
     server = Server(monkeypatch, {A + "/": answer(page.encode()).replace(b"text/plain", b"text/html", 1), **answers})
-    _, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    _, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True, **options)
     assert server.finished(), "every connection must end with the capture"
     return server, receipt, markdown
 
@@ -466,25 +466,26 @@ fetch('%s/plain')%s""" % (json.dumps(headers), site, site, site, SHOW)
         "a page must never set a header that names a user, a connection or another method"
 
 
-CHANGES = ["{method:'%s',body:'x=1'}" % method for method in ("POST", "PUT", "PATCH", "DELETE")] + [
-    "{method:'%s'}" % method for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT")] + [
-    "{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}}"]
+CHANGES = ["{method:'%s',body:'x=1'}" % method for method in ("PUT", "PATCH", "DELETE")] + [
+    "{method:'%s'}" % method for method in ("PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT")]
+POSTS = ["{method:'POST',body:'x=1'}", "{method:'POST'}", "{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}}"]
 
 
 @native_supported
+@pytest.mark.parametrize("changes,choice", [(CHANGES, {}), (POSTS, {"allow_post": False})], ids=["default", "no-post"])
 @pytest.mark.parametrize("site", [A, B], ids=["own-site", "other-site"])
-def test_request_with_a_body_or_a_changing_method_never_leaves(monkeypatch, site):
+def test_request_with_a_forbidden_method_never_leaves(monkeypatch, site, changes, choice):
     # GIVEN a page that wants to send data or change something, one address per attempt, and a server that permits all
-    script = "".join("fetch('%s/%d',%s)%s" % (site, index, options, SHOW) for index, options in enumerate(CHANGES))
+    script = "".join("fetch('%s/%d',%s)%s" % (site, index, options, SHOW) for index, options in enumerate(changes))
     permit = answer(b"ok", GRANT, "Access-Control-Allow-Methods: POST, PUT, PATCH, DELETE, OPTIONS")
     # WHEN the real engine and the real client run it
-    server, receipt, markdown = visit(monkeypatch, script, {"%s/%d" % (site, index): permit for index in range(len(CHANGES))})
+    server, receipt, markdown = visit(monkeypatch, script, {"%s/%d" % (site, index): permit for index in range(len(changes))}, **choice)
     acquisition = receipt["acquisition"]
     # THEN nothing leaves but the request for the page, not even a question, and the receipt names each attempt as before
     assert (readable_markdown(markdown), server.sent[1:], acquisition["counts"]["requests"], "post" in acquisition,
             {error["category"] for error in acquisition["errors"]}, acquisition["error_count"]) == (
-        "failed;" * len(CHANGES) + "\n", [], 1, False, {"request_options_unsupported"}, len(CHANGES)), \
-        "a conversion must never change data on a server"
+        "failed;" * len(changes) + "\n", [], 1, False, {"request_options_unsupported"}, len(changes)), \
+        "no page may use another way to change data on a server"
 
 
 @native_supported

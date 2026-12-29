@@ -267,7 +267,6 @@
     };
     globalThis.cancelIdleCallback = globalThis.clearTimeout;
     globalThis.XMLHttpRequest = class extends EventTarget {
-      #headersConflict = false;
       #url;
       #base;
       constructor() {
@@ -290,13 +289,10 @@
         this.#url = asString(url);
         this.#base = requestBase();
         this.headers = {};
-        this.#headersConflict = false;
         this.change(1);
       }
       setRequestHeader(name, value) {
         if (this.readyState !== 1) throw new Error('XHR not opened');
-        if (entries(this.headers).some(([key]) => key.toLowerCase() === String(name).toLowerCase()))
-          this.#headersConflict = true;
         this.headers[name] = ownDescriptor(this.headers, name) ? this.headers[name] + ', ' + value : value;
       }
       getResponseHeader(name) { return this.responseHeaders?.get(name) ?? null; }
@@ -305,24 +301,12 @@
       }
       send(body = null) {
         if (this.readyState !== 1) throw new TypeError('XHR not opened');
-        const credentials = this.withCredentials, search = String(this.method).toUpperCase() === 'POST' && !allowPost;
-        if (search && (typeof body !== 'string' || credentials !== false)) {
-          note('request_method', 'POST', here());
-          errors.push({ category: 'request_options_unsupported' });
-          throw new TypeError('request_options_unsupported');
-        }
         if (['GET', 'HEAD'].includes(String(this.method).toUpperCase())) body = null;  // As in browsers, none is sent.
-        if (search && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
-          note('request_header', '', here());
-          errors.push({ category: 'request_headers_unsupported' });
-          throw new TypeError('request_headers_unsupported');
-        }
         this.controller = new AbortController();
         const timeout = this.timeout > 0 ? setTimer(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
-            credentials: !search && credentials ? 'include' : 'same-origin', body }, search ? { with_credentials: credentials,
-              headers_conflict: this.#headersConflict } : null, this.#base), response => {
+            credentials: this.withCredentials ? 'include' : 'same-origin', body }, this.#base), response => {
             this.status = response.status; this.responseURL = response.url;
             this.responseHeaders = response.headers; this.change(2);
             return /^(?:arraybuffer|blob)$/.test(this.responseType) ? response[this.responseType === 'blob' ? 'blob' : 'arrayBuffer']()

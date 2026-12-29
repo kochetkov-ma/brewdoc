@@ -51,7 +51,9 @@ An exit code of 0 says that the conversion worked. What the Markdown leaves out 
 | `brewdoc --url https://example.com/ --user-agent -x` | 2 | If the value starts with -, write --user-agent=-value |
 | `brewdoc a.pdf b.pdf` | 2 | One file per run. Quote names with spaces, repeat --sheet for each sheet, save with --out FILE.md. |
 
-`--allow-post` and `--user-agent` must be written in full, and both need `--url`. `--allow-post` lets the scripts of a page [change something on a server](web-script-reference.md#post-requests), so read about it first. It starts no scripts by itself and does not work with `--no-render-js`.
+By default the scripts of a web page may send POST requests. They can [change something on a server](web-script-reference.md#post-requests), such as an order or a vote, and send data to any public site. `--no-allow-post` stops that. `--allow-post` means the default and stays for older commands. It does not work with `--no-render-js`.
+
+`--no-allow-post`, `--allow-post` and `--user-agent` must be written in full, and all three need `--url`.
 
 To convert many files, run BrewDoc once for each:
 
@@ -118,13 +120,13 @@ web pages, only with --url:
   --render-js [{auto,always,never}]
                         page scripts: auto runs them when content looks
                         missing, always forces them, never turns them off; the
-                        flag alone means always; without it, auto, and POST
-                        only with --allow-post
+                        flag alone means always; without it, auto
   --no-render-js        same as --render-js never
-  --allow-post          let page scripts send POST requests; they may change
-                        something on a server, such as an order or a vote, and
-                        send data to any public site; starts no scripts by
-                        itself
+  --no-allow-post       stop page scripts from sending POST requests; by
+                        default they may send them, which can change something
+                        on a server, such as an order or a vote, and they can
+                        send data to any public site
+  --allow-post          the default, kept for older commands
   --fetch-css           load the page's own stylesheets to leave out text they
                         hide
   --timeout SECONDS     longest total wait for the network and scripts,
@@ -156,7 +158,7 @@ not supported:
   .doc .ppt .rtf .csv and images
 
 Formats and limits:
-  https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/FORMATS.md
+  https://github.com/kochetkov-ma/brewdoc/blob/v0.15.1/FORMATS.md
 ```
 
 Up: [BrewDoc](../README.md) · Next: [Receipt](receipt.md) · [Formats](formats/README.md)

@@ -115,8 +115,8 @@ def without_post(_url, _out, *, render_js, timeout):
     return ask(render_js, timeout, ("GET", "/app.js", None, {"Accept": "text/javascript"}))
 
 
-def with_post(_url, _out, *, render_js, timeout, allow_post=False):
-    """Stand in for a version that sends one more request with a body and a cookie when it is allowed to."""
+def with_post(_url, _out, *, render_js, timeout, allow_post=True):
+    """Stand in for a version that sends one more request with a body and a cookie unless it is forbidden."""
     post = "POST", "/api", b"id=1798320106755", {"Cookie": "key=secret"}
     return ask(render_js, timeout, ("GET", "/app.js", None, {"Accept": "text/javascript"}), *[post] * allow_post)
 

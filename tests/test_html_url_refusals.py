@@ -272,24 +272,6 @@ def test_online_document_that_a_reader_refuses_names_its_own_cause(monkeypatch, 
         "a listed refusal must not fall back to the generic text"
 
 
-def test_search_page_in_the_default_mode_names_the_option_that_allows_its_request(monkeypatch):
-    # GIVEN the one search page whose POST needs an explicit mode
-    page = "https://hn.algolia.com/"
-    request = {"url": "https://uj5wyc0l7x-dsn.algolia.net/1/indexes/Item_dev/query", "kind": "api", "method": "POST",
-               "origin": "https://hn.algolia.com", "requested_with": False, "body": "{}",
-               "content_type": "application/x-www-form-urlencoded"}
-    calls = serve(htmlurl, monkeypatch, {page: page_hop(SHELL)})
-    monkeypatch.setattr(htmljs, "_check_runtime", lambda **options: None)
-    monkeypatch.setattr(htmljs, "render", lambda source, url, fetch, *args, **options: fetch(request))
-    assert calls == [], "acquisition starts without a request"
-    # WHEN the page's script asks for its search
-    code, receipt, _markdown = htmlurl._run_url(page, render_js="implicit")
-    # THEN no POST is sent and the refusal points to the option instead of blaming the script
-    assert (code, receipt["reason"], receipt["hint"], calls) == (
-        1, "URL page needs a search request; retry with --render-js auto", "--render-js auto allows this one search by POST.",
-        [page]), "a stop without POST must name the way to allow the search"
-
-
 UNSUPPORTED = "JS installed native prerequisites unsupported"
 NO_START = {
     "not-installed": (lambda: htmljs.JSUnavailableError("JS runtime unavailable; install brewdoc[render-js]"), "always", STORY,

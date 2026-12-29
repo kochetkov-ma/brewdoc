@@ -15,7 +15,6 @@ _UNLOCK = "Open the file in its program, save a copy without a password and conv
 _LARGE = "Web pages may have 8 MiB and documents 32 MiB. " + _DOWNLOAD
 _NO_SCRIPTS = "Use --render-js never to read the page without its scripts."
 _OPTION = "Change the option named in the reason."
-_SEARCH = "URL page needs a search request; retry with --render-js auto"
 _STATUS = "URL HTTP status refused: %d"
 # Every reason a receipt may show for a failed acquisition; `%` values come from BrewDoc, never from the page.
 REASONS = {
@@ -85,12 +84,10 @@ REASONS = {
     "URL page needs JavaScript; retry with --render-js auto": "Leave out --no-render-js and --render-js never.",
     "URL page content was not produced by the bounded JavaScript engine": _SAVE,
     "URL page shows only %s after its scripts": _SAVE,
-    _SEARCH: "--render-js auto allows this one search by POST.",
     **dict.fromkeys((
         "URL child request policy refused", "URL controlled XHR marker refused",
         "URL page request not permitted by its server", "URL request Origin refused",
-        "URL request kind refused", "URL search array entry limit exceeded", "URL search body byte limit exceeded",
-        "URL search body depth limit exceeded", "URL search redirect refused", "URL search request policy refused",
+        "URL request kind refused", "URL POST redirect refused",
         "URL stylesheet origin refused", "URL stylesheet request repeated"), _NO_SCRIPTS),
     "URL HTML parser unavailable": "Web pages need CPython 3.12 to 3.15 and selectolax. Reinstall BrewDoc.",
     "URL page needs JavaScript and the engine is unavailable": _SAVE,
@@ -178,7 +175,7 @@ def acquisition_refusal(error: Exception, stage: str, *, scripts: bool = False) 
     hint = REASONS[cause]
     if cause == _STATUS:
         hint = _STATUSES.get(error.http_status, _FAULT if error.http_status >= 500 else hint)
-    elif scripts and cause != _SEARCH:
+    elif scripts:
         hint = "A script of the page caused this. " + _NO_SCRIPTS
     return BrewdocError(reason, hint)
 

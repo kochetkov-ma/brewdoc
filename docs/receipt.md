@@ -85,7 +85,7 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 
 ## Web addresses
 
-With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added:
+`--url` sets the schema `brewdoc.receipt/2` and adds `acquisition`:
 
 | Field | Meaning |
 |---|---|
@@ -95,8 +95,8 @@ With `--url` the schema is `brewdoc.receipt/2` and `acquisition` is added:
 | `errors`, `error_count` | Up to 16 problems, each with its [kind](web-javascript.md#why-a-capture-is-partial) and address |
 | `pending` | Open requests, timers and promises |
 | `final_url`, `redirect_count`, `http_status` | Where the address led |
-| `post` | Only with [`--allow-post`](web-script-reference.md#post-requests): `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
-| `reload_cookie` | Name of a cookie with which this run [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
+| `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
+| `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | The chosen script mode and what ran |
 | `charset`, `charset_source` | The character set of the page and where it was named |
 | `refusal_stage`, `challenge` | The step that refused, and the captcha or login |

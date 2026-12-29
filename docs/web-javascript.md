@@ -1,10 +1,10 @@
 # Scripts on web pages
 
-When BrewDoc runs scripts, which state you get, and why it can be incomplete. What scripts can use has [its own page](web-script-reference.md).
+When BrewDoc runs scripts, which state you get, and why it can be incomplete. Also: [what scripts can use](web-script-reference.md).
 
 ## The engine
 
-Scripts run in QuickJS-NG, LinkeDOM builds the page. BrewDoc has both, nothing is downloaded. There is no browser, layout or screen.
+Scripts run in QuickJS-NG, LinkeDOM builds the page. BrewDoc has both, nothing is downloaded. No browser, layout or screen.
 
 **Many script pages need more than this engine.** On 20 pages that need scripts, recorded on 26 December 2026 and replayed offline with more time than a normal run, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Loaded live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with these pages, so expect less on others.
 
@@ -49,13 +49,13 @@ Scripts are done when no request is open, no script is waiting and no timer is d
 
 Animation frames and intervals of up to 100 ms run on for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
 
-After 200 timers, BrewDoc looks for an earlier state with more text only after every tenth timer and before requests, so text shown only briefly can be missed.
+After 200 timers, BrewDoc looks for an earlier state with more text only every tenth timer and before requests, so text shown briefly can be missed.
 
 If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
 
-**Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for the work of the scripts. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
+**Page time** is a clock of its own: 100 ms for the start, 100 ms for each request and a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
 
-After 12 seconds of real time, or half of a shorter `--timeout`, BrewDoc takes the page as it is, as `partial`, even on a busy computer.
+After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a third of `--timeout` for POSTs, BrewDoc takes the page as it is, as `partial`.
 
 ## Why a capture is partial
 
@@ -79,7 +79,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, BrewDoc takes t
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site does not allow the request
-- `request_options_unsupported`: A request with a method, body or option that is [not allowed](web-script-reference.md#requests-of-scripts), such as POST without `--allow-post`
+- `request_options_unsupported`: A request with a method, body or option that is [not allowed](web-script-reference.md#requests-of-scripts), such as POST with `--no-allow-post`
 - `request_headers_unsupported`: A request with a [refused header](web-script-reference.md#requests-of-scripts)
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: The page has a content security policy
@@ -136,8 +136,8 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Scripts fill an empty page, but at the end it shows less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary, else refused |
-| The page needs more than 150 requests or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
-| A script asks for a private address, or breaks a safety rule | Refused |
+| The page needs over 150 requests beside POSTs, or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
+| A script asks for a private address, not by POST, or breaks a safety rule | Refused |
 | The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
 | The engine crashes or cannot be stopped | Refused |
 

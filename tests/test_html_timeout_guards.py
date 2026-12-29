@@ -280,6 +280,20 @@ def test_first_timing_record_bounds_recovery_and_a_second_cannot_extend_it(monke
 
 
 @posix
+def test_request_after_the_timing_stop_is_not_sent(monkeypatch):
+    # GIVEN a worker that reports its timing stop and then asks for data and for something unsupported
+    model = _model_worker(monkeypatch, status=-signal.SIGKILL, records=[
+        {"kind": "timing", "recovery_deadline": 100.5}, {"kind": "request", "request": {"url": "/data"}},
+        {"kind": "request", "request": {"url": "/data", "method": "PUT"}}, {"kind": "error", "cause": "timing"}])
+    requests = []
+    # WHEN loading time is left
+    captured = htmljs.render(INITIAL.decode(), URL, requests.append, 120.0, soft_window=10)
+    # THEN the worker is told to stop and the original page is kept
+    assert (captured["snapshot_kind"], captured["error_count"], model.sent[1:], requests) == (
+        "initial_html_timeout_fallback", 2, [{"timing": True}] * 2, []), "recovery must not start a request"
+
+
+@posix
 def test_timeout_fallback_keeps_known_request_failures_and_shows_its_cause(monkeypatch):
     # GIVEN 21 failed requests of a worker that then hangs
     def fetch(url, *, kind="html", **options):
