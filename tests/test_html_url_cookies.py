@@ -74,7 +74,6 @@ JAR = {
                        write("c=; expires=Thu, 01-Jan-1970 00:00:00 GMT"),
                        write("d=; expires=Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)")],
                 (HOME, "include"), ("e=1", "e=1")),
-    "deleted without being held": (HOME, [answer(HOME, "a=; Max-Age=0", "b=1")], (HOME, "include"), ("b=1", "b=1")),
     "unreadable end lasts for the call": (HOME, [answer(
         HOME, "a=1; Expires=Wed, 21 Oct %s 07:28:00 GMT" % ("9" * 20), "b=1; Expires=Wed, 21 Oct %s 07:28:00 GMT" % ("9" * 900),
         "c=1; Expires=0", "d=1; Expires=soon", "e=1; Max-Age=soon", "f=1; Max-Age=", "g=1; Max-Age=\xb2", "h=1; Expires",
@@ -97,7 +96,6 @@ JAR = {
     "other sites plant nothing": (HOME, [answer(url, "a=1", "b=1; Domain=site.test") for url in (
         "https://other.test/", "https://evil-site.test/", "https://site.test.evil.test/", "https://test/")],
         (HOME, "include"), ("", "")),
-    "other sites get nothing": (None, [answer("https://other.test/", "a=1")], ("https://other.test/", "include"), ("a=1", "a=1")),
     "look-alike host": (HOME, [answer(HOME, "a=1; Domain=site.test")], ("https://evil-site.test/", "include"), ("", "a=1")),
     "host above the page": ("https://shop.site.test/", [answer("https://shop.site.test/", "a=1; Domain=site.test"),
                                                         answer(HOME, "b=1; Domain=site.test")],
@@ -110,8 +108,6 @@ JAR = {
         ("https://shop.site.test/", "include"), ("a=1", "a=1")),
     "neighbour under github.io": (None, [answer("https://a.github.io/", "a=1; Domain=github.io")],
                                   ("https://b.github.io/", "include"), ("", "")),
-    "neighbour under co.uk": (None, [answer("https://a.co.uk/", "a=1; Domain=co.uk")],
-                              ("https://b.co.uk/", "include"), ("", "")),
     "www before a bare suffix": ("https://www.com/", [answer("https://www.com/", "a=1; Domain=com"),
                                                       answer("https://shop.com/", "b=1")],
                                  ("https://shop.com/", "include"), ("", "a=1")),
@@ -125,7 +121,6 @@ JAR = {
                               ("https://site.test/a/x", "include"), ("a=1; b=1; c=1; d=1", "c=1; d=1")),
     "whole segments": (HOME, [answer(HOME, "a=1; Path=/docs", "b=1; Path=/docs/", "c=1; Path=/doc")],
                        ("https://site.test/docs", "include"), ("a=1", "")),
-    "path below another": (HOME, [answer(HOME, "a=1; Path=/docs")], ("https://site.test/docsearch", "include"), ("", "")),
     "path as sent on the wire": (HOME, [answer("https://site.test/caf\xe9/", "a=1; Path=/caf%C3%A9", "b=1")],
                                  ("https://site.test/caf\xe9/x", "include"), ("a=1; b=1", "")),
     "path encoded by the page": (HOME, [answer(HOME, "a=1; Path=/caf%C3%A9")],

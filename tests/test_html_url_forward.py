@@ -534,8 +534,7 @@ def read(*requests, cookie="gate", stored=None, reason=CONVERTED, text=TEXT, hop
 
 def unread(*requests, cookie="gate", stored=None, reason=WAITING, hops=None):
     """Return the expected refusal after these (address, cookie) requests."""
-    return (1, reason, "", cookie, counted(requests, cookie != ABSENT if stored is None else stored), len(requests),
-            len(requests) - 1 if hops is None else hops, [("GET", *request) for request in requests], [])
+    return 1, reason, "", *read(*requests, cookie=cookie, stored=stored, hops=hops)[3:]
 
 
 def test_page_that_only_sets_a_cookie_and_reloads_is_fetched_once_more_with_it(monkeypatch, capsys):
