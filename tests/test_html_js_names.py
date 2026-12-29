@@ -845,7 +845,7 @@ LOOPS = {
     "forms-of-table-rows": ("d.innerHTML=[...Array(1000).keys()].map(k=>'<p><form id=f'+k+'></form><input form=f'+k+' name=a><button form=f'+k+'></button></p>').join('');document.body.append(d);"
         "for(const f of d.querySelectorAll('form')){f.append('x');for(const e of f.elements){e.value='4';n+=e.form===f}}d.remove()", 2000),
     "form-beside-large-changes": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;"
-        "for(let i=0;i<250;i++){p.innerHTML='<i></i>'.repeat(300);n+=f.elements.length}d.remove()", 250),
+        "p.innerHTML='<i></i>'.repeat(300);for(let i=0;i<1000;i++){d.append(p);n+=f.elements.length}d.remove()", 1000),
     "fields-of-a-large-form": ("d.innerHTML='<form id=f>'+'<p><input name=a></p>'.repeat(5000)+'</form><button form=f></button>';document.body.append(d);const f=d.firstChild;"
         "for(let i=0;i<f.elements.length;i++){f.elements[i].after('x');n+=f.elements[i].form===f}for(let i=0;i<2000;i++){f.elements[0].remove();n+=f.elements.length>3000}d.remove()", 7001),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"

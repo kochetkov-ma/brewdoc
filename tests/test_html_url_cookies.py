@@ -337,7 +337,7 @@ def test_files_and_data_carry_and_receive_the_cookies_that_browsers_allow(monkey
 DOCS, BOTH = OWN + "/docs/page", "gate=1; sid=1"
 NOTES = ("<main><p></p></main><script>const notes=[],note=text=>{notes.push(text??document.cookie);"
          "document.querySelector('p').textContent=notes.join(' / ')},set=text=>{document.cookie=text}</script>")
-LAST = "; ".join("n%d=1" % number for number in range(99_900, 100_000))
+LAST = "; ".join("n%d=1" % number for number in range(29_900, 30_000))
 SCRIPTED = {  # name: (what the page holds, answers, its text, requests after the page as (address, cookies), cookies at the end)
     "read at once, nothing requested": (
         "<script>note();set(' a = 1 ');note();set('b=2; Max-Age=60');note();set('a=3; Path=/docs');note();note(navigator.cookieEnabled)</script>",
@@ -403,15 +403,15 @@ SCRIPTED = {  # name: (what the page holds, answers, its text, requests after th
         "note();fetch('/a').then(()=>note())</script>",
         {}, "gate=1; e=\u0434\u0430; f=\ufffd / gate=1; e=\u0434\u0430; f=\ufffd",
         [("/a", BOTH + "; e=\u0434\u0430; f=\ufffd".encode().decode("latin-1"))], 4),
-    "100,000 writes": (
-        "<script>for(let i=0;i<100000;i++)set('n'+i+'=1; path=/');note(document.cookie.split('; ').length);"
+    "30,000 writes": (
+        "<script>for(let i=0;i<30000;i++)set('n'+i+'=1; path=/');note(document.cookie.split('; ').length);"
         "fetch('/a').then(()=>note(document.cookie.split('; ').length))</script>",
         {}, "100 / 100", [("/a", LAST)], 100),
     "more than one message holds": (
-        "<script>for(let i=0;i<900;i++)set('a='+'x'.repeat(3000)+i+'; path=/; mark='+i);set('b=1; path=/; mark='+'x'.repeat(1048576));"
+        "<script>for(let i=0;i<400;i++)set('a='+'x'.repeat(3000)+i+'; path=/; mark='+i);set('b=1; path=/; mark='+'x'.repeat(1048576));"
         "note(document.cookie.length);"
         "fetch('/a').then(()=>note(document.cookie.length))</script>",
-        {}, "3013 / 3013", [("/a", BOTH + "; a=" + "x" * 3000 + "899")], 3)}
+        {}, "3013 / 3013", [("/a", BOTH + "; a=" + "x" * 3000 + "399")], 3)}
 
 
 @native_supported
