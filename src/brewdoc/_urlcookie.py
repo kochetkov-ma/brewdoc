@@ -7,9 +7,10 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from email.utils import mktime_tz, parsedate_tz
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 from brewdoc._urljs import COOKIE_BYTES, COOKIE_LIMIT, TRACKER_COOKIES
+from brewdoc._urlpolicy import _request_target
 
 # Credentials mode by kind of request, as in browsers. Data requests of scripts name their own.
 MODES = {"html": "include", "script": "include", "module": "same-origin", "css": "same-origin"}
@@ -124,8 +125,8 @@ def _host(url: str) -> str:
 
 
 def _path(url: str) -> str:
-    """Return the path as `_urlpolicy._request_target` sends it, because servers name it that way."""
-    return quote(urlsplit(url).path or "/", safe="/%:@!$&'()*+,;=-._~")
+    """Return the path as it is sent, because servers name it that way."""
+    return _request_target(urlsplit(url)).partition("?")[0]
 
 
 def _inside(host: str, above: str) -> bool:
