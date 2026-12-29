@@ -77,21 +77,21 @@ BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed 
 - Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
 - No passwords or proxy settings of your system. No cookies, except for two known forms of [an empty page that sets one](web-script-reference.md#a-page-that-only-sets-a-cookie).
 - With `--allow-post` scripts can send data to any public site.
-- Certificates are checked with the trust store of your system. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
+- Certificates are checked with your system's trust store. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
 - A failed request is not repeated. At most 150 requests and 32 MiB in total: [all limits](limits.md#web-addresses).
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
-- Scripts cannot reach your files or programs. The engine runs in its own process with limits for time and memory, but is no full sandbox against a flaw in the engine.
+- Scripts cannot reach your files or programs. The engine runs in its own process with time and memory limits, but is no full sandbox against a flaw in it.
 
 ### The name that sites see
 
-Requests carry `User-Agent: Mozilla/5.0 (compatible; BrewDoc/<version>)` with the first two numbers of the version. Page scripts read the same name. `--user-agent TEXT` sets another, any printable ASCII text.
+Requests and page scripts use `User-Agent: Mozilla/5.0 (compatible; BrewDoc/X.Y)` in version X.Y.Z. A page can lose text under this name. `--user-agent "brewdoc URL acquisition"`, the 0.14.0 name, can restore it. `--user-agent TEXT` sets any printable ASCII name.
 
 ## Known problems
 
 - Pages that need layout, a login or a video player stay incomplete or are refused.
 - Text loaded after a click is missing. An endless list loads at most five more parts.
-- Pages change, so the same address can give another result later. A saved page does not.
+- Pages change, so an address can give another result later. A saved page does not.
 - A file with a wrong label can print as unreadable text if its first bytes do not give it away.
-- `--sheet` and `--artifact` do not work with `--url`. Download the file first.
+- `--sheet` and `--artifact` need a downloaded file.
 
 Up: [BrewDoc](../README.md) · Next: [Scripts on web pages](web-javascript.md) · [HTML](formats/html.md) · [Command line](cli.md)
