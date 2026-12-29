@@ -273,8 +273,8 @@ def test_script_file_leads_no_reader_away_from_a_page_with_little_text(monkeypat
 
 def test_page_with_little_text_needs_no_engine(monkeypatch):
     # GIVEN a complete short page and an engine that is missing or broken
-    table = {"missing": (htmljs.JSUnavailableError("JS runtime unavailable"),), "broken": (BrewdocError("identity differs"),)}
-    expected = ((0, "static", "static_html", [], ARTICLE_TEXT), [])
+    plain = ((0, "static", "static_html", [], ARTICLE_TEXT), [])
+    table = {"missing": (htmljs.JSUnavailableError("JS runtime unavailable"), plain), "broken": (BrewdocError("identity differs"), plain)}
 
     def run_page(error):
         """Return what Auto publishes and requests."""
@@ -282,9 +282,9 @@ def test_page_with_little_text_needs_no_engine(monkeypatch):
         return read(monkeypatch, ARTICLE + SCRIPT)
 
     # WHEN Auto converts it
-    found, _last = outcomes({name: (*row, None) for name, row in table.items()}, run_page)
+    found, expected = outcomes(table, run_page)
     # THEN the page is read as it was before such pages ran scripts
-    assert found == dict.fromkeys(table, expected), "a complete page must not become uncertain"
+    assert found == expected, "a complete page must not become uncertain"
 
 
 @native_supported

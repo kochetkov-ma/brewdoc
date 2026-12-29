@@ -6,7 +6,7 @@ When scripts run, and why a result can be incomplete.
 
 Scripts run in QuickJS-NG, LinkeDOM builds the page. Nothing is downloaded. No browser, layout or screen.
 
-**Many script pages need more than this engine.** On 20 such pages, recorded on 26 December 2026 and replayed offline with extra time, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with them, so expect less on others.
+**Many script pages need more than this engine.** On 20 such pages, recorded 26 December 2026 and replayed offline with extra time, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with them, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
@@ -18,7 +18,7 @@ Without the engine the default mode converts what the page holds, as `partial`, 
 
 ## When scripts run
 
-By default and with `--render-js auto` one of these signs is enough:
+By default and with `--render-js auto` one of these is enough:
 
 - The page has under 1,000 visible characters and asks to enable JavaScript.
 - It has under 200 visible characters and an empty `#root`, `#app`, `#__next` or `#__nuxt`.
@@ -32,22 +32,22 @@ By default and with `--render-js auto` one of these signs is enough:
 Scripts can only add text to both. New text of a short page replaces its `<noscript>` text, a page with little text keeps it. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
-- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away. `errors` names what failed.
+- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away. `errors` or `first_cause` names what failed.
 
 A captcha is refused before any script runs:
 
 - The address of a captcha service counts only if a script or frame loads it. Beside a box such as `.g-recaptcha` any counts.
 - A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, has at least 200 characters and does not ask if you are a robot.
 
-Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article or footer about enabling JavaScript makes no page empty.
+Also refused: a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article or footer about enabling JavaScript makes no page empty.
 
 If a page looks complete but loads more later, the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
 
 ## Files loaded ahead
 
-While a page waits for a script file or data, BrewDoc loads in parallel what it will need next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in order.
+While a page waits for a script file or data, BrewDoc loads in parallel what it needs next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in order.
 
-- At most 12 load at once, 6 per scheme and host. Up to 32 may wait until a script asks for them, 16 of them named only by links. At 32 MiB of answers this pauses.
+- At most 12 load at once, 6 per scheme and host. Up to 32 may wait until a script asks for them, 16 named only by links. At 32 MiB of answers this pauses.
 - Those no script asks for do not count in the [300 requests](limits.md#web-addresses), but add at most as many. Their POSTs count in `sent`.
 - As in browsers, they lack cookies that an earlier file or script of the batch sets.
 - Other module imports and style sheets load one after another.
@@ -79,7 +79,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started, it counts in a main section under 1,000 characters.
-- On a short page part of the main section is still marked `aria-busy="true"`.
+- On a short page a part of the main section is still marked `aria-busy="true"`.
 - Something is left: a timer due in over 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names each problem as `category`:
@@ -87,7 +87,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `script_execution_failed`: A script stopped with an error
 - `javascript_callback_failed`: So did a timer or event function
 - `unhandled_promise_rejection`: A promise failed, unhandled by the page
-- `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, nothing else is known
+- `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site forbids the request
@@ -190,7 +190,7 @@ Else the page as loaded wins, also if a tab, filter or page number brought new t
 
 Such a page may hold a **summary for search engines**: title, description, JSON-LD and `<noscript>` text, if the last two have at least 200 characters. If React sent the text of the page hidden, that text replaces the summary.
 
-Without both you get what the scripts show. Otherwise:
+With neither you get what the scripts show. Otherwise:
 
 - Half of the words of the summary, or twice as many words: the scripted page wins.
 - Less than a tenth of a summary with more than 100 words: the summary wins. It can be the whole article.
