@@ -445,6 +445,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
     """Bound transferred and inflated entity bytes while enforcing response framing. `text` expects no packed file.
     `load` waits while the page holds too much, and counts what comes."""
     limit = _BODY_LIMIT if limit is None else limit
+    if load:
+        load.check()  # Headers that a cut ended look complete.
     headers = tuple(response.getheaders())
     encoding = (_header(headers, "content-encoding") or "").lower()
     length = _header(headers, "content-length")
@@ -475,6 +477,8 @@ def _read_response(response, deadline: float, limit: int | None = None, *, text:
                 load.received += len(chunk)
             if len(entity) > limit:
                 raise _too_large(limit)
+        if load:
+            load.check()  # And so does a body without a length.
         if length is not None and int(length) != len(entity):
             _remaining(deadline)  # A stream that the time limit cut also ends early.
             raise _error("URL response length mismatch", "bytes")
@@ -1092,8 +1096,7 @@ class _Load:
     def hold(self, held: socket.socket | subprocess.Popen | None = None, sending: bool = False) -> None:
         """Name what a cut has to end now, and count a request that leaves. Refuse once the load is over."""
         with self.ahead.changed:
-            if self.over:
-                raise _error("URL deadline exceeded", "timeout", URLTimeoutError)
+            self.check()
             self.held = held
             self.sent += sending
 
@@ -1111,8 +1114,12 @@ class _Load:
         with self.ahead.changed:
             while not (self.wanted or self.over) and self.ahead.full(self.post):
                 self.ahead.changed.wait(min(_WAIT_SLICE, _remaining(self.ahead.deadline)))
-            if self.over:
-                raise _error("URL deadline exceeded", "timeout", URLTimeoutError)
+        self.check()
+
+    def check(self) -> None:
+        """Refuse once the load is over."""
+        if self.over:
+            raise _error("URL deadline exceeded", "timeout", URLTimeoutError)
 
     def end(self) -> None:
         """Cut this load. The caller holds the lock."""

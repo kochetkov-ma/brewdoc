@@ -956,15 +956,28 @@ def test_asked_load_that_has_not_started_runs_at_once_with_the_cookies_of_its_hi
         "neither time nor cookies may depend on the loads of others"
 
 
-@pytest.mark.parametrize("method,kind,counted", [("GET", htmlurl.URLTimeoutError, "decoded_bytes"), ("POST", BrewdocError, "post_bytes")])
-def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind, counted):
-    # GIVEN a load whose answer stops after two bytes
-    server = Server(monkeypatch, {A + "/1": answer(b"ok", "Content-Length: 9", length=False)})
+STAYS = "X-Open: Content-Length"  # `Server` keeps the connection of an answer that names this.
+CUT = {  # name: (raw answer that stops, its received bytes)
+    "length": (answer(b"ok", "Content-Length: 9", length=False), 2),
+    "until the connection ends": (answer(b"ok", STAYS, length=False), 2),
+    "chunks": (answer(b"2\r\nok\r\n", STAYS, "Transfer-Encoding: chunked", length=False), 2),
+    "packed": (answer(gzip.compress(b"ok")[:2], STAYS, "Content-Encoding: gzip", length=False), 2),
+    "headers": (b"HTTP/1.1 204 No Content\r\n%s\r\n" % STAYS.encode(), 0),
+}
+
+
+@pytest.mark.parametrize("raw,size", CUT.values(), ids=CUT)
+@pytest.mark.parametrize("method,kind,counted", [("GET", htmlurl.URLTimeoutError, "decoded_bytes"), ("POST", BrewdocError, "post_bytes")],
+                         ids=["get", "post"])
+def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind, counted, raw, size):
+    # GIVEN a load whose answer stops
+    server = Server(monkeypatch, {A + "/1": raw})
     budget, jar, options = htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/"), {"kind": "api", "origin": A, "method": method}
     _waiting, asked_for = paused(monkeypatch)
     with ahead_of(budget) as ahead:
         ahead.hint(A + "/1", jar, **options)
-        assert all(asked_for.acquire(timeout=10) for _ in range(2)), "two bytes must come"
+        arrivals(server, 1)
+        assert all(asked_for.acquire(timeout=10) for _ in range(size)), "a first round for the two bytes, a second one behind them"
         # WHEN a script asks for it with little time
         with pytest.raises(BrewdocError) as failure:
             ahead.fetch(A + "/1", jar, deadline=soon(0.05), **options)
@@ -974,7 +987,7 @@ def test_asked_load_ends_with_the_time_of_its_question(monkeypatch, method, kind
     error = failure.value
     assert (type(error), str(error), error.resource_url, len(error.hops), running, budget["accepted_requests"], budget[counted],
             budget["unused_requests"], len(budget["post_places"]), server.finished()) == (
-        kind, "URL deadline exceeded", A + "/1", 1, 0, 1, 2, 0, method == "POST", True), "a load must not take more time than a request"
+        kind, "URL deadline exceeded", A + "/1", 1, 0, 1, size, 0, method == "POST", True), "a load must not take more time than a request"
 
 
 def test_cookie_of_one_load_reaches_no_other(monkeypatch):
