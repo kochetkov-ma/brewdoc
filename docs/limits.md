@@ -108,7 +108,7 @@ Tables in `.odt` and `.odp`:
 | All answers, also broken ones; for POST as much again | 32 MiB |
 | Headers and chunk sizes of one answer | 256 KiB |
 | Headers of one request of a script | 16 KiB |
-| Requests, with CORS questions | 150 |
+| Requests, with CORS questions | 300 |
 | Beside these, [POSTs](web-script-reference.md#post-requests) with CORS questions | 75 |
 | Data of one such POST | 1 MiB |
 | Wait for a POST, at most 1/6 of the total wait, for all 1/3 | 5 s |
@@ -119,9 +119,9 @@ Tables in `.odt` and `.odp`:
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
 
-[Unused files loaded ahead](web-javascript.md#files-loaded-ahead) are not counted.
+[Unused files loaded ahead](web-javascript.md#files-loaded-ahead) do not count.
 
-A POST above a limit fails alone. After 32 MiB the next GET refuses the page. When the time is over, [the page is taken as it is](web-javascript.md#what-happens-when-something-fails).
+A POST above a limit fails alone, like request 301. After 32 MiB a GET refuses the page. After the time, [the page stays as it is](web-javascript.md#what-happens-when-something-fails).
 
 ## Scripts
 

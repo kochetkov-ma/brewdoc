@@ -44,7 +44,7 @@ A page can look complete but load more later. The receipt then says `scripts_not
 While a page waits for a script file or data, BrewDoc loads in parallel what it will ask for next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in their order.
 
 - At most 12 load at once, 6 per scheme and host. Up to 32 may wait until a script asks for them, 16 of them named only by links. At 32 MiB of answers this pauses.
-- Those no script asks for are not counted in the [150 requests](limits.md#web-addresses). They add at most as many again. Their POSTs count in `sent`.
+- Those no script asks for do not count in the [300 requests](limits.md#web-addresses). They add at most as many again. Their POSTs count in `sent`.
 - As in browsers, they lack cookies that an earlier file or script of the batch sets.
 - Other module imports and style sheets load one after another.
 
@@ -86,7 +86,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
-- `cors_denied`: Another site does not allow the request
+- `cors_denied`: Another site forbids the request
 - `request_options_unsupported`: A request with a method, body or option that is [not allowed](web-script-reference.md#requests-of-scripts), such as POST with `--no-allow-post`
 - `request_headers_unsupported`: A request with a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
@@ -126,17 +126,17 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 
 - A name that is not in BrewDoc's lists is `other`.
 - `script_line` counts from the start of the script. Host and line are `null` if unknown. An error thrown elsewhere counts from where it was made.
-- `repeated_post` stops nothing: a repeated POST [gets the first answer again](web-script-reference.md#post-requests). It is named only without another cause.
+- `requests` and `repeated_post` stop nothing: a repeated POST [gets the first answer again](web-script-reference.md#post-requests). They are named only without another cause.
 - If a limit brings back the original page, it is the cause.
 - An error that the page catches and prints with `console.error` counts only if the capture is incomplete without another cause.
-- `null`: nothing of this kind was seen. The page can still be `partial`, for example by its security policy: see `errors` and `pending`.
+- `null`: nothing of this kind was seen. The page can still be `partial`, such as by its security policy: see `errors` and `pending`.
 
 ## What happens when something fails
 
 | Event | Result |
 |---|---|
-| One script has an error | The other scripts run on. `partial` |
-| A script file or data request fails, or a data answer is above 8 MiB | The page continues without it. `partial` |
+| One script has an error | The others run on. `partial` |
+| A script file or data request fails or is above 300, or a data answer is above 8 MiB | The page continues without it. `partial` |
 | A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory | The original page, or the earlier state of an empty page as below. `partial` |
 | Time is over, or a 601st timer is due | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
@@ -144,7 +144,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Scripts fill an empty page, but at the end it shows less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary, else refused |
-| The page needs over 150 requests beside POSTs and unused files, or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
+| The page needs over 32 MiB, or leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, not by POST, or breaks a safety rule | Refused |
 | The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
 | The engine crashes or cannot be stopped | Refused |

@@ -79,7 +79,7 @@ BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed 
 - Cookies that a page sets go back only to its own site, also with `--no-render-js`. They are never saved and end with the call. [Details](web-script-reference.md#cookies)
 - Scripts can send data to any public site. `--no-allow-post` stops this.
 - Certificates are checked with your system's trust store. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
-- A failed request is not repeated. At most 150 requests and 32 MiB beside [unused files](web-javascript.md#files-loaded-ahead), and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).
+- A failed request is not repeated. At most 300 requests and 32 MiB beside [unused files](web-javascript.md#files-loaded-ahead), and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine runs in its own process with time and memory limits, but is no full sandbox against a flaw in it.
 
