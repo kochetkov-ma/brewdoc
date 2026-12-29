@@ -48,7 +48,7 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, and so is a repeated address, unless the server has changed its cookies and no page forwarded since the last visit. A script may open a new address, but reload its own page only once, after such a change and if the page has not asked for data. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` aside) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, it is `partial` too. An empty page that is not followed is refused, and `reason` names another site.
+BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, a repeated address too, unless the server has changed its cookies and no page forwarded since the last visit. Scripts may open a new address, but reload their own page only once, after such a change and if they asked for no data and no file missing in its HTML. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` aside) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, it is `partial` too. If an empty page is not followed, it is refused. `reason` names another site.
 
 ## When a page is refused
 
@@ -70,7 +70,7 @@ BrewDoc follows up to 10 redirects by the server or a page that only forwards wi
 | `JavaScript limit or safety rule stopped the page` | The scripts break a limit or a safety rule | Add `--render-js never` |
 | `URL page shows only`, `URL page content was not produced by the bounded JavaScript engine` | The page needs a real browser, or shows [no content](web-javascript.md#pages-that-start-empty) | Save the page in your browser and convert the file |
 
-BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed marks, so an unknown kind can convert as a page, like login pages with another title.
+BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed marks: an unknown kind can convert, like login pages with another title.
 
 ## What it sends and to whom
 

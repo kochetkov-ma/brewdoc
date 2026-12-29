@@ -96,18 +96,18 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `pending` | Open requests, timers and promises |
 | `final_url`, `redirect_count`, `http_status` | Where the address led |
 | `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
-| `cookies` | `stored`: cookies of the page at the end, without those that scripts wrote after the last request. `sent`: requests that carried any. No names or values. Missing if both are 0 |
-| `unused_requests` | Requests [sent ahead](web-javascript.md#files-loaded-ahead) that no script asked for, with redirects. Missing if 0, can differ between runs |
+| `cookies` | `stored`: cookies of the page at the end, without what scripts wrote after the last request. `sent`: requests with any. No names or values. Missing if both are 0 |
+| `unused_requests` | Requests [sent ahead](web-javascript.md#files-loaded-ahead) that no script asked for, with redirects. Missing if 0 |
 | `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
 | `render_js`, `mode` | Chosen script mode and what ran |
-| `charset`, `charset_source` | Character set of the page and where it was named |
+| `charset`, `charset_source` | Character set and where it was named |
 | `refusal_stage`, `challenge` | Step that refused, and the captcha or login |
 
-Query values in addresses are removed.
+Query values in addresses are removed. Runs can differ in `unused_requests`, and in `post` if the page ends early.
 
 ## Artifacts
 
-Artifacts are extra files that BrewDoc can save beside the Markdown:
+Artifacts are extra files beside the Markdown:
 
 ```sh
 brewdoc book.xlsx --out book.md --artifact inspection/report=report.json
