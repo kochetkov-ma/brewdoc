@@ -700,32 +700,20 @@ def _still_loads(body) -> bool:
         for node in area.css("[aria-busy]"))
 
 
-def _sparse_area(area, waiting: bool) -> bool:
-    """Report a main area with little text and an empty named container, or a short one that still loads (`waiting`,
-    or a loading label)."""
-    size, empty, labels = 0, False, {}
-    for node in _page_nodes(area):
-        if node.tag == "-text":
-            size += len(" ".join(node.text().split()))
-            if size >= _PAGE_TEXT_LIMIT:
-                return False
-            waiting = waiting or _is_waiting(node, labels)
-        else:
-            empty = empty or _empty_container(node)
-    return waiting or empty and size < _SPARSE_TEXT_LIMIT
-
-
-def _thin_area(area) -> bool:
-    """Report a main area with little text, or with some text and many empty named places."""
-    size = gaps = 0
+def _little_text(area, waiting: bool) -> tuple[bool, bool]:
+    """Tell whether a main area is sparse: short with an empty named place, or still loading (`waiting` or a label).
+    Tell also whether it is thin: with little text, or with some text and many such places."""
+    size, gaps, labels = 0, 0, {}
     for node in _page_nodes(area):
         if node.tag == "-text":
             size += len(" ".join(node.text().split()))
             if size >= _GAPPED_TEXT_LIMIT:
-                return False
+                return False, False
+            waiting = waiting or _is_waiting(node, labels)
         else:
             gaps += _empty_container(node)
-    return size < _THIN_TEXT_LIMIT or gaps >= _GAPS
+    return (size < _PAGE_TEXT_LIMIT and waiting or size < _SPARSE_TEXT_LIMIT and gaps > 0,
+            size < _THIN_TEXT_LIMIT or gaps >= _GAPS)
 
 
 def _main_area(body):
@@ -1117,11 +1105,10 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     unseen = empty and ("unseen" in kinds or leaves and bool(kinds))
     if empty:
         return decided("shell")
-    area = _main_area(body) or body
-    sparse = (leaves and (bare or visible < _SHELL_TEXT_LIMIT and _says_little(
-                  _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0]))
-              or filler and (bare or _sparse_area(area, busy)))
-    thin = filler and not sparse and visible < _THIN_PAGE_LIMIT and _thin_area(area)
+    short, thin = _little_text(_main_area(body) or body, busy) if filler else (False, False)
+    sparse = (short or bare and (filler or leaves) or leaves and visible < _SHELL_TEXT_LIMIT and _says_little(
+        _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0]))
+    thin = thin and not sparse and visible < _THIN_PAGE_LIMIT
     return decided(None)
 
 
