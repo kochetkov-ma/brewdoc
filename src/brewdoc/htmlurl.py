@@ -44,7 +44,7 @@ from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs.causes import cause, spent_budget
 from brewdoc._urlpolicy import (_BODY_LIMIT, _SCRIPT_TYPES, _USER_AGENT, QUOTA_LABELS, URLPolicyError,
-                                URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError,
+                                URLPermissionError, URLQuotaError, URLResourceError, URLTimeoutError, _browser_headers,
                                 _browser_target, _error, _failed_again, _header, _needs_permission, _permits,
                                 _refused_header, _remaining, _request_key, _request_target, _validate_url)
 from brewdoc._urlrefusal import acquisition_refusal, conversion_refusal, media_name
@@ -821,7 +821,7 @@ def _post_key(request: dict) -> bytes:
         with contextlib.suppress(ValueError):  # An address that nobody can ask for stays as the page wrote it.
             address = _request_key(address)
     if isinstance(headers, dict):
-        headers = {name: value.strip(" \t") if type(value) is str else value for name, value in headers.items()}
+        headers = {name: value.strip(" \t") if type(value) is str else value for name, value in _browser_headers(headers).items()}
     seen = [address, body is not False and hashlib.sha256(body or b"").hexdigest(),
             headers, bool(request.get("requested_with")), request["origin"]]
     return hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).digest()
