@@ -89,7 +89,7 @@ class Recording:
                 or [item for item in self.answers.get(name, []) if self.given.get(id(item), exact) == exact])
 
     def ask(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:
-        """Look for the answer without the cookie, which no file or subclass of `answer` may show."""
+        """Look for the answer without the cookie, which no file may show."""
         return self.answer(method, url, hidden(sent), body)
 
     def answer(self, method: str, url: str, sent: dict[str, str], body: bytes) -> dict | None:

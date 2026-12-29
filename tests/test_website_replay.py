@@ -363,6 +363,8 @@ PAGE_SENT, DATA_SENT = (("GET", SITE + path, PLAIN) for path in ("/", "/data"))
 KEYED_SENT = "GET", SITE + "/data", PLAIN | {"cookie": "key=secret"}
 OLD_POST = [("OPTIONS", "/api", QUESTION, "old"), ("POST", "/api", PLAIN, "old")]
 OLD = [("GET", "/", PLAIN, "old"), *OLD_POST]
+
+
 def slow():
     """Give no answer in time."""
     raise TimeoutError("slow")
