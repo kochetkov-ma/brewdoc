@@ -807,7 +807,7 @@ def _new_budget(connections: _Connections | None = None, reload: bool = False) -
     return {"connections": connections, "accepted_requests": 0, "decoded_bytes": 0,
             # Of the chain of pages: its jar, the values of `Cookie` sent to each address, and the pages that scripts reloaded.
             "cookies": CookieJar(), "visits": {}, "reloaded": set(), "cookie_requests": 0,
-            # Whether a page may still set a cookie and load again. Then `reload_cookie` holds its name.
+            # Whether a page may still set a cookie and load again. Once one did, `reload_cookie` holds its name.
             "reload": reload,
             # Stylesheets of the current page by address, None where a request would repeat one, and the bytes of all pages.
             "css_cache": {}, "css_bytes": 0,
