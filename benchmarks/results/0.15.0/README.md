@@ -10,7 +10,7 @@ less on others.
 
 ## Six pages that send POST
 
-A POST request sends data to a server. BrewDoc lets page scripts do that only with
+A POST request sends data to a server. On these pages BrewDoc lets scripts do that only with
 [`--allow-post`](../../../docs/web-script-reference.md#post-requests). Each cell shows the facts of load 1 / load 2.
 
 | Page | Facts | 0.15.0 | With `--allow-post` | Lightpanda | POSTs sent |
