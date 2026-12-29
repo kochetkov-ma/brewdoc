@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import functools
 import hashlib
 import http.client
 import io
@@ -250,7 +251,7 @@ def _resolve(host: str, port: int, deadline: float,
 
 def _interrupt_socket(stream: socket.socket, close: bool = False) -> None:
     """Unblock a deadline-expired connect, handshake or response read.
-    `close` also ends the handle. TLS keeps its number, so use it only while nobody can open a new connection."""
+    `close` also ends the handle. Never for TLS: it keeps the number, and would use the next connection that gets it."""
     try:
         # Not by the TLS layer: it would drop its state first, and the reading thread would go on without it.
         (super(ssl.SSLSocket, stream) if isinstance(stream, ssl.SSLSocket) else stream).shutdown(socket.SHUT_RDWR)
@@ -259,6 +260,16 @@ def _interrupt_socket(stream: socket.socket, close: bool = False) -> None:
     if close:
         with contextlib.suppress(OSError):  # It may have ended already.
             socket.close(stream.detach())  # `stream.close()` would wait for its reader.
+
+
+def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callable, *args):
+    """Do one blocking step of a load in short waits, because on Windows nothing safe wakes a thread that waits in TLS."""
+    while True:
+        stream.settimeout(min(_WAIT_SLICE, _remaining(deadline)))
+        try:
+            return step(*args)
+        except TimeoutError:
+            load.check()
 
 
 class _Lines(io.BufferedReader):
@@ -278,10 +289,13 @@ class _Lines(io.BufferedReader):
 class _Response(http.client.HTTPResponse):
     """Bound the bytes outside the body, and accept only hexadecimal digits as a chunk size."""
 
-    def __init__(self, *args, **options):
-        """Read the socket through the counter."""
-        super().__init__(*args, **options)
-        self.fp = _Lines(self.fp.detach(), io.DEFAULT_BUFFER_SIZE)
+    def __init__(self, stream, *args, wait: Callable | None = None, **options):
+        """Read the socket through the counter, that of a load by `wait`."""
+        super().__init__(stream, *args, **options)
+        raw = self.fp.detach()
+        if wait:
+            raw.readinto = functools.partial(wait, stream.recv_into)
+        self.fp = _Lines(raw, io.DEFAULT_BUFFER_SIZE)
 
     def _read_next_chunk_size(self) -> int:
         """Refuse signs and underscores. `_read_response` bounds memory even if Python stops calling this."""
@@ -339,8 +353,11 @@ def _connect(url: str, address: str, deadline: float, connect_deadline: float | 
                 stream, server_hostname=parts.hostname, do_handshake_on_connect=False)
             if load:
                 load.hold(stream)
+            if load:
+                _in_slices(stream, deadline, load, stream.do_handshake)
             stream.settimeout(_remaining(deadline))
-            stream.do_handshake()
+            if not load:
+                stream.do_handshake()
         _remaining(deadline)
         connection.sock = stream
         return connection
@@ -540,7 +557,8 @@ def _request(url: str, deadline: float, accept: str, origin: str | None = None,
                 if last or type(exc) is not BrewdocError or getattr(exc, "acquisition_stage", None) != "connect":
                     raise
         stream = connection.sock
-        connection.response_class = _Response
+        connection.response_class = functools.partial(
+            _Response, wait=functools.partial(_in_slices, stream, deadline, load)) if load else _Response
 
         watchdog = threading.Timer(max(0, deadline - time.monotonic()), lambda: _interrupt_socket(stream))
         watchdog.daemon = True
@@ -1121,6 +1139,7 @@ class _Load:
     def put(self, origin: tuple[str, str], connection: http.client.HTTPConnection) -> None:
         """Give a free connection back. From here on no cut may touch it."""
         self.hold()
+        connection.response_class = _Response  # Else the idle connection would keep this load and its page.
         self.ahead.connections.put(origin, connection)
 
     def grant(self) -> None:
@@ -1145,8 +1164,8 @@ class _Load:
         if isinstance(self.held, subprocess.Popen):
             self.held.kill()
         elif self.held is not None:
-            # On Windows only the end of the handle wakes the thread. A closed page opens no new connections.
-            _interrupt_socket(self.held, close=sys.platform == "win32" and self.ahead.closed)
+            # On Windows only the end of the handle wakes a thread. One that waits in TLS wakes by itself.
+            _interrupt_socket(self.held, close=sys.platform == "win32" and not isinstance(self.held, ssl.SSLSocket))
         self.ahead.changed.notify_all()
 
     def cut_short(self, failure: BaseException | None) -> BrewdocError:
