@@ -158,6 +158,9 @@ SENT = {  # name: (requests of the page, answers, (text shown, what left, receip
     "same-one-with-less-right-to-read": (
         [post(B + "/d", "a=1"), post(B + "/d", "a=1", **INCLUDE)], {B + "/d": answer(b"ok", "Access-Control-Allow-Origin: *")},
         ("ok;failed;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
+    "same-one-after-one-with-credentials": (
+        [post(B + "/d", "a=1", **INCLUDE), post(B + "/d", "a=1")], {B + "/d": answer(b"ok", "Access-Control-Allow-Origin: *")},
+        ("failed;failed;", [sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D))),
     "other-body-address-header-or-method": (
         [post("/d", "a=1"), post("/d", "a=2"), post("/d?b", "a=1"), post("/d", "a=1", headers={"X-Client": "web"}), {"url": "/d"}], {},
         ("ok;" * 5, [sent(A + "/d", b"a=1"), sent(A + "/d", b"a=2"), sent(A + "/d?b", b"a=1"),

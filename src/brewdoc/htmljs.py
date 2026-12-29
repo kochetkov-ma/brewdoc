@@ -507,8 +507,8 @@ def _host_response(request, fetch, document_url, base_url, allow_post=True):
             return {'error': 'cors_denied'}
         if allow_origin not in ('*', _origin(document_url)):
             return {'error': 'cors_denied'}
-        # As in browsers, a page that asked for cookies reads only an answer meant for it by name.
-        if request.get('credentials') == 'include' and (
+        # As in browsers, an answer to a request with cookies must be meant for the page by name, also when it is given again.
+        if 'include' in (request.get('credentials'), response.get('credentials')) and (
                 allow_origin == '*' or allow_credentials != 'true'):
             return {'error': 'cors_denied'}
     body = response.get('body', b'')

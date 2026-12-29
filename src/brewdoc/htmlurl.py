@@ -1237,6 +1237,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                             **({"body": request["body"]} if post else {}))
                             # Only here, so a remembered answer or failure sets nothing again.
                             jar.apply(answer.pop("cookies", ()))
+                            answer["credentials"] = credentials
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
                             jar.apply(vars(exc).pop("cookies", ()))
