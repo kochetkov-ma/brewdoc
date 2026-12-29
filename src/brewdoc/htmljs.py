@@ -41,6 +41,7 @@ SETTLE_MS = 500
 START_MS, REQUEST_MS, PASS_MS, FRAME_MS = 100, 100, 5, 16
 # Microseconds for one engine step, at most as long as a fast computer needs: at least 23.5 on an Apple M4 Max.
 STEP_US = 20
+_LAST_MATCH = re.compile(r'''RegExp(?:\.|\[["'`])\$''')  # `RegExp.$1` or `RegExp["$" + n]`, as OutSystems pages write it.
 # Host calls that run page code. Each is a task of its own, like each script and each drain of promise jobs.
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer', 'Message'))
 # How far page time may jump in total: for a page without its main content, and for all others.
@@ -925,7 +926,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         if response.get('error') or not 200 <= response['status'] < 300:
             raise BrewdocError('JS module resource failed')
         ran[name] = ran[response['url']] = zlib.compress(response['body'].encode('utf-8'), 1)
-        last_match = last_match or 'RegExp.$' in response['body']  # No call of the engine is possible in its loader.
+        last_match = last_match or bool(_LAST_MATCH.search(response['body']))  # No call of the engine is possible in its loader.
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
@@ -1170,7 +1171,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         aliases = {callback: selector for selector, callback in _stored_writes(text)
                                    if callback and selector in targets}
                     call('StartScript', script['index'], json.dumps(aliases) if aliases else '')
-                last_match = last_match or 'RegExp.$' in text
+                last_match = last_match or bool(_LAST_MATCH.search(text))
                 task()
                 try:
                     native.eval(text, name, module=module, meta_url=name if script['src'] else script_base)

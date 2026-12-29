@@ -735,6 +735,7 @@ def test_import_map_resolves_names_as_the_html_standard():
 LAST_MATCH = {
     "test": ("/(a)(b)?(c)/.test('xac');out([RegExp.$1,RegExp.$2,RegExp.$3,RegExp.$4])", ["a", "", "c", ""]),
     "nine-groups": ("/(.)(.)(.)(.)(.)(.)(.)(.)(.)(.)/.exec('abcdefghij');out(RegExp.$1+RegExp.$2+RegExp.$8+RegExp.$9)", "abhi"),
+    "name-put-together": ("const n=2;/(c)(d)/.test('cd');out([RegExp['$'+n],RegExp[\"$1\"]])", ["d", "c"]),
     "match": ("'cd'.match(/(c)(d)/);out([RegExp.$1,RegExp.$2])", ["c", "d"]),
     "replace-with-a-callback": ("out(['ab'.replace(/(.)/,()=>RegExp.$1+'-'),'ab'.replace(/(.)/g,()=>RegExp.$1)])", ["a-b", "bb"]),
     "split": ("out(['e1f2'.split(/(\\d)/).length,RegExp.$1])", [5, "2"]),
@@ -754,7 +755,8 @@ SHOW = "const m='ab'.match(/(b)/);out([m.patched,m.index,RegExp.$1])"
 def test_last_groups_of_a_pattern_are_kept_for_pages_that_name_them():
     # GIVEN a page in strict mode that reads them after each built-in, and one page per place of the name
     pages = {
-        "only-in-other-words": ("out([String(RegExp.prototype.exec).includes('[native code]'),/(a)/.test('a'),RegExp['$1']===undefined])", [True, True, True]),
+        "only-in-other-words": ("out([String(RegExp.prototype.exec).includes('[native code]'),/(a)/.test('a'),RegExp[['$1'][0]]===undefined])", [True, True, True]),
+        "only-put-together": ("const n=1;/(a)/.test('a');out(RegExp[\"$\"+n])", "a"),
         "from-the-script-that-names-them": ("const own=RegExp.prototype.exec</script><script>/(a)/.test('a');const next=RegExp.prototype.exec,seen=[own!==next,RegExp.$1]"
             "</script><script>/(b)/.test('b');out([...seen,next===RegExp.prototype.exec,RegExp.$1])", [True, "a", True, "b"]),
         "after-a-patch-of-the-page": (PATCH + "</script><script>" + SHOW, [True, 1, "b"]),
