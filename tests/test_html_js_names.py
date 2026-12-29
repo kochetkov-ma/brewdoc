@@ -731,6 +731,45 @@ def test_import_map_resolves_names_as_the_html_standard():
     assert [importmap.read(text, base) for text in ("{", "[]", "[" * 100000)] == [{}] * 3, "a damaged map must not stop the page"
 
 
+# Expected values are those of Node 24.15.0.
+LAST_MATCH = {
+    "test": ("/(a)(b)?(c)/.test('xac');out([RegExp.$1,RegExp.$2,RegExp.$3,RegExp.$4])", ["a", "", "c", ""]),
+    "nine-groups": ("/(.)(.)(.)(.)(.)(.)(.)(.)(.)(.)/.exec('abcdefghij');out(RegExp.$1+RegExp.$2+RegExp.$8+RegExp.$9)", "abhi"),
+    "match": ("'cd'.match(/(c)(d)/);out([RegExp.$1,RegExp.$2])", ["c", "d"]),
+    "replace-with-a-callback": ("out(['ab'.replace(/(.)/,()=>RegExp.$1+'-'),'ab'.replace(/(.)/g,()=>RegExp.$1)])", ["a-b", "bb"]),
+    "split": ("out(['e1f2'.split(/(\\d)/).length,RegExp.$1])", [5, "2"]),
+    "search": ("out(['xg'.search(/(g)/),RegExp.$1])", [1, "g"]),
+    "no-match-keeps-the-last": ("/(k)/.test('k');/(z)/.test('a');out(RegExp.$1)", "k"),
+    "match-without-groups": ("/(k)/.test('k');/z/.test('z');out(RegExp.$1)", ""),
+    "found-list-changed": ("/(k)/.exec('k')[1]='x';out(RegExp.$1)", "k"),
+    "assignment-does-nothing": ("/(k)/.test('k');RegExp.$1='n';out(RegExp.$1)", "k"),
+    "subclass": ("class Own extends RegExp{exec(text){const found=super.exec(text);if(found)found.own=true;return found}}"
+        "out(['h'.match(new Own('(h)')).own,RegExp.$1,Own.$1])", [True, "h", "h"]),
+}
+# core-js puts its own function in place of `exec` and calls the one that it found.
+PATCH = "const found=RegExp.prototype.exec;RegExp.prototype.exec=function exec(text){const m=found.call(this,text);if(m)m.patched=true;return m};"
+SHOW = "const m='ab'.match(/(b)/);out([m.patched,m.index,RegExp.$1])"
+
+
+def test_last_groups_of_a_pattern_are_kept_for_pages_that_name_them():
+    # GIVEN a page in strict mode that reads them after each built-in, and one page per place of the name
+    pages = {
+        "only-in-other-words": ("out([String(RegExp.prototype.exec).includes('[native code]'),/(a)/.test('a'),RegExp['$1']===undefined])", [True, True, True]),
+        "from-the-script-that-names-them": ("const own=RegExp.prototype.exec</script><script>/(a)/.test('a');const next=RegExp.prototype.exec,seen=[own!==next,RegExp.$1]"
+            "</script><script>/(b)/.test('b');out([...seen,next===RegExp.prototype.exec,RegExp.$1])", [True, "a", True, "b"]),
+        "after-a-patch-of-the-page": (PATCH + "</script><script>" + SHOW, [True, 1, "b"]),
+        "before-a-patch-of-the-page": (PATCH + SHOW, [True, 1, "b"]),
+        "from-the-next-task-of-an-imported-module": ("</script><script type=module>import {read} from '/read.js';const first=read();setTimeout(()=>out([first,read()]))", [None, "a"]),
+    }
+    module = {"status": 200, "final_url": "https://site.test/read.js", "headers": (("Content-Type", "text/javascript"),),
+              "body": b"export const read=()=>{/(a)/.test('a');return RegExp.$1}"}
+    # WHEN the capture runs them
+    _, found, expected = answers(LAST_MATCH, "'use strict';")
+    shown = {name: json.loads(capture(script, fetch=lambda request: module)[1]) for name, (script, _) in pages.items()}
+    # THEN the groups are those of a browser, the page keeps its own `exec`, and other pages keep that of the engine
+    assert (found, shown) == (expected, {name: groups for name, (_, groups) in pages.items()}), "old scripts read their matches only here"
+
+
 # Loops in which pages read a list of 10,000 elements while they change it, with the last number that each one shows.
 LOOPS = {
     "read": ("for(let i=0;i<d.children.length;i++)n+=+!!d.children[i].localName", 10000),

@@ -897,6 +897,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     errors = []
     unknown_modules = False
     unfetched = 0
+    last_match = False  # A script names `RegExp.$1` or another group, so the next task must find them.
     counts = {'promise_jobs': 0, 'timer_callbacks': 0}
     requested = 0
     ran = {}  # Address -> packed text of each script that ran. Only these addresses can appear in the first cause.
@@ -914,7 +915,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         return response
     def module_source(name):
         """Retain redirected module identity and unknown graph completion; no fetch after the soft window."""
-        nonlocal unknown_modules, unfetched
+        nonlocal unknown_modules, unfetched, last_match
         unknown_modules = True
         if time.monotonic() >= soft_end:
             # Plain error fails only the import, like an unloadable module; the import stays a pending request.
@@ -924,6 +925,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         if response.get('error') or not 200 <= response['status'] < 300:
             raise BrewdocError('JS module resource failed')
         ran[name] = ran[response['url']] = zlib.compress(response['body'].encode('utf-8'), 1)
+        last_match = last_match or 'RegExp.$' in response['body']  # No call of the engine is possible in its loader.
         return response['body'], response['url']
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
@@ -942,7 +944,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                  'RunTimer', 'Clock', 'Task', 'Waiting', 'Shown', 'Errors', 'Ready', 'Shadow',
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
-                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Message', 'Messages')
+                 'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Message', 'Messages', 'LastMatch')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def reached_limit():
@@ -951,6 +953,13 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             if reached == 'hard':
                 raise BrewdocError('JS resource scheduler or write limit exceeded')
             return reached
+        def task():
+            """Begin a task of the page, the first one after a script named the last groups with these in place."""
+            nonlocal last_match
+            if last_match:
+                native.call('__smallLastMatch')
+                last_match = False
+            native.call('__smallTask')
         def call(name, *args):
             """Use trusted native handles and enforce sticky host limits."""
             if (native.recovery_deadline is not None and name not in
@@ -958,7 +967,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                      'Lacks', 'Left', 'Messages')):
                 raise BrewdocError('JS resource recovery callback refused')
             if name in _TASKS:
-                native.call('__smallTask')
+                task()
             try:
                 value = native.snapshot() if name == 'Snapshot' else native.call('__small' + name, *args)
             except NativeError as exc:
@@ -1093,7 +1102,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             call('SetBase', base)
         def drain():
             """Drain native jobs under the cumulative per-capture cap."""
-            native.call('__smallTask')
+            task()
             native.jobs()
         def work():
             """Return the page time in microseconds that steps and requests took so far."""
@@ -1116,7 +1125,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 spent += took
         def scripts(*, initial=False):
             """Execute each discovered accepted script once; no source fetch starts after the soft window."""
-            nonlocal unfetched
+            nonlocal unfetched, last_match
             found = records('Scripts')
             if not found:
                 return 0
@@ -1161,7 +1170,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         aliases = {callback: selector for selector, callback in _stored_writes(text)
                                    if callback and selector in targets}
                     call('StartScript', script['index'], json.dumps(aliases) if aliases else '')
-                native.call('__smallTask')
+                last_match = last_match or 'RegExp.$' in text
+                task()
                 try:
                     native.eval(text, name, module=module, meta_url=name if script['src'] else script_base)
                     if active:

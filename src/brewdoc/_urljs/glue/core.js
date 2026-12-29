@@ -109,6 +109,23 @@
     }
     return result;
   }, false);
+  // The engine lacks `RegExp.$1` to `$9`. A wrapped `exec` is slower, so the host asks for it only where a script names them.
+  globalThis.__smallLastMatch = () => {
+    const exec = ownValue(RegExp.prototype, 'exec'), groups = hostList();
+    if (hasOwn(RegExp, '$1') || typeof exec !== 'function') return;
+    let size = 0;
+    setOwn(RegExp.prototype, 'exec', { exec(text) {
+      const found = applyFunction(exec, this, [text]);
+      if (found) {
+        const last = size;
+        size = found.length;
+        for (let at = 1; at < 10 && (at < size || at < last); at++) groups[at] = at < size ? found[at] : '';
+      }
+      return found;
+    } }.exec, false);
+    for (let at = 1; at < 10; at++)
+      defineValue(RegExp, '$' + at, { __proto__: null, get: () => groups[at] ?? '', set() {}, configurable: true });
+  };
   const controlJSON = value => {
     const copy = item => {
       if (!item || typeof item !== 'object') return item;
