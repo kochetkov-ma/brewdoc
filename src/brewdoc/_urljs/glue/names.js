@@ -99,38 +99,56 @@
     }
   }
 
-  function structuredClone(value) {
-    const seen = new Map();
+  const setAdd = saved(Set.prototype.add), setEach = saved(Set.prototype.forEach);
+  const setSize = saved(Object.getOwnPropertyDescriptor(Set.prototype, 'size').get);
+  // Getters run, as in browsers. `room` counts entries and the bytes of texts and data.
+  function cloneValue(value, room = Infinity) {
+    const seen = hostMap();
+    // Routers look for this class and name, and leave the page after any other error.
+    const refuse = () => { throw new PageException('value cannot be cloned', 'DataCloneError'); };
+    const take = size => { if ((room -= size) < 0) refuse(); };
+    const takeText = text => { if (room < Infinity) take(text.length > room ? text.length : utf8Bytes(text)); };
     const copy = item => {
-      if (typeof item === 'function' || typeof item === 'symbol' || item instanceof DOMEventTarget)
-        throw error('DataCloneError', 'value cannot be cloned');
+      if (typeof item === 'string') takeText(item);
+      if (typeof item === 'function' || typeof item === 'symbol' || item instanceof DOMEventTarget) refuse();
       if (item === null || typeof item !== 'object') return item;
-      if (seen.has(item)) return seen.get(item);
+      const known = seen.get(item);
+      if (known) return known;
       const keep = result => { seen.set(item, result); return result; };
       if (item instanceof asDate) return keep(new asDate(timeOf(item)));
       if (item instanceof RegExp) return keep(new RegExp(item.source, item.flags));
-      if (item instanceof ArrayBuffer) return keep(item.slice(0));
+      if (item instanceof ArrayBuffer) { take(item.byteLength); return keep(item.slice(0)); }
       if (ArrayBuffer.isView(item))
         return keep(new item.constructor(copy(item.buffer), item.byteOffset, item.length ?? item.byteLength));
-      if (item instanceof Blob) return keep(item instanceof File ? new File([item], item.name, item) : new Blob([item], item));
+      if (item instanceof Blob) {
+        take(item.size);
+        return keep(item instanceof File ? new File([item], item.name, item) : new Blob([item], item));
+      }
       if (item instanceof Error) return keep(error(item.name, item.message));
       if (item instanceof Map) {
+        take(mapSize(item));
         const result = keep(new Map());
-        for (const [key, child] of item) result.set(copy(key), copy(child));
+        mapEach(item, (child, key) => { mapSet(result, copy(key), copy(child)); });
         return result;
       }
       if (item instanceof Set) {
+        take(setSize(item));
         const result = keep(new Set());
-        for (const child of item) result.add(copy(child));
+        setEach(item, child => { setAdd(result, copy(child)); });
         return result;
       }
-      const result = keep(isArray(item) ? new Array(item.length) : {});
-      for (const [key, child] of entries(item))
-        defineProperty(result, key, { value: copy(child), configurable: true, enumerable: true, writable: true });
+      const keys = ownNamesOf(item), array = isArray(item);
+      take(keys.length);
+      const result = keep(array ? new Array(item.length) : {});
+      for (let index = 0; index < keys.length; index++) {
+        if (!array) takeText(keys[index]);
+        setOwn(result, keys[index], copy(item[keys[index]]));
+      }
       return result;
     };
     return copy(value);
   }
+  function structuredClone(value) { return cloneValue(value); }
 
   // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up those of a page, and
   // fakestoreapi.com then waits in an endless chain of promises and loses its text.

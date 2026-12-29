@@ -243,7 +243,10 @@
     globalThis.queueMicrotask = callback => promiseThen(promiseResolve(), callback);
     globalThis.setTimeout = (callback, delay, ...args) => pageTimer(callback, delay, false, args);
     globalThis.setInterval = (callback, delay, ...args) => pageTimer(callback, delay, true, args);
-    globalThis.clearTimeout = id => { if (timers.get(id)?.page) timers.delete(id); };
+    globalThis.clearTimeout = given => {
+      const id = truncate(asNumber(given));  // Pages keep numbers of timers as text.
+      if (timers.get(id)?.page) timers.delete(id);
+    };
     globalThis.clearInterval = globalThis.clearTimeout;
     // Frames are due at once so one always runs on the next pump pass, which never waits for them.
     globalThis.requestAnimationFrame = callback => pageTimer(callback, 0, false, [clock], true);

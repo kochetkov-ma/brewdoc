@@ -569,6 +569,22 @@ DOM_REPAIRS = {
         "<input type=radio name=r checked><button name=b value=1>go</button><input name=t value=2><button name=b>go</button><input type=submit name=s value=4>';"
         "out([undefined,null,f.elements[3],f.elements[5],f.elements[6]].map(b=>String(new URLSearchParams(new FormData(f,b)))))",
         ["c=&d=on&r=on&t=2"] * 2 + ["c=&d=on&r=on&b=1&t=2", "c=&d=on&r=on&t=2&b=", "c=&d=on&r=on&t=2&s=4"]),
+    # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.
+    "history-state-deep-and-shared": ("const one={n:1};let deep=one;for(let i=0;i<17;i++)deep={deep};const given={deep,list:[one,,one],when:new Date(5),map:new Map([[one,new Set([one])]]),"
+        "odd:[NaN,undefined,5n],get read(){return 'got'}};given.self=given;const list=Array.prototype,each=list[Symbol.iterator];Map.prototype.get=Map.prototype.has=Map.prototype.forEach=list[Symbol.iterator]=()=>{throw new Error('replaced')};"
+        "history.pushState(given,'','/next');list[Symbol.iterator]=each;one.n=2;const s=history.state;let end=s.deep;for(let i=0;i<17;i++)end=end.deep;"
+        "out([end.n,end===s.list[0],end===s.list[2],1 in s.list,s.list.length,s.when.getTime(),s.map.size,s.map.keys().next().value===end,s.map.values().next().value.has(end),"
+        "s.odd.map(String),s.read,s.self===s,s!==given,s===history.state,location.pathname])",
+        [1, True, True, False, 3, 5, 1, True, True, ["NaN", "undefined", "5"], "got", True, True, True, "/next"]),
+    # Routers leave the page after any other error than this kind of DOMException.
+    "history-state-refused": ("const most=rest=>[new Uint8Array(1048570),rest],seen=[];for(const rest of [[1,2,3,4],new Set([1,2,3,4]),new Map([[1,2],[3,4],[5,6],[7,8]]),new Uint8Array(4),{abc:1},'\u00e9\u00e9']){"
+        "history.replaceState(most(rest),'','/full');seen.push(history.state[0].length)}history.pushState({kept:1},'','/kept');let deep=0;for(let i=0;i<100000;i++)deep=[deep];"
+        "for(const state of [...[[1,2,3,4,5],new Set([1,2,3,4,5]),new Map([[1,2],[3,4],[5,6],[7,8],[9,0]]),new Uint8Array(5),new Blob(['abcde']),{abcd:1},'\u00e9\u00e9a'].map(most),()=>1,{get x(){throw new RangeError('own')}},deep])"
+        "for(const change of ['pushState','replaceState'])try{history[change](state,'','/other');seen.push('accepted')}"
+        "catch(e){seen.push([e.name,e instanceof DOMException,history.length,history.state.kept,location.pathname].join(' '))}out([...seen,structuredClone('b'.repeat(1048577)).length])",
+        [*[1048570] * 6, *["DataCloneError true 2 1 /kept"] * 16, *["RangeError false 2 1 /kept"] * 4, 1048577]),
+    "clear-timer-by-text": ("const seen=[],late=()=>seen.push('late');clearTimeout(String(setTimeout(late)));clearInterval(setInterval(late,1)+.5);cancelAnimationFrame(String(requestAnimationFrame(late)));"
+        "cancelIdleCallback(String(requestIdleCallback(late)));setTimeout(()=>seen.push('kept'));for(const id of [undefined,null,{},'','x',NaN,-1])clearTimeout(id);setTimeout(()=>out(seen),50)", ["kept"]),
 }
 
 

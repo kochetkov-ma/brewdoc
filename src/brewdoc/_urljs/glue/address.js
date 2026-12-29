@@ -302,38 +302,3 @@
       return matches(/^https?:$/, found.protocol) ? null : found;
     } catch { return null; }
   };
-
-  function copyState(value) {
-    // Restrict entries to bounded trees of plain data to avoid getters and lossy coercion.
-    const seen = new WeakSet();
-    const invalid = () => { throw error('DataCloneError', 'unsupported history state'); };
-    let remaining = 1024, bytes = 0;
-    function copy(item, depth) {
-      if (--remaining < 0 || depth > 16) invalid();
-      if (item === null || item === undefined || typeof item === 'boolean' || finiteNumber(item)) return item;
-      if (typeof item === 'string') {
-        if ((bytes += utf8Bytes(item)) > 65536) invalid();
-        return item;
-      }
-      if (typeof item !== 'object' || wasSeen(seen, item)) invalid();
-      markSeen(seen, item);
-      const array = isArray(item);
-      const prototype = prototypeOf(item);
-      if (prototype === asDate.prototype) return new asDate(timeOf(item));
-      if (!array && prototype !== asObject.prototype && prototype !== null) invalid();
-      const result = array ? [] : {};
-      const keys = ownKeys(item);
-      for (let index = 0; index < keys.length; index++) {
-        const key = keys[index];
-        if (array && key === 'length') continue;
-        if (typeof key !== 'string' || (bytes += utf8Bytes(key)) > 65536 ||
-            (array && key !== asString(result.length))) invalid();
-        const field = ownDescriptor(item, key);
-        if (!field?.enumerable || !hasOwn(field, 'value')) invalid();
-        setOwn(result, key, copy(field.value, depth + 1));
-      }
-      if (array && result.length !== item.length) invalid();
-      return result;
-    }
-    return copy(value, 0);
-  }
