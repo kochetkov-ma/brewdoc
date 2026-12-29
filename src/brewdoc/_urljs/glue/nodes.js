@@ -301,8 +301,8 @@
     named(target, key) {
       if (!this.byName || !key || typeof key !== 'string' || key in target) return undefined;
       this.fresh();
-      for (let node = this.after(this.parent); node; node = this.after(node))
-        if (this.isHit(node) && (rawAttribute(node, 'id') === key || rawAttribute(node, 'name') === key)) return node;
+      for (let index = 0, node; node = this.read(index); index++)
+        if (rawAttribute(node, 'id') === key || rawAttribute(node, 'name') === key) return node;
       return undefined;
     }
     get(target, key) { return super.get(target, key) ?? this.named(target, key); }
@@ -363,12 +363,14 @@
   };
   // A new class, address or name moves an element in or out of the lists that ask for it.
   const asked = create(null);
+  let formsNamed = false;  // Whether any attribute `form` was ever written.
   // The write of an attribute whose lists are corrected at its end. Its callbacks run before that end, so the first
   // list, write or node that one of them touches makes all lists forget, and the callback goes on like other code.
   let writing = null;
   const dropWriting = () => { writing = null; forgetFound(); };
   const attributeChange = (element, name, work) => {
     attributeChanges++;
+    formsNamed ||= name === 'form';
     const inner = writing?.element === element && writing.name === name;
     if (!inner) {
       if (writing) dropWriting();
@@ -773,6 +775,7 @@
   setMethod(Parser$1.prototype, 'onattribname', function (start, end) {
     applyFunction(onattribname, this, [start, end]);
     if (this.htmlMode && !this.foreignContext[0]) this.attribname = lowerCase(this.attribname);
+    formsNamed ||= this.attribname === 'form';
   });
   // A marked section inside a drawing is text. Elsewhere in HTML it is a comment.
   setMethod(Parser$1.prototype, 'oncdata', function (start, end, offset) {

@@ -581,6 +581,24 @@ DOM_REPAIRS = {
         "<input type=radio name=r checked><button name=b value=1>go</button><input name=t value=2><button name=b>go</button><input type=submit name=s value=4>';"
         "out([undefined,null,f.elements[3],f.elements[5],f.elements[6]].map(b=>String(new URLSearchParams(new FormData(f,b)))))",
         ["c=&d=on&r=on&t=2"] * 2 + ["c=&d=on&r=on&b=1&t=2", "c=&d=on&r=on&t=2&b=", "c=&d=on&r=on&t=2&s=4"]),
+    "fields-that-name-their-form": ("const d=document.createElement('div');d.innerHTML='<input form=own name=z value=0><form id=own><input name=a value=1><input form=other name=x value=5>"
+        "<fieldset><input form=none name=y><input form=\"\" name=w></fieldset></form><form id=other></form><p><input form=own name=b value=2></p><form id=own></form>';const [z,f,o,p,twin]=d.children,b=p.firstChild,l=f.elements,"
+        "q=()=>[f,o,twin].map(x=>String(new URLSearchParams(new FormData(x)))),seen=[q()];document.body.append(d);seen.push(q(),[l.length,f.length,l===f.elements,l.b===b,l[0]===z,l[3]===b,l[4],"
+        "z.form===f,l.x===undefined,o.elements.x.form===o,d.querySelector('fieldset').elements.length,d.querySelector('[name=y]').form]);z.setCustomValidity('no');seen.push([f.checkValidity(),o.checkValidity()]);b.setAttribute('form','other');seen.push(q());"
+        "o.id='new';seen.push(q());b.remove();z.remove();seen.push([l.length,b.form]);d.remove();out([...seen,q()])",
+        [["a=1&x=5&y=&w=", "", ""], ["z=0&a=1&b=2", "x=5", ""], [4, 4, True, True, True, True, None, True, True, True, 2, None], [False, True], ["z=0&a=1", "x=5&b=2", ""],
+         ["z=0&a=1", "", ""], [2, None], ["a=1&x=5&y=&w=", "", ""]]),
+    "fields-in-a-shadow-tree": ("const h=document.createElement('div'),t=h.attachShadow({mode:'open'});t.innerHTML='<form id=f></form><input form=f name=a value=1>';document.body.append(h);"
+        "const s=document.createElement('p');s.innerHTML='<form id=f></form><input form=f name=b value=2>';document.body.append(s);"
+        "out([t,s].map(x=>[String(new URLSearchParams(new FormData(x.firstChild))),x.lastChild.form===x.firstChild]))", [["a=1", True], ["b=2", True]]),
+    "fields-after-built-ins-are-replaced": ("const d=document.createElement('div');d.innerHTML='<form id=f><input name=a required></form><button form=f name=b value=2></button>';document.body.append(d);const [f,b]=d.children,"
+        "list=Array.prototype,{push}=list,each=list[Symbol.iterator],bad=()=>{throw new Error('replaced')};for(const [o,k] of [[Map.prototype,'get'],[Map.prototype,'set'],[WeakMap.prototype,'get'],[list,'push'],[Element.prototype,'closest'],"
+        "[Element.prototype,'querySelectorAll']])o[k]=bad;list[Symbol.iterator]=bad;"
+        "const n=f.elements.length,same=f.elements[1]===b,own=b.form===f,below=f.firstChild.form===f,valid=f.checkValidity();list[Symbol.iterator]=each;list.push=push;out([n,same,own,below,valid])", [2, True, True, True, False]),
+    "field-with-the-id-of-its-form": ("const d=document.createElement('div');d.innerHTML='<input id=f><form id=f></form><form id=\"\"></form>';document.body.append(d);const [e,f,o]=d.children,seen=[f.elements.length];"
+        "e.setAttribute('form','f');seen.push(f.elements.length,e.form===f);e.setAttribute('form','');out([...seen,f.elements.length,o.elements.length,e.form])", [0, 1, True, 0, 0, None]),
+    "submit-with-a-button": ("const f=document.createElement('form'),seen=[];f.innerHTML='<button name=b>go</button>';f.onsubmit=e=>seen.push(e.submitter&&e.submitter.name);"
+        "f.requestSubmit(f.firstChild);f.requestSubmit();f.requestSubmit(null);out(seen)", ["b", None, None]),
     # Next.js keeps its tree of routes here: deep, with the same part in several places. Old scripts replace built-ins.
     "history-state-deep-and-shared": ("const one={n:1};let deep=one;for(let i=0;i<17;i++)deep={deep};const given={deep,list:[one,,one],when:new Date(5),map:new Map([[one,new Set([one])]]),"
         "odd:[NaN,undefined,5n],get read(){return 'got'}};given.self=given;const list=Array.prototype,each=list[Symbol.iterator];Map.prototype.get=Map.prototype.has=Map.prototype.forEach=list[Symbol.iterator]=()=>{throw new Error('replaced')};"
@@ -824,6 +842,12 @@ LOOPS = {
         "for(let i=0;i<4000;i++)d.lastChild.remove();n=kept.length", 4000),
     "slotted-children": ("const s=make(),t=s.attachShadow({mode:'open'});t.innerHTML='<slot></slot>';t.firstChild.addEventListener('slotchange',()=>{});"
         "for(let i=0;i<3000;i++)s.append(make());n=s.childNodes.length", 3000),
+    "forms-of-table-rows": ("d.innerHTML=[...Array(1000).keys()].map(k=>'<p><form id=f'+k+'></form><input form=f'+k+' name=a><button form=f'+k+'></button></p>').join('');document.body.append(d);"
+        "for(const f of d.querySelectorAll('form')){f.append('x');for(const e of f.elements){e.value='4';n+=e.form===f}}d.remove()", 2000),
+    "form-beside-large-changes": ("d.innerHTML='<form><input></form><p></p>'+'<b>x</b>'.repeat(10000);document.body.append(d);const [f,p]=d.children;"
+        "for(let i=0;i<250;i++){p.innerHTML='<i></i>'.repeat(300);n+=f.elements.length}d.remove()", 250),
+    "fields-of-a-large-form": ("d.innerHTML='<form id=f>'+'<p><input name=a></p>'.repeat(5000)+'</form><button form=f></button>';document.body.append(d);const f=d.firstChild;"
+        "for(let i=0;i<f.elements.length;i++){f.elements[i].after('x');n+=f.elements[i].form===f}for(let i=0;i<2000;i++){f.elements[0].remove();n+=f.elements.length>3000}d.remove()", 7001),
     "links-and-places": ("const s=make();s.innerHTML='<a href=/x>1</a>'.repeat(3000);document.body.append(s);for(let i=0;i<document.links.length;i++){"
         "document.links[i].textContent='z';n++}n+=s.querySelectorAll('a:nth-child(2n)').length;s.remove()", 4500),
     "types-after-an-element": ("n=new DOMParser().parseFromString('<!--a-->'.repeat(10000)+'<p></p>'+'<!DOCTYPE a>'.repeat(10000),'text/html').head.childNodes.length", 10000),

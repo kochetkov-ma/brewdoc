@@ -67,14 +67,98 @@
 
   // Forms.
   const fieldKinds = [HTMLInputElement, HTMLSelectElement, HTMLTextAreaElement, HTMLButtonElement];
-  const fieldsOf = form => findBelow(form, 'fields',
-    node => matches(/^(?:button|fieldset|input|object|output|select|textarea)$/, node.localName), true);
-  for (const kind of [HTMLFormElement, HTMLFieldSetElement]) reader(kind, 'elements', function () { return fieldsOf(this); });
+  const isField = node => matches(/^(?:button|fieldset|input|object|output|select|textarea)$/, node.localName);
+  // Fields name their form by `form="id"`. A page is searched for it only after the parser or a script wrote one.
+  asked.form = true;
+  // The list asks about each node that joins, leaves or changes. As long as its state is the same, so are its names.
+  const namedList = (root, name, kind) => {
+    const list = new FoundList(root, '', node => rawAttribute(node, name) !== null && kind(node) && ++list.turns > 0);
+    list.attribute = name;
+    list.turns = 0;
+    return list;
+  };
+  const stateOf = list => list.fresh().count() + ' ' + list.turns;
+  const formNames = new WeakMap(), formFields = new WeakMap();
+  const namesIn = root => {
+    let held = weakGet(formNames, root);
+    if (!held) {
+      asked.id = true;
+      weakSet(formNames, root, held = { __proto__: null, ids: namedList(root, 'id', node => node.localName === 'form'), fields: namedList(root, 'form', isField) });
+    }
+    if (held.state !== stateOf(held.ids)) {
+      held.forms = hostMap();  // Id -> the first form that has it, so the last one is read first.
+      for (let index = held.ids.count() - 1; index >= 0; index--) { const form = held.ids.read(index); held.forms.set(rawAttribute(form, 'id'), form); }
+      held.state = stateOf(held.ids);
+    }
+    return held;
+  };
+  // Id -> the fields that name it, and which of them stand inside its form (`from` to `to`).
+  const groupsIn = root => {
+    const held = namesIn(root), state = held.state + ' ' + stateOf(held.fields);
+    if (held.grouped === state) return held;
+    const groups = held.groups = hostMap(), group = name => {
+      if (!groups.has(name)) groups.set(name, { __proto__: null, fields: hostList(), from: 0, to: 0 });
+      return groups.get(name);
+    };
+    for (let node = root[NEXT]; node && node !== root[END]; node = (isTemplate(node) ? node[END] : node)[NEXT]) {
+      const element = node.nodeType === -1 ? node[START] : node;
+      if (element.nodeType !== 1) continue;
+      const isForm = element.localName === 'form', name = rawAttribute(element, isForm ? 'id' : 'form');
+      if (!name) continue;
+      if (!isForm) { if (node === element && isField(node)) group(name).fields.push(node); }
+      else if (held.forms.get(name) === element) { const own = group(name); own.to = own.fields.length; if (node === element) own.from = own.to; }
+    }
+    held.grouped = state;
+    return held;
+  };
+  const formNamed = (forms, name) => name && forms.get(name) || null;
+  // Its own fields stand between those that name the form from before and from after it.
+  class FieldList extends FoundList {
+    constructor(form) {
+      super(form, '', null);
+      this.fits = node => {
+        const name = isField(node) ? rawAttribute(node, 'form') : '';
+        return name === null || isField(node) && (!this.forms || formNamed(this.forms, name) === form);
+      };
+      this.build = this.byName = true;
+      this.attribute = 'form';
+      this.changes = -1;
+      this.forms = this.others = null;
+    }
+    fresh() {
+      if (formsNamed && (this.changes !== treeChanges + attributeChanges || building)) {
+        const form = this.parent, held = attached(form) ? groupsIn(rootOf(form)) : null, id = rawAttribute(form, 'id'), forms = held && held.forms;
+        if (this.forms !== forms) this.forget();
+        this.forms = forms;
+        this.others = held && formNamed(forms, id) === form ? held.groups.get(id) : null;
+        this.changes = treeChanges + attributeChanges;
+      }
+      return super.fresh();
+    }
+    count() { return super.count() + (this.others ? this.others.from + this.others.fields.length - this.others.to : 0); }
+    read(index) {
+      if (!this.others) return super.read(index);
+      const { fields, from, to } = this.others, own = super.count();
+      return index < from ? fields[index] : index < from + own ? super.read(index - from) : fields[index - from - own + to];
+    }
+  }
+  const fieldsOf = form => {
+    if (!weakGet(formFields, form)) weakSet(formFields, form, liveView(new FieldList(form)));
+    return weakGet(formFields, form);
+  };
+  const formOf = field => {
+    const name = rawAttribute(field, 'form');
+    if (name !== null && attached(field)) return formNamed(namesIn(rootOf(field)).forms, name);
+    do field = field.parentNode; while (field && field.localName !== 'form');
+    return field;
+  };
+  reader(HTMLFormElement, 'elements', function () { return fieldsOf(this); });
+  reader(HTMLFieldSetElement, 'elements', function () { return findBelow(this, 'fields', isField, true); });
   reader(HTMLFormElement, 'length', function () { return fieldsOf(this).length; });
   reflect(HTMLFormElement, { action: 'action', method: 'method', target: 'target', enctype: 'enctype' });
   for (const name of ['reset', 'submit']) setMethod(HTMLFormElement.prototype, name, () => {});  // Nothing is ever sent.
-  setMethod(HTMLFormElement.prototype, 'requestSubmit', function () {
-    this.dispatchEvent(new eventKinds.SubmitEvent('submit', { bubbles: true, cancelable: true }));
+  setMethod(HTMLFormElement.prototype, 'requestSubmit', function (submitter = null) {
+    this.dispatchEvent(new eventKinds.SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }));
   });
   const checks = new WeakMap();
   accessor(HTMLInputElement, 'checked', function () { return weakGet(checks, this) ?? this.hasAttribute('checked'); },
@@ -103,7 +187,7 @@
     function (value) { this.setAttribute('label', asString(value)); });
   for (const kind of fieldKinds) {
     reflect(kind, { required: 'required', multiple: 'multiple', readOnly: 'readonly' }, true);
-    reader(kind, 'form', function () { return this.closest('form'); });
+    reader(kind, 'form', function () { return formOf(this); });
     reader(kind, 'labels', function () { return NodeList.from(this.ownerDocument.querySelectorAll('label')).filter(label => label.control === this); });
     for (const name of ['select', 'setRangeText', 'setSelectionRange', 'showPicker']) setMethod(kind.prototype, name, () => {});
     for (const name of ['selectionStart', 'selectionEnd']) accessor(kind, name, () => 0, () => {});
@@ -128,8 +212,10 @@
   globalExports.ValidityState = ValidityState;
   function checkValidity() {
     if (this.localName === 'form') {
+      const list = fieldsOf(this), fields = hostList();
+      for (let index = 0; index < list.length; index++) if (matches(/^(?:button|input|select|textarea)$/, list[index].localName)) fields.push(list[index]);
       let valid = true;
-      for (const field of this.querySelectorAll('input,select,textarea,button')) valid = applyFunction(checkValidity, field, []) && valid;
+      for (let index = 0; index < fields.length; index++) valid = applyFunction(checkValidity, fields[index], []) && valid;
       return valid;
     }
     const { valid } = this.validity;
