@@ -1,12 +1,12 @@
 # Scripts on web pages
 
-When BrewDoc runs scripts, which state you get, and why it can be incomplete.
+When scripts run, which state you get, and why it can be incomplete.
 
 ## The engine
 
-Scripts run in QuickJS-NG, LinkeDOM builds the page. BrewDoc has both, it downloads nothing. No browser, layout or screen.
+Scripts run in QuickJS-NG, LinkeDOM builds the page. Nothing is downloaded. No browser, layout or screen.
 
-**Many script pages need more than this engine.** On 20 pages that need scripts, recorded on 26 December 2026 and replayed offline with more time than a normal run, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with these pages, so expect less on others.
+**Many script pages need more than this engine.** On 20 such pages, recorded on 26 December 2026 and replayed offline with extra time, 0.12.1 found 4 of 112 facts, 0.13.0 found 64 with [4.6 times the processor work](speed.md#web-pages). Live, 0.13.0 and 0.14.0 gave [67 of 112](benchmarks.md#which-tool-finds-the-facts-on-live-web-pages). We developed with them, so expect less on others.
 
 | Installation | Scripts |
 |---|---|
@@ -14,30 +14,34 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. BrewDoc has both, it downlo
 | Standalone, npm and Homebrew | Yes |
 | Intel Mac, 32-bit or free-threaded Python | Not supported |
 
-If the engine is missing, the default mode converts what the page holds, as `partial`. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
+Without the engine the default mode converts what the page holds, as `partial`. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
 
 ## When scripts run
 
-In the default mode and with `--render-js auto`, one of these signs is enough:
+By default and with `--render-js auto` one of these signs is enough:
 
 - The page has under 1,000 visible characters and asks to enable JavaScript.
 - It has under 200 visible characters and an empty `#root`, `#app`, `#__next` or `#__nuxt`.
-- The main section, or the page without one, has under 200 characters, and an inline script fills an empty or `Loading…` container.
-- The main section holds only a loading message and a script file is linked, or it is empty and a module or a deferred script is linked.
+- The main section (without one, the page) has under 200 characters, and an inline script fills an empty or `Loading…` container.
+- The main section holds only a loading message and a script file is linked, or it is empty and a module or deferred script is.
 - A short page writes its content with `document.write`.
-- The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body does not count, nor `<noscript>` in the head, nor text for screen readers cut to 1 by 1 pixel by its style. If the scripts bring nothing better, it is converted as `partial`.
-- The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`.
+- The page has no readable text outside menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body, `<noscript>` in the head and text for screen readers cut to 1 by 1 pixel do not count. If scripts bring nothing better, it is `partial`.
+- Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address.
+- Page with little text: The main section has under 400 characters, or under 1,500 and ten such empty places, and such a script file.
 
-On the short pages of the last point scripts can only add text. If its words, links, table cells or numbers disappear, the page as loaded is kept, unless it had under ten, no number, and gets 20 times as many: `partial`. If they change nothing and nothing still loads, the result is `static`. Known trackers are requested only on their own site.
+Scripts can only add text to both. Known trackers are asked only on their own site.
+
+- A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
+- A page with little text changes only if every word stays and new text comes, not just a button, login, error or cookie notice. Else, and without the engine, it is `static`. `errors` still names what failed.
 
 A captcha is refused before any script runs:
 
-- The address of a captcha service counts only if a script or frame loads it, not in settings or links. Beside a box such as `.g-recaptcha`, any address of the service counts.
-- A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, shows at least 200 characters and does not ask whether you are a robot.
+- The address of a captcha service counts only if a script or frame loads it. Beside a box such as `.g-recaptcha` any such address counts.
+- A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, has at least 200 characters and does not ask if you are a robot.
 
-Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article about enabling JavaScript, or a page with such a notice in its footer, does not count as empty.
+Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article about enabling JavaScript, or such a notice in a footer, does not make a page empty.
 
-A page can look complete but load more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
+A page can look complete but load more later. Then the receipt says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
 
 ## Files loaded ahead
 
@@ -76,28 +80,28 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - A script opens another address, or an endless list was stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started, it counts in a main section under 1,000 characters.
 - On a short page a part of the main section is still marked `aria-busy="true"`.
-- Something is left: a timer due in more than 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
+- Something is left: a timer due in over 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names the kind of each problem as `category`:
 
 - `script_execution_failed`: A script stopped with an error
-- `javascript_callback_failed`: A timer or event function stopped with an error
-- `unhandled_promise_rejection`: A promise failed, and the page did not handle it
-- `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, and nothing else is known
+- `javascript_callback_failed`: So did a timer or event function
+- `unhandled_promise_rejection`: A promise failed, unhandled by the page
+- `promise_completion_unobservable`: A page with its own `Promise` still waits, or a request failed or added no text, nothing else is known
 - `script_resource_failed`: A script file did not load
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site forbids the request
-- `request_options_unsupported`: A request with a method, body or option that is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
-- `request_headers_unsupported`: A request with a refused header
+- `request_options_unsupported`: A method, body or option of a request is [not allowed](web-script-reference.md#requests-of-scripts), like POST with `--no-allow-post`
+- `request_headers_unsupported`: A request had a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
-- `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail. `first_cause` names the function if nothing else went wrong
+- `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail. `first_cause` names it if nothing else went wrong
 - `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
-- `page_redirect_not_followed`: A script opened another address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
+- `page_redirect_not_followed`: A script opened an address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
-- `content_not_confirmed`: On a short page scripts failed or removed text, so it was converted as loaded, or a part is still `aria-busy`. Or the page has only text for screen readers. Or scripts of an empty page removed their text again: an earlier state was converted
+- `content_not_confirmed`: On a short page scripts failed or removed text, so it stays as loaded, or a part is still `aria-busy`. Or the page has only text for screen readers. Or scripts of an empty page removed their text again: an earlier state counts
 - `capture_timeout`: The time for scripts was over
 - `stylesheet_unavailable`: `--fetch-css` could not use the style sheets
 - `javascript_unavailable`: The engine is missing
@@ -140,8 +144,8 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory | The original page, or the earlier state of an empty page as below. `partial` |
 | Time is over, or a 601st timer is due | The page as it is, on a slow computer the last saved state, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
-| With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
-| Scripts fill an empty page, but at the end it shows less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
+| With `--render-js always` scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
+| Scripts fill an empty page, but it ends with less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary, else refused |
 | The page needs over 32 MiB, or leads to another one after 300 requests | Refused. `--render-js never` reads the page without its scripts |
@@ -149,7 +153,7 @@ Any other `category` is the step that refused, like `dns` or `resource`.
 | The page grows above 8 MiB | The last saved state, `partial` with cause `heap`. Refused without one |
 | The engine crashes or cannot be stopped | Refused |
 
-A short page that was readable before its scripts ran, or has text for screen readers, is not refused for these reasons. It stays as loaded, as `partial`.
+A page that [scripts can only add to](#when-scripts-run), or with text for screen readers, is not refused for these reasons. It stays as loaded.
 
 A limit, or an error that the page does not catch, gives `partial` or a refusal. A caught error does not change the status.
 
@@ -173,34 +177,34 @@ The others mean the original page, because:
 
 ### Which page wins
 
-This rule is for a main section of 300 characters or more. The scripted page wins if its section still has every text, link, table cell and number, at any place. These changes are no loss:
+This rule holds for a main section of 300 characters or more. The scripted page wins if its section still has every text, link, table cell and number, at any place. No loss are:
 
 - new numbers, such as prices
 - a new value in place of up to 8 words
 - a translation with the same numbers
 - up to 8 words without a number or table cell, if the page grew by at least ten times as much
 
-Otherwise the page as loaded wins, also if a tab, filter or page number brought new text. For shorter sections see [when scripts run](#when-scripts-run).
+Else the page as loaded wins, also if a tab, filter or page number brought new text. Shorter sections: [when scripts run](#when-scripts-run).
 
 ### Pages that start empty
 
 Such a page may hold a **summary for search engines**: title, description, JSON-LD and `<noscript>` text, if the last two have at least 200 characters. If React sent the text of the page hidden, that text replaces the summary.
 
-If there is neither, you get what the scripts show. Otherwise:
+Without both you get what the scripts show. Otherwise:
 
 - Half of the words of the summary, or twice as many words: the scripted page wins.
 - Less than a tenth of a summary with more than 100 words: the summary wins. It can be the whole article.
 - Less, and a text starts with a request to sign in: the summary wins.
-- Less, but new text beside an error message: the scripted page wins. Titles, code and lines about the problem or cookies are no new text.
+- Less, but new text beside an error message: the scripted page wins. Titles, code and lines about the problem or cookies do not count.
 - Less, and no error message: the scripted page wins if it is `settled` or shows a new number. A mere `Loading…` or up to three buttons never win.
 
-If the page has text for screen readers, the longer of it and the summary stays when the scripts show a login, error, cookie notice or demand for another browser of up to 400 words. This text also stays if they show under 300 characters without its words. A Chinese or Japanese sign counts as two.
+Of text for screen readers and the summary, the longer stays when the scripts show a login, error, cookie notice or demand for another browser of up to 400 words. Such text also stays if they show under 300 characters without its words. A Chinese or Japanese sign counts as two.
 
-If the scripts show only the following, you get the summary, else a refusal:
+If scripts show only the following, you get the summary, else a refusal:
 
-- an error message, also beside a menu or footer
-- a cookie notice of up to 200 words. It is a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each of its titles. Without button or field it has no title and no other text. A longer one is a policy: content
-- share links to other sites: one or two words each, in an element named `share` or `social`
+- an error message, also with a menu or footer beside it
+- a cookie notice of up to 200 words: a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each title. Without these it has no title or other text. A longer one is a policy: content
+- share links to other sites of one or two words, in an element named `share` or `social`
 - navigation: up to six short names in a `<nav>` or an element named `breadcrumb` or `pagination`. More than two names without page numbers in `pagination` are content
 
 ## Hidden text and style sheets
@@ -212,9 +216,9 @@ If the scripts show only the following, you get the summary, else a refusal:
 
 ## Known problems
 
-- A script that breaks a safety rule and then blocks the engine ends as `partial`, without the name of the rule.
-- A short page that asks to enable cookies or loads a captcha service can be mistaken for a bot check and refused.
+- A script that breaks a safety rule and then blocks the engine gives `partial` without naming the rule.
+- A short page that asks to enable cookies or loads a captcha service can be refused as a bot check by mistake.
 - The order of `async` and `defer` scripts is only close to a browser's.
-- A script that waits in a loop, not with a timer, stops after 2 seconds of work: `partial`.
+- A script that waits in a loop, not by a timer, is stopped after 2 seconds of work: `partial`.
 
 Up: [Websites](web.md) · Next: [What page scripts can use](web-script-reference.md) · [Limits](limits.md) · [Receipt](receipt.md)

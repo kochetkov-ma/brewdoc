@@ -17,7 +17,7 @@ Only here BrewDoc uses the network. How content prints: see its [format](formats
 
 | Option | What happens |
 |---|---|
-| none | Runs scripts only when [content seems to be missing](web-javascript.md#when-scripts-run) |
+| none | Runs scripts if content seems missing or [the page has little text](web-javascript.md#when-scripts-run) |
 | `--render-js auto` | The same, but refuses at once if the engine is missing |
 | `--render-js always`, or `--render-js` alone | Runs the scripts of every page. A heavy page can then give less than without |
 | `--no-render-js` | Never runs scripts |
@@ -35,7 +35,7 @@ See line 1 of the output, the [receipt](receipt.md#web-addresses).
 
 | Receipt | Meaning |
 |---|---|
-| `capture_status` is `static` | Converted as loaded. No script ran, or they changed nothing. Text that the page loads later can be missing without a warning |
+| `capture_status` is `static` | Converted as loaded. No script ran, or they added nothing. Text that loads later can be missing without a warning |
 | `capture_status` is `settled` | Scripts ran and came to rest |
 | `capture_status` is `partial` | Converted, but something may be missing. `reason` ends with `Partial page capture. Some content may be missing.` |
 | `"file_ok": false` | Nothing was written. `reason` names the cause, `hint` the next step |
