@@ -1209,7 +1209,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             explicit = base if current == original_base else current
             return {'base_href': current} if explicit else {'route_url': call('Route')}
         def follow_links(initial):
-            """Take the files that new links name for later. This costs the page no time."""
+            """Take the files that new links name for later. This costs the page almost no time."""
             steps = native.steps
             try:
                 if found := records('Ahead'):
@@ -1220,7 +1220,6 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
         def scripts(*, initial=False):
             """Execute each discovered accepted script once; no source fetch starts after the soft window."""
             nonlocal unfetched, last_match
-            follow_links(initial)  # Before `Styles` tells the page that its links are loaded.
             found = records('Scripts')
             if not found:
                 return 0
@@ -1229,6 +1228,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             # Resolve this entire discovery batch against the same base, even after an inline push.
             binding = binding_of(initial)
             script_base = _request_base(binding, url)
+            follow_links(initial)
             for script in found:
                 script['kind'] = _script_kind(script['type'], script['nomodule'])
                 if script['type'].strip().lower() == 'importmap' and script['src'] is None:
@@ -1291,7 +1291,10 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             return len(found)
         def discover():
             """Run new scripts and report new styles as loaded, because page code may wait for either."""
-            return scripts() + int(call('Styles'))
+            added, loaded = scripts(), int(call('Styles'))
+            if loaded:
+                follow_links(False)  # Not after every change, because this walks through the whole page.
+            return added + loaded
         scripts(initial=True)
         call('Ready')
         messages(PASS_BATCHES)

@@ -260,6 +260,10 @@ def test_worker_tells_which_requests_come_next():
                                          ['m:l19.js', 'm:l16.js'], 'm:l5.js']),
         'link-with-its-event': ('<script>' + insert % 'if(rel==="modulepreload")import("./"+href)' + 'add("modulepreload","m.js");'
                                 'add("preload","b.js","script")</script>', [['m:m.js', 's:b.js']]),
+        'links-of-a-timer-beside-a-style': ('<script>' + insert % '' + 'setTimeout(()=>{add("stylesheet","s.css");add("modulepreload","m.js");'
+                                            'add("modulepreload","n.js")},20);setTimeout(()=>import("./m.js"),300)</script>', [['m:m.js', 'm:n.js']]),
+        'links-with-a-late-address': ('<link rel=modulepreload><link rel=modulepreload><script>setTimeout(()=>document.querySelectorAll("link").forEach('
+                                      '(l,at)=>{l.href=["m.js","n.js"][at]}),20);setTimeout(()=>import("./m.js"),300)</script>', [['m:m.js', 'm:n.js']]),
         'base-of-its-time': ('<base href="/x/"><link rel=modulepreload href=m.js>' + script % 'a.js' + script % 'b.js',
                              [['s:a.js', 's:b.js', 'm:m.js'], 's:b.js']),
         # Reading such a base refuses the page, so the look at links must leave it to a script that needs it.
