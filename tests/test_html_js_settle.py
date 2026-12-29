@@ -250,7 +250,13 @@ def test_worker_tells_which_requests_come_next():
                            *(['s:s%d.js' % number, 's:s%d.js' % (number + 31)] for number in range(2, 9)),
                            *('s:s%d.js' % number for number in range(9, 40))]),
         'data': ('<script>fetch("a");fetch("b",{method:"POST",body:"x"});fetch("c",{method:"HEAD"});fetch("d")</script>',
-                 [['a:a', 'a:c', 'a:d'], 'a:b', 'a:c', 'a:d']),
+                 [['a:a', 'a:b', 'a:c', 'a:d'], 'a:b', 'a:c', 'a:d']),
+        'post-after-an-answer': ('<script>const post=url=>fetch(url,{method:"POST"});post("a").then(()=>post("b"));post("c")</script>',
+                                 [['a:a', 'a:c'], 'a:c', 'a:b']),
+        # One pass brings three of these bodies. The next one also brings what followed from their answers.
+        'posts-of-two-rounds': ('<script>const post=(url,body)=>fetch(url,{method:"POST",body}),large="a".repeat(1048576);'
+                                'for(const url of "abcde")post(url,large).then(()=>{if(url==="a"){post("f");fetch("g")}})</script>',
+                                [['a:a', 'a:b', 'a:c'], 'a:b', 'a:c', ['a:d', 'a:e'], 'a:e', ['a:f', 'a:g'], 'a:g']),
         'links': ('<link rel="x MODULEPRELOAD" href=m.js><link rel=preload as=Script crossorigin href=b.js><link rel=preload as=style href=c.css>'
                   '<link rel=stylesheet href=d.css><link rel=modulepreload><link rel=modulepreload href=a.js><link rel=modulepreload href=m.js>'
                   + script % 'a.js' + '<script type=module>import "./m.js"</script>',
@@ -285,7 +291,7 @@ def test_worker_tells_which_requests_come_next():
     assert records['link-with-its-event']['text'] == 'article m.js b.js', 'a link that was told still gets its event'
     scripts, data = records['the-same-file-twice']['messages'], records['data']['messages']
     assert (scripts[0], data[0]['ahead']) == ({'request': _file('a.js', **routed), 'ahead': [_file('b.js', **routed)]},
-                                              [data[2]['request'], data[3]['request']]), 'a hint is exactly the later request'
+                                              [message['request'] for message in data[1:]]), 'a hint is exactly the later request'
     assert records['links']['messages'][0]['ahead'] == [_file('m.js', 'module', **routed), _file('b.js', **routed), _file('a.js', 'module', **routed)], \
         'a link is told with the base of its time'
 

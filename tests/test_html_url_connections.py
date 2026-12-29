@@ -1390,8 +1390,7 @@ HINTED = {  # name: (requests, more hints, answers, limits, what the page or its
               "URL aggregate byte limit exceeded: 2000", {"/1", "/2", "/3"}),
     "tracker": (["/1", TRACKER], [{"url": TRACKER + "?2"}], {}, {}, "ok stopped", {"/1"}),
     "downgrade": (["/1", "http://a.test/2"], [{"url": "http://a.test/3"}], {}, {}, "ok ancillary_transport_failed", {"/1"}),
-    "never-asked": (["/1"], [{"url": "/post", "method": "POST", "body_present": False}, *({"url": url} for url in (
-                        "https://inside.test/x", "https://127.0.0.1/", "/broken", "/large", "/moved", "/none"))],
+    "never-asked": (["/1"], [{"url": url} for url in ("https://inside.test/x", "https://127.0.0.1/", "/broken", "/large", "/moved", "/none")],
                     {A + "/broken": None, A + "/large": answer(bytes(40 * 1048576)), A + "/moved": hop("https://inside.test/x"),
                      A + "/none": answer(b"no", status="404 Not Found")}, {}, "ok", {"/1", "/broken", "/large", "/moved", "/none"}),
     "failed": (["/1", "/broken", "/large"], [], {A + "/broken": None, A + "/large": answer(bytes(40 * 1048576))}, {},

@@ -667,8 +667,9 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                 for text in writes:
                     cookies.write(text)
                 request_base = _request_base(request, final_url)
-                if ahead and not timing_stop:
-                    for hint in hints:
+                if ahead and hints and not timing_stop:
+                    # A POST goes first, so that no equal one among its hints takes its place.
+                    for hint in ([request] if request.get('method') == 'POST' else []) + hints:
                         with contextlib.suppress(BrewdocError):  # The page is refused only if a script asks for it.
                             record = _admitted(hint, final_url, _request_base(hint, final_url), allow_post)
                             if isinstance(record, dict):
@@ -955,9 +956,13 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             coming.popleft()
         asked, hints = identity(record), []
         known.add(asked)
+        if record.get('method') == 'POST':
+            hinted.setdefault(asked, False)  # It takes a place too, because the parent loads it like its hints.
         for source in (coming, links):
             linked = source is links
             while source and len(hinted) < HINT_LIMIT and not (linked and sum(hinted.values()) >= _LINK_HINTS):
+                if source[0].get('method') == 'POST' and source[0]['round'] != record.get('round'):
+                    break  # It may follow from an answer that the page has only now.
                 hint = source.popleft()
                 key = identity(hint)
                 if key is None or key == asked or key in (known if linked else hinted):
@@ -1311,7 +1316,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             now = float(call('Clock', 1000 * jump + done - spent))
             jump, spent = 0, done
             queue = [{**queued, 'kind': 'api'} for queued in records('Requests')]
-            coming.extend(queued for queued in queue if queued['method'] in ('GET', 'HEAD'))
+            coming.extend(queued for queued in queue if queued['method'] in ('GET', 'HEAD', 'POST'))
             if queue and unmeasured:
                 keep()
             for queued in queue:

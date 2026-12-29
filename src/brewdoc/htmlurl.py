@@ -1071,7 +1071,8 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             response.update({"requested_url": requested, "final_url": current,
                              "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
                              "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
-                             "redirects": tuple(redirects), "hops": tuple(hops)})
+                             "redirects": tuple(redirects), "hops": tuple(hops)}
+                            | ({"credentials": credentials} if post else {}))
             if kind == "css":
                 for resource in (*redirects, current):
                     cache[_request_key(resource)] = response
@@ -1118,6 +1119,7 @@ class _Load:
         self.queued = self.wanted = self.over = False
         self.held = self.result = None  # `held` is the stream or DNS child that `end` cuts.
         self.begun = self.sent = self.received = 0  # `begun` also has a request that is about to leave.
+        self.began = math.inf  # When its thread started.
 
     def hold(self, held: socket.socket | subprocess.Popen | None = None, sending: bool = False) -> None:
         """Name what a cut has to end now, and count a request that leaves. Refuse once the load is over."""
@@ -1210,11 +1212,21 @@ class _Ahead:
                 load.queued = counted + len(self.loads) <= _REQUEST_LIMIT
             self._start()
 
-    def fetch(self, url: str, cookies: CookieJar, *, deadline: float, **options) -> dict:
-        """Do what `_fetch` does for the page. A load that has not started runs here, with the cookies of its hint."""
+    def started(self, url: str, **options) -> bool:
+        """Tell whether the load of a request has started. If not, it never will: only `fetch` may still send it."""
+        with self.changed:
+            load = self.loads.get(_load_key(url, options))
+            if load:
+                load.queued = False
+            return load is not None and (load in self.running or load.result is not None)
+
+    def fetch(self, url: str, cookies: CookieJar, *, deadline: float, seconds: float = math.inf, **options) -> dict:
+        """Do what `_fetch` does for the page. A load that has not started runs here, with the cookies of its hint.
+        The request may take so many `seconds` from its own start."""
         with self.changed:
             load = self.loads.get(key := _load_key(url, options))
             started = load is not None and (load in self.running or load.result is not None)
+            deadline = min(deadline, (load.began if started else time.monotonic()) + seconds)
             if started:
                 load.wanted = True
                 self.changed.notify_all()
@@ -1247,10 +1259,13 @@ class _Ahead:
         for thread in self.threads:
             thread.join(max(0, stop - time.monotonic()))
         with self.changed:
-            for load in self.loads.values():
+            for key, load in self.loads.items():
                 self.budget["unused_requests"] += load.sent
                 self.budget["unused_bytes"] += load.received
-                self.budget["post_places"] += load.budget["post_places"]
+                if load.budget["post_places"]:  # A POST that left: a page that follows gets its answer and never sends it again.
+                    self.budget["post_places"] += load.budget["post_places"]
+                    answer = load.result if isinstance(load.result, dict) else load.cut_short(load.result)
+                    self.budget["posts"].setdefault(key, {}).update(answer=answer, left_in=None)
             self.loads.clear()
 
     def full(self, post: bool) -> bool:
@@ -1278,7 +1293,7 @@ class _Ahead:
                     or sum(other.origin == load.origin for other in self.running) >= _HOST_LOAD_LIMIT):
                 continue
             thread = threading.Thread(target=self._run, args=(load,), daemon=True)
-            load.queued = False
+            load.queued, load.began = False, time.monotonic()
             self.running.add(load)
             try:
                 thread.start()
@@ -1304,7 +1319,9 @@ class _Ahead:
 
 
 def _load_key(url: str, options: dict) -> bytes:
-    """Name a request in 32 bytes by all that `_fetch` gets of it, because a body can be of any size."""
+    """Name a request in 32 bytes by all that `_fetch` gets of it, because a body can be of any size. A POST is named as in `posts`."""
+    if options.get("method") == "POST":
+        return _post_key({"origin": None, "body": None} | options | {"url": url, "headers": options.get("page_headers")})
     return hashlib.sha256(repr((url, sorted(options.items()))).encode("utf-8", "surrogatepass")).digest()
 
 
@@ -1525,8 +1542,9 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                 def hint(request: dict) -> None:
                     """Load what `fetch` would ask a server for."""
                     address = request["url"].partition("#")[0]
-                    if (request.get("method") != "POST" and (request["kind"], address) not in answers
-                            and answered_here(request) is None):
+                    known = (_post_key(request) in budget["posts"] if request.get("method") == "POST"
+                             else (request["kind"], address) in answers)
+                    if not known and answered_here(request) is None:
                         ahead.hint(address, jar, **options(request))
 
                 def fetch(request: dict) -> dict:
@@ -1557,18 +1575,20 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         answer = answers.get((kind, address))
                     if answer is None:
                         # A page that is readable already waits for its scripts no longer than they may run.
-                        asked_at, stop = time.monotonic(), min(deadline, window_end()) if kept else deadline
-                        if post:  # Without a trace, because a page may try any number of them.
-                            _check_post_count(budget)
+                        asked_at, stop, limit = time.monotonic(), min(deadline, window_end()) if kept else deadline, {}
+                        if post:
                             total = acquisition["timeout_seconds"]
-                            if (left := total / 3 - budget["post_seconds"]) <= 0:
-                                raise _error("URL deadline exceeded", "timeout")
-                            stop = min(deadline, asked_at + min(_POST_SECONDS, total / 6, left))
+                            left = total / 3 - budget["post_seconds"]
+                            if not ahead.started(address, **options(request)):  # Without a trace, because a page may try any number.
+                                _check_post_count(budget)
+                                if left <= 0:
+                                    raise _error("URL deadline exceeded", "timeout")
+                            stop, limit = min(deadline, asked_at + left), {"seconds": min(_POST_SECONDS, total / 6)}
                         try:
-                            answer = ahead.fetch(address, jar, deadline=stop, **options(request))
+                            answer = ahead.fetch(address, jar, deadline=stop, **limit, **options(request))
                             # Only here, so a remembered answer or failure sets nothing again.
                             _store_cookies(jar, answer.pop("hops", ()))
-                            answer["credentials"] = credentials
+                            answer.setdefault("credentials", credentials)  # A POST names those that it really left with.
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
                             _store_cookies(jar, vars(exc).pop("hops", ()))

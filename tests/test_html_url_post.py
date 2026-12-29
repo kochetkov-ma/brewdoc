@@ -6,18 +6,20 @@ import gc
 import json
 import pickle
 import re
+import threading
 import time
 import weakref
 
 import pytest
 
 from brewdoc import htmljs, htmlurl
+from brewdoc._urlcookie import CookieJar
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
 from test_html_timeout import _replace_worker
 from test_html_url import pdf_bytes
-from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, PRIVATE, Server, answer, hop
+from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, PRIVATE, Server, ahead_of, answer, arrivals, hop, soon, together
 
 pytestmark = native_supported
 MIB = 1048576
@@ -40,16 +42,23 @@ def tell(record):
 def heard():
     return json.loads(channel.recv_bytes())
 first=heard()
-for index,asked in enumerate(json.loads(re.search('^const requests=(.*);$',first['source'],re.M)[1])):
+requests,leads=(json.loads(re.search('^const %s=(.*);$'%name,first['source'],re.M)[1]) for name in ('requests','next'))
+records=[]
+for index,asked in enumerate(requests):
     body,headers=asked.get('body'),{name.lower():value for name,value in asked.get('headers',{}).items()}
     if body is not None:
         headers.setdefault('content-type','text/plain;charset=UTF-8')
-    tell({'kind':'request','request':{'id':index+1,'url':asked['url'],'route_url':first['url'],'method':asked.get('method','GET'),
+    records.append((asked.get('told'),{'id':index+1,'url':asked['url'],'route_url':first['url'],'method':asked.get('method','GET'),
           'headers':headers,'mode':'cors','credentials':'same-origin','redirect':'follow','kind':'api',
           'body_present':body is not None,**({} if body is None else {'body':base64.b64encode(body.encode()).decode()}),
-          **asked.get('record',{})}})
-    heard()
-tell({'kind':'result','result':{'html':first['source'],'capture_status':'settled',
+          **asked.get('record',{})}))
+ahead=[record for told,record in records if told]
+for told,record in records:
+    if told!='only':
+        tell({'kind':'request','request':record,'ahead':ahead})
+        ahead=[]
+        heard()
+tell({'kind':'result','result':{'html':first['source'],**({'left':leads} if leads else {}),'capture_status':'settled',
       'first_cause':None,'errors':[],'error_count':0,'pending':{'requests':0,'timers':0,'modules':0,'promises':0,'jobs':False},
       'counts':{'promise_jobs':0,'timer_callbacks':0},'engine':htmljs._ENGINE,'dom_bundle':htmljs._DOM_BUNDLE,
       'soft_window_seconds':first['soft_window'],'unsupported':list(htmljs.OMISSIONS)}})
@@ -86,15 +95,15 @@ def requested(server):
             for (method, url, headers), body in list(zip(server.sent, server.bodies, strict=True))[1:]]
 
 
-def by_sender(lines):
-    """Return first what leaves one after the other, in its order, then each GET by address, because it may leave beside the others."""
-    return sorted(lines, key=lambda line: line[1] if line[0] == "GET" else "")
+def by_place(lines):
+    """Return requests by address, body and headers, because those of one round leave beside each other. A question comes first."""
+    return sorted(lines, key=lambda line: (line[1], line[0] != "OPTIONS", line[3], sorted(line[2].items())))
 
 
 def outcome(monkeypatch, requests, answers):
     """Return the text of a page after its requests, all that left, and what the receipt counts."""
     server, _, receipt, text = capture(monkeypatch, {A + "/": page(*requests), **answers})
-    return text, by_sender(requested(server)), receipt["acquisition"].get("post"), receipt["acquisition"]["counts"]["requests"]
+    return text, by_place(requested(server)), receipt["acquisition"].get("post"), receipt["acquisition"]["counts"]["requests"]
 
 
 TEXT, JSON = "text/plain;charset=UTF-8", "application/json"
@@ -194,7 +203,8 @@ def test_allowed_post_leaves_once_with_exactly_its_own_bytes(monkeypatch, reques
     # WHEN it is rendered with POST allowed
     text, left, counted, total = outcome(monkeypatch, requests, answers)
     # THEN each different POST leaves once, after a question only where a browser asks one, and the receipt counts it
-    assert (text, left, counted, total) == (*expected, 1 + len(expected[1])), "a server must see what a browser sends, and never twice"
+    shown, lines, entry = expected
+    assert (text, left, counted, total) == (shown, by_place(lines), entry, 1 + len(lines)), "a server must see what a browser sends, and never twice"
 
 
 HN, FORM_TYPE = "https://hn.algolia.com", "application/x-www-form-urlencoded"
@@ -265,9 +275,9 @@ FAILS_ALONE = {  # name: (requests before the other content, answers, (text show
         ("ok;" * 38 + "failed;" * 2, [sent(A + "/0", b"a"), sent(A + "/1", b"a"), *[line for index in range(36) for line in (
             asked("%s/%d" % (B, index)), sent("%s/%d" % (B, index), b"{}", JSON))], asked(B + "/36")],
          tally(38, 2, ("a.test", "/0"), ("a.test", "/1"), *[("b.test", "/%d" % index) for index in range(36)]))),
-    "answers-of-32-mib": (  # Each is one byte too large, and together they leave no room for the last one.
+    "answers-of-32-mib": (  # Each is one byte too large. The last one has left when the others have used up all bytes.
         [post("/%d" % index, "a") for index in range(5)], {"%s/%d" % (A, index): answer(b"a" * (8 * MIB + 1), length=False) for index in range(5)},
-        ("failed;" * 5, [sent("%s/%d" % (A, index), b"a") for index in range(4)], tally(4, 1, *[("a.test", "/%d" % index) for index in range(4)]))),
+        ("failed;" * 5, [sent("%s/%d" % (A, index), b"a") for index in range(5)], tally(5, 0, *[("a.test", "/%d" % index) for index in range(5)]))),
     "other-method": ([post("/d", "a=1", method="PUT")], {}, ("failed;", [], None)),
 }
 
@@ -279,7 +289,7 @@ def test_post_that_fails_costs_the_page_nothing_else(monkeypatch, requests, answ
     text, left, counted, _ = outcome(monkeypatch, [*requests, AFTER], answers)
     # THEN the page sees one network error, nothing goes further and its other content arrives
     before, lines, entry = expected
-    assert (text, left, counted) == (before + "ok;", [*lines, GOT], entry), "only this request may fail"
+    assert (text, left, counted) == (before + "ok;", by_place([*lines, GOT]), entry), "only this request may fail"
 
 
 SPARSE = "<main><h1>Contact</h1><p>Rua Augusta 12, Lisbon.</p><div class=list></div></main><script src=/app.js></script>"
@@ -329,8 +339,8 @@ def test_post_without_an_answer_fails_alone(monkeypatch, text, render_js, shown)
         A + "/": page(*requests, text=text), A + "/d": SILENT, ("OPTIONS", B + "/d"): SILENT, C + "/d": SILENT}, render_js=render_js)
     # THEN each fails once and by itself, and the page still gets its other content
     entry = receipt["acquisition"]
-    assert (code, found, by_sender(requested(server)), entry["capture_status"], entry["post"], entry["errors"]) == (
-        0, shown + "failed;" * 4 + "ok;", [sent(A + "/d", b"a=1"), asked(B + "/d"), sent(C + "/d", b"a=1"), GOT], "partial",
+    assert (code, found, by_place(requested(server)), entry["capture_status"], entry["post"], entry["errors"]) == (
+        0, shown + "failed;" * 4 + "ok;", by_place([sent(A + "/d", b"a=1"), asked(B + "/d"), sent(C + "/d", b"a=1"), GOT]), "partial",
         tally(2, 1, OWN_D, ("c.test", "/d")), [{"category": "ancillary_transport_failed", "resource_url": url} for url in (
             A + "/d", B + "/d", C + "/d", A + "/d")]), "a silent server must not cost the page its text"
 
@@ -581,8 +591,8 @@ def test_every_kind_of_body_reaches_the_server_once_by_both_ways(monkeypatch):
     found = [(method, url, neutral(headers.get("content-type"), body), int(headers["content-length"]) - len(body))
              for method, url, headers, body in requested(server)]
     # THEN the server gets the exact bytes, and the second request equals the first, so it needs no sending
-    assert (text, found, receipt["acquisition"]["post"]["sent"]) == (str(2 * len(BODIES)), [
-        ("POST", "%s/%s?fetch" % (A, name), (kind, body), 0) for name, (_make, _kind, kind, body) in BODIES.items()], len(BODIES)), \
+    assert (text, sorted(found, key=str), receipt["acquisition"]["post"]["sent"]) == (str(2 * len(BODIES)), sorted([
+        ("POST", "%s/%s?fetch" % (A, name), (kind, body), 0) for name, (_make, _kind, kind, body) in BODIES.items()], key=str), len(BODIES)), \
         "fetch and XMLHttpRequest must send the same bytes"
 
 
@@ -615,8 +625,8 @@ RAW = {"no-base64": {"body": "YT0x%"}, "number": {"body": 5}, "body-that-is-deni
 @pytest.mark.parametrize("record,choice", [
     *[pytest.param(record, {}, id=name) for name, record in RAW.items()], pytest.param({}, {"allow_post": False}, id="forbidden")])
 def test_host_sends_no_post_that_only_its_worker_allows(monkeypatch, record, choice):
-    # GIVEN a worker that was taken over and writes, after a GET, a record that the page layer never makes
-    answers = {A + "/": page(AFTER, post("/d", "a=1", record=record), text=FARES)}
+    # GIVEN a worker that was taken over and tells with a GET, then asks for, a record that the page layer never makes
+    answers = {A + "/": page(AFTER, post("/d", "a=1", record=record, told=True), text=FARES)}
     _replace_worker(monkeypatch, STAND_IN)
     # WHEN the page is rendered
     server, *_ = capture(monkeypatch, answers, **choice)
@@ -866,3 +876,80 @@ def test_post_after_the_time_of_the_page_is_counted(monkeypatch):
     # THEN the POST never leaves and the receipt says so
     assert (requested(server), receipt["acquisition"]["post"]) == (
         [("GET", A + "/d", ANY, b"")], tally(0, 1)), "a reader must learn of every POST that was not sent"
+
+
+def test_posts_of_one_round_are_under_way_together(monkeypatch):
+    # GIVEN a page with twelve POSTs at once, and two servers that answer none before all are there
+    urls = [host + "/%d" % index for index in range(6) for host in (A, B)]
+    answers = {A + "/": page(*[post(url, "a=1") for url in urls]), **{url: OPEN for url in urls}}
+    server = Server(monkeypatch, answers, gates=together(*urls))
+    # WHEN it is rendered
+    _, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
+    assert server.finished(), "every connection must end with the capture"
+    # THEN each leaves once and gets its answer, and the receipt keeps the order of the page
+    acquisition = receipt["acquisition"]
+    assert (readable_markdown(markdown).strip(), by_place(requested(server)), acquisition["post"], acquisition.get("unused_requests")) == (
+        "ok;" * 12, by_place([sent(url, b"a=1") for url in urls]), tally(12, 0, *[(url[8:14], url[14:]) for url in urls]), None), \
+        "POSTs that do not wait for each other must not wait here"
+
+
+TOLD = {  # name: (requests of the page, page that it leads to, POSTs that must have come first, (POSTs that leave, receipt, first cause))
+    "time-over-before-its-question": (
+        [post("/d", "a=1"), post("/e", "a=1", told="only")], [post("/e", "a=1")], (A + "/d", A + "/e"),
+        ([sent(A + "/d", b"a=1"), sent(A + "/e", b"a=1")], tally(2, 0, OWN_D, ("a.test", "/e")), REPEATED)),
+    "asked-with-other-credentials": (
+        [{"url": B + "/late"}, post(B + "/d", "a=1", told="only", record=INCLUDE), post(B + "/d", "a=1")], [], (B + "/late", B + "/d"),
+        ([sent(B + "/d", b"a=1")], tally(1, 0, OTHER_D), None)),
+}
+
+
+@pytest.mark.parametrize("requests,then,first,expected", [pytest.param(*row, id=name) for name, row in TOLD.items()])
+def test_told_post_leaves_once_whatever_the_worker_asks_later(monkeypatch, requests, then, first, expected):
+    # GIVEN a worker that tells a POST, and never asks for it before the page leads on, or asks for it in another way
+    _replace_worker(monkeypatch, STAND_IN)
+    server = Server(monkeypatch, {A + "/": page(*requests, leads="/next" if then else ""), A + "/next": page(*then, text=FARES)}, gates=together(*first))
+    # WHEN the page is rendered
+    _, receipt, _ = htmlurl._run_url(A + "/", render_js="always")
+    assert server.finished(), "every connection must end with the capture"
+    # THEN the server gets it once, and the receipt names it
+    entry = receipt["acquisition"]
+    assert (by_place(line for line in requested(server) if line[0] == "POST"), entry["post"], entry["first_cause"]) == expected, \
+        "a POST that reached a server must be named and never sent again"
+
+
+def test_question_and_start_of_a_load_never_send_a_post_twice(monkeypatch):
+    # GIVEN one place for loads, so that a second POST starts just when it is asked for
+    monkeypatch.setattr(htmlurl, "_LOAD_LIMIT", 1)
+    monkeypatch.setattr(htmlurl, "POST_REQUEST_LIMIT", 1000)
+    server, budget, jar = Server(monkeypatch, {}), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    urls = [A + "/%d" % index for index in range(400)]
+    options = {"kind": "api", "method": "POST", "origin": A, "body": b"a"}
+    # WHEN 200 pairs are told and asked for at once
+    with ahead_of(budget, 30) as ahead:
+        for pair in zip(urls[::2], urls[1::2]):
+            for url in pair:
+                ahead.hint(url, jar, **options)
+            for url in pair:
+                ahead.fetch(url, jar, deadline=soon(), **options)
+    budget["connections"].close()
+    # THEN each has left once, in the receipt in the order of the questions
+    assert (sorted(url for _, _, url, *_ in server.seen), budget["post_places"], budget["post_requests"], budget["unused_requests"]) == (
+        sorted(urls), [("a.test", url[14:]) for url in urls], 400, 0), "a second order or vote would be real"
+
+
+def test_time_of_a_loaded_post_counts_from_its_start(monkeypatch):
+    # GIVEN a POST that left five seconds ago and has no answer yet
+    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    server = Server(monkeypatch, {}, gates={A + "/d": gate})
+    options = {"kind": "api", "method": "POST", "origin": A, "body": b"a"}
+    with ahead_of(budget, 30) as ahead:
+        ahead.hint(A + "/d", jar, **options)
+        arrivals(server, 1)
+        next(iter(ahead.loads.values())).began -= 5
+        # WHEN a script asks for it and could wait five seconds
+        with pytest.raises(BrewdocError, match="^URL deadline exceeded$"):
+            ahead.fetch(A + "/d", jar, deadline=soon(20), seconds=5, **options)
+        gate.set()
+    budget["connections"].close()
+    # THEN it fails at once and is named
+    assert (budget["post_places"], server.finished()) == ([OWN_D], True), "a load must not get its time twice"

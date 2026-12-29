@@ -41,12 +41,12 @@ A page can look complete but load more later. The receipt then says `scripts_not
 
 ## Files loaded ahead
 
-While a page waits for a script file or data, BrewDoc loads in parallel what it will ask for next: script files found together, GET and HEAD requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in their order.
+While a page waits for a script file or data, BrewDoc loads in parallel what it will ask for next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in their order.
 
 - At most 12 load at once, 6 per scheme and host. Up to 32 may wait until a script asks for them, 16 of them named only by links. At 32 MiB of answers this pauses.
 - Those that no script asks for are not counted in the [150 requests](limits.md#web-addresses). They can add at most as many again.
 - As in browsers, they lack cookies that an earlier file or script of the batch sets.
-- Other module imports, POSTs and style sheets load one after another.
+- Other module imports and style sheets load one after another.
 
 ## When the capture ends
 
