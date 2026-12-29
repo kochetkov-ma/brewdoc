@@ -20,10 +20,10 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | Field | Meaning |
 |---|---|
 | `file_ok` | Converted or refused |
-| `reason` | The result in one sentence, or the cause of the refusal |
+| `reason` | Result in one sentence, or cause of the refusal |
 | `hint` | The next step after a refusal |
 | `source`, `out` | Name of the document, path of the Markdown file or `null` |
-| `route` | The reader: `pdf`, `doc`, `presentation`, `sheet`, `html`, `epub`, `text`, `eml`, `odt`, `odp` or `none` |
+| `route` | Reader: `pdf`, `doc`, `presentation`, `sheet`, `html`, `epub`, `text`, `eml`, `odt`, `odp` or `none` |
 | `unit_kind`, `units`, `unit_keys` | Pages, sheets, chapters or slides, their number and their keys such as `page/000001`. No keys after a refusal |
 | `tables`, `text_regions`, `columns_split` | Counters of the content |
 | `not_carried` | What the Markdown leaves out |
@@ -34,7 +34,7 @@ brewdoc report.pdf --out report.md | jq '{file_ok, reason, hint, not_carried}'
 | `selected_sheets` | Sheets chosen with `--sheet` |
 | `article_fallback` | `true` when `--article` used the whole page: it found nothing or less than half of the text, or [more long paragraphs](formats/html.md) stand outside the content than inside. Link lists, cards and forms are still left out |
 | `article_share` | Share of page text kept by `--article`, 0 to 1 |
-| `charset_fallback` | The guessed character set of an HTML file or a message |
+| `charset_fallback` | Guessed character set of an HTML file or a message |
 | `acquisition` | How a web page was loaded |
 
 ## Example
@@ -97,10 +97,11 @@ The receipt of [calamine-inventory-table.xlsx](../tests/fixtures/xlsx/calamine-i
 | `final_url`, `redirect_count`, `http_status` | Where the address led |
 | `post` | If a script tried a [POST](web-script-reference.md#post-requests) without `--no-allow-post`: `sent` and `not_sent` count different POSTs, `destinations` lists `host` and `path` (percent-encoded, cut at 200 characters). Never query or data |
 | `cookies` | `stored`: cookies of the page at the end, without those that scripts wrote after the last request. `sent`: requests that carried any. No names or values. Missing if both are 0 |
+| `unused_requests` | Requests [sent ahead](web-javascript.md#files-loaded-ahead) that no script asked for, with redirects. Missing if 0, can differ between runs |
 | `reload_cookie` | Name of a cookie that [loaded a page again](web-script-reference.md#a-page-that-only-sets-a-cookie) |
-| `render_js`, `mode` | The chosen script mode and what ran |
-| `charset`, `charset_source` | The character set of the page and where it was named |
-| `refusal_stage`, `challenge` | The step that refused, and the captcha or login |
+| `render_js`, `mode` | Chosen script mode and what ran |
+| `charset`, `charset_source` | Character set of the page and where it was named |
+| `refusal_stage`, `challenge` | Step that refused, and the captcha or login |
 
 Query values in addresses are removed.
 
@@ -114,16 +115,16 @@ brewdoc book.xlsx --out book.md --artifact inspection/report=report.json
 
 | Key | Content | Files |
 |---|---|---|
-| `inspection/report` | The full source report | All |
+| `inspection/report` | Full source report | All |
 | `formula/sheet/000001` | Formulas of a sheet as JSON | `.xlsx` `.xlsm` |
-| `vba/project/000001` | The macro project, unchanged | `.xlsm` `.xlsb` |
+| `vba/project/000001` | Macro project, unchanged | `.xlsm` `.xlsb` |
 | `inspection/payload/000001` | A picture, decrypted if needed, an attached file or other part, unchanged | All |
 
 The receipt lists the first three kinds, the report all keys. `inspection/report` also works after a refusal.
 
 ## Source summary
 
-The Markdown ends with a short list of what else the source holds, if there is anything to list. The end of [calamine-any_sheets.xlsx](../tests/fixtures/xlsx/calamine-any_sheets.xlsx), with `--sheet Visible`:
+The Markdown ends with a short list of what else the source holds, if anything. The end of [calamine-any_sheets.xlsx](../tests/fixtures/xlsx/calamine-any_sheets.xlsx), with `--sheet Visible`:
 
 ```markdown
 ## Source summary
@@ -135,7 +136,7 @@ The Markdown ends with a short list of what else the source holds, if there is a
 To save the full report, add `--artifact inspection/report=report.json`.
 ```
 
-- **Kinds:** macros, scripts, actions, attachments, hidden parts, links, form fields, formulas, pictures, comments, deleted text, and other files inside that are not converted.
+- **Kinds:** macros, scripts, actions, attachments, hidden parts, links, form fields, formulas, pictures, comments, deleted text, and files inside that are not converted.
 - **Links** are counted. Only addresses that the text lacks are named.
 - **Gaps** come first: `Source check incomplete in …:` with each reason once.
 - **Size:** at most 2 KB. Longer ones end with `and 12 more`.

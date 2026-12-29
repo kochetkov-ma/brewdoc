@@ -9,7 +9,7 @@ The values themselves are still allowed. MiB means 1,048,576 bytes, KiB 1,024.
 - A document above a limit is refused, and the reason names the limit. Nothing is cut in silence.
 - Exceptions are named in the output: a web page may end as [`partial`](web.md#did-i-get-everything), and the [inspection report](receipt.md#inspection-report) lists what it could not read.
 - PDF, Markdown and text files may have any size. What a PDF unpacks is [limited](#pdf).
-- These limits do not cap memory. A file below them can still need several hundred MiB.
+- These limits do not cap memory: a file below them can need several hundred MiB.
 
 ## PDF
 
@@ -23,15 +23,15 @@ The values themselves are still allowed. MiB means 1,048,576 bytes, KiB 1,024.
 | Places in one table that its lines leave open | 20,000 |
 | Separate pieces of text on one page | 3,000 |
 
-- One page above the first limit is enough to refuse the file: `PDF unpacked bytes limit exceeded on page 7: 67108864`. Split the document and convert the parts without that page.
-- Some data is packed as differences between rows (a predictor). It needs twice the room, so about 32 MiB of it is the limit, and about 5 MB in one row.
-- A page with much text reaches the limit of form fields earlier, a very dense one in our test at 500 fields. The receipt says so.
+- One page above the first limit refuses the file: `PDF unpacked bytes limit exceeded on page 7: 67108864`. Split the document and leave that page out.
+- Data packed as differences between rows (a predictor) needs twice the room, so its limit is about 32 MiB, and about 5 MB in one row.
+- A page with much text reaches the limit of form fields earlier, in our test a very dense one at 500. The receipt says so.
 - A page above the last limit is read across, not by column. The receipt says `too many pieces of text to look for columns`.
 - Above the other limits of the table the page keeps its text, and the receipt names what is missing. It also names form values that are damaged or stored as a stream.
 
 ## Office and OpenDocument files
 
-For `.docx`, `.pptx`, `.odt` and `.odp`, and for the parts of a workbook that hold names, formulas and macros.
+For `.docx`, `.pptx`, `.odt` and `.odp`, and the parts of a workbook with names, formulas and macros.
 
 | Limit | Value |
 |---|---:|
@@ -96,7 +96,7 @@ Tables in `.odt` and `.odp`:
 |---|---:|
 | Parts of a message | 1,024 |
 | Levels of nested parts | 64 |
-| Characters of one header that describes a part, such as `Content-Type`. The rest is left out and named. A message whose parts cannot be found without the rest is refused | 4,096 |
+| Characters of one header that describes a part, such as `Content-Type`. The rest is left out and named. A message whose parts cannot be found without it is refused | 4,096 |
 | Characters of one address list that the inspection report checks. The Markdown shows longer lists too | 65,536 |
 
 ## Web addresses
@@ -119,6 +119,8 @@ Tables in `.odt` and `.odp`:
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
 
+[Unused files loaded ahead](web-javascript.md#files-loaded-ahead) are not counted.
+
 A POST above a limit fails alone. After 32 MiB the next GET refuses the page. When the time is over, [the page is taken as it is](web-javascript.md#what-happens-when-something-fails).
 
 ## Scripts
@@ -131,7 +133,7 @@ A POST above a limit fails alone. After 32 MiB the next GET refuses the page. Wh
 | Page after its scripts | 8 MiB |
 | Memory for scripts | 384 MiB |
 | Memory of the engine process | 768 MiB |
-| Stack for nested calls, enough for several thousand. A deeper call gets a `RangeError`, as in a browser | 8 MiB |
+| Stack for nested calls, enough for several thousand. A deeper call gets a `RangeError`, as in browsers | 8 MiB |
 | Promise jobs and messages | 5,000 |
 | Timers that ran | 600 |
 | Timers waiting at the same time | 400 |
@@ -157,6 +159,6 @@ Only the last 1,000 cookie writes between two requests count, at most 1 MiB.
 | Levels of embedded documents | 16 |
 | Size of the report | 64 MiB |
 
-A picture or other part of a PDF that is too large is named as a gap. Links and the text of the other pages stay in the report.
+A too large picture or other part of a PDF is named as a gap. Links and the text of the other pages stay in the report.
 
 Up: [BrewDoc](../README.md) · Next: [Formats](formats/README.md) · [Websites](web.md)

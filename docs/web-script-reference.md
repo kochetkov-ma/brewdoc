@@ -87,12 +87,12 @@ Some pages ask for their content by POST, for example with GraphQL. Scripts that
 - A POST can change something on a server, such as place an order or cast a vote. BrewDoc does not check what a POST does.
 - Scripts may send data to any public site, trackers included, as in a browser. Only on [some short pages](web-javascript.md#when-scripts-run) known trackers get nothing.
 - Two runs send everything twice.
-- Your logins and the cookies of your browser are not sent. A POST with a login in the header `Authorization` is not sent. Keys that the page itself puts into the data or other headers are.
+- Your logins and the cookies of your browser are not sent, nor is a POST with a login in the header `Authorization`. Keys that the page itself puts into the data or other headers are.
 
 **How it works:**
 
-- With `--no-allow-post` no POST leaves. Content can then be missing, and the [first cause](web-javascript.md#the-first-cause) can name `POST`. `--allow-post` means the default and stays for older commands.
-- Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if there is no other. Two POSTs are the same if address, body, headers and the site of the page are equal. Cookies do not count.
+- With `--no-allow-post` content can be missing, and the [first cause](web-javascript.md#the-first-cause) can name `POST`. `--allow-post` means the default and stays for older commands.
+- Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the first cause is `repeated_post` if there is no other. Two POSTs are the same if address, body, headers and the site of the page are equal. Cookies do not count.
 - A POST fails alone, and the page goes on, if it is above a [limit](limits.md#web-addresses), has a refused header, goes to a refused port, a private address or a `.local` name, or gets no permission or no answer. So does one that the server redirects. Answers to POST have 32 MiB of their own.
 - The wait for POSTs is [limited](limits.md#web-addresses). Scripts lose no time by it.
 - A stream as a body is not sent.
@@ -110,7 +110,7 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 | Modules, style sheets, other requests of scripts | Only to the scheme and host of the page, none after a redirect elsewhere |
 | `credentials: 'omit'`, CORS questions, other sites | None sent, none kept |
 
-- `document.cookie` reads and writes them, except `HttpOnly` ones. The next request carries what a script wrote.
+- `document.cookie` reads and writes them, except `HttpOnly` ones. The next request that is not [loaded ahead](web-javascript.md#files-loaded-ahead) carries what a script wrote.
 - A page that a script opens does not get what scripts wrote or files set.
 - BrewDoc refuses bot checks that it knows, keeps no proof of a passed one, such as `cf_clearance`, and never returns to a page that led on by itself, or to one before it. An unknown check can pass unnoticed.
 - Cookies of Google's tags, such as `_ga`, are dropped: they change links in every run.

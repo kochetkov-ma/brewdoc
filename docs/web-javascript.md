@@ -1,6 +1,6 @@
 # Scripts on web pages
 
-When BrewDoc runs scripts, which state you get, and why it can be incomplete. Also: [what scripts can use](web-script-reference.md).
+When BrewDoc runs scripts, which state you get, and why it can be incomplete.
 
 ## The engine
 
@@ -14,7 +14,7 @@ Scripts run in QuickJS-NG, LinkeDOM builds the page. BrewDoc has both, nothing i
 | Standalone, npm and Homebrew | Yes |
 | Intel Mac, 32-bit or free-threaded Python | Not supported |
 
-If the engine is missing, the default mode converts what the page holds without scripts, as `partial` with the error `javascript_unavailable`. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
+If the engine is missing, the default mode converts what the page holds, as `partial`. `--render-js auto` and `--render-js always` check the engine before the first request and refuse without it.
 
 ## When scripts run
 
@@ -23,8 +23,7 @@ In the default mode and with `--render-js auto`, one of these signs is enough:
 - The page has under 1,000 visible characters and asks to enable JavaScript.
 - It has under 200 visible characters and an empty `#root`, `#app`, `#__next` or `#__nuxt`.
 - The main section, or the page without one, has under 200 characters, and an inline script fills an empty or `Loading…` container.
-- The main section holds only a loading message, and a script file is linked.
-- The main section is empty, and a module or a deferred script is linked.
+- The main section holds only a loading message and a script file is linked, or it is empty and a module or a deferred script is linked.
 - A short page writes its content with `document.write`.
 - The page has no readable text outside its menu and footer, or only `Loading…` or `Please wait`, and links a script file that is no known tracker, imports a module or opens an address. A `<title>` in the body does not count, nor `<noscript>` in the head, nor text for screen readers cut to 1 by 1 pixel by its style. If the scripts bring nothing better, it is converted as `partial`.
 - The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`.
@@ -36,13 +35,22 @@ A captcha is refused before any script runs:
 - The address of a captcha service counts only if a script or frame loads it, not in settings or links. Beside a box such as `.g-recaptcha`, any address of the service counts.
 - A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, shows at least 200 characters and does not ask whether you are a robot.
 
-Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert as pages. An article about enabling JavaScript, or a page with such a notice in its footer, does not count as empty.
+Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article about enabling JavaScript, or a page with such a notice in its footer, does not count as empty.
 
 A page can look complete but load more later. The receipt then says `scripts_not_started` as [first cause](#the-first-cause), and `--render-js always` can help.
 
+## Files loaded ahead
+
+While a page waits for a script file or data, BrewDoc loads in parallel what it will ask for next: script files found together, GET and HEAD requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in their order.
+
+- At most 12 load at once, 6 per scheme and host. Up to 32 may wait until a script asks for them, 16 of them named only by links. At 32 MiB of answers this pauses.
+- Those that no script asks for are not counted in the [150 requests](limits.md#web-addresses). They can add at most as many again.
+- As in browsers, they lack cookies that an earlier file or script of the batch sets.
+- Other module imports, POSTs and style sheets load one after another.
+
 ## When the capture ends
 
-Scripts are done when no request is open, no script is waiting and no timer is due within 500 ms. It waits for a later timer in two cases:
+Scripts are done when no request is open, no script waits and no timer is due within 500 ms. It waits for a later timer in two cases:
 
 - It can see that the timer fills an empty or `Loading…` container. The limit is 12 seconds of page time.
 - The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`. The limit is 3 seconds of page time, or 100 timers.
@@ -80,7 +88,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `ancillary_transport_failed`: A request failed or its answer was refused
 - `cors_denied`: Another site does not allow the request
 - `request_options_unsupported`: A request with a method, body or option that is [not allowed](web-script-reference.md#requests-of-scripts), such as POST with `--no-allow-post`
-- `request_headers_unsupported`: A request with a [refused header](web-script-reference.md#requests-of-scripts)
+- `request_headers_unsupported`: A request with a refused header
 - `resource_encoding_unsupported`: A loaded file is binary, or not UTF-8 without a header that names its encoding
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
@@ -110,8 +118,8 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 |---|---|---|
 | `browser_function` | A script used a browser function that BrewDoc lacks or limits | The function |
 | `script_error` | A script failed for another reason, or its file did not load | `other` |
-| `request_header` | A request with a [refused header](web-script-reference.md#requests-of-scripts) | The header |
-| `request_method` | A request with a method or an option that BrewDoc does not send | The method |
+| `request_header` | A [refused header](web-script-reference.md#requests-of-scripts) | The header |
+| `request_method` | A request with a method or option that BrewDoc does not send | The method |
 | `limit` | A [limit](limits.md#scripts) stopped the scripts, or a POST was repeated | `cpu_step`, `time`, `heap`, `timers`, `jobs`, `storage`, `script_size`, `requests`, `bytes`, `dom` or `repeated_post` |
 | `scripts_not_started` | The page has scripts, but looked complete without them. `null` if you switched scripts off | `other` |
 | `loading_text` | The page still shows a loading text, and nothing else failed | `other` |
@@ -136,7 +144,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 | Scripts fill an empty page, but at the end it shows less than a third of that text and only `Loading…`, a [notice](#pages-that-start-empty) or nothing. Or they stop at a limit | The earlier state with the most text. `partial` with `content_not_confirmed` |
 | Scripts show less on an empty page than its summary for search engines | [One of the two](#pages-that-start-empty). The summary is `partial` |
 | Scripts of an empty page show only an error message, a cookie notice, share links or navigation | The summary, else refused |
-| The page needs over 150 requests beside POSTs, or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
+| The page needs over 150 requests beside POSTs and unused files, or 32 MiB in total | Refused. `--render-js never` reads the page without its scripts |
 | A script asks for a private address, not by POST, or breaks a safety rule | Refused |
 | The page grows above 8 MiB | Refused. On a very slow computer the original page as `partial` |
 | The engine crashes or cannot be stopped | Refused |
@@ -145,20 +153,23 @@ A short page that was readable before its scripts ran, or has text for screen re
 
 A limit, or an error that the page does not catch, gives `partial` or a refusal. A caught error does not change the status.
 
-`acquisition.snapshot.kind` in the [receipt](receipt.md#web-addresses) names what was converted:
+`acquisition.snapshot.kind` in the receipt names what was converted:
 
 - `static_html`: The page as loaded, no scripts
 - `javascript_dom`: The page after its scripts
 - `document`: A PDF, Office or other document
 - `embedded_data`: The [summary for search engines](#pages-that-start-empty)
-- `initial_html_timeout_fallback`: The original page, because the engine did not answer in time
-- `initial_html_heap_fallback`: The original page, because scripts used up their memory
-- `initial_html_timer_fallback`: The original page, because of too many waiting timers
-- `initial_html_job_fallback`: The original page, because of too many promise jobs and messages
-- `initial_html_storage_fallback`: The original page, because scripts stored too much
-- `initial_html_script_size_fallback`: The original page, because its scripts are too large
-- `initial_html_dom_fallback`: The original page, because scripts changed the page in a way that cannot be read safely
-- `initial_html_content_fallback`: The original page, because the scripted one lacks a part
+
+The others mean the original page, because:
+
+- `initial_html_timeout_fallback`: The engine did not answer in time
+- `initial_html_heap_fallback`: Scripts used up their memory
+- `initial_html_timer_fallback`: Too many timers waited
+- `initial_html_job_fallback`: Too many promise jobs and messages
+- `initial_html_storage_fallback`: Scripts stored too much
+- `initial_html_script_size_fallback`: Its scripts are too large
+- `initial_html_dom_fallback`: Scripts changed the page in a way that cannot be read safely
+- `initial_html_content_fallback`: The scripted one lacks a part
 
 ### Which page wins
 
@@ -173,7 +184,7 @@ Otherwise the page as loaded wins, also if a tab, filter or page number brought 
 
 ### Pages that start empty
 
-Such a page may hold a **summary for search engines**: title, description, JSON-LD and `<noscript>` text, if the last two have at least 200 characters. If React sent the text of the page hidden, that text takes the place of the summary.
+Such a page may hold a **summary for search engines**: title, description, JSON-LD and `<noscript>` text, if the last two have at least 200 characters. If React sent the text of the page hidden, that text replaces the summary.
 
 If there is neither, you get what the scripts show. Otherwise:
 
@@ -189,7 +200,7 @@ If the scripts show only the following, you get the summary, or without one a re
 
 - an error message, also with a menu or footer beside it
 - a cookie notice of up to 200 words. It is a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each of its titles. Without button or field it has no title and no other text. A longer one is a policy: content
-- share links: one or two words each that lead to other sites, in an element named `share` or `social`
+- share links to other sites: one or two words each, in an element named `share` or `social`
 - navigation: up to six short names in a `<nav>` or an element named `breadcrumb` or `pagination`. More than two names without page numbers in `pagination` are content
 
 ## Hidden text and style sheets

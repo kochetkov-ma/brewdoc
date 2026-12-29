@@ -9,7 +9,7 @@ brewdoc --url https://arxiv.org/pdf/1706.03762 --out paper.md         # an onlin
 brewdoc --url https://example.com/ --user-agent "My reader/1.0" --out page.md
 ```
 
-Only here BrewDoc uses the network. How content prints is on the page of its [format](formats/README.md), such as [HTML](formats/html.md).
+Only here BrewDoc uses the network. How content prints: see its [format](formats/README.md), such as [HTML](formats/html.md).
 
 ## Pages that need scripts
 
@@ -48,7 +48,7 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, and so is a repeated address, unless the server has changed its cookies and no page forwarded since the last visit. A script may open a new address. It may reload its own page only once, after such a change and if the page has not asked for data. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` aside) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, it is `partial` too. An empty page that is not followed is refused, and `reason` names another site.
+BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, and so is a repeated address, unless the server has changed its cookies and no page forwarded since the last visit. A script may open a new address, but reload its own page only once, after such a change and if the page has not asked for data. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` aside) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, it is `partial` too. An empty page that is not followed is refused, and `reason` names another site.
 
 ## When a page is refused
 
@@ -62,7 +62,7 @@ BrewDoc follows up to 10 redirects by the server or a page that only forwards wi
 | `URL HTTP status refused: 404` | The server has no such page | Check the address |
 | `URL login page refused` | A page titled only `Login`, `Log in` or `Sign in` with a password field | Save the page in your browser and convert the file |
 | `URL captcha or bot challenge refused` | The site blocks programs, or a short page looks like it | Same |
-| `URL document does not match its media type` | The server names the wrong format | Download the file and give it the right ending |
+| `URL document does not match its media type` | The server names the wrong format | Download it, correct its ending |
 | `URL page has no readable text without its scripts` | The scripts did not run | Try `--render-js always` |
 | `URL page has no readable text`, nothing after it | Only menus, forms and pictures, or its scripts do not work here | Check the address in a browser |
 | `URL page has no readable text and its script` | It opens another site | Convert that site if you trust it |
@@ -75,11 +75,11 @@ BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed 
 ## What it sends and to whom
 
 - Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
-- No passwords or proxy settings of your system. No cookies of your browser.
+- No passwords or proxy settings of your system, no browser cookies.
 - Cookies that a page sets go back only to its own site, also with `--no-render-js`. They are never saved and end with the call. [Details](web-script-reference.md#cookies)
-- Scripts can send data to any public site. `--no-allow-post` stops that.
+- Scripts can send data to any public site. `--no-allow-post` stops this.
 - Certificates are checked with your system's trust store. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
-- A failed request is not repeated. At most 150 requests and 32 MiB, and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).
+- A failed request is not repeated. At most 150 requests and 32 MiB beside [unused files](web-javascript.md#files-loaded-ahead), and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine runs in its own process with time and memory limits, but is no full sandbox against a flaw in it.
 
@@ -91,8 +91,8 @@ Requests and page scripts use `User-Agent: Mozilla/5.0 (compatible; BrewDoc/X.Y)
 
 - Pages that need layout, a login or a video player stay incomplete or are refused.
 - Text loaded after a click is missing. An endless list loads at most five more parts.
-- Pages change, so an address can give another result later. A saved page does not.
-- A file with a wrong label can print as unreadable text if its first bytes do not give it away.
+- Pages change, so later results can differ. A saved page does not.
+- A file with a wrong label can print as unreadable text if its first bytes do not show it.
 - `--sheet` and `--artifact` need a downloaded file.
 
 Up: [BrewDoc](../README.md) · Next: [Scripts on web pages](web-javascript.md) · [HTML](formats/html.md) · [Command line](cli.md)
