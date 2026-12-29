@@ -14,6 +14,9 @@ SCRIPT_STACK = 8 * 1048576
 THREAD_STACK = SCRIPT_STACK + 262144
 STEP_SECONDS = 2.0
 STORAGE_LIMIT = 1048576
+POST_BODY_LIMIT = 1048576  # Decoded bytes of one body.
+# Timer callbacks that may run, and timers that may wait at the same time.
+TIMER_CALLBACK_LIMIT, WAITING_TIMER_LIMIT = 600, 400
 
 # The browser layer in load order. All files share one function scope, so this order is part of the behavior.
 GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
@@ -43,5 +46,7 @@ GLUE_FILES = tuple(Path(__file__).with_name("glue") / name for name in (
 
 def glue_source() -> str:
     """Join the browser layer into the one function that its files share."""
-    return "(function () {\n  const STORAGE_LIMIT = %d;\n" % STORAGE_LIMIT + "\n".join(
+    limits = "  const STORAGE_LIMIT = %d, WAITING_TIMER_LIMIT = %d, POST_BODY_LIMIT = %d;\n" % (
+        STORAGE_LIMIT, WAITING_TIMER_LIMIT, POST_BODY_LIMIT)
+    return "(function () {\n" + limits + "\n".join(
         path.read_text(encoding="utf-8") for path in GLUE_FILES) + "})();\n"

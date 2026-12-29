@@ -83,7 +83,7 @@ class Connection:
         self.sock = Socket()
         self.requests = []
 
-    def request(self, method, target, headers):
+    def request(self, method, target, body, headers):
         self.requests.append((method, target, headers))
 
     def getresponse(self):
@@ -1120,7 +1120,7 @@ def test_search_post_is_sent_once_after_a_connect_phase_fallback(htmlurl, monkey
     monkeypatch.setattr(htmlurl, "_connect", dial(attempts, connect_failure(htmlurl), lambda: connection))
     assert connection.requests == [], "no POST precedes the request"
     # WHEN the guarded POST runs
-    captured = htmlurl._request("https://example.com/query", 130.0, "*/*", search_body=b'{"query":""}')
+    captured = htmlurl._request("https://example.com/query", 130.0, "*/*", method="POST", body=b'{"query":""}')
     # THEN the fallback happens before the POST, which is sent exactly once
     assert (attempts, connection.requests, captured["body"]) == (
         [("93.184.216.34", 103.0), ("8.8.8.8", 110.0)], [("POST", "/query", b'{"query":""}')], b'{"hits":[]}',

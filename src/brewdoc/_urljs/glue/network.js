@@ -72,10 +72,28 @@
       this.headers = new Headers(options.headers ?? from.headers);
       this.#signal = options.signal ?? from.signal ?? new AbortSignal();
       this.body = options.body ?? from.body ?? null;
+      if ((options.body ?? null) !== null && !(options.body instanceof ReadableStream) && !this.headers.has('content-type')) {
+        const kind = readBody(options.body)[1];
+        if (kind) this.headers.set('content-type', kind);
+      }
       this.mode = options.mode ?? from.mode ?? 'cors';
       this.credentials = options.credentials ?? from.credentials ?? 'same-origin';
       this.redirect = options.redirect ?? from.redirect ?? 'follow';
     }
+    // Frameworks rebuild a request from its bytes before they send it.
+    #read(kind) {
+      const form = this.body instanceof FormData, letters = form ? readBody(this.body)[0] : '';
+      if (letters === null) {  // Such a form is never sent, and an empty one in its place would be.
+        note('request_method', '', here());
+        errors.push({ category: 'request_options_unsupported' });
+        return promiseReject(error('TypeError', 'request_options_unsupported'));
+      }
+      return new Response(form ? bytesFromBase64(letterBase64(letters)) : this.body, { headers: this.headers })[kind]();
+    }
+    text() { return this.#read('text'); }
+    json() { return this.#read('json'); }
+    arrayBuffer() { return this.#read('arrayBuffer'); }
+    blob() { return this.#read('blob'); }
     clone() { return new Request(this); }
   }
 
@@ -115,6 +133,52 @@
     return true;
   }
 
+  // Bodies of POST, only with the option of the user. A body is a text with one letter per byte, so the engine does the work.
+  let allowPost = false;
+  let round = 0;  // Requests of one round wait at the same time, so none of them follows from an answer to another.
+  const letterBase64 = btoa, base64Letters = atob, byteBase64 = saved(Uint8Array.prototype.toBase64);
+  const bytesFromBase64 = Uint8Array.fromBase64.bind(Uint8Array);
+  const wellFormed = saved(String.prototype.toWellFormed), replaceText = saved(String.prototype.replaceAll);
+  const queryText = saved(URLSearchParams.prototype.toString);
+  // Null stands for a body above the limit. A text never has more letters than bytes.
+  const lettersOf = part => part.length > POST_BODY_LIMIT ? null
+    : typeof part === 'string' ? unescape(encodeURL(wellFormed(part))) : base64Letters(byteBase64(part));
+  const wireLines = text => replaceText(replaceText(replaceText(text, '\r\n', '\n'), '\r', '\n'), '\n', '\r\n');
+  const quoted = text => replaceText(replaceText(replaceText(text, '\n', '%0A'), '\r', '%0D'), '"', '%22');
+  const EDGE = '----formboundary';  // In small letters, because the type of a `Blob` has no others.
+  function formBody(form) {
+    const items = formItems(form), parts = hostList(), usual = 'multipart/form-data; boundary=';
+    let edge = EDGE, size = 0;
+    for (let index = 0; index < items.length; index++) {
+      const value = items[index][1], file = value instanceof File;
+      const name = lettersOf(items[index][0]), title = file ? lettersOf(asString(value.name)) : '', content = lettersOf(file ? bytesOf(value) : value);
+      if (name === null || title === null || content === null) return [null, usual + EDGE];
+      const part = 'Content-Disposition: form-data; name="' + quoted(wireLines(name)) + '"' + (file ? '; filename="' + quoted(title) +
+        '"\r\nContent-Type: ' + (value.type || 'application/octet-stream') : '') + '\r\n\r\n' + (file ? content : wireLines(content));
+      size += part.length;
+      parts.push(part);
+      // The boundary gets one zero more than any copy of it in a part.
+      for (let at = indexOfText(part, EDGE), end; at >= 0; at = indexOfText(part, EDGE, end)) {
+        end = at + EDGE.length;
+        while (charCodeAt(part, end) === 48) end++;
+        if (end - at >= edge.length) edge = sliceText(part, at, end) + '0';
+      }
+      // After each part, because one long text may stand in a form many times and fill the memory.
+      if (size + (parts.length + 1) * (edge.length + 6) > POST_BODY_LIMIT) return [null, usual + EDGE];
+    }
+    let text = '';
+    for (let index = 0; index < parts.length; index++) text += '--' + edge + '\r\n' + parts[index] + '\r\n';
+    return [text + '--' + edge + '--\r\n', usual + edge];
+  }
+  // The bytes of a body and its usual type.
+  function readBody(body) {
+    if (body instanceof FormData) return formBody(body);
+    const bytes = bytesOf(body);
+    if (bytes) return [lettersOf(bytes), body instanceof Blob ? body.type : ''];
+    return body instanceof URLSearchParams ? [lettersOf(queryText(body)), 'application/x-www-form-urlencoded;charset=UTF-8']
+      : [lettersOf(asString(body)), 'text/plain;charset=UTF-8'];
+  }
+
   function fetch(input, options, xhr = null, base = requestBase()) {
     options ??= {};
     if (input instanceof Request) { options = new Request(input, options); input = options.url; }
@@ -134,22 +198,34 @@
       if (hidden && foreignOrigin(input)) {
         resolve(answerOf({ status: 0, url: '', headers: {}, body: null, type: 'opaque' })); return;
       }
-      const { body } = options;
+      const { body } = options, headers = new Headers(options.headers);
       const request = { __proto__: null, id, ...base, url: address, method: upperCase(asString(options.method || 'GET')),
-        headers: plainHeaders(new Headers(options.headers)), mode: hidden ? 'same-origin' : asString(options.mode || 'cors'),
+        headers: plainHeaders(headers), mode: hidden ? 'same-origin' : asString(options.mode || 'cors'),
         credentials: asString(options.credentials || 'same-origin'), redirect: asString(options.redirect || 'follow') };
       request.body_present = body !== undefined && body !== null;
       if (request.method === 'POST') {
-        if (xhr === null || !request.body_present || typeof body !== 'string' || !searchBodyAllowed(body)) {
-          note('request_method', 'POST', here());
+        if (allowPost ? body instanceof ReadableStream
+          : xhr === null || !request.body_present || typeof body !== 'string' || !searchBodyAllowed(body)) {
+          note('request_method', allowPost ? '' : 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           reject(error('TypeError', 'request_options_unsupported')); return;
         }
-        request.body = body;
-        request.xhr = true;
-        request.with_credentials = xhr.with_credentials;
-        request.headers_conflict = xhr.headers_conflict;
+        if (!allowPost) {
+          request.body = body;
+          request.xhr = true;
+          request.with_credentials = xhr.with_credentials;
+          request.headers_conflict = xhr.headers_conflict;
+        } else if (request.body_present) {
+          const sent = readBody(body), values = headerValues(headers);
+          if (sent[1] && !mapHas(values, 'content-type')) {
+            mapSet(values, 'content-type', sent[1]);
+            request.headers = plainHeaders(headers);
+          }
+          // The host refuses a body that it is only told of.
+          if (sent[0] !== null && sent[0].length <= POST_BODY_LIMIT) request.body = letterBase64(sent[0]);
+        }
       }
+      if (allowPost) request.round = round;
       pending.set(id, { resolve, reject, found: here() });
       options.signal?.addEventListener('abort', () => {
         const state = pending.get(id);

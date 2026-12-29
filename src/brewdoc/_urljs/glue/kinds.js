@@ -38,12 +38,15 @@
   class DOMPoint { constructor(x = 0, y = 0, z = 0, w = 1) { Object.assign(this, { x, y, z, w }); } }
 
   class File extends Blob {
+    #name; #lastModified;  // As own properties they would put the clock into the JSON of a form.
     constructor(parts, name, options = {}) {
       super(parts, options);
-      Object.assign(this, { name: asString(name), lastModified: options.lastModified ?? truncate(born + readClock()) });
+      this.#name = asString(name);
+      this.#lastModified = options.lastModified ?? truncate(born + readClock());
     }
+    get name() { return this.#name; }
+    get lastModified() { return this.#lastModified; }
   }
-  const toBase64 = btoa;
   class FileReader extends DOMEventTarget {
     readyState = 0; result = null; error = null;
     onloadstart = null; onprogress = null; onload = null; onabort = null; onerror = null; onloadend = null;  // zone.js looks for them.
@@ -66,25 +69,28 @@
     readAsArrayBuffer(blob) { this.#read(blob, buffer => buffer); }
     readAsDataURL(blob) {
       this.#read(blob, buffer => 'data:' + (blob.type || 'application/octet-stream') + ';base64,' +
-        toBase64(Array.from(new Uint8Array(buffer), byte => String.fromCharCode(byte)).join('')));
+        byteBase64(new Uint8Array(buffer)));
     }
     abort() {}
   }
 
+  let formItems;
   class FormData {
     #items = [];
-    constructor(form) {
+    static { formItems = form => form.#items; }
+    constructor(form, pressed) {
       if (form !== undefined) for (const field of fieldsOf(form)) {
-        const kind = lowerCase(field.type ?? ''), name = field.name;
-        if (!name || field.disabled || field.localName === 'button' || matches(/^(?:button|file|image|reset|submit)$/, kind) ||
-          matches(/^(?:checkbox|radio)$/, kind) && !field.checked) continue;
-        const values = field.localName === 'select' ? field.selectedOptions.map(option => option.value) : [field.value || (kind === 'checkbox' ? 'on' : '')];
+        const kind = lowerCase(field.type ?? ''), name = field.name, ticked = matches(/^(?:checkbox|radio)$/, kind);
+        if (!name || field.disabled || kind === 'image' || ticked && !field.checked ||
+          field !== pressed && (field.localName === 'button' || matches(/^(?:button|reset|submit)$/, kind))) continue;
+        const values = field.localName === 'select' ? field.selectedOptions.map(option => option.value)
+          : [kind === 'file' ? new File([], '') : ticked && rawAttribute(field, 'value') === null ? 'on' : field.value];
         for (const value of values) this.append(name, value);
       }
     }
     append(name, value, file) {
-      this.#items.push([asString(name), value instanceof File || !(value instanceof Blob) ? value instanceof Blob ? value : asString(value)
-        : new File([value], file ?? 'blob', { type: value.type })]);
+      this.#items.push([asString(name), !(value instanceof Blob) ? asString(value) : value instanceof File && file === undefined ? value
+        : new File([value], file ?? 'blob', { type: value.type, lastModified: value.lastModified })]);
     }
     delete(name) { this.#items = this.#items.filter(([key]) => key !== asString(name)); }
     get(name) { return this.#items.find(([key]) => key === asString(name))?.[1] ?? null; }
@@ -216,8 +222,8 @@
     defineProperty(hostGlobal, 'visualViewport', { configurable: true, value: Object.assign(new DOMEventTarget(), { width: 1024, height: 768,
       scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0 }) });
     Object.assign(hostGlobal.navigator, { languages: Object.freeze(['en-US', 'en']), hardwareConcurrency: 4, maxTouchPoints: 0, vendor: '',
-      vendorSub: '', product: 'Gecko', productSub: '20030107', appName: 'Netscape', appCodeName: 'Mozilla', appVersion: '5.0', webdriver: false,
-      doNotTrack: null, plugins: [], mimeTypes: [],
+      vendorSub: '', product: 'Gecko', productSub: '20030107', appName: 'Netscape', appCodeName: 'Mozilla',
+      appVersion: asString(hostGlobal.navigator.userAgent ?? '').replace(/^Mozilla\//, ''), webdriver: false, doNotTrack: null, plugins: [], mimeTypes: [],
       permissions: { query: options => promiseResolve(Object.assign(new DOMEventTarget(), { name: options?.name, state: 'denied', onchange: null })) } });
     const member = (name, field) => defineProperty(Document$1.prototype, name, { configurable: true, enumerable: true, ...field });
     for (const [name, tag] of entries({ forms: 'form', images: 'img', scripts: 'script', embeds: 'embed', plugins: 'embed' }))

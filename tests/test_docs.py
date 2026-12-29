@@ -24,9 +24,9 @@ ROOT = Path(__file__).parents[1]
 DOCS, FORMATS = ROOT / "docs", ROOT / "docs/formats"
 REPOSITORY = re.compile(r"https://github\.com/kochetkov-ma/brewdoc/blob/v\d+\.\d+\.\d+/([^)\s]+)")
 # Bytes each page may have, so that it stays readable in one sitting and cheap for a language model.
-SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 17_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
+SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 20_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
          "docs/cli.md": 9_000, "docs/receipt.md": 8_500, "docs/python-api.md": 5_000, "docs/web.md": 7_700,
-         "docs/web-javascript.md": 17_000, "docs/web-script-reference.md": 6_300,
+         "docs/web-javascript.md": 17_000, "docs/web-script-reference.md": 9_600,
          "docs/limits.md": 6_000, "docs/benchmarks.md": 8_500, "docs/speed.md": 4_000,
          "docs/comparison.md": 6_000, "docs/formats/README.md": 3_000, "docs/formats/html.md": 12_000,
          "docs/formats/pdf.md": 5_900,
@@ -119,12 +119,13 @@ LIMITS = {
     "Mail": [number(eml.MAX_MESSAGE_NODES), number(eml.MAX_MIME_DEPTH), number(eml.MAX_MIME_HEADER),
              number(_inspection_mail.MAX_ADDRESS_HEADER)],
     "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(htmlurl._AGGREGATE_LIMIT), size(htmlurl._AGGREGATE_LIMIT),
-                      size(htmlurl._LINE_LIMIT), size(_urlpolicy._HEADER_LIMIT), number(htmlurl._REQUEST_LIMIT), number(htmlurl._REDIRECT_LIMIT), size(_urlcss.MAX_CSS),
+                      size(htmlurl._LINE_LIMIT), size(_urlpolicy._HEADER_LIMIT), number(htmlurl._REQUEST_LIMIT),
+                      number(htmlurl.POST_REQUEST_LIMIT), size(_urljs.POST_BODY_LIMIT), number(htmlurl._REDIRECT_LIMIT), size(_urlcss.MAX_CSS),
                       "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
     "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "%d s" % _urljs.STEP_SECONDS, "45 s",
                 size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK),
-                number(native.JOB_LIMIT), "200", "200", "200", size(_urljs.STORAGE_LIMIT)],
+                number(native.JOB_LIMIT), number(_urljs.TIMER_CALLBACK_LIMIT), number(_urljs.WAITING_TIMER_LIMIT), "200", size(_urljs.STORAGE_LIMIT)],
     "Inspection report": [size(REPORT["source_bytes"]), size(REPORT["decoded_bytes"]), number(REPORT["records"]),
                           number(REPORT["documents"]), number(REPORT["nesting"]), size(REPORT["report_bytes"])],
 }

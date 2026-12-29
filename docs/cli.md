@@ -47,7 +47,11 @@ An exit code of 0 says that the conversion worked. What the Markdown leaves out 
 | `brewdoc letter.docx --out docs` | 1 | It is a folder. Use --out docs/letter.md |
 | `brewdoc letter.docx --out a.docx` | 2 | Use --out a.md |
 | `brewdoc letter.docx --artifact report.json` | 2 | Give a key and a file, for example --artifact inspection/report=report.json |
+| `brewdoc book.xlsx --sheet -Q1` | 2 | If the value starts with -, write --sheet=-value |
+| `brewdoc --url https://example.com/ --user-agent -x` | 2 | If the value starts with -, write --user-agent=-value |
 | `brewdoc a.pdf b.pdf` | 2 | One file per run. Quote names with spaces, repeat --sheet for each sheet, save with --out FILE.md. |
+
+`--allow-post` and `--user-agent` must be written in full, and both need `--url`. `--allow-post` lets the scripts of a page [change something on a server](web-script-reference.md#post-requests), so read about it first. It starts no scripts by itself and does not work with `--no-render-js`.
 
 To convert many files, run BrewDoc once for each:
 
@@ -114,13 +118,19 @@ web pages, only with --url:
   --render-js [{auto,always,never}]
                         page scripts: auto runs them when content looks
                         missing, always forces them, never turns them off; the
-                        flag alone means always; without it, auto without POST
-                        requests
+                        flag alone means always; without it, auto, and POST
+                        only with --allow-post
   --no-render-js        same as --render-js never
+  --allow-post          let page scripts send POST requests; they may change
+                        something on a server, such as an order or a vote, and
+                        send data to any public site; starts no scripts by
+                        itself
   --fetch-css           load the page's own stylesheets to leave out text they
                         hide
   --timeout SECONDS     longest total wait for the network and scripts,
                         default 30
+  --user-agent TEXT     name that servers and page scripts see, any printable
+                        ASCII text; default is the name and version of BrewDoc
 
 other:
   --self-check          test this installation offline; exit code 0 means it
@@ -146,7 +156,7 @@ not supported:
   .doc .ppt .rtf .csv and images
 
 Formats and limits:
-  https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/FORMATS.md
+  https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/FORMATS.md
 ```
 
 Up: [BrewDoc](../README.md) · Next: [Receipt](receipt.md) · [Formats](formats/README.md)

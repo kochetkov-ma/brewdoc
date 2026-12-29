@@ -15,13 +15,30 @@ SITE = "https://shop.example"
 PLAIN = {"accept": "*/*"}
 
 
-@pytest.fixture(scope="module")
-def tool():
-    """Load the replay tool from its file."""
-    spec = importlib.util.spec_from_file_location("website_replay", SCRIPT)
+def load(script):
+    """Load a tool from its file."""
+    spec = importlib.util.spec_from_file_location("website_" + script.stem, script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture(scope="module")
+def tool():
+    """Load the replay tool."""
+    return load(SCRIPT)
+
+
+def test_capture_names_the_method_of_every_request():
+    # GIVEN the options with which 0.14.0 and later versions send each kind of request
+    options = {"page": {}, "file": {"method": "GET", "page_headers": None}, "question": {"method": "OPTIONS"}, "check": {"method": "HEAD"},
+               "search-of-0.14.0": {"search_body": b"{}"}, "post": {"method": "POST", "body": b"{}"}, "post-without-body": {"method": "POST", "body": None}}
+    # WHEN the capture tool names them
+    capture = load(SCRIPT.with_name("capture.py"))
+    found = {name: capture._method(chosen) for name, chosen in options.items()}
+    # THEN each gets the method that leaves
+    assert found == {"page": "GET", "file": "GET", "question": "OPTIONS", "check": "HEAD", "search-of-0.14.0": "POST",
+                     "post": "POST", "post-without-body": "POST"}, "a POST must not pass as a GET in the evidence"
 
 
 def gap(method, url, body=b"", sent=PLAIN):
@@ -62,6 +79,107 @@ def test_recording_answers_only_known_requests(tool, tmp_path, answers, requests
     actual = ([answer and answer["name"] for answer in given], recording.missing,
               len(recording.differences), recording.unknown)
     assert actual == expected, "the answers, gaps or header differences are wrong"
+
+
+def loose(url, body, recorded_url, recorded_body):
+    """Describe one POST that matched only without its clock value."""
+    return {"method": "POST", "url": SITE + url, "request_body_sha256": hashlib.sha256(body).hexdigest(),
+            "recorded_url": SITE + recorded_url, "recorded_body_sha256": hashlib.sha256(recorded_body).hexdigest()}
+
+
+@pytest.mark.parametrize("answers, requests, expected", [
+    pytest.param([("old", "/api?t=1798320106755", b"q"), ("new", "/api?t=1798320999999", b"q"), ("old again", "/api?t=1798320106755", b"q")],
+                 [("/api?t=1798320999999", b"q"), ("/api?t=1798320106755", b"q"), ("/api?t=1798320106755", b"q")],
+                 (["new", "old", "old again"], [], []), id="the-exact-address-comes-first"),
+    pytest.param([("one", "/api", b"id=1798320106755"), ("two", "/api", b"id=1798320999999")],
+                 [("/api", b"id=1798320999999"), ("/api", b"id=1798320106755"), ("/api", b"id=1798320555555")],
+                 (["two", "one", None], [gap("POST", SITE + "/api", b"id=1798320555555")], []), id="the-exact-body-chooses-the-answer"),
+    pytest.param([("known", "/api?t=1798320106755", b"q")], [("/api?t=1798320999999", b"q")],
+                 (["known"], [], [loose("/api?t=1798320999999", b"q", "/api?t=1798320106755", b"q")]), id="a-loosened-address-is-listed"),
+    pytest.param([("known", "/api", b"id=T")], [("/api", b"id=1798320106755"), ("/api", b"id=1798320999999"), ("/api", b"id=1798320106755")],
+                 (["known", None, "known"], [gap("POST", SITE + "/api", b"id=1798320999999")],
+                  [loose("/api", b"id=1798320106755", "/api", b"id=T")] * 2), id="two-bodies-never-share-a-loosened-answer"),
+])
+def test_post_answers_belong_to_one_exact_body(tool, tmp_path, answers, requests, expected):
+    # GIVEN recorded POST answers of one page
+    recording = tool.Recording([recorded(name, "POST", path, body) for name, path, body in answers], tmp_path)
+    # WHEN the candidate posts its bodies
+    given = [recording.answer("POST", SITE + path, PLAIN, body) for path, body in requests]
+    # THEN a clock value is ignored only as a last resort, and every such answer is listed
+    actual = [answer and answer["name"] for answer in given], recording.missing, recording.loosened
+    assert actual == expected, "the answers, gaps or loosened matches are wrong"
+
+
+def without_post(_url, _out, *, render_js, timeout):
+    """Stand in for a version that cannot send POST and only loads one empty script."""
+    return ask(render_js, timeout, ("GET", "/app.js", None, {"Accept": "text/javascript"}))
+
+
+def with_post(_url, _out, *, render_js, timeout, allow_post=False):
+    """Stand in for a version that sends one more request with a body and a cookie when it is allowed to."""
+    post = "POST", "/api", b"id=1798320106755", {"Cookie": "key=secret"}
+    return ask(render_js, timeout, ("GET", "/app.js", None, {"Accept": "text/javascript"}), *[post] * allow_post)
+
+
+def ask(render_js, timeout, *requests):
+    """Send requests through the replaced connection and return what they gave as the receipt."""
+    from brewdoc import htmlurl
+    texts = []
+    for method, path, body, headers in requests:
+        connection = htmlurl._connect(SITE + path)
+        connection.request(method, path, body=body, headers=headers)
+        texts.append(connection.getresponse().read().decode())
+        connection.close()
+    return 0, {"render_js": render_js, "timeout": timeout, "texts": texts}, ""
+
+
+def prepare(tool, folder, monkeypatch, candidate):
+    """Store one page, let the stand-in play BrewDoc and return the call that replays the page."""
+    from brewdoc import htmljs, htmlurl
+    for module, name in ((htmlurl, "_connect"), (htmlurl, "_dns_lookup"), (htmlurl, "_SOFT_WINDOW"), (htmljs, "child_command")):
+        monkeypatch.setattr(module, name, getattr(module, name))  # The tool replaces them for good.
+    monkeypatch.setattr(htmlurl, "_run_url", candidate)
+    answers = [{**recorded("script", path="/app.js", sent={"accept": "text/javascript"}), "body_sha256": hashlib.sha256(b"").hexdigest()},
+               {**recorded("post", "POST", body=b"id=T"), "body_sha256": "stock"}]
+    for name in ("pages", "bodies"):
+        (folder / name).mkdir()
+    (folder / "bodies/stock").write_bytes(b"stock 7")
+    (folder / "bodies" / answers[0]["body_sha256"]).write_bytes(b"")
+    (folder / "pages/shop.json").write_text(json.dumps(
+        {"url": SITE, "recorded_ms": 0, "answers": [{**item, "status": 200, "headers": []} for item in answers]}), encoding="utf-8")
+    return lambda *options: tool.replay_page(folder, "shop", folder, 1, 9, *options)
+
+
+POST_ROW = loose("/api", b"id=1798320106755", "/api", b"id=T")
+POST_HEADERS = {"request": f"POST {SITE}/api", "recorded": PLAIN, "sent": {"cookie": "hidden"}}
+
+
+@pytest.mark.parametrize("candidate, options, texts, differences, reports", [
+    pytest.param(without_post, [], [""], [], {}, id="old-version-as-before"),
+    pytest.param(with_post, [], [""], [], {}, id="new-version-without-the-option"),
+    pytest.param(with_post, [True], ["", "stock 7"], [POST_HEADERS], {"loosened": [POST_ROW], "empty_scripts": [SITE + "/app.js"]},
+                 id="new-version-with-the-option"),
+])
+def test_page_sends_post_only_with_the_option(tool, tmp_path, monkeypatch, candidate, options, texts, differences, reports):
+    # GIVEN a recorded page with an empty script and one POST answer
+    import brewdoc
+    run = prepare(tool, tmp_path, monkeypatch, candidate)
+    # WHEN it is replayed
+    run(*options)
+    # THEN the POST is answered and the reports are written only with the option, and no file shows the cookie
+    actual = [json.loads((tmp_path / name).read_text(encoding="utf-8")) for name in ("ran.json", "receipt.json")]
+    assert actual == [
+        {"version": brewdoc.__version__, "folder": str(Path(brewdoc.__file__).parent), "exit": 0, "missing": [],
+         "headers_unknown": 0, "header_differences": differences, **reports},
+        {"render_js": "implicit", "timeout": 9, "texts": texts}], "the requests or the reports are wrong"
+
+
+def test_option_is_refused_for_a_version_without_post(tool, tmp_path, monkeypatch):
+    # GIVEN a version that knows no POST WHEN the option is used THEN the error names version and reason
+    import brewdoc
+    with pytest.raises(SystemExit) as refused:
+        prepare(tool, tmp_path, monkeypatch, without_post)(True)
+    assert str(refused.value) == f"BrewDoc {brewdoc.__version__} cannot send POST: run it without --allow-post", "the error is unclear"
 
 
 def test_answer_that_was_packed_twice_reaches_the_candidate_packed_twice(tool, tmp_path):
@@ -126,6 +244,9 @@ def stored(method, path, text, status=200):
     pytest.param([("POST", "/api", b"q=1"), ("DELETE", "/api", b"")], True, [], [],
                  ["INCOMPLETE {page}: 0 recorded, 2 impossible", "  POST {site}/api | not sent: it has a body or changes data",
                   "  DELETE {site}/api | not sent: it has a body or changes data"], 1, id="requests-that-change-data-are-listed"),
+    pytest.param([("GET", "/new", b"", ("cookie", "hidden"))], True, [], [],
+                 ["INCOMPLETE {page}: 0 recorded, 1 impossible", "  GET {site}/new | not sent: it carries a cookie"], 1,
+                 id="a-request-with-a-cookie-is-never-recorded"),
     pytest.param([("GET", "/new", b"")], False, [], [("GET", "/new", "ValueError: not a public address")],
                  ["INCOMPLETE {page}: 0 recorded, 1 impossible", "  GET {site}/new | ValueError: not a public address"], 1,
                  id="private-addresses-get-no-request"),
@@ -146,7 +267,7 @@ def test_record_adds_only_the_missing_answers(tool, tmp_path, monkeypatch, site,
         (tmp_path / f"pages/{name}.json").write_bytes(page)
     (tmp_path / "manifest.json").write_text(json.dumps(
         {"format": tool.FORMAT, "files": {f"pages/{name}.json": tool.digest(page) for name in names}}), encoding="utf-8")
-    gaps = [gap(method, address + path, body, sent) for method, path, body in missing]
+    gaps = [gap(method, address + path, body, sent | dict(more)) for method, path, body, *more in missing]
     run = {"pages": {"shop": {"missing": gaps}, "full": {"missing": []}, "twin": {"missing": gaps}}}
     # WHEN the gaps are recorded, and once more from the same run
     first = tool.record(tmp_path, run, False, 10)

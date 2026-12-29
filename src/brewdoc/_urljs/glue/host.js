@@ -53,9 +53,16 @@
     report(node, success ? 'load' : 'error');
   };
   globalThis.__smallRequests = () => {
-    const active = hostList();
-    for (let index = 0; index < requests.length; index++) if (pending.has(requests[index].id)) active.push(requests[index]);
-    requests.length = 0;
+    const active = hostList(), count = requests.length;
+    let next = 0, size = 0;
+    round++;
+    // One answer of the engine holds 8 MiB, so further large bodies wait for the next pass.
+    for (; next < count && size < 4 * POST_BODY_LIMIT; next++) if (pending.has(requests[next].id)) {
+      active.push(requests[next]);
+      size += requests[next].body?.length ?? 0;
+    }
+    for (let index = next; index < count; index++) requests[index - next] = requests[index];
+    requests.length = count - next;
     return controlJSON(active);
   };
   globalThis.__smallComplete = serialized => {
@@ -145,15 +152,17 @@
     });
     return controlJSON(found);
   };
+  // Tells whether the callback ran, because an earlier one may have cancelled it.
   globalThis.__smallRunTimer = id => {
     const timer = timers.get(id);
-    if (!timer) return;
+    if (!timer) return 0;
     // RxJS makes a delay with an interval that it clears after one tick, so only later ticks count as repeated.
     if (timer.repeat) { timer.due = clock + greatest(1, timer.delay); timer.ticked = true; }
     else timers.delete(id);
     // One pump pass is one frame: its frames share the earliest request time, keeping output deterministic.
     const args = timer.frame ? [frameTime ??= timer.args[0]] : timer.args;
     try { applyFunction(timer.callback, undefined, args); } catch (reason) { fail(reason); }
+    return 1;
   };
   globalThis.__smallLeft = () => leftFor;
   globalThis.__smallTask = () => { looks = 0; };

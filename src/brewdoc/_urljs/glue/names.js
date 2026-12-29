@@ -5,7 +5,7 @@
       const code = asString(callback);  // As in browsers, where a missing callback is the harmless text `undefined`.
       callback = () => evaluate(code);
     }
-    if (timers.size >= 200) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
+    if (timers.size >= WAITING_TIMER_LIMIT) { pageLimit ||= 'timers'; throw new RangeError('timer count exceeded'); }
     const id = nextId++;
     const milliseconds = least(greatest(asNumber(delay) || 0, 0), 2147483647);
     const targets = hostList();
@@ -23,9 +23,15 @@
         if (!known) targets.push(selector);
       }
     }
-    timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame, targets });
+    timers.set(id, { callback, args, delay: milliseconds, due: clock + milliseconds, repeat, frame, targets, page: false });
     return id;
   }
+  // Some pages clear every number, and that must stop only their own timers.
+  const pageTimer = (callback, delay, repeat, args, frame) => {
+    const id = setTimer(callback, delay, repeat, args, frame);
+    timers.get(id).page = true;
+    return id;
+  };
 
   // Text and bytes. Only UTF-8 is known, as every response reaches the page as UTF-8 text.
   class TextEncoder {
@@ -106,6 +112,7 @@
       if (item instanceof ArrayBuffer) return keep(item.slice(0));
       if (ArrayBuffer.isView(item))
         return keep(new item.constructor(copy(item.buffer), item.byteOffset, item.length ?? item.byteLength));
+      if (item instanceof Blob) return keep(item instanceof File ? new File([item], item.name, item) : new Blob([item], item));
       if (item instanceof Error) return keep(error(item.name, item.message));
       if (item instanceof Map) {
         const result = keep(new Map());
@@ -125,7 +132,7 @@
     return copy(value);
   }
 
-  // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up the 200 of a page, and
+  // Deliver messages as jobs, before promise callbacks that wait. As timers they would use up those of a page, and
   // fakestoreapi.com then waits in an endless chain of promises and loses its text.
   class MessagePort extends DOMEventTarget {
     #peer = null; #waiting = []; #handler = null;

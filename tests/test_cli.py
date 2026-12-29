@@ -129,6 +129,11 @@ WRONG_OPTIONS = {
     "joined-value": (["a.txt", "-oa.md"], "unrecognized arguments: -oa.md" + SEE_HELP),
     "opposite-links": (["a.txt", "--links"], "unrecognized arguments: --links" + SEE_HELP),
     "same-side": (["a.txt", "--nolinks"], "unrecognized arguments: --nolinks\nhint: Did you mean --no-links?\n"),
+    "cut-allow-post": (["--url", "https://example.com/", "--allow-pos"],
+        "unrecognized arguments: --allow-pos\nhint: Did you mean --allow-post?\n"),
+    "short-user-agent": (["--url", "https://example.com/", "--us=Ferry"], "unrecognized arguments: --us=Ferry" + SEE_HELP),
+    "two-user-agents": (["--url", "https://example.com/", "--user-agent", "A", "--user-agent", "B"],
+        "--user-agent was given 2 times\nhint: One name per run.\n"),
     "out-dash": (["a.txt", "--out", "-"], NO_DASH),
     "out-folder": (["a.txt", "--out", "new/"], "output name is not a file name: new/\n"
         "hint: Use --out new/a.md\n"),
@@ -172,7 +177,10 @@ WRONG_OPTIONS = {
     "check-article-first": (["--article", "--body-only", "--self-check"],
         "--article cannot be combined with --self-check\n"),
     "check-no-links": (["--no-links", "--self-check"], "--no-links cannot be combined with --self-check\n"),
-    "sheet-without-name": (["a.txt", "--sheet"], "argument --sheet: expected one argument\n"),
+    "sheet-without-name": (["a.txt", "--sheet"],
+        "argument --sheet: expected one argument\nhint: If the value starts with -, write --sheet=-value\n"),
+    "user-agent-like-an-option": (["--url", "https://example.com/", "--user-agent", "-foo"],
+        "argument --user-agent: expected one argument\nhint: If the value starts with -, write --user-agent=-value\n"),
 }
 
 
@@ -199,6 +207,34 @@ def test_wrong_options_exit_two_with_a_hint_before_any_work(tmp_path, monkeypatc
         "a usage error must name the fix")
     assert (calls, sorted(item.name for item in tmp_path.iterdir())) == ([], names), (
         "a usage error must stop before any work")
+
+
+# Shortest spelling of every option that 0.14.0 understood, and its value.
+SHORTEST = {
+    "--url": ("--u", ["x"]), "--out": ("--o", ["x"]), "--body-only": ("--b", []), "--artifact": ("--artif", ["k=x"]),
+    "--sheet": ("--sh", ["x"]), "--article": ("--artic", []), "--no-links": ("--no-l", []),
+    "--render-js": ("--r", ["auto"]), "--no-render-js": ("--no-r", []), "--fetch-css": ("--f", []),
+    "--timeout": ("--t", ["5"]), "--self-check": ("--se", []), "--version": ("--v", []), "--help": ("--h", []),
+}
+
+
+def test_every_abbreviation_of_0_14_keeps_its_meaning(capsys):
+    # GIVEN every cut spelling that meant exactly one option in 0.14.0
+    def meaning(*arguments):
+        """Return the parsed options, or the exit code with the printed text."""
+        try:
+            return vars(cli.build_parser().parse_args(arguments))
+        except SystemExit as ended:
+            return ended.code, capsys.readouterr()
+
+    words = {name[:length]: (name, value) for name, (shortest, value) in SHORTEST.items()
+             for length in range(len(shortest), len(name))}
+    assert len(words) == 71, "the table must hold all of them"
+    # WHEN each one is given instead of the full name
+    actual = {word: meaning(word, *value) for word, (_name, value) in words.items()}
+    # THEN it does the same
+    assert actual == {word: meaning(name, *value) for word, (name, value) in words.items()}, (
+        "a new option must not take over an abbreviation")
 
 
 def test_folder_given_as_document_is_named_in_the_receipt(tmp_path, monkeypatch, capsys):

@@ -233,6 +233,7 @@ COMPONENT = ("const seen=[],define=name=>customElements.define(name,class extend
              "disconnectedCallback(){seen.push('-'+this.id)}});")
 ITEMS = ("const d=document.createElement('ul');d.innerHTML='<li>1</li><li>2</li><li>3</li>';document.body.append(d);const [a,b,c]=d.children,"
          "seen=[],see=()=>seen.push(d.textContent);")
+PICTURE = "'data:image/gif;base64,R0lGODlhAQABAAAAACw='"
 DOM_REPAIRS = {
     # LinkeDOM reports no added text. A report of one led this callback into a loop without end.
     "observer-that-writes-text": (ITEMS + "let n=0;const o=new MutationObserver(()=>{n++;d.append('w');o.takeRecords()});o.observe(d,{childList:true});"
@@ -416,14 +417,23 @@ DOM_REPAIRS = {
         ["a", False, "keydown", True, True, True, "m", 0, 0, None]),
     "form-data": ("const f=document.createElement('form');f.innerHTML='<input name=q value=rope><input type=checkbox name=c checked><input type=checkbox name=n>"
         "<select name=s><option value=1>A</select><button name=b>go</button>';const d=new FormData(f);d.append('x',2);d.set('q','lamp');"
-        "out([String(new URLSearchParams(d)),d.getAll('x'),d.has('n'),f.elements.length,f.elements.q.value])", ["c=on&s=1&x=2&q=lamp", ["2"], False, 5, "rope"]),
+        "const e=new FormData(),v=new File(['a'],'old',{type:'t/x',lastModified:5});e.append('a',v,'new');e.append('a',v);e.append('a',new Blob(['b']));"
+        "out([String(new URLSearchParams(d)),d.getAll('x'),d.has('n'),f.elements.length,f.elements.q.value,"
+        "e.getAll('a').map(x=>x.name),e.get('a').type,e.get('a').lastModified,e.getAll('a')[1]===v])",
+        ["c=on&s=1&x=2&q=lamp", ["2"], False, 5, "rope", ["new", "old", "blob"], "t/x", 5, True]),
+    "form-data-of-a-file-field": ("const f=document.createElement('form');f.innerHTML='<input type=file name=a><input type=file><input type=file name=b disabled>';"
+        "const d=new FormData(f),v=d.get('a');out([[...d.keys()],v instanceof File,v.name,v.size,v.type,[...d.entries()][0][1]===v,String(new URLSearchParams(d)),"
+        "JSON.stringify(Object.fromEntries(d))])", [["a"], True, "", 0, "", True, "a=%5Bobject+File%5D", '{"a":{}}']),
+    "file-copy": ("const f=new File(['ab'],'a.txt',{type:'t/x',lastModified:5}),[c,b]=structuredClone([f,new Blob(['cd'],{type:'t/y'})]);"
+        "Promise.all([c.text(),b.text()]).then(texts=>out([c!==f,c instanceof File,c.name,c.lastModified,c.type,b instanceof File,b.type,texts]))",
+        [True, True, "a.txt", 5, "t/x", False, "t/y", ["ab", "cd"]]),
     "css-functions": ("out([CSS.supports('display','grid'),CSS.escape('1a b#'),CSS.escape('-'),document.querySelector('.'+CSS.escape('w-1/2'))])",
         [True, "\\31 a\\ b\\#", "\\-", None]),
     "file-reader": ("const r=new FileReader();r.onload=e=>out([r.result,r.readyState,e.type]);r.readAsDataURL(new File(['ab'],'a.txt',{type:'text/plain'}))",
         ["data:text/plain;base64,YWI=", 2, "load"]),
-    "window-and-navigator": ("out([navigator.languages,innerHeight,devicePixelRatio,isSecureContext,origin,document.characterSet,document.compatMode,"
+    "window-and-navigator": ("out([navigator.appVersion==='5.0 '+navigator.userAgent.slice(12),navigator.languages,innerHeight,devicePixelRatio,isSecureContext,origin,document.characterSet,document.compatMode,"
         "document.activeElement===document.body,document.scripts.length,String(getSelection()),confirm('?'),open('/x')])",
-        [["en-US", "en"], 768, 1, True, "https://site.test", "UTF-8", "BackCompat", True, 2, "", False, None]),
+        [True, ["en-US", "en"], 768, 1, True, "https://site.test", "UTF-8", "BackCompat", True, 2, "", False, None]),
     "table-members": ("const t=document.createElement('table'),b=t.createTBody(),r=b.insertRow();r.insertCell().textContent='Rope';r.insertCell(0).textContent='1';"
         "t.createTHead().insertRow().insertCell().textContent='No';t.createCaption().textContent='Stock';t.insertRow().insertCell().textContent='2';t.deleteRow(1);"
         "out([t.outerHTML,t.rows.length,t.rows[1].rowIndex,t.tBodies.length,t.rows[1].cells[0].cellIndex])",
@@ -525,7 +535,40 @@ DOM_REPAIRS = {
         [[True, 0, False, 1], "23", [True, 0, True, 0], [True, 0, True, 0], True, "4"]),
     "element-without-a-parent": ("const e=document.createElement('p');out([':first-child',':last-child',':only-child',':first-of-type',':only-of-type',"
         "':nth-last-child(1)','b + p','b ~ p','p:not(b ~ p)'].map(s=>e.matches(s)))", [True] * 6 + [False, False, True]),
+    # No picture is ever decoded, so one that needs no request ends like a damaged one in a browser.
+    "image-from-data": ("const seen=[],i=new Image();i.src=%s;i.onload=i.onerror=e=>seen.push(e.type);i.addEventListener('error',()=>seen.push('listener'));"
+        "seen.push('set');setTimeout(()=>out(seen),100)" % PICTURE, ["set", "error", "listener"]),
+    "image-from-data-to-decode": ("const i=new Image(),end=()=>i.decode().then(()=>'decoded',e=>e.name);i.src=%s;const early=end();"
+        "setTimeout(async()=>out([await early,await end()]),100)" % PICTURE, ["decoded"] * 2),
+    "image-from-data-on-the-page": ("const seen=[],i=new Image();i.onerror=()=>seen.push('error');i.src=%s;document.body.append(i);const d=document.createElement('div');"
+        "document.body.append(d);d.innerHTML='<img>';d.firstChild.onerror=()=>seen.push('second');d.firstChild.src=%s;"
+        "setTimeout(()=>{i.remove();d.remove();out(seen)},100)" % (PICTURE, PICTURE), []),
+    "image-that-asks-again-after-its-error": ("let n=0;const [i,j]=[new Image(),new Image()];i.onerror=()=>{n++;i.src=j.src=%s};j.onerror=()=>n+=10;i.src=j.src=%s;"
+        "setTimeout(()=>out(n),100)" % (PICTURE, PICTURE), 11),
+    # Pages stop all their timers by counting through the numbers.
+    "own-work-after-the-page-stopped-every-timer": ("const seen=[],i=new Image(),p=document.createElement('p');document.body.append(p);i.onerror=()=>seen.push('image');i.src=%s;"
+        "p.animate([],{duration:1}).onfinish=()=>seen.push('animation');new IntersectionObserver(()=>seen.push('view')).observe(p);"
+        "for(let n=setTimeout(()=>seen.push('page'),0);n>0;n--)clearTimeout(n);setTimeout(()=>{p.remove();out(seen.sort())},100)" % PICTURE, ["animation", "image", "view"]),
+    "image-whose-address-changed": ("const seen=[];for(const next of ['/photo.png','data:,']){const i=new Image();i.onload=i.onerror=e=>seen.push(e.type+' '+next.slice(0,5));"
+        "i.src=%s;i.src=next}setTimeout(()=>out(seen),100)" % PICTURE, ["error data:"]),
     "parent-window": ("out([window.parent===window,parent===window])", [True, True]),
+    # Frameworks rebuild a request from its bytes, and a type in small letters must still name the boundary.
+    "request-gives-its-body": ("(async()=>{const f=new FormData();f.append('a','\u00e9');const make=(body,headers)=>new Request('/d',{method:'POST',body,headers}),"
+        "form=await make(f).blob(),text=await form.text(),edge=form.type.split('boundary=')[1];"
+        "out([await make('\u00e9').text(),await make('{\"a\":1}').json(),(await make(new Uint8Array([1,2])).arrayBuffer()).byteLength,"
+        "await make(new Blob(['x']).stream()).text(),await new Request('/d').text(),text.startsWith('--'+edge+'\\r\\n'),text.endsWith('\\r\\n\\r\\n\u00e9\\r\\n--'+edge+'--\\r\\n'),"
+        "...[make('x'),make(''),make(new URLSearchParams('a=1')),make(new Blob(['x'],{type:'t/x'})),make(new Uint8Array(1)),make(new Blob(['x']).stream()),make('x',{'Content-Type':'t/y'}),"
+        "new Request('/d')].map(r=>r.headers.get('content-type')),(await make('x',{'Content-Type':'t/y'}).blob()).type])})()",
+        ["\u00e9", {"a": 1}, 2, "x", "", True, True, "text/plain;charset=UTF-8", "text/plain;charset=UTF-8", "application/x-www-form-urlencoded;charset=UTF-8", "t/x", None, None, "t/y", None, "t/y"]),
+    "events-after-the-page-stopped-every-timer": ("const seen=[],p=document.createElement('p');document.body.append(p);let views=0;"
+        "AbortSignal.timeout(20).onabort=()=>seen.push('abort');onhashchange=()=>seen.push('hash');new IntersectionObserver(()=>seen.push('view '+ ++views)).observe(p);"
+        "setTimeout(async()=>{location.hash='a';p.before(document.createElement('div'));for(let i=0;i<9;i++)await null;"
+        "for(let n=setTimeout(()=>seen.push('page'),0);n>0;n--)clearTimeout(n);setTimeout(()=>{p.previousSibling.remove();p.remove();out(seen.sort())},100)},10)",
+        ["abort", "hash", "view 1", "view 2", "view 3"]),
+    "form-data-of-a-pressed-button": ("const f=document.createElement('form');f.innerHTML='<input type=checkbox name=c value=\"\" checked><input type=checkbox name=d checked>"
+        "<input type=radio name=r checked><button name=b value=1>go</button><input name=t value=2><button name=b>go</button><input type=submit name=s value=4>';"
+        "out([undefined,null,f.elements[3],f.elements[5],f.elements[6]].map(b=>String(new URLSearchParams(new FormData(f,b)))))",
+        ["c=&d=on&r=on&t=2"] * 2 + ["c=&d=on&r=on&b=1&t=2", "c=&d=on&r=on&t=2&b=", "c=&d=on&r=on&t=2&s=4"]),
 }
 
 

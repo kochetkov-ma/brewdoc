@@ -54,6 +54,8 @@ not supported:
 Formats and limits:
   https://github.com/kochetkov-ma/brewdoc/blob/v%s/FORMATS.md""" % __version__
 
+FULL_ONLY = ("--allow-post", "--user-agent")  # Never abbreviated, so that --u stays --url.
+
 
 def _printable(text: str) -> str:
     """Escape control codes, which file and sheet names may hold, before text reaches a terminal."""
@@ -77,7 +79,15 @@ class _Parser(argparse.ArgumentParser):
 
     def error(self, message: str, hint: str | None = None) -> NoReturn:
         """Exit 2 with usage, the message and an optional hint on stderr."""
+        # argparse reads a separate value such as -foo as another option.
+        valueless = re.fullmatch(r"argument (--[a-z-]+): expected one argument", message)
+        if valueless:
+            hint = "If the value starts with -, write %s=-value" % valueless[1]
         super().error(_explained(message, hint))
+
+    def _get_option_tuples(self, option_string: str) -> list[tuple]:
+        """Leave the options of `FULL_ONLY` out of the abbreviations; argparse has no public switch for one option."""
+        return [found for found in super()._get_option_tuples(option_string) if found[1] not in FULL_ONLY]
 
 
 def _timeout_seconds(value: str) -> float:
@@ -88,6 +98,16 @@ def _timeout_seconds(value: str) -> float:
         return validate_timeout(float(value))
     except (ValueError, BrewdocError) as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _user_agent(value: str) -> str:
+    """Validate an explicit client name as an argparse value."""
+    from brewdoc.htmlurl import _user_agent as validate_name
+
+    try:
+        return validate_name(value)
+    except BrewdocError as exc:
+        raise argparse.ArgumentTypeError("must be printable ASCII text and not empty") from exc
 
 
 def _artifact_assignments(assignments) -> dict[str, str] | None:
@@ -137,13 +157,19 @@ def build_parser() -> _Parser:
     scripts = web.add_mutually_exclusive_group()
     scripts.add_argument("--render-js", nargs="?", const="always", choices=("auto", "always", "never"),
                          help="page scripts: auto runs them when content looks missing, always forces them, "
-                              "never turns them off; the flag alone means always; without it, auto "
-                              "without POST requests")
+                              "never turns them off; the flag alone means always; without it, auto, "
+                              "and POST only with --allow-post")
     scripts.add_argument("--no-render-js", action="store_true", help="same as --render-js never")
+    web.add_argument("--allow-post", action="store_true",
+                     help="let page scripts send POST requests; they may change something on a server, such as "
+                          "an order or a vote, and send data to any public site; starts no scripts by itself")
     web.add_argument("--fetch-css", action="store_true",
                      help="load the page's own stylesheets to leave out text they hide")
     web.add_argument("--timeout", type=_timeout_seconds, metavar="SECONDS",
                      help="longest total wait for the network and scripts, default 30")
+    web.add_argument("--user-agent", action="append", type=_user_agent, metavar="TEXT",
+                     help="name that servers and page scripts see, any printable ASCII text; default is the name "
+                          "and version of BrewDoc")
     other = parser.add_argument_group("other")
     other.add_argument("--self-check", action="store_true",
                        help="test this installation offline; exit code 0 means it works")
@@ -163,18 +189,21 @@ def _parse_arguments(parser: _Parser, argv) -> argparse.Namespace:
     if extras:
         parser.error("unrecognized arguments: " + " ".join(extras), _extras_hint(parser, extras))
     for name, hint in (("url", "One address per run. Run brewdoc once for each address."),
-                       ("out", "One Markdown file per run.")):
+                       ("out", "One Markdown file per run."), ("user_agent", "One name per run.")):
         values = getattr(args, name)
         if values is not None and len(values) > 1:
-            parser.error("--%s was given %d times" % (name, len(values)), hint)
+            parser.error("--%s was given %d times" % (name.replace("_", "-"), len(values)), hint)
         setattr(args, name, values and values[0])
     if args.url is not None and (args.document is not None or args.self_check):
         parser.error("--url cannot be combined with a local document or --self-check")
     url_only = {"--render-js": args.render_js, "--no-render-js": args.no_render_js,
-                "--fetch-css": args.fetch_css, "--timeout": args.timeout}
+                "--allow-post": args.allow_post, "--fetch-css": args.fetch_css, "--timeout": args.timeout,
+                "--user-agent": args.user_agent}
     for name, value in url_only.items():
         if value and args.url is None:
             parser.error("%s requires --url" % name)
+    if args.allow_post and (args.no_render_js or args.render_js == "never"):
+        parser.error("--allow-post needs page scripts")
     conversion_only = {"--article": args.article, "--no-links": not args.links, "--body-only": args.body_only,
                        "a document": args.document is not None, "--out": args.out is not None,
                        "--sheet": args.sheet, "--artifact": args.artifact}
@@ -244,7 +273,8 @@ def _run_command(argv) -> int:
             args.url, args.out, render_js=None if args.no_render_js or render_js == "never" else render_js,
             timeout=_DEFAULT_TIMEOUT if args.timeout is None else args.timeout,
             sheets=args.sheet, artifact_outputs=args.artifact, article=args.article,
-            body_only=args.body_only, links=args.links, **({"fetch_css": True} if args.fetch_css else {}))
+            body_only=args.body_only, links=args.links, fetch_css=args.fetch_css,
+            allow_post=args.allow_post, user_agent=args.user_agent)
     elif not args.document:
         parser.print_usage()
         return EXIT_USAGE

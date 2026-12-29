@@ -262,6 +262,8 @@ def test_release_refuses_unfinished_pages_and_old_notes_that_development_allows(
              ("CHANGELOG.md", HEADING + " (YYYY-MM-DD)"): NO_HEADING, ("CHANGELOG.md", HEADING + " (2026-02-30)"): NO_HEADING}
     policies = {(".github/distribution.json", change): notes for change in (
         '{"release_notes_version": "1.2.2"}', '{"release_notes_version": null}', '{"release_features": []}')}
+    policies |= {(".github/distribution.json", f'{{"{field}": ["TODO: live results"]}}'):
+                 ".github/distribution.json is not finished: TODO:" for field in ("release_features", "release_fixes", "release_examples")}
     render = ("render", "--checkout", checkout, "--native-manifest", checkout / "binaries.json",
               "--npm-manifest", checkout / "npm-manifest.json", "--output", checkout / "notes.md")
     check = ("check", "--checkout", checkout)

@@ -1,4 +1,4 @@
-"""URL acquisition rules shared with the JavaScript worker: standard library and common only."""
+"""URL acquisition rules shared with the JavaScript worker: imports only the standard library, common and the version."""
 
 from __future__ import annotations
 
@@ -9,8 +9,11 @@ import re
 import time
 from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
+from brewdoc import __version__
 from brewdoc.common import BrewdocError
 
+# Every request names this client, and page scripts read it from `navigator.userAgent`.
+_USER_AGENT = "Mozilla/5.0 (compatible; BrewDoc/%s)" % __version__.rpartition(".")[0]
 _BODY_LIMIT = 8 * 1048576
 _HEADER_LIMIT = 16 * 1024
 _SEARCH_KEY_SHA256 = "3f95312b20bf7c1216841a364f20f791c979bf845e00ccb7ba516d45d616ad47"
@@ -29,7 +32,10 @@ _NO_CREDENTIAL = re.compile(r"\s*(?:(?:basic|bearer|jwt|token)\s*)?(?:null|undef
 # Values that a browser sends to another site without asking it; every other header needs its permission.
 _LANGUAGE = re.compile(r"[0-9A-Za-z *,.;=-]{0,128}")
 _UNASKED = {"accept": re.compile(r"""[^"():<>?@\[\\\]{}]{0,128}"""), "accept-language": _LANGUAGE,
-            "content-language": _LANGUAGE}
+            "content-language": _LANGUAGE,
+            # Forms and plain text with any parameters, but no unsafe byte.
+            "content-type": re.compile(r"""(?=.{0,128}\Z)[ \t]*(?:application/x-www-form-urlencoded|multipart/form-data|text/plain)"""
+                                       r"""[ \t]*(?:;[^\x00-\x08\n-\x1f\x7f"():<>?@\[\\\]{}]*)?""", re.ASCII | re.I)}
 # WHATWG MIME Sniffing JavaScript MIME type essences.
 _SCRIPT_TYPES = frozenset({"application/ecmascript", "application/javascript", "application/x-ecmascript",
                            "application/x-javascript", "text/ecmascript", "text/javascript", "text/javascript1.0",
@@ -94,6 +100,15 @@ def _error(message: str, stage: str, kind: type[BrewdocError] = BrewdocError, *v
     error.acquisition_stage = stage
     error.cause = message
     return error
+
+
+def _failed_again(error: BrewdocError, kind: type[BrewdocError] | None = None) -> BrewdocError:
+    """Return a new exception that says the same, without the frames and bodies that a raised one holds.
+    `__init__` stays out, because its arguments differ by class."""
+    kind = kind or type(error)
+    again = kind.__new__(kind, str(error))
+    vars(again).update(vars(error))
+    return again
 
 
 def _remaining(deadline: float) -> float:
@@ -197,15 +212,18 @@ def _needs_permission(headers: dict[str, str]) -> list[str]:
                   if name not in _UNASKED or not _UNASKED[name].fullmatch(value))
 
 
-def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, names: list[str]) -> bool:
-    """Read the answer to a CORS preflight for a request without credentials."""
+def _permits(status: int, headers: tuple[tuple[str, str], ...], origin: str, names: list[str],
+             credentials: bool = False) -> bool:
+    """Read the answer to a CORS preflight. For a request with credentials it must name all, and `*` permits nothing."""
     try:
         allowed = _header(headers, "access-control-allow-origin")
+        if credentials and (allowed == "*" or _header(headers, "access-control-allow-credentials") != "true"):
+            return False
     except URLPolicyError:
         return False
     listed = {item.strip().lower() for key, value in headers if key.lower() == "access-control-allow-headers"
               for item in value.split(",")}
-    return 200 <= status < 300 and allowed in ("*", origin) and ("*" in listed or listed.issuperset(names))
+    return 200 <= status < 300 and allowed in ("*", origin) and ("*" in listed and not credentials or listed.issuperset(names))
 
 
 def _search_body(url: str, origin: str | None, body: str, content_type: str) -> bytes | None:

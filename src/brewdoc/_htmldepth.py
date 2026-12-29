@@ -71,6 +71,7 @@ def _check_depth(html: str) -> None:
         return
     stack, step, position, doubted, blind = [], _PARSER_DEPTH, 0, False, False
     drawing = _NOWHERE                                 # index of the outermost open `<svg>` or `<math>`
+    grid, skipped, deepest = _NOWHERE, 0, 0            # the same for `<table>` and `<template>`; ignored cells
     while mark := _MARK.search(html, position):
         comment, closing, name = mark.groups()
         blind = blind or html.startswith("<![CDATA[", mark.start())
@@ -88,6 +89,11 @@ def _check_depth(html: str) -> None:
             name = name.lower()
             if len(stack) <= drawing:
                 drawing = _NOWHERE
+            if len(stack) <= grid:
+                grid = _NOWHERE
+            if name in _CELLS and grid == drawing == _NOWHERE:  # the parser ignores table parts here
+                skipped += not closing
+                continue
             if closing:
                 _unwind(stack, (name,), _PASSED.get(name, ()))
                 continue
@@ -99,9 +105,12 @@ def _check_depth(html: str) -> None:
                 if name in _VOID:
                     blind = name == "col" and "template" in stack  # after it the parser may ignore a `<noframes>`
                     continue
-                if name in _CELLS and not (stack and stack[-1] in _ROWS | {"table", "tr", "template"}):
-                    name = ""                          # outside a table the parser ignores it, so it closes nothing
+                if name in _CELLS and stack[-1] not in _ROWS | {"table", "tr", "template"}:
+                    name = ""                          # the parser ignores it here, so it closes nothing
+        if name in ("table", "template"):
+            grid = min(grid, len(stack))
         stack.append(name)
+        deepest = max(deepest, len(stack))
         if name in _RAW and not blind:
             end = re.compile("</%s(?=[ \t\n\f\r/>])" % name, re.I).search(html, position)
             if not doubted and _FOREIGN.isdisjoint(stack):
@@ -115,5 +124,6 @@ def _check_depth(html: str) -> None:
             stack, doubted = stack[drawing:drawing + 1], True  # an open drawing goes on
             drawing = 0 if stack else _NOWHERE
             step = min(2 * step, _LARGEST_STEP)
-    if doubted:
+    # Later checks leave out what a template holds, so a page near the element limit is measured here.
+    if doubted or skipped and (skipped + deepest > _PARSER_DEPTH or html.count("<") > _ELEMENT_LIMIT // 2):
         _measure(html)

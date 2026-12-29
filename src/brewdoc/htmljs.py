@@ -1,5 +1,6 @@
 """Capture the finite installed JavaScript subset in an isolated child."""
 
+import base64
 import contextlib
 import importlib.metadata
 import ctypes
@@ -21,11 +22,11 @@ from urllib.parse import urlsplit
 from ._html_encoding import _decode_bytes
 from .common import BrewdocError, _joined_url
 from ._standalone import child_command
-from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE,
-                     THREAD_STACK, glue_source)
+from ._urljs import (GLUE_FILES, HEAP_LIMIT, LINKEDOM_VERSION, POST_BODY_LIMIT, PROCESS_LIMIT, QUICKJS_ENGINE, QUICKJS_PACKAGE,
+                     THREAD_STACK, TIMER_CALLBACK_LIMIT, glue_source)
 from ._urljs import importmap
 from ._urljs.causes import cause, member_at, refused_header, script_cause, valid_cause
-from ._urlpolicy import (_SEARCH_CONTENT_TYPE, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
+from ._urlpolicy import (_SEARCH_CONTENT_TYPE, _USER_AGENT, _WRITES, QUOTA_LABELS, URLPermissionError, URLPolicyError, URLQuotaError, URLResourceError,
                          URLSyntaxError, URLTimeoutError, _header, _names_nobody, _refused_header, _remaining, _script_kind,
                          _search_body, _stored_writes, _validate_url)
 
@@ -44,6 +45,8 @@ STEP_US = 20
 _TASKS = frozenset(('EndScript', 'ScriptDone', 'Styles', 'Ready', 'Loaded', 'Complete', 'RunTimer'))
 # How far page time may jump in total: for a page without its main content, and for all others.
 WAITING_MS, IDLE_MS = 3000, 12000
+# Reading the text of a large page costs more than most callbacks: after this many, only every tenth is followed by it.
+ALWAYS_KEPT = 200
 # Formats of numbers and dates that the browser layer has no data for.
 _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'format_option_unsupported')
 # What the browser layer may report by name; anything else counts as a failed callback.
@@ -411,10 +414,34 @@ def _request_base(request: dict, document_url: str) -> str:
     return _validated_route(request['route_url'], document_url) if 'route_url' in request else document_url
 
 
-def _host_response(request, fetch, document_url, base_url):
-    """Validate finite request permissions and enforce document-origin CORS."""
-    post = request.get('method') == 'POST'
-    if post and (type(request.get('body')) is not str
+def _post_body(request):
+    """Return the bytes of a POST, None for no body, or False for one that is above the limit or no strict base64."""
+    present, text = request.get('body_present'), request.get('body')
+    if present is False and 'body' not in request:
+        return None
+    if present is not True or type(text) is not str:
+        return False  # The worker keeps the bytes of a body above the limit to itself.
+    try:
+        body = base64.b64decode(text, validate=True)
+    except ValueError:
+        return False
+    return body if len(body) <= POST_BODY_LIMIT else False
+
+
+def _host_response(request, fetch, document_url, base_url, allow_post=False):
+    """Validate finite request permissions and enforce document-origin CORS.
+    With `allow_post` a POST takes the way of a GET, otherwise only the search of one site may pass."""
+    method = request.get('method', 'GET')
+    post, search = method == 'POST' and allow_post, method == 'POST' and not allow_post
+    body = _post_body(request) if post else None
+    def refuse(category):
+        """Fail this request alone; the caller also counts a POST that never leaves."""
+        if post:
+            written = str(request.get('url', ''))
+            fetch({'url': _refused_url(base_url, written) or written, 'kind': 'api', 'origin': _origin(document_url),
+                   'method': 'POST', 'headers': request.get('headers'), 'body': body, 'refused': True})
+        return {'error': category}
+    if search and (type(request.get('body')) is not str
                  or any(type(request.get(name)) is not bool for name in
                         ('body_present', 'xhr', 'with_credentials', 'headers_conflict'))
                  or request['body_present'] is not True or type(request.get('url')) is not str):
@@ -422,30 +449,29 @@ def _host_response(request, fetch, document_url, base_url):
     try:
         url = _page_url(base_url, str(request.get('url', '')))
     except URLPolicyError:
-        if post:
+        if search:
             raise
         url = None  # A refused port or host fails only this request, like a network error.
     kind = request.get('kind', 'api')
     if kind not in ('script', 'module', 'api'):
         raise URLPolicyError('JS unknown host request kind refused')
-    if url is None:
-        return {'error': 'ancillary_transport_failed'}
-    method = request.get('method', 'GET')
-    if not post and (method not in ('GET', 'HEAD') or request.get('body_present')):
-        return {'error': 'request_options_unsupported'}
-    if request.get('credentials', 'omit') not in ('same-origin', 'omit', *(() if post else ('include',))):
-        return {'error': 'request_options_unsupported'}
+    if url is None or body is False:
+        return refuse('ancillary_transport_failed')
+    if method != 'POST' and (method not in ('GET', 'HEAD') or request.get('body_present')):
+        return refuse('request_options_unsupported')
+    if request.get('credentials', 'omit') not in ('same-origin', 'omit', *(() if search else ('include',))):
+        return refuse('request_options_unsupported')
     if request.get('mode', 'cors') not in ('cors', 'same-origin') or request.get('redirect', 'follow') != 'follow':
-        return {'error': 'request_options_unsupported'}
+        return refuse('request_options_unsupported')
     headers = request.get('headers', {})
     if not isinstance(headers, dict) or any(not isinstance(key, str) for key in headers):
-        if post:
+        if search:
             raise URLPolicyError('JS search header IPC invalid')
-        return {'error': 'request_headers_unsupported'}
+        return refuse('request_headers_unsupported')
     headers = {key: value for key, value in headers.items() if not _names_nobody(key, value)}
     cross = _origin(url) != _origin(document_url)
     normalized = {key.lower(): value for key, value in headers.items()}
-    if post:
+    if search:
         if not request['xhr'] or request['with_credentials'] or kind != 'api':
             return {'error': 'request_options_unsupported'}
         if any(type(value) is not str for value in headers.values()):
@@ -459,9 +485,9 @@ def _host_response(request, fetch, document_url, base_url):
                 or ('accept' in normalized and normalized['accept'] not in ('*/*', 'application/json, text/plain, */*'))):
             return {'error': 'request_headers_unsupported'}
     elif len(normalized) != len(headers) or headers and kind != 'api' or _refused_header(normalized) is not None:
-        return {'error': 'request_headers_unsupported'}
+        return refuse('request_headers_unsupported')
     if cross and request.get('mode') == 'same-origin':
-        return {'error': 'cors_denied'}
+        return refuse('cors_denied')
     # The host sends the usual type itself, and the usual marker to the site of the page.
     marked = not cross and normalized.get('x-requested-with') == 'XMLHttpRequest'
     own = {name: value for name, value in normalized.items()
@@ -469,9 +495,13 @@ def _host_response(request, fetch, document_url, base_url):
     admitted = {'url': url, 'kind': kind,
                 'origin': _origin(document_url) if kind != 'script' else None,
                 'requested_with': marked,
-                **({'headers': own} if own and not post else {}), **({'method': 'HEAD'} if method == 'HEAD' else {})}
-    if post:
+                **({'headers': own} if own and not search else {}), **({'method': 'HEAD'} if method == 'HEAD' else {})}
+    if search:
         admitted.update(method='POST', body=request['body'], content_type=normalized['content-type'])
+    elif post:
+        waited = request.get('round')
+        admitted.update(method='POST', body=body, credentials=request.get('credentials') == 'include',
+                        round=waited if type(waited) is int else None)
     try:
         response = fetch(admitted)
     except URLPermissionError:
@@ -507,6 +537,8 @@ def _host_response(request, fetch, document_url, base_url):
             except BrewdocError:
                 return {'error': 'resource_encoding_unsupported'}
     if not isinstance(body, str) or len(body.encode('utf-8')) > BYTE_LIMIT:
+        if post:
+            return {'error': 'ancillary_transport_failed'}
         raise URLResourceError('JS resource response byte limit exceeded')
     exposed = {'cache-control', 'content-language', 'content-length', 'content-type',
                'expires', 'last-modified', 'pragma'}
@@ -536,7 +568,7 @@ def _start_worker():
     return process, parent, None
 
 
-def render(source, final_url, fetch, deadline, *, soft_window, content_targets=()):
+def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(), user_agent=_USER_AGENT, allow_post=False):
     """Acquire child-requested resources and return a bounded frozen DOM."""
     _check_runtime(deadline=deadline)
     if len(source.encode('utf-8')) > BYTE_LIMIT:
@@ -594,7 +626,8 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
     watchdog.start()
     try:
         tell({'source': source, 'url': final_url, 'soft_window': soft_window,
-              'deadline': deadline, 'content_targets': content_targets})
+              'deadline': deadline, 'content_targets': content_targets, 'user_agent': user_agent,
+              **({'allow_post': True} if allow_post else {})})
         while True:
             now = time.monotonic()
             timing_stop = timing_stop or now >= deadline
@@ -632,9 +665,11 @@ def render(source, final_url, fetch, deadline, *, soft_window, content_targets=(
                     def acquire(record):
                         """Preserve option validation while refusing acquisition after timing stop."""
                         if timing_stop or time.monotonic() >= deadline:
+                            if allow_post and record.get('method') == 'POST':
+                                fetch({**record, 'refused': True})  # Only counted
                             raise URLTimeoutError('JS loading deadline exceeded')
                         return fetch(record)
-                    response = _host_response(request, acquire, final_url, request_base)
+                    response = _host_response(request, acquire, final_url, request_base, allow_post)
                 except BrewdocError as exc:
                     if isinstance(exc, URLQuotaError):
                         # Only the worker knows whether the page also broke a hard rule, so let it stop itself.
@@ -804,7 +839,7 @@ def _validate_capture(result, soft_window, document_url=None):
     counts = result['counts']
     valid = valid and isinstance(counts, dict) and set(counts) == {'promise_jobs', 'timer_callbacks'}
     valid = valid and type(counts['promise_jobs']) is int and 0 <= counts['promise_jobs'] <= JOB_LIMIT
-    valid = valid and type(counts['timer_callbacks']) is int and 0 <= counts['timer_callbacks'] <= 200
+    valid = valid and type(counts['timer_callbacks']) is int and 0 <= counts['timer_callbacks'] <= TIMER_CALLBACK_LIMIT
     valid = valid and valid_cause(result['first_cause'])
     valid = valid and (result['capture_status'] != 'settled' or result['error_count'] == 0 and result['first_cause'] is None
                       and not errors and all(value == 0 for value in pending.values()))
@@ -812,9 +847,10 @@ def _validate_capture(result, soft_window, document_url=None):
         raise BrewdocError('JS resource capture metadata invalid')
 
 
-def _refused_option(request):
+def _refused_option(request, allow_post):
     """Name why the host refused a request without looking at its headers: its method or another option."""
-    return 'request_method', request['method'] if request['method'] != 'GET' or request['body_present'] else ''
+    allowed = request['method'] == 'GET' and not request['body_present'] or allow_post and request['method'] == 'POST'
+    return 'request_method', '' if allowed else request['method']
 
 
 def _worker_fd(descriptor, parent_pid):
@@ -853,7 +889,8 @@ def _worker(channel, parent_pid):
                 _send(channel, {'kind': 'ready'})
                 return
         result = _guarded_call(lambda: _capture(record['source'], record['url'], channel,
-                               float(record['soft_window']), float(record['deadline']), record.get('content_targets', ())),
+                               float(record['soft_window']), float(record['deadline']), record.get('content_targets', ()),
+                               record.get('user_agent', _USER_AGENT), record.get('allow_post') is True),
                                protect=True)
         _send(channel, {'kind': 'result', 'result': result})
     except Exception as exc:
@@ -870,7 +907,7 @@ def _worker(channel, parent_pid):
         channel.close()
 
 
-def _capture(source, url, channel, soft_window, deadline=None, targets=()):
+def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_agent=_USER_AGENT, allow_post=False):
     """Pump proved scripts, native modules, host requests, jobs and finite timers."""
     from ._urljs.native import LONE_SURROGATE, Context, NativeError, process_memory
     started = time.monotonic()
@@ -908,6 +945,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
     native = Context(module_source, guarded_stack=True, loading_deadline=deadline)
     booted = False
     measured, asked_at, unanswered = 0, None, False  # Text size now and before the first request; one had no good answer.
+    unmeasured = False  # Callbacks ran since the text was measured.
     fullest, most = None, 0  # The state of the page that showed the most text so far, and its size.
     try:
         worker = Path(__file__).with_name('_vendor').joinpath('linkedom-worker.js').read_text(encoding='utf-8')
@@ -989,7 +1027,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 native.steps = steps
         def keep():
             """Save the page whenever it shows more text than before, because later scripts may empty it."""
-            nonlocal fullest, most, measured
+            nonlocal fullest, most, measured, unmeasured
+            unmeasured = False
             try:
                 size = measured = shown()
             except NativeError as exc:
@@ -1015,6 +1054,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         def finish(pending, *, timed=False, stop=None):
             """Serialize once through protected controls and retain sanitized observations."""
             if native.recovery_deadline is None:
+                if unmeasured:
+                    keep()
                 call('Shadow')
             observed = json.loads(call('Errors'))
             recorded = errors + [
@@ -1052,7 +1093,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
         while pending_parse:
             pending_parse = int(call('ParseResume'))
         call('ParseEnd')
-        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern)
+        call('Boot', url, json.dumps(location), json.dumps(targets), _WRITES.pattern, user_agent, int(allow_post))
         booted = True
         native.steps = 0  # Our own start costs the page START_MS, however much work it is.
         if int(call('Policy')):
@@ -1079,6 +1120,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             found = records('Scripts')
             if not found:
                 return 0
+            if unmeasured:
+                keep()  # A script may replace what the last timers showed.
             # Resolve this entire discovery batch against the same base, even after an inline push.
             current = original_base if initial else call('Base')
             explicit = base if current == original_base else current
@@ -1156,6 +1199,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
             now = float(call('Clock', 1000 * jump + work - spent))
             jump, spent = 0, work
             queue = records('Requests')
+            if queue and unmeasured:
+                keep()
             for queued in queue:
                 # Unserved requests and their promises stay pending in the receipt.
                 if time.monotonic() >= soft_end:
@@ -1166,21 +1211,32 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=()):
                 if response.get('error') == 'request_headers_unsupported':
                     call('Refused', queued['id'], 'request_header', refused_header(queued['headers']))
                 elif response.get('error') == 'request_options_unsupported':
-                    call('Refused', queued['id'], *_refused_option(queued))
+                    call('Refused', queued['id'], *_refused_option(queued, allow_post))
                 call('Complete', json.dumps({**response, 'id': queued['id']}))
             drain()
-            keep()
+            if not unmeasured:
+                keep()
             added = discover()
             for timer in sorted(json.loads(call('Timers')), key=lambda item: (item['due'], item['id'])):
                 if timer['due'] > now:
                     continue
+                if time.monotonic() >= soft_end:
+                    break
                 # Animation frames stay bounded by the soft window, not the callback cap.
-                counts['timer_callbacks'] += not timer['frame']
-                if counts['timer_callbacks'] > 200:
-                    raise NativeError('timer callback limit exceeded', resource=True, fallback='timers')
-                call('RunTimer', timer['id'])
+                counted = not timer['frame']
+                if counted and counts['timer_callbacks'] == TIMER_CALLBACK_LIMIT:
+                    waiting = json.loads(call('Timers'))
+                    if any(item['id'] == timer['id'] for item in waiting):
+                        return finish(inspect_pending(waiting), stop='timers')
+                    continue
+                counts['timer_callbacks'] += counted
+                if not int(call('RunTimer', timer['id'])):
+                    counts['timer_callbacks'] -= counted
+                    continue
                 drain()
-                keep()
+                unmeasured = counted and counts['timer_callbacks'] > ALWAYS_KEPT and counts['timer_callbacks'] % 10 > 0
+                if not unmeasured:
+                    keep()
             timers = json.loads(call('Timers', int(bool(targets) and not queue and not added)))
             pending = inspect_pending(timers)
             if time.monotonic() >= soft_end:

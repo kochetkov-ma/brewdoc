@@ -12,7 +12,8 @@ import threading
 
 import pytest
 
-from brewdoc import htmljs, htmlurl
+from brewdoc import __version__, htmljs, htmlurl
+from brewdoc._urlpolicy import _needs_permission
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
@@ -47,7 +48,7 @@ class Server:
 
     def __init__(self, monkeypatch, answers, addresses=None, late=None, tls=False):
         self.answers, self.addresses, self.late, self.tls = answers, addresses or {}, late or {}, tls
-        self.lookups, self.seen, self.sent, self.threads = [], [], [], []
+        self.lookups, self.seen, self.sent, self.bodies, self.threads = [], [], [], [], []
         self.unsettled = queue.Queue()
         monkeypatch.setattr(htmlurl, "_dns_lookup", self.lookup)
         monkeypatch.setattr(htmlurl, "_connect", self.connect)
@@ -80,12 +81,17 @@ class Server:
         with contextlib.suppress(OSError), stream, stream.makefile("rb") as reader:
             while line := reader.readline():
                 method, target, _ = line.decode().split()
-                headers = dict(http.client.parse_headers(reader).items())
+                lines = http.client.parse_headers(reader)
+                headers = {name: ", ".join(lines.get_all(name)) for name in lines}  # A header sent twice shows both values.
                 body = reader.read(int(headers.get("Content-Length", 0)))
                 self.unsettled.put(target)
                 self.seen.append((number, method, origin + target, headers["Connection"], len(body)))
-                self.sent.append((method, origin + target, {key.lower(): value for key, value in headers.items()}))
-                reply = self.answers.get((method, origin + target), self.answers.get(origin + target, answer()))
+                sent = {key.lower(): value for key, value in headers.items()}
+                self.sent.append((method, origin + target, sent))
+                self.bodies.append(body)
+                # A table names an answer by address and cookie, by method and address, or by address alone.
+                keys = ((origin + target, sent.get("cookie")), (method, origin + target), origin + target)
+                reply = next((self.answers[key] for key in keys if key in self.answers), answer())
                 ends = reply is None or b": close\r\n" in reply or b"Content-Length" not in reply and method != "HEAD"
                 stream.sendall(held + (reply or b""))
                 held = self.late.get(origin + target, b"")
@@ -275,7 +281,7 @@ def test_search_request_never_shares_a_connection(monkeypatch):
     connections = htmlurl._Connections()
     deadline = htmlurl.time.monotonic() + 10
     bodies = [htmlurl._request(A + "/1", deadline, "*/*", connections=connections, **options)["body"]
-              for options in ({}, {"search_body": b"{}"}, {})]
+              for options in ({}, {"method": "POST", "body": b"{}"}, {})]
     assert bodies == [b"ok"] * 3, "all three requests must succeed"
     # WHEN the capture ends
     connections.close()
@@ -331,7 +337,7 @@ def hop(target, *headers):
 def visit(monkeypatch, script, answers):
     """Run one page script in the real engine and client; return the server, the receipt and the Markdown."""
     page = ("<html><body><p></p><script>const show=text=>{document.querySelector('p').textContent+=text+';'};%s</script></body></html>" % script)
-    server = Server(monkeypatch, {A + "/": answer(page.encode()).replace(b"text/plain", b"text/html"), **answers})
+    server = Server(monkeypatch, {A + "/": answer(page.encode()).replace(b"text/plain", b"text/html", 1), **answers})
     _, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
     assert server.finished(), "every connection must end with the capture"
     return server, receipt, markdown
@@ -368,6 +374,10 @@ REQUESTS = {  # name: (script, answers, text shown, what left)
     "own-site-redirect-out-and-back": (ask("/d", OWN), {A + "/d": hop(B + "/e"), B + "/e": hop(A + "/f", GRANT)}, "200 ok;",
                                        [("GET", A + "/d", OWN_SENT), ("GET", B + "/e", ANY | FROM_A), ("GET", A + "/f", ANY)]),
     "other-site-simple-headers": (ask(B + "/d", SIMPLE), {B + "/d": OPEN}, "200 ok;", [("GET", B + "/d", FROM_A | SIMPLE_SENT)]),
+    "other-site-form-content-type": (ask(B + "/d", "'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'"), {B + "/d": OPEN},
+                                     "200 ok;", [("GET", B + "/d", ANY | FROM_A | {"content-type": "application/x-www-form-urlencoded;charset=UTF-8"})]),
+    "other-site-json-content-type": (ask(B + "/d", "'Content-Type':'application/json'"), {B + "/d": OPEN}, "failed;",
+                                     [("OPTIONS", B + "/d", ANY | FROM_A | ASK | {"access-control-request-headers": "content-type"})]),
     "other-site-permitted": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): PERMIT, B + "/d": OPEN}, "200 ok;", [ASKED, WITH_CLIENT]),
     "other-site-permits-all": (ask(B + "/d", CLIENT_HEADER), {("OPTIONS", B + "/d"): answer(b"", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: *"),
                                                     B + "/d": OPEN}, "200 ok;", [ASKED, WITH_CLIENT]),
@@ -410,6 +420,23 @@ def test_page_request_leaves_with_exactly_the_headers_that_its_target_may_get(mo
     assert found == (text, sent, 1 + len(sent)), "own headers go to the own site, and elsewhere only after permission"
 
 
+FORM, PARTS = "application/x-www-form-urlencoded", "multipart/form-data"
+
+
+def test_only_plain_content_types_go_to_another_site_without_its_permission():
+    # GIVEN content types that a browser sends unasked, and others that it asks for first
+    unasked = [FORM, PARTS, "text/plain", "Text/PLAIN", "\ttext/plain ;charset=UTF-8", FORM + "; charset=UTF-8", PARTS + "; boundary=a-b_1",
+               "text/plain;", "text/plain;" + "a" * 117]
+    asked = ["", "application/json", "text/html", "text/plain2", "text/plain, text/plain", "text/plain charset=UTF-8", "text /plain",
+             "application/json; a=text/plain", PARTS + '; boundary="a"', "text/plain;a=(b)", "text/plain;a=b:c", "text/plain;a\n",
+             "text/plain;\x7f", "text/plain;" + "a" * 118, "text/pla\u0131n", "multipart/form-data\u00a0"]
+    # WHEN each is judged beside a header that always needs permission
+    found = {value: _needs_permission({"x-client": "web", "content-type": value}) for value in unasked + asked}
+    # THEN only the plain ones need none
+    assert found == {**dict.fromkeys(unasked, ["x-client"]), **dict.fromkeys(asked, ["content-type", "x-client"])}, \
+        "the type counts without its parameters, but unsafe or long values still need permission"
+
+
 NEVER = ["Cookie", "Cookie2", "Authorization", "Host", "Origin", "Referer", "User-Agent", "Proxy-Authorization", "Proxy-Connection",
          "Sec-Fetch-Site", "Sec-Ch-Ua", "Access-Control-Request-Method", "Access-Control-Allow-Origin", "Forwarded", "X-Forwarded-For",
          "X-Forwarded-Host", "X-Real-IP", "Connection", "Keep-Alive", "Content-Length", "Transfer-Encoding", "Upgrade", "TE", "Trailer",
@@ -440,7 +467,8 @@ fetch('%s/plain')%s""" % (json.dumps(headers), site, site, site, SHOW)
 
 
 CHANGES = ["{method:'%s',body:'x=1'}" % method for method in ("POST", "PUT", "PATCH", "DELETE")] + [
-    "{method:'%s'}" % method for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT")]
+    "{method:'%s'}" % method for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT")] + [
+    "{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}}"]
 
 
 @native_supported
@@ -450,9 +478,13 @@ def test_request_with_a_body_or_a_changing_method_never_leaves(monkeypatch, site
     script = "".join("fetch('%s/%d',%s)%s" % (site, index, options, SHOW) for index, options in enumerate(CHANGES))
     permit = answer(b"ok", GRANT, "Access-Control-Allow-Methods: POST, PUT, PATCH, DELETE, OPTIONS")
     # WHEN the real engine and the real client run it
-    found = wire(monkeypatch, script, {"%s/%d" % (site, index): permit for index in range(len(CHANGES))})
-    # THEN nothing leaves but the request for the page
-    assert found == ("failed;" * len(CHANGES), [], 1), "a conversion must never change data on a server"
+    server, receipt, markdown = visit(monkeypatch, script, {"%s/%d" % (site, index): permit for index in range(len(CHANGES))})
+    acquisition = receipt["acquisition"]
+    # THEN nothing leaves but the request for the page, not even a question, and the receipt names each attempt as before
+    assert (readable_markdown(markdown), server.sent[1:], acquisition["counts"]["requests"], "post" in acquisition,
+            {error["category"] for error in acquisition["errors"]}, acquisition["error_count"]) == (
+        "failed;" * len(CHANGES) + "\n", [], 1, False, {"request_options_unsupported"}, len(CHANGES)), \
+        "a conversion must never change data on a server"
 
 
 @native_supported
@@ -588,3 +620,43 @@ def test_engine_that_cannot_be_trusted_refuses_a_readable_page(monkeypatch, fail
     code, receipt, markdown = htmlurl._run_url(A + "/", render_js="always", body_only=True)
     # THEN the page is refused under the public name of that failure
     assert (code, receipt["reason"], markdown) == (1, reason, ""), "a failed engine must not pass for a page without scripts"
+
+
+def named_requests(monkeypatch, **options):
+    """Convert a page that sends every kind of request; return the exit code, what the page read and each request's client name."""
+    linked = "<link rel=stylesheet href=/s.css><script src=/app.js></script><script type=module src=/m.js></script>"
+    after = "<main><h1>Fares</h1><p></p></main><script>document.querySelector('p').textContent=navigator.userAgent</script>"
+    leaves = ("fetch('%s/d',{headers:{'X-Client':'web'}}).then(()=>fetch('/h',{method:'HEAD'})).then(()=>fetch('/p',{method:'POST',body:'a'}))"
+              ".then(()=>{location='/next'})" % B)
+    html, script, style = b"text/html", b"text/javascript", b"text/css"
+    answers = {A + "/": (hop("/start"), html), A + "/start": (answer(linked.encode()), html), A + "/s.css": (answer(b"p{}"), style),
+               A + "/app.js": (answer(b"1"), script), A + "/m.js": (answer(leaves.encode()), script), ("OPTIONS", B + "/d"): (PERMIT, html),
+               B + "/d": (OPEN, html), A + "/h": (answer(b"", "Content-Length: 5", length=False), html), A + "/next": (answer(after.encode()), html)}
+    server = Server(monkeypatch, {name: reply.replace(b"text/plain", kind) for name, (reply, kind) in answers.items()})
+    code, _, markdown = htmlurl._run_url(A + "/", render_js="always", fetch_css=True, allow_post=True, body_only=True, **options)
+    return code, readable_markdown(markdown), sorted((method, url, headers["user-agent"]) for method, url, headers in server.sent)
+
+
+@native_supported
+def test_every_request_and_the_page_itself_name_the_same_client(monkeypatch):
+    # GIVEN the default name and three of the user, one longer than any browser sends
+    names = {"default": ({}, "Mozilla/5.0 (compatible; BrewDoc/%s)" % ".".join(__version__.split(".")[:2])), "own": ({"user_agent": "Ferry (plan; 1.0)"}, "Ferry (plan; 1.0)"),
+             "spaces around it": ({"user_agent": "  Ferry (plan)  "}, "Ferry (plan)"), "long": ({"user_agent": "Ferry/" + "x" * 5000}, "Ferry/" + "x" * 5000)}
+    # WHEN a page redirects, loads a style and scripts, asks another site, sends a POST and opens a second page
+    found = {name: named_requests(monkeypatch, **options) for name, (options, _) in names.items()}
+    # THEN each request carries the name and the script of the second page reads it
+    assert found == {name: (0, "# Fares\n\n%s\n" % agent, sorted((method, url, agent) for method, url in (
+        ("GET", A + "/"), ("GET", A + "/start"), ("GET", A + "/s.css"), ("GET", A + "/app.js"), ("GET", A + "/m.js"),
+        ("OPTIONS", B + "/d"), ("GET", B + "/d"), ("HEAD", A + "/h"), ("POST", A + "/p"), ("GET", A + "/next")))) for name, (_, agent) in names.items()}, \
+        "a server and a page must never see two names in one conversion"
+
+
+def test_client_name_that_could_write_another_header_is_refused_before_any_request(monkeypatch):
+    # GIVEN names with breaks, also a folded one and a NUL that Python's HTTP client writes, or without any letter
+    server, names = Server(monkeypatch, {}), ["", "  ", "a\r\nX: 1", "a\nX: 1", "a\r\n X: 1", "a\n\tX: 1", "a\n", "a\0", "\x7f", "\u00e9", b"a"]
+    # WHEN each is given for a page
+    found = [(code, receipt["reason"], receipt["acquisition"]["refusal_stage"]) for code, receipt, _ in (
+        htmlurl._run_url(A + "/", user_agent=name) for name in names)]
+    # THEN nothing is sent
+    assert (found, server.sent) == ([(1, "user_agent must be printable ASCII text", "options")] * len(names), []), \
+        "a client name must never reach the wire with a line break"

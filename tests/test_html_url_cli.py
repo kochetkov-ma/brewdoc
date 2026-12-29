@@ -36,6 +36,7 @@ def _record_url_results(monkeypatch):
 
 
 NOT_BOTH = "--url cannot be combined with a local document or --self-check"
+NO_NAME = "argument --user-agent: must be printable ASCII text and not empty"
 WRONG_MODES = {
     "address-and-file": (["page.html", "--url", URL], NOT_BOTH),
     "address-and-check": (["--self-check", "--url", URL], NOT_BOTH),
@@ -47,6 +48,13 @@ WRONG_MODES = {
                            "argument --no-render-js: not allowed with argument --render-js"),
     "scripts-off-and-on": (["--url", URL, "--no-render-js", "--render-js"],
                            "argument --render-js: not allowed with argument --no-render-js"),
+    "post-without-address": (["--allow-post"], "--allow-post requires --url"),
+    "post-with-scripts-never": (["--url", URL, "--render-js", "never", "--allow-post"], "--allow-post needs page scripts"),
+    "post-without-scripts": (["--url", URL, "--allow-post", "--no-render-js"], "--allow-post needs page scripts"),
+    "name-without-address": (["--user-agent", "Ferry/1.0"], "--user-agent requires --url"),
+    "name-only-spaces": (["--url", URL, "--user-agent", "  "], NO_NAME),
+    "name-line-break": (["--url", URL, "--user-agent", "Ferry\r\nCookie: a=b"], NO_NAME),
+    "name-other-letters": (["--url", URL, "--user-agent", "Паром/1.0"], NO_NAME),
     "unknown-mode": (["--url", URL, "--render-js", "bogus"],
                      "argument --render-js: invalid choice: bogus (choose from auto, always, never)"),
 }
@@ -77,6 +85,12 @@ MODES = {
     ("--render-js", "auto"): {"render_js": "auto"},
     ("--render-js", "always"): {"render_js": "always"},
     ("--render-js", "never"): {"render_js": None},
+    ("--allow-post",): {"render_js": "implicit", "allow_post": True},
+    ("--render-js", "auto", "--allow-post"): {"render_js": "auto", "allow_post": True},
+    ("--user-agent", "Ferry/1.0 (plan; +https://example.com/)"): {
+        "render_js": "implicit", "user_agent": "Ferry/1.0 (plan; +https://example.com/)"},
+    ("--user-agent=-", "--render-js", "never"): {"render_js": None, "user_agent": "-"},
+    ("--user-agent", "x" * 5000, "--allow-post"): {"render_js": "implicit", "user_agent": "x" * 5000, "allow_post": True},
     ("--no-links",): {"render_js": "implicit", "links": False},
     ("--article",): {"render_js": "implicit", "article": True},
     ("--body-only", "--fetch-css"): {"render_js": "implicit", "body_only": True, "fetch_css": True},
@@ -93,7 +107,8 @@ def test_url_cli_forwards_its_options_and_prints_exact_receipt_then_unicode(monk
         calls.clear()
         found[flags] = (cli.main(["--url", URL, *flags]), calls.copy(), capsys.readouterr().out)
     # THEN it is forwarded once and stdout preserves the exact result
-    options = {"timeout": 30.0, "sheets": None, "artifact_outputs": None, "article": False, "body_only": False, "links": True}
+    options = {"timeout": 30.0, "sheets": None, "artifact_outputs": None, "article": False, "body_only": False, "links": True,
+               "fetch_css": False, "allow_post": False, "user_agent": None}
     printed = json.dumps(RECEIPT, ensure_ascii=True, sort_keys=True) + "\n" + MARKDOWN
     assert found == {flags: (0, [(URL, None, options | changed)], printed) for flags, changed in MODES.items()}, \
         "URL CLI must preserve Unicode and the acquisition receipt"

@@ -125,7 +125,7 @@ def test_post_redirect_is_hard_before_reading_a_truncated_entity(monkeypatch):
     # WHEN the guarded HTTP boundary receives a POST redirect with a truncated entity.
     with pytest.raises(htmlurl.URLPolicyError) as refused:
         htmlurl._request("https://fixture.test/search", time.monotonic() + 10,
-                         "*/*", search_body=b"original query")
+                         "*/*", method="POST", body=b"original query")
     # THEN known redirect policy wins without body reads, replay or leaked ownership.
     assert type(refused.value) is htmlurl.URLPolicyError, "a body-framing fault must not replace the known hard POST redirect refusal"
     assert (requests, reads, socket_stub.closed, [owned.is_alive() for owned in timers]) == (
@@ -238,7 +238,7 @@ FULL, SENT = 32 * 1048576, len(BODY.encode())
 def test_search_counts_against_the_shared_limits_of_the_page(budget, left, reply, expected, trusted_search_key, monkeypatch):
     # GIVEN what a page has used up already, and the time that is left
     calls = []
-    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: (calls.append(options["search_body"]), {
+    monkeypatch.setattr(htmlurl, "_request", lambda *args, **options: (calls.append(options["body"]), {
         "status": 200, "headers": (), "entity": reply, "body": reply})[1])
     shared = dict(zip(("accepted_requests", "decoded_bytes"), budget))
     # WHEN it searches
@@ -346,7 +346,7 @@ def test_search_post_requires_explicit_javascript(flags, expected, trusted_searc
     calls = []
 
     def request(url, *args, **options):
-        calls.append((url, options.get("search_body")))
+        calls.append((url, options.get("body")))
         return replies[url]
 
     def render(source, url, acquire, deadline, **options):

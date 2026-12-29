@@ -102,10 +102,11 @@
     installBrowser();
   }
 
-  globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern) => {
+  globalThis.__smallBoot = (url, locationJSON, targetsJSON, pattern, userAgent, mayPost) => {
     if (parseState !== 'ready') failParsing(new Error('initial parser view is not ready'));
     const view = parsedView;
     parsedView = undefined;
+    allowPost = !!mayPost;
     const storageQuota = { bytes: 0, keys: 0, used: false };
     installStorage('localStorage', storageQuota);
     installStorage('sessionStorage', storageQuota);
@@ -213,7 +214,7 @@
       });
     };
     // A beacon has no answer, so none is sent and the page goes on.
-    globalThis.navigator = { userAgent: 'brewdoc QuickJS-ng', language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
+    globalThis.navigator = { userAgent, language: 'en-US', cookieEnabled: false, onLine: true, sendBeacon: () => true, javaEnabled: () => false };
     globalThis.innerWidth = 1024;
     if (pageDocument.documentElement)
       defineProperty(pageDocument.documentElement, 'clientWidth', { get: () => hostGlobal.innerWidth });
@@ -240,12 +241,12 @@
     globalThis.Headers = Headers;
     globalThis.Response = Response;
     globalThis.queueMicrotask = callback => promiseThen(promiseResolve(), callback);
-    globalThis.setTimeout = (callback, delay, ...args) => setTimer(callback, delay, false, args);
-    globalThis.setInterval = (callback, delay, ...args) => setTimer(callback, delay, true, args);
-    globalThis.clearTimeout = id => timers.delete(id);
+    globalThis.setTimeout = (callback, delay, ...args) => pageTimer(callback, delay, false, args);
+    globalThis.setInterval = (callback, delay, ...args) => pageTimer(callback, delay, true, args);
+    globalThis.clearTimeout = id => { if (timers.get(id)?.page) timers.delete(id); };
     globalThis.clearInterval = globalThis.clearTimeout;
     // Frames are due at once so one always runs on the next pump pass, which never waits for them.
-    globalThis.requestAnimationFrame = callback => setTimer(callback, 0, false, [clock], true);
+    globalThis.requestAnimationFrame = callback => pageTimer(callback, 0, false, [clock], true);
     globalThis.cancelAnimationFrame = globalThis.clearTimeout;
     const pageDate = function Date(...args) {
       const given = args.length ? args : [born + readClock()];
@@ -259,7 +260,7 @@
     defineProperty(hostGlobal, 'performance', { configurable: true, writable: true, value: { now: readClock, timeOrigin: born } });
     globalThis.requestIdleCallback = callback => {
       if (typeof callback !== 'function') throw new NativeTypeError('idle callback required');
-      return setTimer(() => {
+      return pageTimer(() => {
         const end = clock + 50;
         callback({ didTimeout: false, timeRemaining: () => Math.max(0, end - readClock()) });
       });
@@ -304,26 +305,23 @@
       }
       send(body = null) {
         if (this.readyState !== 1) throw new TypeError('XHR not opened');
-        const post = String(this.method).toUpperCase() === 'POST';
-        const credentials = this.withCredentials;
-        if (post && (typeof body !== 'string' || credentials !== false)) {
+        const credentials = this.withCredentials, search = String(this.method).toUpperCase() === 'POST' && !allowPost;
+        if (search && (typeof body !== 'string' || credentials !== false)) {
           note('request_method', 'POST', here());
           errors.push({ category: 'request_options_unsupported' });
           throw new TypeError('request_options_unsupported');
         }
         if (['GET', 'HEAD'].includes(String(this.method).toUpperCase())) body = null;  // As in browsers, none is sent.
-        if (!post && body !== null) throw new TypeError('only opened bodyless XHR supported');
-        if (post && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
+        if (search && entries(this.headers).some(([, value]) => typeof value !== 'string')) {
           note('request_header', '', here());
           errors.push({ category: 'request_headers_unsupported' });
           throw new TypeError('request_headers_unsupported');
         }
         this.controller = new AbortController();
-        const timeout = this.timeout > 0 ? setTimeout(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
+        const timeout = this.timeout > 0 ? setTimer(() => { this.timedOut = true; this.abort(); }, this.timeout) : null;
         const responseText = promiseThen(
           fetch(this.#url, { method: this.method, headers: this.headers, signal: this.controller.signal,
-            credentials: !post && credentials ? 'include' : 'same-origin',
-            ...(post ? { body } : {}) }, post ? { with_credentials: credentials,
+            credentials: !search && credentials ? 'include' : 'same-origin', body }, search ? { with_credentials: credentials,
               headers_conflict: this.#headersConflict } : null, this.#base), response => {
             this.status = response.status; this.responseURL = response.url;
             this.responseHeaders = response.headers; this.change(2);
@@ -348,7 +346,7 @@
             this.status = 0; this.change(4);
             this.emit(this.timedOut ? 'timeout' : reason.name === 'AbortError' ? 'abort' : 'error');
             this.emit('loadend');
-          }), () => clearTimeout(timeout));
+          }), () => timers.delete(timeout));
       }
       abort() { this.controller?.abort(); }
     };

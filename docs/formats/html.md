@@ -94,6 +94,7 @@ body content outside the selected article or main subtree and navigation inside 
 - `--article` still drops a row of products without prices or of articles that belongs to the content when it looks like teasers and stands below a longer text in paragraphs. The receipt then counts it among the blocks left out.
 - `--article` keeps related products with a price and teasers with a longer text of their own below an article.
 - `--article` still drops a block of real content whose whole class is a furniture word, such as `class="social"` on a portfolio entry.
+- A table of nearly 100,000 cells that each leave a tag open, such as `<td><b>x`, takes several seconds.
 - `--article` can still drop text that stands outside a large `<main>` or `<article>`. Look at `article_share` and convert the page without `--article` when text is missing.
 
 ## Exact rules

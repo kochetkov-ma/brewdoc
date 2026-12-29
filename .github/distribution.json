@@ -100,30 +100,32 @@
     "macos": "Ad hoc build signature; no Developer ID signing or notarization",
     "linux": "Archive SHA-256 checksums; no detached publisher signature"
   },
-  "release_notes_version": "0.14.0",
-  "release_pr": 113,
+  "release_notes_version": "0.15.0",
+  "release_pr": 115,
   "release_features": [
-    "**The gain on web pages that need scripts is not proved.** On 60 new pages, drawn by lot and hidden from the developer, a candidate of 0.14.0 finds 128 of 300 facts, 0.13.0 finds 113. 3 pages are better, none is worse, but all 3 run one program that we knew, and our rule asks for 6. On the 60 known pages of our live comparison both versions find the same: 109 of 109 facts on static, 104 of 112 on mixed and 67 of 112 on script pages. [Results](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/benchmarks.md#which-tool-finds-the-facts-on-live-web-pages).",
-    "Then we fixed more defects. On recordings of these pages, with up to 120 seconds for scripts instead of 12, 0.14.0 finds 155 of 300 facts, 0.13.0 finds 121. 15 of the 155 need start pages that we added to 7 recordings later. Expect less on others.",
-    "**Changed:** more web pages start their scripts: those that show only a `<title>` in the body, text for screen readers or a `<noscript>` text of the head, and those with a short main section that has a part marked `aria-busy`. If something may still be missing, the result is `partial`. [When scripts run](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web-javascript.md#when-scripts-run).",
-    "**Changed:** if a script sends an almost empty page to another address of the same site, BrewDoc follows it, also if the page has only this script, and from `example.org` to `www.example.org` or back. If that address shows only a login, an error, a notice or under 300 characters without the words of the first page, you keep those words, as `partial`. [Redirects](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web.md#redirects).",
-    "**Changed:** scripts write numbers, percent and common currencies in 26 languages as browsers do, such as `1.234,50 €` in German. Dates and other currencies keep a clear form such as `2026-12-28`, and the page is marked `partial`. [Other languages](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/web-script-reference.md#other-languages).",
-    "**Changed:** `--article` keeps blocks of linked pictures or headings unless they follow a longer text. On 414 and 366 test pages no page loses over half of its text any more. In 0.13.0 it was 4 of the 414, two of them without a mark. In return precision falls by 0.001 to 0.002. Our goal of 0.87 is still missed.",
-    "**Changed:** pages nested far too deeply are refused at once. Before, some ended BrewDoc without a message or ran far past `--timeout`. The bot check of BunkerWeb is refused by name, no longer converted.",
-    "**Limit:** pages that get their content by sending data (POST) and pages that need a whole browser still fail or lose a part. [Tools that read more of them](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/docs/comparison.md).",
-    "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.14.0/CHANGELOG.md)."
+    "**Changed:** BrewDoc now calls itself `Mozilla/5.0 (compatible; BrewDoc/0.15)`, also in scripts. In 0.14.0 it was `brewdoc URL acquisition`, in scripts `brewdoc QuickJS-ng`. A site can answer the new name differently.",
+    "**Changed:** an empty page whose only script sets a cookie and loads the page again is loaded once more with this cookie, if the script has one of two known forms. 0.14.0 refused such pages. The cookie goes only to that site and is not stored. The receipt names it in `reload_cookie`. `--no-render-js` switches this off. [Details](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/docs/web-script-reference.md#a-page-that-only-sets-a-cookie).",
+    "**Changed:** a page may run 600 timers, and 400 may wait. In 0.14.0 both limits were 200. If a 601st is due, you get the page as it is, in 0.14.0 an earlier state such as the page as loaded, both as `partial`. A page without text is refused. After 200, text shown only briefly can be missed. [When the capture ends](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/docs/web-javascript.md#when-the-capture-ends).",
+    "**Limit:** PUT, PATCH and DELETE requests, logins and pages that need a whole browser are still not possible. [Tools that read more of them](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/docs/comparison.md).",
+    "`--allow-post` lets page scripts send POST requests, which some pages need to get their content. It is off by default. **The scripts can then change something on a server, such as an order or a vote, and send data to any public site.** BrewDoc does not check what a POST does, and two runs send it twice. No login and no cookie is added. [Read this first](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/docs/web-script-reference.md#post-requests).",
+    "Each POST goes out once per run. A page that repeats one after its answer gets the first answer again, as `partial`. The receipt says in `acquisition.post` how many were sent and to which hosts and paths, never what they held.",
+    "On six live pages that load content by POST, BrewDoc finds 18 of 31 facts with `--allow-post` and 5 without. On five other pages it finds 12 of 25 without the option, 0.14.0 finds none. Four of the eleven stay at 0. We chose these pages and developed with them, so expect less on others. [Results](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/benchmarks/results/0.15.0/README.md).",
+    "`--user-agent TEXT` sets the name that servers and page scripts see. [The name that sites see](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/docs/web.md#the-name-that-sites-see).",
+    "All changes are in [CHANGELOG.md](https://github.com/kochetkov-ma/brewdoc/blob/v0.15.0/CHANGELOG.md)."
   ],
   "release_fixes": [
-    "`--url`: pages built with Vue and similar tools no longer fail when their scripts mark the `style` of an element.",
-    "`--url`: script files that the server labels with a wrong type, such as `text/plain`, run as in browsers.",
-    "`--url`: a script request to a refused address, such as another port, no longer refuses the page. The result is `partial`.",
-    "`--url`: addresses with `/../` are resolved as in browsers, and the label `charset=utf-8,gbk` no longer refuses a page.",
-    "On Python 3.14 and 3.15 links that end in an empty `#` or `?` come out as on 3.12. On every version a link to `?` alone leads to the page without its query, as in a browser.",
-    "`--url`: an `Authorization` header without a value, such as `Bearer null`, no longer stops the request of a script.",
-    "`--url`: if a script of an empty page opens another site, `reason` names that site.",
-    "`--url`: pages that need up to 5,000 promise jobs no longer fail at 2,000."
+    "`--url`: requests of scripts with the content type of a form or plain text go to another site without asking it for permission first, as in browsers.",
+    "`--url`: a script that sets `src` of a picture outside the page to a `data:` address now gets the event `error`, so it goes on if it handles that. In 0.14.0 it got no event.",
+    "`--url`: `FormData` keeps the file name given to `append` and holds an empty file for an empty file field.",
+    "`--url`: scripts can read the data of their own `Request`, for example with `text()` or `json()`, also from a copy of it.",
+    "`--url`: a PUT, PATCH or DELETE with data by `XMLHttpRequest` is still not sent, but the receipt now names it.",
+    "Pages with hundreds of thousands of table cells outside a table convert faster: a made-up 8 MB page with 1.3 million took 2 seconds instead of 18.",
+    "If the value of an option starts with `-`, the error says how to write it: `--sheet=-value`."
   ],
-  "release_examples": [],
+  "release_examples": [
+    "brewdoc --url https://example.com/ --allow-post --out page.md",
+    "brewdoc --url https://example.com/ --user-agent \"My reader/1.0\" --out page.md"
+  ],
   "releases": {
     "0.2.0": {
       "source_sha": "dc1f0c7fdedeec024840127ed989e1f58416762a",

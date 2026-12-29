@@ -1,5 +1,8 @@
 """Exercise an installed native worker without network access or sibling fixtures."""
 
+import hashlib
+import http.client
+import io
 import json
 import platform
 import signal
@@ -21,6 +24,9 @@ pytestmark = pytest.mark.skipif(
 )
 PAGE = "https://fixture.test/catalog"
 PRICE = "https://fixture.test/items/price"
+SEAT = b'{"seat":"window"}'
+# The largest body that may leave, and different in every part, so a lost or swapped piece on the way shows.
+LARGEST = "".join("%08d" % part for part in range(131072)).encode()
 # A refused worker exits by itself or, on a busy host, through the parent's own cancellation.
 STOPPED = (0, 0x42524443 if sys.platform == "win32" else -signal.SIGKILL)
 # Freed at once: only the peak of the process that runs it stays above the worker limit.
@@ -49,6 +55,22 @@ print(json.dumps([code, receipt["acquisition"]["capture_status"], markdown]))
 """
 ENGINE = {"name": "quickjs-ng", "version": {"Windows": "0.18.0"}.get(platform.system(), "0.18.0.2"),
           "dom_name": "linkedom", "dom_version": "0.18.14"}
+
+
+class Stream:
+    """Take the place of a socket: keep what is sent and give one answer."""
+
+    def __init__(self, answer):
+        self.answer, self.sent = answer, bytearray()
+
+    def sendall(self, data):
+        self.sent += data
+
+    def makefile(self, mode):
+        return io.BufferedReader(io.BytesIO(self.answer))
+
+    def close(self):
+        """The answer ends by itself."""
 
 
 def _serve(monkeypatch, script):
@@ -91,9 +113,46 @@ def test_native_worker_renders_a_delayed_price_after_routing(
     ), "The worker must retain the route, callback and price in the same capture."
 
 
+@pytest.mark.parametrize("flags,bodies,cause,entry,expected", [
+    ([], [], {"kind": "request_method", "name": "POST", "script_host": "fixture.test", "script_line": 1}, None, "Loading...\n"),
+    (["--allow-post"], [SEAT, LARGEST], None,
+     {"sent": 2, "not_sent": 0, "destinations": [{"host": "fixture.test", "path": "/items/price"}]}, "Seat 30 EUR, 1048576 bytes\n"),
+], ids=["default", "allow-post"])
+def test_native_worker_sends_the_post_of_a_page_only_when_allowed(monkeypatch, capsys, flags, bodies, cause, entry, expected):
+    # GIVEN a page that gets its text by a JSON POST and then sends a body of the largest allowed size
+    script = """const post=body=>fetch("/items/price",{method:"POST",headers:{"Content-Type":"application/json"},body}).then(r=>r.text());
+        const largest=Array.from({length:131072},(_,part)=>String(part).padStart(8,"0")).join("");
+        post(JSON.stringify({seat:"window"})).then(text=>post(largest).then(()=>{
+            document.getElementById("offer").textContent=text+", "+largest.length+" bytes"}))"""
+    answers = {PAGE: (b"text/html", b'<main><p id="offer">Loading...</p></main><script>%s</script>' % script.encode()),
+               PRICE: (b"text/plain", b"Seat 30 EUR")}
+    streams = []
+
+    def connect(url, *_):
+        connection = http.client.HTTPConnection("fixture.test")
+        connection.sock = Stream(b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\nConnection: close\r\n\r\n%s" % answers[url])
+        streams.append(connection.sock)
+        return connection
+
+    monkeypatch.setattr(htmlurl, "_dns_lookup", lambda *_: ("93.184.216.34",))
+    monkeypatch.setattr(htmlurl, "_connect", connect)
+    assert streams == [], "The transport starts unused."
+    # WHEN the CLI converts the page with or without the permission
+    code = cli.main(["--url", PAGE, "--body-only", *flags])
+    line, _, body = capsys.readouterr().out.partition("\n")
+    acquisition = json.loads(line)["acquisition"]
+    sent = [bytes(stream.sent).partition(b"\r\n\r\n") for stream in streams]
+    # THEN each body leaves once and whole and the receipt names its place, or the script asks in vain and nothing leaves
+    assert (code, [(head.split(b"\r\n")[0], hashlib.sha256(left).hexdigest()) for head, _, left in sent],
+            acquisition["first_cause"], acquisition.get("post"), readable_projection(body)) == (
+        0, [(b"GET /catalog HTTP/1.1", hashlib.sha256(b"").hexdigest()),
+            *((b"POST /items/price HTTP/1.1", hashlib.sha256(left).hexdigest()) for left in bodies)], cause, entry, expected,
+    ), "Only the permission may let the installed worker hand over a POST, with every byte of its body."
+
+
 @pytest.mark.parametrize("fault,expected", [
     ('document.write("x".repeat(8*1024*1024+1))', (1, "refused", "javascript", None, "", True)),
-    ("for(let n=0;n<201;n++)setTimeout(()=>{},10000)",
+    ("for(let n=0;n<401;n++)setTimeout(()=>{},10000)",
      (0, "partial", None, "initial_html_timer_fallback", "Loading...\n", False)),
 ], ids=["hard-violation", "page-limit"])
 def test_native_worker_reaps_a_runaway_script_after_a_caught_fault(monkeypatch, tmp_path, fault, expected):

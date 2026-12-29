@@ -2,14 +2,14 @@
 
 These are all sizes, counts and times at which BrewDoc stops, so that one bad file cannot block your computer.
 
-A value on this page is still allowed, the next larger one is not. MiB means 1,048,576 bytes, KiB 1,024 bytes.
+The values themselves are still allowed. MiB means 1,048,576 bytes, KiB 1,024.
 
 ## Every file
 
 - A document above a limit is refused, and the reason names the limit. BrewDoc never cuts a document in silence.
 - Exceptions are named in the output: a web page may end as [`partial`](web.md#did-i-get-everything), and the [inspection report](receipt.md#inspection-report) lists what it could not read.
 - PDF, Markdown and text files may have any size. Large ones need more memory and time. What a PDF unpacks is [limited](#pdf).
-- These limits do not cap the memory of the program. A file below them can still need several hundred MiB.
+- These limits do not cap memory. A file below them can still need several hundred MiB.
 
 ## PDF
 
@@ -108,11 +108,15 @@ Tables in `.odt` and `.odp`:
 | All answers together, also broken ones | 32 MiB |
 | Headers and chunk sizes of one answer | 256 KiB |
 | Headers of one [request of a script](web-script-reference.md#requests-of-scripts) | 16 KiB |
-| Requests, with [CORS questions](web-script-reference.md#requests-of-scripts) | 150 |
+| Requests, with CORS questions | 150 |
+| Of these, POSTs with [`--allow-post`](web-script-reference.md#post-requests) and their CORS questions | 75 |
+| Data of one such POST | 1 MiB |
 | Redirects | 10 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
+
+A POST above a limit for number, size or headers fails alone. After 32 MiB in total the next GET refuses the page. When the time is over, [the page is taken as it is](web-javascript.md#what-happens-when-something-fails).
 
 ## Scripts
 
@@ -126,12 +130,12 @@ Tables in `.odt` and `.odp`:
 | Memory of the engine process | 448 MiB |
 | Stack for nested calls, enough for several thousand. A deeper call gets a `RangeError`, as in a browser | 8 MiB |
 | Promise jobs | 5,000 |
-| Timers that ran | 200 |
-| Timers waiting at the same time | 200 |
+| Timers that ran | 600 |
+| Timers waiting at the same time | 400 |
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-One huge built-in operation, such as sorting a giant list of long texts, does not end at the limit of its step. Only the total wait ends it, with the page as loaded, or the 45 s of the engine process, with a refusal.
+One huge built-in operation, such as sorting a giant list, does not end at the limit of its step. The total wait ends it with the page as loaded, or the 45 s of the engine process with a refusal.
 
 ## Inspection report
 
