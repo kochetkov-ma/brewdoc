@@ -11,7 +11,7 @@ import pytest
 import brewdoc
 from brewdoc import _inspection_common, _inspection_mail, _inspection_workbook
 from brewdoc import _pdf_columns, _pdf_filters, _pdf_forms, _pdf_tables
-from brewdoc import _urlcss, _urljs, _urlpolicy, common, eml, epub, htmljs, htmltext
+from brewdoc import _urlcookie, _urlcss, _urljs, _urlpolicy, common, eml, epub, htmljs, htmltext
 from brewdoc import htmlurl, odf, pdf, sheets
 from brewdoc._urljs import native
 from brewdoc._vendor import pdfplumber
@@ -121,7 +121,7 @@ LIMITS = {
     "Web addresses": [size(_urlpolicy._BODY_LIMIT), size(htmlurl._AGGREGATE_LIMIT), size(htmlurl._AGGREGATE_LIMIT),
                       size(htmlurl._LINE_LIMIT), size(_urlpolicy._HEADER_LIMIT), number(htmlurl._REQUEST_LIMIT),
                       number(htmlurl.POST_REQUEST_LIMIT), size(_urljs.POST_BODY_LIMIT), "%d s" % htmlurl._POST_SECONDS,
-                      number(htmlurl._REDIRECT_LIMIT), size(_urlcss.MAX_CSS), "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
+                      number(htmlurl._REDIRECT_LIMIT), number(_urlcookie.COOKIE_LIMIT), number(_urlcookie.COOKIE_BYTES), size(_urlcss.MAX_CSS), "%d s" % htmlurl._CONNECT_LIMIT, "%d s" % htmlurl._DEFAULT_TIMEOUT],
     # The engine keeps its other limits inside expressions; those rows are checked by the tests of the engine.
     "Scripts": ["%d s, or half of `--timeout`" % htmlurl._SOFT_WINDOW, "%d s" % _urljs.STEP_SECONDS, "45 s",
                 size(htmljs.BYTE_LIMIT), size(_urljs.HEAP_LIMIT), size(_urljs.PROCESS_LIMIT), size(_urljs.SCRIPT_STACK),

@@ -113,6 +113,8 @@ Tables in `.odt` and `.odp`:
 | Data of one such POST | 1 MiB |
 | Wait for a POST, at most 1/6 of the total wait, for all 1/3 | 5 s |
 | Redirects | 10 |
+| Cookies held at once. One more drops the oldest | 100 |
+| Bytes of one cookie, name and value | 4,096 |
 | Style sheets with `--fetch-css`, together | 64 KiB |
 | Time to connect | 10 s |
 | Total wait, changed with `--timeout` | 30 s |
@@ -130,7 +132,7 @@ A POST above a limit fails alone. After 32 MiB the next GET refuses the page. Wh
 | Memory for scripts | 384 MiB |
 | Memory of the engine process | 768 MiB |
 | Stack for nested calls, enough for several thousand. A deeper call gets a `RangeError`, as in a browser | 8 MiB |
-| Promise jobs | 5,000 |
+| Promise jobs and messages | 5,000 |
 | Timers that ran | 600 |
 | Timers waiting at the same time | 400 |
 | Stored keys | 200 |
@@ -138,7 +140,9 @@ A POST above a limit fails alone. After 32 MiB the next GET refuses the page. Wh
 
 One huge built-in operation, such as sorting a giant list, does not end at the limit of its step. The total wait ends it with the page as loaded, or the 45 s of the engine process with a refusal.
 
-A container with less memory than the engine process may use can end that process. BrewDoc then refuses the page.
+A container with less memory than the engine process may use can kill it. BrewDoc then refuses the page.
+
+Between two requests, the last 1,000 cookies that scripts write count, or 1 MiB.
 
 ## Inspection report
 

@@ -129,7 +129,7 @@ Any other `category` is the step that refused, such as `dns` or `resource`.
 |---|---|
 | One script has an error | The other scripts run on. `partial` |
 | A script file or data request fails, or a data answer is above 8 MiB | The page continues without it. `partial` |
-| A page limit is reached: script size, waiting timers, promise jobs, storage, memory | The original page. `partial`, see the kinds below |
+| A page limit is reached: script size, waiting timers, promise jobs and messages, storage, memory | The original page, or the earlier state of an empty page as below. `partial` |
 | Time is over, or a 601st timer is due | The page as it is, or the original page if the engine does not answer. `partial` |
 | A script clears the content it should fill | The original page. `partial` |
 | With `--render-js always`, scripts take text from a main section of 300 characters or more | [The original page](#which-page-wins). `partial` |
@@ -154,7 +154,7 @@ A limit, or an error that the page does not catch, gives `partial` or a refusal.
 - `initial_html_timeout_fallback`: The original page, because the engine did not answer in time
 - `initial_html_heap_fallback`: The original page, because scripts used up their memory
 - `initial_html_timer_fallback`: The original page, because of too many waiting timers
-- `initial_html_job_fallback`: The original page, because of too many promise jobs
+- `initial_html_job_fallback`: The original page, because of too many promise jobs and messages
 - `initial_html_storage_fallback`: The original page, because scripts stored too much
 - `initial_html_script_size_fallback`: The original page, because its scripts are too large
 - `initial_html_dom_fallback`: The original page, because scripts changed the page in a way that cannot be read safely

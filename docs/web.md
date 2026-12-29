@@ -23,7 +23,7 @@ Only here BrewDoc uses the network. How content prints is on the page of its [fo
 | `--no-render-js` | Never runs scripts |
 | `--no-allow-post` | Scripts send no POST. Content can be missing |
 
-**Scripts may send data by POST, as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or cookies. Two runs send twice. `--no-allow-post` stops this. [Details](web-script-reference.md#post-requests)
+**Scripts may send data by POST, as in a browser.** They can change something on a server, such as an order or a vote, and send data to any public site, trackers too, without your login or browser cookies. Two runs send twice. `--no-allow-post` stops this. [Details](web-script-reference.md#post-requests)
 
 They run in a built-in engine: [how it works](web-javascript.md), [its functions](web-script-reference.md).
 
@@ -48,7 +48,7 @@ The address may point to any [supported format](formats/README.md). The type com
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A repeated address and a step from `https` to `http` are refused. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` aside) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, the result is `partial` too. An empty page that is not followed is refused, and `reason` names another site.
+BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, and so is a repeated address, unless its cookies have changed. An address that a script opens counts as a redirect if it has the same scheme and host (`www.` aside) and the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Setting `location.search` or `location.pathname` is not followed. Else the page itself is converted as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, the result is `partial` too. An empty page that is not followed is refused, and `reason` names another site.
 
 ## When a page is refused
 
@@ -75,7 +75,8 @@ BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed 
 ## What it sends and to whom
 
 - Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
-- No passwords or proxy settings of your system. No cookies, except for two known forms of [an empty page that sets one](web-script-reference.md#a-page-that-only-sets-a-cookie).
+- No passwords or proxy settings of your system. No cookies of your browser.
+- Cookies that a page sets go back only to its own site. They are never saved and end with the call. [Details](web-script-reference.md#cookies)
 - Scripts can send data to any public site. `--no-allow-post` stops that.
 - Certificates are checked with your system's trust store. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
 - A failed request is not repeated. At most 150 requests and 32 MiB, and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).
