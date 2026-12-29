@@ -156,8 +156,7 @@ def _parse(text: str, url: str, page: str) -> Cookie | None:
     host, path = _host(url), fields.get("path", "")
     domain = fields.get("domain", "").removeprefix(".").lower()
     if domain:
-        address = ":" in host or host.rpartition(".")[2].isdecimal()
-        if not _inside(host, domain) or address and domain != host:
+        if not _inside(host, domain) or host.rpartition(".")[2].isdecimal() and domain != host:
             return None
         site = _site(_host(page))
         host = domain if _inside(domain, site) else site

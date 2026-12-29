@@ -44,8 +44,12 @@ JAR = {
     "proof of a bot check": (HOME, [
         answer(HOME, "cf_clearance=1", "aws-waf-token=1", "datadome=1", "_fs_ch_st_x=1", "a=1"), write("cf_clearance=2")],
         (HOME, "include"), ("a=1", "a=1")),
+    "names like a proof": (HOME, [answer(HOME, "datadome2=1", "my_datadome=1")],
+                           (HOME, "include"), ("datadome2=1; my_datadome=1",) * 2),
     "101 cookies": (HOME, [answer(HOME, *("n%d=1" % number for number in range(101))), answer(HOME, "n1=2")],
                     (HOME, "include"), ("; ".join(["n1=2", *("n%d=1" % number for number in range(2, 101))]),) * 2),
+    "deletion in a full jar": (HOME, [answer(HOME, *("n%d=1" % number for number in range(100)), "x=; Max-Age=0")],
+                               (HOME, "include"), ("; ".join("n%d=1" % number for number in range(100)),) * 2),
     "ended cookies make room": (HOME, [answer(HOME, "a=1", "b=1; Max-Age=1", *("n%d=1; Path=/x" % number for number in range(98))),
                                        after(1), write("c=1")], (HOME, "include"), ("a=1; c=1", "a=1; c=1")),
     "letters beyond ASCII": (HOME, [write("a=à"), answer(HOME, "b=\xc3\xa9", "c=\xe9"), write("d=\ud800")],
@@ -62,6 +66,7 @@ JAR = {
                        write("c=; expires=Thu, 01-Jan-1970 00:00:00 GMT"),
                        write("d=; expires=Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)")],
                 (HOME, "include"), ("e=1", "e=1")),
+    "deleted without being held": (HOME, [answer(HOME, "a=; Max-Age=0", "b=1")], (HOME, "include"), ("b=1", "b=1")),
     "unreadable end lasts for the call": (HOME, [answer(
         HOME, "a=1; Expires=Wed, 21 Oct %s 07:28:00 GMT" % ("9" * 20), "b=1; Expires=Wed, 21 Oct %s 07:28:00 GMT" % ("9" * 900),
         "c=1; Expires=0", "d=1; Expires=soon", "e=1; Max-Age=soon", "f=1; Max-Age=", "g=1; Max-Age=\xb2", "h=1; Expires",
@@ -72,6 +77,8 @@ JAR = {
                                     ("https://api.site.test/", "include"), ("b=1", "a=1")),
     "domain reaches hosts below": (HOME, [answer(HOME, "a=1; Domain=.Site.Test", "b=1; Domain=site.test", "c=1; Domain=")],
                                    ("https://api.site.test/", "include"), ("a=1; b=1", "a=1; b=1; c=1")),
+    "spaces in attributes": (HOME, [answer(HOME, "a=1; Path = /x ; Domain = site.test ")],
+                             ("https://api.site.test/x", "include"), ("a=1", "")),
     "www page and its site": (WWW, [answer(WWW, "a=1; Domain=site.test", "b=1"), answer(HOME, "b=2")],
                               (HOME, "include"), ("a=1; b=2", "a=1; b=1")),
     "www page and a neighbour": (WWW, [answer(WWW, "a=1; Domain=site.test", "b=1; Domain=www.site.test")],
@@ -90,6 +97,9 @@ JAR = {
     "domain above the site stays below the page": (
         None, [answer("https://a.github.io/", "a=1; Domain=github.io"), answer("https://a.co.uk/", "b=1; Domain=co.uk")],
         ("https://x.a.github.io/", "include"), ("a=1", "a=1")),
+    "domain above the site from a host below": (
+        "https://shop.site.test/", [answer("https://api.shop.site.test/", "a=1; Domain=site.test")],
+        ("https://shop.site.test/", "include"), ("a=1", "a=1")),
     "neighbour under github.io": (None, [answer("https://a.github.io/", "a=1; Domain=github.io")],
                                   ("https://b.github.io/", "include"), ("", "")),
     "neighbour under co.uk": (None, [answer("https://a.co.uk/", "a=1; Domain=co.uk")],
@@ -110,6 +120,8 @@ JAR = {
     "path below another": (HOME, [answer(HOME, "a=1; Path=/docs")], ("https://site.test/docsearch", "include"), ("", "")),
     "path as sent on the wire": (HOME, [answer("https://site.test/caf\xe9/", "a=1; Path=/caf%C3%A9", "b=1")],
                                  ("https://site.test/caf\xe9/x", "include"), ("a=1; b=1", "")),
+    "path encoded by the page": (HOME, [answer(HOME, "a=1; Path=/caf%C3%A9")],
+                                 ("https://site.test/caf%C3%A9/x", "include"), ("a=1", "")),
     "path over 1,024 bytes": (DEEP, [answer(DEEP, "a=1; Path=/" + "x" * 1024)], (DEEP, "include"), ("a=1", "a=1")),
     "longest path first, then age": (DEEP, [
         answer(DEEP, "a=1; Path=/", "b=1; Path=/a/b", "c=1; Path=/a", "d=1; Path=/a/b"), answer(DEEP, "a=2; Path=/", "e=1; Path=/")],
@@ -172,13 +184,14 @@ def test_copies_share_nothing_until_changes_are_applied(monkeypatch):
     jar = _urlcookie.CookieJar(HOME)
     jar.receive(HOME, (("Set-Cookie", "a=1"), ("Set-Cookie", "b=1; Max-Age=10")), "include")
     copy = jar.copy()
-    # WHEN the copy takes an answer that deletes one cookie and adds another
+    # WHEN the copy takes an answer of another site and one of its page that deletes one cookie and adds another
+    foreign = copy.receive("https://other.test/", (("Set-Cookie", "d=1"),), "include")
     changes = copy.receive(HOME, (("Set-Cookie", "a=; Max-Age=0"), ("Set-Cookie", "c=1; Secure; HttpOnly")), "include")
     before = jar.header(HOME, "include"), copy.header(HOME, "include")
     jar.apply(changes)
     applied = jar.header(HOME, "include"), jar.count()
     monkeypatch.setattr(_urlcookie, "_now", lambda: NOW + 10)
-    # THEN the first jar changes only with `apply`, by the same records, and counts no ended cookie
-    assert (before, applied, jar.count(), changes) == (("a=1; b=1", "b=1; c=1"), ("b=1; c=1", 2), 1, (
+    # THEN the copy keeps its page, the first jar changes only with `apply`, by the same records, and counts no ended cookie
+    assert (foreign, before, applied, jar.count(), changes) == ((), ("a=1; b=1", "b=1; c=1"), ("b=1; c=1", 2), 1, (
         _urlcookie.Cookie("a", "", "site.test", False, "/", False, False, 0.0),
         _urlcookie.Cookie("c", "1", "site.test", False, "/", True, True, None))), "a copy and its jar are not separate"
