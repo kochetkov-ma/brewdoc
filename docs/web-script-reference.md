@@ -8,7 +8,7 @@ When scripts run and which page you get: [Scripts on web pages](web-javascript.m
 |---|---|
 | Scripts | Classic scripts, modules, static and dynamic imports, import maps. Modules need a JavaScript media type. Classic scripts run with others too, but not as image, audio, video, CSV, HTML page or with `nosniff` |
 | Page | Reading and changing elements, events (at most 64 inside each other), custom elements, open shadow roots with slots, also those that the server sends (`shadowrootmode`), `MutationObserver`, `DOMContentLoaded`, `load`, `document.doctype`, handlers written as attributes, such as `onload` |
-| Forms and tables | Fields, rows and their events. Form checks know `required` and messages of the page |
+| Forms and tables | Fields, also those tied by `form="id"`, rows and their events. Form checks know `required` and messages of the page |
 | Built-ins | Scripts may change built-in functions, as polyfills do. BrewDoc's own reading, reports and requests stay as they are. `window` is the global object. `RegExp.$1` to `$9` work if a script contains `RegExp.$` or `RegExp["$`, in an imported module from the next task on. `querySelector`, `className` and number and date formats overwrite them |
 | Visibility | `IntersectionObserver` reports every shown element as visible, and again when its list grew above it, at most five times on a page |
 | Time | Promises, `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` |
