@@ -35,13 +35,8 @@ LINKS = "".join('<p><a href="/%s">%s</a></p>' % (name, name)
 UNSEEN = '<div style="position:absolute;width:1px;height:1px;overflow:hidden"><h1>Videos</h1><p>A platform for our videos</p></div>'
 APP = '<script src="/app.js"></script>'
 TRAMS = "<h1>Trams</h1><p>%s</p>" % ("The tram to the harbour is closed today. " * 9)
+NAMES = "".join('<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs"))
 BOX = UNSEEN[:UNSEEN.index("<h1>")] + "<h1>Station nine opens daily at eight for all pear boats</h1></div>"
-
-
-def wrapped_names(blanks):
-    """Return names below blank lines in nested wrappers of page numbers."""
-    return '<div class="pagination">' * 5 + "\n<!---->" * blanks + "".join(
-        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")) + "</div>" * 5
 
 
 NOTICES = {
@@ -99,9 +94,8 @@ CONTENT = {
                               for name in ("Porto", "Braga", "Faro", "Evora")) + BANNER,
     "list named after its page numbers": '<div class="pagination-list"><p>Pear 12 EUR</p><p>Plum 14 EUR</p></div>',
     "linked list named after its page numbers": '<div class="pagination"><p><a href="/1">Pear 1 costs 4 EUR</a></p></div>',
-    "names in a wrapper of page numbers": '<div class="pagination-wrapper">%s</div>' % "".join(
-        '<p><a href="/%s">%s</a></p>' % (name, name) for name in ("Pears", "Plums", "Figs")),
-    "names and blank lines in wrappers of page numbers": wrapped_names(1000),
+    "names in a wrapper of page numbers": '<div class="pagination-wrapper">%s</div>' % NAMES,
+    "names and blank lines in wrappers of page numbers": '<div class="pagination">' * 5 + "\n<!---->" * 1000 + NAMES + "</div>" * 5,
     "index in a menu": "<main><nav>%s</nav></main>" % LINKS + BANNER,
     "index in a menu beside an error": "<main><nav>%s</nav></main>" % LINKS + ALERT,
     "card that leads to the start page": '<a href="/"><h2>Pears</h2><p>In season</p></a>' + BANNER,
@@ -144,17 +138,20 @@ def nested(tag, inside, times):
 
 
 GROWING = {
-    "names and blank lines in wrappers of page numbers": lambda times: wrapped_names(500 * times),
     "page number in its wrappers": lambda times: nested('div class="pagination"', "<p></p>", times).replace("<p>", '<a href="/2">2</a><p>', 1),
     "menus": lambda times: "<main>%s</main>" % nested("nav", "<p></p>", times).replace("<p>", '<a href="/2">Pears</a><p>', 1),
     "cookie notices": lambda times: nested('div class="cookie"', '<p class="x"></p>', times).replace("<p", BANNER + "<p", 1),
     "words beside an error": lambda times: ALERT + nested("div", "<p></p>" * 5, times).replace("<p>", "<b>Pears</b>" * 50 + "<p>", 1),
     "pictures": lambda times: nested("div", '<img alt="Pears">', times),
-    "names in one link": lambda times: '<a href="/pears">%s</a>' % ("a<b></b>" * 500 * times)}
+    "names in one link": lambda times: '<a href="/pears">%s</a>' % ("a<b></b>" * 500 * times),
+    "deep parts beside a cookie notice": lambda times: BANNER + (
+        '<div class="cookie">' * 40 * times + "<input>" + "</div>" * 40 * times) * 20,
+    "pictures in a link with a long address": lambda times: '<a href="/%s">%s</a>' % (
+        "x" * 40_000 * times, '<img alt="Pears">' * 100 * times)}
 
 
 def test_time_of_the_notice_check_grows_with_the_page_and_not_with_its_square():
-    # GIVEN pages and the same pages with 20 times as many elements, nested up to 240 deep
+    # GIVEN pages and the same pages with 20 times as many elements, nested up to 240 deep and without text 800 deep
     growth = {}
     for name, page in GROWING.items():
         pages, spent = [page(times).encode() for times in (1, 20)], ([], [])

@@ -8,7 +8,7 @@ from functools import cache
 from urllib.parse import urlsplit
 
 from brewdoc import htmltext
-from brewdoc._urlpage import _APP_ROOTS, _WAITING, _lacks_text, _page_body, _page_nodes
+from brewdoc._urlpage import _APP_ROOTS, _WAITING, _inherited, _lacks_text, _page_body, _page_nodes
 
 _ERROR, _CONSENT, _SHARE, _NAVIGATION = "an error message", "a cookie notice", "share links", "navigation"
 _KINDS = (_ERROR, _CONSENT, _SHARE, _NAVIGATION)
@@ -69,21 +69,26 @@ def _says_failure(text: str) -> bool:
 
 
 class _Page:
-    """The places of all nodes of a page. A question about one of many nested parts then needs no walk through it."""
+    """The places of all nodes of a page and where each ends.
+    A question about one of many nested parts then needs no walk through it."""
 
     def __init__(self, root):
         self.root, self.lists, self.told, self.answers = root, {}, {}, {}
-        self.places = {node.mem_id: place for place, node in enumerate(root.traverse(include_text=True))}
+        self.places, self.ends, around, place = {}, {}, [], -1
+        for place, node in enumerate(root.traverse(include_text=True)):
+            while around and around[-1] != node.parent.mem_id:
+                self.ends[around.pop()] = place
+            self.places[node.mem_id] = place
+            around.append(node.mem_id)
+        self.ends.update(dict.fromkeys(around, place + 1))
 
     def inside(self, node, kind) -> list:
         """Return the entries in one element from a list of the page: the places of the matches of a selector,
         or what the function `kind` returns, tuples that start with a place."""
         if kind not in self.lists:
             self.lists[kind] = kind(self) if callable(kind) else [(self.places[match.mem_id],) for match in self.root.css(kind)]
-        entries, last = self.lists[kind], node
-        while last.last_child is not None:
-            last = last.last_child
-        return entries[bisect_left(entries, (self.places[node.mem_id],)):bisect_left(entries, (self.places[last.mem_id] + 1,))]
+        entries = self.lists[kind]
+        return entries[bisect_left(entries, (self.places[node.mem_id],)):bisect_left(entries, (self.ends[node.mem_id],))]
 
     def text(self, node) -> str:
         """Return what `node.text(separator=" ")` does and keep it."""
@@ -294,8 +299,8 @@ def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, se
         return None, None, set()
     page, is_label, contexts, unseen, around = _Page(parser.root), cache(_is_label), {}, {}, {}
     buttons = [node for node in parser.body.css("button") if htmltext._contextual_button(node, contexts)
-               and not _from_root(node, unseen, lambda parent, hidden: hidden or htmltext._hidden(parent))]
-    places = {node.attributes.get("id") for node in parser.body.css("[id]")} | {"top"}
+               and not _inherited(node.parent, unseen, lambda parent: htmltext._hidden(parent) or None)]
+    places = frozenset(node.attributes.get("id") for node in parser.body.css("[id]")) | {"top"}
     address, found, errors, forms, rest, labels = urlsplit(url), set(), set(), False, [], {}
 
     def surroundings(parent, outer):
@@ -330,7 +335,7 @@ def _read_notice(snapshot: bytes, url: str) -> tuple[str | None, list | None, se
         elif form:
             forms = True  # A question to the reader, such as how satisfied he is.
         elif not card and is_label(label) and (button is not None or link is not None and (
-                _leads(link, address, places) == "home" or node.tag == "img" and urlsplit(
+                page.once(_leads, link, address, places) == "home" or node.tag == "img" and urlsplit(
                     node.attributes.get("src") or "").path.lower().endswith(".svg"))):
             labels[owner.mem_id] = node
         else:
