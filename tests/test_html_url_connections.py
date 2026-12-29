@@ -1049,7 +1049,8 @@ def test_page_gets_its_files_however_few_threads_the_system_gives(monkeypatch, l
     # GIVEN a system that gives few threads at once, and no process as long as a load runs
     start, given, caller = threading.Thread.start, [], threading.current_thread()
     server, gate = Server(monkeypatch, {}), threading.Event()
-    server.gates[A + "/0"], lookup = gate, server.lookup
+    lookup, hurry = server.lookup, {True: gate.set, False: lambda: None}
+    server.gates.update({A + "/0": gate} if early else {})  # The load ends once the calling thread was refused a timer.
 
     def scarce(thread):
         """Count the threads of the package, and refuse one too many."""
@@ -1057,7 +1058,7 @@ def test_page_gets_its_files_however_few_threads_the_system_gives(monkeypatch, l
         if timer or thread.name.endswith("(_run)"):
             given[:] = [other for other in given if other.is_alive()]
             if len(given) >= max(left, timer):  # Without any load the calling thread always gets its timer.
-                gate.set()
+                hurry[timer]()
                 raise RuntimeError("can't start new thread")
             given.append(thread)
         start(thread)
