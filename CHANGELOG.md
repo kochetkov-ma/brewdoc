@@ -2,7 +2,7 @@
 
 What changed for users, newest version first. Numbers from 0.9.1 on link to release notes and downloads.
 
-## 0.15.0 (draft, not released)
+## [0.15.0](https://github.com/kochetkov-ma/brewdoc/releases/tag/v0.15.0) (2026-12-29)
 
 `--allow-post` lets page scripts send data, and more pages load without it.
 
@@ -25,7 +25,7 @@ What changed for users, newest version first. Numbers from 0.9.1 on link to rele
 - `FormData` keeps the file name given to `append` and holds an empty file for an empty file field.
 - Scripts can read a `Request` object and build a new request from it.
 - A PUT, PATCH or DELETE with data by `XMLHttpRequest` is still not sent, but the receipt now names it.
-- Pages with very many table cells outside a table convert much faster.
+- Pages with hundreds of thousands of table cells outside a table convert faster: an 8 MB page with 1.3 million took 2 seconds instead of 18.
 - If the value of an option starts with `-`, the error says how to write it: `--sheet=-Q1`.
 
 **Still not possible:** PUT, PATCH and DELETE requests, logins, and pages that need a whole browser.
