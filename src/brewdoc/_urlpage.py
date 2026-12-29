@@ -110,11 +110,10 @@ _FAR_DATE = r"expires=[A-Z][a-z]{2}, \d\d[ -][A-Z][a-z]{2}[ -](?:20[3-9]|2[1-9]\
 _COOKIE_LITERAL = re.compile(
     r"\s*document\.cookie\s*=\s*" + _COOKIE + r"""\s*\+\s*(?P<rest>["']);\s*""" + _FAR_DATE +
     r";\s*path=/(?P=rest)\s*;\s*" + _RELOAD, re.ASCII)
-# The cookie and its attributes in one text: the path must stand there, and no attribute twice.
+# The cookie and its attributes in one text: the path must stand there.
 _COOKIE_TEXT = re.compile(
     r"\s*document\.cookie\s*=\s*" + _COOKIE.removesuffix("(?P=quote)") + r"""(?=;(?:[^"']*;)?\s*path=/)"""
-    r"""(?:;\s*(?:path=/(?![^"']*path=)|max-age=[1-9]\d*+(?![^"']*max-age=)|""" + _FAR_DATE +
-    r"""(?![^"']*expires=)))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
+    r"""(?:;\s*(?:path=/|max-age=[1-9]\d*+|""" + _FAR_DATE + r"""))+(?P=quote)\s*;\s*""" + _RELOAD, re.ASCII)
 _COOKIE_HELPER = re.compile(
     r"\s*function\s+(?P<helper>[A-Za-z_]\w*)\(\)\s*\{\s*var\s+(?P<date>[A-Za-z_]\w*)\s*=\s*new Date\(\)\s*;"
     r"\s*var\s+(?P<time>[A-Za-z_]\w*)\s*=\s*(?P=date)\.getTime\(\)\s*;\s*(?P=time)\s*\+=\s*[1-9]\d*\s*\*\s*1000\s*;"
@@ -413,7 +412,7 @@ def _reload_cookie(html: str, url: str, headers: tuple[tuple[str, str], ...]) ->
     if (len(html) > _RELOAD_PAGE_LIMIT or "document.cookie" not in html
             or not htmltext._SUPPORTED_RUNTIME or htmltext.LexborHTMLParser is None):
         return None
-    parser = htmltext.LexborHTMLParser(html)
+    parser = htmltext.LexborHTMLParser(_fallback_in_body(html))
     scripts = parser.css("script")
     if len(scripts) != 1 or "src" in scripts[0].attributes or _script_kind(
             scripts[0].attributes.get("type"), "nomodule" in scripts[0].attributes) != "script":
