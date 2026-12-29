@@ -28,6 +28,25 @@
     walked[name] = now;
     return found;
   };
+  // Files that links name for later. `newElements` would mark the links, and `__smallStyles` would send them no event.
+  const namedLinks = new WeakSet(), NAMED_LINKS = 256, LINK_LENGTH = 2048;
+  let namedCount = 0, namedVersion = -1;
+  globalThis.__smallAhead = () => {
+    const found = hostList(), now = pageVersion();
+    if (namedVersion === now) return '[]';
+    namedVersion = now;
+    for (let node = pageDocument[NEXT]; node && namedCount < NAMED_LINKS; node = node[NEXT]) {
+      if (node.nodeType !== 1 || lowerCase(node.localName) !== 'link' || wasSeen(namedLinks, node)) continue;
+      const rel = rawAttribute(node, 'rel') || '', url = rawAttribute(node, 'href');
+      const kind = matches(/(?:^|\s)modulepreload(?:\s|$)/i, rel) ? 'module'
+        : matches(/(?:^|\s)preload(?:\s|$)/i, rel) && lowerCase(rawAttribute(node, 'as') || '') === 'script' ? 'script' : '';
+      if (!kind || !url || url.length > LINK_LENGTH) continue;
+      markSeen(namedLinks, node);
+      namedCount++;
+      found.push({ kind, url });
+    }
+    return controlJSON(found);
+  };
   const report = (node, type) => {
     try { applyFunction(sendEvent, node, [new pageEvent(type)]); } catch (reason) { fail(reason); }
   };

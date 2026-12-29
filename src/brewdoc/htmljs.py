@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import zlib
+from collections import deque
 from pathlib import Path
 from multiprocessing.connection import Connection
 from urllib.parse import urlsplit
@@ -58,6 +59,7 @@ _FORMATS = ('format_language_unsupported', 'format_time_zone_unsupported', 'form
 _REPORTED = tuple({'category': name} for name in (
     'inline_style_only', 'ephemeral_storage_only', 'request_options_unsupported', 'request_headers_unsupported',
     'page_redirect_not_followed', 'scroll_loading_limited', 'browser_function_unavailable', *_FORMATS))
+_LINK_HINTS = 16  # Files that only a link names take at most half of the places for hints: scripts may never ask for them.
 _LISTED = 20  # The receipt lists so many errors and counts the others.
 _KEEP_BELOW = HEAP_LIMIT - 8 * 1048576  # Above this engine memory no copy of the page is saved.
 _SIGNAL_PREREQUISITE = False
@@ -936,11 +938,41 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
     requested = 0
     ran = {}  # Address -> packed text of each script that ran. Only these addresses can appear in the first cause.
     written = []  # What scripts wrote to `document.cookie` and the parent does not know yet.
+    coming, links = deque(), deque()  # Requests that follow for sure, and files that links name. The parent knows none of them.
+    hinted, known = {}, set()  # Told but not yet asked -> whether only a link names it. All that was told or asked.
+    def identity(record):
+        """Name a request: data by its number, a file by kind and address, None without a usable address."""
+        if record['kind'] == 'api':
+            return 'api', record['id']
+        try:
+            address = _page_url(_request_base(record, url), record['url'])
+        except (URLPolicyError, URLSyntaxError):
+            return None  # A script that asks for it learns the reason from the parent.
+        return (record['kind'], address) if address else None
+    def ahead(record):
+        """Return what the parent may load beside this request, which keeps its own place until the parent has read the message."""
+        if coming and coming[0] is record:
+            coming.popleft()
+        asked, hints = identity(record), []
+        known.add(asked)
+        for source in (coming, links):
+            linked = source is links
+            while source and len(hinted) < HINT_LIMIT and not (linked and sum(hinted.values()) >= _LINK_HINTS):
+                hint = source.popleft()
+                key = identity(hint)
+                if key is None or key == asked or key in (known if linked else hinted):
+                    continue
+                hinted[key] = linked
+                known.add(key)
+                hints.append(hint)
+        hinted.pop(asked, None)
+        return hints
     def request(record):
-        """Ask the authoritative parent for one bounded resource."""
+        """Ask the authoritative parent for one bounded resource, and tell it what comes next."""
         nonlocal requested, soft_end, told
         requested += 1
-        _send(channel, {'kind': 'request', 'request': record, 'cookies': written})
+        hints = ahead(record)
+        _send(channel, {'kind': 'request', 'request': record, 'cookies': written, **({'ahead': hints} if hints else {})})
         written.clear()
         response = _receive(channel)
         told = response.pop('cookies', told)  # The page sees it with its next task, as no import may call the engine.
@@ -982,7 +1014,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                  'Loaded', 'StartScript', 'EndScript', 'AbortScript',
                  'Scripts', 'ScriptDone', 'Styles', 'Base', 'BoundBase', 'SetBase', 'Route', 'Pending', 'Policy', 'Violation',
                  'Blame', 'Note', 'Refused', 'Cause', 'Lacks', 'OwnPromise', 'Left', 'Message', 'Messages', 'LastMatch',
-                 'Cookies')
+                 'Cookies', 'Ahead')
         names += ('RawRoot', 'RawKey')
         native.save(['__small' + name for name in names])
         def cookies():
@@ -1171,18 +1203,31 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                 took = work() - begun
                 call('Clock', took)
                 spent += took
+        def binding_of(initial):
+            """Return the base of the page now, in the form that a request carries."""
+            current = original_base if initial else call('Base')
+            explicit = base if current == original_base else current
+            return {'base_href': current} if explicit else {'route_url': call('Route')}
+        def follow_links(initial):
+            """Take the files that new links name for later. This costs the page no time."""
+            steps = native.steps
+            try:
+                if found := records('Ahead'):
+                    binding = binding_of(initial)
+                    links.extend({**link, **binding} for link in found)
+            finally:
+                native.steps = steps
         def scripts(*, initial=False):
             """Execute each discovered accepted script once; no source fetch starts after the soft window."""
             nonlocal unfetched, last_match
+            follow_links(initial)  # Before `Styles` tells the page that its links are loaded.
             found = records('Scripts')
             if not found:
                 return 0
             if unmeasured:
                 keep()  # A script may replace what the last timers showed.
             # Resolve this entire discovery batch against the same base, even after an inline push.
-            current = original_base if initial else call('Base')
-            explicit = base if current == original_base else current
-            binding = {'base_href': current} if explicit else {'route_url': call('Route')}
+            binding = binding_of(initial)
             script_base = _request_base(binding, url)
             for script in found:
                 script['kind'] = _script_kind(script['type'], script['nomodule'])
@@ -1190,6 +1235,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                     native.import_map = importmap.merge(native.import_map, importmap.read(script['text'], script_base))
             accepted = sorted((script for script in found if script['kind']),
                               key=lambda item: item['defer'] or item['kind'] == 'module')
+            files = {script['index']: {'url': script['src'], 'kind': script['kind'], **binding} for script in accepted if script['src']}
+            coming.extend(files.values())
             for position, script in enumerate(accepted):
                 text = script['text']
                 name = script_base.partition('#')[0] + '#inline-' + str(script['index'])
@@ -1201,7 +1248,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                         unfetched += sum(bool(item['src']) for item in accepted[position:])
                         break
                     cookies()
-                    response = request({'url': script['src'], 'kind': script['kind'], **binding})
+                    response = request(files[script['index']])
                     if response.get('error') or not 200 <= response['status'] < 300:
                         errors.append({'category': 'script_resource_failed', 'resource_url': None})
                         failed = _refused_url(script_base, script['src']) or ''
@@ -1260,7 +1307,8 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
             done = work()
             now = float(call('Clock', 1000 * jump + done - spent))
             jump, spent = 0, done
-            queue = records('Requests')
+            queue = [{**queued, 'kind': 'api'} for queued in records('Requests')]
+            coming.extend(queued for queued in queue if queued['method'] in ('GET', 'HEAD'))
             if queue and unmeasured:
                 keep()
             for queued in queue:
@@ -1269,7 +1317,7 @@ def _capture(source, url, channel, soft_window, deadline=None, targets=(), user_
                     return finish(inspect_pending(), stop='time')
                 asked_at = measured if asked_at is None else asked_at
                 cookies()
-                response = request({**queued, 'kind': 'api'})
+                response = request(queued)
                 unanswered = unanswered or bool(response.get('error')) or not 200 <= response['status'] < 300
                 if response.get('error') == 'request_headers_unsupported':
                     call('Refused', queued['id'], 'request_header', refused_header(queued['headers']))

@@ -59,7 +59,7 @@ def capture(page):
         clock[0]+=page['timer_cost']*(name=='__smallRunTimer')
         return invoke(self,name,arguments,**options)
     def answer(self,name,*arguments):
-        value=ask(self,name,*arguments)
+        value='[]' if name==page['silent'] else ask(self,name,*arguments)
         if name=='__smallShown':
             readings[0]+=1
             if sizes[-1:]!=[int(value)]:
@@ -69,8 +69,9 @@ def capture(page):
     def boot(self,*args,**options):
         start(self,*args,**options)
         self.allocated_bytes+=page['heap_used']
+        engines.append(self)
     Context.__init__=boot
-    asked,failed,sizes,readings=[],[],[],[0]
+    asked,failed,sizes,readings,messages,engines=[],[],[],[0],[],[]
     def fetch(request):
         if request.get('refused'):
             return {}
@@ -84,6 +85,7 @@ def capture(page):
             if message['kind']=='base':
                 self.answer={'base':htmljs._page_url(page['url'],message['value']) or ''}
             elif message['kind']=='request':
+                messages.append({name:value for name,value in message.items() if name in ('request','ahead')})
                 base=htmljs._request_base(message['request'],page['url'])
                 before=len(asked)
                 self.answer=htmljs._host_response(message['request'],fetch,page['url'],base)
@@ -104,7 +106,7 @@ def capture(page):
         result=htmljs._guarded_call(run,protect=True)
     except native.NativeError as stopped:
         return {'stopped':stopped.fallback or str(stopped),'fullest':getattr(stopped,'fullest',None)}
-    return {'result':result,'asked':asked,'failed':failed,'sizes':sizes,'readings':readings[0]}
+    return {'result':result,'asked':asked,'failed':failed,'sizes':sizes,'readings':readings[0],'messages':messages,'steps':engines[0].steps}
 print(json.dumps({name:capture(page) for name,page in json.load(sys.stdin).items()}))
 """
 
@@ -112,7 +114,7 @@ print(json.dumps({name:capture(page) for name,page in json.load(sys.stdin).items
 def capture_pages(pages, **shared):
     """Return the visible text and the raw record of every page; a page is its HTML body or a dictionary of options."""
     defaults = {"url": "https://site.test/", "answers": {}, "delay": 0, "busy": 0, "timer_cost": 0, "soft_window": 12.0, "heap_used": 0, "targets": (),
-                "may_sleep": False}
+                "may_sleep": False, "silent": None}
     ready = {}
     for name, page in pages.items():
         page = defaults | shared | (page if isinstance(page, dict) else {"body": page})
@@ -217,6 +219,83 @@ def test_soft_window_stops_every_kind_of_request():
     assert {name: ([address.removeprefix(SITE) for address in record['asked']], record['text'], record['result']['errors'],
                    record['result']['pending'], record['result']['capture_status']) for name, record in records.items()} == {
         name: (*expected, 'partial') for name, (_, expected) in cases.items()}, 'the soft window must stop serial loading of every kind'
+
+
+def _file(name, kind='script', **base):
+    """Return the record of one file that a page names or imports."""
+    return {'url': name, 'kind': kind, **base}
+
+
+def _told(record):
+    """Return each request message as the asked file and the files told with it, in short names."""
+    def name(request):
+        return request['kind'][0] + ':' + request['url'].removeprefix(SITE)
+    return [[name(message['request']), *map(name, message['ahead'])] if 'ahead' in message else name(message['request'])
+            for message in record['messages']]
+
+
+def test_worker_tells_which_requests_come_next():
+    # GIVEN pages that name files in scripts and links or ask for data, and a server that has an answer for each
+    script, links = '<script src=%s></script>', ''.join('<link rel=modulepreload href=l%d.js>' % number for number in range(20))
+    insert = ('const add=(rel,href,as)=>{const l=document.createElement("link");l.rel=rel;l.href=href;if(as)l.setAttribute("as",as);'
+              'l.onload=()=>{document.querySelector("p").textContent+=" "+href;%s};document.head.append(l)};')
+    routed = {'route_url': SITE}
+    cases = {
+        'one-script': (script % 'a.js', ['s:a.js']),
+        'batch-in-its-order': ('<script defer src=c.js></script><script type=module src=m.js></script><script>1</script>' + script % 'a.js' + script % 'b.js',
+                               [['s:a.js', 's:b.js', 's:c.js', 'm:m.js'], 's:b.js', 's:c.js', 'm:m.js']),
+        'the-same-file-twice': (script % 'a.js' + script % './a.js' + script % 'b.js' + script % 'http://', [['s:a.js', 's:b.js'], 's:./a.js', 's:b.js', 's:http://']),
+        'forty-scripts': (''.join(script % ('s%d.js' % number) for number in range(40)),
+                          [['s:s0.js', *('s:s%d.js' % number for number in range(1, 33))], 's:s1.js',
+                           *(['s:s%d.js' % number, 's:s%d.js' % (number + 31)] for number in range(2, 9)),
+                           *('s:s%d.js' % number for number in range(9, 40))]),
+        'data': ('<script>fetch("a");fetch("b",{method:"POST",body:"x"});fetch("c",{method:"HEAD"});fetch("d")</script>',
+                 [['a:a', 'a:c', 'a:d'], 'a:b', 'a:c', 'a:d']),
+        'links': ('<link rel="x MODULEPRELOAD" href=m.js><link rel=preload as=Script crossorigin href=b.js><link rel=preload as=style href=c.css>'
+                  '<link rel=stylesheet href=d.css><link rel=modulepreload><link rel=modulepreload href=a.js><link rel=modulepreload href=m.js>'
+                  + script % 'a.js' + '<script type=module>import "./m.js"</script>',
+                  [['s:a.js', 'm:m.js', 's:b.js', 'm:a.js'], 'm:m.js']),
+        'links-have-half-of-the-room': (links + script % 'a.js' + '<script type=module>import "./l0.js";import "./l19.js";import "./l5.js"</script>',
+                                        [['s:a.js', *('m:l%d.js' % number for number in range(16))], 'm:l0.js',
+                                         ['m:l19.js', 'm:l16.js'], 'm:l5.js']),
+        'link-with-its-event': ('<script>' + insert % 'if(rel==="modulepreload")import("./"+href)' + 'add("modulepreload","m.js");'
+                                'add("preload","b.js","script")</script>', [['m:m.js', 's:b.js']]),
+        'base-of-its-time': ('<base href="/x/"><link rel=modulepreload href=m.js>' + script % 'a.js' + script % 'b.js',
+                             [['s:a.js', 's:b.js', 'm:m.js'], 's:b.js']),
+        'changed-array-methods': ('<script>Array.prototype.push=Array.prototype.toJSON=String.prototype.toLowerCase=RegExp.prototype.exec='
+                                  'Element.prototype.getAttribute=()=>{throw Error("page")};const l=document.createElement("link");'
+                                  'l.rel="modulepreload";l.href="m.js";document.head.append(l);setTimeout(()=>fetch("a"),0)</script>',
+                                  [['a:a', 'm:m.js']]),
+    }
+    names = {name for _, told in cases.values() for asked in told for name in ([asked] if isinstance(asked, str) else asked)}
+    answers = {SITE + prefix + name[2:].removeprefix('./'): ('text/javascript', '') for name in names for prefix in ('', 'x/')}
+    # WHEN each is captured
+    records = capture_pages({name: '<p>article</p>' + page for name, (page, _) in cases.items()}, answers=answers, may_sleep=True)
+    assert records['base-of-its-time']['messages'][0]['ahead'][1] == _file('m.js', 'module', base_href='/x/'), 'a link needs the base of its time'
+    # THEN each file is told once and early, never more than fit, and a list is sent only with something in it
+    assert {name: _told(record) for name, record in records.items()} == {name: told for name, (_, told) in cases.items()}, \
+        'the parent must hear which requests come next'
+    assert records['link-with-its-event']['text'] == 'article m.js b.js', 'a link that was told still gets its event'
+    scripts, data = records['the-same-file-twice']['messages'], records['data']['messages']
+    assert (scripts[0], data[0]['ahead']) == ({'request': _file('a.js', **routed), 'ahead': [_file('b.js', **routed)]},
+                                              [data[2]['request'], data[3]['request']]), 'a hint is exactly the later request'
+    assert records['links']['messages'][0]['ahead'] == [_file('m.js', 'module', **routed), _file('b.js', **routed), _file('a.js', 'module', **routed)], \
+        'a link is told with the base of its time'
+
+
+def test_reading_links_costs_the_page_no_time_and_ends_with_its_window():
+    # GIVEN a page with 5,000 links that looks at its clock, and slow scripts beyond the window
+    links = ''.join('<link rel=modulepreload href=l%d.js>' % number for number in range(5000))
+    clock = '<p></p>%s<script src=a.js></script><script>setTimeout(()=>{document.querySelector("p").textContent=performance.now()},20)</script>' % links
+    late = '<script src=a.js></script><script src=b.js></script><script>fetch("a.js")</script>'
+    # WHEN it is captured with and without the look at its links
+    records = capture_pages({'read': clock, 'silent': {'body': clock, 'silent': '__smallAhead'},
+                             'late': {'body': late, 'delay': 2, 'soft_window': 2}}, answers={SITE + 'a.js': ('text/javascript', '')})
+    # THEN clock, steps and result are the same, and nothing is told after the window
+    assert [len(records[name]['messages'][0].get('ahead', ())) for name in ('read', 'silent')] == [16, 0], 'only one page tells its links'
+    read, silent = ({field: records[name][field] for field in ('text', 'steps', 'result')} for name in ('read', 'silent'))
+    assert read == silent, 'the look at the links must not move page time'
+    assert _told(records['late']) == [['s:a.js', 's:b.js']], 'nothing may be told after the window'
 
 
 BROKEN_TREE = ('for(const key of Object.getOwnPropertySymbols(document.body))'
