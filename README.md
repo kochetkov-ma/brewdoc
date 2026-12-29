@@ -61,7 +61,7 @@ This is the output with `--body-only`. Without it, the file also starts with a t
 | `brewdoc --url https://example.com/ --out page.md` | A web page or an online file |
 | `brewdoc page.html --article --out page.md` | The main article of a page |
 
-**Page scripts may send data (POST) to any public site, trackers included**, as in a browser, but without your login or cookies. They can change something on a server, such as an order. Two runs send it twice. `--no-allow-post` stops this. [Details][web]
+**Page scripts may send data (POST) to any public site, trackers included**, without your login or cookies. They can change something on a server. Two runs send it twice. `--no-allow-post` stops it. `--user-agent` sets the name sites see. [Details][web]
 
 [Options, exit codes, common mistakes][cli]
 
