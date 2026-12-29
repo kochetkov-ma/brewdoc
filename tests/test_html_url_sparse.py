@@ -3,7 +3,7 @@
 import pytest
 
 from brewdoc import htmljs, htmlurl
-from brewdoc._urlpolicy import URLTimeoutError, _error
+from brewdoc._urlpolicy import QUOTA_LABELS, URLPolicyError, URLQuotaError, URLResourceError, URLTimeoutError, _error
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from table_contract import outcomes
@@ -112,6 +112,118 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
     found, expected = outcomes(table, run_page)
     # THEN scripts may add text, but every static line stays, and doubt is named
     assert found == {name: ((0, *result), []) for name, result in expected.items()}, "a short page must keep the text it had"
+
+
+def lines(size, gaps=0, script=SCRIPT):
+    """Return a page whose main part has `size` characters and so many empty places."""
+    return "<main><p>%s</p>%s</main>%s" % (("word " * size)[:size - 1] + ".", "<div class=list></div>" * gaps, script)
+
+
+def test_page_with_little_text_runs_its_scripts(monkeypatch):
+    # GIVEN readable pages around the two sizes, and what their scripts may be
+    tracker = "<script src=https://www.googletagmanager.com/gtm.js></script>"
+    leads = "<p>Example Shop</p><script>if(navigator.language=='x')location.href='/x'</script>"
+    table = {"399 characters": (lines(399), True), "400 characters": (lines(400), False),
+             "1,499 with 10 places": (lines(1499, 10), True), "1,499 with 9 places": (lines(1499, 9), False),
+             "1,500 with 10 places": (lines(1500, 10), False),
+             "only a tracker": (lines(200, script=tracker), False), "no script file": (lines(200, script=""), False),
+             "leads on and says little": (leads, True), "leads on beside a number": (leads.replace("Shop", "Shop 24"), False)}
+
+    def run_page(body):
+        """Return whether Auto shows what the scripts added."""
+        played(monkeypatch, document(body.replace("</p>", "</p><p>Kettle 25 EUR</p>", 1)))
+        return "Kettle 25 EUR" in read(monkeypatch, body)[0][-1]
+
+    # WHEN Auto converts each
+    found, expected = outcomes(table, run_page)
+    # THEN only a page that says little and loads a file of its own runs them
+    assert found == expected, "scripts of a page with enough text stay unused"
+
+
+ARTICLE = "<p>Call 555 0100</p><main><h1>Opening</h1><p>The museum opens in May. Entry is free.</p></main>"
+ARTICLE_TEXT = "Call 555 0100\n\n# Opening\n\nThe museum opens in May. Entry is free."
+
+
+def test_page_with_little_text_never_gets_worse(monkeypatch):
+    # GIVEN a complete short page and what its scripts or their end made of it
+    def added(html):
+        """Return the page with more at its end."""
+        return ARTICLE.replace("</main>", html + "</main>")
+
+    def ended(error):
+        """Return an engine that ends so."""
+        return failing(lambda: error)
+
+    limits = {name: ended(URLQuotaError("limit", name)) for name in QUOTA_LABELS}
+    limits |= {"time": ended(_error("URL deadline exceeded", "timeout", URLTimeoutError)),
+               "heap": ended(_error("JS heap limit", "heap")), "dom": ended(_error("JS DOM limit", "dom")),
+               "requests": ended(_error("URL request limit exceeded", "resource", URLResourceError)),
+               "crash": ended(BrewdocError("worker failed")), "refusal": ended(URLPolicyError("refused"))}
+    kept = ("static", "static_html", ARTICLE_TEXT)
+    noscript = ARTICLE.replace("</main>", "<noscript>Tickets at gate four</noscript></main>")
+    table = {
+        "nothing added": (ARTICLE, ARTICLE, kept), "sentence gone": (ARTICLE, ARTICLE.replace(" Entry is free.", ""), kept),
+        "sentence gone beside new text": (ARTICLE, added("<p>Kettle 25 EUR</p>").replace(" Entry is free.", ""), kept),
+        "text outside the main part gone": (ARTICLE, added("<p>Kettle 25 EUR</p>").replace("Call 555 0100", ""), kept),
+        "all gone": (ARTICLE, "<div></div>", kept), "too deep": (ARTICLE, added("<div>" * 300 + "x"), kept),
+        "words of a noscript gone": (noscript, added("<p>Kettle 25 EUR</p>"), (
+            "static", "static_html", ARTICLE_TEXT + "\n\nTickets at gate four")),
+        "cookie banner": (ARTICLE, added("<div class=cookie-banner><p>We use cookies to improve this site.</p>"
+                                         "<button>Accept</button></div>"), kept),
+        "cookie text without a name": (ARTICLE, added("<div><p>We use cookies here.</p><p>Accept or reject them.</p></div>"), kept),
+        "login": (ARTICLE, added("<form><p>Members only</p><input type=password></form>"), kept),
+        "sign in": (ARTICLE, added("<p>Sign in to read on.</p>"), kept),
+        "error": (ARTICLE, added("<p>Something went wrong. Try again later.</p>"), kept),
+        "demand for scripts": (ARTICLE, added("<p>Please enable JavaScript.</p>" + SCRIPT), kept),
+        "old browser": (ARTICLE, added("<h1>Your browser is unsupported, sorry.</h1>"), kept),
+        "captcha": (ARTICLE, added("<iframe src=https://hcaptcha.com/x></iframe>"), kept),
+        "button": (ARTICLE, added("<button>Back to top</button>"), kept),
+        "new text": (ARTICLE, added("<p>Kettle 25 EUR</p>"), ("settled", "javascript_dom", ARTICLE_TEXT + PRICE)),
+        **{"end by " + name: (ARTICLE, render, kept) for name, render in limits.items()}}
+
+    def run_page(body, after):
+        """Return what Auto publishes."""
+        played(monkeypatch, document(str(after)))
+        monkeypatch.setattr(htmljs, "render", after if callable(after) else htmljs.render)
+        (code, state, kind, _errors, text), _calls = read(monkeypatch, body + SCRIPT)
+        assert code == 0, "a readable page must not be refused"
+        return state, kind, text
+
+    # WHEN Auto converts each
+    found, expected = outcomes(table, run_page)
+    # THEN only new content changes the page, and nothing else makes it uncertain
+    assert found == expected, "scripts must not cost a readable page its text or its certainty"
+
+
+def test_page_with_little_text_needs_no_engine(monkeypatch):
+    # GIVEN a complete short page and an engine that is missing or broken
+    table = {"missing": (htmljs.JSUnavailableError("JS runtime unavailable"),), "broken": (BrewdocError("identity differs"),)}
+    expected = ((0, "static", "static_html", [], ARTICLE_TEXT), [])
+
+    def run_page(error):
+        """Return what Auto publishes and requests."""
+        monkeypatch.setattr(htmljs, "_check_runtime", failing(lambda: error))
+        return read(monkeypatch, ARTICLE + SCRIPT)
+
+    # WHEN Auto converts it
+    found, _last = outcomes({name: (*row, None) for name, row in table.items()}, run_page)
+    # THEN the page is read as it was before such pages ran scripts
+    assert found == dict.fromkeys(table, expected), "a complete page must not become uncertain"
+
+
+@native_supported
+@pytest.mark.parametrize("script", [
+    "document.querySelector('p').remove();for(;;);", "let a=[];for(;;)a.push('x'.repeat(1e6)+a.length)",
+    "document.querySelector('main').innerHTML='';(function f(){Promise.resolve().then(f)})()",
+    "document.body.innerHTML='<div>'.repeat(400)", "document.querySelector('main').remove();throw new Error('stop')",
+], ids=["time", "heap", "jobs", "dom", "error"])
+def test_real_limit_keeps_the_text_of_a_short_page(monkeypatch, script):
+    # GIVEN a complete short page whose script takes text away and runs into a limit
+    # WHEN Auto runs it in the real engine
+    result = read(monkeypatch, ARTICLE + SCRIPT, {PAGE + "app.js": ok(JS, script.encode())})
+    # THEN the page as loaded stands
+    assert (result[0][:3], result[0][-1], result[1]) == (
+        (0, "static", "static_html"), ARTICLE_TEXT, [PAGE + "app.js"]), "no limit may cost a readable page its text"
 
 
 VH = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"

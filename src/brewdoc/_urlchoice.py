@@ -145,16 +145,18 @@ def _lost(old: list[tuple[str, ...]], new: list[tuple[str, ...]]) -> bool:
                               or any(word.isdecimal() or word in ("<tr>", "<cell>") for word in missing))
 
 
-def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
-    """Tell whether scripts took words, links, table cells or numbers from a main section with substantial text."""
+def _scripts_lost_text(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles,
+                       thin: bool = False) -> bool:
+    """Tell whether scripts took words, links, table cells or numbers from a main section with substantial text,
+    or from any part of a `thin` page."""
     def read(html: str, sheets, route: str | None):
         """Return the body that conversion would read, its main section and the address of links to nowhere."""
         page, base = _snapshot(html, final_url, sheets=sheets and sheets.copy(), scripting=True, route_url=route)
         body = _page_body(page)
-        return body, body and _main_area(body), base.partition("#")[0]
+        return body, None if thin else body and _main_area(body), base.partition("#")[0]
     body, area, base = read(static, before_styles, None)
     before = _page_units(area or body, base)[0]
-    if sum(len(word) + 1 for unit in before for word in unit) < _SPARSE_TEXT_LIMIT:
+    if not thin and sum(len(word) + 1 for unit in before for word in unit) < _SPARSE_TEXT_LIMIT:
         return False
     try:
         body, section, base = read(scripted, styles, route_url)
@@ -223,6 +225,26 @@ def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_
     had = _page_parts(*_snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy()))[0]
     return (_says_little(had) and len(_page_parts(page, base)[0]) >= _OUTGROWN * len(had)
             and not shows_barrier(page, route_url))
+
+
+def enriched(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
+    """Tell whether scripts kept all text of a thin page and added some that is no notice, error, login or button."""
+    if (_scripts_lost_text(static, scripted, final_url, route_url, before_styles, styles, thin=True)
+            or not _converts(scripted, final_url, route_url, styles)):
+        return False
+    page = _snapshot(scripted, final_url, sheets=styles and styles.copy(), scripting=True, route_url=route_url)[0]
+    old = _snapshot(static, final_url, sheets=before_styles and before_styles.copy())[0]
+    # Without scripts a `<noscript>` is text too, unless it only asks for them.
+    unscripted = [text for node in htmltext.LexborHTMLParser(old).css("noscript")
+                  if "javascript" not in (text := node.text(separator=" ").lower())]
+    held, shown = {*readable_words(old), *_PARTS.findall(" ".join(unscripted))}, set(readable_words(page))
+    # A number may change, but no word may give way to another.
+    if any(_LETTER.search(word) for word in held - shown) or shows_barrier(page, route_url):
+        return False
+    _notice, rest, errors = _read_notice(page, route_url)
+    if rest is not None:
+        shown = {word.lower() for node in _far_from_cookies(rest, errors) for word in _PARTS.findall(_text_of(node))}
+    return any(word.isalnum() for word in shown - held)
 
 
 def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:

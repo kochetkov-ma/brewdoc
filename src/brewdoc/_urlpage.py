@@ -51,6 +51,8 @@ _APP_ROOTS = "#root, #app, #__next, #__nuxt"
 _NOTICE_TEXT_LIMIT = 300
 # Below this many characters, a main area with an empty named container may wait for an outside script.
 _SPARSE_TEXT_LIMIT = 300
+# Below this many characters, or the second number with so many empty places, a main area may lack what scripts add.
+_THIN_TEXT_LIMIT, _GAPPED_TEXT_LIMIT, _GAPS = 400, 1500, 10
 # The same words as WAITING in `_urljs/glue/host.js`. A button or heading may be named so.
 # Words that also mean something else, such as "Laden" for a shop, count only before an ellipsis.
 _WAITING = re.compile(
@@ -151,6 +153,7 @@ class PageCheck:
     empty: bool = False  # Nothing to read without the linked scripts.
     old_browser: bool = False  # A short page that tells the reader to change the browser.
     unseen: bool = False  # A shell whose text no browser shows. It may start scripts, but never cost the text.
+    thin: bool = False  # A readable page with little text. Its scripts may only add to it, and leave no doubt.
 
 
 def _fallback_in_body(html: str) -> str:
@@ -688,6 +691,19 @@ def _sparse_area(area, waiting: bool) -> bool:
     return waiting or empty and size < _SPARSE_TEXT_LIMIT
 
 
+def _thin_area(area) -> bool:
+    """Report a main area with little text, or with some text and many empty named places."""
+    size = gaps = 0
+    for node in _page_nodes(area):
+        if node.tag == "-text":
+            size += len(" ".join(node.text().split()))
+            if size >= _GAPPED_TEXT_LIMIT:
+                return False
+        else:
+            gaps += _empty_container(node)
+    return size < _THIN_TEXT_LIMIT or gaps >= _GAPS
+
+
 def _main_area(body):
     """Return the only `main` or `article`, else the first element with that role, else None."""
     sections = body.css("main") or body.css("article")
@@ -966,11 +982,12 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
                    if _script_kind(script.attributes.get("type"), "nomodule" in script.attributes)]
     writes, targets, deferred = False, [], False
     shell_text = primary_empty = linked_view = None
-    sparse = empty = old_browser = unseen = False
+    sparse = empty = old_browser = unseen = thin = False
 
     def decided(kind: str | None) -> PageCheck:
         """Return this decision with the evidence collected so far."""
-        return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen)
+        return PageCheck(kind, tuple(targets), shell_text, primary_empty, linked_view, sparse, empty, old_browser, unseen,
+                         thin)
 
     if scripts and render_js is not None:
         writes, targets, deferred = _content_writes(parser, scripts)
@@ -1076,7 +1093,11 @@ def _decide_page(html: str, url: str, headers: tuple[tuple[str, str], ...], *, b
     unseen = empty and ("unseen" in kinds or leaves and bool(kinds))
     if empty:
         return decided("shell")
-    sparse = leaves and bare or filler and (bare or _sparse_area(_main_area(body) or body, busy))
+    area = _main_area(body) or body
+    sparse = (leaves and (bare or visible < _SHELL_TEXT_LIMIT and _says_little(
+                  _page_parts(*_snapshot(html, url, sheets=sheets and sheets.copy()))[0]))
+              or filler and (bare or _sparse_area(area, busy)))
+    thin = filler and not sparse and _thin_area(area)
     return decided(None)
 
 

@@ -43,8 +43,8 @@ from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acqui
                               _no_text_refusal, _own_host, _page_base, _page_check, _page_refusal,
                               _primary_collapsed, _quiet, _record_partial, _reload_cookie, _runnable_scripts,
                               _script_gain, _script_redirect, _sheet_url, _shows_loading, _snapshot)
-from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, may_replace, outgrown,
-                                readable_words)
+from brewdoc._urlchoice import (_converts, _scripts_lost_text, _shell_content, _stands_for, enriched, may_replace,
+                                outgrown, readable_words)
 from brewdoc._urlnotice import holds_content, only_notice
 from brewdoc._urljs import HINT_LIMIT
 from brewdoc._urljs.causes import cause, spent_budget
@@ -1575,10 +1575,12 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             static = source
             route_url = final_url
             # A sparse page is readable. Its scripts run only to be sure, so nothing they do may cost its text.
-            run_scripts = render_js == "always" or (render_js == "auto" and (check.kind == "shell" or check.sparse))
+            run_scripts = render_js == "always" or (
+                render_js == "auto" and (check.kind == "shell" or check.sparse or check.thin))
             # Text that no browser shows may start scripts too, but stays when they bring nothing better.
             unseen = check.unseen
-            kept = check.sparse or unseen
+            kept = check.sparse or check.thin or unseen
+            stands = False  # A thin page to which its scripts added nothing.
             snapshot_kind = "static_html"
             acquisition["capture_status"] = "static"
             capture = None
@@ -1594,10 +1596,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     if not absent and not kept:
                         raise
                     run_scripts = False
-                    _record_partial(acquisition, "javascript_unavailable" if absent else stage, acquisition["final_url"])
+                    if not check.thin:
+                        _record_partial(acquisition, "javascript_unavailable" if absent else stage, acquisition["final_url"])
                     if check.sparse:
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
-                    elif not unseen:
+                    elif not kept:
                         check = _page_check(source, final_url, (), sheets=styles, require_content=True)
                         if check.kind not in (None, "shell"):
                             raise _page_refusal(check.kind, acquisition["http_status"])
@@ -1621,7 +1624,7 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     """Return what a request gets that never leaves, else None."""
                     address = request["url"].partition("#")[0]
                     host = urlsplit(address).hostname
-                    if (check.sparse or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
+                    if (check.sparse or check.thin or check.empty) and not _own_host(host, own) and _TRACKERS.search(host):
                         return {"status": 204, "headers": (("Access-Control-Allow-Origin", "*"),), "body": b"",
                                 "final_url": address}
                     if final_url.startswith("https:") and address.startswith("http:"):  # Like a browser: only it fails.
@@ -1823,6 +1826,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         _record_partial(acquisition, "content_not_confirmed", acquisition["final_url"])
                     elif not gain:
                         acquisition.update(capture_status="static", errors=[], error_count=0, first_cause=None)
+                if before.thin and (check.kind or not enriched(static, source, final_url, route_url, styles, rendered_styles)):
+                    if check.kind != "shell":
+                        acquisition["challenge"] = check.kind
+                    source, check, snapshot_kind, stands = static, PageCheck(), "static_html", True
+                    acquisition["capture_status"] = "static"
                 if unseen and check.kind not in (None, "shell"):
                     acquisition["challenge"], check = check.kind, before
                 if check.kind not in (None, "shell"):
@@ -1834,8 +1842,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                     source, check = static, PageCheck()
                     snapshot_kind = "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
-                elif before.kind is None and not before.sparse and snapshot_kind == "javascript_dom" and _scripts_lost_text(
-                        static, source, final_url, route_url, styles, rendered_styles):
+                elif (before.kind is None and not (before.sparse or before.thin) and snapshot_kind == "javascript_dom"
+                        and _scripts_lost_text(static, source, final_url, route_url, styles, rendered_styles)):
                     source, check, snapshot_kind = static, PageCheck(), "initial_html_content_fallback"
                     _record_partial(acquisition, snapshot_kind)
                 elif snapshot_kind != "static_html":
@@ -1881,7 +1889,8 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
             if scripted and _shows_loading(snapshot):
                 acquisition["capture_status"] = "partial"
                 acquisition["first_cause"] = acquisition["first_cause"] or cause("loading_text")
-            elif acquisition["first_cause"] == cause("scripts_not_started") and _shows_loading(snapshot, short=True):
+            elif (stands or acquisition["first_cause"] == cause("scripts_not_started")) and _shows_loading(
+                    snapshot, short=True):
                 acquisition["capture_status"] = "partial"
             del source
             if styles:
