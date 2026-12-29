@@ -302,9 +302,16 @@ def _hang(patch, *phases):
         """Lead a public address to its place in the test, and note how much the reader had when it asked for more."""
         got = asked_after = 0
 
+        def place(self, address):
+            phase = phase_of[address[0]]
+            self.public, opened[phase] = address, self
+            return servers[phase][0]
+
         def connect(self, address):
-            self.public, opened[phase_of[address[0]]] = address, self
-            super().connect(servers[phase_of[address[0]]][0])
+            super().connect(self.place(address))
+
+        def connect_ex(self, address):  # Else another way to connect would reach the real address.
+            return super().connect_ex(self.place(address))
 
         def getpeername(self):
             super().getpeername()  # Fails after a cut.
