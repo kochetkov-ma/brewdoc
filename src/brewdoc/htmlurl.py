@@ -480,7 +480,8 @@ def _decoded(entity: bytes, encoding: str, deadline: float, limit: int, load: _L
                 load.received += len(grown)
             if size > limit:
                 raise _too_large(limit)
-            position += len(chunk) - len(inflater.unused_data) - len(inflater.unconsumed_tail)
+            # At the end of a member zlib names the rest twice.
+            position += len(chunk) - len(inflater.unused_data if inflater.eof else inflater.unconsumed_tail)
             more = len(grown) == room and not inflater.eof  # Some output may wait although all input is read.
             if inflater.eof and position < len(entity):
                 if encoding == "gzip" and entity[position] == 0x1f:

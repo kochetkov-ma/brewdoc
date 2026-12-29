@@ -694,6 +694,7 @@ COUNTED = {  # name: (raw answer, result, bytes that count)
     "packed-twice-with-damage": (answer(gzip.compress(gzip.compress(b"twice")[:-4]), "Content-Encoding: gzip"), "URL content encoding damaged",
                                  len(gzip.compress(gzip.compress(b"twice")[:-4]))),
     "packed-twice-to-nothing": (answer(gzip.compress(EMPTY_BLOCKS), "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
+    "packed-in-two-members": (answer(gzip.compress(b"x" * 65537) + gzip.compress(b"two"), "Content-Encoding: gzip"), "x" * 65537 + "two", 65540),
     "packed-nothing": (answer(EMPTY_BLOCKS, "Content-Encoding: gzip"), "", len(EMPTY_BLOCKS)),
 }
 
