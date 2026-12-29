@@ -142,18 +142,17 @@ def _chapter_body(markdown):
 
 def _replace_worker(monkeypatch, source):
     """Track one real owned Python worker with a trusted failure-state fixture."""
-    original = htmljs.subprocess.Popen
     processes = []
 
-    def start(arguments, **options):
-        """Preserve real isolation/reaping while selecting trusted worker behavior."""
-        descriptor = options["pass_fds"][0]
-        process = original([sys.executable, "-I", "-c", source, str(descriptor)], **options)
-        processes.append(process)
-        return process
+    class Worker(htmljs.subprocess.Popen):
+        """Keep isolation and reaping, but run this source. A class, because a load that is cut asks for its type."""
+
+        def __init__(self, _arguments, **options):
+            super().__init__([sys.executable, "-I", "-c", source, str(options["pass_fds"][0])], **options)
+            processes.append(self)
 
     monkeypatch.setattr(htmljs, "_check_runtime", lambda *args, **options: None)
-    monkeypatch.setattr(htmljs.subprocess, "Popen", start)
+    monkeypatch.setattr(htmljs.subprocess, "Popen", Worker)
     return processes
 
 

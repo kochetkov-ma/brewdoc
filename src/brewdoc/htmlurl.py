@@ -1177,7 +1177,9 @@ class _Load:
     def cut_short(self, failure: BaseException | None) -> BrewdocError:
         """Say that the time of the question was over, with what is known of the cut load. None: its thread still runs."""
         error = _error("URL deadline exceeded", "timeout", URLTimeoutError)
-        known = vars(failure) if failure else {"resource_url": self.url, "hops": (_Hop(self.url, self.post, size=self.received),)}
+        # Each request that left counts, and one that was about to leave counts as on the page itself.
+        hops = (*[_Hop(self.url, self.post)] * (self.sent - 1), _Hop(self.url, self.post, size=self.received))
+        known = vars(failure) if failure else {"resource_url": self.url, "hops": hops}
         vars(error).update(known | vars(error))
         return _failed_again(error, BrewdocError) if self.post else error
 

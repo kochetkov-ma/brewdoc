@@ -6,11 +6,10 @@ import gc
 import json
 import pickle
 import re
-import subprocess
-import sys
 import threading
 import time
 import weakref
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +18,7 @@ from brewdoc._urlcookie import CookieJar
 from brewdoc.common import BrewdocError
 from inspection_contract import readable_markdown
 from test_html_js_content import native_supported
+from test_html_timeout import _replace_worker
 from test_html_url import pdf_bytes
 from test_html_url_connections import A, ANY, B, CLIENT, FARES, FROM_A, GRANT, OPEN, PRIVATE, Server, ahead_of, answer, arrivals, hop, idle, soon, together
 
@@ -64,16 +64,6 @@ tell({'kind':'result','result':{'html':first['source'],**({'left':leads} if lead
       'counts':{'promise_jobs':0,'timer_callbacks':0},'engine':htmljs._ENGINE,'dom_bundle':htmljs._DOM_BUNDLE,
       'soft_window_seconds':first['soft_window'],'unsupported':list(htmljs.OMISSIONS)}})
 """
-
-
-def _replace_worker(monkeypatch, source):
-    """Run this source as the worker. `Popen` stays a class, because a load that is cut asks for its type."""
-    class Worker(subprocess.Popen):
-        def __init__(self, _arguments, **options):
-            super().__init__([sys.executable, "-I", "-c", source, str(options["pass_fds"][0])], **options)
-
-    monkeypatch.setattr(htmljs, "_check_runtime", lambda *_args, **_options: None)
-    monkeypatch.setattr(htmljs.subprocess, "Popen", Worker)
 
 
 def html(source):
@@ -1002,6 +992,27 @@ def test_time_of_a_loaded_post_counts_from_its_start(monkeypatch):
     budget["connections"].close()
     # THEN it fails at once and is named
     assert (budget["post_places"], server.finished()) == ([OWN_D], True), "a load must not get its time twice"
+
+
+def test_cut_load_counts_all_that_left_while_its_thread_still_runs(monkeypatch):
+    # GIVEN a POST that left after its question, and a machine too busy to end its thread
+    monkeypatch.setattr(htmlurl, "_END_SECONDS", 0)
+    monkeypatch.setattr(htmlurl, "_interrupt_socket", lambda *_args, **_options: None)
+    gate, budget, jar = threading.Event(), htmlurl._new_budget(htmlurl._Connections()), CookieJar(A + "/")
+    waits = iter([lambda _seconds: None, gate.wait])  # Only the POST has no answer yet.
+    server = Server(monkeypatch, {("OPTIONS", B + "/d"): allow("Content-Type")}, gates={B + "/d": SimpleNamespace(wait=lambda seconds: next(waits)(seconds))})
+    options = {"kind": "api", "method": "POST", "origin": A, "body": b"{}", "page_headers": {"content-type": JSON}}
+    with ahead_of(budget) as ahead:
+        ahead.hint(B + "/d", jar, **options)
+        arrivals(server, 2)
+        # WHEN the time of its script is over
+        with pytest.raises(BrewdocError, match="^URL deadline exceeded$"):
+            ahead.fetch(B + "/d", jar, deadline=soon(0), **options)
+        gate.set()
+    budget["connections"].close()
+    # THEN both requests count
+    assert (server.finished(), [method for method, *_ in server.sent], budget["post_requests"], budget["post_held"], budget["post_places"]) == (
+        True, ["OPTIONS", "POST"], 2, 0, [OTHER_D]), "a request that left must never free its place for another one"
 
 
 def test_answer_that_is_there_needs_no_time_for_posts(monkeypatch):
