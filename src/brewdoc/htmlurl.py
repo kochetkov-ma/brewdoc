@@ -1292,9 +1292,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                         target = _next_hop(final_url, left, [*redirects], acquisition["http_status"],
                                            budget["cookies"], "include", budget["visits"])
                         follow, words = _script_redirect(states, final_url, target)
-                        if follow:
-                            if _request_key(target) != _request_key(final_url):
-                                budget["visits"].setdefault(_request_key(final_url), set()).add(None)
+                        visits, here, there = budget["visits"], _request_key(final_url), _request_key(target)
+                        # Scripts load an address only once more, because a server may change its cookies with every answer.
+                        if follow and len(visits.get(there, ())) < 2:
+                            if there != here:
+                                visits.setdefault(here, set()).add(None)
                             followed = _run_url(
                                 target, out, render_js=mode, fetch_css=fetch_css, timeout=timeout, article=article,
                                 body_only=body_only, links=links, user_agent=user_agent, allow_post=allow_post, _sent={

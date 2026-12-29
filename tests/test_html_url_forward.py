@@ -636,6 +636,9 @@ def test_script_that_reloads_its_page_is_followed_only_after_a_new_cookie_of_the
         "script that leads on to an address that leads back": (
             {START: markup(page.replace("reload()", "replace('next')") % ""), NEXT: sent_on("/docs/", SETS), again: story},
             unread(first, (APP, None), (NEXT, None), cookie=ABSENT, stored=1, reason=REPEATED, hops=1)),
+        "server, another cookie each time": (
+            {(START, "gate=%d" % number if number else None): markup(page % "", "Set-Cookie: gate=%d; Path=/" % (number + 1)) for number in range(5)},
+            unread(first, (APP, "gate=1"), (START, "gate=1"), (APP, "gate=2"), cookie=ABSENT, stored=1, reason=EMPTY, hops=1)),
         "script alone": ({START: markup(page % writes), again: story}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0)),
         "nobody": ({START: markup(page % "")}, unread(first, (APP, None), cookie=ABSENT, reason=EMPTY, hops=0))}
     # WHEN plain URL conversion runs their scripts
