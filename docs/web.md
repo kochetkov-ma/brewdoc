@@ -44,11 +44,11 @@ See line 1 of the output, the [receipt](receipt.md#web-addresses).
 
 ## Online documents
 
-The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. When a label is missing, old or general, the bytes decide. `/../` in an address is resolved. An unknown charset is refused, unless the page has no NUL bytes and names a known one or is valid UTF-8. A PDF or Office file labeled as a web page or text converts. A PDF or Office label on another format is refused.
+The address may point to any [supported format](formats/README.md). The type comes from the server's label and the first bytes. If a label is missing, old or general, the bytes decide. `/../` in an address is resolved. An unknown charset is refused, unless the page has no NUL bytes and names a known one or is valid UTF-8. A PDF or Office file labeled as a web page or text converts. A PDF or Office label on another format is refused.
 
 ## Redirects
 
-BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, and so is a repeated address, unless the server changed its cookies and no page forwarded since the last visit. A script may open a new address, but reload its own page only once, after such a change and before it asks for data. An address that a script opens counts as a redirect with the same scheme and host (`www.` aside) if the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then redirect to another public site. Not followed: `location.search`, `location.pathname` and scripts of a page with little text, which stays `static`. Else the page itself is converted as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, it is `partial` too. An empty page that is not followed is refused, and `reason` names another site.
+BrewDoc follows up to 10 redirects by the server or a page that only forwards within 5 seconds. A step from `https` to `http` is refused, a repeated address too, unless the server changed its cookies and no page forwarded since the last visit. Scripts may open a new address, but reload their page only once, after such a change, if they loaded only non-module scripts of its HTML, none after changing cookies. An address that they open counts as a redirect with the same scheme and host (`www.` aside) if the page shows only a loading text, a note that it leads on or under ten words without a number. The server may then lead to any public site. Not followed: `location.search`, `location.pathname` and scripts of a page with little text: `static`, or `partial` with new text. Else the page itself converts as `partial`, also if the new one fails, shows only a login, error or notice, or has under 300 characters without the words of the first. If words give way, it is `partial` too. An empty page not followed is refused. `reason` names another site.
 
 ## When a page is refused
 
@@ -76,9 +76,9 @@ BrewDoc never solves a captcha or logs in. It knows captcha pages only by fixed 
 
 - Only public addresses on ports 80 and 443. Every name lookup, connection and redirect is checked.
 - No passwords or proxy settings of your system, no browser cookies.
-- Cookies that a page sets go back only to its own site, also with `--no-render-js`. They are never saved and end with the call. [Details](web-script-reference.md#cookies)
+- Cookies that a page sets go back only to its own site, also with `--no-render-js`. They are not saved and end with the call. [Details](web-script-reference.md#cookies)
 - Scripts can send data to any public site. `--no-allow-post` stops this.
-- Certificates are checked with your system's trust store. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
+- Your system's trust store checks certificates. macOS and Windows may fetch a missing intermediate certificate outside BrewDoc's address checks.
 - A failed request is not repeated. At most 300 requests and 32 MiB beside [unused files](web-javascript.md#files-loaded-ahead), and 75 and 32 MiB for POST: [all limits](limits.md#web-addresses).
 - Pictures, fonts and videos are not loaded. Style sheets only with `--fetch-css`, from the same site.
 - Scripts cannot reach your files or programs. The engine runs in its own process with time and memory limits, but is no full sandbox against a flaw in it.

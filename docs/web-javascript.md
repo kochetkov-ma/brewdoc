@@ -29,23 +29,23 @@ By default and with `--render-js auto` one of these signs is enough:
 - Short page: The main section has under 300 characters, an empty `div`, list, section or table with an `id` or `class`, and a script file that is no known tracker. Or it has under 1,000 characters and a loading text or a part marked `aria-busy="true"`. Or the page has under ten words, no number, and an inline script that opens an address.
 - Page with little text: The main section has under 400 characters, or under 1,500 and ten such empty places, the page under 20,000, and such a script file.
 
-Scripts can only add text to both. `<noscript>` text counts, on a short page if longer than the new text. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), not with `--no-render-js`.
+Scripts can only add text to both. New text of a short page replaces its `<noscript>` text, a page with little text keeps it. Known trackers are asked only on their own site. If a script's server is silent, both wait up to [12 seconds](#when-the-capture-ends), not with `--no-render-js`.
 
 - A short page is kept as loaded if words, links, table cells or numbers disappear, unless it had under ten words, no number, and gets 20 times as many: `partial`. If nothing changes and nothing still loads, it is `static`.
-- A page with little text changes only if all words and numbers stay and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away. `errors` names what failed.
+- A page with little text changes only if all words stay, each number in its paragraph or row, and new text comes, not just a button, login, error or cookie notice. Else it is `static`, also if a script leads away. `errors` names what failed.
 
 A captcha is refused before any script runs:
 
-- The address of a captcha service counts only if a script or frame loads it. Beside a box such as `.g-recaptcha` any such address counts.
+- The address of a captcha service counts only if a script or frame loads it. Beside a box such as `.g-recaptcha` any counts.
 - A reCAPTCHA that only rates a visit (`render=<site key>`, no box) does not count if the page, before or after its scripts, has at least 200 characters and does not ask if you are a robot.
 
-Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article or footer about enabling JavaScript does not make a page empty.
+Also refused is a page titled only `Login`, `Log in` or `Sign in` with a password field. Other login pages convert. An article or footer about enabling JavaScript makes no page empty.
 
-A page can look complete but load more later. Then the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
+If a page looks complete but loads more later, the [first cause](#the-first-cause) is `scripts_not_started`. Try `--render-js always`.
 
 ## Files loaded ahead
 
-While a page waits for a script file or data, BrewDoc loads in parallel what it will ask for next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in their order.
+While a page waits for a script file or data, BrewDoc loads in parallel what it will need next: script files found together, requests that scripts have made, and files that links name with `modulepreload` or `preload` for a script. Scripts still run in order.
 
 - At most 12 load at once, 6 per scheme and host. Up to 32 may wait until a script asks for them, 16 of them named only by links. At 32 MiB of answers this pauses.
 - Those no script asks for do not count in the [300 requests](limits.md#web-addresses), but add at most as many. Their POSTs count in `sent`.
@@ -59,11 +59,11 @@ Scripts are done when no request is open, no script waits and no timer is due wi
 - A timer is known to fill an empty or `Loading…` container: up to 12 seconds of page time.
 - The main section shows nothing but headings, buttons and a loading label, or an empty container with an `id` or `class`: up to 3 seconds of page time, or 100 timers.
 
-Animation frames and intervals of up to 100 ms run on for up to 3 seconds or 100 timers, but not into a timer due in more than 500 ms.
+Animation frames and intervals of up to 100 ms run for up to 3 seconds of page time or 100 timers, but not into a timer due in more than 500 ms.
 
 After 200 timers, BrewDoc looks for a state with more text only every tenth timer and before requests, so it may miss brief text.
 
-If nothing is left and nothing failed, the capture is `settled`, otherwise `partial`.
+If nothing is left or failed, the capture is `settled`, otherwise `partial`.
 
 **Page time** is a clock of its own: 100 ms for the start and each request, a little for script work. When idle it jumps to the next timer, so a busy computer does not decide which timers run. `Date` starts at the real date in your time zone, so a page with the date changes daily.
 
@@ -71,15 +71,15 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 
 ## Why a capture is partial
 
-`partial` warns, but proves no loss. Once scripts have run, each of these is enough, even with all text:
+`partial` warns, but proves no loss. Once scripts ran, each of these is enough, even with all text:
 
-- The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc ignores its rules.
+- The page has a content security policy, in the header `Content-Security-Policy` or its HTML. BrewDoc ignores it.
 - A script uses `localStorage` or `sessionStorage`, or asks for computed styles.
 - A script waits for the answer of a worker or a database, or loads a font. A mere test does not count.
 - A module imports another file. BrewDoc cannot see its end. Then `pending.modules` is `null`.
 - A script opens another address, or an endless list was stopped after five more parts.
 - A visible text still says only `Loading` or `Please wait`, also in German, French, Spanish, Portuguese or Russian. If scripts never started, it counts in a main section under 1,000 characters.
-- On a short page a part of the main section is still marked `aria-busy="true"`.
+- On a short page part of the main section is still marked `aria-busy="true"`.
 - Something is left: a timer due in over 500 ms (900 ms is enough), a repeating timer after its first tick, an animation frame or an open promise. `errors` can be empty, `pending` shows the rest.
 
 `errors` in the [receipt](receipt.md#web-addresses) names each problem as `category`:
@@ -97,7 +97,7 @@ After 12 seconds of real time, or half of a shorter `--timeout`, plus up to a th
 - `csp_policy_unsupported`: The page has a content security policy
 - `ephemeral_storage_only`: A script used `localStorage` or `sessionStorage`
 - `browser_function_unavailable`: A script waited for the answer of a `Worker` or `indexedDB`, or loaded a `FontFace`. These always fail. `first_cause` names it if nothing else went wrong
-- `inline_style_only`: A script asked for computed styles. Only styles on the element itself are known
+- `inline_style_only`: A script asked for computed styles. Only an element's own styles are known
 - `page_redirect_not_followed`: A script opened an address (`location.href = …`) and BrewDoc [stayed](web.md#redirects)
 - `scroll_loading_limited`: An endless list was stopped after five more parts
 - `format_language_unsupported`, `format_time_zone_unsupported`, `format_option_unsupported`: BrewDoc lacks [a format](web-script-reference.md#other-languages) that a script used
@@ -172,12 +172,12 @@ The others mean the original page, because:
 - `initial_html_job_fallback`: Too many promise jobs or messages
 - `initial_html_storage_fallback`: Scripts stored too much
 - `initial_html_script_size_fallback`: Its scripts are too large
-- `initial_html_dom_fallback`: Scripts changed the page in a way that is unsafe to read
+- `initial_html_dom_fallback`: Scripts made the page unsafe to read
 - `initial_html_content_fallback`: The scripted one lacks a part
 
 ### Which page wins
 
-This rule holds for a main section of 300 characters or more. The scripted page wins if its section still has every text, link, table cell and number, at any place. No loss are:
+With a main section of 300 characters or more the scripted page wins if its section still has every text, link, table cell and number, at any place. No loss are:
 
 - new numbers, such as prices
 - a new value in place of up to 8 words
@@ -202,7 +202,7 @@ Of text for screen readers and the summary, the longer stays when the scripts sh
 
 If scripts show only the following, you get the summary, else a refusal:
 
-- an error message, also with a menu or footer beside it
+- an error message, also beside a menu or footer
 - a cookie notice of up to 200 words: a dialog, or its `class` or `id` has a word that starts with `cookie`, `consent`, `gdpr` or `onetrust`. It says that the site uses cookies, asks to accept or reject them, and has a button or field for each title. Without these it has no title or other text. A longer one is a policy: content
 - share links to other sites of one or two words, in an element named `share` or `social`
 - navigation: up to six short names in a `<nav>` or an element named `breadcrumb` or `pagination`. More than two names without page numbers in `pagination` are content
@@ -219,6 +219,6 @@ If scripts show only the following, you get the summary, else a refusal:
 - A script that breaks a safety rule and then blocks the engine gives `partial` without naming the rule.
 - A short page that asks to enable cookies or loads a captcha service can be refused as a bot check by mistake.
 - The order of `async` and `defer` scripts is only close to a browser's.
-- A script that waits in a loop, not by a timer, is stopped after 2 seconds of work: `partial`.
+- A script that waits in a loop, not by a timer, stops after 2 seconds of work: `partial`.
 
 Up: [Websites](web.md) · Next: [What page scripts can use](web-script-reference.md) · [Limits](limits.md) · [Receipt](receipt.md)
