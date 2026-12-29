@@ -93,14 +93,14 @@ Some pages ask for their content by POST, for example with GraphQL. Scripts that
 
 - With `--no-allow-post` no POST leaves. Content can then be missing, and the [first cause](web-javascript.md#the-first-cause) can name `POST`. `--allow-post` means the default and stays for older commands.
 - Each POST goes out once per run. If a page sends the same one again after its answer, for example to ask whether a job is done, it gets the first answer again. The capture is then `partial`, and the [first cause](web-javascript.md#the-first-cause) is `repeated_post` if there is no other. Two POSTs are the same if address, body, headers and the site of the page are equal. Cookies do not count.
-- A POST fails alone, and the page goes on, if it is above a [limit](limits.md#web-addresses), has a refused header, goes to a refused port, a private address or a `.local` name, or gets no permission or no answer. So does one that the server redirects: BrewDoc does not follow with the data. Answers to POST have 32 MiB of their own.
-- BrewDoc waits for a POST and its CORS question at most 5 seconds, or a sixth of `--timeout` if that is less, and a third for all POSTs together. Scripts lose no time by it.
+- A POST fails alone, and the page goes on, if it is above a [limit](limits.md#web-addresses), has a refused header, goes to a refused port, a private address or a `.local` name, or gets no permission or no answer. So does one that the server redirects. Answers to POST have 32 MiB of their own.
+- The wait for POSTs is [limited](limits.md#web-addresses). Scripts lose no time by it.
 - A stream as a body is not sent.
 - The [receipt](receipt.md#web-addresses) counts the POSTs and names where they went, but not what they held.
 
 ## Cookies
 
-Every call starts without cookies. Those that a page, its files and scripts set are never saved and end with the call. BrewDoc does not read the cookies of your browser, and you cannot add your own.
+Every call starts without cookies and forgets those that a page, its files and scripts set. It never reads those of your browser, and you cannot add your own.
 
 They go only to the site of the page: its host without `www.`, and hosts below it. Unlike in a browser, a page of `shop.example.com` gives none to `example.com`.
 
@@ -112,12 +112,13 @@ They go only to the site of the page: its host without `www.`, and hosts below i
 
 - `document.cookie` reads and writes them, except `HttpOnly` ones. The next request carries what a script wrote.
 - A page that a script opens does not get what scripts wrote or files set.
-- BrewDoc answers no bot checks and keeps no proof of a passed one, such as `cf_clearance`.
-- The [receipt](receipt.md#web-addresses) only counts them. `reload_cookie` alone holds a name, never a value.
+- BrewDoc refuses bot checks that it knows, keeps no proof of a passed one, such as `cf_clearance`, and never returns to a page that led on by itself. An unknown check can pass unnoticed.
+- Cookies of Google's tags, such as `_ga`, are dropped: they change links in every run.
+- The [receipt](receipt.md#web-addresses) counts them. Only `reload_cookie` holds a name, none a value.
 
 ## A page that only sets a cookie
 
-Some servers first send an empty page whose only script sets a cookie and loads the page again. BrewDoc knows two forms of this script, with the cookie as fixed text. It does not run it, but loads the address once more with that cookie.
+Some servers first send an empty page whose only script sets a cookie and loads the page again. BrewDoc knows two forms of this script, with the cookie as fixed text. It runs neither, but loads the address again with that cookie.
 
 - This happens at most once per run and counts as a redirect. `--no-render-js` switches it off.
 - The cookie goes only to the same host, also for its scripts and data.

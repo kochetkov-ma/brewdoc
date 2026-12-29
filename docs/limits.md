@@ -1,14 +1,14 @@
 # Limits
 
-These are all sizes, counts and times at which BrewDoc stops, so that one bad file cannot block your computer.
+All sizes, counts and times at which BrewDoc stops, so that no bad file can block your computer.
 
 The values themselves are still allowed. MiB means 1,048,576 bytes, KiB 1,024.
 
 ## Every file
 
-- A document above a limit is refused, and the reason names the limit. BrewDoc never cuts a document in silence.
+- A document above a limit is refused, and the reason names the limit. Nothing is cut in silence.
 - Exceptions are named in the output: a web page may end as [`partial`](web.md#did-i-get-everything), and the [inspection report](receipt.md#inspection-report) lists what it could not read.
-- PDF, Markdown and text files may have any size. Large ones need more memory and time. What a PDF unpacks is [limited](#pdf).
+- PDF, Markdown and text files may have any size. What a PDF unpacks is [limited](#pdf).
 - These limits do not cap memory. A file below them can still need several hundred MiB.
 
 ## PDF
@@ -138,9 +138,11 @@ A POST above a limit fails alone. After 32 MiB the next GET refuses the page. Wh
 | Stored keys | 200 |
 | Stored text | 1 MiB |
 
-One huge built-in operation, such as sorting a giant list, does not end at the limit of its step. The total wait ends it with the page as loaded, or the 45 s of the engine process with a refusal.
+Each message is a step of its own, so an endless chain ends only with the time for scripts.
 
-A container with less memory than the engine process may use can kill it. BrewDoc then refuses the page.
+One huge built-in operation, such as sorting a giant list, outlasts the limit of its step. The total wait ends it with the page as loaded, or the 45 s of the engine process with a refusal.
+
+If a container with less memory kills the engine process, BrewDoc refuses the page.
 
 Only the last 1,000 cookie writes between two requests count, at most 1 MiB.
 
