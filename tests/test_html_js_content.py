@@ -172,7 +172,8 @@ def test_script_fetch_accepts_the_types_that_a_browser_runs(monkeypatch):
         """Return the whole accepted response."""
         checksum = hashlib.sha256(body).hexdigest()
         return {'status': 200, 'entity': body, 'body': body, 'requested_url': SCRIPT_URL, 'final_url': SCRIPT_URL, 'entity_sha256': checksum,
-                'body_sha256': checksum, 'redirects': (), 'cookies': (), 'headers': (*headers, ('Content-Length', str(len(body))))}
+                'body_sha256': checksum, 'redirects': (), 'hops': (htmlurl._Hop(SCRIPT_URL, False, size=len(body)),),
+                'headers': (*headers, ('Content-Length', str(len(body))))}
 
     cases = {}
     for kind in ('script', 'module'):

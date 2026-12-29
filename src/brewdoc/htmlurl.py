@@ -22,6 +22,7 @@ import threading
 import time
 import zlib
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -33,7 +34,7 @@ from brewdoc._standalone import child_command
 from brewdoc._html_encoding import _BOMS, _ENCODINGS, _REFUSED_LABELS, _codec, _decode_bytes, _label
 from brewdoc._inspection_common import InspectionContext
 from brewdoc._ole import embedded_document_name
-from brewdoc._urlcookie import MODES, CookieJar
+from brewdoc._urlcookie import MODES, Cookie, CookieJar
 from brewdoc._urlcss import MAX_CSS, stylesheet_hrefs
 from brewdoc._urlpage import (_RECEIPT_ERROR_LIMIT, _TRACKERS, PageCheck, _acquisition, _client_redirect,
                               _failed_startup, _html_syntax, _lacks_text,
@@ -791,6 +792,16 @@ def _forward(page: str, url: str, headers: tuple[tuple[str, str], ...]) -> str |
     return _client_redirect(page, url, headers)
 
 
+@dataclass(slots=True)
+class _Hop:
+    """One request of `_fetch`: all that the budget and the jar of a page need to know of it."""
+    address: str
+    post: bool  # Also for the question before a POST.
+    carried: bool = False  # It named cookies.
+    size: int = 0  # Bytes that count, also of an answer that broke off.
+    cookies: tuple[Cookie, ...] = ()  # Set by its answer.
+
+
 def _new_budget(connections: _Connections | None = None, reload: bool = False) -> dict:
     """Return what all requests of one call share: counts, limits and what earlier pages leave behind."""
     return {"connections": connections, "accepted_requests": 0, "decoded_bytes": 0,
@@ -813,14 +824,15 @@ def _check_post_count(budget: dict) -> None:
         raise _error("URL request count limit exceeded: %d", "resource", BrewdocError, POST_REQUEST_LIMIT)
 
 
-def _count_request(budget: dict, post: bool = False) -> None:
+def _count_request(budget: dict, hop: _Hop) -> None:
     """Count one request, or refuse it as one too many."""
-    if post:
+    if hop.post:
         _check_post_count(budget)
     elif budget["accepted_requests"] - budget["post_requests"] >= _REQUEST_LIMIT:
         raise _error("URL request count limit exceeded: %d", "resource", URLResourceError, _REQUEST_LIMIT)
     budget["accepted_requests"] += 1
-    budget["post_requests"] += post
+    budget["post_requests"] += hop.post
+    budget["cookie_requests"] += hop.carried
 
 
 def _answer_size(answer: dict) -> int:
@@ -857,15 +869,18 @@ def _post_entry(budget: dict) -> dict:
             "destinations": [{"host": host, "path": path} for host, path in dict.fromkeys(places)]}
 
 
-def _ask_permission(url: str, deadline: float, origin: str, method: str, names: list[str], budget: dict,
+def _ask_permission(url: str, deadline: float, origin: str, method: str, names: list[str], budget: dict, hops: list[_Hop],
                     credentials: bool = False) -> None:
     """Ask another site by a CORS preflight whether a page may send it these headers."""
     _remaining(deadline)
-    _count_request(budget, method == "POST")
+    hop = _Hop(url, method == "POST")
+    _count_request(budget, hop)
+    hops.append(hop)
     answer = _request(url, deadline, _ACCEPT["api"], origin, False, budget["connections"], method="OPTIONS",
                       page_headers={"Access-Control-Request-Method": method,
                                     "Access-Control-Request-Headers": ",".join(names)})
-    _charge(budget, _answer_size(answer), method == "POST")
+    hop.size = _answer_size(answer)
+    _charge(budget, hop.size, hop.post)
     if not _permits(answer["status"], answer["headers"], origin, names, credentials):
         raise _error("URL page request not permitted by its server", "javascript", URLPermissionError)
 
@@ -876,7 +891,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
            earlier: tuple[str, ...] = (), body: bytes | None = None, credentials: str = "omit",
            cookies: CookieJar | None = None) -> dict:
     """Acquire one bounded resource, revalidating every redirect and shared budget. `body` belongs to a POST of the page.
-    The answer or failure lists what it changed in `cookies`, so pass a copy of a shared jar. `credentials` is for data."""
+    The answer or failure lists its `hops` with their cookies, so pass a copy of a shared jar. `credentials` is for data."""
     requested = current = _validate_url(url)
     if kind not in _ACCEPT:
         raise _error("URL request kind refused", "url", URLPolicyError)
@@ -901,7 +916,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
     redirects = [*earlier]
     chain = budget if kind == "html" else {"cookies": CookieJar(), "visits": {}}  # Pages share a jar and what was sent to each address.
     cookies, visits = cookies or chain["cookies"], chain["visits"]
-    mode, changes = MODES.get(kind, credentials), []
+    mode, hops = MODES.get(kind, credentials), []
     response = site = None
     try:
         while True:
@@ -916,7 +931,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                         raise _error("URL stylesheet request repeated", "redirect", URLPolicyError)
                     for alias in redirects:
                         cache[_request_key(alias)] = cache[key]
-                    return cache[key] | {"cookies": tuple(changes)}
+                    return cache[key] | {"hops": tuple(hops)}
                 cache[key] = None
             _remaining(deadline)
             left, site = site, "%s://%s" % urlsplit(current)[:2]
@@ -925,11 +940,12 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             if mode == "same-origin" and origin != site:
                 mode = "omit"  # For good, as in browsers, also after a redirect back.
             if page_headers and origin != site and (names := _needs_permission(page_headers)):
-                _ask_permission(current, deadline, origin, method, names, budget, mode == "include")
-            _count_request(budget, post)
+                _ask_permission(current, deadline, origin, method, names, budget, hops, mode == "include")
             carried = cookies.header(current, mode)
+            hop = _Hop(current, post, bool(carried))
+            _count_request(budget, hop)
+            hops.append(hop)
             visits.setdefault(_request_key(current), set()).add(carried)
-            budget["cookie_requests"] += bool(carried)
             # Merged only here, because the checks above are about headers of the page's own scripts.
             options = own | {"page_headers": {**(page_headers or {}), "Cookie": carried}} if carried else own
             cap = _AGGREGATE_LIMIT if kind == "html" else _BODY_LIMIT
@@ -940,10 +956,11 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             else:
                 response = _request(current, deadline, _ACCEPT[kind], origin,
                                     requested_with and origin == site, connections, **options)
-            changes += cookies.receive(current, response["headers"], mode)
+            hop.cookies = cookies.receive(current, response["headers"], mode)
             if len(response["entity"]) > cap or len(response["body"]) > cap:
                 raise _too_large(cap)
-            _charge(budget, _answer_size(response), post)
+            hop.size = _answer_size(response)
+            _charge(budget, hop.size, post)
             if response["status"] in _REDIRECTS:
                 location = _location(_header(response["headers"], "location") or "")
                 if not location:
@@ -991,7 +1008,7 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
             response.update({"requested_url": requested, "final_url": current,
                              "entity_sha256": hashlib.sha256(response["entity"]).hexdigest(),
                              "body_sha256": hashlib.sha256(response["body"]).hexdigest(),
-                             "redirects": tuple(redirects), "cookies": tuple(changes)})
+                             "redirects": tuple(redirects), "hops": tuple(hops)})
             if kind == "css":
                 for resource in (*redirects, current):
                     cache[_request_key(resource)] = response
@@ -1003,8 +1020,11 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
                      BrewdocError(str(exc)) if kind == "api" else exc)
             vars(typed).update(vars(exc))
             exc = typed
+        received = getattr(exc, "received_bytes", 0)
+        if hops:
+            hops[-1].size += received  # Nothing, if its answer came whole.
         try:
-            _charge(budget, getattr(exc, "received_bytes", 0), post)
+            _charge(budget, received, post)
         except URLResourceError as spent:
             exc = spent
         if post and isinstance(exc, (URLPolicyError, URLResourceError, URLTimeoutError)):
@@ -1013,8 +1033,14 @@ def _fetch(url: str, *, deadline: float | None = None, kind: str = "html",
         exc.resource_url = current
         exc.http_status = None if response is None else response["status"]
         exc.redirect_count = len(redirects)
-        exc.cookies = tuple(changes)
+        exc.hops = tuple(hops)
         raise exc
+
+
+def _store_cookies(jar: CookieJar, hops: tuple[_Hop, ...]) -> None:
+    """Give the jar of a page what the answers of one `_fetch` set, in their order."""
+    for hop in hops:
+        jar.apply(hop.cookies)
 
 
 def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scripting: bool, jar: CookieJar) -> dict | None:
@@ -1039,12 +1065,12 @@ def _stylesheets(parser, final_url: str, budget: dict, deadline: float, scriptin
     try:
         for key, url in sheets.items():
             reply = _fetch(url, kind="css", deadline=stop, budget=budget, origin=origin, cookies=jar.copy())
-            jar.apply(reply["cookies"])
+            _store_cookies(jar, reply["hops"])
             if not 200 <= reply["status"] < 300:
                 return {}
             sheets[key] = reply["body"].decode("utf-8-sig")
     except BrewdocError as exc:
-        jar.apply(getattr(exc, "cookies", ()))
+        _store_cookies(jar, getattr(exc, "hops", ()))
         return {}
     return sheets
 
@@ -1242,11 +1268,11 @@ def _run_url(url: str, out=None, *, render_js: bool | str | None = False, sheets
                                             credentials=credentials, cookies=jar.copy(),
                                             **({"body": request["body"]} if post else {}))
                             # Only here, so a remembered answer or failure sets nothing again.
-                            jar.apply(answer.pop("cookies", ()))
+                            _store_cookies(jar, answer.pop("hops", ()))
                             answer["credentials"] = credentials
                             aliases = (address, *answer["redirects"])
                         except BrewdocError as exc:
-                            jar.apply(vars(exc).pop("cookies", ()))
+                            _store_cookies(jar, vars(exc).pop("hops", ()))
                             aliases = address, getattr(exc, "resource_url", address)
                             # After a timeout only this request ends: other scripts may have filled the page.
                             answer = (_error("URL transport failed", "timeout")

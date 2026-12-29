@@ -442,22 +442,45 @@ def test_page_scripts_read_and_write_the_cookies_of_their_page(monkeypatch, caps
     assert found == expected, "document.cookie must work as in browsers within one call"
 
 
-def test_answer_and_failure_list_their_cookies_and_leave_the_jar_of_the_page_alone(monkeypatch):
-    # GIVEN a jar of a page, and redirects that set cookies and end in an answer or in a refused address
-    server, jar = Server(monkeypatch, {OWN + "/a": away("/b", "a=2"), OWN + "/b": typed(b"text/plain", "b=1", "gone=; Max-Age=0"),
-                                       OWN + "/c": away("http://site.test/", "c=1")}), _urlcookie.CookieJar(OWN + "/")
+def test_answer_and_failure_list_each_request_and_leave_the_jar_of_the_page_alone(monkeypatch):
+    # GIVEN a jar of a page, redirects that set cookies, a refused address, another site that breaks off, and a POST
+    permit = typed(b"text/plain", body=b"yes", headers=(NAMED[0], "Access-Control-Allow-Headers: X-Client"))
+    server, jar = Server(monkeypatch, {
+        OWN + "/a": away("/b", "a=2"), OWN + "/b": typed(b"text/plain", "b=1", "gone=; Max-Age=0", body=b"four"),
+        OWN + "/c": away("http://site.test/", "c=1"), ("OPTIONS", OTHER + "/d"): permit,
+        OTHER + "/d": raw(b"x" * 700, NAMED[0], "Content-Length: 900", "Connection: close", length=False),
+        OWN + "/e": typed(b"text/plain", "e=1", body=b"saved")}), _urlcookie.CookieJar(OWN + "/")
     jar.write("a=1")
     budget = htmlurl._new_budget(htmlurl._Connections())
-    options = {"kind": "api", "origin": OWN, "credentials": "include", "budget": budget}
-    # WHEN both are requested with a copy of the jar, and the page takes both results afterwards
-    answered = htmlurl._fetch(OWN + "/a", cookies=jar.copy(), **options)
-    with pytest.raises(BrewdocError, match="^URL HTTPS downgrade refused$") as failed:
-        htmlurl._fetch(OWN + "/c", cookies=jar.copy(), **options)
+
+    def ask(url, **options):
+        """Request with a copy of the jar and return the reason of a failure and the list of requests."""
+        try:
+            answered = htmlurl._fetch(url, kind="api", origin=OWN, budget=budget, cookies=jar.copy(), **options)
+        except BrewdocError as exc:
+            return str(exc), exc.hops
+        return None, answered["hops"]
+
+    # WHEN each is requested, and the page takes all results afterwards
+    found = [ask(OWN + "/a", credentials="include"), ask(OWN + "/c", credentials="include"),
+             ask(OTHER + "/d", page_headers={"x-client": "web"}), ask(OWN + "/e", credentials="include", method="POST", body=b"1")]
     budget["connections"].close()
-    before = jar.shown()
-    for cookies in (answered["cookies"], failed.value.cookies):
-        jar.apply(cookies)
-    # THEN no request sees the cookies of the other, and only the page changes its jar
-    assert ([(url, headers.get("cookie")) for _, url, headers in server.sent], before, jar.shown()) == (
-        [(OWN + "/a", "a=1"), (OWN + "/b", "a=2"), (OWN + "/c", "a=1")], "a=1", "a=2; b=1; c=1"), \
-        "a request must hand over its cookies instead of storing them"
+    before, recount = jar.shown(), htmlurl._new_budget()
+    hops = [hop for _, listed in found for hop in listed]
+    for hop in hops:
+        htmlurl._count_request(recount, hop)
+        jar.apply(hop.cookies)
+        htmlurl._charge(recount, hop.size, hop.post)
+    # THEN no request sees the cookies of another, and the lists alone tell the page its cookies and the budget its counts
+    counts = "accepted_requests", "post_requests", "decoded_bytes", "post_bytes", "cookie_requests"
+    listed = [(reason, [(hop.address, hop.post, hop.carried, hop.size, [cookie.name for cookie in hop.cookies]) for hop in listed])
+              for reason, listed in found]
+    assert ([(method, url, headers.get("cookie")) for method, url, headers in server.sent], before, jar.shown(), listed,
+            [recount[name] for name in counts], [budget[name] for name in counts]) == (
+        [("GET", OWN + "/a", "a=1"), ("GET", OWN + "/b", "a=2"), ("GET", OWN + "/c", "a=1"), ("OPTIONS", OTHER + "/d", None),
+         ("GET", OTHER + "/d", None), ("POST", OWN + "/e", "a=1")], "a=1", "a=2; b=1; c=1; e=1",
+        [(None, [(OWN + "/a", False, True, 0, ["a"]), (OWN + "/b", False, True, 4, ["b", "gone"])]),
+         ("URL HTTPS downgrade refused", [(OWN + "/c", False, True, 0, ["c"])]),
+         ("URL response length mismatch", [(OTHER + "/d", False, False, 3, []), (OTHER + "/d", False, False, 700, [])]),
+         (None, [(OWN + "/e", True, True, 5, ["e"])])],
+        [6, 1, 707, 5, 4], [6, 1, 707, 5, 4]), "a request must hand over what it changes instead of storing it"
