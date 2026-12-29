@@ -290,11 +290,11 @@ def _in_slices(stream: socket.socket, deadline: float, load: _Load, step: Callab
             load.check()
 
 
-def _send(stream: socket.socket, deadline: float, load: _Load, data: bytes) -> None:
-    """Send for a load in short waits. `sendall` allows TLS the whole time again for each record."""
-    rest = memoryview(data)
-    while rest:
-        rest = rest[_in_slices(stream, deadline, load, stream.send, rest):]
+def _send(stream: socket.socket, deadline: float, data: bytes) -> None:
+    """Send for a load within its time. `sendall` allows TLS the whole time again for each record of 16 KiB."""
+    for start in range(0, len(data), 16384):
+        stream.settimeout(_remaining(deadline))
+        stream.sendall(data[start:start + 16384])
 
 
 class _Lines(io.BufferedReader):
@@ -605,7 +605,7 @@ def _request_once(url: str, deadline: float, accept: str, origin: str | None = N
         stream = connection.sock
         connection.response_class = functools.partial(_Response, load=load)
         if load:
-            connection.send = functools.partial(_send, stream, deadline, load)
+            connection.send = functools.partial(_send, stream, deadline)
         else:
             watchdog = _limited(stream, deadline)
         target = _request_target(parts)
@@ -1203,7 +1203,7 @@ class _Load:
         """Give a free connection back. From here on no cut may touch it."""
         self.hold()
         connection.response_class = _Response  # Else the idle connection would keep this load and its page.
-        vars(connection).pop("send", None)
+        vars(connection).pop("send", None)  # It has the time limit of this load.
         self.ahead.connections.put(origin, connection)
 
     def grant(self) -> None:
