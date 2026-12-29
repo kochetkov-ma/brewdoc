@@ -316,8 +316,9 @@ def _script_gain(static: str, scripted: str, final_url: str, route_url: str, bef
         return False, False
     if after == parts(static, before_styles, True)[0]:
         return None, loading
+    page, base = _snapshot(_fallback_in_body(static), final_url, sheets=before_styles and before_styles.copy())
     rest = iter(after)
-    return all(part in rest for part in parts(static, before_styles, False)[0]), loading
+    return all(part in rest for part in _page_parts(page, base)[0]) and _keeps_unscripted(_unscripted(page), after), loading
 
 
 def _says_little(parts: list[str]) -> bool:

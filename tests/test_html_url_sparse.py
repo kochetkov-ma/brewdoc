@@ -80,6 +80,12 @@ def test_short_page_never_ends_worse_than_without_its_scripts(monkeypatch):
         "still running": (CONTACT, CONTACT, {"running": 1}, DOUBT),
         "replaced": (CONTACT, "<main><h1>Session expired</h1></main>", {}, DOUBT),
         "label": (CONTACT, CONTACT.replace("></div>", ">Loading...</div>"), {}, DOUBT),
+        "words of a noscript gone": (CONTACT + "<noscript>Tickets at gate four</noscript>", FILLED, {}, (
+            *DOUBT[:3], CONTACT_TEXT + "\n\nTickets at gate four")),
+        "noscript that asks for scripts": (CONTACT + "<noscript>You need to enable JavaScript to run this app.</noscript>", FILLED, {}, (
+            "settled", "javascript_dom", [], CONTACT_TEXT + PRICE)),
+        "few words outgrown beside a noscript": (few + "<noscript>Call 555 0100</noscript>", "<main>%s</main>" % ("<p>Kettle 25 EUR</p>" * 40), {}, (
+            *DOUBT[:3], "Museum closed until spring\n\nCall 555 0100")),
         "label under a text": (CONTACT, FILLED.replace("</p></div>", "</p><p>Loading...</p></div>"), {}, (
             "partial", "javascript_dom", [UNSURE], CONTACT_TEXT + PRICE + "\n\nLoading...")),
         "old browser": (CONTACT, OUTDATED, {}, DOUBT),
