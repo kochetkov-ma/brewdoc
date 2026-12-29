@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from brewdoc._urljs import HEAP_LIMIT
 from test_html_js_builtins import answers, capture
 from test_html_js_content import IDLE, native_supported
 from test_html_js_settle import cause
@@ -176,8 +177,8 @@ def test_formats_take_no_memory_of_their_own():
     # WHEN the capture runs it
     captured, text = capture("const left=['NumberFormat','DateTimeFormat','Collator','PluralRules','RelativeTimeFormat','ListFormat','DisplayNames']"
         ".map(kind=>[kind,new WeakRef(new Intl[kind]('en',{type:kind==='DisplayNames'?'region':undefined}))]).filter(([,made])=>made.deref()).map(([kind])=>kind);"
-        "const held=new Uint8Array(100*1048576),kept=Array.from({length:4000},()=>['short','long'].map(month=>new Intl.DateTimeFormat('en',{month,day:'numeric',"
-        "year:'numeric',timeZone:'UTC'})));out([left,kept.length,...kept.at(-1).map(format=>format.format(0))])")
+        "const held=new Uint8Array(%d),kept=Array.from({length:4000},()=>['short','long'].map(month=>new Intl.DateTimeFormat('en',{month,day:'numeric',"
+        "year:'numeric',timeZone:'UTC'})));out([left,kept.length,...kept.at(-1).map(format=>format.format(0))])" % (HEAP_LIMIT - 28 * 1048576))
     # THEN a dropped format is gone at once without the garbage collector, and the kept ones fit and keep their own options
     assert (captured["capture_status"], captured["first_cause"], html.unescape(text)) == (
         "settled", None, '[[],4000,"Jan 1, 1970","January 1, 1970"]'), "formats must not use up the memory of the page"

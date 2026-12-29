@@ -7,8 +7,8 @@ QUICKJS_ENGINE = "0.18.0"
 WINDOWS_DLL_SHA256 = "43e6f8785be497add2a62f08d62d4ed86c2bcf39d540b3052f90f7c877d1262c"
 LINKEDOM_VERSION = "0.18.14"
 # Limits of the worker. On Linux the process limit covers all addresses, so it is far above the memory for scripts.
-HEAP_LIMIT = 128 * 1048576
-PROCESS_LIMIT = 448 * 1048576
+HEAP_LIMIT = 384 * 1048576
+PROCESS_LIMIT = 768 * 1048576
 # Nested calls get a RangeError at the first size, before they reach the end of the thread. The rest is for callbacks.
 SCRIPT_STACK = 8 * 1048576
 THREAD_STACK = SCRIPT_STACK + 262144

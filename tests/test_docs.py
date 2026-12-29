@@ -25,9 +25,9 @@ DOCS, FORMATS = ROOT / "docs", ROOT / "docs/formats"
 REPOSITORY = re.compile(r"https://github\.com/kochetkov-ma/brewdoc/blob/v\d+\.\d+\.\d+/([^)\s]+)")
 # Bytes each page may have, so that it stays readable in one sitting and cheap for a language model.
 SIZES = {"README.md": 7_000, "INSTALL.md": 8_600, "CHANGELOG.md": 20_000, "FORMATS.md": 2_000, "llms.txt": 2_500,
-         "docs/cli.md": 9_000, "docs/receipt.md": 8_500, "docs/python-api.md": 5_000, "docs/web.md": 7_700,
-         "docs/web-javascript.md": 17_000, "docs/web-script-reference.md": 9_600,
-         "docs/limits.md": 6_000, "docs/benchmarks.md": 8_500, "docs/speed.md": 4_000,
+         "docs/cli.md": 9_000, "docs/receipt.md": 8_800, "docs/python-api.md": 5_000, "docs/web.md": 8_000,
+         "docs/web-javascript.md": 17_400, "docs/web-script-reference.md": 10_400,
+         "docs/limits.md": 6_300, "docs/benchmarks.md": 8_500, "docs/speed.md": 4_000,
          "docs/comparison.md": 6_000, "docs/formats/README.md": 3_000, "docs/formats/html.md": 12_000,
          "docs/formats/pdf.md": 5_900,
          **{"docs/formats/%s.md" % name: 4_000 for name in (

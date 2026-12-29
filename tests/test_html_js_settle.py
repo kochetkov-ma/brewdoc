@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from brewdoc import htmljs, htmlurl
+from brewdoc._urljs import HEAP_LIMIT
 from inspection_contract import readable_markdown, rendering_result
 from brewdoc.htmljs import render
 from brewdoc._urlpage import _WAITING, _page_check
@@ -234,7 +235,7 @@ def test_page_limits_stop_a_page_under_their_own_name():
         'cancelled-before-they-ran': changed % 'const all=[];for(let i=0;i<100;i++)all.push(setTimeout(()=>all.forEach(clearTimeout),0))',
         'soft-window-inside-one-batch': {'body': changed % 'for(let i=1;i<11;i++)setTimeout(()=>{document.querySelector("p").textContent=i},0)',
                                          'soft_window': 3, 'timer_cost': 1},
-        'heap-while-parsing': {'body': '<p>x</p>' * 20000, 'heap_used': 108 * 1048576},
+        'heap-while-parsing': {'body': '<p>x</p>' * 20000, 'heap_used': HEAP_LIMIT - 20 * 1048576},
         'replaced-create-element': changed % ('const create=document.createElement;document.createElement=function(name){'
                                               'return create.call(document,name)}'),
         'broken-tree': changed % BROKEN_TREE,
@@ -551,7 +552,7 @@ def test_receipt_names_the_first_cause_without_words_of_the_page(monkeypatch, sc
                  ('initial_html_job_fallback', cause('limit', 'jobs')), id='jobs'),
     pytest.param('try{localStorage.setItem("k","x".repeat(1100000))}catch(e){}',
                  ('initial_html_storage_fallback', cause('limit', 'storage')), id='storage'),
-    pytest.param('try{new Uint8Array(160*1048576)}catch(e){}', ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),
+    pytest.param('try{new Uint8Array(%d)}catch(e){}' % HEAP_LIMIT, ('initial_html_heap_fallback', cause('limit', 'heap')), id='heap'),
     pytest.param('while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor'),
     pytest.param('</script><script type=module>while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='processor-in-a-module'),
     pytest.param('fetch("/x",{method:"PUT"}).catch(()=>{});while(true);', ('javascript_dom', cause('limit', 'cpu_step')), id='nothing-sent-before-the-stop'),

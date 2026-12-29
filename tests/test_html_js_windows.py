@@ -14,12 +14,13 @@ import pytest
 _CHILD = """
 import sys
 from multiprocessing.connection import PipeConnection
+from brewdoc._urljs import PROCESS_LIMIT
 from brewdoc._urljs.windows import check_job
 
 with PipeConnection(int(sys.argv[1])) as pipe:
     pipe.poll(15) or sys.exit(2)
     token = pipe.recv_bytes(16)
-    check_job(448 * 1048576)
+    check_job(PROCESS_LIMIT)
     pipe.send_bytes(token)
     pipe.poll(30)
     sys.exit(3)
@@ -30,14 +31,14 @@ with PipeConnection(int(sys.argv[1])) as pipe:
 @pytest.mark.parametrize("operation,expected", [("close", 0), ("cancel", 0x42524443)])
 def test_job_stops_a_blocked_worker_before_pipe_cleanup(operation, expected):
     import _winapi
-    from brewdoc._urljs import windows
+    from brewdoc._urljs import PROCESS_LIMIT, windows
 
     # GIVEN a child that verifies the job limits and then waits on the still-open pipe
     def command(handle):
         return [sys.executable, "-I", "-c", _CHILD, str(handle)]
 
     with ExitStack() as cleanup, ExitStack() as owner:
-        child, pipe, job = windows.start_worker(command, 448 * 1048576)
+        child, pipe, job = windows.start_worker(command, PROCESS_LIMIT)
         cleanup.callback(child.wait, timeout=5)
         cleanup.callback(child.kill)
         cleanup.callback(pipe.close)
