@@ -8,8 +8,8 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 
 from brewdoc import htmltext
-from brewdoc._urlnotice import (_AGREE, _AMOUNT, _COOKIES, _NOTICE_WORDS, _WORD, _far_from_cookies, _read_notice,
-                                 _text_of)
+from brewdoc._urlnotice import (_AGREE, _AMOUNT, _CONSENT_NAMES, _COOKIES, _DIALOGS, _NOTICE_WORDS, _WORD, _far_from_cookies,
+                                 _read_notice, _text_of)
 from brewdoc._urlpage import (_EMBEDDED_TEXT_LIMIT, _OLD_BROWSER, _SPARSE_TEXT_LIMIT, _embedded_snapshot,
                               _fallback_in_body, _inherited, _lacks_text, _main_area, _page_body, _page_nodes, _page_parts, _page_units, _says_little, _snapshot)
 from brewdoc.common import BrewdocError, new_tally
@@ -228,7 +228,7 @@ def outgrown(static: str, scripted: str, final_url: str, route_url: str, before_
 
 
 def enriched(static: str, scripted: str, final_url: str, route_url: str, before_styles, styles) -> bool:
-    """Tell whether scripts kept all text of a thin page and added some that is no notice, error, login or button."""
+    """Tell whether scripts kept all text of a thin page and added some that is no notice, error, login, dialog or button."""
     if (_scripts_lost_text(static, scripted, final_url, route_url, before_styles, styles, thin=True)
             or not _converts(scripted, final_url, route_url, styles)):
         return False
@@ -243,8 +243,17 @@ def enriched(static: str, scripted: str, final_url: str, route_url: str, before_
         return False
     _notice, rest, errors = _read_notice(page, route_url)
     if rest is not None:
-        shown = {word.lower() for node in _far_from_cookies(rest, errors) for word in _PARTS.findall(_text_of(node))}
+        memo = {}
+        shown &= {word.lower() for node in _far_from_cookies(rest, errors) if not _inherited(node, memo, _in_dialog)
+                  for word in _PARTS.findall(_text_of(node))}
     return any(word.isalnum() for word in shown - held)
+
+
+def _in_dialog(node) -> bool | None:
+    """Recognize a dialog or a part named after cookies, of any length. The body may only note that one is open."""
+    return node.tag not in ("html", "body", "main", "article") and (
+        node.tag == "dialog" or htmltext._role(node) in _DIALOGS
+        or any(name.startswith(_CONSENT_NAMES) for name in htmltext._names(node))) or None
 
 
 def _stands_for(scripted: bytes, url: str, content: str, settled: bool) -> bool:

@@ -171,6 +171,9 @@ def test_page_with_little_text_never_gets_worse(monkeypatch):
         "cookie banner": (ARTICLE, added("<div class=cookie-banner><p>We use cookies to improve this site.</p>"
                                          "<button>Accept</button></div>"), kept),
         "cookie text without a name": (ARTICLE, added("<div><p>We use cookies here.</p><p>Accept or reject them.</p></div>"), kept),
+        "long consent dialog": (ARTICLE, added("<div role=dialog><p>We use cookies. Accept or reject them.</p>%s</div>" % (
+            "<p>Necessary storage of the partner network</p>" * 60)), kept),
+        "contextual button": (ARTICLE, added("<ul><li><button>Tickets</button></li><li><button>Plan</button></li></ul>"), kept),
         "login": (ARTICLE, added("<form><p>Members only</p><input type=password></form>"), kept),
         "sign in": (ARTICLE, added("<p>Sign in to read on.</p>"), kept),
         "error": (ARTICLE, added("<p>Something went wrong. Try again later.</p>"), kept),
